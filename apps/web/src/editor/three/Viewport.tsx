@@ -1,18 +1,71 @@
+import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { SCENE_BACKGROUND } from '@keyif/scene-engine';
-import { useEditorStore } from '../editor.store';
+import { sceneBackground } from '@keyif/scene-engine';
+import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
-import { RoomMeasurements } from './MeasurementOverlay';
+import { clickClearsSelection } from './deselect';
+import { cursorFor, ORBIT_CURSOR } from './cursors';
+import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
+import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
+import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
+import { SHADOW_ONLY_LAYER } from './shadowLayers';
+
+/**
+ * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
+ * native event, or a re-render that swaps out the object R3F thinks holds pointer capture),
+ * the canvas can keep routing every future pointer event to that stale target — nothing else
+ * becomes selectable and the selection is stuck until reload. A real button release always
+ * reaches window regardless of capture, so use it to force the capture and the `dragging` flag
+ * to clear even when the app's own handlers missed it.
+ */
+function PointerCaptureSafetyNet() {
+  const { gl } = useThree();
+  useEffect(() => {
+    const releaseStuckCapture = (e: PointerEvent) => {
+      const canvas = gl.domElement;
+      if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false);
+    };
+    window.addEventListener('pointerup', releaseStuckCapture);
+    window.addEventListener('pointercancel', releaseStuckCapture);
+    return () => {
+      window.removeEventListener('pointerup', releaseStuckCapture);
+      window.removeEventListener('pointercancel', releaseStuckCapture);
+    };
+  }, [gl]);
+  return null;
+}
+
+function CaptureView() {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => registerCapture(() => new Promise<Blob>((resolve, reject) => {
+    // Rendering and copying the drawing buffer happen together; preserveDrawingBuffer stays off.
+    gl.render(scene, camera);
+    const size = captureSize(gl.domElement.width, gl.domElement.height);
+    let canvas = gl.domElement;
+    if (size.width !== canvas.width || size.height !== canvas.height) {
+      const scaled = document.createElement('canvas');
+      scaled.width = size.width; scaled.height = size.height;
+      const context = scaled.getContext('2d');
+      if (!context) { reject(new Error('CAPTURE_FAILED')); return; }
+      context.drawImage(canvas, 0, 0, size.width, size.height);
+      canvas = scaled;
+    }
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('CAPTURE_FAILED')), 'image/png');
+  })), [gl, scene, camera]);
+  return null;
+}
 
 function SceneContents() {
+  const readOnly = useEditorStore((s) => s.readOnly);
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
@@ -20,38 +73,58 @@ function SceneContents() {
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
+  const wallPick = useEditorStore((s) => s.wallPick);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
+  const structureDrafts = useEditorStore((s) => s.structureDrafts);
+  const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const { invalidate } = useThree();
-  useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
+  useEffect(
+    () => invalidate(),
+    [scene, selectedId, validation, mode, structureDrafts, activeStructureId, invalidate],
+  );
+  // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
+  const litIds = useLitFixtureIds(room, scene, products);
+  // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
+  const shellRoom = useMemo(
+    () => (room && structureDrafts ? { ...room, structures: structureDrafts } : room),
+    [room, structureDrafts],
+  );
 
-  if (!room || !scene) return null;
+  if (!room || !shellRoom || !scene) return null;
   const blocked = new Set(
     validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
   );
   const warned = new Set(
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
-  const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+  const editable = !readOnly && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
 
   return (
     <>
-      <color attach="background" args={[SCENE_BACKGROUND]} />
+      <color attach="background" args={[sceneBackground(scene.lighting)]} />
+      <CursorController editable={editable} mode={mode} />
+      <PointerCaptureSafetyNet />
+      <SurfacePicker />
+      <CaptureView />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
-      <RoomShell room={room} scene={scene} />
+      <RoomShell room={shellRoom} scene={scene} />
       <CapturedObjectsMesh objects={room.capturedObjects} />
-      {sheet === 'lighting' &&
+      {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
         )}
-      {showRoomMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
+      {mode !== 'WALKTHROUGH' && <SpacingLines />}
+      {showRoomMeasurements && mode !== 'WALKTHROUGH' && (
+        <RoomMeasurements room={room} mode={mode} />
+      )}
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;
@@ -64,14 +137,39 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            emitsLight={
-              product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false
-            }
+            {...fixtureProps(product, fixtureOverrides.get(item.id), litIds.has(item.id))}
           />
         );
       })}
     </>
   );
+}
+
+/**
+ * The one thing that touches the canvas's CSS cursor (see cursorFor's own docs for the priority
+ * order). Runs as a plain effect, not per frame: none of its inputs change more than a few times a
+ * second, so there is nothing to gain from checking on every render.
+ */
+function CursorController({ editable, mode }: { editable: boolean; mode: CameraMode }) {
+  const { gl } = useThree();
+  // The renderer is a hook return value the linter treats as read-only; go through a ref to reach
+  // its DOM element (same trick CameraRig uses for the camera).
+  const mutableGl = useRef(gl);
+  useEffect(() => {
+    mutableGl.current = gl;
+  }, [gl]);
+  const dragging = useEditorStore((s) => s.dragging);
+  const orbiting = useEditorStore((s) => s.orbiting);
+  const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
+  const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
+  const wallPick = useEditorStore((s) => s.wallPick);
+  const hoveredWall = useEditorStore((s) => s.hoveredWall);
+  useEffect(() => {
+    mutableGl.current.domElement.style.cursor = wallPick
+      ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
+      : cursorFor({ editable, dragging, orbiting, hoveredItem, hoveredHandle, mode });
+  }, [editable, dragging, orbiting, hoveredItem, hoveredHandle, hoveredWall, wallPick, mode]);
+  return null;
 }
 
 export function Viewport() {
@@ -117,10 +215,18 @@ export function Viewport() {
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
+          // WebGLShadowMap filters casters against the view camera's layers.
+          camera.layers.enable(SHADOW_ONLY_LAYER);
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);
           revealCanvas();
+        }}
+        // A click that hits nothing interactive — a wall, the ceiling, the background — clears the
+        // selection; R3F only fires this for a click, never for an orbit/pan drag.
+        onPointerMissed={(event) => {
+          const s = useEditorStore.getState();
+          if (!s.readOnly && s.selectedId && clickClearsSelection(event, s)) s.select(null);
         }}
       >
         <SceneContents />

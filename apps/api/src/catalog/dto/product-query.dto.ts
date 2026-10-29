@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { AnchorType, ProductKind, RoomType, SurfaceTarget } from '../../generated/prisma/client';
 
 export enum ProductSort {
   RELEVANCE = 'relevance',
@@ -20,19 +21,39 @@ const toArray = ({ value }: { value: unknown }): string[] | undefined => {
 
 const toBool = ({ value }: { value: unknown }): boolean | undefined =>
   value === undefined || value === '' ? undefined : value === true || value === 'true' || value === '1';
+/** A filter where `false` means something: reads the raw query value, since implicit conversion
+ *  has already turned the string "false" into `true`; anything else fails `@IsBoolean`. */
+const toStrictBool = ({ obj, key }: { obj: Record<string, unknown>; key: string }): unknown => {
+  const value = obj[key];
+  if (value === undefined || value === '') return undefined;
+  if (value === true || value === 'true' || value === '1') return true;
+  if (value === false || value === 'false' || value === '0') return false;
+  return value;
+};
 
 /** FR-CAT-04/05/06: full-text query + combinable filters + sort, all optional. */
 export class ProductQueryDto {
+  @ApiPropertyOptional({ enum: ProductKind }) @IsOptional() @IsEnum(ProductKind) kind?: ProductKind;
+  @ApiPropertyOptional({ enum: SurfaceTarget })
+  @IsOptional()
+  @IsEnum(SurfaceTarget)
+  surfaceTarget?: SurfaceTarget;
+
   @ApiPropertyOptional({ description: 'Full-text query (Turkish-tolerant)', example: 'kirmizi koltuk' })
   @IsOptional()
   @IsString()
   @MaxLength(120)
   q?: string;
 
-  @ApiPropertyOptional({ description: 'Category slug; includes descendants' })
+  @ApiPropertyOptional({ description: 'Category slug, or several comma-separated; each includes its descendants' })
   @IsOptional()
   @IsString()
   category?: string;
+
+  @ApiPropertyOptional({ enum: RoomType, enumName: 'RoomType', description: 'Effective category room type' })
+  @IsOptional()
+  @IsEnum(RoomType)
+  roomType?: RoomType;
 
   @ApiPropertyOptional({ type: Number })
   @IsOptional()
@@ -79,6 +100,29 @@ export class ProductQueryDto {
   @Transform(toBool)
   @IsBoolean()
   has3d?: boolean;
+
+  @ApiPropertyOptional({ enum: AnchorType, enumName: 'AnchorType', description: 'Placement behaviour (editor replace flow)' })
+  @IsOptional()
+  @IsEnum(AnchorType)
+  anchorType?: AnchorType;
+
+  @ApiPropertyOptional({
+    description:
+      'CV2-07a: true = products the user may put on a wall or on the floor/a surface (bundles never); false = all others',
+  })
+  @IsOptional()
+  @Transform(toStrictBool)
+  @IsBoolean()
+  mountable?: boolean;
+
+  @ApiPropertyOptional({
+    enum: AnchorType,
+    enumName: 'AnchorType',
+    description: 'Products whose effective anchors (category rule + own anchor) include this one',
+  })
+  @IsOptional()
+  @IsEnum(AnchorType)
+  allowsAnchor?: AnchorType;
 
   @ApiPropertyOptional({ enum: ProductSort, default: ProductSort.RELEVANCE })
   @IsOptional()

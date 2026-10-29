@@ -1,4 +1,19 @@
 {
+  "roomType": {
+    "LIVING": "Oturma odası",
+    "DINING": "Yemek odası",
+    "KITCHEN": "Mutfak",
+    "BEDROOM": "Yatak odası",
+    "KIDS": "Çocuk/oyun odası",
+    "BATHROOM": "Banyo",
+    "WC": "WC",
+    "HALLWAY": "Antre/hol",
+    "STUDY": "Çalışma odası",
+    "LAUNDRY": "Çamaşır odası",
+    "OUTDOOR": "Balkon/bahçe",
+    "OFFICE": "Ofis",
+    "RETAIL": "Mağaza"
+  },
   "roleShell": {
     "goToOverview": "Genel bakışa git",
     "overview": "Genel bakış",
@@ -19,8 +34,7 @@
   },
   "app": {
     "name": "Renoda",
-    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
-    "notASeller": "Renoda ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör."
   },
   "nav": {
     "discover": "Keşfet",
@@ -141,7 +155,8 @@
     "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
-    "privacyShort": "Gizlilik"
+    "privacyShort": "Gizlilik",
+    "credits": "Lisanslar ve katkılar"
   },
   "plans": {
     "title": "Planını seç",
@@ -534,7 +549,10 @@
     "permanentFailure": "Bu mesaj reddedildi ve yeniden gönderilemez.",
     "failureRestricted": "Bu konuşma artık mesaj kabul etmiyor.",
     "discard": "Sil",
-    "retryAvailable": "Mesaj gönderilmedi. Şimdi tekrar deneyebilirsiniz."
+    "retryAvailable": "Mesaj gönderilmedi. Şimdi tekrar deneyebilirsiniz.",
+    "inquiryDisabled": "Bu satıcı şu anda ürün sorusu almıyor.",
+    "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
+    "vendorSkipped": "{{name}} şu anda mesaj almıyor, atlanacak."
   },
   "forgot": {
     "title": "Şifreni mi unuttun",
@@ -1170,5 +1188,33 @@
     "noHints": "Tarama ipucu veya uyarısı yok.",
     "onlyThisPhone": "İpuçları yalnızca bu odayı tarayan telefonda bulunur.",
     "loadError": "Oda özeti yüklenemedi. Tekrar dene."
+  },
+  "credits": {
+    "title": "Lisanslar ve katkılar",
+    "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",
+    "productTitle": "Katkılar ve lisanslar",
+    "model": "3B model",
+    "photos": "Fotoğraflar",
+    "sourcePhoto": "Kaynak fotoğraf",
+    "generatedWith": "{{name}} ile üretildi",
+    "generatorTerms": "Üretici şartları",
+    "changed": "Değiştirildi",
+    "unmodified": "Değiştirilmedi",
+    "source": "Kaynak",
+    "allCredits": "Tüm lisanslar ve katkılar",
+    "summary": "Kullanılan lisanslar",
+    "products_one": "{{count}} ürün",
+    "products_other": "{{count}} ürün",
+    "listTitle": "Ürünlere göre katkılar",
+    "filterAll": "Tüm kaynaklar",
+    "empty": "Gösterilecek kayıt yok.",
+    "error": "Katkılar yüklenemedi.",
+    "pageOf": "Sayfa {{page}} / {{pages}}",
+    "sources": {
+      "abo": "Amazon Berkeley Objects",
+      "renoda-fixture": "Renoda hazır modeller",
+      "renoda-sam3d": "Renoda Stüdyo (üretilmiş 3B)"
+    },
+    "opensBrowser": "Tarayıcıda açılır"
   }
 }

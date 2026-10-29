@@ -18,6 +18,15 @@
         ],
         "type": "object"
       },
+      "AnchorType": {
+        "enum": [
+          "FLOOR",
+          "WALL",
+          "CEILING",
+          "SURFACE"
+        ],
+        "type": "string"
+      },
       "AnswerDto": {
         "properties": {
           "body": {
@@ -89,6 +98,15 @@
         ],
         "type": "object"
       },
+      "ApproveAssetDto": {
+        "properties": {
+          "expectedUpdatedAt": {
+            "description": "updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ApproveCampaignDto": {
         "properties": {
           "note": {
@@ -98,6 +116,72 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AssetRecessDto": {
+        "properties": {
+          "expectedUpdatedAt": {
+            "description": "updatedAt of the version as loaded; a stale value is refused with 409.",
+            "type": "string"
+          },
+          "recessDepth": {
+            "description": "Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
+            "maximum": 1.5,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; omitted preserves the stored value.",
+            "enum": [
+              "RECTANGLE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "recessDepth",
+          "expectedUpdatedAt"
+        ],
+        "type": "object"
+      },
+      "AssetRecessResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recessDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "updatedAt",
+          "recessDepth",
+          "recessShape"
+        ],
         "type": "object"
       },
       "AssetVersionResponse": {
@@ -153,9 +237,33 @@
       },
       "BatchAssetResponse": {
         "properties": {
+          "boundsDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsHeight": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsWidth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "glbUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "heightMap": {
+            "type": [
+              "object",
               "null"
             ]
           },
@@ -163,6 +271,20 @@
             "type": "string"
           },
           "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recessDepth": {
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; only RECTANGLE is admitted.",
             "type": [
               "string",
               "null"
@@ -185,7 +307,13 @@
           "version",
           "tier",
           "glbUrl",
-          "mobileGlbUrl"
+          "mobileGlbUrl",
+          "heightMap",
+          "boundsWidth",
+          "boundsDepth",
+          "boundsHeight",
+          "recessDepth",
+          "recessShape"
         ],
         "type": "object"
       },
@@ -238,6 +366,38 @@
         },
         "required": [
           "ids"
+        ],
+        "type": "object"
+      },
+      "BundleMemberInputDto": {
+        "properties": {
+          "offsetX": {
+            "default": 0,
+            "description": "metres",
+            "type": "number"
+          },
+          "offsetY": {
+            "default": 0,
+            "description": "metres",
+            "type": "number"
+          },
+          "offsetZ": {
+            "default": 0,
+            "description": "metres",
+            "type": "number"
+          },
+          "productId": {
+            "description": "The vendor's own product id to include as a bundle member",
+            "type": "string"
+          },
+          "rotationDelta": {
+            "default": 0,
+            "description": "radians",
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId"
         ],
         "type": "object"
       },
@@ -392,6 +552,40 @@
         ],
         "type": "object"
       },
+      "CatalogCreditsResponse": {
+        "properties": {
+          "groups": {
+            "description": "Licence summary over the whole public catalogue.",
+            "items": {
+              "$ref": "#/components/schemas/CreditGroupResponse"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreditItemResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "groups",
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object"
+      },
       "CategoryParentResponse": {
         "properties": {
           "name": {
@@ -433,6 +627,12 @@
           "productCount": {
             "type": "number"
           },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
+          },
           "slug": {
             "type": "string"
           }
@@ -442,6 +642,7 @@
           "name",
           "nameEn",
           "slug",
+          "roomTypes",
           "depth",
           "productCount",
           "children"
@@ -522,6 +723,26 @@
         ],
         "type": "object"
       },
+      "ContactPrefsResponse": {
+        "properties": {
+          "directions": {
+            "type": "boolean"
+          },
+          "inquiry": {
+            "description": "false hides the \"ask the vendor\" action (the vendor has switched inquiries off).",
+            "type": "boolean"
+          },
+          "website": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inquiry",
+          "directions",
+          "website"
+        ],
+        "type": "object"
+      },
       "CostResponse": {
         "properties": {
           "currency": {
@@ -531,6 +752,13 @@
             "type": "number"
           },
           "lines": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "surfaceLines": {
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -555,6 +783,7 @@
           }
         },
         "required": [
+          "surfaceLines",
           "currency",
           "lines",
           "vendors",
@@ -586,6 +815,12 @@
               "object",
               "null"
             ]
+          },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
           },
           "slug": {
             "description": "Generated from the name when omitted",
@@ -703,6 +938,53 @@
       },
       "CreatePolygonRoomDto": {
         "properties": {
+          "ceilingAreas": {
+            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingFrame": {
+            "description": "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
+            "properties": {
+              "elevation": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "ceilingHeight": {
             "description": "metres",
             "example": 2.7,
@@ -788,6 +1070,59 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -813,6 +1148,12 @@
             "description": "Brand or collection line",
             "maxLength": 120,
             "type": "string"
+          },
+          "bundleMembers": {
+            "items": {
+              "$ref": "#/components/schemas/BundleMemberInputDto"
+            },
+            "type": "array"
           },
           "categoryId": {
             "description": "Leaf category id",
@@ -859,6 +1200,18 @@
             "example": 0.85,
             "type": "number"
           },
+          "isBundle": {
+            "default": false,
+            "description": "Task 19: this product is a set of other products, placed together with one click",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -872,6 +1225,16 @@
           "name": {
             "example": "Nordic üçlü kanepe",
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "example": 18999.9,
@@ -891,6 +1254,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/SurfaceSpecDto"
           },
           "variants": {
             "items": {
@@ -917,6 +1283,53 @@
       },
       "CreateRectRoomDto": {
         "properties": {
+          "ceilingAreas": {
+            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingFrame": {
+            "description": "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
+            "properties": {
+              "elevation": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "ceilingHeight": {
             "description": "metres",
             "example": 2.7,
@@ -981,6 +1394,59 @@
             },
             "type": "array"
           },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "width": {
             "description": "metres",
             "example": 4.2,
@@ -994,6 +1460,151 @@
           "depth"
         ],
         "type": "object"
+      },
+      "CreateShareDto": {
+        "properties": {
+          "expiresInDays": {
+            "description": "Omitted means no expiry.",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "CreditGroupResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productCount": {
+            "description": "Publicly visible products under this credit.",
+            "type": "number"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "productCount"
+        ],
+        "type": "object"
+      },
+      "CreditItemResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "description": "\"unmodified\" or a description of the changes made to the original.",
+            "type": "string"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratorCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Generated models: the credited source photograph (never published)."
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "changes",
+          "sourceUrl",
+          "generator",
+          "photo",
+          "productSlug",
+          "productName"
+        ],
+        "type": "object"
+      },
+      "CreditSource": {
+        "enum": [
+          "abo",
+          "renoda-fixture",
+          "renoda-sam3d"
+        ],
+        "type": "string"
       },
       "DecideDto": {
         "properties": {
@@ -1418,6 +2029,25 @@
         ],
         "type": "object"
       },
+      "GeneratorCreditResponse": {
+        "properties": {
+          "name": {
+            "description": "Generator endpoint or tool name.",
+            "type": "string"
+          },
+          "termsUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "termsUrl"
+        ],
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -1434,6 +2064,52 @@
         "required": [
           "status",
           "time"
+        ],
+        "type": "object"
+      },
+      "ImageCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "sourceUrl",
+          "changes"
         ],
         "type": "object"
       },
@@ -2103,6 +2779,46 @@
         ],
         "type": "object"
       },
+      "InviteAcceptedResponse": {
+        "properties": {
+          "designId": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId"
+        ],
+        "type": "object"
+      },
+      "InviteCreatedResponse": {
+        "properties": {
+          "code": {
+            "description": "256-bit base64url code; returned only on creation.",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "url",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "InviteDto": {
         "properties": {
           "email": {
@@ -2128,6 +2844,63 @@
           "email",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "InviteListResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "usedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "usedAt",
+          "active"
+        ],
+        "type": "object"
+      },
+      "InvitePreviewResponse": {
+        "properties": {
+          "designName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "roomName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "designName",
+          "roomName",
+          "itemCount",
+          "expiresAt"
         ],
         "type": "object"
       },
@@ -2369,6 +3142,87 @@
         ],
         "type": "object"
       },
+      "ModelCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "description": "\"unmodified\" or a description of the changes made to the original.",
+            "type": "string"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratorCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageCreditResponse"
+            },
+            "type": "array"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Generated models: the credited source photograph (never published)."
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "changes",
+          "sourceUrl",
+          "generator",
+          "photo",
+          "images"
+        ],
+        "type": "object"
+      },
       "ModerationNoteDto": {
         "properties": {
           "note": {
@@ -2474,6 +3328,10 @@
             "description": "metres",
             "type": "number"
           },
+          "id": {
+            "description": "Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour overrides (keyed by this id) survive the update; a new id is generated when omitted.",
+            "type": "string"
+          },
           "offset": {
             "description": "distance from the wall start, metres",
             "type": "number"
@@ -2518,6 +3376,62 @@
         ],
         "type": "object"
       },
+      "OpeningSpecDto": {
+        "properties": {
+          "openingType": {
+            "enum": [
+              "DOOR",
+              "WINDOW"
+            ],
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "SINGLE_LEAF",
+              "DOUBLE_LEAF",
+              "SLIDING",
+              "FIXED",
+              "TILT_TURN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingType",
+          "operation"
+        ],
+        "type": "object"
+      },
+      "OpeningSpecResponse": {
+        "properties": {
+          "openingType": {
+            "enum": [
+              "DOOR",
+              "WINDOW"
+            ],
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "SINGLE_LEAF",
+              "DOUBLE_LEAF",
+              "SLIDING",
+              "FIXED",
+              "TILT_TURN"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingType",
+          "operation",
+          "productId"
+        ],
+        "type": "object"
+      },
       "ParametricDto": {
         "properties": {
           "usePhoto": {
@@ -2526,6 +3440,43 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PhotoCreditResponse": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "author",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "sourceUrl",
+          "changes"
+        ],
         "type": "object"
       },
       "PlanLimitsDto": {
@@ -2697,14 +3648,21 @@
       },
       "ProductBatchResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "asset": {
             "anyOf": [
@@ -2725,11 +3683,25 @@
           "available": {
             "type": "boolean"
           },
+          "carriesItems": {
+            "type": "boolean"
+          },
           "categorySlug": {
             "type": "string"
           },
           "currency": {
             "type": "string"
+          },
+          "currentValidatedAsset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
           "depth": {
             "type": "number"
@@ -2753,14 +3725,64 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "type": "number"
           },
+          "recessEligible": {
+            "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
+            "type": "boolean"
+          },
+          "recessPlacementReason": {
+            "description": "Why a requested recess is unusable; null for ordinary or valid.",
+            "enum": [
+              "recess-depth",
+              "recess-shape",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedRecessDepth": {
+            "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
+            "type": "number"
+          },
           "slug": {
             "type": "string"
+          },
+          "surface": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "thumbnailUrl": {
             "type": [
@@ -2782,6 +3804,9 @@
           }
         },
         "required": [
+          "kind",
+          "surface",
+          "opening",
           "id",
           "slug",
           "name",
@@ -2791,6 +3816,14 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
+          "carriesItems",
+          "acceptsRecessed",
+          "resolvedRecessDepth",
+          "recessEligible",
+          "recessPlacementReason",
+          "currentValidatedAsset",
           "fixtureType",
           "categorySlug",
           "thumbnailUrl",
@@ -2804,17 +3837,30 @@
       },
       "ProductCardResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "averageScore": {
             "type": "number"
+          },
+          "bundleItemCount": {
+            "type": "number"
+          },
+          "carriesItems": {
+            "type": "boolean"
           },
           "category": {
             "$ref": "#/components/schemas/ProductCategoryResponse"
@@ -2839,6 +3885,19 @@
               "$ref": "#/components/schemas/ProductImageResponse"
             },
             "type": "array"
+          },
+          "isBundle": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "mountable": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -2866,6 +3925,7 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "slug",
           "name",
@@ -2875,9 +3935,15 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
+          "carriesItems",
+          "acceptsRecessed",
           "thumbnailUrl",
           "images",
           "has3d",
+          "isBundle",
+          "bundleItemCount",
           "averageScore",
           "reviewCount",
           "vendor",
@@ -2901,6 +3967,29 @@
           "id",
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProductCreditsResponse": {
+        "properties": {
+          "models": {
+            "description": "Empty for products without import provenance.",
+            "items": {
+              "$ref": "#/components/schemas/ModelCreditResponse"
+            },
+            "type": "array"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productSlug",
+          "productName",
+          "models"
         ],
         "type": "object"
       },
@@ -2942,9 +4031,33 @@
       },
       "ProductDetailAssetResponse": {
         "properties": {
+          "boundsDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsHeight": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsWidth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "glbUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "heightMap": {
+            "type": [
+              "object",
               "null"
             ]
           },
@@ -2952,6 +4065,20 @@
             "type": "string"
           },
           "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recessDepth": {
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; only RECTANGLE is admitted.",
             "type": [
               "string",
               "null"
@@ -2993,6 +4120,12 @@
           "tier",
           "glbUrl",
           "mobileGlbUrl",
+          "heightMap",
+          "boundsWidth",
+          "boundsDepth",
+          "boundsHeight",
+          "recessDepth",
+          "recessShape",
           "usdzUrl",
           "thumbnailUrl",
           "triangleCount"
@@ -3060,14 +4193,21 @@
       },
       "ProductDetailResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "asset": {
             "anyOf": [
@@ -3082,6 +4222,9 @@
           "averageScore": {
             "type": "number"
           },
+          "carriesItems": {
+            "type": "boolean"
+          },
           "category": {
             "$ref": "#/components/schemas/ProductDetailCategoryResponse"
           },
@@ -3093,6 +4236,17 @@
           },
           "currency": {
             "type": "string"
+          },
+          "currentValidatedAsset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
           "depth": {
             "type": "number"
@@ -3131,14 +4285,34 @@
             },
             "type": "array"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "items": {
               "type": "string"
             },
             "type": "array"
           },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "otherFromVendor": {
             "items": {
@@ -3147,6 +4321,26 @@
             "type": "array"
           },
           "price": {
+            "type": "number"
+          },
+          "recessEligible": {
+            "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
+            "type": "boolean"
+          },
+          "recessPlacementReason": {
+            "description": "Why a requested recess is unusable; null for ordinary or valid.",
+            "enum": [
+              "recess-depth",
+              "recess-shape",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedRecessDepth": {
+            "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
             "type": "number"
           },
           "reviewCount": {
@@ -3160,6 +4354,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "surface": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "variants": {
             "items": {
@@ -3175,6 +4379,9 @@
           }
         },
         "required": [
+          "kind",
+          "surface",
+          "opening",
           "id",
           "slug",
           "name",
@@ -3185,6 +4392,14 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
+          "carriesItems",
+          "acceptsRecessed",
+          "resolvedRecessDepth",
+          "recessEligible",
+          "recessPlacementReason",
+          "currentValidatedAsset",
           "fixtureType",
           "materials",
           "colours",
@@ -3253,6 +4468,9 @@
           "companyName": {
             "type": "string"
           },
+          "contactPrefs": {
+            "$ref": "#/components/schemas/ContactPrefsResponse"
+          },
           "description": {
             "type": [
               "string",
@@ -3289,6 +4507,7 @@
           "websiteUrl",
           "averageRating",
           "ratingCount",
+          "contactPrefs",
           "locations"
         ],
         "type": "object"
@@ -3418,6 +4637,89 @@
           "id",
           "slug",
           "companyName"
+        ],
+        "type": "object"
+      },
+      "PublicDesignResponse": {
+        "properties": {
+          "cost": {
+            "additionalProperties": true,
+            "description": "Authoritative scene-engine CostSummary.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "description": "SceneDocument v1.",
+            "type": "object"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scene",
+          "updatedAt",
+          "cost"
+        ],
+        "type": "object"
+      },
+      "PublicRoomResponse": {
+        "properties": {
+          "area": {
+            "type": "number"
+          },
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "document": {
+            "additionalProperties": true,
+            "description": "Room geometry and finishes; excludes source, originClass and capturedObjects.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "area",
+          "ceilingHeight",
+          "document"
+        ],
+        "type": "object"
+      },
+      "PublicShareResponse": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/PublicDesignResponse"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductBatchResponse"
+            },
+            "type": "array"
+          },
+          "room": {
+            "$ref": "#/components/schemas/PublicRoomResponse"
+          }
+        },
+        "required": [
+          "design",
+          "room",
+          "products"
         ],
         "type": "object"
       },
@@ -3813,6 +5115,19 @@
         ],
         "type": "object"
       },
+      "ReportReviewDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ReportThreadDto": {
         "properties": {
           "messageId": {
@@ -4085,6 +5400,24 @@
         ],
         "type": "object"
       },
+      "RoomType": {
+        "enum": [
+          "LIVING",
+          "DINING",
+          "KITCHEN",
+          "BEDROOM",
+          "KIDS",
+          "BATHROOM",
+          "WC",
+          "HALLWAY",
+          "STUDY",
+          "LAUNDRY",
+          "OUTDOOR",
+          "OFFICE",
+          "RETAIL"
+        ],
+        "type": "string"
+      },
       "RouteDto": {
         "properties": {
           "routed": {
@@ -4098,6 +5431,10 @@
       },
       "RuleDto": {
         "properties": {
+          "acceptsRecessed": {
+            "description": "CV2-09a1: the category may host recessed guests. Omitted preserves.",
+            "type": "boolean"
+          },
           "allowedAnchors": {
             "items": {
               "enum": [
@@ -4109,6 +5446,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "carriesItems": {
+            "type": "boolean"
           },
           "defaultAnchor": {
             "enum": [
@@ -4131,6 +5471,18 @@
               "TABLE_LAMP",
               "SCONCE"
             ],
+            "type": "string"
+          },
+          "defaultRecessDepth": {
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.",
+            "maximum": 1.5,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "expectedUpdatedAt": {
+            "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
             "type": "string"
           }
         },
@@ -4209,6 +5561,75 @@
           "id",
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "ShareCreatedResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "256-bit base64url token; returned only on creation.",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "url",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ShareListResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "revokedAt",
+          "active"
         ],
         "type": "object"
       },
@@ -4324,6 +5745,191 @@
         "required": [
           "rating",
           "body"
+        ],
+        "type": "object"
+      },
+      "StructureOpeningInputDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "id": {
+            "description": "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
+            "type": "string"
+          },
+          "offset": {
+            "description": "distance from the interior wall's start end (local −X), metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "default": 0,
+            "type": "number"
+          },
+          "structureId": {
+            "description": "id of an interior wall in `structures`",
+            "type": "string"
+          },
+          "swing": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "DOOR",
+              "WINDOW",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "structureId",
+          "type",
+          "width",
+          "height",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "SurfaceSpecDto": {
+        "properties": {
+          "coats": {
+            "default": 2,
+            "type": "number"
+          },
+          "coverageM2PerLitre": {
+            "type": "number"
+          },
+          "paintCode": {
+            "type": "string"
+          },
+          "paintHex": {
+            "type": "string"
+          },
+          "priceUnit": {
+            "enum": [
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "repeatHeight": {
+            "type": "number"
+          },
+          "repeatWidth": {
+            "type": "number"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "priceUnit",
+          "repeatWidth",
+          "repeatHeight"
+        ],
+        "type": "object"
+      },
+      "SurfaceSpecResponse": {
+        "properties": {
+          "coats": {
+            "default": 2,
+            "type": "number"
+          },
+          "colorMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverageM2PerLitre": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "normalMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paintCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paintHex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priceUnit": {
+            "enum": [
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "repeatHeight": {
+            "type": "number"
+          },
+          "repeatWidth": {
+            "type": "number"
+          },
+          "roughnessMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "priceUnit",
+          "repeatWidth",
+          "repeatHeight",
+          "productId",
+          "colorMapUrl",
+          "normalMapUrl",
+          "roughnessMapUrl"
         ],
         "type": "object"
       },
@@ -4535,6 +6141,12 @@
               "object",
               "null"
             ]
+          },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
           },
           "slug": {
             "description": "Generated from the name when omitted",
@@ -4766,6 +6378,12 @@
             "maxLength": 120,
             "type": "string"
           },
+          "bundleMembers": {
+            "items": {
+              "$ref": "#/components/schemas/BundleMemberInputDto"
+            },
+            "type": "array"
+          },
           "categoryId": {
             "description": "Leaf category id",
             "type": "string"
@@ -4811,6 +6429,18 @@
             "example": 0.85,
             "type": "number"
           },
+          "isBundle": {
+            "default": false,
+            "description": "Task 19: this product is a set of other products, placed together with one click",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -4824,6 +6454,16 @@
           "name": {
             "example": "Nordic üçlü kanepe",
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "example": 18999.9,
@@ -4844,6 +6484,9 @@
             },
             "type": "array"
           },
+          "surface": {
+            "$ref": "#/components/schemas/SurfaceSpecDto"
+          },
           "variants": {
             "items": {
               "$ref": "#/components/schemas/VariantInputDto"
@@ -4853,6 +6496,21 @@
           "width": {
             "description": "metres",
             "example": 2.1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateProductReviewDto": {
+        "properties": {
+          "body": {
+            "maxLength": 1500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "rating": {
+            "maximum": 5,
+            "minimum": 1,
             "type": "number"
           }
         },
@@ -4942,6 +6600,53 @@
       },
       "UpdateRoomDto": {
         "properties": {
+          "ceilingAreas": {
+            "description": "Replaces the dropped ceiling rectangle (empty array removes it)",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingFrame": {
+            "description": "Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it)",
+            "properties": {
+              "elevation": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "ceilingHeight": {
             "description": "metres",
             "type": "number"
@@ -4995,6 +6700,66 @@
                 "width",
                 "depth",
                 "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "structureOpenings": {
+            "description": "Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
+            },
+            "type": "array"
+          },
+          "structures": {
+            "description": "Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
               ],
               "type": "object"
             },
@@ -5068,6 +6833,36 @@
           },
           "websiteUrl": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateStoreReviewDto": {
+        "properties": {
+          "accuracy": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "body": {
+            "maxLength": 1500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "communication": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "rating": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "responseSpeed": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
           }
         },
         "type": "object"
@@ -6062,6 +7857,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveAssetDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -6073,6 +7878,52 @@
           }
         ],
         "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/placement": {
+      "patch": {
+        "operationId": "AdminAssetsController_setPlacement_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetRecessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRecessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the recess depth/shape of a version under review or validated, with a transactional before/after audit (CV2-09a1)",
         "tags": [
           "admin"
         ]
@@ -6152,7 +8003,7 @@
             }
           },
           {
-            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review",
             "in": "query",
             "name": "targetType",
             "required": false,
@@ -6235,7 +8086,7 @@
             }
           },
           {
-            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review",
             "in": "query",
             "name": "targetType",
             "required": false,
@@ -8611,6 +10462,19 @@
             }
           },
           {
+            "description": "Only reports from stores or only from customers",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "enum": [
+                "VENDOR",
+                "USER"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Open longer than the sla.reportHours setting (A06 \"Yüksek öncelik\")",
             "in": "query",
             "name": "priority",
@@ -8788,6 +10652,53 @@
           }
         ],
         "summary": "Hide a published review (reversible): not shown, not counted; reason required",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/{kind}/{id}/remove": {
+      "post": {
+        "operationId": "AdminReviewsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a review for good (published or hidden): never shown again, open reports on it upheld; reason required",
         "tags": [
           "admin"
         ]
@@ -10605,6 +12516,199 @@
         ]
       }
     },
+    "/api/v1/copy-invites/{code}": {
+      "get": {
+        "operationId": "SharingController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreviewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview a valid copy invite; requires login",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/copy-invites/{code}/accept": {
+      "post": {
+        "operationId": "SharingController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAcceptedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy room and design into your account atomically; enforces quotas and single use",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/copy-invites/{id}": {
+      "delete": {
+        "operationId": "SharingController_revokeInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Expire an unused invite (owner only; idempotent)",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/credits": {
+      "get": {
+        "operationId": "CreditsController_catalog_v1",
+        "parameters": [
+          {
+            "description": "Only credits of one catalogue source.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CreditSource"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Licence summary and credits of every public product with import provenance (paged)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/designs": {
       "get": {
         "operationId": "DesignsController_list_v1",
@@ -10876,6 +12980,99 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/copy-invites": {
+      "get": {
+        "operationId": "SharingController_listInvites_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InviteListResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List copy invite metadata, newest first (no codes)",
+        "tags": [
+          "sharing"
+        ]
+      },
+      "post": {
+        "operationId": "SharingController_createInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a single-use copy invite valid for seven days (owner only; max 20 active)",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/duplicate": {
       "post": {
         "operationId": "DesignsController_duplicate_v1",
@@ -10909,6 +13106,109 @@
         "summary": "Duplicate (quota enforced)",
         "tags": [
           "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/shares": {
+      "get": {
+        "operationId": "SharingController_listShares_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShareListResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List share metadata, newest first (no tokens)",
+        "tags": [
+          "sharing"
+        ]
+      },
+      "post": {
+        "operationId": "SharingController_createShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a read-only link to the current saved design (owner only; max 20 active)",
+        "tags": [
+          "sharing"
         ]
       }
     },
@@ -11563,6 +13863,31 @@
         "operationId": "ProductsController_list_v1",
         "parameters": [
           {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "OBJECT",
+                "SURFACE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "surfaceTarget",
+            "required": false,
+            "schema": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Full-text query (Turkish-tolerant)",
             "in": "query",
             "name": "q",
@@ -11573,12 +13898,21 @@
             }
           },
           {
-            "description": "Category slug; includes descendants",
+            "description": "Category slug, or several comma-separated; each includes its descendants",
             "in": "query",
             "name": "category",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Effective category room type",
+            "in": "query",
+            "name": "roomType",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RoomType"
             }
           },
           {
@@ -11656,6 +13990,33 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Placement behaviour (editor replace flow)",
+            "in": "query",
+            "name": "anchorType",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AnchorType"
+            }
+          },
+          {
+            "description": "CV2-07a: true = products the user may put on a wall or on the floor/a surface (bundles never); false = all others",
+            "in": "query",
+            "name": "mountable",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Products whose effective anchors (category rule + own anchor) include this one",
+            "in": "query",
+            "name": "allowsAnchor",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AnchorType"
             }
           },
           {
@@ -11864,6 +14225,99 @@
         ]
       }
     },
+    "/api/v1/products/{id}/reviews/mine": {
+      "delete": {
+        "operationId": "ReviewsPublicController_deleteProductReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your product review with its reply",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "get": {
+        "operationId": "ReviewsPublicController_myProductReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Your own review of this product in any status, or null",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "patch": {
+        "operationId": "ReviewsPublicController_updateProductReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your product review (not once a moderator hid or removed it)",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/products/{slug}": {
       "get": {
         "operationId": "ProductsController_detail_v1",
@@ -11902,6 +14356,145 @@
         "summary": "Product detail (FR-CAT-03)",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/{slug}/credits": {
+      "get": {
+        "operationId": "CreditsController_forProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Model, generator and photo credits of a public product (empty for products without provenance)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/public/shares/{token}": {
+      "get": {
+        "operationId": "SharingController_publicShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read the current saved design without a session; invalid/revoked/expired links return 404",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/reviews/{kind}/{id}/report": {
+      "post": {
+        "operationId": "ReviewsPublicController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report someone else's published review to the moderators",
+        "tags": [
+          "reviews"
         ]
       }
     },
@@ -12212,6 +14805,45 @@
         "summary": "Rename / edit geometry or openings",
         "tags": [
           "rooms"
+        ]
+      }
+    },
+    "/api/v1/shares/{id}": {
+      "delete": {
+        "operationId": "SharingController_revokeShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a share (owner only; idempotent)",
+        "tags": [
+          "sharing"
         ]
       }
     },
@@ -14199,6 +16831,92 @@
         ]
       }
     },
+    "/api/v1/vendor/products/{id}/surface-textures/{slot}": {
+      "delete": {
+        "operationId": "VendorSurfaceTexturesController_deleteTexture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorSurfaceTexturesController_uploadTexture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products/{productId}/assets": {
       "get": {
         "operationId": "VendorAssetsController_list_v1",
@@ -14381,6 +17099,60 @@
           }
         ],
         "summary": "Use an older validated version as the current model (FR-AST-07)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/placement": {
+      "patch": {
+        "operationId": "VendorAssetsController_setPlacement_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetRecessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRecessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only",
         "tags": [
           "vendor"
         ]
@@ -15281,6 +18053,99 @@
           }
         ],
         "summary": "Rate a store you have talked to (one rating per store)",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/vendors/{slug}/reviews/mine": {
+      "delete": {
+        "operationId": "ReviewsPublicController_deleteStoreReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your store rating with its reply",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "get": {
+        "operationId": "ReviewsPublicController_myStoreReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Your own rating of this store in any status, or null",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "patch": {
+        "operationId": "ReviewsPublicController_updateStoreReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoreReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your store rating (not once a moderator hid or removed it)",
         "tags": [
           "reviews"
         ]

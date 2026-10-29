@@ -39,6 +39,7 @@ export class ValidationResponse implements ValidationResult {
 }
 
 export class CostResponse implements CostSummary {
+  @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) surfaceLines!: CostSummary['surfaceLines'];
   @ApiProperty() currency!: string;
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) lines!: CostSummary['lines'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) vendors!: CostSummary['vendors'];

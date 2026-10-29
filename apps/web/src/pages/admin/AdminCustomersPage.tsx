@@ -90,7 +90,7 @@ export function AdminCustomersPage() {
           options={(['all', 'high', 'medium', 'suspended'] as const).map((value) => ({ value, label: t(`admin.customers.filters.${value}`) }))}
         />
       </div>
-      <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
         <AdminTable
           title={t('admin.customers.listTitle')}
           list={list}

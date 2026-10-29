@@ -38,6 +38,7 @@ export default function CaptureReview() {
       userCorrected: o.userCorrected ?? false,
     })),
     raisedAreas: [],
+    ceilingAreas: [],
   };
   async function save() {
     try {

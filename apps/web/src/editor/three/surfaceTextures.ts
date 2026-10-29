@@ -623,9 +623,11 @@ export function surfaceMaps(key: string): SurfaceMaps {
   map.colorSpace = SRGBColorSpace;
   map.wrapS = map.wrapT = RepeatWrapping;
   map.anisotropy = 8;
+  map.repeat.set(1 / def.surface.tile, 1 / def.surface.tile);
   const bumpMap = new CanvasTexture(bump);
   bumpMap.wrapS = bumpMap.wrapT = RepeatWrapping;
   bumpMap.anisotropy = 8;
+  bumpMap.repeat.copy(map.repeat);
   const maps: SurfaceMaps = {
     map,
     bumpMap,
@@ -636,12 +638,20 @@ export function surfaceMaps(key: string): SurfaceMaps {
   return maps;
 }
 
-/** Small PNG data URL of the same surface for swatches in the panel (cached). */
+/** The swatch preview if it was already made, without painting anything. */
+export function cachedSurfacePreview(key: string): string | undefined {
+  return previewCache.get(key);
+}
+
+/**
+ * Small data URL of the same surface for swatches in the panel (cached). JPEG on purpose: these
+ * textures are noise, which PNG encodes slowly (about half the cost of a preview) into ~150 KB each.
+ */
 export function surfacePreviewUrl(key: string): string {
   const hit = previewCache.get(key);
   if (hit) return hit;
   const { color } = paintSurface(materialByKey(key), 256);
-  const url = color.toDataURL('image/png');
+  const url = color.toDataURL('image/jpeg', 0.85);
   previewCache.set(key, url);
   return url;
 }

@@ -137,7 +137,7 @@ function Body({ data, monthLabel }: { data: CostsOverview; monthLabel: (m: strin
         />
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
         <AdminCard title={priced ? t('admin.costs.trendCost') : t('admin.costs.trendUsage')} subtitle={priced ? t('admin.costs.trendCostHint') : t('admin.costs.trendUsageHint')}>
           <BarChart bars={bars} caption={priced ? t('admin.costs.trendCost') : t('admin.costs.trendUsage')} format={priced ? (n) => formatPrice(n, 'TRY') : undefined} emptyNote={t('admin.costs.emptyTrend')} />
           {!priced && (

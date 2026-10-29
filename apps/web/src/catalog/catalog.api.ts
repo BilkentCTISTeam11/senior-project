@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 
 export interface ProductCard {
@@ -14,6 +14,12 @@ export interface ProductCard {
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
+  /** CV2-07a: may go on a wall as well as on the floor or a surface (a TV, a wall cabinet). */
+  mountable: boolean;
+  carriesItems: boolean;
+  /** task 19: a set of other products placed together with one click in the editor. */
+  isBundle: boolean;
+  bundleItemCount: number;
   averageScore: number;
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
@@ -29,6 +35,8 @@ export interface ProductPage {
 }
 
 export interface ProductQuery {
+  kind?: 'OBJECT' | 'SURFACE';
+  surfaceTarget?: 'FLOOR' | 'WALL' | 'CEILING';
   q?: string;
   category?: string;
   priceMin?: number;
@@ -39,6 +47,11 @@ export interface ProductQuery {
   vendor?: string;
   city?: string;
   has3d?: boolean;
+  anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** CV2-07a: only products whose effective anchors include this one. */
+  allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** CV2-07a: only wall-mountable products ("Montelenebilir"). */
+  mountable?: boolean;
   sort?: 'relevance' | 'price_asc' | 'price_desc' | 'newest';
   page?: number;
   pageSize?: number;
@@ -66,6 +79,7 @@ export interface ProductDetail {
   height: number;
   anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   fixtureType: string;
+  carriesItems: boolean;
   materials: string[];
   colours: string[];
   styleTags: string[];
@@ -98,6 +112,8 @@ export interface ProductDetail {
     websiteUrl: string | null;
     averageRating: number;
     ratingCount: number;
+    /** F15: `inquiry: false` hides the "ask the vendor" action. */
+    contactPrefs?: { inquiry?: boolean; directions?: boolean; website?: boolean };
     locations: StoreLocation[];
   };
   category: {
@@ -107,6 +123,24 @@ export interface ProductDetail {
     parent: { slug: string; name: string } | null;
   };
   otherFromVendor: ProductCard[];
+  /** task 19: this product is a set — placed together with one click in the editor. */
+  isBundle: boolean;
+  bundleMembers: {
+    offsetX: number;
+    offsetY: number;
+    offsetZ: number;
+    rotationDelta: number;
+    product: {
+      id: string;
+      slug: string;
+      name: string;
+      width: number;
+      depth: number;
+      height: number;
+      price: number;
+      thumbnailUrl: string | null;
+    };
+  }[];
 }
 
 export interface VendorProfile {
@@ -157,6 +191,9 @@ export function fromSearchParams(p: URLSearchParams): ProductQuery {
     vendor: p.get('vendor') ?? undefined,
     city: p.get('city') ?? undefined,
     has3d: p.get('has3d') === 'true' ? true : undefined,
+    anchorType: (p.get('anchorType') as ProductQuery['anchorType']) ?? undefined,
+    allowsAnchor: (p.get('allowsAnchor') as ProductQuery['allowsAnchor']) ?? undefined,
+    mountable: p.get('mountable') === 'true' ? true : undefined,
     sort: (p.get('sort') as ProductQuery['sort']) ?? undefined,
     page: num('page'),
   };
@@ -166,6 +203,21 @@ export const useProducts = (query: ProductQuery) =>
   useQuery({
     queryKey: ['products', query],
     queryFn: () => api<ProductPage>(`/products?${toSearchParams(query)}`),
+    placeholderData: keepPreviousData,
+  });
+
+/** The page after `last`, or `undefined` once its items cover the full result count. */
+export const nextProductPage = (last: ProductPage): number | undefined =>
+  last.page * last.pageSize < last.total ? last.page + 1 : undefined;
+
+/** Same listing, loaded a page at a time (the in-editor catalog panel's "Daha fazla göster"). */
+export const useInfiniteProducts = (query: Omit<ProductQuery, 'page'>) =>
+  useInfiniteQuery({
+    queryKey: ['products', 'infinite', query],
+    queryFn: ({ pageParam }) =>
+      api<ProductPage>(`/products?${toSearchParams({ ...query, page: pageParam })}`),
+    initialPageParam: 1,
+    getNextPageParam: nextProductPage,
     placeholderData: keepPreviousData,
   });
 

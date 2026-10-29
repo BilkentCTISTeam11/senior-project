@@ -2,6 +2,8 @@ export * from './polygon';
 export * from './offset';
 export * from './geometry';
 export * from './raisedAreas';
+export * from './ceilingAreas';
+export * from './structures';
 export * from './extrude';
 export * from './validation';
 export * from './walkway';
@@ -10,4 +12,24 @@ export * from './walkthrough';
 export * from './visibility';
 export * from './lighting';
 export * from './snap';
+export * from './openingCollision';
+export * from './geometricSize';
+export * from './openings';
+export * from './openingProducts';
+export * from './structureOpenings';
+export * from './curtainRails';
 export * from './elevation';
+
+export * from './anchors';
+export * from './recessMetadata';
+export * from './recessPlacement';
+export * from './productDims';
+export * from './mountRules';
+export * from './wallMount';
+export * from './wallReproject';
+
+export * from './surfaceSupport';
+export * from './surfaceBindings';
+
+export * from './surfacePlacement';
+export * from './surfaces';

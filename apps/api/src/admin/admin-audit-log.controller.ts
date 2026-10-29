@@ -16,7 +16,7 @@ class AuditFilterQuery {
   @MaxLength(200)
   action?: string;
 
-  @ApiPropertyOptional({ description: 'vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report' })
+  @ApiPropertyOptional({ description: 'vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review' })
   @IsOptional()
   @IsString()
   @MaxLength(40)

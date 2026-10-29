@@ -43,6 +43,9 @@ model User {
   updatedAt      DateTime @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
 
+  designShares DesignShare[]
+  createdCopyInvites DesignCopyInvite[] @relation("CopyInviteCreator")
+  usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
   vendorProfile VendorProfile?
   subscriptions UserSubscription[]
   consents      UserConsent[]
@@ -61,6 +64,8 @@ model User {
   vendorMembership VendorMember?
   adminMember   AdminMember?
   messageReports MessageReport[] @relation("MessageReportReporter")
+
+  catalogImportVendor CatalogImportVendor?
 
   @@map("users")
 }
@@ -298,6 +303,8 @@ model VendorProfile {
   aiUsage      VendorAiUsage[]
   documents    VendorDocument[]
 
+  catalogImportVendor CatalogImportVendor?
+
   @@index([status])
   @@map("vendor_profiles")
 }
@@ -350,10 +357,27 @@ model StoreLocation {
 
   @@index([vendorId])
   @@index([city])
+  @@index([geom(ops: raw("gist_geography_ops"))], type: Gist, map: "store_locations_geom_idx")
   @@map("store_locations")
 }
 
 // ───────────────────────────── Catalog (CAT / VND / AST) ─────────────────────────────
+
+enum RoomType {
+  LIVING
+  DINING
+  KITCHEN
+  BEDROOM
+  KIDS
+  BATHROOM
+  WC
+  HALLWAY
+  STUDY
+  LAUNDRY
+  OUTDOOR
+  OFFICE
+  RETAIL
+}
 
 model Category {
   id        String  @id @default(uuid(7))
@@ -361,6 +385,7 @@ model Category {
   name      String
   /// English name (taxonomy is translated; vendor content is not). Null falls back to `name`.
   nameEn    String? @map("name_en")
+  roomTypes RoomType[] @default([]) @map("room_types")
   slug      String  @unique
   depth     Int     @default(0) // 0..2 (FR-CAT-01: three levels)
   sortOrder Int     @default(0) @map("sort_order")
@@ -428,6 +453,11 @@ model CategoryPlacementRule {
   defaultAnchor  AnchorType   @map("default_anchor")
   defaultFixture FixtureType  @default(NONE) @map("default_fixture")
   allowedAnchors AnchorType[] @map("allowed_anchors")
+  carriesItems   Boolean      @default(false) @map("carries_items")
+  /// CV2-09a1: null = no category fallback; a positive depth (metres, 0 < d <= 1.5) is the fallback for authored RECTANGLE assets.
+  defaultRecessDepth Float?   @map("default_recess_depth")
+  /// CV2-09a1: may host recessed guests; independent of carriesItems.
+  acceptsRecessed    Boolean  @default(false) @map("accepts_recessed")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -502,6 +532,53 @@ enum FixtureType {
   SCONCE
 }
 
+enum ProductKind {
+  OBJECT
+  SURFACE
+}
+enum SurfaceTarget {
+  FLOOR
+  WALL
+  CEILING
+}
+enum SurfacePriceUnit {
+  M2
+  LITRE
+}
+enum OpeningProductType {
+  DOOR
+  WINDOW
+}
+enum OpeningOperation {
+  SINGLE_LEAF
+  DOUBLE_LEAF
+  SLIDING
+  FIXED
+  TILT_TURN
+}
+model ProductSurfaceSpec {
+  productId String @id @map("product_id")
+  targets SurfaceTarget[]
+  priceUnit SurfacePriceUnit @map("price_unit")
+  repeatWidth Float @map("repeat_width")
+  repeatHeight Float @map("repeat_height")
+  colorMapUrl String? @map("color_map_url")
+  normalMapUrl String? @map("normal_map_url")
+  roughnessMapUrl String? @map("roughness_map_url")
+  paintHex String? @map("paint_hex")
+  paintCode String? @map("paint_code")
+  coverageM2PerLitre Float? @map("coverage_m2_per_litre")
+  coats Int @default(2)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_surface_specs")
+}
+model ProductOpeningSpec {
+  productId String @id @map("product_id")
+  openingType OpeningProductType @map("opening_type")
+  operation OpeningOperation
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_opening_specs")
+}
 model Product {
   id           String        @id @default(uuid(7))
   vendorId     String        @map("vendor_id")
@@ -512,6 +589,8 @@ model Product {
   price        Decimal       @db.Decimal(12, 2)
   currency     String        @default("TRY")
   /// Dimensions in metres (CON-07). Fixed per product; variants share them (FR-VND-06).
+  /// For a SURFACE product these are placeholders (1 x 1 x 0.01); the real tile size is the spec's repeat_width/height
+  /// (CV2-03r). products_dims_positive_finite requires positive finite values for every row.
   width        Float
   depth        Float
   height       Float
@@ -530,6 +609,9 @@ model Product {
   minStock     Int?          @map("min_stock")
   leadTimeDays Int?          @map("lead_time_days")
   status       ProductStatus @default(DRAFT)
+  /// A bundle has no 3D model of its own — `addBundle` places each `BundleMember` as its own
+  /// independent `PlacedItem` (task 19); width/depth/height are informational only.
+  isBundle     Boolean       @default(false) @map("is_bundle")
   averageScore Decimal       @default(0) @map("average_score") @db.Decimal(3, 2)
   reviewCount  Int           @default(0) @map("review_count")
   viewCount    Int           @default(0) @map("view_count")
@@ -555,24 +637,36 @@ model Product {
   takedownReason   String?   @map("takedown_reason")
   takenDownById    String?   @map("taken_down_by_id")
 
-  vendor       VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  category     Category           @relation(fields: [categoryId], references: [id])
-  variants     ProductVariant[]
-  images       ProductImage[]
-  assets       Asset3D[]
-  modelRequests ModelRequest[]
-  reviews      ProductReview[]
-  campaigns    CampaignProduct[]
-  questions    ProductQuestion[]
-  inquiries    InquiryThread[]
-  interactions InteractionEvent[]
-  favoritedBy  Favorite[]
+  /// Identity, immutable after creation (products_kind_immutable, CV2-03r). OBJECT is the placeable catalogue item;
+  /// SURFACE is a finish sold per area or litre and has exactly one `surface` spec (deferred consistency trigger).
+  kind ProductKind @default(OBJECT)
+  surface ProductSurfaceSpec?
+  opening ProductOpeningSpec?
+
+  vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  category        Category           @relation(fields: [categoryId], references: [id])
+  variants        ProductVariant[]
+  images          ProductImage[]
+  assets          Asset3D[]
+  modelRequests   ModelRequest[]
+  reviews         ProductReview[]
+  campaigns       CampaignProduct[]
+  questions       ProductQuestion[]
+  inquiries       InquiryThread[]
+  interactions    InteractionEvent[]
+  favoritedBy     Favorite[]
+  /// This product's own members, when `isBundle` (task 19).
+  bundleMembers   BundleMember[]     @relation("BundleMembers")
+  /// The bundles this product is a member of.
+  memberOfBundles BundleMember[]     @relation("MemberOfBundles")
+  catalogSourceProduct CatalogSourceProduct?
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
   @@index([categoryId, status])
   @@index([status, createdAt])
   @@index([status, contentUpdatedAt])
+  @@index([searchVector(ops: raw("tsvector_ops"))], type: Gin, map: "products_search_vector_idx")
   @@map("products")
 }
 
@@ -580,6 +674,33 @@ enum VariantType {
   MATERIAL
   COLOUR
   FINISH
+}
+
+/**
+ * One product's fixed, vendor-defined placement inside a bundle (task 19, "ürün takımları" —
+ * e.g. a bed base + a sofa set): offsets are a flat x/y/z (metres) plus a rotation delta (radians)
+ * added to wherever the bundle is dropped in the room. Deliberately not "real" surface-stacking
+ * physics (that's `PlacedItem.parentItemId` + `AnchorType.SURFACE`, a separate, still-incomplete
+ * mechanism) — once placed, every member is an ordinary independent `PlacedItem` with no memory of
+ * having come from a bundle, movable/replaceable/deletable on its own.
+ */
+model BundleMember {
+  id              String @id @default(uuid(7))
+  bundleProductId String @map("bundle_product_id")
+  memberProductId String @map("member_product_id")
+  offsetX         Float  @default(0) @map("offset_x")
+  offsetY         Float  @default(0) @map("offset_y")
+  offsetZ         Float  @default(0) @map("offset_z")
+  rotationDelta   Float  @default(0) @map("rotation_delta")
+  sortOrder       Int    @default(0) @map("sort_order")
+
+  bundleProduct Product @relation("BundleMembers", fields: [bundleProductId], references: [id], onDelete: Cascade)
+  memberProduct Product @relation("MemberOfBundles", fields: [memberProductId], references: [id], onDelete: Cascade)
+
+  @@unique([bundleProductId, memberProductId])
+  @@index([bundleProductId])
+  @@index([memberProductId])
+  @@map("bundle_members")
 }
 
 model ProductVariant {
@@ -620,6 +741,8 @@ model ProductImage {
   createdAt             DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  catalogSourceImage CatalogSourceImage?
 
   @@index([productId, sortOrder])
   @@map("product_images")
@@ -668,6 +791,11 @@ model Asset3D {
   boundsWidth      Float?            @map("bounds_width")
   boundsDepth      Float?            @map("bounds_depth")
   boundsHeight     Float?            @map("bounds_height")
+  heightMap        Json?             @map("height_map")
+  /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
+  recessDepth      Float?            @map("recess_depth")
+  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  recessShape      String?           @map("recess_shape")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")
@@ -680,6 +808,8 @@ model Asset3D {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  catalogSourceModel CatalogSourceModel?
+
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
@@ -689,6 +819,14 @@ enum ReviewStatus {
   PUBLISHED
   /// Hidden by an admin after a report was upheld (V22).
   HIDDEN
+  /// Removed for good by an admin: never shown or counted, cannot be restored; the row stays for the audit trail.
+  REMOVED
+}
+
+/// Who filed a review report: the reviewed store, or a signed-in customer.
+enum ReportSource {
+  VENDOR
+  USER
 }
 
 enum ReplyStatus {
@@ -711,6 +849,8 @@ model ProductReview {
   rating    Int
   body      String
   status    ReviewStatus @default(PUBLISHED)
+  /// Set when the author edits the review.
+  editedAt  DateTime?    @map("edited_at")
   createdAt DateTime     @default(now()) @map("created_at")
 
   product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -734,6 +874,8 @@ model StoreReview {
   responseSpeed Int?         @map("response_speed")
   body          String
   status        ReviewStatus @default(PUBLISHED)
+  /// Set when the author edits the review.
+  editedAt      DateTime?    @map("edited_at")
   createdAt     DateTime     @default(now()) @map("created_at")
 
   vendor  VendorProfile  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -777,6 +919,7 @@ model ReviewReport {
   storeReviewId   String?      @map("store_review_id")
   vendorId        String       @map("vendor_id")
   reporterId      String       @map("reporter_id")
+  source          ReportSource @default(VENDOR)
   reason          String
   status          ReportStatus @default(OPEN)
   decidedAt       DateTime?    @map("decided_at")
@@ -786,6 +929,7 @@ model ReviewReport {
   productReview ProductReview? @relation(fields: [productReviewId], references: [id], onDelete: Cascade)
   storeReview   StoreReview?   @relation(fields: [storeReviewId], references: [id], onDelete: Cascade)
 
+  @@index([reporterId, status])
   @@index([vendorId, status])
   @@map("review_reports")
 }
@@ -991,6 +1135,8 @@ model Design {
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
   messages Message[]
+  shares DesignShare[]
+  copyInvites DesignCopyInvite[]
 
   @@index([userId])
   @@index([roomId])
@@ -1147,6 +1293,36 @@ model TenantAccessLog {
 
   @@index([actorUserId, createdAt])
   @@map("tenant_access_logs")
+}
+
+model DesignShare {
+  id String @id @default(uuid(7))
+  designId String @map("design_id")
+  tokenHash String @unique @map("token_hash")
+  createdById String @map("created_by_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime? @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  @@index([designId])
+  @@map("design_shares")
+}
+
+model DesignCopyInvite {
+  id String @id @default(uuid(7))
+  designId String @map("design_id")
+  codeHash String @unique @map("code_hash")
+  createdById String @map("created_by_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+  usedAt DateTime? @map("used_at")
+  usedById String? @map("used_by_id")
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+  createdBy User @relation("CopyInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  usedBy User? @relation("CopyInviteUser", fields: [usedById], references: [id], onDelete: SetNull)
+  @@index([designId])
+  @@map("design_copy_invites")
 }
 
 enum VendorDocumentKind {
@@ -1414,4 +1590,114 @@ model VendorAiUsage {
 
   @@index([vendorId, createdAt])
   @@map("vendor_ai_usage")
+}
+
+/// CV2-05b-2: provenance of catalogue rows written by the seed importer.
+/// Batches are kept after rollback (status ROLLED_BACK) so every RESTRICT FK stays answerable.
+model CatalogImportBatch {
+  id              String    @id
+  kind            String
+  status          String
+  profile         String
+  toolCommit      String    @map("tool_commit")
+  planSha256      String    @map("plan_sha256")
+  uploadPlanSha256 String   @map("upload_plan_sha256")
+  manifestsSha256 String    @map("manifests_sha256")
+  registrySha256  String    @map("registry_sha256")
+  reportSha256    String    @map("report_sha256")
+  selectionSha256 String    @map("selection_sha256")
+  metadataSha256  String?   @map("metadata_sha256")
+  counts          Json
+  refBatchId      String?   @map("ref_batch_id")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  rolledBackAt    DateTime? @map("rolled_back_at") @db.Timestamptz
+
+  refBatch CatalogImportBatch?  @relation("ImportBatchRef", fields: [refBatchId], references: [id], onDelete: Restrict)
+  children CatalogImportBatch[] @relation("ImportBatchRef")
+  vendors  CatalogImportVendor[]
+  products CatalogSourceProduct[]
+  models   CatalogSourceModel[]
+
+  @@map("catalog_import_batches")
+}
+
+model CatalogImportVendor {
+  id              String   @id
+  batchId         String   @map("batch_id")
+  slug            String   @unique
+  userId          String   @unique @map("user_id")
+  vendorProfileId String   @unique @map("vendor_profile_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  batch  CatalogImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  user   User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  vendor VendorProfile      @relation(fields: [vendorProfileId], references: [id], onDelete: Restrict)
+
+  @@map("catalog_import_vendors")
+}
+
+model CatalogSourceProduct {
+  id                String  @id
+  batchId           String  @map("batch_id")
+  source            String
+  productKey        String  @map("product_key")
+  familyOriginalKey String? @map("family_original_key")
+  productId         String  @unique @map("product_id")
+
+  batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  models  CatalogSourceModel[]
+
+  @@unique([source, productKey])
+  @@index([batchId], map: "catalog_source_products_batch_idx")
+  @@map("catalog_source_products")
+}
+
+model CatalogSourceModel {
+  id              String  @id
+  batchId         String  @map("batch_id")
+  sourceProductId String  @map("source_product_id")
+  modelKey        String  @unique @map("model_key")
+  upstreamItemId  String? @map("upstream_item_id")
+  assetId         String  @unique @map("asset_id")
+  categorySlug    String  @map("category_slug")
+  mount           String
+  recordSha256    String  @map("record_sha256")
+  /// Always NULL for rows written by 05b (R2-4): the un-debranded source name stays out of the repo.
+  privateName     String? @map("private_name")
+  licence         Json
+  attribution     String
+  licenceId       String  @map("licence_id")
+  licenceUrl      String  @map("licence_url")
+  author          String
+  changes         String
+  photoProvenance Json?   @map("photo_provenance")
+  scaleEvidence   String  @map("scale_evidence")
+  derivation      Json
+
+  batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  sourceProduct CatalogSourceProduct @relation(fields: [sourceProductId], references: [id], onDelete: Restrict)
+  asset         Asset3D              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  images        CatalogSourceImage[]
+
+  @@index([batchId], map: "catalog_source_models_batch_idx")
+  @@map("catalog_source_models")
+}
+
+model CatalogSourceImage {
+  id             String @id
+  sourceModelId  String @map("source_model_id")
+  sha256         String
+  role           String
+  productImageId String @unique @map("product_image_id")
+  licence        Json
+  author         String
+  sourceUrl      String @map("source_url")
+  changes        String
+
+  sourceModel CatalogSourceModel @relation(fields: [sourceModelId], references: [id], onDelete: Restrict)
+  image       ProductImage       @relation(fields: [productImageId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceModelId, sha256])
+  @@map("catalog_source_images")
 }

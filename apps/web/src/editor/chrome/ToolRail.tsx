@@ -1,11 +1,12 @@
 import {
   BrickWall,
+  Columns3,
   DoorOpen,
-  Flower2,
   LayoutGrid,
   Lightbulb,
   type LucideIcon,
   Paintbrush,
+  PanelTop,
   Plus,
   Ruler,
   SlidersHorizontal,
@@ -23,9 +24,10 @@ type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
   { key: 'wall', Icon: BrickWall, labelKey: 'editor.wall' },
+  { key: 'ceiling', Icon: PanelTop, labelKey: 'editor.ceiling' },
   { key: 'openings', Icon: DoorOpen, labelKey: 'editor.openings' },
+  { key: 'structures', Icon: Columns3, labelKey: 'editor.structures.title' },
   { key: 'lighting', Icon: Lightbulb, labelKey: 'editor.lighting' },
-  { key: 'decor', Icon: Flower2, labelKey: 'editor.decor' },
 ];
 
 const MEASUREMENT_OPTIONS: { kind: MeasurementKind; labelKey: string }[] = [
@@ -74,24 +76,28 @@ function MeasurementsMenu() {
 }
 
 /**
- * Right edge of the editor: one "Özelleştir" dropdown that groups the room / decoration tools, and
+ * Right edge of the editor: one "Özelleştir" dropdown that groups the room tools, and
  * the always-visible "Ürün ekle" button (the primary action stays one tap away). Both buttons are
  * light and turn dark while pressed / open. A tool opens its panel to the left of these controls;
- * choosing it again closes the panel.
+ * choosing a room tool again closes its panel; catalog shortcuts start a fresh branch. From md up
+ * the panel floats over the same area as the menu, so
+ * the rail sits above it (z-30 over the panel's z-20): with a panel open, the menu stays clickable.
  */
 export function ToolRail() {
   const { t } = useTranslation();
   const sheet = useEditorStore((s) => s.sheet);
   const mode = useEditorStore((s) => s.cameraMode);
   const openSheet = useEditorStore((s) => s.openSheet);
+  const openCatalog = useEditorStore((s) => s.openCatalog);
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
 
+  // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
   return (
     <div
       role="group"
       aria-label={t('editor.tools')}
-      className="absolute right-3 top-[76px] z-10 flex flex-col items-end gap-3 md:right-8 md:top-[104px] md:gap-4"
+      className="absolute right-3 top-[76px] z-10 flex flex-col items-end gap-3 md:right-8 md:top-[104px] md:z-30 md:gap-4"
     >
       <DropdownMenu
         label={t('editor.customization')}
@@ -105,7 +111,6 @@ export function ToolRail() {
                 key={key}
                 icon={<Icon className="size-4 text-ink-500" aria-hidden />}
                 active={sheet === key}
-                disabled={!canPlace && key === 'decor'}
                 onClick={() => {
                   openSheet(sheet === key ? null : key);
                   close();
@@ -133,7 +138,7 @@ export function ToolRail() {
         label={t('editor.addProduct')}
         active={catalogOpen}
         disabled={!canPlace}
-        onClick={() => openSheet(catalogOpen ? null : 'catalog')}
+        onClick={() => openCatalog()}
       >
         <Plus className="size-5" aria-hidden />
       </Fab>

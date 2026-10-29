@@ -1,0 +1,1526 @@
+{
+  "schemaVersion": 1,
+  "roles": {
+    "kanepe": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "koltuk": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "berjer": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "puf": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "moduler-kanepe": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "armut-koltuk": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "set": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "yemek-masasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "sehpa": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "yan-sehpa": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "calisma-masasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "toplanti-masasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "bar-arabasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "sandalye": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "calisma-koltugu": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "misafir-sandalyesi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "tabure": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "yatak": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "komodin": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "gardirop": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "sifonyer": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "makyaj-masasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "yatak-basligi": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "kitaplik": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "duvar-rafi": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": true
+    },
+    "tv-unitesi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "vitrin": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "ayakkabilik-portmanto": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "konsol-dresuar": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "dolap": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "avize-sarkit": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "plafonyer": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "spot": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "ray-spot": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "panel-armatur": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "lambader": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "masa-lambasi": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "duvar-aplik": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "led-serit": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "hali": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "perde": {
+      "role": "opening",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "stor": {
+      "role": "opening",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "ayna": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "tablo": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "bitki": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "surface"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "vazo-obje": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "duvar-saati": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "kutu-sepet": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "surface"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "buzdolabi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "firin": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "ocak": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "davlumbaz": {
+      "role": "object",
+      "mounts": [
+        "wall",
+        "ceiling"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        },
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "bulasik-makinesi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "mikrodalga": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "camasir-makinesi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "kurutma-makinesi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "su-sebili": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "kucuk-ev-aleti": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "supurge": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "televizyon": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "wall",
+        "surface"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "monitor": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "bilgisayar-yazici": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "ses-sistemi": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "surface"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "guvenlik-dedektor": {
+      "role": "object",
+      "mounts": [
+        "ceiling",
+        "wall"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "klima": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "petek": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "kombi": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "termosifon": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "tavan-vantilatoru": {
+      "role": "object",
+      "mounts": [
+        "ceiling"
+      ],
+      "defaultMount": "ceiling",
+      "originRules": {
+        "ceiling": {
+          "abo": null,
+          "renoda-fixture": null,
+          "renoda-sam3d": null
+        }
+      },
+      "carriesItems": false
+    },
+    "vantilator": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "lavabo-dolabi": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "wall"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": true
+    },
+    "aynali-dolap": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "klozet": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "dusakabin": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "kuvet": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "havlupan": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "batarya": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "lavabo": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "mutfak-dolabi": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "wall"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": true
+    },
+    "tezgah": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": true
+    },
+    "evye": {
+      "role": "object",
+      "mounts": [
+        "surface"
+      ],
+      "defaultMount": "surface",
+      "originRules": {
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "yazi-tahtasi": {
+      "role": "object",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "bolme-paneli": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "bahce-mobilyasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "semsiye-tente": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "wall"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "cocuk-karyolasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "ranza": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "besik": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "cocuk-mobilyasi": {
+      "role": "object",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "kapi": {
+      "role": "opening",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "opening-bottom-centre",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "pencere": {
+      "role": "opening",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "opening-bottom-centre",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "kornis": {
+      "role": "opening",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "boya": {
+      "role": "material",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "parke": {
+      "role": "material",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "fayans": {
+      "role": "material",
+      "mounts": [
+        "floor"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    },
+    "duvar-kagidi": {
+      "role": "material",
+      "mounts": [
+        "wall"
+      ],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      },
+      "carriesItems": false
+    },
+    "kirlent": {
+      "role": "object",
+      "mounts": [
+        "floor",
+        "surface"
+      ],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      },
+      "carriesItems": false
+    }
+  }
+}

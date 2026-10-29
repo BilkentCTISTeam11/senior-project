@@ -5,8 +5,10 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { MediaViewer } from '../components/catalog/MediaViewer';
+import { ProductCreditsSection } from '../components/catalog/CreditLines';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
+import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { cn } from '../lib/cn';
@@ -34,6 +36,8 @@ export function ProductPage() {
   const price = p.price + (variant?.priceDelta ?? 0);
   const image = p.images[imageIndex] ?? p.images[0];
   const primaryLocation = p.vendor.locations[0];
+  // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
+  const canInquire = p.vendor.contactPrefs?.inquiry !== false;
 
   return (
     <article className="pb-28 md:pb-8">
@@ -160,24 +164,62 @@ export function ProductPage() {
 
           <p className="whitespace-pre-line text-sm text-ink-700">{p.description || '—'}</p>
 
-          <div className="hidden gap-3 md:grid md:grid-cols-2">
+          {p.isBundle && p.bundleMembers.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium text-ink-500">
+                {t('catalog.bundleContents', { count: p.bundleMembers.length })}
+              </p>
+              <ul className="space-y-2">
+                {p.bundleMembers.map((member) => (
+                  <li
+                    key={member.product.id}
+                    className="flex items-center gap-3 rounded-xl border border-ink-200 p-2"
+                  >
+                    <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-ink-100">
+                      {member.product.thumbnailUrl && (
+                        <img
+                          src={member.product.thumbnailUrl}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{member.product.name}</p>
+                      <p className="text-xs text-ink-500">
+                        {Math.round(member.product.width * 100)}×
+                        {Math.round(member.product.depth * 100)}×
+                        {Math.round(member.product.height * 100)} cm
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div
+            className={cn('hidden gap-3 md:grid', canInquire ? 'md:grid-cols-2' : 'md:grid-cols-1')}
+          >
             <Button
               size="sm"
               className="h-10 rounded-lg"
-              disabled={!p.asset}
-              title={p.asset ? undefined : t('catalog.no3dCannotPlace')}
+              disabled={!p.asset && !p.isBundle}
+              title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
               onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
             >
               {t('catalog.placeInRoom')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-10 rounded-lg"
-              onClick={() => navigate(`/messages/new?product=${p.slug}`)}
-            >
-              {t('catalog.askVendor')}
-            </Button>
+            {canInquire && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-10 rounded-lg"
+                onClick={() => navigate(`/messages/new?product=${p.slug}`)}
+              >
+                {t('catalog.askVendor')}
+              </Button>
+            )}
           </div>
 
           {(p.materials.length > 0 || p.colours.length > 0) && (
@@ -207,9 +249,11 @@ export function ProductPage() {
               <ExternalLink className="size-4" aria-hidden /> {t('catalog.vendorSite')}
             </a>
           )}
-          <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
+          <ProductCreditsSection slug={p.slug} />
         </div>
       </div>
+
+      <ReviewsSection kind="product" refId={p.id} average={p.averageScore} count={p.reviewCount} />
 
       {p.otherFromVendor.length > 0 && (
         <section className="mt-10">
@@ -225,19 +269,21 @@ export function ProductPage() {
         <div className="flex gap-3">
           <Button
             block
-            disabled={!p.asset}
-            title={p.asset ? undefined : t('catalog.no3dCannotPlace')}
+            disabled={!p.asset && !p.isBundle}
+            title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
             onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
           >
             {t('catalog.placeInRoom')}
           </Button>
-          <Button
-            block
-            variant="secondary"
-            onClick={() => navigate(`/messages/new?product=${p.slug}`)}
-          >
-            {t('catalog.askVendor')}
-          </Button>
+          {canInquire && (
+            <Button
+              block
+              variant="secondary"
+              onClick={() => navigate(`/messages/new?product=${p.slug}`)}
+            >
+              {t('catalog.askVendor')}
+            </Button>
+          )}
         </div>
       </div>
 

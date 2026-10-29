@@ -1,9 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import {
+  ceilingFrameOpenPolygon,
   doorSwingPolygon,
   footprintCorners,
+  geometricSize,
   placedItemRotationY,
   polygonArea,
+  structureCorners,
   wallsOf,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
@@ -18,11 +21,13 @@ export function FloorPlanView() {
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const readOnly = useEditorStore((s) => s.readOnly);
   const selectedId = useEditorStore((s) => s.selectedId);
   const select = useEditorStore((s) => s.select);
   const validation = useEditorStore((s) => s.validation);
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
+  const structureDrafts = useEditorStore((s) => s.structureDrafts);
 
   if (!room || !scene) return null;
 
@@ -88,6 +93,61 @@ export function FloorPlanView() {
             </text>
           </g>
         ))}
+        {room.ceilingAreas.map((dropped) => (
+          <g key={dropped.id} data-testid="ceiling-area-plan">
+            <rect
+              x={dropped.x}
+              y={dropped.z}
+              width={dropped.width}
+              height={dropped.depth}
+              fill="#c9d8e8"
+              fillOpacity={0.7}
+              stroke="#3a5f86"
+              strokeWidth={0.045}
+              strokeDasharray="0.15 0.1"
+            />
+            <text
+              x={dropped.x + dropped.width / 2}
+              y={dropped.z + dropped.depth / 2}
+              fontSize={0.2}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="#1e3a56"
+            >
+              {t('editor.ceilingArea.planLabel', { height: Math.round(dropped.elevation * 100) })}
+            </text>
+          </g>
+        ))}
+        {room.ceilingFrame &&
+          (() => {
+            const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
+            if (!open) return null;
+            const cx = open.reduce((sum, [x]) => sum + x, 0) / open.length;
+            const cz = open.reduce((sum, [, z]) => sum + z, 0) / open.length;
+            return (
+              <g data-testid="ceiling-frame-plan">
+                <polygon
+                  points={open.map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  stroke="#3a5f86"
+                  strokeWidth={0.045}
+                  strokeDasharray="0.15 0.1"
+                />
+                <text
+                  x={cx}
+                  y={cz}
+                  fontSize={0.2}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#1e3a56"
+                >
+                  {t('editor.ceilingFrame.planLabel', {
+                    height: Math.round(room.ceilingFrame.elevation * 100),
+                  })}
+                </text>
+              </g>
+            );
+          })()}
         {/* Wall lengths (FR-DSN-18) */}
         {walls.map((w) => {
           const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;
@@ -136,6 +196,20 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* Columns and interior walls (task 40): solid, drawn like the room's wall line. */}
+        {(structureDrafts ?? room.structures ?? []).map((s) => (
+          <polygon
+            key={s.id}
+            data-testid="structure-plan"
+            data-kind={s.kind}
+            points={structureCorners(s)
+              .map((p) => p.join(','))
+              .join(' ')}
+            fill="#5f574d"
+            stroke="#1f1b16"
+            strokeWidth={0.02}
+          />
+        ))}
         {/* Captured objects (proxies) */}
         {room.capturedObjects
           .filter((c) => c.visible)
@@ -162,11 +236,12 @@ export function FloorPlanView() {
         {scene.items.map((item) => {
           const p = products[item.productId];
           if (!p) return null;
+          const size = geometricSize(p);
           const pts = footprintCorners({
             cx: item.position.x,
             cz: item.position.z,
-            width: p.width,
-            depth: p.depth,
+            width: size.width,
+            depth: size.depth,
             rotationY: placedItemRotationY(item, poly),
           });
           const sel = item.id === selectedId;
@@ -174,7 +249,7 @@ export function FloorPlanView() {
             (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
           );
           return (
-            <g key={item.id} onClick={() => select(item.id)} className="cursor-pointer">
+            <g key={item.id} onClick={readOnly ? undefined : () => select(item.id)} className={readOnly ? undefined : "cursor-pointer"}>
               <polygon
                 points={pts.map((q) => q.join(',')).join(' ')}
                 fill={sel ? 'rgba(201,100,58,0.35)' : 'rgba(31,27,22,0.12)'}
@@ -190,8 +265,8 @@ export function FloorPlanView() {
                 fill="#1f1b16"
               >
                 {measurements.dimensions
-                  ? formatDims(p)
-                  : `${Math.round(p.width * 100)}×${Math.round(p.depth * 100)}`}
+                  ? formatDims(size)
+                  : `${Math.round(size.width * 100)}×${Math.round(size.depth * 100)}`}
               </text>
             </g>
           );

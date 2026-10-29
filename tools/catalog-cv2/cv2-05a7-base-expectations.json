@@ -1,0 +1,197 @@
+{
+  "schema": "keyif.cv2-05a7-base-expectations/1",
+  "source": "ai-server ~/catalog-assets/a09-20261026/final-v1/final-manifest-v1.jsonl (read 2026-10-27, read-only)",
+  "items": {
+    "basin-countertop-rect": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "basin-pedestal": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "bin-steel-50l": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "coffee-machine-espresso": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "coffee-maker-drip": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "fan-tower": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "faucet-basin": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "fixture-hob-ceramic-60": {
+      "status": "quarantined",
+      "reasons": [
+        "excluded_binding",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "selection_difference"
+      ]
+    },
+    "fixture-hob-gas-60": {
+      "status": "quarantined",
+      "reasons": [
+        "excluded_binding",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "selection_difference"
+      ]
+    },
+    "hob-ceramic-77": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "hob-induction-portable": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "split-ac-indoor": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "toaster-oven": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "tv-40-stand": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    },
+    "water-heater-instant-3l": {
+      "status": "quarantined",
+      "reasons": [
+        "a02_fit_failed",
+        "final_a01_missing",
+        "scale_basis_missing"
+      ],
+      "flags": [
+        "image_set_pending",
+        "sam_room_render_pending",
+        "selection_difference"
+      ]
+    }
+  }
+}

@@ -48,7 +48,7 @@ export function VendorSettingsPage() {
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="w-full min-w-0 md:w-auto md:flex-1">
           <h1 className="text-[32px] font-bold leading-10 tracking-tight text-ink-950">
             {t('vendorTeam.title')}
           </h1>

@@ -25,3 +25,9 @@ ALTER TABLE "favorites" ADD CONSTRAINT "favorites_user_id_fkey" FOREIGN KEY ("us
 
 -- AddForeignKey
 ALTER TABLE "favorites" ADD CONSTRAINT "favorites_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Prisma's schema diff drops these two because they are raw SQL indexes (GIN/GiST), not declared
+-- via `@@index` — recreate them so catalog search and geo queries keep their indexes.
+CREATE INDEX products_search_vector_idx ON products USING GIN ("searchVector");
+
+CREATE INDEX store_locations_geom_idx ON store_locations USING GIST (geom);

@@ -25,30 +25,52 @@ export function insidePolygonWithMargin(
   return true;
 }
 
+/** True when the point keeps `margin` from a convex obstacle outline (and is not inside it). */
+function clearOfObstacle(point: Vec2, obstacle: readonly Vec2[], margin: number): boolean {
+  if (pointInPolygon(point, obstacle)) return false;
+  for (let i = 0; i < obstacle.length; i++) {
+    if (
+      distancePointToSegment(point, obstacle[i]!, obstacle[(i + 1) % obstacle.length]!) <
+      margin - 1e-9
+    )
+      return false;
+  }
+  return true;
+}
+
 /**
  * Constrain a move from `from` (assumed valid) to `to`. Returns `to` when it is inside the
- * margin-shrunk room; otherwise tries sliding the motion along each wall direction (so walking
- * diagonally into a wall glides along it) and returns the best valid candidate, or `from`.
+ * margin-shrunk room and clear of every obstacle (columns and interior walls, task 40); otherwise
+ * tries sliding the motion along each wall or obstacle edge direction (so walking diagonally into a
+ * wall glides along it) and returns the best valid candidate, or `from`.
  */
 export function clampMoveToPolygon(
   from: Vec2,
   to: Vec2,
   polygon: readonly Vec2[],
   margin = WALK_MARGIN,
+  obstacles: readonly (readonly Vec2[])[] = [],
 ): Vec2 {
-  if (insidePolygonWithMargin(to, polygon, margin)) return to;
+  const valid = (p: Vec2) =>
+    insidePolygonWithMargin(p, polygon, margin) &&
+    obstacles.every((o) => clearOfObstacle(p, o, margin));
+  if (valid(to)) return to;
   const dx = to[0] - from[0];
   const dz = to[1] - from[1];
   const wanted = Math.hypot(dx, dz);
   if (wanted < 1e-9) return from;
   let best: Vec2 = from;
   let bestProgress = 0;
-  for (const w of wallsOf(polygon)) {
+  const directions: Vec2[] = [
+    ...wallsOf(polygon).map((w) => w.dir),
+    ...obstacles.flatMap((o) => wallsOf(o).map((w) => w.dir)),
+  ];
+  for (const dir of directions) {
     // Slide: keep only the motion component along this wall.
-    const along = dx * w.dir[0] + dz * w.dir[1];
+    const along = dx * dir[0] + dz * dir[1];
     if (Math.abs(along) < 1e-9) continue;
-    const candidate: Vec2 = [from[0] + w.dir[0] * along, from[1] + w.dir[1] * along];
-    if (!insidePolygonWithMargin(candidate, polygon, margin)) continue;
+    const candidate: Vec2 = [from[0] + dir[0] * along, from[1] + dir[1] * along];
+    if (!valid(candidate)) continue;
     // Progress = how much of the intended direction the slide preserves.
     const progress = (along * along) / wanted;
     if (progress > bestProgress) {

@@ -1,4 +1,4 @@
-import { ChevronLeft, Menu } from 'lucide-react';
+import { ChevronLeft, Menu, Share2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -100,7 +100,7 @@ function RoomNameField({ roomId }: { roomId: string }) {
  * It holds a text field, so it is a disclosure (button + `aria-expanded` + a plain group), not an
  * ARIA menu: everything in it stays in the Tab order and Escape returns focus to the button.
  */
-export function EditorMenu() {
+export function EditorMenu({ onShare }: { onShare?: () => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -152,6 +152,7 @@ export function EditorMenu() {
               />
             </label>
             {roomId && <RoomNameField key={roomId} roomId={roomId} />}
+            {onShare && <button type="button" className={itemClass} onClick={() => { setOpen(false); trigger.current?.focus(); onShare(); }}><Share2 className="size-4 text-ink-500" aria-hidden />{t('editor.share')}</button>}
             <Link to="/rooms" className={itemClass}>
               <ChevronLeft className="size-4 text-ink-500" aria-hidden />
               {t('editor.backToRooms')}

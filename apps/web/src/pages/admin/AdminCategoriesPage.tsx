@@ -13,6 +13,7 @@ import {
   type CategoryDetail,
   type CategoryField,
   type CategoryStatus,
+  type RoomType,
   FIELD_TYPES,
   type FieldInput,
   type FieldType,
@@ -31,6 +32,23 @@ import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const MAX_DEPTH = 2;
+const ROOM_TYPES: RoomType[] = ['LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY', 'OUTDOOR', 'OFFICE', 'RETAIL'];
+
+function RoomTypeChips({ value, onChange }: { value: RoomType[]; onChange: (value: RoomType[]) => void }) {
+  const { t } = useTranslation();
+  return (
+    <fieldset>
+      <legend className="mb-2 text-xs font-semibold text-ink-700">{t('admin.categories.roomTypes')}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {ROOM_TYPES.map((roomType) => (
+          <button key={roomType} type="button" aria-pressed={value.includes(roomType)} onClick={() => onChange(value.includes(roomType) ? value.filter((item) => item !== roomType) : [...value, roomType])} className={cn('rounded-full border px-2.5 py-1 text-xs', value.includes(roomType) ? 'border-copper-600 bg-copper-50 text-copper-700' : 'border-ink-200 text-ink-700')}>
+            {t(`roomType.${roomType}`)}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 const linkAction = 'text-xs font-semibold text-copper-600 hover:underline disabled:text-ink-300 disabled:no-underline';
 
 /** Product counts including everything beneath (a parent shows its whole branch, as in the public tree). */
@@ -148,6 +166,7 @@ function Tree({ rows, selectedId, onSelect }: { rows: AdminCategory[]; selectedI
               style={{ paddingLeft: 12 + r.depth * 16 }}
             >
               <span className={cn('min-w-0 flex-1 truncate', r.status === 'HIDDEN' && 'text-ink-500 line-through')}>{english && r.nameEn ? r.nameEn : r.name}</span>
+              <span className="whitespace-nowrap text-xs font-normal text-ink-500">{t('admin.categories.roomTypeCount', { count: r.roomTypes.length })}</span>
               {r.status === 'HIDDEN' && <StatusChip tone="neutral">{t('admin.categories.status.HIDDEN')}</StatusChip>}
               <span className="whitespace-nowrap text-xs font-normal text-ink-500">{t('admin.categories.productCount', { count: totals.get(r.id)?.products ?? 0 })}</span>
             </button>
@@ -178,7 +197,7 @@ function CategoryPanel({ id, rows, onDeleted }: { id: string; rows: AdminCategor
   }
   return (
     <div className="space-y-6">
-      <InfoCard key={[detail.data.name, detail.data.nameEn, detail.data.slug, detail.data.parentId, detail.data.status].join('|')} category={detail.data} row={row} rows={rows} onDeleted={onDeleted} />
+      <InfoCard key={[detail.data.name, detail.data.nameEn, detail.data.slug, detail.data.parentId, detail.data.status, ...detail.data.roomTypes].join('|')} category={detail.data} row={row} rows={rows} onDeleted={onDeleted} />
       <FieldsCard category={detail.data} />
     </div>
   );
@@ -201,6 +220,8 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
   const [slug, setSlug] = useState(category.slug);
   const [parentId, setParentId] = useState(category.parentId ?? '');
   const [status, setStatus] = useState<CategoryStatus>(category.status);
+  const [roomTypes, setRoomTypes] = useState<RoomType[]>(category.roomTypes);
+  const roomTypesChanged = roomTypes.length !== category.roomTypes.length || roomTypes.some((value) => !category.roomTypes.includes(value));
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const subtree = subtreeOf(rows, category.id);
@@ -215,7 +236,7 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
   };
   const slugOk = /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);
   const nameEnChanged = (nameEn.trim() || null) !== category.nameEn;
-  const dirty = name.trim() !== category.name || nameEnChanged || slug !== category.slug || (parentId || null) !== category.parentId || status !== category.status;
+  const dirty = roomTypesChanged || name.trim() !== category.name || nameEnChanged || slug !== category.slug || (parentId || null) !== category.parentId || status !== category.status;
   const valid = name.trim().length >= 2 && (nameEn.trim() === '' || nameEn.trim().length >= 2) && slugOk;
   const save = () =>
     update.mutate({
@@ -225,6 +246,7 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
       ...(slug !== category.slug ? { slug } : {}),
       ...((parentId || null) !== category.parentId ? { parentId: parentId || null } : {}),
       ...(status !== category.status ? { status } : {}),
+      ...(roomTypesChanged ? { roomTypes } : {}),
     });
   const deletable = row.products === 0 && row.children === 0;
   const total = rollUp(rows).get(category.id) ?? { products: 0, live: 0 };
@@ -269,6 +291,9 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
               </option>
             ))}
           </select>
+        </FormRow>
+        <FormRow label={t('admin.categories.roomTypes')}>
+          <AdminWrite><RoomTypeChips value={roomTypes} onChange={setRoomTypes} /></AdminWrite>
         </FormRow>
         <FormRow label={t('admin.categories.statusLabel')} htmlFor="cat-status">
           <select id="cat-status" value={status} onChange={(e) => setStatus(e.target.value as CategoryStatus)} className={adminControl}>
@@ -542,6 +567,7 @@ function CreateCategoryModal({
   const [name, setName] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [parentId, setParentId] = useState(defaultParent ?? '');
+  const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   const valid = name.trim().length >= 2 && (nameEn.trim() === '' || nameEn.trim().length >= 2);
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4">
@@ -552,7 +578,7 @@ function CreateCategoryModal({
         className="w-full max-w-[480px] space-y-4 rounded-[14px] border border-ink-200 bg-white p-5 shadow-xl"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) create.mutate({ name: name.trim(), nameEn: nameEn.trim() || null, parentId: parentId || null }, { onSuccess: (c) => onCreated(c.id) });
+          if (valid) create.mutate({ name: name.trim(), nameEn: nameEn.trim() || null, roomTypes, parentId: parentId || null }, { onSuccess: (c) => onCreated(c.id) });
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !create.isPending) onClose();
@@ -589,6 +615,7 @@ function CreateCategoryModal({
               ))}
           </select>
         </div>
+        <RoomTypeChips value={roomTypes} onChange={setRoomTypes} />
         <p className="text-xs text-ink-500">{t('admin.categories.newHint')}</p>
         {create.isError && (
           <p role="alert" className="text-sm text-danger-600">

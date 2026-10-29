@@ -51,7 +51,7 @@ function NewInquiry({ slug }: { slug?: string }) {
             : <Composer body={body} onChange={setDraft} sending={open.isPending} onSend={() => open.mutate({ productId: p.id, body: body.trim() }, {
               onSuccess: (detail) => router.replace({ pathname: '/messages/[id]', params: { id: detail.thread.id } }),
             })} />}
-        {open.isError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{t(open.error instanceof ApiError && open.error.code === 'NOT_FOUND' ? 'messages.createUnavailable'
+        {open.isError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{t(open.error instanceof ApiError && open.error.code === 'INQUIRY_DISABLED' ? 'messages.inquiryDisabled' : open.error instanceof ApiError && open.error.code === 'NOT_FOUND' ? 'messages.createUnavailable'
           : open.error instanceof ApiError && open.error.statusCode === 429 ? 'messages.rateLimited' : 'common.error')}</Text>}
       </>}
     </View>

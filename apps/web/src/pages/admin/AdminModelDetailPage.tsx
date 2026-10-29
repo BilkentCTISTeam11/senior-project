@@ -12,12 +12,14 @@ import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
 import { SubNav } from '../../admin/components/SubNav';
 import { formatDate } from '../../admin/format';
 import { productsNav } from '../../admin/nav';
-import { type AssetDetail, type AssetRow, formatMb, formatSize, useAssetDecision, useAssetDetail } from '../../admin/products.api';
+import { type AssetDetail, type AssetRow, formatMb, formatSize, useAssetDecision, useAssetDetail, useSetAssetRecess } from '../../admin/products.api';
 import { adminButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 import { assetReasonText } from '../../lib/assetReason';
+import { toErrorText } from '../../lib/errorText';
+import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
 
@@ -63,7 +65,10 @@ export function AdminModelDetailPage() {
     <AdminPage title={t('admin.models.detailTitle')} description={t('admin.models.detailSubtitle')} subNav={nav} actions={actions}>
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Viewer asset={a} />
-        <Report asset={a} />
+        <div className="space-y-6">
+          <Report asset={a} />
+          <RecessCard key={a.id} asset={a} />
+        </div>
       </div>
       <DecisionBar asset={a} />
     </AdminPage>
@@ -154,6 +159,27 @@ function Report({ asset: a }: { asset: AssetDetail }) {
   );
 }
 
+/** CV2-09a1: audited recess depth/shape edit for a version under review or already validated. */
+function RecessCard({ asset: a }: { asset: AssetDetail }) {
+  const { t } = useTranslation();
+  const save = useSetAssetRecess();
+  if (a.status !== 'ADMIN_REVIEW' && a.status !== 'VALIDATED') return null;
+  return (
+    <AdminCard>
+      <AdminWrite>
+        <AssetRecessControls
+          asset={{ id: a.id, updatedAt: a.updatedAt, recessDepth: a.recessDepth, recessShape: a.recessShape, boundsHeight: a.boundsHeight }}
+          editable
+          pending={save.isPending}
+          error={save.isError ? toErrorText(t, save.error) : null}
+          saved={save.isSuccess}
+          onSave={(body) => save.mutate({ id: a.id, ...body })}
+        />
+      </AdminWrite>
+    </AdminCard>
+  );
+}
+
 function DecisionBar({ asset: a }: { asset: AssetDetail }) {
   const { t } = useTranslation();
   const decide = useAssetDecision();
@@ -177,7 +203,7 @@ function DecisionBar({ asset: a }: { asset: AssetDetail }) {
         </div>
         <div className="flex flex-wrap gap-2.5">
           <AdminWrite>
-            <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve' })}>
+            <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve', expectedUpdatedAt: a.updatedAt })}>
               {t('admin.models.approve')}
             </Button>
           </AdminWrite>
@@ -191,7 +217,7 @@ function DecisionBar({ asset: a }: { asset: AssetDetail }) {
       <p className="mt-3 text-xs text-ink-500">{t(a.modelRequest ? 'admin.models.approveDelivers' : 'admin.models.rejectHint')}</p>
       {decide.isError && !rejecting && (
         <p role="alert" className="mt-2 text-sm text-danger-600">
-          {t('admin.decision.failed')}
+          {toErrorText(t, decide.error)}
         </p>
       )}
       {rejecting && (

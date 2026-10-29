@@ -9,7 +9,7 @@ import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
-import { InteractionType, type Prisma, ReplyStatus, ReportStatus, ReviewStatus, Role } from '../generated/prisma/client';
+import { InteractionType, type Prisma, ReplyStatus, ReportSource, ReportStatus, ReviewStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { ReviewsService } from './reviews.service';
@@ -66,6 +66,11 @@ class ListReportsQuery extends VendorPageQuery {
   @IsIn(['product', 'store'])
   type?: 'product' | 'store';
 
+  @ApiPropertyOptional({ enum: ReportSource, description: 'Only reports from stores or only from customers' })
+  @IsOptional()
+  @IsEnum(ReportSource)
+  source?: ReportSource;
+
   @ApiPropertyOptional({ enum: ['high'], description: 'Open longer than the sla.reportHours setting (A06 "Yüksek öncelik")' })
   @IsOptional()
   @IsIn(['high'])
@@ -89,7 +94,7 @@ const reviewContext = {
 } as const;
 
 /**
- * Review moderation (V22/V29, A06/A07/A21): vendor replies wait for approval, vendor reports wait for a decision.
+ * Review moderation (V22/V29, A06/A07/A21): vendor replies wait for approval, store and customer reports wait for a decision.
  * Every decision claims its record atomically and is written to the audit log in the same transaction.
  */
 @ApiTags('admin')
@@ -135,6 +140,7 @@ export class AdminReviewsController {
       ...(query.type === 'product' ? { productReviewId: { not: null } } : {}),
       ...(query.type === 'store' ? { storeReviewId: { not: null } } : {}),
       ...(query.priority === 'high' ? { createdAt: { lt: cutoff.before } } : {}),
+      ...(query.source ? { source: query.source } : {}),
     };
     const [items, total] = await Promise.all([
       this.prisma.reviewReport.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], ...pageArgs(query), include: reviewContext }),
@@ -169,10 +175,15 @@ export class AdminReviewsController {
     const target = report.productReviewId ? { productReviewId: report.productReviewId } : { storeReviewId: report.storeReviewId };
     const [review, allReports, vendor] = await Promise.all([
       this.reviewWithContext(report.productReviewId, report.storeReviewId),
-      this.prisma.reviewReport.findMany({ where: target, orderBy: { createdAt: 'asc' }, select: { id: true, reason: true, status: true, createdAt: true } }),
+      this.prisma.reviewReport.findMany({ where: target, orderBy: { createdAt: 'asc' }, select: { id: true, reason: true, status: true, source: true, createdAt: true } }),
       this.prisma.vendorProfile.findUnique({ where: { id: report.vendorId }, select: { id: true, companyName: true } }),
     ]);
-    return { ...report, vendor, review, reports: allReports };
+    // A customer's report names the customer; a store's report is the store's.
+    const reporter =
+      report.source === ReportSource.USER
+        ? await this.prisma.user.findUnique({ where: { id: report.reporterId }, select: { id: true, name: true } })
+        : null;
+    return { ...report, vendor, reporter, review, reports: allReports };
   }
 
   @Get('replies/:id')
@@ -196,7 +207,7 @@ export class AdminReviewsController {
     @Body() dto: ReviewDecisionDto,
     @CurrentUser() admin: AuthUser,
   ) {
-    return this.setReviewStatus(kind, id, ReviewStatus.PUBLISHED, ReviewStatus.HIDDEN, admin, dto.reasonCode, dto.note);
+    return this.setReviewStatus(kind, id, [ReviewStatus.PUBLISHED], ReviewStatus.HIDDEN, admin, dto.reasonCode, dto.note);
   }
 
   @Post(':kind/:id/restore')
@@ -207,7 +218,18 @@ export class AdminReviewsController {
     @Body() dto: ReviewDecisionDto,
     @CurrentUser() admin: AuthUser,
   ) {
-    return this.setReviewStatus(kind, id, ReviewStatus.HIDDEN, ReviewStatus.PUBLISHED, admin, dto.reasonCode, dto.note);
+    return this.setReviewStatus(kind, id, [ReviewStatus.HIDDEN], ReviewStatus.PUBLISHED, admin, dto.reasonCode, dto.note);
+  }
+
+  @Post(':kind/:id/remove')
+  @ApiOperation({ summary: 'Remove a review for good (published or hidden): never shown again, open reports on it upheld; reason required' })
+  remove(
+    @Param('kind', new ParseEnumPipe(REVIEW_KINDS)) kind: 'product' | 'store',
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewDecisionDto,
+    @CurrentUser() admin: AuthUser,
+  ) {
+    return this.setReviewStatus(kind, id, [ReviewStatus.PUBLISHED, ReviewStatus.HIDDEN], ReviewStatus.REMOVED, admin, dto.reasonCode, dto.note);
   }
 
   @Post('replies/:id/approve')
@@ -310,34 +332,55 @@ export class AdminReviewsController {
     return null;
   }
 
-  /** Hide or restore a review: claimed on its current status, counters recomputed, logged — one transaction. */
+  /**
+   * Hide, restore or remove a review: claimed on its current status, counters recomputed, logged — one transaction.
+   * Removing also upholds the open reports on it, so they leave the queue.
+   */
   private setReviewStatus(
     kind: 'product' | 'store',
     id: string,
-    from: ReviewStatus,
+    from: ReviewStatus[],
     to: ReviewStatus,
     admin: AuthUser,
     reasonCode: ReasonCode,
     note: string,
   ) {
-    const conflict = { code: 'REVIEW_TRANSITION', message: `Only a ${from} review can become ${to}.` };
+    const conflict = { code: 'REVIEW_TRANSITION', message: `Only a ${from.join(' or ')} review can become ${to}.` };
     return this.prisma.$transaction(async (tx) => {
       let label: string;
       if (kind === 'product') {
-        const claimed = await tx.productReview.updateMany({ where: { id, status: from }, data: { status: to } });
+        const claimed = await tx.productReview.updateMany({ where: { id, status: { in: from } }, data: { status: to } });
         if (claimed.count === 0) throw claimLost((await tx.productReview.count({ where: { id } })) > 0, conflict, 'Review not found.');
         const review = await tx.productReview.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
         await this.reviews.recomputeProduct(review.productId, tx);
         label = review.product.name;
       } else {
-        const claimed = await tx.storeReview.updateMany({ where: { id, status: from }, data: { status: to } });
+        const claimed = await tx.storeReview.updateMany({ where: { id, status: { in: from } }, data: { status: to } });
         if (claimed.count === 0) throw claimLost((await tx.storeReview.count({ where: { id } })) > 0, conflict, 'Review not found.');
         const review = await tx.storeReview.findUniqueOrThrow({ where: { id }, include: { vendor: { select: { companyName: true } } } });
         await this.reviews.recomputeVendor(review.vendorId, tx);
         label = review.vendor.companyName;
       }
+      let upheldReports = 0;
+      if (to === ReviewStatus.REMOVED) {
+        const target = kind === 'product' ? { productReviewId: id } : { storeReviewId: id };
+        ({ count: upheldReports } = await tx.reviewReport.updateMany({
+          where: { ...target, status: ReportStatus.OPEN },
+          data: { status: ReportStatus.UPHELD, decidedAt: new Date(), decidedById: admin.id },
+        }));
+      }
+      const action = { [ReviewStatus.HIDDEN]: 'review.hide', [ReviewStatus.PUBLISHED]: 'review.restore', [ReviewStatus.REMOVED]: 'review.remove' }[to];
       await this.audit.record(
-        { actorId: admin.id, action: to === ReviewStatus.HIDDEN ? 'review.hide' : 'review.restore', targetType: `${kind}_review`, targetId: id, targetLabel: label, reasonCode, note },
+        {
+          actorId: admin.id,
+          action,
+          targetType: `${kind}_review`,
+          targetId: id,
+          targetLabel: label,
+          reasonCode,
+          note,
+          ...(upheldReports > 0 ? { metadata: { upheldReports } } : {}),
+        },
         tx,
       );
       return { id, kind, status: to };

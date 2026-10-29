@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import argon2 from 'argon2';
+import { hashPassword, verifyPassword } from './password';
 import { createHash, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -81,7 +81,7 @@ export class AuthService {
   async registerUser(dto: RegisterUserDto, userAgent?: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
-    const passwordHash = await argon2.hash(dto.password);
+    const passwordHash = await hashPassword(dto.password);
     const plan = await this.defaultPlan(PlanAudience.END_USER);
 
     const user = await this.prisma.user.create({
@@ -109,7 +109,7 @@ export class AuthService {
   async registerVendor(dto: RegisterVendorDto, userAgent?: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
-    const passwordHash = await argon2.hash(dto.password);
+    const passwordHash = await hashPassword(dto.password);
     const plan = await this.defaultPlan(PlanAudience.VENDOR);
     const slug = await this.uniqueVendorSlug(dto.companyName);
 
@@ -189,7 +189,7 @@ export class AuthService {
       include: { vendorMembership: { select: { id: true } } },
     });
     if (existing) return this.rejoinVendorTeam(invite, existing, password, userAgent);
-    const passwordHash = await argon2.hash(password);
+    const passwordHash = await hashPassword(password);
     const user = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.vendorInvite.updateMany({
         where: { id: invite.id, status: VendorInviteStatus.PENDING },
@@ -223,7 +223,7 @@ export class AuthService {
     if (user.role !== Role.VENDOR_USER || user.deletedAt || user.vendorMembership) {
       throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
     }
-    if (!(await argon2.verify(user.passwordHash, password))) {
+    if (!(await verifyPassword(user.passwordHash, password))) {
       throw new UnauthorizedException({ code: 'INVITE_PASSWORD_WRONG', message: 'That is not the password of this account.' });
     }
     await this.prisma.$transaction(async (tx) => {
@@ -265,7 +265,7 @@ export class AuthService {
     const invite = await this.findOpenAdminInvite(rawToken);
     const taken = { code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' };
     if (await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } })) throw new ConflictException(taken);
-    const passwordHash = await argon2.hash(password);
+    const passwordHash = await hashPassword(password);
     try {
       const user = await this.prisma.$transaction(async (tx) => {
         const claimed = await tx.adminInvite.updateMany({
@@ -315,13 +315,13 @@ export class AuthService {
     });
     if (!user || user.deletedAt) {
       // Constant-time-ish: still run a hash verify so timing does not leak existence.
-      await argon2.verify(
+      await verifyPassword(
         '$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
         dto.password,
       ).catch(() => false);
       throw invalid;
     }
-    const ok = await argon2.verify(user.passwordHash, dto.password);
+    const ok = await verifyPassword(user.passwordHash, dto.password);
     if (!ok) throw invalid;
     // Only after the password: a suspension is not revealed to someone who does not know it.
     assertMaySignIn(user);
@@ -407,7 +407,7 @@ export class AuthService {
 
   async resetPassword(rawToken: string, password: string): Promise<void> {
     const hash = sha256(rawToken);
-    const passwordHash = await argon2.hash(password);
+    const passwordHash = await hashPassword(password);
     await this.prisma.$transaction(async (tx) => {
       const row = await tx.userToken.findUnique({
         where: { tokenHash: hash },
@@ -447,7 +447,7 @@ export class AuthService {
     userAgent?: string,
   ): Promise<TokenPair> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
       throw new BadRequestException({
         code: 'PASSWORD_INCORRECT',
         message: 'Current password is incorrect.',
@@ -459,7 +459,7 @@ export class AuthService {
         message: 'Choose a different password.',
       });
     }
-    const passwordHash = await argon2.hash(newPassword);
+    const passwordHash = await hashPassword(newPassword);
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
       this.prisma.refreshToken.deleteMany({ where: { userId } }),
@@ -561,7 +561,10 @@ export class AuthService {
   }
 
   private async defaultPlan(audience: PlanAudience) {
-    const plan = await this.prisma.planDefinition.findFirst({ where: { audience, isDefault: true } });
+    const plan = await this.prisma.planDefinition.findFirst({
+      where: { audience, isDefault: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
     if (!plan) throw new Error(`No default ${audience} plan seeded`);
     return plan;
   }

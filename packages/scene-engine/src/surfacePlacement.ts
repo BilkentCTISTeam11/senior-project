@@ -1,0 +1,241 @@
+import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { footprintCorners, placedItemRotationY } from './geometry';
+import { isRecessGuest, recessGeometry, RECESS_MARGIN } from './recessPlacement';
+import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surfaceSupport';
+import type { ProductDims } from './validation';
+import { footprintOf } from './validation';
+
+/** Single base-height policy: the guest rests on the top, or `depth` below it for a recessed guest (CV2-09a2). */
+export function surfaceGuestBase(topY: number, depth = 0): number {
+  return topY - depth;
+}
+
+export function itemSurfaceSupport(
+  host: PlacedItem,
+  hostDims: ProductDims,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  polygon: readonly Vec2[],
+): SurfaceSupport {
+  return surfaceSupport(
+    footprintOf(host, hostDims, polygon),
+    host.position.y,
+    hostDims.height,
+    hostDims.heightMap,
+    footprintOf(guest, guestDims, polygon),
+  );
+}
+
+/** Rigid world-space carry. Does not mutate either scene or derive a second history entry. */
+export function carryGuests(
+  before: SceneDocument,
+  after: SceneDocument,
+  room: RoomDocument,
+): SceneDocument {
+  const previous = new Map(before.items.map((item) => [item.id, item]));
+  const current = new Map(after.items.map((item) => [item.id, item]));
+  const items = after.items.map((guest) => {
+    if (guest.anchor !== 'SURFACE' || !guest.parentItemId) return guest;
+    const oldHost = previous.get(guest.parentItemId),
+      host = current.get(guest.parentItemId);
+    if (!oldHost || !host || oldHost === host) return guest;
+    const delta =
+      placedItemRotationY(host, room.floorPolygon) -
+      placedItemRotationY(oldHost, room.floorPolygon);
+    const c = Math.cos(delta),
+      s = Math.sin(delta);
+    const dx = guest.position.x - oldHost.position.x,
+      dz = guest.position.z - oldHost.position.z;
+    return {
+      ...guest,
+      rotationY: guest.rotationY + delta,
+      position: {
+        x: host.position.x + dx * c + dz * s,
+        z: host.position.z - dx * s + dz * c,
+        y: guest.position.y + host.position.y - oldHost.position.y,
+      },
+    };
+  });
+  return { ...after, items };
+}
+
+export interface SurfaceSpot {
+  hostId: string;
+  position: PlacedItem['position'];
+  rotationY: number;
+}
+
+/** Centre first, then row-major cell centres. A listed host always has a keyboard-placeable spot. */
+export function surfaceSpot(
+  host: PlacedItem,
+  hostDims: ProductDims,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  polygon: readonly Vec2[],
+  rotationY = placedItemRotationY(host, polygon),
+): SurfaceSpot | null {
+  const check = (x: number, z: number): SurfaceSpot | null => {
+    const probe = { ...guest, rotationY, position: { x, y: 0, z } };
+    if (isRecessGuest(guestDims)) {
+      // Recessed guest: the margin/clearance geometry decides, and the spot sits at the derived base.
+      // `hostDims` carries the root's strict-current geometry as the caller's per-query override.
+      const placement = recessGeometry(host, hostDims, probe, guestDims, polygon);
+      return placement.supported
+        ? { hostId: host.id, position: { x, y: placement.baseY, z }, rotationY }
+        : null;
+    }
+    const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
+    return result.supported
+      ? { hostId: host.id, position: { x, y: surfaceGuestBase(result.topY), z }, rotationY }
+      : null;
+  };
+  const centre = check(host.position.x, host.position.z);
+  if (centre) return centre;
+  const n = hostDims.heightMap?.n;
+  const cells = Number.isInteger(n) && n! >= 1 && n! <= 64 ? n! : 16;
+  const c = Math.cos(rotationY),
+    s = Math.sin(rotationY);
+  for (let row = 0; row < cells; row++)
+    for (let col = 0; col < cells; col++) {
+      const lx = ((col + 0.5) / cells - 0.5) * hostDims.width;
+      const lz = ((row + 0.5) / cells - 0.5) * hostDims.depth;
+      const spot = check(host.position.x + lx * c + lz * s, host.position.z - lx * s + lz * c);
+      if (spot) return spot;
+    }
+  return null;
+}
+
+/** Host-local clamp uses the same corner/rotation convention as validation. */
+export function clampSurfaceGuest(
+  host: PlacedItem,
+  hostDims: ProductDims,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  polygon: readonly Vec2[],
+): PlacedItem {
+  const theta = placedItemRotationY(host, polygon),
+    c = Math.cos(theta),
+    s = Math.sin(theta);
+  const dx = guest.position.x - host.position.x,
+    dz = guest.position.z - host.position.z;
+  const local = footprintCorners({ ...footprintOf(guest, guestDims, polygon), cx: 0, cz: 0 }).map(
+    ([x, z]) => [x * c - z * s, x * s + z * c],
+  );
+  const rx = Math.max(...local.map(([x]) => Math.abs(x!))),
+    rz = Math.max(...local.map(([, z]) => Math.abs(z!)));
+  // A recessed guest keeps RECESS_MARGIN inside every edge instead of overhanging by SURFACE_OVERHANG.
+  const reach = isRecessGuest(guestDims) ? -RECESS_MARGIN : SURFACE_OVERHANG;
+  const bx = Math.max(0, hostDims.width / 2 + reach - rx),
+    bz = Math.max(0, hostDims.depth / 2 + reach - rz);
+  const x = Math.max(-bx, Math.min(bx, dx * c - dz * s));
+  const z = Math.max(-bz, Math.min(bz, dx * s + dz * c));
+  return {
+    ...guest,
+    position: {
+      ...guest.position,
+      x: host.position.x + x * c + z * s,
+      z: host.position.z - x * s + z * c,
+    },
+  };
+}
+
+export function surfaceContainsPoint(
+  host: PlacedItem,
+  dims: ProductDims,
+  point: { x: number; z: number },
+  polygon: readonly Vec2[],
+): boolean {
+  const theta = placedItemRotationY(host, polygon),
+    c = Math.cos(theta),
+    s = Math.sin(theta);
+  const dx = point.x - host.position.x,
+    dz = point.z - host.position.z;
+  return Math.abs(dx * c - dz * s) <= dims.width / 2 && Math.abs(dx * s + dz * c) <= dims.depth / 2;
+}
+
+/**
+ * Entry distance of a ray into the host's whole body (its oriented width x height x depth box, from the host's
+ * base to its top), or null. `topFace` tells whether the ray enters through the top face (then the top-plane hit
+ * is the precise answer) or through a side.
+ */
+function bodyEntry(
+  origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number },
+  host: PlacedItem,
+  dims: ProductDims,
+  polygon: readonly Vec2[],
+): { distance: number; topFace: boolean } | null {
+  const theta = placedItemRotationY(host, polygon),
+    c = Math.cos(theta),
+    s = Math.sin(theta);
+  // Host-local frame, the same rotation convention as `surfaceContainsPoint`.
+  const ox = origin.x - host.position.x,
+    oz = origin.z - host.position.z;
+  const o = [ox * c - oz * s, origin.y - host.position.y, ox * s + oz * c];
+  const d = [direction.x * c - direction.z * s, direction.y, direction.x * s + direction.z * c];
+  const lo = [-dims.width / 2, 0, -dims.depth / 2],
+    hi = [dims.width / 2, dims.height, dims.depth / 2];
+  let near = 0,
+    far = Infinity,
+    axis = -1;
+  for (let k = 0; k < 3; k++) {
+    if (Math.abs(d[k]!) < 1e-12) {
+      if (o[k]! < lo[k]! || o[k]! > hi[k]!) return null;
+      continue;
+    }
+    const t1 = (lo[k]! - o[k]!) / d[k]!,
+      t2 = (hi[k]! - o[k]!) / d[k]!;
+    const enter = Math.min(t1, t2),
+      leave = Math.max(t1, t2);
+    if (enter > near) {
+      near = enter;
+      axis = k;
+    }
+    far = Math.min(far, leave);
+    if (near > far) return null;
+  }
+  return { distance: near, topFace: axis === 1 && d[1]! < 0 };
+}
+
+/**
+ * Ray vs cached top planes; point containment is cheap, support is checked only for nearest host.
+ * With `body` (host picking, CV2-12c) the ray is also tested against each host's whole body: a tap on the front
+ * or side of a unit selects that host, previewed at its spot (the same spot a tap on its top would use for the
+ * centre). `body` is never set while dragging a placed guest, which only ever follows tops.
+ */
+export function surfaceRayHit(
+  origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number },
+  spots: readonly SurfaceSpot[],
+  items: readonly PlacedItem[],
+  products: ReadonlyMap<string, ProductDims>,
+  polygon: readonly Vec2[],
+  options: { body?: boolean } = {},
+) {
+  let nearest: {
+    host: PlacedItem;
+    position: PlacedItem['position'];
+    distance: number;
+    body?: boolean;
+  } | null = null;
+  for (const spot of spots) {
+    const host = items.find((i) => i.id === spot.hostId),
+      dims = host && products.get(host.productId);
+    if (!host || !dims) continue;
+    if (Math.abs(direction.y) >= 1e-9) {
+      const t = (spot.position.y - origin.y) / direction.y;
+      if (t >= 0 && (!nearest || t < nearest.distance)) {
+        const x = origin.x + t * direction.x,
+          z = origin.z + t * direction.z;
+        if (surfaceContainsPoint(host, dims, { x, z }, polygon))
+          nearest = { host, position: { x, y: spot.position.y, z }, distance: t };
+      }
+    }
+    if (!options.body) continue;
+    const entry = bodyEntry(origin, direction, host, dims, polygon);
+    // A top-face entry is the top-plane hit above (or lies on the box top, which that plane test covers).
+    if (!entry || entry.topFace || (nearest && entry.distance >= nearest.distance)) continue;
+    nearest = { host, position: spot.position, distance: entry.distance, body: true };
+  }
+  return nearest;
+}

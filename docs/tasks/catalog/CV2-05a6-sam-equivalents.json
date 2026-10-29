@@ -1,0 +1,387 @@
+{
+  "spec": "CV2-05a6",
+  "date": "2026-10-26",
+  "units": "metres",
+  "axes": "width = X, depth = Z (front-back), height = Y",
+  "scaleRule": "q_i = model_i / equivalent_i; s = 2 / (min q + max q); finalDims = modelDims * s (uniform, no stretching)",
+  "residualRule": "(finalDims_i - equivalent_i) / equivalent_i, signed fraction; informational only, nothing is rejected",
+  "items": [
+    {
+      "id": "basin-countertop-rect",
+      "equivalent": {
+        "name": "Ideal Standard Conca 60 cm vessel washbasin (T3698)",
+        "url": "https://source.thenbs.com/product/conca-60-cm-vessel-washbasin/gMxmbZCjxLc8AJVg6Baz9A",
+        "width": 0.6,
+        "depth": 0.4,
+        "height": 0.12,
+        "sourceKind": "manufacturer"
+      },
+      "modelDims": {
+        "width": 0.6,
+        "depth": 0.441,
+        "height": 0.121
+      },
+      "scale": 0.9512,
+      "finalDims": {
+        "width": 0.571,
+        "depth": 0.42,
+        "height": 0.115
+      },
+      "residual": {
+        "width": -0.0488,
+        "depth": 0.0488,
+        "height": -0.0408
+      },
+      "maxAbsResidual": 0.0488,
+      "notes": "Countertop (vessel) basin; sits on a vanity/counter. NBS Source spec data gives H 120 mm, its general info says 110 mm; the scale is identical with either value (width/depth bound the fit)."
+    },
+    {
+      "id": "basin-pedestal",
+      "equivalent": {
+        "name": "RAK Ceramics Origin 650 mm basin and full pedestal",
+        "url": "https://www.sanctuary-bathrooms.co.uk/rak-origin-650mm-basin-full-pedestal",
+        "width": 0.65,
+        "depth": 0.535,
+        "height": 0.835,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.68,
+        "depth": 0.611,
+        "height": 0.85
+      },
+      "scale": 0.9259,
+      "finalDims": {
+        "width": 0.63,
+        "depth": 0.566,
+        "height": 0.787
+      },
+      "residual": {
+        "width": -0.0313,
+        "depth": 0.0574,
+        "height": -0.0574
+      },
+      "maxAbsResidual": 0.0574,
+      "notes": "Floor-standing pedestal basin. The model is unusually deep (D/W 0.90); the deepest common pedestal sets are about 0.82, so a depth residual remains."
+    },
+    {
+      "id": "bin-steel-50l",
+      "equivalent": {
+        "name": "simplehuman 45 L rectangular step bin (stainless steel)",
+        "url": "https://www.vepabins.nl/en/choicer/201/5750325",
+        "width": 0.405,
+        "depth": 0.338,
+        "height": 0.655,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.366,
+        "depth": 0.353,
+        "height": 0.65
+      },
+      "scale": 1.0267,
+      "finalDims": {
+        "width": 0.376,
+        "depth": 0.362,
+        "height": 0.667
+      },
+      "residual": {
+        "width": -0.0722,
+        "depth": 0.0722,
+        "height": 0.0188
+      },
+      "maxAbsResidual": 0.0722,
+      "notes": "Floor item. Two retailer listings (Vepa Bins, Very) agree on 405 x 338 x 655 mm. The photo product (ABO AmazonBasics AB-50-29) fits worse (max 9.6 %)."
+    },
+    {
+      "id": "coffee-machine-espresso",
+      "equivalent": {
+        "name": "De'Longhi ECP35.31 manual espresso maker",
+        "url": "https://delonghi.com/en/ecp35-31-ec-series-manual-espresso-maker/p/ECP35.31",
+        "width": 0.185,
+        "depth": 0.24,
+        "height": 0.305,
+        "sourceKind": "manufacturer"
+      },
+      "modelDims": {
+        "width": 0.196,
+        "depth": 0.275,
+        "height": 0.31
+      },
+      "scale": 0.925,
+      "finalDims": {
+        "width": 0.181,
+        "depth": 0.254,
+        "height": 0.287
+      },
+      "residual": {
+        "width": -0.02,
+        "depth": 0.0599,
+        "height": -0.0599
+      },
+      "maxAbsResidual": 0.0599,
+      "notes": "Counter item. De'Longhi technical data '185x240x305' (the Egypt site labels it w x d x h, mm). The photo product (ABO AmazonBasics CM4677E) fits worse (max 11.6 %)."
+    },
+    {
+      "id": "coffee-maker-drip",
+      "equivalent": {
+        "name": "AmazonBasics 5-cup coffee maker MA-D03A (the photo product)",
+        "url": "https://www.amazon.in/dp/B071JM378P",
+        "width": 0.19,
+        "depth": 0.1999,
+        "height": 0.2659,
+        "sourceKind": "abo-listing"
+      },
+      "modelDims": {
+        "width": 0.231,
+        "depth": 0.242,
+        "height": 0.33
+      },
+      "scale": 0.8158,
+      "finalDims": {
+        "width": 0.188,
+        "depth": 0.197,
+        "height": 0.269
+      },
+      "residual": {
+        "width": -0.0081,
+        "depth": -0.0123,
+        "height": 0.0123
+      },
+      "maxAbsResidual": 0.0123,
+      "notes": "Counter item. Source: ABO abo-listings.tar (CC-BY-4.0) item B071JM378P (amazon.in; the URL is the ASIN page and may no longer resolve), image 81BwWF7hi+L = 9e/9e4f38bc.jpg. Listing: length 7.87 in, width 7.48 in, height 10.47 in; mapped to W 7.48 / D 7.87 / H 10.47 (the swap gives max 4.9 %). Plausible product dims."
+    },
+    {
+      "id": "fan-tower",
+      "equivalent": {
+        "name": "Alera FAN363 36-inch 3-speed oscillating tower fan",
+        "url": "https://www.living.fit/products/alera-36-3-speed-oscillating-tower-fan-with-remote",
+        "width": 0.3018,
+        "depth": 0.3018,
+        "height": 0.9177,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.36,
+        "depth": 0.361,
+        "height": 0.95
+      },
+      "scale": 0.8962,
+      "finalDims": {
+        "width": 0.323,
+        "depth": 0.324,
+        "height": 0.851
+      },
+      "residual": {
+        "width": 0.0692,
+        "depth": 0.0722,
+        "height": -0.0722
+      },
+      "maxAbsResidual": 0.0722,
+      "notes": "Floor item. Footprint 11.88 x 11.88 in, max height 36.13 in (dealer sheets: 36 in nominal). The photo product (ABO AmazonBasics FZ10-17KB, 9.45 x 9.45 x 30.12 in) fits worse (max 9.6 %) because the SAM base is wide relative to its height."
+    },
+    {
+      "id": "faucet-basin",
+      "equivalent": {
+        "name": "Pfister Venturi LF048 2-handle 4 in centerset bathroom faucet",
+        "url": "https://www.relyonpdi.com/products/pfister-lf048vnbg",
+        "width": 0.1611,
+        "depth": 0.1024,
+        "height": 0.1357,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.219,
+        "depth": 0.142,
+        "height": 0.2
+      },
+      "scale": 0.7061,
+      "finalDims": {
+        "width": 0.155,
+        "depth": 0.1,
+        "height": 0.141
+      },
+      "residual": {
+        "width": -0.0404,
+        "depth": -0.0208,
+        "height": 0.0404
+      },
+      "maxAbsResidual": 0.0404,
+      "notes": "Mounted on a basin deck. Overall width 6-11/32 in, overall depth 4-1/32 in, overall height 5-11/32 in. The photo product (ABO AmazonBasics AB-BF608-PC, 9.29 x 4.25 x 8.07 in) fits much worse (max 17.2 %); its listing dims look like package or handle-span values."
+    },
+    {
+      "id": "hob-ceramic-77",
+      "equivalent": {
+        "name": "htech HTK65760 (EG8360) self-contained glass-ceramic hob, 77 cm",
+        "url": "https://www.kueche24.com/Htech-Htk65760-Eg8360-Glass-Ceramic-Hob-Self-Sufficient-78-Cm-4-Cooking-Zones-Touch-Control",
+        "width": 0.77,
+        "depth": 0.52,
+        "height": 0.041,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.77,
+        "depth": 0.569,
+        "height": 0.038
+      },
+      "scale": 0.9896,
+      "finalDims": {
+        "width": 0.762,
+        "depth": 0.563,
+        "height": 0.038
+      },
+      "residual": {
+        "width": -0.0104,
+        "depth": 0.0828,
+        "height": -0.0828
+      },
+      "maxAbsResidual": 0.0828,
+      "notes": "Counter SURFACE item (sits in the worktop). Appliance 77.0 x 52.0 cm confirmed by kueche24 and Kaufland; height 4.1 cm is from the kueche24 listing only (page returned 403 to direct fetch, value taken from search extract). The model is deeper than any 77-80 cm hob (D/W 0.74 vs about 0.66-0.68). Fallback with a manufacturer source: Bosch PKN811BA2E 802 x 522 x 45 mm (max 12.7 %)."
+    },
+    {
+      "id": "hob-induction-portable",
+      "equivalent": {
+        "name": "AmazonBasics 1800 W portable induction cooktop C18-RK18W01B (the photo product)",
+        "url": "https://www.amazon.com/dp/B07S2628R9",
+        "width": 0.2901,
+        "depth": 0.3299,
+        "height": 0.065,
+        "sourceKind": "abo-listing"
+      },
+      "modelDims": {
+        "width": 0.28,
+        "depth": 0.305,
+        "height": 0.071
+      },
+      "scale": 0.9919,
+      "finalDims": {
+        "width": 0.278,
+        "depth": 0.303,
+        "height": 0.07
+      },
+      "residual": {
+        "width": -0.0425,
+        "depth": -0.0831,
+        "height": 0.0831
+      },
+      "maxAbsResidual": 0.0831,
+      "notes": "Counter item. Source: ABO abo-listings.tar (CC-BY-4.0) item B07S2628R9 (amazon.com; the URL is the ASIN page and may no longer resolve), image 915zCWZci+L = 1b/1bd5d638.jpg. Listing axis labels are wrong (height 11.42, length 12.99, width 2.56 in); the obvious reading is W 11.42 / D 12.99 / H 2.56 in, which is a plausible portable induction plate."
+    },
+    {
+      "id": "split-ac-indoor",
+      "equivalent": {
+        "name": "Arcelik Mirror Prosmart 12550 wall split 12000 BTU, indoor unit",
+        "url": "https://www.epey.com/klima/arcelik-mirror-prosmart-12550.html",
+        "width": 0.837,
+        "depth": 0.189,
+        "height": 0.302,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.84,
+        "depth": 0.165,
+        "height": 0.28
+      },
+      "scale": 1.0658,
+      "finalDims": {
+        "width": 0.895,
+        "depth": 0.176,
+        "height": 0.298
+      },
+      "residual": {
+        "width": 0.0696,
+        "depth": -0.0696,
+        "height": -0.0119
+      },
+      "maxAbsResidual": 0.0696,
+      "notes": "Wall item. OWNER DECISION 2026-10-26: the 0.9 m option is approved. Epey (Turkish product/price comparison site; fetched 2026-10-26) lists the indoor unit with explicit labels: Genislik 837 mm, Yukseklik 302 mm, Derinlik 189 mm (W x H x D = 837 x 302 x 189; recorded here as W 837 / D 189 / H 302). The official arcelik.com.tr page was not found; sibling chassis (12555, 09550) list the same dims on Epey. Alternative kept: Arcelik 12670 indoor unit 998 x 345 x 212 mm (MediaMarkt TR 'Ic Unite (GxYxD) mm 998 x 345 x 212', https://www.mediamarkt.com.tr/tr/product/_arcelik-12670-12000-btu-inverter-split-a-enerji-sinifi-klima-beyaz-174346023.html): s 1.2346, final 1.037 x 0.204 x 0.346, residual +3.9/-3.9/+0.2 %. The photo product (ABO AmazonBasics PBAC18K3INV101, 988 x 315 x 235 mm) fits worse (max 11.7 %)."
+    },
+    {
+      "id": "toaster-oven",
+      "equivalent": {
+        "name": "Arcelik MF 30 QBB AF mini oven, 30 L",
+        "url": "https://www.koctas.com.tr/arcelik-mf-30-qbb-af-mini-firin/p/5000467163",
+        "width": 0.505,
+        "depth": 0.402,
+        "height": 0.322,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.465,
+        "depth": 0.323,
+        "height": 0.29
+      },
+      "scale": 1.1599,
+      "finalDims": {
+        "width": 0.539,
+        "depth": 0.375,
+        "height": 0.336
+      },
+      "residual": {
+        "width": 0.068,
+        "depth": -0.068,
+        "height": 0.0446
+      },
+      "maxAbsResidual": 0.068,
+      "notes": "Counter item. Koctas: height 32.2, width 50.5, depth 40.2 cm; the arcelik.com.tr oven category page lists the same 30 L dimensions (both seen via search extract; Koctas returned 403 to direct fetch). The photo product (ABO AmazonBasics AC25CEW, 18.98 x 15.59 x 10.79 in) fits worse (max 13.0 %)."
+    },
+    {
+      "id": "tv-40-stand",
+      "equivalent": {
+        "name": "Sony Bravia KDL-40HX850, 40 in, with table-top stand",
+        "url": "https://www.sony.jp/bravia/products/KDL-40HX850/spec.html",
+        "width": 0.944,
+        "depth": 0.268,
+        "height": 0.623,
+        "sourceKind": "manufacturer"
+      },
+      "modelDims": {
+        "width": 0.916,
+        "depth": 0.301,
+        "height": 0.56
+      },
+      "scale": 0.9891,
+      "finalDims": {
+        "width": 0.906,
+        "depth": 0.298,
+        "height": 0.554
+      },
+      "residual": {
+        "width": -0.0402,
+        "depth": 0.1109,
+        "height": -0.1109
+      },
+      "maxAbsResidual": 0.1109,
+      "notes": "Placed on floor/furniture. OWNER DECISION 2026-10-26: approved. Sony Japan spec: with stand 94.4 x 62.3 x 26.8 cm (W x H x D). The SAM depth (0.30 at 0.92 m width) is deeper than any current 40 in stand; this model (2012) has one of the deepest stands found. The photo product (ABO Eono 40E20, 88.9 x 55.4 x 20.8 cm) fits much worse (max 17.7 %) and would shrink the TV to 0.745 m wide, which fails the 40 in sanity check."
+    },
+    {
+      "id": "water-heater-instant-3l",
+      "equivalent": {
+        "name": "Stiebel Eltron DHC-E 8/10 point-of-use electric tankless (instant) water heater",
+        "url": "https://pexuniverse.com/stiebel-eltron-dhc-e-8-10-electric-tankless-water-heater",
+        "width": 0.181,
+        "depth": 0.1048,
+        "height": 0.3604,
+        "sourceKind": "retailer"
+      },
+      "modelDims": {
+        "width": 0.206,
+        "depth": 0.125,
+        "height": 0.38
+      },
+      "scale": 0.8899,
+      "finalDims": {
+        "width": 0.183,
+        "depth": 0.111,
+        "height": 0.338
+      },
+      "residual": {
+        "width": 0.0129,
+        "depth": 0.0616,
+        "height": -0.0616
+      },
+      "maxAbsResidual": 0.0616,
+      "notes": "Wall item. OWNER DECISION 2026-10-26: tankless reference approved. H x W x D 14-3/16 x 7-1/8 x 4-1/8 in (discontinued model; reference only). SUBTYPE CAVEAT: this is a tankless instant heater, not a 3 L mini-tank. Every 3 L tank instant geyser found is about as deep as it is wide (Bajaj Shield Aerono 3L 150905: max 17-28 % depending on the source; the photo product ABO Solimo SOLWHI2019001 230 x 230 x 420 mm: max 24.9 %), so the flat SAM model only matches the tankless form."
+    }
+  ]
+}

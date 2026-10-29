@@ -10,12 +10,10 @@ import { Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
+import { CONTACT_KEYS, DEFAULT_CONTACT_PREFS, type ContactPrefs } from './contact-prefs';
 
 export const DESCRIPTION_MAX = 500;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const CONTACT_KEYS = ['inquiry', 'directions', 'website'] as const;
-export type ContactPrefs = Record<(typeof CONTACT_KEYS)[number], boolean>;
-export const DEFAULT_CONTACT_PREFS: ContactPrefs = { inquiry: true, directions: true, website: true };
 
 /** Empty strings clear an optional field; the DTO lets them through so a vendor can blank a value. */
 class UpdateStoreProfileDto {

@@ -1,3 +1,4 @@
+import { isObjectProduct } from '../catalog/object-product';
 import {
   BadRequestException,
   Body,
@@ -76,13 +77,13 @@ export function campaignPhase(
 }
 
 type CampaignRow = Prisma.CampaignGetPayload<{
-  include: { products: { include: { product: { select: { id: true; name: true; status: true; stock: true; deletedAt: true; takenDownAt: true; images: { select: { id: true }; take: 1 } } } } } };
+  include: { products: { include: { product: { select: { id: true; kind: true; name: true; status: true; stock: true; deletedAt: true; takenDownAt: true; images: { select: { id: true }; take: 1 } } } } } };
 }>;
 
 const WITH_PRODUCTS = {
   products: {
     include: {
-      product: { select: { id: true, name: true, status: true, stock: true, deletedAt: true, takenDownAt: true, images: { select: { id: true }, take: 1 } } },
+      product: { select: { id: true, kind: true, name: true, status: true, stock: true, deletedAt: true, takenDownAt: true, images: { select: { id: true }, take: 1 } } },
     },
   },
 } satisfies Prisma.CampaignInclude;
@@ -218,6 +219,11 @@ export class VendorCampaignsController {
     if (campaign.endsAt && campaign.endsAt < new Date()) {
       throw new BadRequestException({ code: 'CAMPAIGN_DATES', message: 'The end date is in the past.' });
     }
+    // Validate every retained association, including malformed STORE_PROMO members, before writing.
+    // owned stays metadata-only so replacement/clearing/cancel/delete remain possible repairs.
+    if (campaign.products.some((p) => !isObjectProduct(p.product))) {
+      throw new BadRequestException({ code: 'CAMPAIGN_PRODUCTS_INVALID', message: 'Some products are not yours or no longer exist.' });
+    }
     const notLive = campaign.products.filter((p) => p.product.status !== ProductStatus.ACTIVE || p.product.deletedAt || p.product.takenDownAt);
     if (notLive.length > 0) {
       throw new BadRequestException({
@@ -277,7 +283,7 @@ export class VendorCampaignsController {
   private async ownProducts(vendorId: string, dto: CampaignDto): Promise<string[]> {
     if (dto.type === CampaignType.STORE_PROMO) return [];
     const ids = [...new Set(dto.productIds ?? [])];
-    const owned = await this.prisma.product.count({ where: { id: { in: ids }, vendorId, deletedAt: null } });
+    const owned = await this.prisma.product.count({ where: { kind: 'OBJECT', id: { in: ids }, vendorId, deletedAt: null } });
     if (owned !== ids.length) {
       throw new BadRequestException({ code: 'CAMPAIGN_PRODUCTS_INVALID', message: 'Some products are not yours or no longer exist.' });
     }
@@ -287,7 +293,7 @@ export class VendorCampaignsController {
   /** Plan visibility: the share of the promoted products that can actually be shown (published, with a photo, in stock). */
   private present(c: CampaignRow, now = new Date()) {
     const products = c.products.map((p) => {
-      const live = p.product.status === ProductStatus.ACTIVE && !p.product.deletedAt && !p.product.takenDownAt;
+      const live = isObjectProduct(p.product) && p.product.status === ProductStatus.ACTIVE && !p.product.deletedAt && !p.product.takenDownAt;
       const reason = !live ? 'notPublished' : p.product.images.length === 0 ? 'noImage' : p.product.stock === 0 ? 'outOfStock' : null;
       return { id: p.product.id, name: p.product.name, hiddenReason: reason };
     });

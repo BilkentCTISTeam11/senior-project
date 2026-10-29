@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
+import {
+  type RoomDocument,
+  type SceneDocument,
+  type Vec2,
+  rectangularRoomPolygon,
+} from '@keyif/scene-schema';
 import { summarizeCost } from './cost';
 import { extrudeRoom, triangulate } from './extrude';
-import { doorSwingPolygon, footprintCorners } from './geometry';
-import { type ProductDims, validateScene } from './validation';
+import {
+  clampFootprintToPolygon,
+  doorSwingPolygon,
+  footprintCorners,
+  footprintInsidePolygon,
+  openingFrameFootprint,
+  openingCollisionVolumes,
+  OPENING_FRAME_DEPTH,
+  WINDOW_SILL_HEIGHT,
+  WINDOW_SILL_INWARD_REACH,
+  windowHasSillLedge,
+} from './geometry';
+import { wallsOf } from './polygon';
+import { previousAnchorsOf } from './anchors';
+import { productKind, type ProductDims, validateScene } from './validation';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -37,11 +55,12 @@ const room: RoomDocument = {
   ],
   capturedObjects: [],
   raisedAreas: [],
+  ceilingAreas: [],
 };
 
 const products = new Map<string, ProductDims>([
   ['sofa', { productId: 'sofa', width: 1.8, depth: 0.9, height: 0.85, anchorType: 'FLOOR' }],
-  ['table', { productId: 'table', width: 1.2, depth: 0.7, height: 0.45, anchorType: 'FLOOR' }],
+  ['table', { productId: 'table', width: 1.2, depth: 0.7, height: 0.45, anchorType: 'FLOOR', carriesItems: true }],
   ['lamp', { productId: 'lamp', width: 0.3, depth: 0.3, height: 0.5, anchorType: 'SURFACE' }],
   ['sconce', { productId: 'sconce', width: 0.2, depth: 0.1, height: 0.3, anchorType: 'WALL' }],
   [
@@ -77,6 +96,17 @@ const products = new Map<string, ProductDims>([
       categorySlug: 'sandalye',
     },
   ],
+  [
+    'curtain',
+    {
+      productId: 'curtain',
+      width: 1.6,
+      depth: 0.12,
+      height: 2.3,
+      anchorType: 'WALL',
+      categorySlug: 'perde',
+    },
+  ],
 ]);
 
 const item = (
@@ -107,6 +137,65 @@ const scene = (items: SceneDocument['items']): SceneDocument => ({
   lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
 });
 
+describe('opening height maps', () => {
+  const windowRoom: RoomDocument = {
+    ...room,
+    floorPolygon: rectangularRoomPolygon(4, 4),
+    openings: [{ id: 'window', wallIndex: 3, type: 'WINDOW', width: 1.6, height: 1.3, sillHeight: 0.9, offset: 1, swing: 'NONE' }],
+  };
+  const n = 16;
+  const map = {
+    n,
+    min: Array(n * n).fill(0) as number[],
+    max: Array.from({ length: n * n }, (_, i) => Math.floor(i / n) === 0 ? 1.05 : 0.55),
+  };
+  const bed: ProductDims = { productId: 'bed', width: 1.72, depth: 2.14, height: 1.05, anchorType: 'FLOOR', heightMap: map };
+  const check = (dims: ProductDims, rotationY = 0) => validateScene(
+    windowRoom, scene([item('bed', 'bed', 0.86, 1.07, { rotationY })]),
+    new Map([['bed', dims]]), { skipWalkway: true },
+  ).issues.filter((issue) => issue.code === 'OPENING_FRAME_COLLISION');
+
+  it('lets the low foot end sit under a window, but catches the rotated headboard', () => {
+    expect(check(bed)).toHaveLength(0);
+    expect(check(bed, Math.PI)).toHaveLength(1);
+    expect(check({ ...bed, heightMap: null })).toHaveLength(1);
+  });
+
+  it('blocks an item that reaches only the deeper sill ledge', () => {
+    const lowish: ProductDims = { productId: 'bed', width: 0.5, depth: 0.5, height: 0.89, anchorType: 'FLOOR' };
+    const issuesAt = (x: number) => validateScene(windowRoom, scene([item('lowish', 'bed', x, 2)]),
+      new Map([['bed', lowish]]), { skipWalkway: true }).issues;
+    expect(issuesAt(0.34).map((issue) => issue.code)).toContain('OPENING_FRAME_COLLISION');
+    expect(issuesAt(0.38).map((issue) => issue.code)).not.toContain('OPENING_FRAME_COLLISION');
+  });
+});
+
+describe('measured model footprint at the window sill', () => {
+  const roomWithWindow: RoomDocument = {
+    ...room,
+    floorPolygon: rectangularRoomPolygon(5.4, 4.2),
+    openings: [{ id: 'window', wallIndex: 2, type: 'WINDOW', width: 1.6, height: 1.3, sillHeight: 0.9, offset: 1.9, swing: 'NONE' }],
+  };
+  const n = 16;
+  const heightMap = {
+    n,
+    min: Array<number>(n * n).fill(0),
+    max: Array.from({ length: n * n }, (_, index) => Math.floor(index / n) >= 14 ? 1.08 : 0.72),
+  };
+  const check = (depth: number, z: number) => validateScene(
+    roomWithWindow,
+    scene([item('bed', 'bed', 2.7, z)]),
+    new Map([['bed', { productId: 'bed', width: 1.74, depth, height: 1.08, anchorType: 'FLOOR', heightMap }]]),
+    { skipWalkway: true },
+  ).issues.map((issue) => issue.code);
+
+  it('blocks the drawn headboard 0.95 cm into the ledge, while 1 cm of clearance remains valid', () => {
+    expect(check(2.14, 3.0095)).not.toContain('OPENING_FRAME_COLLISION'); // old listing footprint
+    expect(check(2.16, 3.0095)).toContain('OPENING_FRAME_COLLISION');
+    expect(check(2.16, 2.99)).not.toContain('OPENING_FRAME_COLLISION');
+  });
+});
+
 describe('geometry', () => {
   it('rotates a footprint about Y', () => {
     const c = footprintCorners({ cx: 1, cz: 1, width: 2, depth: 1, rotationY: Math.PI / 2 });
@@ -114,6 +203,94 @@ describe('geometry', () => {
       zs = c.map((p) => p[1]);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1);
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(2);
+  });
+
+  it('clamps a dragged footprint back inside the room, on any side or corner', () => {
+    // Already inside: untouched.
+    expect(
+      clampFootprintToPolygon(
+        { cx: 2, cz: 1.5, width: 1, depth: 0.5, rotationY: 0 },
+        room.floorPolygon,
+      ),
+    ).toEqual({ cx: 2, cz: 1.5 });
+
+    // Dragged 1 m past the right wall (x = 4): pulled back so its edge lands on the wall.
+    const pastRight = clampFootprintToPolygon(
+      { cx: 4.5, cz: 1.5, width: 1, depth: 0.5, rotationY: 0 },
+      room.floorPolygon,
+    );
+    expect(pastRight.cx).toBeCloseTo(3.5);
+    expect(pastRight.cz).toBeCloseTo(1.5);
+
+    // Dragged past a corner (right wall and far wall at once): pulled back on both axes.
+    const pastCorner = clampFootprintToPolygon(
+      { cx: 4.5, cz: 3.5, width: 1, depth: 0.5, rotationY: 0 },
+      room.floorPolygon,
+    );
+    expect(pastCorner.cx).toBeCloseTo(3.5);
+    expect(pastCorner.cz).toBeCloseTo(2.75);
+
+    // Rotation doesn't defeat the clamp: the corrected footprint's own corners stay inside.
+    const rotated = clampFootprintToPolygon(
+      { cx: 4.5, cz: 1.5, width: 1, depth: 0.5, rotationY: Math.PI / 4 },
+      room.floorPolygon,
+    );
+    const corners = footprintCorners({ ...rotated, width: 1, depth: 0.5, rotationY: Math.PI / 4 });
+    expect(footprintInsidePolygon(corners, room.floorPolygon)).toBe(true);
+  });
+
+  it('clamps into an L-shaped (concave) room without leaking through the reflex corner', () => {
+    // Bottom arm x:[0,6] z:[0,3], left arm x:[0,3] z:[0,5]; reflex vertex at (3, 3).
+    const lRoom: Vec2[] = [
+      [0, 0],
+      [6, 0],
+      [6, 3],
+      [3, 3],
+      [3, 5],
+      [0, 5],
+    ];
+    // Dragged into the notch (x > 3, z > 3, which the room does not cover): every corner must
+    // land back inside the actual (concave) polygon, not just past the nearest wall's line.
+    const fromNotch = clampFootprintToPolygon(
+      { cx: 4.5, cz: 4, width: 1, depth: 1, rotationY: 0 },
+      lRoom,
+    );
+    expect(
+      footprintInsidePolygon(
+        footprintCorners({ ...fromNotch, width: 1, depth: 1, rotationY: 0 }),
+        lRoom,
+      ),
+    ).toBe(true);
+
+    // A rotated footprint dragged across the reflex corner from outside the room entirely.
+    const rotatedAcrossCorner = clampFootprintToPolygon(
+      { cx: -0.8, cz: 3.1, width: 1.8, depth: 1.8, rotationY: 1.2 },
+      lRoom,
+    );
+    expect(
+      footprintInsidePolygon(
+        footprintCorners({ ...rotatedAcrossCorner, width: 1.8, depth: 1.8, rotationY: 1.2 }),
+        lRoom,
+      ),
+    ).toBe(true);
+
+    // Existing rectangular-room behaviour is unchanged: dead centre needs no correction.
+    expect(
+      clampFootprintToPolygon({ cx: 2, cz: 1.5, width: 1, depth: 0.5, rotationY: 0 }, lRoom),
+    ).toEqual({ cx: 2, cz: 1.5 });
+  });
+
+  it('preserves both arms and slides along the L boundary without centroid jumps', () => {
+    const polygon: Vec2[] = [[0, 0], [10, 0], [10, 3], [3, 3], [3, 8], [0, 8]];
+    for (const [cx, cz] of [[8, 1.5], [1.5, 6], [2.5, 6], [8, 2.5]]) {
+      expect(clampFootprintToPolygon({ cx: cx!, cz: cz!, width: 1, depth: 1, rotationY: 0 }, polygon))
+        .toEqual({ cx, cz });
+    }
+    for (let x = 4; x <= 9; x += 0.1) {
+      const result = clampFootprintToPolygon({ cx: x, cz: 3.1, width: 1, depth: 1, rotationY: 0 }, polygon);
+      expect(result.cx).toBeCloseTo(x);
+      expect(result.cz).toBeCloseTo(2.5);
+    }
   });
 
   it('builds an inward door arc anchored at the hinge', () => {
@@ -124,6 +301,54 @@ describe('geometry', () => {
       expect(p[1]).toBeGreaterThanOrEqual(-1e-9);
       expect(Math.hypot(p[0] - 0.5, p[1])).toBeCloseTo(0.9, 6);
     }
+  });
+
+  it('builds an opening frame footprint that protrudes inward, on any wall angle', () => {
+    const walls = wallsOf(room.floorPolygon);
+    // Window on wall 2 (z = 3, running toward −x): protrudes toward −z.
+    const win = openingFrameFootprint(walls[2]!, room.openings[1]!);
+    const xs = win.corners.map((c) => c[0]);
+    const zs = win.corners.map((c) => c[1]);
+    expect(Math.min(...xs)).toBeCloseTo(2.6);
+    expect(Math.max(...xs)).toBeCloseTo(3.8);
+    expect(Math.min(...zs)).toBeCloseTo(3 - OPENING_FRAME_DEPTH);
+    expect(Math.max(...zs)).toBeCloseTo(3);
+    expect(win.vMin).toBe(0.9);
+    expect(win.vMax).toBeCloseTo(2.1);
+
+    // A perpendicular wall (wall 1, x = 4, running +z): protrudes toward −x instead.
+    const door = { offset: 0.5, width: 0.9, sillHeight: 0, height: 2.1 };
+    const onWall1 = openingFrameFootprint(walls[1]!, door);
+    const zs1 = onWall1.corners.map((c) => c[1]);
+    const xs1 = onWall1.corners.map((c) => c[0]);
+    expect(Math.min(...zs1)).toBeCloseTo(0.5);
+    expect(Math.max(...zs1)).toBeCloseTo(1.4);
+    expect(Math.min(...xs1)).toBeCloseTo(4 - OPENING_FRAME_DEPTH);
+    expect(Math.max(...xs1)).toBeCloseTo(4);
+  });
+
+  it('includes the drawn sill ledge with its wider and deeper collision band', () => {
+    const volumes = openingCollisionVolumes(wallsOf(room.floorPolygon)[2]!, room.openings[1]!);
+    expect(volumes).toHaveLength(2);
+    const sill = volumes[1]!;
+    expect(Math.min(...sill.corners.map((p) => p[1]))).toBeCloseTo(3 - WINDOW_SILL_INWARD_REACH);
+    expect(Math.max(...sill.corners.map((p) => p[0])) - Math.min(...sill.corners.map((p) => p[0]))).toBeCloseTo(1.28);
+    expect(sill.vMin).toBeCloseTo(0.87);
+    expect(sill.vMax).toBeCloseTo(0.9);
+  });
+
+  it('a floor-to-ceiling window (sill below the ledge height) has no sill ledge volume', () => {
+    const wall = wallsOf(room.floorPolygon)[2]!;
+    const window = room.openings[1]!;
+    for (const sillHeight of [0, 0.02]) {
+      expect(windowHasSillLedge({ ...window, sillHeight })).toBe(false);
+      expect(openingCollisionVolumes(wall, { ...window, sillHeight })).toHaveLength(1);
+    }
+    expect(windowHasSillLedge({ ...window, sillHeight: WINDOW_SILL_HEIGHT })).toBe(true);
+    const atLedge = openingCollisionVolumes(wall, { ...window, sillHeight: WINDOW_SILL_HEIGHT });
+    expect(atLedge).toHaveLength(2);
+    expect(atLedge[1]!.vMin).toBeCloseTo(0);
+    expect(windowHasSillLedge({ type: 'DOOR', sillHeight: 0.9 })).toBe(false);
   });
 
   it('triangulates a concave L-shape without dropping area', () => {
@@ -347,8 +572,26 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(onBounds.issues.map((issue) => issue.code)).not.toContain('VERTICAL_BOUNDARY');
   });
 
-  it('warns only when a wall item overlaps an opening in both width and height', () => {
-    // Wall 2 runs from x=4 toward x=0; the window spans x=3.8..2.6 and y=0.9..2.1.
+  it('lets a recessed ceiling item sit inside the ceiling slab, no deeper (54-B)', () => {
+    const verticalProducts = new Map(products);
+    verticalProducts.set('spot', { productId: 'spot', width: 0.1, depth: 0.1, height: 0.06, anchorType: 'CEILING' });
+    const spot = item('spot-1', 'spot', 2, 1.5, { anchor: 'CEILING', position: { x: 2, y: 2.7 - 0.06 + 0.04, z: 1.5 } });
+    const codes = (recess?: number) => {
+      const s = scene([spot]);
+      const withRecess = { ...s, lighting: { ...s.lighting, fixtures: recess === undefined ? [] : [{ itemId: 'spot-1', on: true, intensity: 1, recess }] } };
+      return validateScene(room, withRecess, verticalProducts, { skipWalkway: true }).issues.map((i) => i.code);
+    };
+    expect(codes()).toContain('VERTICAL_BOUNDARY');
+    expect(codes(0.04)).not.toContain('VERTICAL_BOUNDARY');
+    // A recess past the slab's thickness does not excuse it.
+    const deep = { ...spot, position: { ...spot.position, y: 2.7 - 0.06 + 0.2 } };
+    const s = scene([deep]);
+    const issues = validateScene(room, { ...s, lighting: { ...s.lighting, fixtures: [{ itemId: 'spot-1', on: true, intensity: 1, recess: 0.2 }] } }, verticalProducts, { skipWalkway: true });
+    expect(issues.issues.map((i) => i.code)).toContain('VERTICAL_BOUNDARY');
+  });
+
+  it('blocks a wall item only when it overlaps the opening frame in both width and height', () => {
+    // Wall 2 runs from x=4 toward x=0; the window frame spans x=3.8..2.6, z=2.94..3, y=0.9..2.1.
     const wallItem = item('wall', 'sconce', 3.2, 2.95, {
       wallIndex: 2,
       position: { x: 3.2, y: 1.2, z: 2.95 },
@@ -356,16 +599,155 @@ describe('placement validation (FR-DSN-26)', () => {
     const validate = (placed: typeof wallItem) =>
       validateScene(room, scene([placed]), products, { skipWalkway: true });
     expect(validate(wallItem).issues).toContainEqual(
-      expect.objectContaining({ code: 'WALL_OPENING_OVERLAP', severity: 'WARNING' }),
+      expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
     );
+    // Above the frame (y 2.2..2.5): no vertical overlap.
     expect(
       validate({ ...wallItem, position: { ...wallItem.position, y: 2.2 } }).issues.map(
         (i) => i.code,
       ),
-    ).not.toContain('WALL_OPENING_OVERLAP');
+    ).not.toContain('OPENING_FRAME_COLLISION');
+    // Same wall, far along it (x 1.9..2.1): no horizontal overlap.
     expect(
       validate({ ...wallItem, position: { ...wallItem.position, x: 2 } }).issues.map((i) => i.code),
-    ).not.toContain('WALL_OPENING_OVERLAP');
+    ).not.toContain('OPENING_FRAME_COLLISION');
+  });
+
+  // 54-C: curtains hang only from a rail; these task-18 cases are about windows and frames, so
+  // they get a rail along the whole of walls 0 and 2.
+  const railed = (sceneDoc: SceneDocument): SceneDocument => ({
+    ...sceneDoc,
+    curtainRails: [0, 2].map((wallIndex) => ({ id: `rail-${wallIndex}`, wallIndex, offset: 0, length: 4, height: 2.5 })),
+  });
+
+  it('warns (never blocks) a curtain that is not on a window wall (task 18)', () => {
+    // Window on wall 2 spans x 2.6..3.8 (offset 0.2, width 1.2). A 1.6 m wide curtain centred on
+    // it (x=3.2) overlaps the window's own span, so no warning.
+    const onWindow = item('curtain-on-window', 'curtain', 3.2, 2.94, {
+      wallIndex: 2,
+      position: { x: 3.2, y: 0, z: 2.94 },
+    });
+    const onWindowResult = validateScene(room, railed(scene([onWindow])), products, { skipWalkway: true });
+    expect(onWindowResult.issues.map((i) => i.code)).not.toContain('CURTAIN_NOT_ON_WINDOW');
+    expect(onWindowResult.ok).toBe(true);
+
+    // Same curtain, moved to wall 0 (has a door at x 0.5..1.4, but no window): flagged, but only
+    // as a WARNING — the scene is still `ok` (savable).
+    const elsewhere = item('curtain-elsewhere', 'curtain', 3, 0.06, {
+      wallIndex: 0,
+      position: { x: 3, y: 0, z: 0.06 },
+    });
+    const elsewhereResult = validateScene(room, railed(scene([elsewhere])), products, {
+      skipWalkway: true,
+    });
+    expect(elsewhereResult.issues).toContainEqual(
+      expect.objectContaining({ code: 'CURTAIN_NOT_ON_WINDOW', severity: 'WARNING' }),
+    );
+    expect(elsewhereResult.ok).toBe(true);
+  });
+
+  it('exempts a curtain only from the specific window it hangs on, not every window on that wall (Copilot review)', () => {
+    // Wall 2 now has two windows: the original at x 2.6..3.8 (offset 0.2, width 1.2), and a second,
+    // narrower one at x 1.8..2.4 (offset 1.6, width 0.6) — separated by a 0.2 m gap of blank wall.
+    const twoWindowRoom: RoomDocument = {
+      ...room,
+      openings: [
+        ...room.openings,
+        {
+          id: 'win2',
+          wallIndex: 2,
+          type: 'WINDOW',
+          width: 0.6,
+          height: 1.2,
+          sillHeight: 0.9,
+          offset: 1.6,
+          swing: 'NONE',
+        },
+      ],
+    };
+    const narrowProducts = new Map(products);
+    narrowProducts.set('narrow-curtain', {
+      productId: 'narrow-curtain',
+      width: 0.6,
+      depth: 0.12,
+      height: 2.3,
+      anchorType: 'WALL',
+      categorySlug: 'perde',
+    });
+
+    // Hanging on the second (narrower) window only: exempt from its own frame, still `ok`.
+    const onSecond = item('curtain-on-second', 'narrow-curtain', 2.1, 2.94, {
+      anchor: 'WALL',
+      wallIndex: 2,
+      position: { x: 2.1, y: 0, z: 2.94 },
+    });
+    const onSecondResult = validateScene(twoWindowRoom, railed(scene([onSecond])), narrowProducts, {
+      skipWalkway: true,
+    });
+    expect(onSecondResult.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
+    expect(onSecondResult.ok).toBe(true);
+
+    // A regular (non-curtain) item placed over the second window's frame is still blocked exactly
+    // as it would be over the first — the exemption never leaks to a different product.
+    const sconceOnSecond = item('sconce-on-second', 'sconce', 2.1, 2.95, {
+      wallIndex: 2,
+      position: { x: 2.1, y: 1.2, z: 2.95 },
+    });
+    const sconceResult = validateScene(twoWindowRoom, railed(scene([sconceOnSecond])), products, {
+      skipWalkway: true,
+    });
+    expect(sconceResult.issues).toContainEqual(
+      expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
+    );
+  });
+
+  describe('OPENING_FRAME_COLLISION (any anchor type)', () => {
+    const collisionProducts = new Map(products);
+    collisionProducts.set('shelf', {
+      productId: 'shelf',
+      width: 0.8,
+      depth: 0.35,
+      height: 1.8,
+      anchorType: 'FLOOR',
+    });
+    collisionProducts.set('lowbox', {
+      productId: 'lowbox',
+      width: 0.6,
+      depth: 0.3,
+      height: 0.5,
+      anchorType: 'FLOOR',
+    });
+    const validate = (placed: SceneDocument['items'][number]) =>
+      validateScene(room, railed(scene([placed])), collisionProducts, { skipWalkway: true });
+
+    it('blocks a tall floor item pushed in front of the window', () => {
+      const r = validate(item('shelf', 'shelf', 3.2, 2.8));
+      expect(r.issues).toContainEqual(
+        expect.objectContaining({
+          code: 'OPENING_FRAME_COLLISION',
+          severity: 'BLOCK',
+          itemIds: ['shelf'],
+        }),
+      );
+      expect(r.ok).toBe(false);
+    });
+
+    it('does not flag a low item passing under the window sill (0.9 m)', () => {
+      const r = validate(item('lowbox', 'lowbox', 3.2, 2.8));
+      expect(r.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
+    });
+
+    it('does not flag an item on the same wall but far from the opening', () => {
+      const r = validate(item('shelf', 'shelf', 0.5, 2.8));
+      expect(r.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
+    });
+
+    it('blocks a floor item pushed against the door frame', () => {
+      const r = validate(item('chair', 'chair', 0.9, 0.3));
+      expect(r.issues).toContainEqual(
+        expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
+      );
+    });
   });
 
   it('blocks an item crossing the step and checks headroom using the local floor level', () => {
@@ -416,6 +798,60 @@ describe('placement validation (FR-DSN-26)', () => {
     );
     const sunk = check(item('sunk', 'stool', 2, 1.5));
     expect(sunk.issues.map((issue) => issue.code)).toContain('VERTICAL_BOUNDARY');
+  });
+
+  it('blocks an item under a dropped ceiling area using the local ceiling height (§15)', () => {
+    const droppedRoom: RoomDocument = {
+      ...room,
+      ceilingAreas: [{ id: 'soffit', x: 1.5, z: 1, width: 1, depth: 1, elevation: 0.5 }],
+    };
+    const droppedProducts = new Map(products);
+    droppedProducts.set('tallish', {
+      productId: 'tallish',
+      width: 0.4,
+      depth: 0.4,
+      height: 2.3, // fits the flat 2.7 m ceiling, not the 2.2 m local one under the soffit
+      anchorType: 'FLOOR',
+    });
+    const check = (placed: SceneDocument['items'][number]) =>
+      validateScene(droppedRoom, scene([placed]), droppedProducts, { skipWalkway: true });
+    const underSoffit = check(item('under', 'tallish', 2, 1.5));
+    expect(underSoffit.issues).toContainEqual(
+      expect.objectContaining({ code: 'VERTICAL_BOUNDARY', severity: 'BLOCK' }),
+    );
+    const elsewhere = check(item('clear', 'tallish', 0.5, 1.5));
+    expect(elsewhere.ok).toBe(true);
+    // The same item, in a room with no dropped ceiling area at all, is fine at that same spot.
+    const flatCeilingCheck = validateScene(room, scene([item('flat', 'tallish', 2, 1.5)]), droppedProducts, {
+      skipWalkway: true,
+    });
+    expect(flatCeilingCheck.ok).toBe(true);
+  });
+
+  it('blocks an item whose footprint only partly straddles a dropped ceiling area, even with its centre clear (Copilot review)', () => {
+    const droppedRoom: RoomDocument = {
+      ...room,
+      ceilingAreas: [{ id: 'soffit', x: 1.5, z: 1, width: 1, depth: 1, elevation: 0.5 }],
+    };
+    const droppedProducts = new Map(products);
+    droppedProducts.set('tallish', {
+      productId: 'tallish',
+      width: 1,
+      depth: 1,
+      height: 2.3, // fits the flat 2.7 m ceiling, not the 2.2 m local one under the soffit
+      anchorType: 'FLOOR',
+    });
+    // Centred at x=1.2 — outside the soffit (starts at x=1.5) — but 1 m wide, so its footprint
+    // spans x 0.7..1.7 and its near corners (x=1.7) reach 0.2 m into the soffit's z 1..2 band.
+    const straddling = validateScene(
+      droppedRoom,
+      scene([item('straddling', 'tallish', 1.2, 1.5)]),
+      droppedProducts,
+      { skipWalkway: true },
+    );
+    expect(straddling.issues).toContainEqual(
+      expect.objectContaining({ code: 'VERTICAL_BOUNDARY', severity: 'BLOCK' }),
+    );
   });
 
   it('keeps the raised step traversable in the existing 2D walkway and clearance checks', () => {
@@ -522,5 +958,115 @@ describe('cost summary (FR-DSN-16)', () => {
     expect(s.lines[0]!.variantName).toBe('Kırmızı');
     expect(s.unpriced).toEqual(['d']);
     expect(s.itemCount).toBe(3);
+  });
+});
+
+describe('effective anchors (CV2-07a)', () => {
+  const tv: ProductDims = {
+    productId: 'tv',
+    width: 1.2,
+    depth: 0.08,
+    height: 0.7,
+    anchorType: 'FLOOR',
+    allowedAnchors: ['FLOOR', 'WALL', 'SURFACE'],
+    categorySlug: 'televizyon',
+  };
+  const tvProducts = new Map(products).set('tv', tv);
+  const onWall = item('tv1', 'tv', 2.6, 0.04, {
+    anchor: 'WALL',
+    wallIndex: 0,
+    position: { x: 2.6, y: 1, z: 0.04 },
+  });
+  const onCeiling = item('tv1', 'tv', 2, 1.5, {
+    anchor: 'CEILING',
+    position: { x: 2, y: 2, z: 1.5 },
+  });
+  const codes = (r: ReturnType<typeof validateScene>) => r.issues.map((i) => i.code);
+
+  it('admits any anchor of the effective set', () => {
+    expect(validateScene(room, scene([onWall]), tvProducts, { skipWalkway: true }).issues).toEqual(
+      [],
+    );
+    const onFloor = item('tv1', 'tv', 2, 1.5);
+    expect(validateScene(room, scene([onFloor]), tvProducts, { skipWalkway: true }).issues).toEqual(
+      [],
+    );
+  });
+
+  it('blocks an anchor outside the effective set with the existing ANCHOR_SURFACE code', () => {
+    const r = validateScene(room, scene([onCeiling]), tvProducts, { skipWalkway: true });
+    expect(r.ok).toBe(false);
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: ['tv1'] }),
+    );
+  });
+
+  it('keeps old callers on the product anchor when allowedAnchors is missing', () => {
+    const legacy = new Map(products).set('tv', { ...tv, allowedAnchors: undefined });
+    const r = validateScene(room, scene([onWall]), legacy, { skipWalkway: true });
+    expect(codes(r)).toContain('ANCHOR_SURFACE');
+  });
+
+  it('only warns for an unchanged (itemId, productId, anchor) after the rule was narrowed', () => {
+    const narrowed = new Map(products).set('tv', { ...tv, allowedAnchors: ['FLOOR'] });
+    const previousAnchors = previousAnchorsOf(scene([onWall]));
+    const r = validateScene(room, scene([onWall]), narrowed, { skipWalkway: true, previousAnchors });
+    expect(r.ok).toBe(true);
+    expect(r.issues).toEqual([
+      expect.objectContaining({
+        code: 'ANCHOR_NO_LONGER_ALLOWED',
+        severity: 'WARNING',
+        itemIds: ['tv1'],
+      }),
+    ]);
+  });
+
+  it('only grandfathers the first occurrence of a duplicated saved item id', () => {
+    const narrowed = new Map(products).set('tv', { ...tv, allowedAnchors: ['FLOOR'] });
+    const r = validateScene(room, scene([onWall, { ...onWall }]), narrowed, {
+      skipWalkway: true,
+      previousAnchors: previousAnchorsOf(scene([onWall])),
+    });
+    expect(r.ok).toBe(false);
+    expect(r.issues.filter((issue) => issue.code === 'ANCHOR_NO_LONGER_ALLOWED')).toEqual([
+      expect.objectContaining({ severity: 'WARNING', itemIds: ['tv1'] }),
+    ]);
+    expect(r.issues.filter((issue) => issue.code === 'ANCHOR_SURFACE')).toEqual([
+      expect.objectContaining({ severity: 'BLOCK', itemIds: ['tv1'] }),
+    ]);
+  });
+
+  it('blocks when the anchor, product or item differs from the stored one', () => {
+    const narrowed = new Map(products)
+      .set('tv', { ...tv, allowedAnchors: ['FLOOR'] })
+      .set('tv2', { ...tv, productId: 'tv2', allowedAnchors: ['FLOOR'] });
+    const stored = scene([{ ...onWall, anchor: 'FLOOR' }]);
+    const blocked = (s: SceneDocument) =>
+      validateScene(room, s, narrowed, {
+        skipWalkway: true,
+        previousAnchors: previousAnchorsOf(stored),
+      });
+    // Re-anchored from the stored FLOOR to WALL.
+    expect(blocked(scene([onWall])).ok).toBe(false);
+    // Same anchor, other product (replaced).
+    const replacedFrom = scene([onWall]);
+    const replaced = validateScene(room, scene([{ ...onWall, productId: 'tv2' }]), narrowed, {
+      skipWalkway: true,
+      previousAnchors: previousAnchorsOf(replacedFrom),
+    });
+    expect(codes(replaced)).toContain('ANCHOR_SURFACE');
+    // A new item.
+    const added = validateScene(room, scene([{ ...onWall, id: 'tv-new' }]), narrowed, {
+      skipWalkway: true,
+      previousAnchors: previousAnchorsOf(replacedFrom),
+    });
+    expect(added.ok).toBe(false);
+  });
+
+  it('treats a FLOOR rug as a rug only on the floor (rug rule follows the item anchor)', () => {
+    const rugDims = products.get('rug')!;
+    expect(productKind(rugDims)).toBe('rug');
+    expect(productKind(rugDims, 'FLOOR')).toBe('rug');
+    expect(productKind(rugDims, 'WALL')).not.toBe('rug');
   });
 });

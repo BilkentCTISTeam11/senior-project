@@ -2,8 +2,8 @@
  * Floor-plane geometry helpers. Everything is in metres on the XZ plane (CON-07);
  * `y` is height. Footprints are oriented rectangles (OBB) — good enough for furniture.
  */
-import { type PlacedItem, type Vec2 } from '@keyif/scene-schema';
-import { pointInPolygon, segmentsIntersect, wallsOf } from './polygon';
+import { type PlacedItem, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { pointInPolygon, segmentsIntersect, wallsOf, type WallSegment } from './polygon';
 
 export interface Footprint {
   /** Centre on the floor plane. */
@@ -179,8 +179,21 @@ export function doorSwingPolygon(
   if (opening.swing === 'NONE') return null;
   const wall = wallsOf(polygon)[opening.wallIndex];
   if (!wall) return null;
-  const inward = opening.swing.startsWith('INWARD');
-  if (!inward) return null; // outward swings sweep outside the room and cannot block anything inside.
+  if (!opening.swing.startsWith('INWARD')) return null; // outward swings sweep outside the room and cannot block anything inside.
+  return swingArc(wall, opening, wall.inwardNormal, segments);
+}
+
+/**
+ * The floor area a door leaf sweeps, hinged on a wall face at `offset` (LEFT) or
+ * `offset + width` (RIGHT) and opening toward `towards`, from shut (along the face) to fully open.
+ * 55-C: an interior-wall door's swing uses this on either face.
+ */
+export function swingArc(
+  wall: Pick<WallSegment, 'start' | 'dir'>,
+  opening: { offset: number; width: number; swing: string },
+  towards: Vec2,
+  segments = 8,
+): Vec2[] {
   const hingeAtEnd = opening.swing.endsWith('RIGHT');
   const hinge: Vec2 = hingeAtEnd
     ? [
@@ -188,17 +201,142 @@ export function doorSwingPolygon(
         wall.start[1] + wall.dir[1] * (opening.offset + opening.width),
       ]
     : [wall.start[0] + wall.dir[0] * opening.offset, wall.start[1] + wall.dir[1] * opening.offset];
-  // Sweep from the closed position (along the wall, towards the other jamb) to fully open (inward normal).
+  // Sweep from the closed position (along the wall, towards the other jamb) to fully open.
   const closedDir: Vec2 = hingeAtEnd ? [-wall.dir[0], -wall.dir[1]] : [wall.dir[0], wall.dir[1]];
-  const openDir: Vec2 = [wall.inwardNormal[0], wall.inwardNormal[1]];
   const pts: Vec2[] = [hinge];
   for (let i = 0; i <= segments; i++) {
     const t = (i / segments) * (Math.PI / 2);
-    const dx = closedDir[0] * Math.cos(t) + openDir[0] * Math.sin(t);
-    const dz = closedDir[1] * Math.cos(t) + openDir[1] * Math.sin(t);
+    const dx = closedDir[0] * Math.cos(t) + towards[0] * Math.sin(t);
+    const dz = closedDir[1] * Math.cos(t) + towards[1] * Math.sin(t);
     pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
   }
   return pts;
+}
+
+/** Protrusion of a door/window frame into the room from the wall plane (metres); mirrors
+ *  `OpeningMesh`'s frame depth constant `D` in the 3D scene. */
+export const OPENING_FRAME_DEPTH = 0.06;
+/** Interior window sill: its box is centred 5 cm inward and extends 7 cm either side. */
+export const WINDOW_SILL_DEPTH = 0.14;
+export const WINDOW_SILL_WIDTH_OVERHANG = 0.08;
+export const WINDOW_SILL_HEIGHT = 0.03;
+export const WINDOW_SILL_CENTER_INSET = 0.05;
+export const WINDOW_SILL_INWARD_REACH = WINDOW_SILL_CENTER_INSET + WINDOW_SILL_DEPTH / 2;
+
+/**
+ * A window has its interior sill ledge only when the ledge fits under the opening. Below that the
+ * window reaches the floor (sill 0 = floor-to-ceiling window / balcony door) and has no ledge, so
+ * nothing is drawn into the floor and the ledge is not a collision volume.
+ */
+export function windowHasSillLedge(opening: Pick<RoomOpening, 'type' | 'sillHeight'>): boolean {
+  return opening.type === 'WINDOW' && opening.sillHeight >= WINDOW_SILL_HEIGHT - 1e-9;
+}
+
+/**
+ * World-space footprint of a door/window frame: the opening's full width along the wall,
+ * protruding `frameDepth` into the room from the wall plane. v1 simplification — the whole
+ * frame (glass included) as one rectangle, not just the jamb strip; see the opening-frame-
+ * collision task for the rationale.
+ */
+export function openingFrameFootprint(
+  wall: WallSegment,
+  opening: Pick<RoomOpening, 'offset' | 'width' | 'sillHeight' | 'height'>,
+  frameDepth = OPENING_FRAME_DEPTH,
+): { corners: Vec2[]; vMin: number; vMax: number } {
+  const p1: Vec2 = [
+    wall.start[0] + wall.dir[0] * opening.offset,
+    wall.start[1] + wall.dir[1] * opening.offset,
+  ];
+  const p2: Vec2 = [p1[0] + wall.dir[0] * opening.width, p1[1] + wall.dir[1] * opening.width];
+  const p3: Vec2 = [
+    p2[0] + wall.inwardNormal[0] * frameDepth,
+    p2[1] + wall.inwardNormal[1] * frameDepth,
+  ];
+  const p4: Vec2 = [
+    p1[0] + wall.inwardNormal[0] * frameDepth,
+    p1[1] + wall.inwardNormal[1] * frameDepth,
+  ];
+  return {
+    corners: [p1, p2, p3, p4],
+    vMin: opening.sillHeight,
+    vMax: opening.sillHeight + opening.height,
+  };
+}
+
+/** The two solid regions drawn by OpeningMesh, with their vertical bands. */
+export function openingCollisionVolumes(
+  wall: WallSegment,
+  opening: Pick<RoomOpening, 'type' | 'offset' | 'width' | 'sillHeight' | 'height'>,
+) {
+  const frame = openingFrameFootprint(wall, opening);
+  if (!windowHasSillLedge(opening)) return [frame];
+  const inwardStart = WINDOW_SILL_CENTER_INSET - WINDOW_SILL_DEPTH / 2;
+  const sill = openingFrameFootprint(
+    wall,
+    { ...opening, offset: opening.offset - WINDOW_SILL_WIDTH_OVERHANG / 2, width: opening.width + WINDOW_SILL_WIDTH_OVERHANG },
+    WINDOW_SILL_DEPTH,
+  );
+  sill.corners = sill.corners.map(([x, z]) => [x + wall.inwardNormal[0] * inwardStart, z + wall.inwardNormal[1] * inwardStart]);
+  sill.vMin = opening.sillHeight - WINDOW_SILL_HEIGHT;
+  sill.vMax = opening.sillHeight;
+  return [frame, sill];
+}
+
+/** Nearest feasible centre, including concave rooms. The feasible boundary consists of
+ * vertex/edge contacts: room edges translated by footprint corners, and room vertices
+ * translated along footprint edges. Check projections and their intersections rather than
+ * treating a concave room as the intersection of all its wall half-planes.
+ */
+export function clampFootprintToPolygon(
+  footprint: Footprint,
+  polygon: readonly Vec2[],
+): { cx: number; cz: number } {
+  const valid = (cx: number, cz: number) =>
+    footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon);
+  if (valid(footprint.cx, footprint.cz)) return { cx: footprint.cx, cz: footprint.cz };
+  const corners = footprintCorners({ ...footprint, cx: 0, cz: 0 });
+  const segments: [Vec2, Vec2][] = [];
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    for (let j = 0; j < corners.length; j++) {
+      const c = corners[j]!;
+      const d = corners[(j + 1) % corners.length]!;
+      segments.push([[a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]]);
+      segments.push([[a[0] - c[0], a[1] - c[1]], [a[0] - d[0], a[1] - d[1]]]);
+    }
+  }
+  let best = { cx: footprint.cx, cz: footprint.cz };
+  let distance = Infinity;
+  const consider = (cx: number, cz: number) => {
+    const dd = (cx - footprint.cx) ** 2 + (cz - footprint.cz) ** 2;
+    if (dd < distance && valid(cx, cz)) {
+      best = { cx, cz };
+      distance = dd;
+    }
+  };
+  for (let i = 0; i < segments.length; i++) {
+    const [a, b] = segments[i]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const length2 = dx * dx + dz * dz;
+    const t = length2 ? Math.max(0, Math.min(1,
+      ((footprint.cx - a[0]) * dx + (footprint.cz - a[1]) * dz) / length2)) : 0;
+    consider(a[0] + t * dx, a[1] + t * dz);
+    consider(a[0], a[1]);
+    consider(b[0], b[1]);
+    for (let j = 0; j < i; j++) {
+      const [c, d] = segments[j]!;
+      const ex = d[0] - c[0], ez = d[1] - c[1];
+      const cross = dx * ez - dz * ex;
+      if (Math.abs(cross) < 1e-12) continue;
+      const qx = c[0] - a[0], qz = c[1] - a[1];
+      const u = (qx * ez - qz * ex) / cross;
+      const v = (qx * dz - qz * dx) / cross;
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) consider(a[0] + u * dx, a[1] + u * dz);
+    }
+  }
+  // An oversized item may have no feasible placement; preserve it for validation to report.
+  return best;
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

@@ -1,0 +1,183 @@
+/**
+ * CV2-05g: pure helpers for the public attribution surface. Provenance rows (`catalog_source_*`) hold the licence
+ * block verbatim as JSON; everything below reads a fixed whitelist of fields out of it, validates types and URL
+ * schemes, and never forwards the rest (appearance attestation, receipts, hashes, `private_name`, derivation).
+ */
+
+const LICENCE_NAMES: Record<string, string> = {
+  'CC0-1.0': 'CC0 1.0',
+  'CC-BY-2.0': 'CC BY 2.0',
+  'CC-BY-4.0': 'CC BY 4.0',
+  'LicenseRef-Meta-SAM': 'SAM License (Meta)',
+};
+
+const LICENCE_URLS: Record<string, string> = {
+  'CC0-1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
+  'CC-BY-2.0': 'https://creativecommons.org/licenses/by/2.0/',
+  'CC-BY-4.0': 'https://creativecommons.org/licenses/by/4.0/',
+};
+
+export const CREDIT_SOURCES = ['abo', 'renoda-fixture', 'renoda-sam3d'] as const;
+export type CreditSource = (typeof CREDIT_SOURCES)[number];
+
+export const isCreditSource = (value: unknown): value is CreditSource =>
+  typeof value === 'string' && (CREDIT_SOURCES as readonly string[]).includes(value);
+
+/** Human-readable licence label; an unknown id is shown as recorded. */
+export const licenceName = (id: string): string => LICENCE_NAMES[id] ?? id;
+
+/** Only absolute http(s) URLs leave the API: a stored `javascript:` or `data:` value must never become a link. */
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const maybeText = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value : null;
+
+export interface ModelCreditRow {
+  source: string;
+  licence_id: string;
+  licence_url: string;
+  author: string;
+  changes: string;
+  source_url: string | null;
+  generator_name: string | null;
+  generator_terms_url: string | null;
+  photo_author: string | null;
+  photo_licence_id: string | null;
+  photo_source_url: string | null;
+  photo_changes: string | null;
+}
+
+export interface ImageCreditRow {
+  role: string;
+  licence_id: string | null;
+  licence_url: string | null;
+  author: string;
+  source_url: string;
+  changes: string;
+}
+
+export interface ImageCredit {
+  role: string;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  author: string;
+  attribution: string;
+  sourceUrl: string | null;
+  changes: string;
+}
+
+export interface PhotoCredit {
+  author: string;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  sourceUrl: string | null;
+  changes: string;
+}
+
+export interface ModelCredit {
+  source: CreditSource;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  author: string;
+  attribution: string;
+  changes: string;
+  sourceUrl: string | null;
+  generator: { name: string; termsUrl: string | null } | null;
+  /** SAM models: the CC-BY source photograph the model was generated from (credited, never published). */
+  photo: PhotoCredit | null;
+  images: ImageCredit[];
+}
+
+/**
+ * The public credit line is built from structured fields, never echoed from the stored free-text `attribution`
+ * (which is seed metadata and may name internal fields). A generated model names its generator and, when known,
+ * the credited source photograph.
+ */
+export function creditLine(input: {
+  author: string;
+  generatorName: string | null;
+  photoAuthor?: string | null;
+  photoLicenceName?: string | null;
+}): string {
+  if (!input.generatorName) return input.author;
+  const base = `Generated with ${input.generatorName}`;
+  const photoAuthor = maybeText(input.photoAuthor);
+  if (!photoAuthor && !input.photoLicenceName) return `${base}; source photos credited per product`;
+  const photo = [
+    photoAuthor && `by ${photoAuthor}`,
+    input.photoLicenceName && `(${input.photoLicenceName})`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return `${base} from a photo ${photo}`;
+}
+
+export function toPhotoCredit(
+  row: Pick<
+    ModelCreditRow,
+    'photo_author' | 'photo_licence_id' | 'photo_source_url' | 'photo_changes'
+  >,
+): PhotoCredit | null {
+  const licenceId = maybeText(row.photo_licence_id);
+  if (!licenceId) return null;
+  return {
+    author: text(row.photo_author),
+    licenceId,
+    licenceName: licenceName(licenceId),
+    licenceUrl: safeHttpUrl(LICENCE_URLS[licenceId]),
+    sourceUrl: safeHttpUrl(row.photo_source_url),
+    changes: text(row.photo_changes),
+  };
+}
+
+export function toImageCredit(row: ImageCreditRow): ImageCredit {
+  const licenceId = text(row.licence_id);
+  return {
+    role: row.role,
+    licenceId,
+    licenceName: licenceName(licenceId),
+    licenceUrl: safeHttpUrl(row.licence_url) ?? safeHttpUrl(LICENCE_URLS[licenceId]),
+    author: row.author,
+    attribution: `${row.author} — ${licenceName(licenceId)}`,
+    sourceUrl: safeHttpUrl(row.source_url),
+    changes: row.changes,
+  };
+}
+
+export function toModelCredit(row: ModelCreditRow, images: ImageCredit[]): ModelCredit | null {
+  if (!isCreditSource(row.source)) return null;
+  const generatorName = maybeText(row.generator_name);
+  const photo = toPhotoCredit(row);
+  return {
+    source: row.source,
+    licenceId: row.licence_id,
+    licenceName: licenceName(row.licence_id),
+    licenceUrl: safeHttpUrl(row.licence_url),
+    author: row.author,
+    attribution: creditLine({
+      author: row.author,
+      generatorName,
+      photoAuthor: photo?.author,
+      photoLicenceName: photo?.licenceName,
+    }),
+    changes: row.changes,
+    sourceUrl: safeHttpUrl(row.source_url),
+    generator: generatorName
+      ? { name: generatorName, termsUrl: safeHttpUrl(row.generator_terms_url) }
+      : null,
+    photo,
+    images,
+  };
+}

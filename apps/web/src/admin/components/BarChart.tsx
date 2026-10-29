@@ -80,17 +80,20 @@ export function BarChart({ bars, caption, height = 220, format = (n) => n.toLoca
       </div>
       {max === 0 && emptyNote && <p className="mt-2 text-xs text-ink-500">{emptyNote}</p>}
       <figcaption className="sr-only">{caption}</figcaption>
-      <table className="sr-only">
-        <caption>{caption}</caption>
-        <tbody>
-          {bars.map((b) => (
-            <tr key={b.key}>
-              <th scope="row">{b.label}</th>
-              <td>{b.details.join(' · ')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* Wrapped so the hidden table's width is clipped here; on its own it widens the page on phones. */}
+      <div className="sr-only">
+        <table>
+          <caption>{caption}</caption>
+          <tbody>
+            {bars.map((b) => (
+              <tr key={b.key}>
+                <th scope="row">{b.label}</th>
+                <td>{b.details.join(' · ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

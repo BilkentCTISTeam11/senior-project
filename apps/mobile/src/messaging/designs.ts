@@ -1,6 +1,8 @@
 import { ApiError, type OpenThreadInput, type ThreadDetail } from '@keyif/api-client';
 
-export type DesignVendor = { vendorId: string; companyName: string; itemCount: number; subtotal: number };
+/** `acceptsInquiries` comes from `GET /designs/:id` (F15); a missing flag (older API) means the vendor accepts. */
+export type DesignVendor = { vendorId: string; companyName: string; itemCount: number; subtotal: number; acceptsInquiries?: boolean };
+export const acceptsInquiries = (vendor: Pick<DesignVendor, 'acceptsInquiries'>) => vendor.acceptsInquiries !== false;
 export type DesignLine = { productId: string; name: string; variantName: string | null; unitPrice: number; vendorId?: string };
 export type Snapshot = { total: number; currency: string; vendors: DesignVendor[]; lines: DesignLine[]; roomName?: string; version?: number; capturedAt?: string; otherVendorCount?: number };
 export function parseSnapshot(value: unknown): Snapshot | null {
@@ -18,7 +20,7 @@ export function parseSnapshot(value: unknown): Snapshot | null {
   };
 }
 export const toggleVendor = (selected: string[], id: string) => selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id];
-export type SendResult = { vendorId: string; threadId?: string; failed?: boolean; permanent?: boolean };
+export type SendResult = { vendorId: string; threadId?: string; failed?: boolean; permanent?: boolean; skipped?: boolean };
 // Retain successful sends across retries; never resend to a vendor that already received this inquiry.
 export async function sendDesignInquiries(vendors: string[], body: string, designId: string, previous: SendResult[], open: (input: OpenThreadInput) => Promise<ThreadDetail>, progress: (results: SendResult[]) => void, onStart?: (vendorId: string) => void, shouldContinue: () => boolean = () => true) {
   let results = [...previous];
@@ -29,6 +31,8 @@ export async function sendDesignInquiries(vendors: string[], body: string, desig
     let result: SendResult;
     try { const detail = await open({ vendorId, body, designId }); result = { vendorId, threadId: detail.thread.id }; }
     catch (error) {
+      // F15: the vendor switched inquiries off after the screen loaded; skip it and carry on with the others.
+      if (error instanceof ApiError && error.code === 'INQUIRY_DISABLED') { results = [...results.filter((r) => r.vendorId !== vendorId), { vendorId, skipped: true, permanent: true }]; progress(results); continue; }
       const permanent = error instanceof ApiError && (error.code === 'NOT_FOUND' || [400, 403, 404].includes(error.statusCode));
       result = { vendorId, failed: true, ...(permanent ? { permanent: true } : {}) };
     }

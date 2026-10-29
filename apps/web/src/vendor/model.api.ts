@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, apiUpload } from '../api/client';
+import { api, apiUpload, isApiError } from '../api/client';
+import { assetsKey } from './products.api';
 
 export type ModelRequestStatus = 'SUBMITTED' | 'IN_PROGRESS' | 'DELIVERED' | 'REJECTED';
 
@@ -53,5 +54,30 @@ export function useCreateModelRequest() {
       return apiUpload<ModelRequest>('/vendor/model-requests', form);
     },
     onSuccess: () => void client.invalidateQueries({ queryKey: key }),
+  });
+}
+
+export interface VendorAssetRecessEdit {
+  productId: string;
+  assetId: string;
+  recessDepth: number | null;
+  recessShape: 'RECTANGLE' | null;
+  expectedUpdatedAt: string;
+}
+
+/** CV2-09a1: the vendor may set depth/shape only while a version waits for admin review. */
+export function useSetAssetRecess() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, assetId, ...body }: VendorAssetRecessEdit) =>
+      api<{ id: string; version: number; updatedAt: string; recessDepth: number | null; recessShape: string | null }>(
+        `/vendor/products/${productId}/assets/${assetId}/placement`,
+        { method: 'PATCH', body },
+      ),
+    onSuccess: (_data, { productId }) => void client.invalidateQueries({ queryKey: assetsKey(productId) }),
+    onError: (error, { productId }) => {
+      // A stale revision or a changed status: show the current row again.
+      if (isApiError(error) && error.statusCode === 409) void client.invalidateQueries({ queryKey: assetsKey(productId) });
+    },
   });
 }

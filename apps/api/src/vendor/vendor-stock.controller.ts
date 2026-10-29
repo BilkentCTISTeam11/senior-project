@@ -1,3 +1,4 @@
+import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, Body, Controller, Get, NotFoundException, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -125,10 +126,11 @@ export class VendorStockController {
   @ApiOperation({ summary: 'Stock rows and inventory metrics for own products' })
   async list(@VendorId() vendorId: string, @Query() q: StockQueryDto) {
     const products = await this.prisma.product.findMany({
-      where: { vendorId, deletedAt: null },
+      where: { kind: 'OBJECT', vendorId, deletedAt: null },
       orderBy: [{ name: 'asc' }],
       select: {
         id: true,
+        kind: true,
         name: true,
         sku: true,
         stock: true,
@@ -141,7 +143,7 @@ export class VendorStockController {
       },
     });
 
-    const all = products.flatMap((p): StockRow[] =>
+    const all = products.filter(isObjectProduct).flatMap((p): StockRow[] =>
       p.variants.length > 0
         ? p.variants.map((v) => ({
             kind: 'VARIANT' as const,
@@ -213,15 +215,19 @@ export class VendorStockController {
     const [variants, products] = await Promise.all([
       this.prisma.productVariant.findMany({
         where: { id: { in: variantIds }, product: { vendorId, deletedAt: null } },
-        select: { id: true, stock: true },
+        select: { id: true, stock: true, product: { select: { kind: true } } },
       }),
       this.prisma.product.findMany({
         where: { id: { in: productIds }, vendorId, deletedAt: null },
-        select: { id: true },
+        select: { id: true, kind: true },
       }),
     ]);
+    // products_surface_commercial: a SURFACE carries no stock, so a stock row naming one is a 400, never a database error.
+    if (variants.some((v) => v.product.kind === 'SURFACE') || products.some((p) => p.kind === 'SURFACE'))
+      throw new BadRequestException({ code: 'PRODUCT_KIND_UNSUPPORTED', message: 'Surface materials have no stock.' });
     // Anything not owned answers 404 as a whole, so ids of other tenants are never confirmed.
-    if (variants.length !== new Set(variantIds).size || products.length !== new Set(productIds).size) {
+    if (variants.length !== new Set(variantIds).size || products.length !== new Set(productIds).size ||
+      variants.some((v) => !isObjectProduct(v.product)) || products.some((p) => !isObjectProduct(p))) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Stock row not found.' });
     }
     const before = new Map(variants.map((v) => [v.id, v]));

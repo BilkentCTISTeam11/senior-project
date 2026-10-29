@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  type CeilingArea,
+  type CeilingFrame,
   type RoomDocument,
   type RaisedArea,
+  type RoomStructure,
   type RoomOpening,
   type RoomSource,
   type SceneDocument,
+  type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
 import { api } from '../api/client';
@@ -37,7 +41,11 @@ export interface DesignView {
   updatedAt: string;
 }
 
-export type OpeningInput = Omit<RoomOpening, 'id'>;
+/** `id` is optional: send an existing opening's id back unchanged to keep its style/colour
+ *  override; omit it for a brand-new opening (the server assigns one). */
+export type OpeningInput = Omit<RoomOpening, 'id'> & { id?: string };
+/** Task 50-E: the same for a door/window in an interior wall. */
+export type StructureOpeningInput = Omit<StructureOpening, 'id'> & { id?: string };
 
 export interface RectRoomInput {
   name: string;
@@ -127,6 +135,10 @@ export const useUpdateRoom = () =>
         floorPolygon?: Vec2[];
         openings?: OpeningInput[];
         raisedAreas?: RaisedArea[];
+        ceilingAreas?: CeilingArea[];
+        ceilingFrame?: CeilingFrame | null;
+        structures?: RoomStructure[];
+        structureOpenings?: StructureOpeningInput[];
       };
     }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
   );

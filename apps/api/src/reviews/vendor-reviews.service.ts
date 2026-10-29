@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, type Prisma, ReplyStatus, ReportStatus, ReviewStatus } from '../generated/prisma/client';
+import { InteractionType, type Prisma, ReplyStatus, ReportSource, ReportStatus, ReviewStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export type ReviewFilter = 'all' | 'awaiting' | 'five' | 'low' | 'reported';
@@ -162,7 +162,8 @@ export class VendorReviewsService {
   }
 
   async detail(vendorId: string, id: string) {
-    const all = await this.loadProductReviews(vendorId);
+    // A removed review is gone for the store too; a hidden one stays visible to it, marked.
+    const all = await this.loadProductReviews(vendorId, { status: { not: ReviewStatus.REMOVED } });
     const index = all.findIndex((r) => r.id === id);
     if (index < 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Review not found.' });
     const review = all[index]!;
@@ -191,13 +192,13 @@ export class VendorReviewsService {
   }
 
   async replyToProductReview(vendorId: string, authorId: string, id: string, body: string): Promise<ReplyView> {
-    const review = await this.prisma.productReview.findFirst({ where: { id, product: { vendorId } }, include: { reply: true } });
+    const review = await this.prisma.productReview.findFirst({ where: { id, product: { vendorId }, status: { not: ReviewStatus.REMOVED } }, include: { reply: true } });
     if (!review) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Review not found.' });
     return this.writeReply(vendorId, authorId, { productReviewId: id }, review.reply, body);
   }
 
   async reportProductReview(vendorId: string, reporterId: string, id: string, reason: string): Promise<{ id: string }> {
-    const review = await this.prisma.productReview.findFirst({ where: { id, product: { vendorId } }, select: { id: true } });
+    const review = await this.prisma.productReview.findFirst({ where: { id, product: { vendorId }, status: { not: ReviewStatus.REMOVED } }, select: { id: true } });
     if (!review) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Review not found.' });
     return this.writeReport(vendorId, reporterId, { productReviewId: id }, reason);
   }
@@ -225,9 +226,10 @@ export class VendorReviewsService {
     target: { productReviewId: string } | { storeReviewId: string },
     reason: string,
   ): Promise<{ id: string }> {
-    const open = await this.prisma.reviewReport.findFirst({ where: { ...target, vendorId, status: ReportStatus.OPEN }, select: { id: true } });
+    // Customers' reports on the same review don't count: the store files its own.
+    const open = await this.prisma.reviewReport.findFirst({ where: { ...target, vendorId, source: ReportSource.VENDOR, status: ReportStatus.OPEN }, select: { id: true } });
     if (open) throw new ConflictException({ code: 'REPORT_EXISTS', message: 'This review is already reported and waiting for a decision.' });
-    const row = await this.prisma.reviewReport.create({ data: { ...target, vendorId, reporterId, reason: reason.trim() } });
+    const row = await this.prisma.reviewReport.create({ data: { ...target, vendorId, reporterId, source: ReportSource.VENDOR, reason: reason.trim() } });
     return { id: row.id };
   }
 
@@ -274,13 +276,13 @@ export class VendorReviewsService {
   }
 
   async replyToStoreReview(vendorId: string, authorId: string, id: string, body: string): Promise<ReplyView> {
-    const review = await this.prisma.storeReview.findFirst({ where: { id, vendorId }, include: { reply: true } });
+    const review = await this.prisma.storeReview.findFirst({ where: { id, vendorId, status: { not: ReviewStatus.REMOVED } }, include: { reply: true } });
     if (!review) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Review not found.' });
     return this.writeReply(vendorId, authorId, { storeReviewId: id }, review.reply, body);
   }
 
   async reportStoreReview(vendorId: string, reporterId: string, id: string, reason: string): Promise<{ id: string }> {
-    const review = await this.prisma.storeReview.findFirst({ where: { id, vendorId }, select: { id: true } });
+    const review = await this.prisma.storeReview.findFirst({ where: { id, vendorId, status: { not: ReviewStatus.REMOVED } }, select: { id: true } });
     if (!review) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Review not found.' });
     return this.writeReport(vendorId, reporterId, { storeReviewId: id }, reason);
   }

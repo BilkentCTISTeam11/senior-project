@@ -21,6 +21,8 @@ import {
 } from '../../admin/products.api';
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
+import { isRecessDepthInRange, parseMetres } from '../../lib/parseMetres';
+import { toErrorText } from '../../lib/errorText';
 import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
@@ -161,17 +163,21 @@ function Rules({ data }: { data: PlacementOverview }) {
   const categoryName = useCategoryName();
   const setRule = useSetPlacementRule();
   const removeRule = useDeletePlacementRule();
-  const leaves = data.categories.filter((c) => c.depth === 2);
+  const leaves = data.categories.filter((c) => c.isLeaf);
   const [categoryId, setCategoryId] = useState(data.rules[0]?.categoryId ?? leaves[0]?.id ?? '');
   const rule = data.rules.find((r) => r.categoryId === categoryId);
-  const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[] }>();
+  const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[]; carriesItems: boolean; acceptsRecessed: boolean; recessDefault: string }>();
   // The form follows the chosen category until it is edited.
   const form =
     draft && draft.key === categoryId
       ? draft
-      : { key: categoryId, defaultAnchor: rule?.defaultAnchor ?? 'FLOOR', defaultFixture: rule?.defaultFixture ?? 'NONE', allowed: rule?.allowedAnchors ?? ['FLOOR'] };
+      : { key: categoryId, defaultAnchor: rule?.defaultAnchor ?? 'FLOOR', defaultFixture: rule?.defaultFixture ?? 'NONE', allowed: rule?.allowedAnchors ?? ['FLOOR'], carriesItems: rule?.carriesItems ?? false, acceptsRecessed: rule?.acceptsRecessed ?? false, recessDefault: rule?.defaultRecessDepth == null ? '' : String(rule.defaultRecessDepth) };
   const edit = (patch: Partial<typeof form>) => setDraft({ ...form, ...patch });
-  const valid = form.allowed.includes(form.defaultAnchor);
+  // Empty clears the fallback; a value must be 0.005..1.5 m (decimal comma accepted).
+  const recessDefault = form.recessDefault.trim() === '' ? null : parseMetres(form.recessDefault);
+  const recessDefaultValid = recessDefault === null || isRecessDepthInRange(recessDefault);
+  const valid = form.allowed.includes(form.defaultAnchor) && recessDefaultValid;
+  const pending = setRule.isPending || removeRule.isPending;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
@@ -260,12 +266,38 @@ function Rules({ data }: { data: PlacementOverview }) {
               </select>
             </div>
           </div>
-          {!valid && <p className="text-xs text-danger-600">{t('admin.placement.defaultMustBeAllowed')}</p>}
-          {(setRule.isError || removeRule.isError) && <p role="alert" className="text-sm text-danger-600">{t('admin.decision.failed')}</p>}
+          <AdminWrite>
+            <label className="flex items-start gap-2 text-sm text-ink-700">
+              <input type="checkbox" checked={form.carriesItems} disabled={pending}
+                onChange={(e) => edit({ carriesItems: e.target.checked })} className="mt-1" />
+              <span>{t('admin.placement.carriesItems')}</span>
+            </label>
+          </AdminWrite>
+          <AdminWrite>
+            <label className="flex items-start gap-2 text-sm text-ink-700">
+              <input type="checkbox" checked={form.acceptsRecessed} disabled={pending}
+                onChange={(e) => edit({ acceptsRecessed: e.target.checked })} className="mt-1" />
+              <span>{t('admin.placement.acceptsRecessed')}</span>
+            </label>
+            <div className="space-y-[7px]">
+              <label htmlFor="pl-recess" className="block text-xs font-semibold text-ink-700">
+                {t('admin.placement.defaultRecessDepth')}
+              </label>
+              <input id="pl-recess" inputMode="decimal" value={form.recessDefault} disabled={pending} aria-invalid={recessDefaultValid ? undefined : true}
+                aria-describedby={recessDefaultValid ? 'pl-recess-hint' : 'pl-recess-hint pl-recess-error'}
+                onChange={(e) => edit({ recessDefault: e.target.value })} className={adminControl} />
+              <p id="pl-recess-hint" className="text-xs text-ink-500">{t('admin.placement.defaultRecessDepthHint')}</p>
+              <div aria-live="polite">{!recessDefaultValid && <p id="pl-recess-error" className="text-xs text-danger-600">{t('admin.placement.defaultRecessInvalid')}</p>}</div>
+            </div>
+          </AdminWrite>
+          {form.allowed.includes(form.defaultAnchor) ? null : <p className="text-xs text-danger-600">{t('admin.placement.defaultMustBeAllowed')}</p>}
+          {(setRule.isError || removeRule.isError) && <p role="alert" className="text-sm text-danger-600">{setRule.isError ? toErrorText(t, setRule.error) : t('admin.decision.failed')}</p>}
           <div className="flex justify-end gap-2.5">
             {rule && (
               <AdminWrite>
-                <Button variant="secondary" className={adminButton.secondary} loading={removeRule.isPending} onClick={() => removeRule.mutate(categoryId)}>
+                <Button variant="secondary" className={adminButton.secondary} loading={removeRule.isPending} disabled={pending} onClick={() => removeRule.mutate(categoryId, {
+                  onSuccess: (_data, submittedCategoryId) => setDraft((current) => current?.key === submittedCategoryId ? undefined : current),
+                })}>
                   {t('admin.placement.removeRule')}
                 </Button>
               </AdminWrite>
@@ -274,9 +306,16 @@ function Rules({ data }: { data: PlacementOverview }) {
               <Button
                 variant="primary"
                 className={adminButton.primary}
-                disabled={!valid || !categoryId}
+                disabled={!valid || !categoryId || pending}
                 loading={setRule.isPending}
-                onClick={() => setRule.mutate({ categoryId, defaultAnchor: form.defaultAnchor, defaultFixture: form.defaultFixture, allowedAnchors: form.allowed })}
+                onClick={() => setRule.mutate({
+                  categoryId, defaultAnchor: form.defaultAnchor, defaultFixture: form.defaultFixture, allowedAnchors: form.allowed, carriesItems: form.carriesItems,
+                  // F-04: only the recess fields the admin changed are sent, so a stale form cannot overwrite another admin's value;
+                  // the loaded revision turns a concurrent rule edit into a 409.
+                  ...(form.acceptsRecessed !== (rule?.acceptsRecessed ?? false) ? { acceptsRecessed: form.acceptsRecessed } : {}),
+                  ...(recessDefault !== (rule?.defaultRecessDepth ?? null) ? { defaultRecessDepth: recessDefault } : {}),
+                  ...(rule ? { expectedUpdatedAt: rule.updatedAt } : {}),
+                })}
               >
                 {t('common.save')}
               </Button>

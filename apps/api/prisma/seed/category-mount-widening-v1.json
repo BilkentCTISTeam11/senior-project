@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "roles": {
+    "yatak-basligi": {
+      "role": "object",
+      "carriesItems": false,
+      "mounts": ["wall", "floor"],
+      "defaultMount": "wall",
+      "originRules": {
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        },
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      }
+    },
+    "ayakkabilik-portmanto": {
+      "role": "object",
+      "carriesItems": true,
+      "mounts": ["floor", "wall"],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      }
+    }
+  }
+}

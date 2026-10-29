@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "note": "CV2-14 14a, owner answers 2026-10-28. FROZEN: do not edit. Local-database correction for products imported with the first seed metadata (defaults cv2-05b-defaults-1). Generated from the old and new pinned seed-v2-metadata.json; the live import gets the same values from the regenerated metadata, so this migration is a no-op on a fresh database.",
+  "fixtureTypes": [
+    {
+      "id": "2d916cc5-d65f-5326-8e20-247364d3cc02",
+      "category": "plafonyer",
+      "from": "NONE",
+      "to": "PENDANT"
+    },
+    {
+      "id": "2fe6b7c5-94cf-55d0-b519-81ab9f65f8ba",
+      "category": "plafonyer",
+      "from": "NONE",
+      "to": "PENDANT"
+    },
+    {
+      "id": "adda937f-cd1e-5930-ba07-48bd9ebc27c0",
+      "category": "plafonyer",
+      "from": "NONE",
+      "to": "PENDANT"
+    },
+    {
+      "id": "2a5c1f99-19a6-552f-bdd6-bb4338fea05e",
+      "category": "tavan-vantilatoru",
+      "from": "NONE",
+      "to": "PENDANT"
+    },
+    {
+      "id": "c68dc4a7-e286-5132-8068-266e67ea796d",
+      "category": "tavan-vantilatoru",
+      "from": "NONE",
+      "to": "PENDANT"
+    }
+  ],
+  "beds": {
+    "category": "yatak",
+    "products": [
+      {
+        "id": "596bd265-a81a-593a-816f-57b3b61a7186",
+        "fromPrice": 2550,
+        "toPrice": 10150
+      },
+      {
+        "id": "ba16a3e2-bf14-57d1-be92-0129c68612f9",
+        "fromPrice": 3550,
+        "toPrice": 13800
+      },
+      {
+        "id": "58be37f2-1c62-5883-ba67-cf058362a6df",
+        "fromPrice": 4600,
+        "toPrice": 17650
+      },
+      {
+        "id": "8bef46dc-5c1b-55bd-b3be-804e0f33e0ed",
+        "fromPrice": 6350,
+        "toPrice": 24200
+      },
+      {
+        "id": "cea79442-ed31-59b2-84a7-b8be97f27cdc",
+        "fromPrice": 10100,
+        "toPrice": 37950
+      }
+    ]
+  }
+}

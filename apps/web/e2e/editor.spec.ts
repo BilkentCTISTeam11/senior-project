@@ -43,16 +43,18 @@ async function setup(page: Page) {
   });
   expect(design.ok()).toBeTruthy();
   const designId = ((await design.json()) as { id: string }).id;
-  // Seed the browser session: the app reads the access token from localStorage (zustand persist).
-  await page.goto('/');
-  await page.evaluate(
-    (token) =>
-      localStorage.setItem(
-        'keyif.auth',
-        JSON.stringify({ state: { accessToken: token }, version: 0 }),
-      ),
-    accessToken,
-  );
+  // Seed auth without loading the unrelated home catalog before navigating to the editor.
+  // Keep the registration's refresh cookie; set storage once so reloads exercise the saved session.
+  await page.context().setStorageState({
+    cookies: await page.context().cookies(),
+    origins: [{
+      origin: new URL(reg.url()).origin,
+      localStorage: [{
+        name: 'keyif.auth',
+        value: JSON.stringify({ state: { accessToken }, version: 0 }),
+      }],
+    }],
+  });
   return { designId, auth };
 }
 
@@ -69,9 +71,11 @@ test.describe('3D design editor', () => {
     await expect(page.locator('canvas')).toBeVisible();
     await expect(page.getByTestId('running-total')).toContainText('₺0');
 
-    // Add first product.
+    // Select single seeded products explicitly: catalogue order may put a bundle first, but this
+    // flow asserts exactly two saved items. The ceiling fixture and small nightstand fit this room.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
-    const cards = page.getByRole('dialog').locator('button').filter({ hasText: /cm/ });
+    await page.getByRole('dialog').getByRole('searchbox', { name: 'Ara' }).fill('Kubbe Üçlü Avize');
+    const cards = page.getByRole('dialog').locator('button').filter({ hasText: 'Kubbe Üçlü Avize' });
     await expect(cards.first()).toBeVisible();
     const firstVendor = await cards.first().locator('p.text-xs').first().textContent();
     await cards.first().click();
@@ -87,12 +91,13 @@ test.describe('3D design editor', () => {
       await page.keyboard.press('Escape');
     }
 
-    // Add a product from a different vendor.
+    // Add a single product from a different vendor, independent of product sort order.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    await page.getByRole('dialog').getByRole('searchbox', { name: 'Ara' }).fill('Ceviz Çekmeceli Komodin');
     const other = page
       .getByRole('dialog')
       .locator('button')
-      .filter({ hasText: /cm/ })
+      .filter({ hasText: 'Ceviz Çekmeceli Komodin' })
       .filter({ hasNotText: firstVendor!.trim() });
     await expect(other.first()).toBeVisible();
     await other.first().click();
@@ -274,7 +279,7 @@ test.describe('3D design editor', () => {
     await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
     await expect(saveButton).toBeDisabled();
 
-    // The measurements choice is a per-viewer preference: still on, and 3D shows the product badges.
+    // The measurements choice is a per-viewer preference: still on after the reload.
     await customize.click();
     await page.getByRole('menuitem', { name: 'Ölçüleri göster' }).click();
     for (const name of ['Oda ölçüleri', 'Ürün boyutları', 'Ürün aralıkları'])
@@ -283,11 +288,72 @@ test.describe('3D design editor', () => {
         'true',
       );
     await page.keyboard.press('Escape');
+
+    // "Ürün boyutları" only draws a badge for the selected item, and the reload left nothing
+    // selected — add one more product (auto-selected) to bring the badge back and check it shows.
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    await page.getByRole('dialog').locator('button').filter({ hasText: /cm/ }).first().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('item-measurement').first()).toBeVisible({ timeout: 20_000 });
     const saved = await page.request.get(`/api/v1/designs/${designId}`, {
       headers: auth,
     });
     expect(((await saved.json()) as { version: number; itemCount: number }).version).toBe(2);
     expect(((await saved.json()) as { itemCount: number }).itemCount).toBe(2);
+  });
+
+  test('catalog panel pages past 40 products with "Daha fazla göster" (task 08)', async ({
+    page,
+  }) => {
+    // The seeded catalog has far fewer than 40 (3D) products, so a vendor with more is mocked here
+    // rather than added to the seed — this is purely the panel's own pagination, not real data.
+    const TOTAL = 45;
+    const fakeCard = (i: number) => ({
+      id: `fake-${i}`,
+      slug: `fake-${i}`,
+      name: `Test Ürünü ${i}`,
+      price: 1000 + i,
+      currency: 'TRY',
+      width: 1,
+      depth: 1,
+      height: 1,
+      anchorType: 'FLOOR',
+      thumbnailUrl: null,
+      images: [],
+      has3d: true,
+      averageScore: 0,
+      reviewCount: 0,
+      vendor: { id: 'v', slug: 'v', companyName: 'Test Vendor' },
+      category: { id: 'c', slug: 'c', name: 'Test' },
+    });
+    await page.route('**/api/v1/products**', async (route) => {
+      const url = new URL(route.request().url());
+      const requestedPage = Number(url.searchParams.get('page') ?? '1');
+      const items =
+        requestedPage === 1
+          ? Array.from({ length: 40 }, (_, i) => fakeCard(i))
+          : Array.from({ length: TOTAL - 40 }, (_, i) => fakeCard(40 + i));
+      await route.fulfill({
+        json: {
+          items,
+          page: requestedPage,
+          pageSize: 40,
+          total: TOTAL,
+          facets: { colours: [], materials: [], styles: [], cities: [] },
+        },
+      });
+    });
+    const { designId } = await setup(page);
+    await page.goto(`/editor/${designId}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    const dialog = page.getByRole('dialog');
+    const cards = dialog.locator('button').filter({ hasText: 'Test Ürünü' });
+    await expect(cards).toHaveCount(40);
+    const more = dialog.getByRole('button', { name: 'Daha fazla göster' });
+    await expect(more).toBeVisible();
+    await more.click();
+    await expect(cards).toHaveCount(TOTAL);
+    await expect(more).toHaveCount(0);
   });
 });

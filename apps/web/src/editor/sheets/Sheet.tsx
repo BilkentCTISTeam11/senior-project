@@ -61,7 +61,7 @@ export function Sheet({ title, onClose, children, tabs }: Props) {
           </button>
         </div>
         {tabs && <div className="px-5 pb-3">{tabs}</div>}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-1">{children}</div>
       </div>
     </div>
   );

@@ -30,7 +30,8 @@ describe('pure mobile backfill planning', () => {
     const plan = planMobileBackfill();
     expect(plan).toMatchObject({ mode: 'missing', planOnly: false, assetIds: [], selectParams: [] });
     expect(plan.selectSql).toContain('updated_at::text AS updated_at');
-    expect(plan.selectSql).toContain("status = 'VALIDATED' AND mobile_glb_url IS NULL AND glb_object_key IS NOT NULL");
+    expect(plan.selectSql).toContain("a.status = 'VALIDATED' AND a.mobile_glb_url IS NULL AND a.glb_object_key IS NOT NULL");
+    expect(plan.selectSql).toContain("p.kind = 'OBJECT'");
     expect(plan.updateSql).toContain('WHERE id = $1 AND status = $3 AND glb_object_key = $4 AND updated_at = $5 AND mobile_glb_url IS NULL');
   });
   it('uses parameterized, deduplicated force ids, with both processed source statuses', () => {

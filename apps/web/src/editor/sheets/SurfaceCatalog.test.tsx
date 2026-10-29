@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '../../api/client';
+import i18n from '../../i18n';
+import { useEditorStore } from '../editor.store';
+import { oak, surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
+import { SurfacePicker } from './SurfaceCatalog';
+
+vi.mock('../../api/client', () => ({ api: vi.fn() }));
+vi.mock('../../lib/device', () => ({ deviceTier: () => 'desktop' }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root;
+let container: HTMLDivElement;
+let client: QueryClient;
+function Panel() {
+  const ref = useEditorStore((s) => s.scene!.floor);
+  return (
+    <SurfacePicker current={ref} target="FLOOR" onPick={useEditorStore.getState().setFloor}>
+      <p>Library swatches</p>
+    </SurfacePicker>
+  );
+}
+beforeEach(async () => {
+  await i18n.changeLanguage('tr');
+  useEditorStore
+    .getState()
+    .load({
+      designId: 'd',
+      roomId: 'room',
+      name: 'd',
+      version: 1,
+      room: surfaceRoom,
+      scene: surfaceScene(),
+      products: [oak],
+    });
+  vi.mocked(api)
+    .mockReset()
+    .mockImplementation(async (path) =>
+      path.startsWith('/products/batch')
+        ? [oak]
+        : {
+            items: [oak],
+            page: 1,
+            pageSize: 24,
+            total: 1,
+          },
+    );
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <Panel />
+      </QueryClientProvider>,
+    );
+  });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  client.clear();
+  container.remove();
+});
+async function click(text: string) {
+  const button = [...container.querySelectorAll('button')].find((node) =>
+    node.textContent?.includes(text),
+  )!;
+  expect(button).toBeDefined();
+  await act(async () => {
+    button.click();
+    await new Promise((done) => setTimeout(done, 20));
+  });
+}
+async function waitForCards() {
+  await act(async () => {
+    await vi.waitFor(() => expect(container.textContent).toContain('Meşe parke'), {
+      timeout: 2000,
+    });
+  });
+}
+it('has keyboard-operated tabs, filtered catalog cards, variant chips and one undo per pick', async () => {
+  const library = container.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
+  act(() => {
+    library.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  });
+  expect(document.activeElement?.textContent).toBe('Katalog');
+  await waitForCards();
+  expect(
+    vi
+      .mocked(api)
+      .mock.calls.some(
+        ([path]) => path.includes('kind=SURFACE') && path.includes('surfaceTarget=FLOOR'),
+      ),
+  ).toBe(true);
+  expect(container.textContent).toContain('₺180/m²');
+  expect(container.textContent).toContain('Lâl Ev');
+  await click('Meşe parke');
+  expect(useEditorStore.getState().scene!.floor).toEqual({
+    key: 'floor/oak-light',
+    productId: oak.id,
+  });
+  expect(useEditorStore.getState().past).toHaveLength(1);
+  await click('Koyu');
+  expect(useEditorStore.getState().scene!.floor.variantId).toBe(oak.variants[0]!.id);
+  expect(useEditorStore.getState().past).toHaveLength(2);
+  await click('Kütüphaneye dön');
+  expect(useEditorStore.getState().scene!.floor).toEqual({ key: 'floor/oak-light' });
+  expect(useEditorStore.getState().past).toHaveLength(3);
+  expect(container.textContent).toContain('Library swatches');
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+    'Kütüphane',
+  );
+});
+it('shows the unavailable note on an existing reference while preserving its fallback', async () => {
+  act(() => {
+    useEditorStore.getState().addProducts([{ ...oak, available: false }]);
+    useEditorStore.getState().setFloor({ key: 'floor/oak-light', productId: oak.id });
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('Ürün artık satışta değil');
+  await click('Kütüphaneye dön');
+  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(useEditorStore.getState().scene!.floor.productId).toBeUndefined();
+});

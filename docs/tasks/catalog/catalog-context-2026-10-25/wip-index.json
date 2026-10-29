@@ -1,0 +1,165 @@
+{
+  "capturedAt": "2026-10-25T15:48:58.285341+00:00",
+  "head": "b1a876ec204108fe9426d090284a343732539ff8",
+  "branch": "feature/catalog-v2",
+  "patch": "/private/tmp/catalog-takeover-20261025/inherited-wip.patch",
+  "patchSha256": "e92d9168fefd5c7e3c061f8c9b1c1fc1b492fb7b100a1eea6c51194cbf697c1b",
+  "files": [
+    {
+      "status": " M",
+      "path": "apps/web/src/catalog/catalog.api.test.ts",
+      "bytes": 2321,
+      "sha256": "658c7ae32b8b3e39ca7dec235c706e439600e52a574e8b15a53320847ce5cd4f"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/catalog/catalog.api.ts",
+      "bytes": 7323,
+      "sha256": "6bfe2d9073deb60c8d5eb28737dd7cf6e5469991df0a5326787ba948286d8974"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/components/catalog/ProductCard.tsx",
+      "bytes": 4222,
+      "sha256": "c5000341dcd2a99bea09a7300c0ca76b856be14695210d59ff94f2c99bff9b03"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/editor/EditorPage.tsx",
+      "bytes": 15438,
+      "sha256": "239c4c4a5cb0b79ce0623745718359c34a435156e76ce2b876a4cc41b6f53133"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/editor/editor.store.ts",
+      "bytes": 55516,
+      "sha256": "5728186efdd45e02bf42db2d5dbf44d7d88ad9f55e3c6ccd655b4bef75417d35"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/editor/sheets/CatalogSheet.test.tsx",
+      "bytes": 10026,
+      "sha256": "b3a7e03f100b8c2dcf6fc263ad80f5280e77d63dba19f223e6dbea8726eeabc7"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/editor/sheets/CatalogSheet.tsx",
+      "bytes": 10202,
+      "sha256": "372167f52a656670846688ce74f1a4bb11bce9f91e124b2497f374fb321ba361"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/editor/three/PlacedItemMesh.tsx",
+      "bytes": 42284,
+      "sha256": "a37be576cac21e525f92c3a084d667a774543a1559296c201b1a871a97f7b213"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/i18n/locales/en.json",
+      "bytes": 162869,
+      "sha256": "a8e2422f934ff26f6ef138b1e1f7971ae2db8dc47cf20c82f04e6479e733d617"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/i18n/locales/tr.json",
+      "bytes": 169909,
+      "sha256": "2b83017b31d18fcf42bc3e775cd18102061d395dc29666cd14a88ab1d479dbdf"
+    },
+    {
+      "status": " M",
+      "path": "apps/web/src/pages/DiscoverPage.tsx",
+      "bytes": 4048,
+      "sha256": "41366701e78e80a371fe31258a042c29b128b24893f57d7dd115d2ab6a528c92"
+    },
+    {
+      "status": " M",
+      "path": "packages/scene-engine/src/index.ts",
+      "bytes": 608,
+      "sha256": "84c20757a224a2a5f2d24dcc97114737ba3bbbbfe4d37573765e90e0a980d8be"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/e2e/mount-switch.spec.ts",
+      "bytes": 12114,
+      "sha256": "920930e812dcb0981b4dbf6f9056356887847a7bc0e9c37af2c86a94919d074e"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/editor/editor.mount.test.ts",
+      "bytes": 15742,
+      "sha256": "e2b171bd41dd00bf107398e6fd31ba8e9e52cdd523db66e425109fad8c2504cb"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/editor/three/MountSwitch.test.tsx",
+      "bytes": 8245,
+      "sha256": "dda3b42e6de641b1dff5875385c627e6e6541d376e7fee483d1add13003c1090"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/editor/three/MountSwitch.tsx",
+      "bytes": 5874,
+      "sha256": "0027ac5d68f2c0cb2b630473f0737bb2a50a5e5ec0302a400eb8d2ad48c62568"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/pages/DiscoverPage.test.tsx",
+      "bytes": 3270,
+      "sha256": "05e1f6483d9bbfadb57e666c8b57fb4274007173d2165838ad215b19ca81f0ef"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/CV2-03-assets-handoff.md",
+      "bytes": 3288,
+      "sha256": "e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/CV2-07b-review-fixes.md",
+      "bytes": 2343,
+      "sha256": "5d9f4439841fe48d58a148cbbe9f087f4380e8c7b34e5df582f9fd5e8a8e5b3a"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/CV2-07b-validation.md",
+      "bytes": 12520,
+      "sha256": "7df2e4000ecff8afcc671e7fa8d15248c92531cb9787fae6f7ad32924dea1871"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/assets/abo-families.json",
+      "bytes": 418402,
+      "sha256": "9c937870a06b6b4514bc6a2fa18e71b3fb62a344c79cf74b2e5228de01e462ec"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/assets/abo-mapped.json",
+      "bytes": 2626603,
+      "sha256": "0cfd7fb1154101e6a4500e1bae71fdafc9f657ea35c9741bd1f203b5f4492da6"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/assets/sam3d-sources.json",
+      "bytes": 12443,
+      "sha256": "6cc84520aab100ee65805bbf373855a6d6a5db389d1940a9d1e7d3ccdf86e79a"
+    },
+    {
+      "status": "??",
+      "path": "docs/tasks/catalog/assets/seed-curated-abo.json",
+      "bytes": 56059,
+      "sha256": "7bc36e98c86ae7b898529116af50d0fdd5783f0788142756a47b1e35108ad4b9"
+    },
+    {
+      "status": "??",
+      "path": "packages/scene-engine/src/wallMount.test.ts",
+      "bytes": 4574,
+      "sha256": "e0d7b745323a1aa46a59e14b5a99f4578db7b31be2e141bf9afc300088f88750"
+    },
+    {
+      "status": "??",
+      "path": "packages/scene-engine/src/wallMount.ts",
+      "bytes": 3680,
+      "sha256": "658b7f452dfb85f17e15f9fb8a7c5463561b33454dbaebc5dba438881ef60486"
+    }
+  ]
+}

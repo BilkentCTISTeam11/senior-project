@@ -1,5 +1,9 @@
 # Deployment (single VPS, Docker Compose)
 
+> **The running demo is not on a VPS.** It is on the team's ai-server behind a Cloudflare Tunnel at
+> `renoda.app`: follow [deploy-ai-server.md](deploy-ai-server.md). This page describes the planned
+> VPS setup; the environment variables, backup/restore and sizing sections apply to both.
+
 Target: one Hetzner Cloud VPS (≥ 8 GB RAM because the Blender container needs ~1.5 GB per
 conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
 Cloudflare R2 (assets + backups), Resend (mail), MapTiler (map tiles + geocoding).
@@ -14,7 +18,9 @@ useradd -m -G docker deploy && mkdir -p /opt/keyif && chown deploy:deploy /opt/k
 # add the CI deploy public key to /home/deploy/.ssh/authorized_keys
 ```
 
-Create `/opt/keyif/.env.production` from `.env.example` with production values:
+Create `/opt/keyif/.env.production` from `infra/.env.production.example` (the annotated list of
+every variable; drop the tunnel-only `PUBLIC_HOST`, `MOBILE_HOST`, `CLOUDFLARE_TUNNEL_TOKEN` and
+`POSTGRES_HOST_PORT`) with production values:
 
 - `DATABASE_URL=postgresql://keyif:<POSTGRES_PASSWORD>@postgres:5432/keyif?schema=public`
 - `REDIS_URL=redis://valkey:6379`
@@ -27,32 +33,44 @@ Create `/opt/keyif/.env.production` from `.env.example` with production values:
 
 Point the domain's A/AAAA records at the VPS; Caddy obtains the TLS certificate on first start.
 
-## GitHub configuration
+## Images and release
 
-Environment `production` with secrets `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY`
-(private key), and repository secret `VITE_MAPTILER_KEY`. Images are published to GHCR under
-the repository (packages: `api`, `web`, `postgres`, `blender`).
+**There is no `Deploy` workflow yet.** `.github/workflows/ci.yml` only verifies pull requests and
+`main`; nothing builds or publishes the images to GHCR, so `docker-compose.prod.yml` cannot pull
+them. Until a workflow exists, build on the host the way `infra/deploy.sh` does for the ai-server
+(`docker compose … build`, images tagged with the commit).
 
-## Release
+The intended workflow, for when it is written: on a `v*` tag, build and push
+`ghcr.io/<owner>/<repo>/{api,web,postgres,blender}`, copy the compose file to the VPS, run
+`prisma migrate deploy` (the `migrate` service) and restart the stack, with the environment
+`production` holding `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY` and the repository secret
+`VITE_MAPTILER_KEY`.
 
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
+First deploy only: a fresh database has no plan definitions, so sign-up fails with 500 until you run the production
+bootstrap in the api container: `docker compose ... exec -T api node /app/api/dist/bootstrap/cli.js` (plans, room
+templates and, only with `--create-admin`, the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; see deploy-ai-server.md §4.1). Do **not** run
+`pnpm seed` against a live database: it creates the admin with default credentials and the legacy demo vendors with the
+public password `vendor12345` (deploy-ai-server.md §4.2).
 
-The `Deploy` workflow builds and pushes the images, copies the compose file, runs
-`prisma migrate deploy` (the `migrate` service) and restarts the stack. First deploy only:
-`docker compose … run --rm api node /app/api/dist/../prisma/seed.js` is not shipped — seed
-production data with `pnpm seed` from a dev machine pointed at the production `DATABASE_URL`,
-or create the admin/plans by hand.
+FBX conversion (Blender) does not work in this composition as written: see _Known limitations_
+in deploy-ai-server.md.
 
 ## Backups and restore (NFR-REL-05)
 
-The `backup` service writes `backups/keyif-YYYYMMDD-HHMM.sql.gz` to the bucket daily.
-Restore:
+The `backup` service writes `backups/keyif-YYYYMMDD-HHMM.sql.gz` daily to `BACKUP_S3_BUCKET`, a
+private bucket with its own token (`BACKUP_S3_ACCESS_KEY_ID`/`BACKUP_S3_SECRET_ACCESS_KEY`) in
+`infra/.env.backup` (from `infra/.env.backup.example`), which only the `backup` service loads. It
+refuses to run without them, with the asset bucket (public on R2) or with the asset token.
+The dump has no `DROP` statements, so restore into an empty database (with the backup key as
+`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`):
 
 ```bash
-aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://$S3_BUCKET/backups/<file> - | gunzip | \
-  docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U keyif -d keyif
+c() { docker compose -f infra/docker-compose.prod.yml "$@"; }
+c stop api worker
+c exec -T postgres psql -U keyif -d postgres -c 'DROP DATABASE keyif WITH (FORCE)' -c 'CREATE DATABASE keyif'
+aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://$BACKUP_S3_BUCKET/backups/<file> - | gunzip | \
+  c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
+c start api worker
 ```
 
 Test the restore on a scratch database before relying on it.

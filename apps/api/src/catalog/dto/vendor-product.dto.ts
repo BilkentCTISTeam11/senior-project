@@ -1,3 +1,4 @@
+import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -17,7 +18,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { AnchorType, FixtureType, VariantType } from '../../generated/prisma/client';
+import { AnchorType, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
 
 export class VariantInputDto {
   @ApiPropertyOptional({ description: 'Omit to create; include to update an existing variant' })
@@ -77,8 +78,47 @@ export class VariantInputDto {
   leadTimeDays?: number;
 }
 
+/** One member's fixed placement inside a bundle (task 19) — offsets in metres, rotation in radians. */
+export class BundleMemberInputDto {
+  @ApiProperty({ description: "The vendor's own product id to include as a bundle member" })
+  @IsUUID()
+  productId!: string;
+
+  @ApiPropertyOptional({ description: 'metres', default: 0 })
+  @IsOptional()
+  @IsNumber()
+  offsetX?: number;
+
+  @ApiPropertyOptional({ description: 'metres', default: 0 })
+  @IsOptional()
+  @IsNumber()
+  offsetY?: number;
+
+  @ApiPropertyOptional({ description: 'metres', default: 0 })
+  @IsOptional()
+  @IsNumber()
+  offsetZ?: number;
+
+  @ApiPropertyOptional({ description: 'radians', default: 0 })
+  @IsOptional()
+  @IsNumber()
+  rotationDelta?: number;
+}
+
 /** FR-VND-01: listing fields. Dimensions in metres (CON-07); shared across variants (FR-VND-06). */
 export class CreateProductDto {
+  @ApiPropertyOptional({ enum: ProductKind }) @IsOptional() @IsEnum(ProductKind) kind?: ProductKind;
+  @ApiPropertyOptional({ type: SurfaceSpecDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SurfaceSpecDto)
+  surface?: SurfaceSpecDto;
+  @ApiPropertyOptional({ type: OpeningSpecDto, nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => OpeningSpecDto)
+  opening?: OpeningSpecDto | null;
+
   @ApiProperty({ example: 'Nordic üçlü kanepe' })
   @IsString()
   @Length(2, 140)
@@ -173,6 +213,22 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => VariantInputDto)
   variants?: VariantInputDto[];
+
+  @ApiPropertyOptional({
+    description: 'Task 19: this product is a set of other products, placed together with one click',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isBundle?: boolean;
+
+  @ApiPropertyOptional({ type: [BundleMemberInputDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => BundleMemberInputDto)
+  bundleMembers?: BundleMemberInputDto[];
 }
 
 export class UpdateProductDto extends PartialType(CreateProductDto) {}

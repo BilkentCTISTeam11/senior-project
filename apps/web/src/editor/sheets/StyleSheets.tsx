@@ -1,31 +1,115 @@
-import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
+  BASEBOARD_THICKNESS_MAX,
+  BASEBOARD_THICKNESS_MIN,
+  DAY_PRESET,
+  DEFAULT_BASEBOARD_THICKNESS,
   lightBudget,
+  NIGHT_PRESET,
   resolveExterior,
-  resolveFixtureLights,
-  type FixtureType,
+  railAt,
+  validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
+import { type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
+import { isApiError } from '../../api/client';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
+import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
-import { FLOOR_MATERIALS, type MaterialDef, WALL_MATERIALS } from '../materials';
-import { selectSelectedItem, useEditorStore } from '../editor.store';
+import { deviceTier } from '../../lib/device';
+import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { resolveLights } from '../three/fixtureLights';
+import { OpeningProductPicker } from './OpeningProductPicker';
+import {
+  CEILING_MATERIALS,
+  FLOOR_MATERIALS,
+  groupedWallMaterials,
+  type MaterialDef,
+  type MaterialGroup,
+  resolveCeilingKey,
+  wallMaterialsInGroup,
+} from '../materials';
+import {
+  BASEBOARD_HEIGHT_MAX,
+  BASEBOARD_HEIGHT_MIN,
+  selectSelectedItem,
+  useEditorStore,
+  structureTargetId,
+} from '../editor.store';
+import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants } from '../variants';
-import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
+import {
+  DOOR_STYLES,
+  OPENING_COLORS,
+  resolveOpeningFinish,
+  resolveOpeningProduct,
+  WINDOW_STYLES,
+} from '../openings';
 import { DimensionsTab } from './DimensionsTab';
+import { StructuresTab } from './StructuresTab';
+import { SurfacePicker } from './SurfaceCatalog';
 import { Sheet } from './Sheet';
-import { surfacePreviewUrl } from '../three/surfaceTextures';
+import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab = 'room' | 'floor' | 'wall' | 'openings' | 'lighting';
+export type RoomTab =
+  'room' | 'floor' | 'wall' | 'ceiling' | 'openings' | 'structures' | 'lighting';
 /** Panel title per tool: the rail already names the tool, so the panel repeats just that name. */
 const ROOM_TAB_LABEL: Record<RoomTab, string> = {
   room: 'editor.dimensions',
   floor: 'editor.floor',
   wall: 'editor.wall',
+  ceiling: 'editor.ceiling',
   openings: 'editor.openings',
+  structures: 'editor.structures.title',
   lighting: 'editor.lighting',
 };
+
+/**
+ * Swatch previews by material key. Painting one costs tens of milliseconds, so the ones not made
+ * yet are painted one per timer tick after the panel is up (a long list must not freeze it while
+ * it opens); previews made earlier are taken at once.
+ */
+function useSwatchPreviews(items: MaterialDef[]): Record<string, string> {
+  const [urls, setUrls] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      items.flatMap((m) => {
+        const url = cachedSurfacePreview(m.key);
+        return url ? [[m.key, url] as const] : [];
+      }),
+    ),
+  );
+  // A string, so the effect restarts only when the set of materials really changes.
+  const keyList = items.map((m) => m.key).join('|');
+  useEffect(() => {
+    const keys = keyList.split('|');
+    let cancelled = false;
+    let timer: number | undefined;
+    let index = 0;
+    const next = () => {
+      if (cancelled) return;
+      const ready: Record<string, string> = {};
+      while (index < keys.length) {
+        const key = keys[index++]!;
+        const cached = cachedSurfacePreview(key);
+        ready[key] = cached ?? surfacePreviewUrl(key);
+        if (!cached) break; // painted a new one: yield to the browser before the next
+      }
+      setUrls((current) => ({ ...current, ...ready }));
+      if (index < keys.length) timer = window.setTimeout(next, 0);
+    };
+    timer = window.setTimeout(next, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [keyList]);
+  return urls;
+}
 
 function Swatches({
   items,
@@ -37,6 +121,7 @@ function Swatches({
   onPick: (key: string) => void;
 }) {
   const { t } = useTranslation();
+  const previews = useSwatchPreviews(items);
   return (
     <div className="grid grid-cols-3 gap-3 md:grid-cols-4">
       {items.map((m) => (
@@ -50,12 +135,21 @@ function Swatches({
             current === m.key ? 'ring-emerald-500' : 'ring-ink-200 hover:ring-ink-300',
           )}
         >
-          <img
-            src={surfacePreviewUrl(m.key)}
-            alt=""
-            className="aspect-square w-full object-cover"
-            draggable={false}
-          />
+          {previews[m.key] ? (
+            <img
+              src={previews[m.key]}
+              alt=""
+              decoding="async"
+              className="aspect-square w-full object-cover"
+              draggable={false}
+            />
+          ) : (
+            <div
+              aria-hidden
+              className="aspect-square w-full"
+              style={{ backgroundColor: m.color }}
+            />
+          )}
           <p className="px-2 py-1.5 text-xs font-medium">{t(`editor.materials.${m.nameKey}`)}</p>
         </button>
       ))}
@@ -65,9 +159,54 @@ function Swatches({
 
 /** FR-DSN-06: floor material from the library, applied within 1 s (it is a colour swap). */
 function FloorTab() {
-  const key = useEditorStore((s) => s.scene?.floor.key ?? '');
+  const current = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
-  return <Swatches items={FLOOR_MATERIALS} current={key} onPick={setFloor} />;
+  if (!current) return null;
+  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor}>
+    <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
+  </SurfacePicker>;
+}
+
+const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
+
+/** Wall and ceiling share one picker; only the wall panel adds the per-surface target row. */
+function WallMaterialPicker({
+  current,
+  onPick,
+}: {
+  current: string;
+  onPick: (key: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [group, setGroup] = useState<MaterialGroup | undefined>();
+  return (
+    <>
+      <ChipRow className="-mx-5 mb-3 px-5">
+        <Chip active={group === undefined} onClick={() => setGroup(undefined)}>
+          {t('editor.wallGroups.all')}
+        </Chip>
+        {WALL_GROUPS.map((g) => (
+          <Chip key={g} active={group === g} onClick={() => setGroup(g)}>
+            {t(`editor.wallGroups.${g}`)}
+          </Chip>
+        ))}
+      </ChipRow>
+      {group ? (
+        <Swatches items={wallMaterialsInGroup(group)} current={current} onPick={onPick} />
+      ) : (
+        <div className="space-y-5">
+          {groupedWallMaterials().map((section) => (
+            <section key={section.group}>
+              <h3 className="mb-2 text-xs font-semibold text-ink-600">
+                {t(`editor.wallGroups.${section.group}`)}
+              </h3>
+              <Swatches items={section.items} current={current} onPick={onPick} />
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** FR-DSN-07: wall colour per wall or for all walls. */
@@ -76,98 +215,760 @@ function WallTab() {
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const setWall = useEditorStore((s) => s.setWall);
-  const [target, setTarget] = useState<number | 'all'>('all');
+  const target = useEditorStore((s) => s.wallTarget);
+  const setTarget = useEditorStore((s) => s.setWallTarget);
+  const startWallPick = useEditorStore((s) => s.startWallPick);
+  const setStructureMaterial = useEditorStore((s) => s.setStructureMaterial);
   if (!scene || !room) return null;
   const walls = wallsOf(room.floorPolygon);
+  // 53-C: columns and interior walls are targets here too, numbered as in Kolon & duvar. Their
+  // material is the same `structureFinishes` entry the structure card writes.
+  const structures = room.structures ?? [];
+  const structureId = structureTargetId(target);
   const current =
-    target === 'all'
-      ? scene.defaultWall.key
-      : (scene.walls.find((w) => w.wallIndex === target)?.material.key ?? scene.defaultWall.key);
+    structureId !== null
+      ? structureSurfaceRef(scene, structureId)
+      : target === 'all'
+        ? scene.defaultWall
+        : (scene.walls.find((w) => w.wallIndex === target)?.material ?? scene.defaultWall);
+  const apply = (material: string | MaterialRef) =>
+    structureId !== null
+      ? setStructureMaterial(structureId, material)
+      : setWall(material, typeof target === 'number' ? target : undefined);
   return (
     <>
+      <Button variant="secondary" size="sm" className="mb-3" onClick={() => startWallPick()}>
+        {t('editor.pickWall')}
+      </Button>
       <ChipRow className="-mx-5 mb-3 px-5">
         <Chip active={target === 'all'} onClick={() => setTarget('all')}>
           {t('editor.allWalls')}
         </Chip>
         {walls.map((w) => (
-          <Chip key={w.index} active={target === w.index} onClick={() => setTarget(w.index)}>
-            {t('editor.wallN', { n: w.index + 1 })} · {w.length.toFixed(1)} m
+          <Chip
+            key={w.index}
+            active={target === w.index}
+            onClick={() => setTarget(w.index)}
+            title={`${w.length.toFixed(1)} m`}
+          >
+            {t('editor.wallN', { n: w.index + 1 })}
+          </Chip>
+        ))}
+        {structures.map((s) => (
+          <Chip
+            key={s.id}
+            active={structureId === s.id}
+            onClick={() => setTarget(`structure:${s.id}`)}
+          >
+            {t(s.kind === 'COLUMN' ? 'editor.structures.columnN' : 'editor.structures.wallN', {
+              n: structures.filter((x) => x.kind === s.kind).indexOf(s) + 1,
+            })}
           </Chip>
         ))}
       </ChipRow>
-      <Swatches
-        items={WALL_MATERIALS}
-        current={current}
-        onPick={(k) => setWall(k, target === 'all' ? undefined : target)}
-      />
+      <SurfacePicker target="WALL" current={current} onPick={apply}>
+        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={apply} />
+      </SurfacePicker>
+      <BaseboardSection />
     </>
   );
 }
 
-/** Door / window shape + colour per opening: a curated set, like materials (no free-form geometry). */
+/** Task 13: an automatic strip along every wall's base, off by default so existing designs render
+ * unchanged. Colour is limited to the plain-paint wall materials, not a library of its own. */
+function BaseboardSection() {
+  const { t } = useTranslation();
+  const baseboard = useEditorStore((s) => s.scene?.baseboard);
+  const setBaseboardMaterial = useEditorStore((s) => s.setBaseboardMaterial);
+  const setBaseboardHeight = useEditorStore((s) => s.setBaseboardHeight);
+  const setBaseboardThickness = useEditorStore((s) => s.setBaseboardThickness);
+  const on = Boolean(baseboard);
+  const paints = wallMaterialsInGroup('paint');
+  // A range input always holds a valid number, so (unlike the text fields elsewhere in this file)
+  // it can stay fully store-controlled — no local draft state needed to survive an external update
+  // mid-edit.
+  const heightCm = cm(baseboard?.height ?? 0.1);
+  const thicknessMm = Math.round((baseboard?.thickness ?? DEFAULT_BASEBOARD_THICKNESS) * 1000);
+  const commitHeight = (raw: string, transient: boolean) => {
+    const centimetres = Number(raw);
+    if (Number.isFinite(centimetres)) setBaseboardHeight(fromCm(raw), { transient });
+  };
+  const commitThickness = (raw: string, transient: boolean) => {
+    const millimetres = Number(raw);
+    if (Number.isFinite(millimetres)) setBaseboardThickness(millimetres / 1000, { transient });
+  };
+  return (
+    <section className="mt-5 rounded-xl border border-ink-200 bg-ink-50 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold">{t('editor.baseboard')}</p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('editor.baseboardOnOff')}
+          onClick={() => setBaseboardMaterial(on ? null : (paints[0]?.key ?? null))}
+          className={cn(
+            'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+            on ? 'bg-emerald-500 text-white' : 'bg-ink-200 text-ink-600',
+          )}
+        >
+          {on ? t('editor.on') : t('editor.off')}
+        </button>
+      </div>
+      {on && (
+        <>
+          <label className="mt-3 block text-xs font-medium text-ink-700">
+            {t('editor.baseboardHeight')} · {heightCm} cm
+            <input
+              type="range"
+              min={Math.round(BASEBOARD_HEIGHT_MIN * 100)}
+              max={Math.round(BASEBOARD_HEIGHT_MAX * 100)}
+              value={heightCm}
+              aria-label={t('editor.baseboardHeight')}
+              onChange={(event) => commitHeight(event.currentTarget.value, true)}
+              onPointerUp={(event) => commitHeight(event.currentTarget.value, false)}
+              onPointerCancel={(event) => commitHeight(event.currentTarget.value, false)}
+              onLostPointerCapture={(event) => commitHeight(event.currentTarget.value, false)}
+              onKeyUp={(event) => commitHeight(event.currentTarget.value, false)}
+              className="mt-2 min-h-11 w-full accent-emerald-500"
+            />
+          </label>
+          <label className="mt-3 block text-xs font-medium text-ink-700">
+            {t('editor.baseboardThickness')} · {thicknessMm} mm
+            <input
+              type="range"
+              min={Math.round(BASEBOARD_THICKNESS_MIN * 1000)}
+              max={Math.round(BASEBOARD_THICKNESS_MAX * 1000)}
+              step={1}
+              value={thicknessMm}
+              aria-label={t('editor.baseboardThickness')}
+              onChange={(event) => commitThickness(event.currentTarget.value, true)}
+              onPointerUp={(event) => commitThickness(event.currentTarget.value, false)}
+              onPointerCancel={(event) => commitThickness(event.currentTarget.value, false)}
+              onLostPointerCapture={(event) => commitThickness(event.currentTarget.value, false)}
+              onKeyUp={(event) => commitThickness(event.currentTarget.value, false)}
+              className="mt-2 min-h-11 w-full accent-emerald-500"
+            />
+          </label>
+          <div className="mt-3">
+            <Swatches items={paints} current={baseboard!.key} onPick={setBaseboardMaterial} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** New choices use the wall library; legacy ceiling keys remain visible and render unchanged. */
+function CeilingTab() {
+  const ceiling = useEditorStore((s) => s.scene?.ceiling);
+  const key = resolveCeilingKey(ceiling?.key);
+  const current = { ...ceiling, key };
+  const setCeiling = useEditorStore((s) => s.setCeiling);
+  const legacy = CEILING_MATERIALS.find((m) => m.key === key);
+  return (
+    <SurfacePicker target="CEILING" current={current} onPick={setCeiling}>
+      {legacy && (
+        <div className="mb-4">
+          <Swatches items={[legacy]} current={current.productId ? '' : key} onPick={setCeiling} />
+        </div>
+      )}
+      <WallMaterialPicker current={current.productId ? '' : key} onPick={setCeiling} />
+    </SurfacePicker>
+  );
+}
+
+const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
+
+const cm = (m: number) => String(Math.round(m * 100));
+const fromCm = (s: string) => Number(s) / 100;
+
+interface SizeDraft {
+  width: string;
+  height: string;
+  sillHeight: string;
+}
+/** A door/window in an outer wall, or in an interior wall (task 50-E). */
+type AnyOpening = RoomOpening | StructureOpening;
+const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
+const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
+
+const sizeDraftOf = (o: Pick<AnyOpening, 'width' | 'height' | 'sillHeight'>): SizeDraft => ({
+  width: cm(o.width),
+  height: cm(o.height),
+  sillHeight: cm(o.sillHeight),
+});
+
+function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
+  return {
+    id: o.id,
+    structureId: o.structureId,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
+}
+
+function toOpeningInput(o: RoomOpening): OpeningInput {
+  return {
+    id: o.id,
+    wallIndex: o.wallIndex,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
+}
+
+const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
+
+/**
+ * 55-A/B: which way a door opens (saved with the room, like its size; a draft keeps it until
+ * confirmed), and a view-only toggle that shows it open in 3D so what blocks it is plain to see.
+ */
+function DoorSwingControls({
+  door,
+  isDraft,
+  busy,
+  onSave,
+}: {
+  door: AnyOpening;
+  isDraft: boolean;
+  busy: boolean;
+  onSave: (swing: AnyOpening['swing']) => void;
+}) {
+  const { t } = useTranslation();
+  const setOpeningDraftSwing = useEditorStore((s) => s.setOpeningDraftSwing);
+  const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
+  const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
+  return (
+    <>
+      <p className="mt-2 text-xs text-ink-500">{t('editor.doorSwing.title')}</p>
+      <ChipRow className="mt-1">
+        {SWINGS.map((swing) => (
+          <Chip
+            key={swing}
+            active={door.swing === swing}
+            disabled={busy}
+            onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
+          >
+            {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
+          </Chip>
+        ))}
+      </ChipRow>
+      {door.swing !== 'NONE' && (
+        <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
+          {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * 54-C: a window's curtain rail (korniş). Curtains hang only from a rail, so the window card offers
+ * one, a bit wider than the window and above its head; its length can be changed or it removed.
+ */
+function CurtainRailControls({ window: o }: { window: RoomOpening }) {
+  const { t } = useTranslation();
+  const rails = useEditorStore((s) => s.scene?.curtainRails);
+  const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
+  const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
+  const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
+  const rail = railAt(rails, o.wallIndex, o.offset + o.width / 2);
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!rail)
+    return (
+      <Button size="sm" variant="secondary" block className="mt-3" onClick={() => addCurtainRail(o.id)}>
+        {t('editor.curtainRail.add')}
+      </Button>
+    );
+  const commit = () => {
+    if (draft !== null && Number.isFinite(Number(draft))) setCurtainRailLength(rail.id, Number(draft) / 100);
+    setDraft(null);
+  };
+  return (
+    <div className="mt-3 flex items-end gap-2 border-t border-ink-200 pt-3">
+      <Field
+        className="min-w-0 flex-1"
+        label={t('editor.curtainRail.length')}
+        type="number"
+        inputMode="decimal"
+        min="30"
+        value={draft ?? cm(rail.length)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+      <Button size="sm" variant="ghost" onClick={() => removeCurtainRail(rail.id)}>
+        {t('editor.curtainRail.remove')}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Door / window shape + colour per opening (a curated set, like materials), plus adding and
+ * removing openings themselves — a room-level change, PATCHed through `PATCH /rooms/:id`
+ * immediately (not part of the scene's own dirty/undo/"Kaydet" cycle). A newly added opening is
+ * placed at a free spot on its wall and left as the "draft": draggable in the 3D view like a WALL
+ * item, confirmed or discarded from its card here.
+ */
 function OpeningsTab() {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
+  const roomId = useEditorStore((s) => s.roomId);
   const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
-  if (!scene || !room) return null;
-  if (room.openings.length === 0)
-    return <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>;
+  const setRoom = useEditorStore((s) => s.setRoom);
+  const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
+  const confirmOpeningDraft = useEditorStore((s) => s.confirmOpeningDraft);
+  const resizeOpeningDraft = useEditorStore((s) => s.resizeOpeningDraft);
+  const startWallPick = useEditorStore((s) => s.startWallPick);
+  const products = useEditorStore((s) => s.products);
+  const openingPickFailed = useEditorStore((s) => s.openingPickFailed);
+  const update = useUpdateRoom();
+  const [adding, setAdding] = useState(false);
+  const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
+  const [error, setError] = useState('');
+  const [sizeDrafts, setSizeDrafts] = useState<Record<string, SizeDraft>>({});
+  /**
+   * Result of the last size save, shown inside that opening's card next to its button — the
+   * panel-level error sits at the top of the list, out of view of a card scrolled further down.
+   */
+  const [sizeStatus, setSizeStatus] = useState<{
+    id: string;
+    tone: 'success' | 'danger';
+    message: string;
+  } | null>(null);
+
+  if (!scene || !room || !roomId) return null;
+  const walls = wallsOf(room.floorPolygon);
+  const interiorWalls = (room.structures ?? []).filter((s) => s.kind === 'WALL');
+  const allOpenings: AnyOpening[] = [...room.openings, ...(room.structureOpenings ?? [])];
+  const hostLength = (o: AnyOpening) =>
+    inInteriorWall(o)
+      ? (interiorWalls.find((s) => s.id === o.structureId)?.width ?? 0)
+      : (walls[o.wallIndex]?.length ?? 0);
+  const siblingsOf = (o: AnyOpening) =>
+    allOpenings.filter((x) =>
+      x.id !== o.id &&
+      (inInteriorWall(o)
+        ? inInteriorWall(x) && x.structureId === o.structureId
+        : !inInteriorWall(x) && x.wallIndex === o.wallIndex),
+    );
+  const hostLabel = (o: AnyOpening) =>
+    inInteriorWall(o)
+      ? t('editor.structures.wallN', { n: interiorWalls.findIndex((s) => s.id === o.structureId) + 1 })
+      : t('editor.wallN', { n: o.wallIndex + 1 });
+
+  const persist = async (
+    openings: AnyOpening[],
+    onError: (message: string) => void = setError,
+  ): Promise<boolean> => {
+    setError('');
+    try {
+      // A drag can update the Zustand room before this panel's render catches up. The current
+      // draft is authoritative, including its last offset and any locally edited dimensions.
+      const current = useEditorStore.getState();
+      const draft = [...(current.room?.openings ?? []), ...(current.room?.structureOpenings ?? [])].find(
+        (o) => o.id === current.draftOpeningId,
+      );
+      const latestOpenings = openings.map((o) => (o.id === draft?.id ? draft : o));
+      const result = await update.mutateAsync({
+        id: roomId,
+        input: {
+          openings: latestOpenings.filter(inOuterWall).map(toOpeningInput),
+          structureOpenings: latestOpenings.filter(inInteriorWall).map(toStructureOpeningInput),
+        },
+      });
+      qc.setQueryData(['room', roomId], result);
+      if (draft) confirmOpeningDraft(result.document);
+      else setRoom(result.document);
+      return true;
+    } catch (e) {
+      onError(
+        !isApiError(e)
+          ? t('common.error')
+          : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
+            ? t('editor.structures.blocksOpening')
+            : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
+              ? t('editor.structureOpeningInvalid')
+              : e.message,
+      );
+      return false;
+    }
+  };
+
+  // Width/height/sillHeight edit as cm strings, committed by the card's save button (or Enter).
+  // Draft openings stay local until confirmation; existing openings PATCH on save.
+  const draftFor = (o: AnyOpening): SizeDraft => sizeDrafts[o.id] ?? sizeDraftOf(o);
+  const sizeChanged = (o: AnyOpening): boolean => {
+    const draft = sizeDrafts[o.id];
+    if (!draft) return false;
+    const saved = sizeDraftOf(o);
+    return (
+      draft.width !== saved.width ||
+      draft.height !== saved.height ||
+      (o.type === 'WINDOW' && draft.sillHeight !== saved.sillHeight)
+    );
+  };
+  const setDraftField = (o: AnyOpening, field: keyof SizeDraft, value: string) => {
+    setSizeStatus((status) => (status?.id === o.id ? null : status));
+    setSizeDrafts((prev) => ({
+      ...prev,
+      [o.id]: { ...(prev[o.id] ?? sizeDraftOf(o)), [field]: value },
+    }));
+  };
+  const SIZE_ERROR_KEY = {
+    RANGE: 'editor.openingSizeInvalid',
+    TOO_WIDE: 'editor.openingSizeTooWide',
+    TOO_TALL: 'editor.openingSizeTooTall',
+    OVERLAP: 'editor.openingSizeOverlap',
+  } as const;
+  const commitSize = async (o: AnyOpening) => {
+    const draft = sizeDrafts[o.id];
+    if (!draft || !sizeChanged(o)) return; // nothing typed: nothing to send
+    const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
+    setSizeStatus(null);
+    const width = fromCm(draft.width);
+    const height = fromCm(draft.height);
+    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
+    const problem = validateOpeningResize({
+      offset: o.offset,
+      width,
+      height,
+      sillHeight,
+      wallLength: hostLength(o),
+      ceilingHeight: room.ceilingHeight,
+      siblings: siblingsOf(o),
+    });
+    if (problem) {
+      fail(t(SIZE_ERROR_KEY[problem]));
+      return;
+    }
+    const updated: AnyOpening = { ...o, width, height, sillHeight };
+    if (o.id === draftOpeningId) {
+      resizeOpeningDraft({ width, height, sillHeight });
+      setSizeDrafts((prev) => {
+        const next = { ...prev };
+        delete next[o.id];
+        return next;
+      });
+      setSizeStatus({ id: o.id, tone: 'success', message: t('editor.openingSizeApplied') });
+      return;
+    }
+    const ok = await persist(
+      allOpenings.map((x) => (x.id === o.id ? updated : x)),
+      fail,
+    );
+    if (ok) {
+      setSizeDrafts((prev) => {
+        const next = { ...prev };
+        delete next[o.id];
+        return next;
+      });
+      setSizeStatus({ id: o.id, tone: 'success', message: t('editor.openingSizeSaved') });
+    }
+  };
+
+  // Task 50-A: fitting a product sets the opening to the product's frame-inclusive size, with the
+  // same fit/overlap checks as typing a size. The message shows in that opening's card.
+  const resizeTo = async (o: AnyOpening, size: { width: number; height: number }) => {
+    const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
+    setSizeStatus(null);
+    const problem = validateOpeningResize({
+      offset: o.offset,
+      width: size.width,
+      height: size.height,
+      sillHeight: o.sillHeight,
+      wallLength: hostLength(o),
+      ceilingHeight: room.ceilingHeight,
+      siblings: siblingsOf(o),
+    });
+    if (problem) {
+      fail(t(SIZE_ERROR_KEY[problem]));
+      return false;
+    }
+    const ok = await persist(
+      allOpenings.map((x) => (x.id === o.id ? { ...o, ...size } : x)),
+      fail,
+    );
+    if (ok)
+      setSizeDrafts((prev) => {
+        const next = { ...prev };
+        delete next[o.id];
+        return next;
+      });
+    return ok;
+  };
+
+  const startAdd = () => {
+    setError('');
+    setAdding(true);
+  };
+  // Task 50-B: the wall is picked by clicking it in the room, like the wall sheet's "Duvar seç";
+  // the new opening starts where the wall was clicked (see `finishWallPick`).
+  const pickWall = () => {
+    setAdding(false);
+    setError('');
+    startWallPick({ kind: 'opening', type: newType });
+  };
+  // Task 50-D: the draft (just added) opening's card comes first, so its size, shape and colour are
+  // in view without scrolling past every other opening.
+  const ordered = [...allOpenings].sort(
+    (a, b) => Number(b.id === draftOpeningId) - Number(a.id === draftOpeningId),
+  );
+
   const counters: Record<string, number> = {};
   return (
     <div className="space-y-5">
-      {room.openings.map((o) => {
-        counters[o.type] = (counters[o.type] ?? 0) + 1;
-        const finish = resolveOpeningFinish(scene, o);
-        const styles = o.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
-        const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
-        return (
-          <section key={o.id} className="rounded-xl border border-ink-200 bg-ink-50 p-3">
-            <p className="text-[13px] font-semibold">
-              {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
-              <span className="font-normal text-ink-500">
-                {' '}
-                · {t('editor.wallN', { n: o.wallIndex + 1 })} · {o.width.toFixed(2)} ×{' '}
-                {o.height.toFixed(2)} m
-              </span>
-            </p>
-            {o.type !== 'OPENING' && (
-              <>
-                <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
-                <ChipRow className="mt-1">
-                  {styles.map((s) => (
-                    <Chip
-                      key={s}
-                      active={finish.style === s}
-                      onClick={() => setOpeningFinish(o.id, { style: s })}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{t('editor.openings')}</p>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={adding || draftOpeningId !== null}
+          onClick={startAdd}
+        >
+          {t('editor.addOpening')}
+        </Button>
+      </div>
+
+      {adding && (
+        <section className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3">
+          <p className="text-xs text-ink-500">{t('editor.addOpeningPickWall')}</p>
+          <ChipRow className="mt-1">
+            {NEW_OPENING_TYPES.map((ty) => (
+              <Chip key={ty} active={newType === ty} onClick={() => setNewType(ty)}>
+                {t(`editor.openingTypes.${ty}`)}
+              </Chip>
+            ))}
+          </ChipRow>
+          <div className="flex gap-2 pt-1">
+            <Button size="sm" onClick={pickWall}>
+              {t('editor.pickWall')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+              {t('editor.addOpeningCancel')}
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {error && <Alert tone="danger">{error}</Alert>}
+      {openingPickFailed === 'noRoom' && !error && (
+        <Alert tone="danger">{t('editor.addOpeningNoRoom')}</Alert>
+      )}
+
+      {allOpenings.length === 0 ? (
+        !adding && <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>
+      ) : (
+        <>
+          {ordered.map((o) => {
+            // Numbered in room order, not display order, so "Kapı 2" stays "Kapı 2" while it is the draft.
+            counters[o.type] = allOpenings
+              .filter((x) => x.type === o.type)
+              .findIndex((x) => x.id === o.id) + 1;
+            const finish = resolveOpeningFinish(scene, o);
+            const styles = o.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
+            const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
+            const isDraft = o.id === draftOpeningId;
+            // A fitted product brings its own look: the procedural shape/colour choices step aside.
+            const fitted = resolveOpeningProduct(scene, o, products) !== null;
+            return (
+              <section
+                key={o.id}
+                className={cn(
+                  'rounded-xl border p-3',
+                  isDraft ? 'border-emerald-400 bg-emerald-50' : 'border-ink-200 bg-ink-50',
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[13px] font-semibold">
+                    {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+                    <span className="font-normal text-ink-500">
+                      {' '}
+                      · {hostLabel(o)}
+                    </span>
+                  </p>
+                  {!isDraft && (
+                    <button
+                      type="button"
+                      aria-label={t('editor.removeOpening')}
+                      title={t('editor.removeOpening')}
+                      disabled={update.isPending}
+                      onClick={() => void persist(allOpenings.filter((x) => x.id !== o.id))}
+                      className="shrink-0 rounded-full p-1.5 text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 disabled:opacity-50"
                     >
-                      {t(`${styleNs}.${s}`)}
-                    </Chip>
-                  ))}
-                </ChipRow>
-              </>
-            )}
-            <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
-            <div className="mt-1 flex flex-wrap gap-2">
-              {OPENING_COLORS.map((c) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  title={t(`editor.openingColors.${c.key}`)}
-                  aria-label={t(`editor.openingColors.${c.key}`)}
-                  aria-pressed={finish.colorKey === c.key}
-                  onClick={() => setOpeningFinish(o.id, { color: c.key })}
-                  className={cn(
-                    'size-8 rounded-full border border-ink-950/10 ring-2 ring-offset-2 ring-offset-ink-50 transition-shadow',
-                    finish.colorKey === c.key ? 'ring-emerald-500' : 'ring-transparent',
+                      <Trash2 className="size-4" />
+                    </button>
                   )}
-                  style={{ backgroundColor: c.hex }}
-                />
-              ))}
-            </div>
-          </section>
-        );
-      })}
+                </div>
+                {isDraft && (
+                  <p className="mt-1 text-xs text-emerald-700">{t('editor.openingDraftHint')}</p>
+                )}
+                {/* noValidate: the range/fit checks give the inline message, not the browser bubble. */}
+                <form
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void commitSize(o);
+                  }}
+                >
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <Field
+                      className="min-w-0"
+                      label={t('editor.openingWidth')}
+                      type="number"
+                      inputMode="decimal"
+                      min="30"
+                      max="600"
+                      value={draftFor(o).width}
+                      onChange={(e) => setDraftField(o, 'width', e.target.value)}
+                    />
+                    <Field
+                      className="min-w-0"
+                      label={t('editor.openingHeight')}
+                      type="number"
+                      inputMode="decimal"
+                      min="30"
+                      max="600"
+                      value={draftFor(o).height}
+                      onChange={(e) => setDraftField(o, 'height', e.target.value)}
+                    />
+                    {o.type === 'WINDOW' && (
+                      <Field
+                        className="min-w-0"
+                        label={t('editor.openingSillHeight')}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        max="300"
+                        value={draftFor(o).sillHeight}
+                        onChange={(e) => setDraftField(o, 'sillHeight', e.target.value)}
+                      />
+                    )}
+                  </div>
+                  {sizeStatus?.id === o.id && (
+                    <Alert tone={sizeStatus.tone} className="mt-2">
+                      {sizeStatus.message}
+                    </Alert>
+                  )}
+                  <Button
+                    type="submit"
+                    block
+                    size="sm"
+                    variant="secondary"
+                    className="mt-2 h-10 rounded-lg"
+                    loading={update.isPending && sizeChanged(o)}
+                    disabled={!sizeChanged(o)}
+                  >
+                    {t(isDraft ? 'editor.applyOpeningSize' : 'editor.saveOpeningSize')}
+                  </Button>
+                </form>
+                {o.type === 'DOOR' && (
+                  <DoorSwingControls
+                    door={o}
+                    isDraft={isDraft}
+                    busy={update.isPending}
+                    onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
+                  />
+                )}
+                {o.type !== 'OPENING' && !fitted && (
+                  <>
+                    <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
+                    <ChipRow className="mt-1">
+                      {styles.map((s) => (
+                        <Chip
+                          key={s}
+                          active={finish.style === s}
+                          onClick={() => setOpeningFinish(o.id, { style: s })}
+                        >
+                          {t(`${styleNs}.${s}`)}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                  </>
+                )}
+                {!fitted && (
+                <>
+                <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {OPENING_COLORS.map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      title={t(`editor.openingColors.${c.key}`)}
+                      aria-label={t(`editor.openingColors.${c.key}`)}
+                      aria-pressed={finish.colorKey === c.key}
+                      onClick={() => setOpeningFinish(o.id, { color: c.key })}
+                      className={cn(
+                        'size-8 rounded-full border border-ink-950/10 ring-2 ring-offset-2 ring-offset-ink-50 transition-shadow',
+                        finish.colorKey === c.key ? 'ring-emerald-500' : 'ring-transparent',
+                      )}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+                </>
+                )}
+                {!isDraft && o.type === 'WINDOW' && !inInteriorWall(o) && (
+                  <CurtainRailControls window={o} />
+                )}
+                {!isDraft && o.type !== 'OPENING' && (
+                  <OpeningProductPicker
+                    opening={{ ...o, type: o.type }}
+                    resize={(size) => resizeTo(o, size)}
+                  />
+                )}
+                {isDraft && (
+                  <div className="mt-3 flex gap-2">
+                    <Button
+                      size="sm"
+                      loading={update.isPending}
+                      onClick={() => {
+                        const latest = useEditorStore.getState().room;
+                        if (latest) void persist([...latest.openings, ...(latest.structureOpenings ?? [])]);
+                      }}
+                    >
+                      {t('editor.openingDraftConfirm')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={update.isPending}
+                      onClick={() => {
+                        cancelOpeningDraft();
+                        setSizeDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[o.id];
+                          return next;
+                        });
+                        setError('');
+                      }}
+                    >
+                      {t('editor.openingDraftCancel')}
+                    </Button>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
@@ -278,6 +1079,7 @@ function CompassDial({
 /** Exterior sun controls plus the existing per-fixture controls. */
 function LightingTab() {
   const { t } = useTranslation();
+  const openCatalog = useEditorStore((s) => s.openCatalog);
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
@@ -285,32 +1087,23 @@ function LightingTab() {
   const resetExteriorLight = useEditorStore((s) => s.resetExteriorLight);
   const setFixture = useEditorStore((s) => s.setFixture);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const setAllFixturesOn = useEditorStore((s) => s.setAllFixturesOn);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
   );
   const exterior = resolveExterior(scene.lighting);
-  const resolved = resolveFixtureLights({
-    room,
-    scene,
-    fixtures: new Map(
-      Object.values(products).map((product) => [
-        product.id,
-        {
-          productId: product.id,
-          fixtureType: product.fixtureType as FixtureType,
-          width: product.width,
-          depth: product.depth,
-          height: product.height,
-          anchorType: product.anchorType,
-        },
-      ]),
-    ),
-    budget: lightBudget('desktop'),
-  });
+  // The same cached resolution the viewport lights and the toolbar use (CV2-14 review 7).
+  const tier = deviceTier();
+  const { resolved, litIds } = resolveLights(room, scene, products, tier);
   const shadowCasters = new Set(
     resolved.filter((light) => light.castShadow).map((light) => light.itemId),
   );
+  // CV2-14d: an `on` lamp outside the lit set only glows.
+  const isOn = (id: string) => scene.lighting.fixtures?.find((entry) => entry.itemId === id)?.on ?? true;
+  const onCount = fixtures.filter((fixture) => isOn(fixture.id)).length;
+  const allOn = fixtures.length > 0 && onCount === fixtures.length;
+  const glowOnlyCount = fixtures.filter((fixture) => isOn(fixture.id) && !litIds.has(fixture.id)).length;
   const option = (active: boolean) =>
     cn(
       'w-full rounded-xl bg-white px-3 py-2 text-left text-sm ring-1 transition-shadow',
@@ -318,6 +1111,9 @@ function LightingTab() {
     );
   return (
     <>
+      <button type="button" onClick={() => openCatalog('aydinlatma')} className="mb-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">
+        {t('editor.addLightingProduct')}
+      </button>
       <section className="rounded-xl border border-ink-200 bg-ink-50 p-3">
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold">{t('editor.exteriorLight')}</p>
@@ -328,6 +1124,48 @@ function LightingTab() {
             className="min-h-11 rounded-full px-3 text-xs font-medium ring-1 ring-ink-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('editor.resetExterior')}
+          </button>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label={t('editor.exteriorMode')}
+          className="mt-3 grid grid-cols-2 gap-2"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={exterior.mode !== 'MOON'}
+            onClick={() =>
+              exterior.mode === 'MOON' &&
+              setExteriorLight({ mode: 'SUN', ...DAY_PRESET }, { transient: false })
+            }
+            className={cn(
+              'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition-shadow',
+              exterior.mode !== 'MOON'
+                ? 'bg-white ring-2 ring-emerald-500'
+                : 'bg-white ring-ink-200 hover:ring-ink-300',
+            )}
+          >
+            <Sun className="size-4" aria-hidden />
+            {t('editor.exteriorModeSun')}
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={exterior.mode === 'MOON'}
+            onClick={() =>
+              exterior.mode !== 'MOON' &&
+              setExteriorLight({ mode: 'MOON', ...NIGHT_PRESET }, { transient: false })
+            }
+            className={cn(
+              'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition-shadow',
+              exterior.mode === 'MOON'
+                ? 'bg-white ring-2 ring-emerald-500'
+                : 'bg-white ring-ink-200 hover:ring-ink-300',
+            )}
+          >
+            <Moon className="size-4" aria-hidden />
+            {t('editor.exteriorModeMoon')}
           </button>
         </div>
         <p className="mt-3 text-xs font-medium text-ink-700">
@@ -438,6 +1276,31 @@ function LightingTab() {
         <p className="text-sm text-ink-500">{t('editor.addLamp')}</p>
       ) : (
         <div className="space-y-2">
+          <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">
+            <p className="truncate text-sm font-medium">{t('editor.allLamps')}</p>
+            <button
+              type="button"
+              // A toggle button, not a switch: `aria-pressed` may be "mixed" (some lamps on); a press then turns every lamp on.
+              aria-pressed={allOn ? true : onCount > 0 ? 'mixed' : false}
+              aria-label={t('editor.allLampsOnOff')}
+              onClick={() => setAllFixturesOn(!allOn)}
+              className={cn(
+                'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+                allOn
+                  ? 'bg-amber-400 text-ink-950'
+                  : onCount > 0
+                    ? 'bg-amber-100 text-ink-950'
+                    : 'bg-ink-200 text-ink-600',
+              )}
+            >
+              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${fixtures.length}` : t('editor.off')}
+            </button>
+          </div>
+          {glowOnlyCount > 0 && (
+            <p data-testid="lamp-priority-hint" className="text-xs text-ink-500">
+              {t('editor.lampPriorityHint', { slots: lightBudget(tier).interiorSlots, total: onCount })}
+            </p>
+          )}
           {fixtures.map((fixture) => {
             const light = scene.lighting.fixtures?.find((entry) => entry.itemId === fixture.id);
             const on = light?.on ?? true;
@@ -449,7 +1312,17 @@ function LightingTab() {
             return (
               <section key={fixture.id} className="rounded-xl border border-ink-200 bg-ink-50 p-3">
                 <div className="flex min-w-0 items-center justify-between gap-3">
-                  <p className="truncate text-sm font-medium">{product.name}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{product.name}</p>
+                    {on && !litIds.has(fixture.id) && (
+                      <span
+                        data-testid="glow-only-badge"
+                        className="mt-1 inline-block rounded-full bg-ink-200 px-2 py-0.5 text-xs text-ink-700"
+                      >
+                        {t('editor.glowOnly')}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     role="switch"
@@ -560,7 +1433,17 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
         {tab === 'room' && <DimensionsTab />}
         {tab === 'floor' && <FloorTab />}
         {tab === 'wall' && <WallTab />}
+        {tab === 'ceiling' && <CeilingTab />}
         {tab === 'openings' && <OpeningsTab />}
+        {tab === 'structures' && (
+          <StructuresTab
+            materialPicker={(current, onPick) => (
+              <SurfacePicker target="WALL" current={current} onPick={onPick}>
+                <WallMaterialPicker current={current.productId ? '' : current.key} onPick={onPick} />
+              </SurfacePicker>
+            )}
+          />
+        )}
         {tab === 'lighting' && <LightingTab />}
       </div>
     </Sheet>

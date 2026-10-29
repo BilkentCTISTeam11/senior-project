@@ -2,15 +2,23 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import {
   type RoomDocument,
   RoomDocumentSchema,
+  CeilingAreaSchema,
+  CeilingFrameSchema,
   RaisedAreaSchema,
+  RoomStructureSchema,
   SCHEMA_VERSION,
   rectangularRoomPolygon,
   type Vec2,
 } from '@keyif/scene-schema';
 import {
   ensureCounterClockwise,
+  openingsOverlap,
+  reanchorStructures,
+  validateCeilingAreas,
   validatePolygon,
   validateRaisedAreas,
+  validateStructures,
+  validateStructureOpenings,
   wallsOf,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +32,7 @@ import {
   type CreatePolygonRoomDto,
   type CreateRectRoomDto,
   type OpeningInputDto,
+  type StructureOpeningInputDto,
   type UpdateRoomDto,
 } from './dto/room.dto';
 
@@ -90,7 +99,9 @@ export class RoomsService {
       dto.ceilingHeight,
       dto.openings ?? [],
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
-      [],
+      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
+      dto.ceilingFrame,
+      dto.structures === undefined ? [] : dto.structures,
     );
   }
 
@@ -104,7 +115,9 @@ export class RoomsService {
       dto.ceilingHeight,
       dto.openings ?? [],
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
-      [],
+      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
+      dto.ceilingFrame,
+      dto.structures === undefined ? [] : dto.structures,
     );
   }
 
@@ -124,7 +137,9 @@ export class RoomsService {
       doc.ceilingHeight,
       doc.openings.map(({ id: _id, ...o }) => o),
       doc.raisedAreas,
-      [],
+      doc.ceilingAreas,
+      doc.ceilingFrame,
+      doc.structures ?? [],
     );
   }
 
@@ -137,7 +152,7 @@ export class RoomsService {
       }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], dto.capturedObjects, tx);
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], [], undefined, [], dto.capturedObjects, tx);
       if (!active) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE } });
       return room;
     });
@@ -149,19 +164,48 @@ export class RoomsService {
     const current = RoomDocumentSchema.parse(existing.document);
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
-    const openings = dto.openings ? this.buildOpenings(polygon, dto.openings) : current.openings;
+    const openings = dto.openings
+      ? this.buildOpenings(polygon, dto.openings, new Set(current.openings.map((o) => o.id)))
+      : current.openings;
     // Existing areas are already origin-relative; move them into a new polygon input's frame
     // before buildDocument applies that input's origin shift.
+    const shiftIntoNewFrame = <T extends { x: number; z: number }>(areas: T[]): T[] =>
+      areas.map((area) => ({
+        ...area,
+        x: area.x + Math.min(...polygon.map(([x]) => x)),
+        z: area.z + Math.min(...polygon.map(([, z]) => z)),
+      }));
     const raisedAreasInput =
       dto.raisedAreas !== undefined
         ? dto.raisedAreas
         : dto.floorPolygon
-          ? current.raisedAreas.map((area) => ({
-              ...area,
-              x: area.x + Math.min(...polygon.map(([x]) => x)),
-              z: area.z + Math.min(...polygon.map(([, z]) => z)),
-            }))
+          ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
+    const ceilingAreasInput =
+      dto.ceilingAreas !== undefined
+        ? dto.ceilingAreas
+        : dto.floorPolygon
+          ? shiftIntoNewFrame(current.ceilingAreas)
+          : current.ceilingAreas;
+    // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
+    // shift into a new polygon's frame when only the floor polygon changes.
+    const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
+    // When only the polygon is re-sent, columns keep their place like the areas, and an interior
+    // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
+    const structuresInput =
+      dto.structures !== undefined
+        ? dto.structures
+        : dto.floorPolygon
+          ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
+          : (current.structures ?? []);
+    // Ids are unique across both opening lists: scene finishes and fitted products are keyed by them.
+    const structureOpenings = dto.structureOpenings
+      ? this.buildStructureOpenings(
+          dto.structureOpenings,
+          new Set((current.structureOpenings ?? []).map((o) => o.id)),
+          new Set(openings.map((o) => o.id)),
+        )
+      : (current.structureOpenings ?? []);
     const document = this.buildDocument(
       existing.source,
       existing.originClass,
@@ -170,6 +214,12 @@ export class RoomsService {
       openings,
       current.capturedObjects,
       raisedAreasInput,
+      ceilingAreasInput,
+      ceilingFrameInput,
+      structuresInput,
+      structureOpenings,
+      // Carried-over openings follow their wall out; ones the client just sent must be valid.
+      dto.structureOpenings === undefined,
     );
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
@@ -216,7 +266,10 @@ export class RoomsService {
     ceilingHeight: number,
     openingsInput: OpeningInputDto[],
     raisedAreasInput: unknown,
-    capturedObjectsInput: CapturedObjectInputDto[],
+    ceilingAreasInput: unknown,
+    ceilingFrameInput: unknown,
+    structuresInput: unknown,
+    capturedObjectsInput: CapturedObjectInputDto[] = [],
     tx: Prisma.TransactionClient = this.prisma,
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
@@ -229,21 +282,49 @@ export class RoomsService {
       openings,
       capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
       raisedAreasInput,
+      ceilingAreasInput,
+      ceilingFrameInput,
+      structuresInput,
     );
-    const room = await tx.room.create({
+    const room = await this.persistDocument(tx, userId, name, document);
+    return this.view(room, 0);
+  }
+
+  /** Internal copy path: remap opening ids with the scene and omit captured object data. */
+  async copyDocument(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    room: Room,
+    openingIds: Map<string, string>,
+  ): Promise<Room> {
+    const document = RoomDocumentSchema.parse(room.document);
+    return this.persistDocument(tx, userId, room.name, {
+      ...document,
+      capturedObjects: [],
+      openings: document.openings.map((o) => ({ ...o, id: openingIds.get(o.id)! })),
+    });
+  }
+
+  private persistDocument(
+    db: Prisma.TransactionClient,
+    userId: string,
+    name: string,
+    document: RoomDocument,
+  ) {
+    // Opening ids are globally unique rows; copied documents need new ids (remapped in the scene).
+    return db.room.create({
       data: {
         userId,
         name,
-        source,
-        originClass,
+        source: document.source,
+        originClass: document.originClass,
         floorPolygon: document.floorPolygon,
-        ceilingHeight,
+        ceilingHeight: document.ceilingHeight,
         document: document as unknown as Prisma.InputJsonValue,
         schemaVersion: SCHEMA_VERSION,
         openings: { create: document.openings.map((o) => ({ id: o.id, ...openingRow(o) })) },
       },
     });
-    return this.view(room, 0);
   }
 
   /** Normalises winding, validates the polygon (FR-ROOM-02) and produces the frozen v1 document. */
@@ -255,6 +336,11 @@ export class RoomsService {
     openings: RoomDocument['openings'],
     capturedObjects: RoomDocument['capturedObjects'],
     raisedAreasInput: unknown,
+    ceilingAreasInput: unknown,
+    ceilingFrameInput: unknown,
+    structuresInput: unknown,
+    structureOpeningsInput: NonNullable<RoomDocument['structureOpenings']> = [],
+    dropOrphanOpenings = false,
   ): RoomDocument {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -286,6 +372,19 @@ export class RoomsService {
         });
       }
     }
+    // Two doors/windows on the same wall may not overlap each other (touching edge-to-edge is fine).
+    for (let i = 0; i < openings.length; i++) {
+      for (let j = i + 1; j < openings.length; j++) {
+        const a = openings[i]!,
+          b = openings[j]!;
+        if (a.wallIndex === b.wallIndex && openingsOverlap(a, b)) {
+          throw new BadRequestException({
+            code: 'OPENING_OVERLAP',
+            message: `Two openings on wall ${a.wallIndex + 1} overlap each other.`,
+          });
+        }
+      }
+    }
     const shiftedCaptured = capturedObjects.map((c) => ({
       ...c,
       position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ },
@@ -308,6 +407,61 @@ export class RoomsService {
       x: round(area.x - minX),
       z: round(area.z - minZ),
     }));
+    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(ceilingAreasInput);
+    if (!parsedCeilingAreas.success) {
+      const details = parsedCeilingAreas.error.issues.map((issue) => ({
+        code: 'CEILING_AREA_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
+    const ceilingAreas = parsedCeilingAreas.data.map((area) => ({
+      ...area,
+      x: round(area.x - minX),
+      z: round(area.z - minZ),
+    }));
+    // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
+    const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
+      ceilingFrameInput === null ? undefined : ceilingFrameInput,
+    );
+    if (!parsedCeilingFrame.success) {
+      const details = parsedCeilingFrame.error.issues.map((issue) => ({
+        code: 'CEILING_FRAME_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
+    const parsedStructures = RoomStructureSchema.array().safeParse(structuresInput);
+    if (!parsedStructures.success) {
+      const details = parsedStructures.error.issues.map((issue) => ({
+        code: 'STRUCTURE_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'STRUCTURE_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
+    // Not rounded like the areas: a wall attached at an angle must stay exactly on its room wall.
+    const structures = parsedStructures.data.map((s) => ({ ...s, x: s.x - minX, z: s.z - minZ }));
+    // Task 50-E: the doors/windows of an interior wall that was removed go with it. Their offsets
+    // are along the wall itself, so moving the room needs no shift.
+    const structureIds = new Set(structures.map((s) => s.id));
+    const structureOpenings = dropOrphanOpenings
+      ? structureOpeningsInput.filter((o) => structureIds.has(o.structureId))
+      : structureOpeningsInput;
     const document = RoomDocumentSchema.parse({
       schemaVersion: SCHEMA_VERSION,
       source,
@@ -317,6 +471,11 @@ export class RoomsService {
       openings,
       capturedObjects: shiftedCaptured,
       raisedAreas,
+      ceilingAreas,
+      ceilingFrame: parsedCeilingFrame.data,
+      // Omitted when empty, so a room without any stays byte-for-byte what it was before task 40.
+      ...(structures.length > 0 ? { structures } : {}),
+      ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
     });
     const raisedIssues = validateRaisedAreas(document);
     if (raisedIssues.length > 0) {
@@ -326,23 +485,82 @@ export class RoomsService {
         details: raisedIssues,
       });
     }
+    const ceilingIssues = validateCeilingAreas(document);
+    if (ceilingIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message: ceilingIssues[0]!.message,
+        details: ceilingIssues,
+      });
+    }
+    const structureIssues = validateStructures(document);
+    if (structureIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'STRUCTURE_INVALID',
+        message: structureIssues[0]!.message,
+        details: structureIssues,
+      });
+    }
+    const structureOpeningIssues = validateStructureOpenings(document);
+    if (structureOpeningIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'STRUCTURE_OPENING_INVALID',
+        message: structureOpeningIssues[0]!.message,
+        details: structureOpeningIssues,
+      });
+    }
     return document;
   }
 
   private buildOpenings(
     _polygon: readonly Vec2[],
     input: OpeningInputDto[],
+    existingIds: ReadonlySet<string> = new Set(),
   ): RoomDocument['openings'] {
-    return input.map((o) => ({
-      id: randomUUID(),
-      wallIndex: o.wallIndex,
-      type: o.type,
-      width: o.width,
-      height: o.height,
-      sillHeight: o.sillHeight ?? 0,
-      offset: o.offset,
-      swing: o.swing ?? 'NONE',
-    }));
+    // Preserving a client-supplied id (an unchanged opening re-sent as part of a full replace) keeps
+    // its scene-level style/colour override (SceneDocument.openings, keyed by this id) attached — but
+    // only when it actually names an opening already on THIS room; a new room (empty `existingIds`),
+    // a foreign id, or a duplicate within this same request would otherwise let a client submit a
+    // scene-level override for the wrong room, or a duplicate primary key that fails at the database
+    // layer instead of validating cleanly.
+    const usedIds = new Set<string>();
+    return input.map((o) => {
+      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      usedIds.add(id);
+      return {
+        id,
+        wallIndex: o.wallIndex,
+        type: o.type,
+        width: o.width,
+        height: o.height,
+        sillHeight: o.sillHeight ?? 0,
+        offset: o.offset,
+        swing: o.swing ?? 'NONE',
+      };
+    });
+  }
+
+  /** As `buildOpenings`, for interior-wall openings; `takenIds` are the outer-wall openings' ids. */
+  private buildStructureOpenings(
+    input: StructureOpeningInputDto[],
+    existingIds: ReadonlySet<string>,
+    takenIds: ReadonlySet<string>,
+  ): NonNullable<RoomDocument['structureOpenings']> {
+    const usedIds = new Set(takenIds);
+    return input.map((o) => {
+      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      usedIds.add(id);
+      return {
+        id,
+        structureId: o.structureId,
+        type: o.type,
+        width: o.width,
+        height: o.height,
+        sillHeight: o.sillHeight ?? 0,
+        offset: o.offset,
+        swing: o.swing ?? 'NONE',
+      };
+    });
   }
 
   private view(room: Room, designCount: number): RoomView {

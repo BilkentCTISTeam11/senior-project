@@ -1,7 +1,7 @@
 import { type ThreeEvent } from '@react-three/fiber';
 import { useMemo, useRef, useState } from 'react';
-import { Quaternion, Sphere, Vector3 } from 'three';
-import { resolveExterior, roomBounds, sunAngles } from '@keyif/scene-engine';
+import { Sphere, Vector3 } from 'three';
+import { resolveExterior, roomBounds, sunAngles, sunHandleRadius } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 
@@ -12,17 +12,17 @@ import { useEditorStore } from '../editor.store';
 export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
   const setDragging = useEditorStore((s) => s.setDragging);
+  const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
   const bounds = useMemo(() => roomBounds(room), [room]);
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
+  const isMoon = exterior.mode === 'MOON';
   const [hovered, setHovered] = useState(false);
   const [dragging, setHandleDragging] = useState(false);
   const drag = useRef<{ pointerId: number; last: { azimuth: number; elevation: number } } | null>(
     null,
   );
   const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
-  // Close enough that the default orbit / dollhouse framing shows it; a wider sphere put the sun
-  // above the top edge of the screen at every azimuth.
-  const radius = Math.max(0.6 * span, 2.6);
+  const radius = sunHandleRadius(span);
   const center = useMemo(() => new Vector3(bounds.cx, bounds.height / 2, bounds.cz), [bounds]);
   const direction = useMemo(() => new Vector3(...exterior.direction), [exterior.direction]);
   const handlePosition = useMemo(
@@ -30,14 +30,6 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     [center, direction, radius],
   );
   const size = Math.max(0.16, Math.min(0.32, radius * 0.055));
-  const linePosition = useMemo(
-    () => center.clone().add(handlePosition).multiplyScalar(0.5),
-    [center, handlePosition],
-  );
-  const lineRotation = useMemo(
-    () => new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction),
-    [direction],
-  );
 
   const anglesAt = (event: ThreeEvent<PointerEvent>) => {
     const point = event.ray.intersectSphere(new Sphere(center, radius), new Vector3());
@@ -65,49 +57,24 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     (event.target as Element).releasePointerCapture?.(event.pointerId);
     drag.current = null;
     setHandleDragging(false);
+    // Pre-existing gap: this never balanced the setDragging(true) below, so the camera stayed
+    // unable to orbit (and the cursor stuck at "grabbing") until an unrelated item drag reset it.
+    setDragging(false);
     setHovered(false);
+    setHoveredHandle(null);
   };
 
   return (
     <group>
-      <mesh
-        position={linePosition.toArray()}
-        quaternion={lineRotation}
-        raycast={() => null}
-        renderOrder={20}
-      >
-        <cylinderGeometry args={[0.01, 0.01, radius, 8]} />
-        <meshBasicMaterial color="#d97706" transparent opacity={0.8} depthTest={false} />
-      </mesh>
       <group position={handlePosition.toArray()}>
-        {[0, 1, 2, 3].map((ray) => (
-          <mesh
-            key={ray}
-            position={[
-              ray === 1 ? size * 2.25 : ray === 3 ? -size * 2.25 : 0,
-              ray === 0 ? size * 2.25 : ray === 2 ? -size * 2.25 : 0,
-              0,
-            ]}
-            raycast={() => null}
-            renderOrder={21}
-          >
-            <boxGeometry
-              args={[
-                ray % 2 ? size * 0.9 : size * 0.22,
-                ray % 2 ? size * 0.22 : size * 0.9,
-                size * 0.12,
-              ]}
-            />
-            <meshBasicMaterial color="#b45309" depthTest={false} />
-          </mesh>
-        ))}
         <mesh
           castShadow={false}
           receiveShadow={false}
           renderOrder={22}
           onPointerDown={(event) => {
+            if (useEditorStore.getState().surfacePick) return;
             event.stopPropagation();
-            if (event.button !== 0) return;
+            if (useEditorStore.getState().readOnly || event.button !== 0) return;
             const last = anglesAt(event);
             drag.current = { pointerId: event.pointerId, last };
             (event.target as Element).setPointerCapture?.(event.pointerId);
@@ -126,11 +93,16 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           onPointerOver={(event) => {
             event.stopPropagation();
             setHovered(true);
+            setHoveredHandle('sun');
           }}
-          onPointerOut={() => !drag.current && setHovered(false)}
+          onPointerOut={() => {
+            if (drag.current) return;
+            setHovered(false);
+            if (useEditorStore.getState().hoveredHandle === 'sun') setHoveredHandle(null);
+          }}
         >
           <sphereGeometry args={[hovered || dragging ? size * 1.3 : size, 20, 16]} />
-          <meshBasicMaterial color="#fbbf24" depthTest={false} />
+          <meshBasicMaterial color={isMoon ? '#cbd5e1' : '#fbbf24'} depthTest={false} />
         </mesh>
       </group>
     </group>

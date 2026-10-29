@@ -111,6 +111,70 @@ export const RaisedAreaSchema = z.object({
 });
 export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
+/** Same rectangle shape as `RaisedAreaSchema`, for a positioned dropped-ceiling area (task 15). */
+export const CeilingAreaSchema = RaisedAreaSchema;
+export type CeilingArea = RaisedArea;
+
+/**
+ * Whole-room "asma tavan"/tray-ceiling border (task 15 follow-up): a band of `width` metres drops
+ * by `elevation` around the room's own walls, following the room's actual `floorPolygon` shape
+ * (including non-rectangular rooms) rather than a positioned rectangle. The open centre — the
+ * `floorPolygon` inset inward by `width` — stays at the full ceiling height, e.g. for a chandelier.
+ * Absent means no frame, unchanged from the original flat-ceiling behaviour.
+ */
+export const CeilingFrameSchema = z.object({
+  width: z.number().finite().positive(),
+  elevation: z.number().finite().positive(),
+});
+export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
+
+/**
+ * Task 40: a fixed, floor-to-ceiling part of the building inside the room — a structural column
+ * ("kolon") or an interior wall that juts into the room (e.g. a partition beside a niche). Both are a
+ * footprint extruded to the full ceiling height, so they share geometry, rendering and collision;
+ * only the editor presents them differently.
+ *
+ * `x`/`z` are the footprint's centre in room coordinates and `rotationY` turns it like a placed
+ * item's footprint. A WALL is always `RECT`: `width` is its length and `depth` its thickness. A
+ * `ROUND` column is a cylinder of diameter `width` (`depth` is kept equal to it).
+ */
+export const StructureKindSchema = z.enum(['COLUMN', 'WALL']);
+export type StructureKind = z.infer<typeof StructureKindSchema>;
+export const StructureShapeSchema = z.enum(['RECT', 'ROUND']);
+export type StructureShape = z.infer<typeof StructureShapeSchema>;
+export const RoomStructureSchema = z.object({
+  id: z.string().min(1),
+  kind: StructureKindSchema,
+  shape: StructureShapeSchema.default('RECT'),
+  x: z.number().finite(),
+  z: z.number().finite(),
+  width: z.number().finite().positive(),
+  depth: z.number().finite().positive(),
+  rotationY: z.number().finite().default(0),
+});
+export type RoomStructure = z.infer<typeof RoomStructureSchema>;
+
+/**
+ * Task 50-E: a door/window cut through an interior wall (a `RoomStructure` of kind WALL). Kept apart
+ * from `RoomDocument.openings`, whose `wallIndex` only names the room's outer walls: an older client
+ * reading this document skips the array instead of drawing the door on outer wall `wallIndex`.
+ * `offset` runs along the interior wall's length from its start end, the local −X end of its
+ * footprint (for a wall attached to a room wall, the end that meets that wall), so it does not
+ * change when the wall is rotated. Style, colour and a fitted product live in
+ * `SceneDocument.openings` by `id`, exactly as for outer-wall openings.
+ */
+export const StructureOpeningSchema = z.object({
+  id: z.string().min(1),
+  structureId: z.string().min(1),
+  type: OpeningTypeSchema,
+  width: z.number().positive(),
+  height: z.number().positive(),
+  sillHeight: z.number().nonnegative().default(0),
+  offset: z.number().nonnegative(),
+  swing: SwingDirectionSchema.default('NONE'),
+});
+export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -122,6 +186,18 @@ export const RoomDocumentSchema = z.object({
   openings: z.array(RoomOpeningSchema).default([]),
   capturedObjects: z.array(CapturedObjectSchema).default([]),
   raisedAreas: z.array(RaisedAreaSchema).default([]),
+  /**
+   * Optional: absent/empty means a flat ceiling (task 15), so older documents render unchanged.
+   * Same rectangle shape as `raisedAreas`; `elevation` here is how far the ceiling drops, so the
+   * local ceiling height under one of these is `ceilingHeight - elevation`.
+   */
+  ceilingAreas: z.array(CeilingAreaSchema).default([]),
+  /** Optional: absent means no tray-ceiling border around the room (task 15 follow-up). */
+  ceilingFrame: CeilingFrameSchema.optional(),
+  /** Columns and interior walls (task 40). Absent/empty means none, so older documents are unchanged. */
+  structures: z.array(RoomStructureSchema).optional(),
+  /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
+  structureOpenings: z.array(StructureOpeningSchema).optional(),
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 
@@ -152,6 +228,8 @@ export const PlacedItemSchema = z.object({
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
 export const MaterialRefSchema = z.object({
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
   /** Key into the platform material library (e.g. "floor/oak-light"). */
   key: z.string().min(1),
 });
@@ -163,6 +241,54 @@ export const WallFinishSchema = z.object({
 });
 export type WallFinish = z.infer<typeof WallFinishSchema>;
 
+/**
+ * 51-B: the paint or surface product on a column or interior wall (`RoomDocument.structures`, by
+ * id): every face of a column, both faces of an interior wall. It lives in the scene like `walls`,
+ * so each design of a room can have its own. Absent means the room's default wall material, as
+ * before.
+ */
+export const StructureFinishSchema = z.object({
+  structureId: z.string().min(1),
+  material: MaterialRefSchema,
+});
+export type StructureFinish = z.infer<typeof StructureFinishSchema>;
+
+/**
+ * 54-C: a curtain rail (korniş) along a room wall, from `offset` metres after the wall's start for
+ * `length` metres, its rod `height` metres above the floor. A design-level fitting like a wall
+ * finish, so each design of a room has its own. Curtains hang only from a rail.
+ */
+export const CurtainRailSchema = z.object({
+  id: z.string().min(1),
+  wallIndex: z.number().int().nonnegative(),
+  offset: z.number().finite(),
+  length: z.number().positive().max(20),
+  height: z.number().positive().max(10),
+});
+export type CurtainRail = z.infer<typeof CurtainRailSchema>;
+
+/**
+ * A thin strip along the base of every wall (task 13), cut at floor-level openings (doors) and
+ * left solid under windows. Absent means off — existing designs render unchanged. Height is
+ * user-adjustable within a realistic skirting-board range; colour reuses the plain-paint wall
+ * materials rather than a library of its own.
+ */
+export const DEFAULT_BASEBOARD_THICKNESS = 0.015;
+export const BASEBOARD_THICKNESS_MIN = 0.008;
+export const BASEBOARD_THICKNESS_MAX = 0.03;
+
+export const BaseboardSchema = z.object({
+  key: z.string().min(1),
+  height: z.number().finite().min(0.04).max(0.2),
+  thickness: z
+    .number()
+    .finite()
+    .min(BASEBOARD_THICKNESS_MIN)
+    .max(BASEBOARD_THICKNESS_MAX)
+    .optional(),
+});
+export type Baseboard = z.infer<typeof BaseboardSchema>;
+
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
 
@@ -172,6 +298,13 @@ export const FixtureLightSchema = z.object({
   on: z.boolean().default(true),
   intensity: z.number().finite().min(0).max(3).default(1),
   colorTemp: z.number().int().min(2000).max(6500).optional(),
+  /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
+  angle: z.number().min(10).max(90).optional(),
+  /**
+   * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
+   * its light-emitting face shows. Absent means flush below the ceiling, as before.
+   */
+  recess: z.number().min(0).max(0.3).optional(),
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 
@@ -188,6 +321,8 @@ export const ExteriorLightSchema = z.object({
   elevation: z.number().finite().min(5).max(90),
   intensity: z.number().finite().min(0).max(3).default(1),
   colorTemp: z.number().int().min(2000).max(6500).optional(),
+  /** Day/night preset the sun handle's look follows; absence means 'SUN' (pre-task-12 documents). */
+  mode: z.enum(['SUN', 'MOON']).optional(),
 });
 export type ExteriorLight = z.infer<typeof ExteriorLightSchema>;
 
@@ -205,6 +340,8 @@ export type OpeningStyle = z.infer<typeof OpeningStyleSchema>;
 
 /** Per-opening finish chosen in the design (the opening itself lives in the room document). */
 export const OpeningFinishSchema = z.object({
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
   openingId: z.string().min(1),
   style: OpeningStyleSchema.optional(),
   /** Key into the editor's opening colour palette (e.g. 'white', 'oak'). */
@@ -220,8 +357,16 @@ export const SceneDocumentSchema = z.object({
   /** Applies to every wall without an explicit entry in `walls`. */
   defaultWall: MaterialRefSchema.default({ key: 'wall/paint-white' }),
   walls: z.array(WallFinishSchema).default([]),
+  /** Optional: absent means the editor's default ceiling, so older documents parse unchanged. */
+  ceiling: MaterialRefSchema.optional(),
+  /** Optional: absent means no baseboard (task 13), so older documents render unchanged. */
+  baseboard: BaseboardSchema.optional(),
   /** Door / window shape + colour overrides; missing entries use the editor defaults. */
   openings: z.array(OpeningFinishSchema).default([]),
+  /** Optional (51-B): column / interior wall materials; absent means `defaultWall` for all. */
+  structureFinishes: z.array(StructureFinishSchema).optional(),
+  /** Optional (54-C): curtain rails on room walls; curtains hang only from these. */
+  curtainRails: z.array(CurtainRailSchema).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
