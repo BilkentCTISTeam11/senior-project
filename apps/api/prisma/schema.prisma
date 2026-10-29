@@ -682,6 +682,11 @@ enum FamilyAxis {
   SIZE
   COLOUR_SIZE
   OTHER
+  /// CV2-05v-1b: material is a third option dimension; the values below are the material combinations.
+  MATERIAL
+  COLOUR_MATERIAL
+  MATERIAL_SIZE
+  COLOUR_MATERIAL_SIZE
 }
 
 /// CV2-05v-1: a set of OBJECT products that are the same article in different colours/sizes. Exists only for sets
@@ -711,7 +716,7 @@ model ProductFamilyMember {
   /// Public Turkish option label, 1..40 chars, trimmed, unique within the family ("Lacivert", "87 inç", "40 × 60 cm").
   label     String
   axis      FamilyAxis
-  /// Swatch colour `#rrggbb` (lowercase), only for axis COLOUR/COLOUR_SIZE; null renders a text chip.
+  /// Swatch colour `#rrggbb` (lowercase), only for axes that carry a colour (COLOUR, COLOUR_SIZE, COLOUR_MATERIAL, COLOUR_MATERIAL_SIZE); null renders a text chip.
   colourHex String?    @map("colour_hex")
   /// At most one default per family (partial unique index product_family_members_one_default).
   isDefault Boolean    @default(false) @map("is_default")

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Reviewed runner for CV2-05v-1 (test/product-family.db-check.ts + the migration preservation/rollback proof).
+ * Reviewed runner for CV2-05v-1 and CV2-05v-1b (test/product-family.db-check.ts + the migration preservation/rollback proof).
  *
  *   pnpm --filter @keyif/api test:product-family:reviewed
  *
@@ -10,15 +10,19 @@
  * dev API 3100 / web 5273 listeners and fails when they change.
  *
  * Phases
- *  1. e2e preflight (read-only): every migration except 20261029110000_product_families has exactly one successful row
- *     with the file checksum; the new one is pending or already applied with its file checksum.
- *  2. scratch: create DB, apply the prior migrations as raw SQL, copy every public table of e2e into it (superuser
- *     session_replication_role=replica; row copy through jsonb), take schema snapshot + per-table fingerprints, apply the
- *     new migration, prove every existing table fingerprint is identical, run the db-check against the scratch DB, run the
- *     reverse DROP script and prove the schema snapshot and fingerprints equal the pre-migration ones, re-apply and prove the
- *     snapshot equals the first post-migration one, then drop the scratch DB.
- *  3. e2e: fingerprint, `prisma migrate deploy` ONLY if the migration is pending (no reset, no generate), fingerprint again
- *     (existing tables equal), run the db-check against e2e.
+ *  1. e2e preflight (read-only): every migration except 20261029110000_product_families and the 05v-1b forward migration
+ *     20261030100000_family_axis_material has exactly one successful row with the file checksum; those two are pending or
+ *     already applied with their file checksums.
+ *  2. scratch: create DB, apply the migrations that sort before 05v-1 as raw SQL, copy every public table of e2e into it
+ *     (superuser session_replication_role=replica; row copy through jsonb), take schema snapshot + per-table fingerprints,
+ *     apply the 05v-1 migration, prove every existing table fingerprint is identical, then apply 05v-1b on a POPULATED family
+ *     table (fixture rows written under replica role and removed again) and prove existing tables and the family rows are
+ *     byte-identical and that the schema delta is only the four enum labels and the colour CHECK, run the db-check against
+ *     the scratch DB, run the 05v-1b reset (refuses while a material-axis row exists; restores the 05v-1 CHECK and leaves the
+ *     four enum labels), re-apply 05v-1b, run the 05v-1 reverse DROP script and prove the schema snapshot and fingerprints
+ *     equal the pre-migration ones, re-apply both and prove the snapshot equals the first final one, then drop the scratch DB.
+ *  3. e2e: fingerprint, `prisma migrate deploy` ONLY if one of the two migrations is pending (no reset, no generate),
+ *     fingerprint again (existing tables equal), run the db-check against e2e.
  * Evidence goes to a private 0700 directory.
  */
 const { randomUUID, randomBytes, createHash } = require('node:crypto');
@@ -30,6 +34,7 @@ const { resolve, join } = require('node:path');
 const { migrationHistoryProblems, readMigrationDirectories, HISTORY_SQL } = require('./migration-history.cjs');
 
 const MIGRATION = '20261029110000_product_families';
+const MIGRATION_MATERIAL = '20261030100000_family_axis_material';
 const NEW_TABLES = ['product_families', 'product_family_members'];
 const apiRoot = resolve(__dirname, '..');
 const repoRoot = resolve(apiRoot, '../..');
@@ -54,8 +59,10 @@ const scratchUrl = urlFor(scratchName);
 const sql = (name) => readFileSync(join(migrationRoot, name, 'migration.sql'), 'utf8');
 const digest = (text) => createHash('sha256').update(text).digest('hex');
 const allMigrations = readMigrationDirectories(migrationRoot).map((d) => d.name).sort();
-if (!allMigrations.includes(MIGRATION)) throw new Error('Migration directory missing');
-const prior = allMigrations.filter((m) => m !== MIGRATION);
+if (!allMigrations.includes(MIGRATION) || !allMigrations.includes(MIGRATION_MATERIAL)) throw new Error('Migration directory missing');
+if (MIGRATION_MATERIAL <= MIGRATION) throw new Error('05v-1b must sort after 05v-1');
+// Only what sorts before 05v-1 is a prerequisite; later migrations (05v-1b, other branches) are not applied to the scratch database.
+const prior = allMigrations.filter((m) => m < MIGRATION);
 
 // Operator reset / rollback script (transactional, refuses to destroy family data, keeps _prisma_migrations consistent).
 // Run only before any family data exists; DROP TRIGGER on products needs a short ACCESS-level lock, so run it with the importer idle.
@@ -81,7 +88,23 @@ DROP FUNCTION "products_vendor_immutable"();
 DROP TABLE "product_family_members";
 DROP TABLE "product_families";
 DROP TYPE "FamilyAxis";
-DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261029110000_product_families';
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261029110000_product_families', '20261030100000_family_axis_material');
+COMMIT;
+`;
+// 05v-1b operator reset: PostgreSQL cannot drop enum labels, so the four material labels stay (harmless); the 05v-1 colour CHECK is
+// restored and the history row removed. Refuses while any member uses a material axis value.
+const OPERATOR_RESET_MATERIAL_SQL = `
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM product_family_members WHERE axis::text IN ('MATERIAL', 'COLOUR_MATERIAL', 'MATERIAL_SIZE', 'COLOUR_MATERIAL_SIZE')) THEN
+    RAISE EXCEPTION 'material axis rows exist; use the 05v-6 batch rollback first';
+  END IF;
+END $$;
+ALTER TABLE "product_family_members" DROP CONSTRAINT "product_family_members_colour_axis";
+ALTER TABLE "product_family_members" ADD CONSTRAINT "product_family_members_colour_axis"
+  CHECK ("colour_hex" IS NULL OR "axis" IN ('COLOUR'::"FamilyAxis", 'COLOUR_SIZE'::"FamilyAxis"));
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261030100000_family_axis_material';
 COMMIT;
 `;
 const resetE2e = process.argv.slice(2).includes('--reset-e2e-migration');
@@ -164,8 +187,11 @@ async function historyCheck(client, allowPending) {
   const rows = (await client.query(HISTORY_SQL)).rows;
   const dirs = readMigrationDirectories(migrationRoot);
   const problems = migrationHistoryProblems(rows, dirs);
-  const expected = `pending migration (no successful row): ${MIGRATION}`;
-  return { problems: allowPending ? problems.filter((p) => p !== expected) : problems, newMigrationApplied: !problems.includes(expected) };
+  const expected = [MIGRATION, MIGRATION_MATERIAL].map((m) => `pending migration (no successful row): ${m}`);
+  return {
+    problems: allowPending ? problems.filter((p) => !expected.includes(p)) : problems,
+    newMigrationApplied: !problems.some((p) => expected.includes(p)),
+  };
 }
 
 (async () => {
@@ -204,11 +230,44 @@ async function historyCheck(client, allowPending) {
     const snap0 = await snapshot(scratch);
     await scratch.query(sql(MIGRATION));
     await scratch.query('INSERT INTO "_prisma_migrations" VALUES ($1)', [MIGRATION]);
+    const fpBase = await fingerprint(scratch, NEW_TABLES);
+    const snapBase = await snapshot(scratch);
+    const basePreserved = JSON.stringify(fp0) === JSON.stringify(fpBase);
+    evidence.scratchMigration = { tables: Object.keys(fp0).length, rowsAcrossTables: Object.values(fp0).reduce((a, v) => a + Number(v.split(':')[0]), 0), perTable: fp0, afterEqual: basePreserved, newTablesRowCount: (await scratch.query('SELECT (SELECT count(*) FROM product_families)::int f, (SELECT count(*) FROM product_family_members)::int m')).rows[0], schemaDelta: snapshotDiff(snap0, snapBase) };
+    if (!basePreserved) throw new Error('Scratch migration rewrote existing rows');
+
+    // 05v-1b on a POPULATED family table: three coloured/plain members written under replica role (no vendor/product FK needed), removed afterwards.
+    await scratch.query("SET session_replication_role = 'replica'");
+    await scratch.query("INSERT INTO product_families (id, vendor_id) VALUES ('mat-probe-f1', 'mat-probe-vendor'), ('mat-probe-f2', 'mat-probe-vendor')");
+    await scratch.query(`INSERT INTO product_family_members (product_id, family_id, label, axis, colour_hex, is_default, sort_order) VALUES
+      ('mat-probe-p1', 'mat-probe-f1', 'Lacivert', 'COLOUR', '#102030', true, 0), ('mat-probe-p2', 'mat-probe-f1', 'Büyük', 'SIZE', NULL, false, 1),
+      ('mat-probe-p3', 'mat-probe-f2', 'Gri', 'COLOUR_SIZE', '#808080', true, 0)`);
+    await scratch.query("SET session_replication_role = 'origin'");
+    const familyRows = async () => (await scratch.query(`SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text)::text,'[]')) AS h, count(*)::int AS n FROM (
+      SELECT * FROM product_families) x`)).rows[0];
+    const memberRows = async () => (await scratch.query(`SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text)::text,'[]')) AS h, count(*)::int AS n FROM (
+      SELECT * FROM product_family_members) x`)).rows[0];
+    const populatedBefore = { families: await familyRows(), members: await memberRows() };
+    await scratch.query(sql(MIGRATION_MATERIAL));
+    await scratch.query('INSERT INTO "_prisma_migrations" VALUES ($1)', [MIGRATION_MATERIAL]);
+    const populatedAfter = { families: await familyRows(), members: await memberRows() };
     const fp1 = await fingerprint(scratch, NEW_TABLES);
     const snap1 = await snapshot(scratch);
-    const scratchPreserved = JSON.stringify(fp0) === JSON.stringify(fp1);
-    evidence.scratchMigration = { tables: Object.keys(fp0).length, rowsAcrossTables: Object.values(fp0).reduce((a, v) => a + Number(v.split(':')[0]), 0), perTable: fp0, afterEqual: scratchPreserved, newTablesRowCount: (await scratch.query('SELECT (SELECT count(*) FROM product_families)::int f, (SELECT count(*) FROM product_family_members)::int m')).rows[0], schemaDelta: snapshotDiff(snap0, snap1) };
-    if (!scratchPreserved) throw new Error('Scratch migration rewrote existing rows');
+    const materialDelta = snapshotDiff(snapBase, snap1);
+    const expectedLabels = ['FamilyAxis|MATERIAL', 'FamilyAxis|COLOUR_MATERIAL', 'FamilyAxis|MATERIAL_SIZE', 'FamilyAxis|COLOUR_MATERIAL_SIZE'];
+    const deltaKeys = Object.keys(materialDelta).sort();
+    const addedLabels = (materialDelta.enums?.added ?? []).sort();
+    const materialOk = JSON.stringify(deltaKeys) === JSON.stringify(['constraints', 'enums']) && JSON.stringify(addedLabels) === JSON.stringify([...expectedLabels].sort())
+      && (materialDelta.enums?.removed ?? []).length === 0 && materialDelta.constraints.added.length === 1 && materialDelta.constraints.removed.length === 1
+      && /product_family_members_colour_axis/.test(materialDelta.constraints.added[0]) && /product_family_members_colour_axis/.test(materialDelta.constraints.removed[0]);
+    evidence.scratchMaterialMigration = {
+      populatedRowsEqual: JSON.stringify(populatedBefore) === JSON.stringify(populatedAfter), populated: populatedAfter,
+      existingTablesEqual: JSON.stringify(fp0) === JSON.stringify(fp1), schemaDelta: materialDelta, schemaDeltaIsOnlyEnumLabelsAndColourCheck: materialOk,
+    };
+    if (!evidence.scratchMaterialMigration.populatedRowsEqual || !evidence.scratchMaterialMigration.existingTablesEqual) throw new Error('05v-1b rewrote existing rows');
+    if (!materialOk) throw new Error('05v-1b schema delta is not exactly the four enum labels and the colour CHECK');
+    await scratch.query("DELETE FROM product_family_members WHERE product_id LIKE 'mat-probe-%'");
+    await scratch.query("DELETE FROM product_families WHERE id LIKE 'mat-probe-%'");
     await scratch.end(); scratch = undefined;
 
     evidence.scratchDbCheckExit = await vitest(dir, 'scratch', { DATABASE_URL: scratchUrl, CV2_05V1_TARGET: 'scratch', CV2_05V1_SCRATCH_DB: scratchName });
@@ -217,6 +276,30 @@ async function historyCheck(client, allowPending) {
     scratch = new Client({ connectionString: scratchUrl });
     await scratch.connect();
     const fp2 = await fingerprint(scratch, NEW_TABLES);
+    // 05v-1b reset rehearsal: refuses while a material-axis row exists (nothing changes), then restores the 05v-1 CHECK, keeps the four labels.
+    await scratch.query("SET session_replication_role = 'replica'");
+    await scratch.query("INSERT INTO product_families (id, vendor_id) VALUES ('mat-guard-f', 'mat-guard-vendor')");
+    await scratch.query("INSERT INTO product_family_members (product_id, family_id, label, axis, colour_hex) VALUES ('mat-guard-p', 'mat-guard-f', 'Deri', 'MATERIAL', NULL)");
+    await scratch.query("SET session_replication_role = 'origin'");
+    let materialGuard = null;
+    try { await scratch.query(OPERATOR_RESET_MATERIAL_SQL); } catch (error) { materialGuard = error.message; await scratch.query('ROLLBACK'); }
+    const materialGuardIntact = (await scratch.query("SELECT (SELECT count(*) FROM _prisma_migrations WHERE migration_name = $1)::int m, (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'product_family_members_colour_axis') AS d", [MIGRATION_MATERIAL])).rows[0];
+    await scratch.query("DELETE FROM product_family_members WHERE product_id = 'mat-guard-p'");
+    await scratch.query("DELETE FROM product_families WHERE id = 'mat-guard-f'");
+    await scratch.query(OPERATOR_RESET_MATERIAL_SQL);
+    const snapMaterialReset = await snapshot(scratch);
+    const resetDelta = snapshotDiff(snapBase, snapMaterialReset);
+    const resetOnlyLabels = JSON.stringify(Object.keys(resetDelta)) === JSON.stringify(['enums']) && resetDelta.enums.added.length === 4 && resetDelta.enums.removed.length === 0;
+    const materialRowLeft = (await scratch.query('SELECT count(*)::int n FROM "_prisma_migrations" WHERE migration_name = $1', [MIGRATION_MATERIAL])).rows[0].n;
+    evidence.scratchMaterialReset = { refusedWith: materialGuard, guardIntact: materialGuardIntact, afterResetDeltaVsBase: resetDelta, onlyTheFourLabelsRemain: resetOnlyLabels, historyRowDeleted: materialRowLeft === 0 };
+    if (!materialGuard || !/material axis rows exist/.test(materialGuard) || materialGuardIntact.m !== 1 || !/COLOUR_MATERIAL/.test(materialGuardIntact.d) || !resetOnlyLabels || materialRowLeft !== 0) {
+      throw new Error('05v-1b operator reset did not behave as specified');
+    }
+    await scratch.query(sql(MIGRATION_MATERIAL));
+    await scratch.query('INSERT INTO "_prisma_migrations" VALUES ($1)', [MIGRATION_MATERIAL]);
+    const snapMaterialReapply = await snapshot(scratch);
+    evidence.scratchMaterialReapply = { snapshotEqualFirstApply: snapMaterialReapply.hash === snap1.hash, snapshotHash: snap1.hash };
+    if (snapMaterialReapply.hash !== snap1.hash) throw new Error('05v-1b re-apply differs from first apply');
     // Guard: with a family row present the operator script must refuse and leave everything in place.
     await scratch.query("SET session_replication_role = 'replica'");
     await scratch.query("INSERT INTO product_families (id, vendor_id) VALUES ('guard-probe', 'guard-probe-vendor')");
@@ -230,10 +313,11 @@ async function historyCheck(client, allowPending) {
     await scratch.query(OPERATOR_RESET_SQL);
     const fp3 = await fingerprint(scratch);
     const snap3 = await snapshot(scratch);
-    const rowLeft = (await scratch.query('SELECT count(*)::int n FROM "_prisma_migrations" WHERE migration_name = $1', [MIGRATION])).rows[0].n;
+    const rowLeft = (await scratch.query('SELECT count(*)::int n FROM "_prisma_migrations"')).rows[0].n;
     evidence.scratchRollback = { fingerprintsEqualPreMigration: JSON.stringify(fp3) === JSON.stringify(fp0), fingerprintsAfterDbCheckEqual: JSON.stringify(fp2) === JSON.stringify(fp0), snapshotEqualPreMigration: snap3.hash === snap0.hash, snapshotHash: snap0.hash, migrationRowDeleted: rowLeft === 0, residual: snapshotDiff(snap0, snap3) };
     if (!evidence.scratchRollback.fingerprintsEqualPreMigration || !evidence.scratchRollback.snapshotEqualPreMigration || !evidence.scratchRollback.fingerprintsAfterDbCheckEqual || rowLeft !== 0) throw new Error('Scratch rollback did not restore the previous state');
     await scratch.query(sql(MIGRATION));
+    await scratch.query(sql(MIGRATION_MATERIAL));
     const snap4 = await snapshot(scratch);
     evidence.scratchReapply = { snapshotEqualFirstApply: snap4.hash === snap1.hash, snapshotHash: snap1.hash };
     if (snap4.hash !== snap1.hash) throw new Error('Re-apply differs from first apply');
