@@ -1,7 +1,8 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ApiProperty } from '@nestjs/swagger';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
+import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductCard, type ProductPage } from '../products.service';
 
 export class SurfaceSpecResponse extends SurfaceSpecDto {
@@ -40,6 +41,47 @@ export class ProductCategoryResponse implements CardCategory {
   @ApiProperty({ type: String }) name!: string;
 }
 
+const FAMILY_CHIPS = ['colour', 'text', 'photo'] as const satisfies readonly FamilyChip[];
+
+export class FamilySwatchResponse implements FamilySwatch {
+  @ApiProperty({ type: String }) productId!: string;
+  @ApiProperty({ type: String }) slug!: string;
+  @ApiProperty({ type: String, description: 'Public Turkish option label.' }) label!: string;
+  @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiProperty({ type: String, nullable: true, description: 'Lowercase #rrggbb, only on colour-bearing axes.' }) colourHex!: string | null;
+  @ApiProperty({ enum: FAMILY_CHIPS, description: 'colour dot, text chip, or the member own photo (ordinal label).' }) chip!: FamilyChip;
+  @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
+  @ApiProperty({ type: Boolean, description: 'The member satisfies the whole current list predicate (visible = matches where there is none).' }) matches!: boolean;
+  @ApiProperty({ type: Boolean, description: 'A current VALIDATED 3D model exists.' }) has3d!: boolean;
+}
+
+export class ProductCardFamilyResponse implements ProductCardFamily {
+  @ApiProperty({ type: String }) id!: string;
+  @ApiProperty({ type: Number, description: 'Visible picker members, this card product included.' }) memberCount!: number;
+  @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiProperty({ type: Number }) priceMin!: number;
+  @ApiProperty({ type: Number }) priceMax!: number;
+  @ApiProperty({ type: FamilySwatchResponse, isArray: true, description: 'This card product first, then sort order, at most 6.' }) swatches!: FamilySwatchResponse[];
+}
+
+export class FamilyMemberResponse extends FamilySwatchResponse implements FamilyMember {
+  @ApiProperty({ type: Boolean }) selected!: boolean;
+  @ApiProperty({ type: Boolean, description: 'false only for the requested row of the by-id route when it is inactive or taken down.' }) available!: boolean;
+  @ApiProperty({ type: Number }) price!: number;
+  @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Number }) width!: number;
+  @ApiProperty({ type: Number }) depth!: number;
+  @ApiProperty({ type: Number }) height!: number;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+}
+
+export class ProductFamilyDetailResponse implements ProductFamilyDetail {
+  @ApiProperty({ type: String }) id!: string;
+  @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiProperty({ type: FamilyMemberResponse, isArray: true }) members!: FamilyMemberResponse[];
+}
+
 export class ProductCardResponse implements ProductCard {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
@@ -64,6 +106,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Number }) reviewCount!: number;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: ProductCategoryResponse }) category!: ProductCategoryResponse;
+  @ApiProperty({ type: ProductCardFamilyResponse, nullable: true, description: 'Colour/material/size siblings; null without a family or with fewer than two visible members.' }) family!: ProductCardFamilyResponse | null;
 }
 
 export class ProductFacetsResponse implements PageFacets {
@@ -140,6 +183,9 @@ export class ProductBatchResponse {
   @ApiProperty({ type: BatchAssetResponse, nullable: true }) asset!: BatchAssetResponse | null;
   @ApiProperty({ type: AssetVersionResponse, isArray: true })
   assetVersions!: AssetVersionResponse[];
+  @ApiProperty({ type: String, nullable: true, description: 'Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it.' }) familyId!: string | null;
+  @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis', nullable: true }) familyAxis!: FamilyAxis | null;
+  @ApiProperty({ type: Number, description: 'Visible picker members of the family; 0 without a family.' }) familyMemberCount!: number;
 }
 
 export class ProductDetailImageResponse {
@@ -235,4 +281,5 @@ export class ProductDetailResponse {
   @ApiProperty({ type: ProductDetailCategoryResponse }) category!: ProductDetailCategoryResponse;
   @ApiProperty({ type: ProductCardResponse, isArray: true })
   otherFromVendor!: ProductCardResponse[];
+  @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
 }

@@ -1,6 +1,7 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
-import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
+import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { type Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
@@ -8,7 +9,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { InteractionType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProductQueryDto } from './dto/product-query.dto';
-import { ProductBatchResponse, ProductDetailResponse, ProductPageResponse } from './dto/product.response';
+import { ProductBatchResponse, ProductDetailResponse, ProductFamilyDetailResponse, ProductPageResponse } from './dto/product.response';
 import { ProductsService } from './products.service';
 
 /** Public catalog (guest-browsable, FR-ACC-07). */
@@ -49,6 +50,21 @@ export class ProductsController {
       .filter(Boolean)
       .slice(0, 100);
     return this.products.editorBatch(list);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get(':id/family')
+  @ApiOperation({
+    summary: 'Lazy family read: the visible colour/material/size members of a product family (CV2-05v-2a)',
+    description:
+      'Returns null for a product without an effective family (fewer than two visible members). The requested product may be inactive or taken down ' +
+      '(returned as available:false); a draft, deleted or unknown product yields null and never its public siblings.',
+  })
+  @ApiOkResponse({ schema: { nullable: true, allOf: [{ $ref: getSchemaPath(ProductFamilyDetailResponse) }] } })
+  async family(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response): Promise<void> {
+    // `res.json` so that "no family" is the JSON body `null` (returning null from a Nest handler sends an empty body).
+    res.json(await this.products.familyById(id));
   }
 
   @Public()

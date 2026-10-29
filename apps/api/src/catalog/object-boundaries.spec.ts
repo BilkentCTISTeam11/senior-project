@@ -41,7 +41,7 @@ describe('explicit identity and boundary-specific structural geometry', () => {
 describe('public products and historical editor hydration', () => {
   it('preserves every valid editor bundle member and its offsets', async () => {
     const members = [member(product('first')), { ...member(product('second')), offsetX: 3 }];
-    const service = newProducts(orm({ product: { findMany: vi.fn().mockResolvedValue([{ ...product('bundle'), isBundle: true, bundleMembers: members }]) } }));
+    const service = newProducts(orm({ product: { findMany: vi.fn().mockResolvedValue([{ ...product('bundle'), isBundle: true, bundleMembers: members }]) }, productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]) }));
     const result = await service.editorBatch(['bundle']);
     expect(result[0]?.bundleMembers?.map(m => [m.product.id, m.offsetX, m.rotationDelta])).toEqual([
       ['first', 1, 0.5], ['second', 3, 0.5],
@@ -54,7 +54,7 @@ describe('public products and historical editor hydration', () => {
     const service = newProducts(orm({ product: {
       findFirst: vi.fn().mockResolvedValue({ ...product('bundle'), isBundle: true, bundleMembers: [member(nested)] }),
       findMany: vi.fn().mockResolvedValue([]), update,
-    }, interactionEvent: { create } }));
+    }, interactionEvent: { create }, productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]) }));
     const result = await service.detailBySlug('bundle', 'viewer');
     expect(result.bundleMembers[0]?.product).toEqual({ id: 'member', slug: 'member', name: 'member', width: 1, depth: 0.5, height: 0.5, price: 12, thumbnailUrl: null });
     expect(update).toHaveBeenCalledOnce(); expect(create).toHaveBeenCalledOnce();

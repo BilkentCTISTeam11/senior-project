@@ -85,6 +85,7 @@ describe('placement product responses and SQL filters', () => {
         findFirst: vi.fn().mockResolvedValue(tv),
         update: vi.fn().mockResolvedValue(tv),
       },
+      productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]),
     };
     return { prisma, service: new ProductsService(prisma as unknown as PrismaService, recessOff) };
   };

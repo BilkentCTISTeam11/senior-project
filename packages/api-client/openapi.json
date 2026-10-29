@@ -2247,6 +2247,189 @@
         ],
         "type": "object"
       },
+      "FamilyAxis": {
+        "enum": [
+          "COLOUR",
+          "SIZE",
+          "COLOUR_SIZE",
+          "OTHER",
+          "MATERIAL",
+          "COLOUR_MATERIAL",
+          "MATERIAL_SIZE",
+          "COLOUR_MATERIAL_SIZE"
+        ],
+        "type": "string"
+      },
+      "FamilyMemberResponse": {
+        "properties": {
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
+          "anchorType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
+          },
+          "available": {
+            "description": "false only for the requested row of the by-id route when it is inactive or taken down.",
+            "type": "boolean"
+          },
+          "axis": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyAxis"
+              }
+            ]
+          },
+          "chip": {
+            "description": "colour dot, text chip, or the member own photo (ordinal label).",
+            "enum": [
+              "colour",
+              "text",
+              "photo"
+            ],
+            "type": "string"
+          },
+          "colourHex": {
+            "description": "Lowercase #rrggbb, only on colour-bearing axes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "has3d": {
+            "description": "A current VALIDATED 3D model exists.",
+            "type": "boolean"
+          },
+          "height": {
+            "type": "number"
+          },
+          "label": {
+            "description": "Public Turkish option label.",
+            "type": "string"
+          },
+          "matches": {
+            "description": "The member satisfies the whole current list predicate (visible = matches where there is none).",
+            "type": "boolean"
+          },
+          "price": {
+            "type": "number"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId",
+          "slug",
+          "label",
+          "axis",
+          "colourHex",
+          "chip",
+          "thumbnailUrl",
+          "matches",
+          "has3d",
+          "selected",
+          "available",
+          "price",
+          "currency",
+          "width",
+          "depth",
+          "height",
+          "anchorType",
+          "allowedAnchors"
+        ],
+        "type": "object"
+      },
+      "FamilySwatchResponse": {
+        "properties": {
+          "axis": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyAxis"
+              }
+            ]
+          },
+          "chip": {
+            "description": "colour dot, text chip, or the member own photo (ordinal label).",
+            "enum": [
+              "colour",
+              "text",
+              "photo"
+            ],
+            "type": "string"
+          },
+          "colourHex": {
+            "description": "Lowercase #rrggbb, only on colour-bearing axes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has3d": {
+            "description": "A current VALIDATED 3D model exists.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "Public Turkish option label.",
+            "type": "string"
+          },
+          "matches": {
+            "description": "The member satisfies the whole current list predicate (visible = matches where there is none).",
+            "type": "boolean"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "slug",
+          "label",
+          "axis",
+          "colourHex",
+          "chip",
+          "thumbnailUrl",
+          "matches",
+          "has3d"
+        ],
+        "type": "object"
+      },
       "FavoriteAddedResponse": {
         "properties": {
           "favorited": {
@@ -2338,6 +2521,17 @@
       },
       "HealthResponse": {
         "properties": {
+          "capabilities": {
+            "description": "Build-time capability keys of this API image (`<name>@<version>`); the catalogue importer requires them before it attaches family siblings.",
+            "example": [
+              "family-read@1",
+              "family-collapse@1"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "status": {
             "enum": [
               "ok"
@@ -2351,7 +2545,8 @@
         },
         "required": [
           "status",
-          "time"
+          "time",
+          "capabilities"
         ],
         "type": "object"
       },
@@ -3998,6 +4193,27 @@
           "depth": {
             "type": "number"
           },
+          "familyAxis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FamilyAxis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "familyId": {
+            "description": "Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "familyMemberCount": {
+            "description": "Visible picker members of the family; 0 without a family.",
+            "type": "number"
+          },
           "fixtureType": {
             "enum": [
               "NONE",
@@ -4123,7 +4339,50 @@
           "vendor",
           "variants",
           "asset",
-          "assetVersions"
+          "assetVersions",
+          "familyId",
+          "familyAxis",
+          "familyMemberCount"
+        ],
+        "type": "object"
+      },
+      "ProductCardFamilyResponse": {
+        "properties": {
+          "axis": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyAxis"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "memberCount": {
+            "description": "Visible picker members, this card product included.",
+            "type": "number"
+          },
+          "priceMax": {
+            "type": "number"
+          },
+          "priceMin": {
+            "type": "number"
+          },
+          "swatches": {
+            "description": "This card product first, then sort order, at most 6.",
+            "items": {
+              "$ref": "#/components/schemas/FamilySwatchResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "memberCount",
+          "axis",
+          "priceMin",
+          "priceMax",
+          "swatches"
         ],
         "type": "object"
       },
@@ -4162,6 +4421,17 @@
           },
           "depth": {
             "type": "number"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductCardFamilyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Colour/material/size siblings; null without a family or with fewer than two visible members."
           },
           "has3d": {
             "type": "boolean"
@@ -4239,7 +4509,8 @@
           "averageScore",
           "reviewCount",
           "vendor",
-          "category"
+          "category",
+          "family"
         ],
         "type": "object"
       },
@@ -4552,6 +4823,17 @@
               "null"
             ]
           },
+          "family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductFamilyDetailResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Visible members of this product family (the requested one flagged selected), or null."
+          },
           "fixtureType": {
             "enum": [
               "NONE",
@@ -4704,7 +4986,8 @@
           "asset",
           "vendor",
           "category",
-          "otherFromVendor"
+          "otherFromVendor",
+          "family"
         ],
         "type": "object"
       },
@@ -4836,6 +5119,32 @@
           "materials",
           "styles",
           "cities"
+        ],
+        "type": "object"
+      },
+      "ProductFamilyDetailResponse": {
+        "properties": {
+          "axis": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyAxis"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyMemberResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "axis",
+          "members"
         ],
         "type": "object"
       },
@@ -14617,6 +14926,55 @@
           }
         },
         "summary": "Editor lookup: dimensions, price, variants and current 3D asset for a set of product ids",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/{id}/family": {
+      "get": {
+        "description": "Returns null for a product without an effective family (fewer than two visible members). The requested product may be inactive or taken down (returned as available:false); a draft, deleted or unknown product yields null and never its public siblings.",
+        "operationId": "ProductsController_family_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductFamilyDetailResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Lazy family read: the visible colour/material/size members of a product family (CV2-05v-2a)",
         "tags": [
           "catalog"
         ]

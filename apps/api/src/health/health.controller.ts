@@ -3,6 +3,7 @@ import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestj
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../common/decorators/public.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
+import { CATALOG_CAPABILITIES } from './capabilities';
 import { HealthResponse } from './dto/health.response';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -17,8 +18,8 @@ export class HealthController {
   @Get()
   @ApiOperation({ summary: 'Liveness probe' })
   @ApiOkResponse({ type: HealthResponse })
-  live(): { status: 'ok'; time: string } {
-    return { status: 'ok', time: new Date().toISOString() };
+  live(): { status: 'ok'; time: string; capabilities: string[] } {
+    return { status: 'ok', time: new Date().toISOString(), capabilities: [...CATALOG_CAPABILITIES] };
   }
 
   @Get('ready')
