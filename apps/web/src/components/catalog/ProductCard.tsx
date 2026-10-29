@@ -3,8 +3,86 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
+import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
+
+/** Visible swatch size (px) is 24; the touch/click target around it is 44 (`size-11`). */
+const SWATCH_LIMIT = 6;
+
+/**
+ * CV2-05v-3a: the family swatches of a card (colour dots, text chips, photo thumbnails by the API's `chip`). A swatch
+ * opens that member's own page; the card itself keeps opening the card's product. A swatch that does not match the
+ * current listing filter is dimmed and not actionable. Rendered outside the card's link (no interactive content
+ * inside an anchor).
+ */
+function FamilySwatches({ product }: { product: ProductCardData }) {
+  const { t } = useTranslation();
+  const family = product.family;
+  if (!family) return null;
+  const swatches = family.swatches.filter((s) => isPickerMember(s.axis)).slice(0, SWATCH_LIMIT);
+  if (swatches.length === 0) return null;
+  const more = Math.max(0, family.memberCount - swatches.length);
+  return (
+    <ul className="mt-1 flex flex-wrap items-center" data-testid="card-swatches" aria-label={t('catalog.family.options')}>
+      {swatches.map((swatch) => (
+        <li key={swatch.productId}>
+          <SwatchLink swatch={swatch} current={swatch.productId === product.id} name={product.name} />
+        </li>
+      ))}
+      {more > 0 && (
+        <li className="px-1 text-xs font-medium text-ink-500" aria-label={t('catalog.family.moreOptions', { count: more })}>
+          {t('catalog.family.more', { count: more })}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function SwatchLink({ swatch, current, name }: { swatch: FamilySwatch; current: boolean; name: string }) {
+  const { t } = useTranslation();
+  const label = t('catalog.family.openOption', { name, label: swatch.label });
+  const face = (
+    <span
+      className={cn(
+        'flex items-center justify-center rounded-full ring-1',
+        swatch.chip === 'text' ? 'h-6 max-w-[88px] px-2 text-[11px] font-medium' : 'size-6',
+        current ? 'ring-2 ring-emerald-500' : 'ring-ink-300',
+        swatch.chip === 'text' && 'bg-white text-ink-700',
+      )}
+      style={swatch.chip === 'colour' && swatch.colourHex ? { background: swatch.colourHex } : undefined}
+    >
+      {swatch.chip === 'photo' && swatch.thumbnailUrl && (
+        <img src={swatch.thumbnailUrl} alt="" loading="lazy" className="size-full rounded-full object-cover" />
+      )}
+      {swatch.chip === 'text' && <span className="truncate">{swatch.label}</span>}
+    </span>
+  );
+  const box = cn('flex h-11 min-w-11 items-center justify-center', swatch.chip === 'text' && 'px-0.5');
+  if (!swatch.matches)
+    return (
+      <span
+        role="img"
+        aria-label={`${label} · ${t('catalog.family.notMatching')}`}
+        data-matches="false"
+        className={cn(box, 'opacity-35')}
+      >
+        {face}
+      </span>
+    );
+  return (
+    <Link
+      to={`/p/${swatch.slug}`}
+      aria-label={label}
+      aria-current={current ? 'true' : undefined}
+      title={swatch.label}
+      data-testid={`card-swatch-${swatch.slug}`}
+      className={box}
+    >
+      {face}
+    </Link>
+  );
+}
 
 /**
  * Figma "ProductCard" (Web Screens 03/04): flat card — rounded image, name, vendor, price, [3D] badge.
@@ -78,12 +156,20 @@ export function ProductCardView({
             </div>
           )}
         </div>
-        <div className="flex flex-1 flex-col pt-2.5">
+        <div className={cn('flex flex-col pt-2.5', !product.family && 'flex-1')}>
           <p className="line-clamp-2 text-[15px] font-semibold leading-snug">{product.name}</p>
           <p className="mt-0.5 text-xs text-ink-500">{product.vendor.companyName}</p>
-          <p className="mt-1 text-sm font-semibold">{formatPrice(product.price, product.currency)}</p>
+          <p className="mt-1 text-sm font-semibold">
+            {product.family && product.family.priceMin < product.family.priceMax
+              ? t('catalog.family.priceFrom', {
+                  price: formatPrice(product.family.priceMin, product.currency),
+                  suffix: trAblativeSuffix(product.family.priceMin),
+                })
+              : formatPrice(product.price, product.currency)}
+          </p>
         </div>
       </Link>
+      <FamilySwatches product={product} />
       <FavoriteIconButton productId={product.id} className="absolute left-2 top-2" />
     </div>
   );

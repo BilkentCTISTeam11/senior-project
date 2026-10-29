@@ -2405,7 +2405,21 @@
     "mediaViewer": "Media viewer",
     "addToFavorites": "Save to favorites",
     "removeFromFavorites": "Remove from favorites",
-    "surfaceBadge": "Surface item"
+    "surfaceBadge": "Surface item",
+    "family": {
+      "colour": "Colour",
+      "material": "Material",
+      "size": "Size",
+      "options": "Options",
+      "more": "+{{count}}",
+      "moreOptions": "{{count}} more options",
+      "priceFrom": "from {{price}}",
+      "selected": "Selected",
+      "photoOption": "Photo option: {{label}}",
+      "openOption": "{{name}}: {{label}} option",
+      "notMatching": "does not match the current filters",
+      "unavailableOption": "Not available"
+    }
   },
   "favorites": {
     "title": "Favorites",
@@ -3134,6 +3148,26 @@
       "change": "Change",
       "affectsDesigns_one": "This changes the 1 design of this room.",
       "affectsDesigns_other": "This changes all {{count}} designs of this room."
+    },
+    "family": {
+      "title": "Model options",
+      "swapFailed": "Couldn't switch the option. Try again.",
+      "notSibling": "This product is not part of the placed product's family.",
+      "unavailable": "This option isn't available right now.",
+      "sizeChanged": "Option switched. Its size differs, so check the placement. You can undo.",
+      "sizeBlocked": "This option doesn't fit here (overlap or outside the room). Undo, or move the item.",
+      "anchorRefused": "This option doesn't allow the current placement type.",
+      "noModel": "This option has no 3D model.",
+      "mountSwapUnsupported": "This option can't be reached by changing the placement type (ceiling or surface); add it from the catalogue.",
+      "remountWall": "moves to the wall",
+      "remountFloor": "goes to the floor",
+      "inPlace": "switches in place",
+      "variantReset": "The previous product's colour option wasn't carried over to the new model.",
+      "loading": "Loading options…",
+      "loadFailed": "Couldn't load the options.",
+      "retry": "Try again",
+      "current": "Currently placed",
+      "swapping": "Switching…"
     }
   },
   "messages": {
