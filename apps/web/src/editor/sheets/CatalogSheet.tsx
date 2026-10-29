@@ -7,7 +7,7 @@ import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
 import { fetchProductsBatch } from '../editor.api';
-import { useEditorStore } from '../editor.store';
+import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -124,7 +124,10 @@ export function CatalogSheet({
       } else if (full && mode === 'replace' && replaceTarget) {
         if (replaceTarget.kind === 'captured') {
           if (replaceCaptured(replaceTarget.id, full, limit)) { onClose(); focusEditorMenu(); }
-          else setNotice(t('common.error'));
+          else {
+            const state = useEditorStore.getState();
+            setNotice(t(state.room && state.scene ? (capturedReplaceRefusal({ room: state.room, scene: state.scene }, replaceTarget.id, full, limit) ?? 'common.error') : 'common.error'));
+          }
         } else {
           const result = replaceItem(replaceTarget.id, full);
           if (result.ok) onClose();

@@ -30,7 +30,7 @@ const record = {
   ceilingHeight: 3,
   createdAt: new Date(),
   updatedAt: new Date(),
-  captureStatus: null,
+  captureStatus: 'VALIDATED',
   captureReport: null,
   _count: { designs: 0 },
 };
@@ -221,4 +221,18 @@ it('rename of a room deleted after reading returns 404 without a throwing single
 it('rename returns 404 if deletion wins before the response read', async () => {
   tx.room.findFirst.mockResolvedValueOnce(record).mockResolvedValueOnce(null);
   await expect(service.update('owner', 'room', { name: 'renamed' })).rejects.toMatchObject({ status: 404 });
+});
+
+it('a design-share copy of a capture room (no status, no scanned objects) never queues capture checks on its first edit', async () => {
+  tx.room.findFirst.mockResolvedValue({ ...record, captureStatus: null });
+  await service.update('owner', 'room', { ceilingHeight: 2.8 });
+  expect(queue.add).not.toHaveBeenCalled();
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+});
+it('a pre-M8 scan without a status is still checked while it has scanned objects', async () => {
+  const sofa = { id: 'sofa', category: 'seating.sofa', width: 1, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  tx.room.findFirst.mockResolvedValue({ ...record, captureStatus: null, document: { ...document, capturedObjects: [sofa] } });
+  await service.update('owner', 'room', { ceilingHeight: 2.8 });
+  expect(queue.add).toHaveBeenCalledTimes(1);
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
 });

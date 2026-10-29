@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
+import { capturedReplaceRefusal, structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
 import { resolveOpeningProduct } from './openings';
 
 const room: RoomDocument = {
@@ -1826,6 +1826,71 @@ describe('per-design captured edits', () => {
     expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
     store.undo();
     expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+  });
+  describe('a scanned wall item is replaced through the anchors the product allows (CV2-07a)', () => {
+    const wallScan = (width = 0.9): RoomDocument => ({
+      ...capturedRoom,
+      capturedObjects: [
+        {
+          ...capturedRoom.capturedObjects[0]!,
+          category: 'electronics.television',
+          anchor: 'WALL',
+          width,
+          depth: 0.08,
+          height: 0.6,
+          position: { x: 2, y: 1.2, z: 0.04 },
+        },
+      ],
+    });
+    // The default is SURFACE, a wall mount is allowed too (a screen or picture stands on a unit or hangs).
+    const tv: EditorProduct = {
+      ...wallProduct,
+      id: 'tv-product',
+      categorySlug: 'tablo',
+      anchorType: 'SURFACE',
+      allowedAnchors: ['WALL', 'SURFACE'],
+      width: 1.2,
+      depth: 0.08,
+      height: 0.7,
+    };
+    it('places a SURFACE-default product on the wall the scan stood on', () => {
+      reset(wallScan());
+      const store = useEditorStore.getState();
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', tv)).toBeNull();
+      const id = store.replaceCaptured('scan', tv);
+      expect(id).not.toBeNull();
+      const item = useEditorStore.getState().scene!.items.find((i) => i.id === id)!;
+      expect(item).toMatchObject({ productId: 'tv-product', anchor: 'WALL', wallIndex: 0 });
+      expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+    });
+    it('still refuses a product that does not allow the scanned anchor, with its own reason', () => {
+      reset(wallScan());
+      const floorOnly = { ...tv, anchorType: 'FLOOR' as const, allowedAnchors: ['FLOOR' as const] };
+      expect(useEditorStore.getState().replaceCaptured('scan', floorOnly)).toBeNull();
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', floorOnly)).toBe('editor.replaceAnchorRefused');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', tv, 0)).toBe('editor.placementLimit');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', { ...tv, isBundle: true })).toBe('editor.surface.bundleRefused');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', { ...tv, asset: null })).toBe('editor.no3dModel');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'missing', tv)).toBe('common.error');
+    });
+    it('applies the wall-mount rules of addItem: a product wider than every wall is refused with the same reason', () => {
+      reset(wallScan());
+      const wide: EditorProduct = { ...tv, anchorType: 'WALL', allowedAnchors: ['WALL'], width: 9 };
+      const added = useEditorStore.getState().addItem(wide);
+      expect(added).toEqual({ ok: false, reason: 'editor.mount.noWall' });
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', wide)).toBe('editor.mount.noWall');
+      expect(useEditorStore.getState().replaceCaptured('scan', wide)).toBeNull();
+      expect(useEditorStore.getState().scene?.items).toHaveLength(0);
+      // Same rule as the mount switch for a non-wall default: a deep unit is refused as too deep.
+      const deep: EditorProduct = { ...tv, allowedAnchors: ['WALL', 'SURFACE'], depth: 0.9 };
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', deep)).toBe('editor.mount.tooDeep');
+    });
+    it('keeps main\'s rule that a television with a visible stand is not hung without a wall variant', () => {
+      reset(wallScan());
+      const television = { ...tv, categorySlug: 'televizyon' };
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', television)).toBe('editor.mount.needsVariant');
+      expect(useEditorStore.getState().replaceCaptured('scan', television)).toBeNull();
+    });
   });
   it('blocks quota, bundles, missing models and wrong anchors; openSheet clears both replace kinds', () => {
     reset();

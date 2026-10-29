@@ -740,6 +740,37 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
 export const allowedAnchorsOf = (product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) =>
   product.allowedAnchors ?? [product.anchorType];
 
+/**
+ * Why a scanned object cannot be replaced by this product, as a translation key, or null when it can. The product only has to
+ * allow the scanned anchor (CV2-07a, like `replaceItem`); a wall replacement follows the same wall-mount rules as `addItem`.
+ */
+export function capturedReplaceRefusal(
+  state: { room: RoomDocument; scene: SceneDocument },
+  id: string,
+  product: EditorProduct,
+  limit: number | null = null,
+): string | null {
+  const { room, scene } = state;
+  const object = effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
+  if (!object || !capturedPermissions(object).replace) return 'common.error';
+  if (!product.asset?.glbUrl) return 'editor.no3dModel';
+  if (product.isBundle) return 'editor.surface.bundleRefused';
+  const anchor = effectiveAnchor(object);
+  if (!allowedAnchorsOf(product).includes(anchor)) return 'editor.replaceAnchorRefused';
+  if (limit !== null && scene.items.length >= limit) return 'editor.placementLimit';
+  if (anchor === 'WALL') {
+    const refusal = wallMountRefusal(
+      product,
+      product.categorySlug,
+      geometricSize(product),
+      ceilingElevationAt(room, object.position.x, object.position.z),
+      { walls: wallsOf(room.floorPolygon) },
+    );
+    if (!refusal.ok) return `editor.mount.${refusal.reason}`;
+  }
+  return null;
+}
+
 function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -1519,20 +1550,18 @@ const state: EditorState = {
   },
   replaceCaptured: (id, product, limit = null) => {
     const { room, scene } = get();
-    const object =
-      room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
-    if (
-      !room ||
-      !scene ||
-      !object ||
-      !capturedPermissions(object).replace ||
-      !product.asset?.glbUrl ||
-      product.isBundle ||
-      product.anchorType !== effectiveAnchor(object) ||
-      (limit !== null && scene.items.length >= limit)
-    )
+    if (!room || !scene || capturedReplaceRefusal({ room, scene }, id, product, limit) !== null)
       return null;
-    const item = { id: newId(), ...buildPlacedItem(room, scene, product, { ...object, rotationY: capturedYawToGlbFront(object.rotationY) }) };
+    const object = effectiveCapturedObjects(room, scene).find((o) => o.id === id)!;
+    const anchor = effectiveAnchor(object);
+    // The new item takes the anchor of the place where the scan stood (a product may default to another allowed anchor).
+    const item = {
+      id: newId(),
+      ...buildPlacedItem(room, scene, { ...product, anchorType: anchor }, {
+        ...object,
+        rotationY: capturedYawToGlbFront(object.rotationY),
+      }),
+    };
     get().addProducts([product]);
     get().commit((current) =>
       withCapturedEdit({ ...current, items: [...current.items, item] }, id, {

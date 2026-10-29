@@ -534,7 +534,7 @@ it.each(['success', 'anchor', 'quota', 'gone'])(
       expect(container.textContent).toContain('editor.placementLimit');
       expect(onClose).not.toHaveBeenCalled();
     } else if (result === 'anchor') {
-      expect(container.textContent).toContain('common.error');
+      expect(container.textContent).toContain('editor.replaceAnchorRefused');
       expect(onClose).not.toHaveBeenCalled();
     } else {
       expect(onClose).toHaveBeenCalledOnce();

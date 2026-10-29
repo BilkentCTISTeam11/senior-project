@@ -275,7 +275,14 @@ export class RoomsService {
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
     );
-    const changed = existing.source === RoomSource.CAPTURE && captureFingerprint(current) !== captureFingerprint(document);
+    // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
+    // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
+    // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
+    const scannedByUser = existing.captureStatus !== null || current.capturedObjects.length > 0;
+    const changed =
+      existing.source === RoomSource.CAPTURE &&
+      scannedByUser &&
+      captureFingerprint(current) !== captureFingerprint(document);
     const room = await this.prisma.$transaction(async (tx) => {
       const result = await tx.room.updateMany({
         where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
