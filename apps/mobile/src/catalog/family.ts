@@ -5,7 +5,8 @@ import type { ProductCard, ProductDetail } from '@keyif/api-client';
  *
  * The types come from the generated API client. The pure rules below mirror `apps/web/src/catalog/family.ts`
  * (the web has no shared package for them yet): the picker allow-list, the group heading keys, the price delta and
- * the Turkish ablative suffix. Keep the two files in step; the unit tests pin the same cases.
+ * the Turkish ablative suffix. Keep the two files in step: `familyDrift.test.ts` imports the web file and fails when the shared
+ * rules diverge (every axis, 0-120 and round numbers up to 1e9). The web header names this file as its mirror.
  */
 export type ProductCardFamily = NonNullable<ProductCard['family']>;
 export type FamilySwatch = ProductCardFamily['swatches'][number];
@@ -76,7 +77,8 @@ export function swatchesThatFit(all: FamilySwatch[], memberCount: number, slots:
     fit.push(swatch);
     used += slotsOf(swatch);
   }
-  return fit;
+  // Never a row of only "+N": on a very narrow card the first option is still shown (the row may clip its edge).
+  return fit.length === 0 && all.length > 0 ? [all[0]!] : fit;
 }
 
 /**
@@ -95,6 +97,8 @@ export function trAblativeSuffix(amount: number): string {
   return 'dan'; // milyon
 }
 
+const TR_WHOLE = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
+
 /**
  * The card's "from" price text: "₺58.900'den" (Turkish, TRY) or "from ₺58,900" (English / other currencies), or null when
  * the family's prices do not differ. The Turkish form always puts the symbol in front, because the suffix follows the
@@ -109,7 +113,7 @@ export function familyPriceFrom(
 ): string | null {
   if (!(family.priceMin < family.priceMax)) return null;
   if (locale.startsWith('tr') && currency === 'TRY') {
-    const number = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(family.priceMin);
+    const number = TR_WHOLE.format(family.priceMin);
     return t('catalog.family.priceFrom', { price: `₺${number}`, suffix: trAblativeSuffix(family.priceMin) });
   }
   return t('catalog.family.priceFromAny', { price: formatAmount(family.priceMin, currency, locale) });

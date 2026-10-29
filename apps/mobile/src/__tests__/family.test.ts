@@ -1,6 +1,6 @@
 import { formatPrice } from '../catalog/catalog';
 import {
-  cardFamilyFromDetail, familyAxisFlags, familyHeadingKeys, familyIsEffective, familyPriceFrom, isPickerMember, pickerMembers, priceDelta, trAblativeSuffix,
+  cardFamilyFromDetail, familyAxisFlags, familyHeadingKeys, familyIsEffective, familyPriceFrom, isPickerMember, pickerMembers, priceDelta, swatchesThatFit, trAblativeSuffix,
 } from '../catalog/family';
 import { FAMILY, FAMILY_MEMBERS, member } from './helpers/familyFixtures';
 
@@ -53,6 +53,22 @@ describe('family helpers (CV2-05v-4)', () => {
     it('uses the plain phrase for English and for other currencies', () => {
       expect(familyPriceFrom({ priceMin: 58900, priceMax: 99900 }, 'TRY', 'en', t, formatPrice)).toBe('catalog.family.priceFromAny|{"price":"₺58,900"}');
       expect(familyPriceFrom({ priceMin: 500, priceMax: 900 }, 'EUR', 'tr', t, formatPrice)).toContain('catalog.family.priceFromAny');
+    });
+  });
+
+  describe('swatchesThatFit', () => {
+    const sw = FAMILY_MEMBERS.map((m) => ({ productId: m.productId, slug: m.slug, label: m.label, axis: m.axis, colourHex: m.colourHex, chip: m.chip, thumbnailUrl: m.thumbnailUrl, matches: true, has3d: true }));
+    it('returns the whole family when it fits, else keeps the last slot for "+N"', () => {
+      expect(swatchesThatFit(sw, 5, 7)).toHaveLength(5);
+      expect(swatchesThatFit(sw, 5, 3).map((s) => s.slug)).toEqual(['sofa-gri', 'sofa-bej']);
+      expect(swatchesThatFit(sw, 8, 7)).toHaveLength(4); // the family is bigger than the swatches given: the last slot is the count
+    });
+    it('counts a text chip as two slots and never returns an empty row', () => {
+      const textFirst = [sw[2]!, ...sw.slice(0, 2)];
+      expect(swatchesThatFit(textFirst, 5, 3).map((s) => s.slug)).toEqual(['sofa-deri']);
+      expect(swatchesThatFit(sw, 5, 1).map((s) => s.slug)).toEqual(['sofa-gri']);
+      expect(swatchesThatFit(sw, 5, 2).map((s) => s.slug)).toEqual(['sofa-gri']);
+      expect(swatchesThatFit([], 0, 3)).toEqual([]);
     });
   });
 

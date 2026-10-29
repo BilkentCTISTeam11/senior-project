@@ -2,8 +2,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import type * as ReactNative from 'react-native';
 import { FamilyPicker } from '../catalog/FamilyPicker';
-import i18n from '../i18n';
-import { FAMILY, FAMILY_MEMBERS, member } from './helpers/familyFixtures';
+import { FAMILY, FAMILY_MEMBERS, member, setLanguage } from './helpers/familyFixtures';
 
 jest.mock('../api/client', () => ({ client: {} }));
 
@@ -20,7 +19,7 @@ describe('FamilyPicker', () => {
     ['tr', 'Renk · Malzeme · Boyut'],
     ['en', 'Colour · Material · Size'],
   ])('headlines the union axis in %s', async (language, heading) => {
-    await i18n.changeLanguage(language);
+    await setLanguage(language as 'tr' | 'en');
     const screen = await open();
     expect(screen.getByText(heading)).toBeTruthy();
     // The group container stays non-accessible so each radio is focusable on its own; role and name live on the container.
@@ -29,18 +28,23 @@ describe('FamilyPicker', () => {
   });
 
   it('uses the generic heading for an OTHER family and a size-only heading', async () => {
-    await i18n.changeLanguage('tr');
+    await setLanguage('tr');
     expect((await render(<FamilyPicker family={{ ...FAMILY, axis: 'OTHER' }} selectedId="m-gri" onSelect={jest.fn()} />)).getByText('Seçenekler')).toBeTruthy();
     expect((await render(<FamilyPicker family={{ ...FAMILY, axis: 'MATERIAL_SIZE' }} selectedId="m-gri" onSelect={jest.fn()} />)).getByText('Malzeme · Boyut')).toBeTruthy();
   });
 
   it('renders every option as a radio with the label in its accessible name and marks only the selected one', async () => {
-    await i18n.changeLanguage('tr');
+    await setLanguage('tr');
     const screen = await open();
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(5);
     expect(screen.getByRole('radio', { name: /^Gri/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /^Bej/ })).not.toBeChecked();
+    // VoiceOver has no radio trait and speaks `selected`; TalkBack speaks `checked`: both are set
+    expect(screen.getByTestId('family-option-sofa-gri').props.accessibilityState).toMatchObject({ checked: true, selected: true });
+    expect(screen.getByTestId('family-option-sofa-bej').props.accessibilityState).toMatchObject({ checked: false, selected: false });
+    // the unselected boundary is dark enough (ink-500, 4.5:1 on white; the lighter ink-200 was 1.5:1)
+    expect(screen.getByTestId('family-option-sofa-bej')).toHaveStyle({ borderColor: '#7d746a', borderWidth: 1 });
     // selected = ring + check, not colour alone
     expect(screen.getByTestId('family-check-sofa-gri')).toBeTruthy();
     expect(screen.queryByTestId('family-check-sofa-bej')).toBeNull();
@@ -48,7 +52,7 @@ describe('FamilyPicker', () => {
   });
 
   it('keeps a photo chip readable: label with the mount phrase is the accessible name, the thumbnail is hidden from it', async () => {
-    await i18n.changeLanguage('tr');
+    await setLanguage('tr');
     const screen = await open();
     const photo = screen.getByTestId('family-option-sofa-foto');
     expect(photo.props.accessibilityLabel.startsWith('Seçenek 5 · duvara monte')).toBe(true);
@@ -57,12 +61,12 @@ describe('FamilyPicker', () => {
   });
 
   it('reads size only on size axes and the price difference against the selected option', async () => {
-    await i18n.changeLanguage('tr');
+    await setLanguage('tr');
     const screen = await open();
     expect(screen.getByTestId('family-option-sofa-buyuk').props.accessibilityLabel).toBe('460 cm, 460 × 88 × 84 cm, +41.000 ₺');
     expect(screen.getByTestId('family-option-sofa-bej').props.accessibilityLabel).toBe('Bej'); // same price, colour axis: no extra text
     expect(screen.getByTestId('family-option-sofa-deri').props.accessibilityLabel).toBe('Deri, +6.000 ₺');
-    await i18n.changeLanguage('en');
+    await setLanguage('en');
     const english = await render(<FamilyPicker family={FAMILY} selectedId="m-buyuk" onSelect={jest.fn()} />);
     expect(english.getByTestId('family-option-sofa-gri').props.accessibilityLabel).toBe('Gri, −₺41,000');
   });
@@ -73,7 +77,7 @@ describe('FamilyPicker', () => {
   });
 
   it('selects an option by tap, ignores the selected one and an unavailable one (which is announced)', async () => {
-    await i18n.changeLanguage('tr');
+    await setLanguage('tr');
     const onSelect = jest.fn();
     const family = { ...FAMILY, members: [...FAMILY_MEMBERS, member({ productId: 'm-yok', slug: 'sofa-yok', label: 'Yeşil' })].map((m) => (m.productId === 'm-yok' ? { ...m, available: false } : m)) };
     const screen = await render(<FamilyPicker family={family} selectedId="m-gri" onSelect={onSelect} />);

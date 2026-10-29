@@ -5,8 +5,7 @@ import type * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import MediaViewer from '../app/product/[slug]/media';
 import ProductScreen from '../app/product/[slug]';
-import i18n from '../i18n';
-import { FAMILY, FAMILY_MEMBERS, member } from './helpers/familyFixtures';
+import { FAMILY, FAMILY_MEMBERS, member, setLanguage } from './helpers/familyFixtures';
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: jest.fn(),
@@ -58,7 +57,7 @@ const detail = (over: Partial<ProductDetail> = {}): ProductDetail => ({
 const wrap = (children: ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>{children}</SafeAreaProvider>;
 
 beforeEach(async () => {
-  await i18n.changeLanguage('tr');
+  await setLanguage('tr');
   jest.clearAllMocks();
   useProduct.mockReturnValue({ data: detail() });
   useLocalSearchParams.mockReturnValue({ slug: 'sofa-gri' });
@@ -80,7 +79,7 @@ describe('product screen with a family (CV2-05v-4)', () => {
   it('replaces the screen with the chosen sibling slug (no history entry per option)', async () => {
     const screen = await render(wrap(<ProductScreen />));
     await fireEvent.press(screen.getByTestId('family-option-sofa-bej'));
-    expect(router.replace).toHaveBeenCalledWith({ pathname: '/product/[slug]', params: { slug: 'sofa-bej' } });
+    expect(router.replace).toHaveBeenCalledWith({ pathname: '/product/[slug]', params: { slug: 'sofa-bej', swap: '1', name: 'Mercan kanepe' } });
     expect(router.push).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('family-option-sofa-gri')); // the shown option is a no-op
     expect(router.replace).toHaveBeenCalledTimes(1);
@@ -98,6 +97,32 @@ describe('product screen with a family (CV2-05v-4)', () => {
     expect(screen.getByTestId('family-option-sofa-deri').props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByTestId('family-option-sofa-gri').props.accessibilityState).toMatchObject({ checked: false });
     expect(screen.getByTestId('variant-tint-1').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
+  it('resets the gallery position when the shown product changes', async () => {
+    const two = [{ id: 'a', url: '/a.jpg', width: null, height: null }, { id: 'b', url: '/b.jpg', width: null, height: null }];
+    useProduct.mockReturnValue({ data: detail({ images: two }) });
+    const screen = await render(wrap(<ProductScreen />));
+    await fireEvent(screen.getByTestId('product-gallery-frame'), 'layout', { nativeEvent: { layout: { width: 390 } } });
+    await fireEvent(screen.getByTestId('product-gallery'), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 390 } } });
+    expect(screen.getByTestId('product-photo-dot-1').props.accessibilityState).toMatchObject({ selected: true });
+    useProduct.mockReturnValue({ data: detail({ id: 'm-bej', slug: 'sofa-bej', images: two }) });
+    useLocalSearchParams.mockReturnValue({ slug: 'sofa-bej' });
+    await screen.rerender(wrap(<ProductScreen />));
+    expect(screen.getByTestId('product-photo-dot-0').props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId('product-photo-dot-1').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
+  it('keeps the app bar title of the previous product while a swapped-in sibling loads, and passes busy to the picker', async () => {
+    useProduct.mockReturnValue({ data: undefined, isPending: true });
+    useLocalSearchParams.mockReturnValue({ slug: 'sofa-bej', swap: '1', name: 'Mercan kanepe' });
+    expect((await render(wrap(<ProductScreen />))).getByText('Mercan kanepe')).toBeTruthy();
+    // without the swap marker a stray `name` param is ignored
+    useLocalSearchParams.mockReturnValue({ slug: 'sofa-bej', name: 'Spoofed' });
+    expect((await render(wrap(<ProductScreen />))).queryByText('Spoofed')).toBeNull();
+    useProduct.mockReturnValue({ data: detail(), isFetching: true });
+    useLocalSearchParams.mockReturnValue({ slug: 'sofa-gri' });
+    expect((await render(wrap(<ProductScreen />))).getByTestId('family-picker-group').props.accessibilityState).toEqual({ busy: true });
   });
 
   it('shows no picker for a product without an effective family', async () => {

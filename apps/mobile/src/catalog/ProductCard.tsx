@@ -22,7 +22,8 @@ const SWATCH_SLOT = 44;
  * current listing filter is dimmed and not actionable. Rendered outside the card's tap targets (no nested buttons).
  *
  * One row only, so family cards keep the height of their neighbours: as many 44 pt slots as the card is wide (at most
- * `SWATCH_LIMIT` swatches); when the family has more options than fit, the last slot is the "+N" count.
+ * `SWATCH_LIMIT` swatches); when the family has more options than fit, the last slot is a "+N" button that opens the card's
+ * product, where the whole picker is.
  */
 function FamilySwatches({ product }: { product: Product }) {
   const { t } = useTranslation();
@@ -33,9 +34,11 @@ function FamilySwatches({ product }: { product: Product }) {
   if (!all.length) return null;
   const swatches = width === 0 ? [] : swatchesThatFit(all, family.memberCount, Math.max(1, Math.floor(width / SWATCH_SLOT)));
   const more = Math.max(0, family.memberCount - swatches.length);
-  return <View testID={`card-swatches-${product.slug}`} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} accessibilityRole="list" accessibilityLabel={t('catalog.family.options')} style={{ minHeight: SWATCH_SLOT, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }}>
+  return <View testID={`card-swatches-${product.slug}`} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ minHeight: SWATCH_SLOT, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }}>
     {swatches.map((swatch) => <SwatchButton key={swatch.productId} swatch={swatch} current={swatch.productId === product.id} name={product.name} />)}
-    {width > 0 && more > 0 && <Text accessibilityLabel={t('catalog.family.moreOptions', { count: more })} style={{ minWidth: SWATCH_SLOT, paddingHorizontal: spacing[1], textAlign: 'center', color: colors.ink[500], fontSize: typography.sizes[12], fontWeight: typography.weights.medium }}>{t('catalog.family.more', { count: more })}</Text>}
+    {width > 0 && more > 0 && <Pressable testID={`card-swatch-more-${product.slug}`} accessibilityRole="button" accessibilityLabel={`${t('catalog.family.moreOptions', { count: more })}, ${product.name}`} onPress={() => { router.push({ pathname: '/product/[slug]', params: { slug: product.slug } }); }} style={{ minHeight: SWATCH_SLOT, minWidth: SWATCH_SLOT, paddingHorizontal: spacing[1], alignItems: 'center', justifyContent: 'center' }}>
+      <Text accessible={false} style={{ color: colors.ink[700], fontSize: typography.sizes[12], fontWeight: typography.weights.medium }}>{t('catalog.family.more', { count: more })}</Text>
+    </Pressable>}
   </View>;
 }
 
@@ -54,11 +57,11 @@ function SwatchButton({ swatch, current, name }: { swatch: FamilySwatch; current
     style={{ minHeight: 44, minWidth: 44, paddingHorizontal: text ? 2 : 0, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 }}
   >
     <View accessible={false} style={{
-      minHeight: SWATCH_FACE, minWidth: SWATCH_FACE, maxWidth: 88, paddingHorizontal: text ? spacing[2] : 0, borderRadius: radii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+      minHeight: SWATCH_FACE, minWidth: SWATCH_FACE, maxWidth: 84, paddingHorizontal: text ? spacing[2] : 0, borderRadius: radii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
       borderWidth: current ? 2 : 1, borderColor: current ? colors.emerald[500] : colors.ink[500],
       backgroundColor: swatch.chip === 'colour' && swatch.colourHex ? swatch.colourHex : text ? colors.white : colors.ink[100],
     }}>
-      {swatch.chip === 'photo' && !!swatch.thumbnailUrl && <Image source={{ uri: swatch.thumbnailUrl }} contentFit="cover" accessible={false} style={{ width: SWATCH_FACE, height: SWATCH_FACE }} />}
+      {swatch.chip === 'photo' && !!swatch.thumbnailUrl && <Image source={{ uri: swatch.thumbnailUrl }} cachePolicy="memory-disk" recyclingKey={swatch.productId} contentFit="cover" accessible={false} style={{ width: SWATCH_FACE, height: SWATCH_FACE }} />}
       {text && <Text accessible={false} numberOfLines={1} style={{ color: colors.ink[700], fontSize: typography.sizes[11], fontWeight: typography.weights.medium }}>{swatch.label}</Text>}
     </View>
   </Pressable>;

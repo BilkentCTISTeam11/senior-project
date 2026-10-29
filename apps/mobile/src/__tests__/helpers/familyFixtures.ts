@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react-native';
+import i18n from '../../i18n';
 import type { FamilyMember, ProductCardFamily, ProductFamilyDetail } from '../../catalog/family';
 
 /** CV2-05v-4 fixtures: one family with colour, material, size, photo-chip (with a mount phrase) and unavailable members. */
@@ -23,3 +25,8 @@ export const swatchOf = ({ productId, slug, label, axis, colourHex, chip, thumbn
 export const cardFamily = (over: Partial<ProductCardFamily> = {}): ProductCardFamily => ({
   id: 'fam-1', memberCount: 5, axis: 'COLOUR_MATERIAL_SIZE', priceMin: 58900, priceMax: 99900, swatches: FAMILY_MEMBERS.map(swatchOf), ...over,
 });
+
+/** Switches the app language inside `act`, so mounted components that re-render on it raise no act warning. */
+export const setLanguage = async (language: string) => {
+  await act(async () => { await i18n.changeLanguage(language); });
+};

@@ -49,7 +49,7 @@ export default function RootLayout() {
             <Stack.Screen name="search/results" />
             <Stack.Screen name="search/filters" options={{ presentation: 'modal' }} />
             <Stack.Screen name="search/sort" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="product/[slug]" />
+            <Stack.Screen name="product/[slug]" options={({ route }) => ({ animation: (route.params as { swap?: string } | undefined)?.swap ? 'fade' : 'default' })} />
             <Stack.Screen name="product/[slug]/place" options={{ presentation: 'modal' }} />
             <Stack.Screen name="product/[slug]/media" options={{ presentation: 'fullScreenModal' }} />
             <Stack.Screen name="vendor/[slug]" />
