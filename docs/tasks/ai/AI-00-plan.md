@@ -203,7 +203,7 @@ apps/worker/src/repair/          Blender onarım betikleri + yeni iş tipi
 
 Sahip tarafından 2026-10-29'da verildi:
 
-1. **Haiku 5.5'in görsel desteği:** açık. B2/B4 için ilk adımda `GET /v1/models/claude-haiku-5-5` ile doğrulanacak. Yoksa Sonnet 5.5 ancak sahibin onayıyla kullanılır.
+1. **Haiku 5.5'in görsel desteği:** doğrulandı (2026-10-29). `GET /v1/models/claude-haiku-5-5` → `image_input: supported`; 64×64 PNG ile gerçek çağrı doğru cevap verdi (44 giriş / 14 çıkış token, ≈ $0.00001). B2/B4 Haiku ile yapılır; Sonnet gerekmez.
 2. **Kare yükleme:** sadece parlak ürünlerde. Haiku ürünü parlak olarak işaretlerse kareler saklanır ve özel depoya yüklenir. Diğer taramalar bugünkü gibi kalır.
 3. **Oda kaynağı:** `RoomSourceSchema`'ya `AI` eklenmez. Oda `CONFIGURATOR_POLYGON` olarak kurulur; AI'ın kurduğu bilgisi tasarım üst verisinde tutulur.
 4. **Ücretsiz plan:** `user_free` için ayda 3 AI önerisi (`aiEnabled=true`, `aiAllowance=3`). Premium planlar değişmez (aylık 50, yıllık 600).
