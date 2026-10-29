@@ -574,3 +574,104 @@ Sequencing note: the 717 siblings of the **seeded** families need only the seed 
 - Mobile: `apps/mobile/src/catalog/{ProductCard,queries,searchState}.ts(x)`, `src/app/product/[slug].tsx`, `src/app/product/[slug]/media.tsx`.
 - Importer: `apps/worker/src/catalog-import/{cli,apply,rollback,snapshot,report,upload,profile,target}.ts`, `packages/catalog-manifest/src/{seed-import,selection-r4,identity,names}.ts`, `apps/api/prisma/migrations/20261028090000_catalog_import_provenance/`, `infra/catalog-import.sh`, docs `CV2-05f-bulk-abo-pipeline.md` §1.2/§4.4/§6, `CV2-05h-ops-runbook.md` §0/§3-§6, `CV2-05f1b-review.md`, `CV2-12-mount-placement-ux.md` §4.3 (12g).
 - Not verified here: live row counts, real dictionary coverage (measured in 05v-5), list latency at ~7,500 products (measured in 05v-2b), the shape of the 05f3 importer (A1).
+
+## Architect review (2026-10-29, independent, against `origin/main` f014441)
+
+Read from `origin/main` (f014441). It differs from the spec's stated base 8bd26d5 only by the Renoda logo PR (#32, 30 UI files, no overlap with any file named here), so every
+anchor below holds on main; change the header line "Base" to `origin/main f014441`. Nothing was run; every claim is from reading code.
+
+**Verdict: APPROVE WITH CHANGES.** The design is sound (variants as family members, separate attach path, whole-family transactions, deactivate before rollback). Seven of the eight
+claimed tree defects are real and the fixes are right; one is wrong in its wording (F6). Three findings (A1-A3) break stated invariants and must be fixed in the spec before 05v-2a starts;
+the rest can be folded into the part specs.
+
+### Claims checked
+
+| Claim | Result |
+|---|---|
+| F1 credits join | **Real.** `credits.service.ts:57-61` joins `p ON p.id = sp.product_id`; used by `forProduct` (:81), the catalog count and the list (:128-138). Fix (`sm.product_id`) is right; the unique index on `product_id` also makes the per-product lookup an index read. |
+| F2 snapshot | **Real.** `snapshot.ts:68-70` loads every model; `seed-import.ts:1377-1431` turns any unplanned bound model into `family_has_unseen_child`. Anchor-only filter (`m.product_id = p.product_id`) is right. |
+| F3 rollback / changeStatus | **Real.** `batch()` (`rollback.ts:111`) and `.249` require `SEED`; `changeStatus` (:334) walks `catalog_source_products`; seed rollback deletes `catalog_source_models WHERE source_product_id` (:157), which would silently delete sibling provenance if an anchor were rolled back, so the retain rule must run before that line. `referenced()` already treats `product_family_members` (CASCADE FK) as a reference and so retains such an anchor, which is safe but only by accident; adding it to `MINIMUM_REFERENCES` is right. |
+| F4 replaceItem wall gap | **Real.** `editor.store.ts:1990-2084` has no `wallMountRefusal`; `addItem` (:1810) and `capturedReplaceRefusal` (:762) do. Calling it in `swapFamilyMember` is right. Reporting (not fixing) the gap for plain `replaceItem` is fine. |
+| F5 `FamilyAxis.MOUNT` | **Real, absent from schema and migration; CV2-12 12g adds it.** The proposed `isPickerMember` is unsafe as written, see B2. |
+| F6 `hasRequiredGeometry` | **Wrong wording.** The function exists: `apps/api/src/catalog/object-product.ts:14` (with `hasRequiredDimensions`, `hasRequiredPlacement`), used by `admin-assets`/`admin-costs`. It is a TS type guard over columns that are NOT NULL, not a DB predicate, so the conclusion "member visibility = `PUBLIC_WHERE`" is still right. Reword F6 and map family members through `isObjectProduct` + `hasRequiredPlacement` like the rest of the 03b3b boundary. |
+| Duplicate cards | **Real and the main risk.** `list()` has no grouping; `cardsByIds` has no `takenDownAt`/`kind` predicate (:167-173). The ordering gate is weaker than the spec says, see A1. |
+| 05f3 not in tree | **True for the importer.** There is no `BULK_ABO` kind, apply or CLI mode and no `variant-labels.ts`. Bulk manifest tooling exists (`a09-cli.ts`, `bulk.test.ts`, `testing/bulk-synthetic.ts`, `selection-r4.ts` loaders), as the spec assumes. |
+
+### Findings
+
+Severity: **A** = breaks a stated invariant or live safety, fix before spec approval; **B** = real defect, fix in the named part; **C** = improvement.
+
+**A1. The "collapse live before attach" gate is not mechanical (spec F7, section 11, R5).**
+(a) The dependency table says 6c depends on 6a, 6b only. F7's argument ("the importer commit that contains FAMILY_ATTACH also contains 05v-2") holds only if 6c is stacked on 2b.
+(b) Post-deploy check 3 (`family: null` on cards) proves 2a is deployed, not 2b: with zero memberships both builds return `family: null`.
+(c) `infra/catalog-import.sh` refuses only a *definite* image mismatch; "api down is not one" (script comment, ~line 169). An attach can therefore run with the API stopped, and the API that later starts is whatever is deployed.
+*Fix:* (1) dependency table: 6c depends on 2a and 2b (hard, merge rule), and G-A2 additionally on 3a, 3b, 4; (2) add a build-time constant `CATALOG_CAPABILITIES = ['family-collapse@1']` exposed by the existing health/version endpoint and have `apply --kind attach` (and the wrapper) require a *running* api on the same image that reports it, failing closed; (3) replace check 3 with this probe; (4) merge 2a+2b into one deploy unit if separate deploys are possible.
+
+**A2. 9.1 never says `apply.ts insertRecord` must write `catalog_source_models.product_id`.**
+The migration makes the column NOT NULL. `insertRecord` (`apply.ts:395-416`) inserts the model row without it, and `catalog_source_models` has no entry in `INSERT_COLUMNS`, so no contract guard would catch it. Seed and BULK_ABO apply, the `catalog-import.db-check.ts` fixtures and any test that inserts model rows directly would all fail after the migration.
+*Fix:* 6a lists `insertRecord` (`product_id: m.ids.productId`), every test fixture and the new `catalog_source_models` INSERT contract entry; the migration and this change ship in one part and one PR. Also state that 6a must merge before 05f3 (or 05f3 rebases onto it) so wave 1 anchors write the column.
+
+**A3. Rollback of an attach batch can leave retained siblings as standalone ACTIVE cards (violates the hard invariant).**
+9.6 step 2 deletes the membership rows of every sibling, including those retained because a saved design or favourite references them (step 3). A retained sibling is then an ordinary ACTIVE product listed as its own card. The runbook says "deactivate first", but `rollback --kind attach` does not enforce it.
+*Fix:* in the same transaction, `rollback` sets every retained sibling `INACTIVE` (restoring `content_version`/`moderated_version` exactly as `changeStatus` does), or refuses unless all batch siblings are already INACTIVE or removable. Test: rollback without a prior deactivate with one design-referenced sibling leaves zero visible standalone cards. Record retained ids in the batch `counts` so a later reconciliation is possible.
+
+**B1. `isPickerMember` / SQL filter against an enum value that does not exist yet (2a, 2b).**
+`m.axis <> 'MOUNT'` makes Postgres raise `invalid input value for enum "FamilyAxis"` until 12g's migration lands, and `axis !== 'MOUNT'` is a TS2367 error on the generated Prisma union. Use an allow-list everywhere (API TS, SQL, client): `axis IN ('COLOUR','SIZE','COLOUR_SIZE','OTHER')`. It also fails closed for any future axis. `familySwapRefusal` must refuse a non-picker axis, otherwise a direct call could swap into a MOUNT member (12g owns that path via `setItemAnchor`).
+
+**B2. `newest` ordering and family age are not in the SQL (2b, 4.5).**
+The sketch orders reps by `p.created_at` of the representative. When a colour/size filter selects a later sibling, the family jumps to the top of `newest`, contradicting "attaching fresh siblings never makes an old family new". Carry `family_created_at = min(created_at) over all visible members` (computed from `product_family_members` joined to `PUBLIC_WHERE`, independent of the request filters) in `matched`, and order `newest` by it, then `gid`. Add a test for the colour-filtered case. Same for the vendor page and `NEW_ARRIVALS`.
+
+**B3. Apply preflight HEADs one object only (9.4, mirrors `apply.ts:196-207`).**
+For 267 products that was accepted; for 2,700 products in chunks a partly failed or mismatched upload would insert products whose GLBs are missing and only `report` (after commit) notices. *Fix:* before each chunk's `BEGIN` (outside the lock) HEAD the primary and mobile GLB of every CREATE member of that chunk through the public URL (about 1,000 HEADs per chunk), or require a persisted upload receipt bound to `uploadPlanSha`; any miss stops the run before writes.
+
+**B4. Migration hardening (6a, section 3).**
+(1) The spec relies on a "05v-1 deploy note" for `lock_timeout`, but `20261029110000_product_families` does not set one; `20261027213000_surface_integrity_on_specs` shows the house pattern: start the migration with `SET LOCAL lock_timeout = '10s'`. The FK on `products` takes SHARE ROW EXCLUSIVE, so a bounded wait matters even at 267 rows. (2) Assert in the DO block that exactly one CHECK on `catalog_import_batches.kind` remains after the swap (the inline name `catalog_import_batches_kind_check` is the Postgres default; if it differed, `DROP ... IF EXISTS` would be a silent no-op and `FAMILY_ATTACH` inserts would fail). (3) Add `CREATE INDEX catalog_source_models_source_product_idx ON catalog_source_models(source_product_id)` (the retain rule, FK checks and the attach snapshot filter on it). (4) `catalog_source_families` has two independent FKs (`anchor_product_id`, `(source, product_key)`) that can name different source products; use one composite FK `(source, product_key, anchor_product_id) -> catalog_source_products` backed by a unique index on those three columns. (5) The pre-existing models backfill is safe on live (267 rows, one model each); keep the DO-block guards, they are the right ones. Live count of 43 migrations equals the tree count, so confirm at G-D1 whether `20261029110000` is already applied before wording step 0.
+
+**B5. Canary and kill-switch granularity (9.3, 9.6).**
+(1) A canary chosen only by lowest `sha256(productKey)` can miss every wall, ceiling, surface and size/colour class. Stratify: require at least one family per axis class and mount present in the plan, filling the rest by hash. (2) `selection_sha256` is the same for the 717 and 2,009 sub-waves, so the "wave-level" kill switch cannot undo only the second sub-wave. Store a `wave` label (e.g. `seeded|new`) in `counts`, and let `deactivate|rollback --kind attach` take `--wave`.
+
+**B6. Labels (05v-5).**
+The rule is undefined for an anchor whose name equals the common prefix (empty tail): define it (e.g. the measured size, else "Standart"). `ordinalOnly` is decided per member; define the family-level hold rule (hold the whole family if any member is ordinal-only, as Q1 says "the family waits"). Admin label edits do not rename the product (`name` is a creation-time snapshot "Anchor, Label"), so title and chip can diverge; either regenerate the name in the same PATCH or state it as accepted.
+
+**B7. Lazy family route and batch (2a).**
+`GET /products/:id/family` for a requested DRAFT/deleted product returns the family of public siblings; restrict the "withdrawn requested row" exception to `INACTIVE`/taken-down rows (not DRAFT or deleted). `editorBatch` must return `familyId` for a withdrawn placed sibling too (otherwise a design holding a withdrawn sibling shows no picker and cannot swap out of it); `familyMemberCount` still counts visible picker members only.
+
+**B8. Part split (section 2).**
+2a bundles three unrelated things: the read contract, the vendor PATCH guard plus exception-filter mapping, and PLACE accounting. Split the write-side guards (vendor PATCH + filter + PLACE) into `05v-2c` that can land first and independently (the guard is already needed by the 05v-1 triggers). 3c is marked S but contains a new audited PATCH endpoint, UI and two views; mark it M. Add to the test matrix: OpenAPI/`schema.d.ts` regeneration check, admin/vendor i18n keys (`admin.family.*`, `vendor.family.*` are not listed; section 6 lists only catalogue keys), the PATCH `axis` whitelist (no `MOUNT`) and `colourHex`/axis CHECK mapped to 400 not 500, and a saved-design reload test with a withdrawn and a retained sibling.
+
+**C1.** Performance is plausible. At about 7,700 products the CTE plus `DISTINCT ON` is a sort of a few thousand rows per query, no worse than today's unindexed `ORDER BY place_count...`. Existing indexes (`product_family_members` PK on `product_id`, `(family_id, sort_order)`, `searchVector` GIN, category recursion) suffice; no new index for the read path. Only the provenance index in B4 is new. Keep the stated latency measurement in 2b and fix a budget (list p95 under 150 ms locally, category tree under 100 ms) so it is a gate and not a report.
+**C2.** Relevance without `q` ranks the family by the representative's `place_count`; a popular sibling does not lift the family. Accept in v1 and say so, or rank by `max(place_count)` over visible members.
+**C3.** `PLACE` is counted per `(id, productId)` pair, so swapping A to B to A across autosaves counts B repeatedly. Acceptable; note it.
+**C4.** The placeholder vendor's active listing quota (`entitlements.service.ts:139`, `listing.activate`) is checked on normal activation; the importer bypasses it, but an admin restore through a quota-checked path would fail for 7,000+ listings. Wave 1 already has this; mention in the runbook.
+**C5.** Retained, never-re-attached siblings (9.6 step 5) are a permanent family hole. Fine for v1; add the retained ids to the post-rollback report so they can be handled by hand.
+
+### Area notes
+
+- **Read contract and collapse.** One card per family is achieved on list, search, category, room-type, home, vendor page and other-from-vendor; counts are correct if the tree uses distinct `(category_id, gid)` as specified (the current `groupBy` roll-up would double count). Missed surfaces to list explicitly as "unchanged on purpose": `favorites`, editors' picks, `sharing.service.ts` published-product filter, admin lists, vendor analytics and `entitlements` active counts (they count rows, not cards). The map `category` filter (`vendors-public.controller.ts:79`) only decides vendor visibility and needs no collapse.
+- **Editor swap.** Placement validity across size, mount and anchor is covered by steps 1-5 once B1 and the F4 guard are in. Undo is one step because `replaceItem` commits once; saved designs keep working because a swapped item stores the sibling's own `productId` and server `catalogFor` resolves INACTIVE products (visibility only affects pricing). The server's "stored item stays saveable" compat baseline is per `(productId, anchor)`, so a swapped item is judged by current rules, which is the correct behaviour. Tint `variantId` is dropped on swap; show the existing notice if the previous item had one.
+- **Importer attach.** Plan/apply idempotency is sound: deterministic ids, NOOP on equal `record_sha256`, no UPDATE of existing rows, per-chunk in-transaction recompute under `FOR SHARE`, and a rerun after a crash plans only the remainder. A half-applied wave is repairable by re-plan; a half-uploaded R2 set is repairable because keys are immutable and per member (`If-None-Match`, HEAD verify). The gaps are B3 (preflight breadth), A3 (rollback), and CONFLICT classes (`member_changed`, `member_foreign_binding`) that have no documented operator remedy: add one line each to the runbook (investigate, then rollback of that batch or an owner-approved re-pin).
+- **Live gates.** Order is right (deploy, labels, smoke, plan, R2, backup, canary, rest). Un-gated risk: the API capability probe (A1) and the per-chunk object check (B3). The 6-8 GB bundle transfer and R2 storage/class-A cost are not stated as an owner decision (see Q8).
+
+### Owner questions
+
+1. Hold ordinal-only families: **sensible**. Add that held siblings are simply not imported (see Q8) and that the count is part of the G-L report.
+2. Admin label/default editing: **sensible**; keep "no detach" but say a mis-grouped member is handled by take-down (it disappears from the card and picker).
+3. Seeded-family siblings first: **sensible and low risk** (seed is live; anchors are reviewed). Needs 6a migration live first, which is already in step 0.
+4. Canary of 25 families: **sensible** with the stratification in B5.
+5. Notice plus undo: **sensible**; save is already blocked while a BLOCK remains, so the user cannot persist a broken swap.
+6. Sibling price rule: **sensible**; all ABO prices are indicative. The "₺min'den" label must appear wherever `priceMin < priceMax`, including the mobile card.
+7. Per-member reviews and favourites: **sensible** for new imports with no history.
+
+**Missing questions to add:**
+- **Q8 (cost and data).** The sibling bundle is about 6-8 GB and 12,000-16,000 R2 objects (anchors already add a larger set in wave 1). Cost is small (storage at R2 list price, one-time PUTs), but AGENTS.md requires cost decisions to be surfaced: state the figure at G-R1 and ask for acknowledgement.
+- **Q9 (held siblings).** Siblings that are STAGED for `mount_differs`, `label_ordinal_only` or `anchor_inactive` stay unimported. Should `mount_differs` siblings instead become standalone products later? Recommend: no for wave 2, list them in the report.
+- **Q10 (SEO).** Per-member URLs duplicate content (R10); confirm canonical-to-default as a follow-up, not part of wave 2. Recommend: accept now.
+
+### Required edits before approval
+
+1. A1: dependency table, capability probe, wrapper rule, replace check 3.
+2. A2: add `insertRecord`/fixtures/INSERT contract and the merge-order sentence to 6a.
+3. A3: rollback sets retained siblings INACTIVE (or refuses), with a test.
+4. B1-B8 folded into the named parts; reword F6; set the header base to f014441; add Q8-Q10.
+
+**APPROVE WITH CHANGES**
