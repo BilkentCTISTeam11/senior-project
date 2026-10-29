@@ -2405,7 +2405,21 @@
     "mediaViewer": "Medya görüntüleyici",
     "addToFavorites": "Favorilere ekle",
     "removeFromFavorites": "Favorilerden çıkar",
-    "surfaceBadge": "Yüzey üstü"
+    "surfaceBadge": "Yüzey üstü",
+    "family": {
+      "colour": "Renk",
+      "material": "Malzeme",
+      "size": "Boyut",
+      "options": "Seçenekler",
+      "more": "+{{count}}",
+      "priceFrom": "{{price}}'{{suffix}}",
+      "photoOption": "Fotoğraflı seçenek: {{label}}",
+      "openOption": "{{name}}: {{label}} seçeneği",
+      "notMatching": "seçili filtrelere uymuyor",
+      "unavailableOption": "Şu an yok",
+      "moreOptions_one": "{{count}} seçenek daha",
+      "moreOptions_other": "{{count}} seçenek daha"
+    }
   },
   "favorites": {
     "title": "Favorilerim",
@@ -3132,6 +3146,24 @@
       "change": "Değiştir",
       "affectsDesigns_one": "Bu, odanın {{count}} tasarımını değiştirir.",
       "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
+    },
+    "family": {
+      "title": "Model seçenekleri",
+      "swapFailed": "Seçenek değiştirilemedi. Tekrar dene.",
+      "notSibling": "Bu ürün, yerleştirdiğin ürünün ailesinden değil.",
+      "unavailable": "Bu seçenek şu an satışta değil.",
+      "sizeChanged": "Seçenek değişti; boyutu farklı olduğu için yerleşimi kontrol et. İstersen geri alabilirsin.",
+      "sizeBlocked": "Bu seçenek buraya sığmıyor (çakışma ya da oda dışı). Geri alabilir ya da eşyayı taşıyabilirsin.",
+      "noModel": "Bu seçeneğin 3D modeli yok.",
+      "mountSwapUnsupported": "Bu seçeneğe yerleşim türü (tavan ya da yüzey) değiştirilerek geçilemez; katalogdan ekleyin.",
+      "remountWall": "duvara taşınır",
+      "remountFloor": "yere iner",
+      "inPlace": "yerinde değişir",
+      "variantReset": "Önceki ürünün renk seçeneği yeni modele taşınmadı.",
+      "loading": "Seçenekler yükleniyor…",
+      "loadFailed": "Seçenekler yüklenemedi.",
+      "retry": "Tekrar dene",
+      "swapping": "Değiştiriliyor…"
     }
   },
   "messages": {

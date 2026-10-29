@@ -6,6 +6,8 @@ import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalo
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
+import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
+import { cn } from '../../lib/cn';
 import { fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { Sheet } from './Sheet';
@@ -81,7 +83,16 @@ export function CatalogSheet({
     : (products.data?.pages.flatMap((page) => page.items) ?? []);
   // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
   // never appears while replacing one.
-  const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
+  // CV2-05v-3b: replacing hides the placed product's own family (its siblings are reached through the variant sheet).
+  const currentFamilyId = useEditorStore((s) =>
+    currentProductId ? s.products[currentProductId]?.familyId : undefined,
+  );
+  const items = allItems.filter(
+    (p) =>
+      p.id !== currentProductId &&
+      (mode !== 'replace' || !p.isBundle) &&
+      !(currentFamilyId && p.family?.id === currentFamilyId),
+  );
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
@@ -91,12 +102,13 @@ export function CatalogSheet({
   const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const add = async (card: ProductCard) => {
+  // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
+  const add = async (productId: string) => {
     if (atLimit) return;
-    setAdding(card.id);
+    setAdding(productId);
     setNotice(null);
     try {
-      const [full] = await fetchProductsBatch([card.id]);
+      const [full] = await fetchProductsBatch([productId]);
       // Re-check after fetching: another placement may have happened while the request was pending.
       const latest = useEditorStore.getState();
       if (replaceTarget?.kind === 'captured' && !latest.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
@@ -204,12 +216,15 @@ export function CatalogSheet({
       )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {items.map((p) => (
-          <button
+          <div
             key={p.id}
+            className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
+          >
+          <button
             type="button"
             disabled={atLimit || adding === p.id}
-            onClick={() => void add(p)}
-            className="flex flex-col overflow-hidden rounded-xl bg-white text-left ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500 disabled:opacity-50"
+            onClick={() => void add(p.id)}
+            className="flex flex-col text-left disabled:opacity-50"
           >
             <div className="relative aspect-[4/3] bg-ink-100">
               {p.thumbnailUrl && (
@@ -247,13 +262,27 @@ export function CatalogSheet({
             <div className="p-2">
               <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
               <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
-              <p className="mt-1 text-[13px] font-semibold">{formatPrice(p.price, p.currency)}</p>
+              <p className="mt-1 text-[13px] font-semibold">
+                {p.family && p.family.priceMin < p.family.priceMax
+                  ? t('catalog.family.priceFrom', {
+                      price: formatPrice(p.family.priceMin, p.currency),
+                      suffix: trAblativeSuffix(p.family.priceMin),
+                    })
+                  : formatPrice(p.price, p.currency)}
+              </p>
               <p className="text-[11px] text-ink-500">
                 {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
                 cm
               </p>
             </div>
           </button>
+          <CatalogSwatches
+            card={p}
+            disabled={atLimit}
+            busyId={adding}
+            onPick={(swatch) => void add(swatch.productId)}
+          />
+          </div>
         ))}
       </div>
       {products.data && !products.isPlaceholderData && items.length === 0 && (
@@ -272,5 +301,63 @@ export function CatalogSheet({
         </button>
       )}
     </Sheet>
+  );
+}
+
+/**
+ * CV2-05v-3b: the family swatches of a catalogue card. Tapping an eligible swatch adds (or, when replacing, swaps in)
+ * THAT member: it needs a 3D model and must match the current search. Siblings of the card's own product are the same
+ * family, so the card's representative is just one of the options.
+ */
+function CatalogSwatches({
+  card,
+  disabled,
+  busyId,
+  onPick,
+}: {
+  card: ProductCard;
+  disabled: boolean;
+  busyId: string | null;
+  onPick: (swatch: FamilySwatch) => void;
+}) {
+  const { t } = useTranslation();
+  const swatches = (card.family?.swatches ?? []).filter((s) => isPickerMember(s.axis)).slice(0, 6);
+  if (swatches.length === 0) return null;
+  const more = Math.max(0, (card.family?.memberCount ?? 0) - swatches.length);
+  return (
+    <ul className="flex flex-wrap items-center px-1 pb-1" data-testid="catalog-swatches">
+      {swatches.map((swatch) => {
+        const eligible = swatch.has3d && swatch.matches && !disabled && busyId !== swatch.productId;
+        return (
+          <li key={swatch.productId}>
+            <button
+              type="button"
+              aria-disabled={!eligible || undefined}
+              aria-label={t('catalog.family.openOption', { name: card.name, label: swatch.label })}
+              title={swatch.label}
+              data-testid={`catalog-swatch-${swatch.slug}`}
+              onClick={() => {
+                if (eligible) onPick(swatch);
+              }}
+              className={cn('flex h-11 min-w-11 items-center justify-center', !eligible && 'opacity-35')}
+            >
+              <span
+                className={cn(
+                  'flex items-center justify-center rounded-full ring-1 ring-ink-500',
+                  swatch.chip === 'text' ? 'h-6 max-w-[88px] bg-white px-2 text-[11px] font-medium' : 'size-6',
+                )}
+                style={swatch.chip === 'colour' && swatch.colourHex ? { background: swatch.colourHex } : undefined}
+              >
+                {swatch.chip === 'photo' && swatch.thumbnailUrl && (
+                  <img src={swatch.thumbnailUrl} alt="" loading="lazy" className="size-full rounded-full object-cover" />
+                )}
+                {swatch.chip === 'text' && <span className="truncate">{swatch.label}</span>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+      {more > 0 && <li className="px-1 text-xs font-medium text-ink-500">{t('catalog.family.more', { count: more })}</li>}
+    </ul>
   );
 }
