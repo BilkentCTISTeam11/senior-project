@@ -76,7 +76,7 @@ const rectDraft = (structures: RoomStructure[] = []): AiRoomDraftResponse => ({
   ],
   warnings: [
     { code: 'OPENING_DROPPED', params: { type: 'WINDOW', wall: 1, reason: 'NO_FREE_SPACE' } },
-    { code: 'UNSUPPORTED', params: { text: 'balkon' } },
+    { code: 'UNSUPPORTED', params: {} },
     { code: 'NOT_A_KNOWN_WARNING' },
   ],
   notes: ['Balkon çizilemedi.'],
@@ -232,7 +232,7 @@ it('pre-fills the quick mode from a rectangle draft, sends text/locale/units, an
   expect(result).toContain('güney üzerindeki 2 açıklık');
   expect(result).not.toContain('NOT_A_KNOWN_ASSUMPTION');
   expect(result).toContain('Pencere eklenemedi (duvarda boş yer yok).');
-  expect(result).toContain('Desteklenmiyor: balkon');
+  expect(result).toContain('Tarifindeki bir istek bu sürümde desteklenmiyor');
   expect(result).toContain('Taslağa eklenemeyenler');
   expect(result).toContain('İstediklerinden bir kısmı taslağa eklenemedi.');
   expect(result).toContain('Balkon çizilemedi.');

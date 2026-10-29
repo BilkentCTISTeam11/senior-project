@@ -2658,7 +2658,6 @@
         "CEILING_DEFAULT": "No ceiling height given; {{value}} m was used.",
         "CEILING_CLAMPED": "Ceiling height changed from {{from}} m to {{to}} m (allowed range 2–6 m).",
         "DIM_ORDER": "Read as width {{width}} m (east-west) and depth {{depth}} m (north-south).",
-        "UNITS_INFERRED": "No unit given, so the numbers were read as {{unit}}.",
         "OPENING_DEFAULT_SIZE": "No size given for the {{type}}; a standard size was used.",
         "OPENING_CENTRED": "The {{type}} was centred on its wall.",
         "OPENING_DISTRIBUTED": "{{count}} openings on {{wall}} were spaced evenly.",
@@ -2676,7 +2675,8 @@
         "STRUCTURE_DROPPED": "The {{kind}} could not be added ({{reason}}).",
         "OPENINGS_CAPPED": "A room can have at most 20 doors and windows; the rest were not added.",
         "STRUCTURES_CAPPED": "A room can have at most 20 columns and partition walls; the rest were not added.",
-        "UNSUPPORTED": "Not supported: {{text}}"
+        "UNSUPPORTED": "Part of your description is not supported in this version (e.g. a door in a partition wall); see the notes.",
+        "DOOR_SWING_OVERLAP": "Two doors swing into each other; check their opening directions in the editor."
       },
       "invalid": {
         "RECT_DIMS": "Width and depth must be between 1 and 30 m.",
@@ -2684,7 +2684,8 @@
         "WALL_REF": "The wall of a door, window or column could not be worked out.",
         "STRUCTURE_OUTSIDE": "A column or partition wall falls outside the room.",
         "STRUCTURE_BLOCKS_OPENING": "A column or partition wall blocks a door or window.",
-        "STRUCTURE_DOOR_SWING": "A column or partition wall is in a door's swing area."
+        "STRUCTURE_DOOR_SWING": "A column or partition wall is in a door's swing area.",
+        "UNIT_RANGE": "Some sizes look like centimetres; write them in metres (e.g. 2.60 m)."
       },
       "errors": {
         "ROOM_DRAFT_INVALID": "I could not make a valid room from that description. Try giving the sizes and the walls of the doors and windows more clearly.",
