@@ -53,6 +53,13 @@ describe('raised floor areas', () => {
     ).toEqual([]);
   });
 
+  it('accepts the exact 1.8 m headroom limit despite decimal subtraction, but rejects 1.7 m', () => {
+    const raisedAreas = [{ ...room.raisedAreas[0]!, elevation: 1 }];
+    expect(validateRaisedAreas({ ...room, ceilingHeight: 2.8, raisedAreas })).toEqual([]);
+    expect(validateRaisedAreas({ ...room, ceilingHeight: 2.7, raisedAreas })).toContainEqual(expect.objectContaining({ code: 'RAISED_HEADROOM' }));
+    expect(validateRaisedAreas({ ...room, ceilingHeight: 2.5, raisedAreas: [{ ...raisedAreas[0]!, elevation: 0.8 }] })).toContainEqual(expect.objectContaining({ code: 'RAISED_HEADROOM' }));
+  });
+
   it('detects footprints on both levels but lets furniture sit flush against the step', () => {
     const fp = (cx: number, cz = 21.5, width = 0.4) => ({
       cx,

@@ -86,9 +86,24 @@ export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
  * volume, drawn with a proxy wrapper mesh — never a reconstructed mesh (CON-12).
  * Present in the contract from v1 so Second-Increment capture needs no bump.
  */
+export const CapturedObjectSourceSchema = z.enum(['ROOMPLAN', 'DETECTOR', 'MANUAL']);
+export type CapturedObjectSource = z.infer<typeof CapturedObjectSourceSchema>;
+
+export const ColorHexSchema = z.string().length(7).regex(/^#[0-9a-f]{6}$/);
+export type ColorHex = z.infer<typeof ColorHexSchema>;
+export function isColorHex(value: unknown): value is ColorHex { return ColorHexSchema.safeParse(value).success; }
+export const SurfaceColorsSchema = z.object({
+  floor: ColorHexSchema.optional(),
+  ceiling: ColorHexSchema.optional(),
+  walls: z.array(z.object({ wallIndex: z.number().int().nonnegative(), colorHex: ColorHexSchema })).max(40).optional(),
+});
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
+  rawCategory: z.string().min(1).max(40).optional(),
+  anchor: AnchorTypeSchema.optional(),
+  source: CapturedObjectSourceSchema.optional(),
   width: z.number().positive(),
   depth: z.number().positive(),
   height: z.number().positive(),
@@ -96,6 +111,7 @@ export const CapturedObjectSchema = z.object({
   rotationY: z.number().finite(),
   visible: z.boolean().default(true),
   userCorrected: z.boolean().default(false),
+  colorHex: ColorHexSchema.optional(),
   textureUrl: z.string().url().optional(),
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
@@ -198,6 +214,16 @@ export const RoomDocumentSchema = z.object({
   structures: z.array(RoomStructureSchema).optional(),
   /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
   structureOpenings: z.array(StructureOpeningSchema).optional(),
+  surfaceColors: SurfaceColorsSchema.optional(),
+}).superRefine((room, ctx) => {
+  const seen = new Set<number>();
+  room.surfaceColors?.walls?.forEach(({ wallIndex }, index) => {
+    if (seen.has(wallIndex) || wallIndex >= room.floorPolygon.length) ctx.addIssue({
+      code: 'custom', path: ['surfaceColors', 'walls', index, 'wallIndex'],
+      message: 'Wall colour indices must be unique and refer to a polygon edge.',
+    });
+    seen.add(wallIndex);
+  });
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 
@@ -349,10 +375,52 @@ export const OpeningFinishSchema = z.object({
 });
 export type OpeningFinish = z.infer<typeof OpeningFinishSchema>;
 
+/** Per-design deltas from the scanned world pose. Room truth remains unchanged. */
+export const CapturedEditSchema = z.object({
+  capturedId: z.string().min(1),
+  hidden: z.boolean().optional(),
+  colorHex: ColorHexSchema.optional(),
+  move: z
+    .object({
+      dx: z.number().finite(),
+      dz: z.number().finite(),
+      dRotationY: z.number().finite(),
+    })
+    .optional(),
+  replacedByItemId: z.string().min(1).optional(),
+});
+export type CapturedEdit = z.infer<typeof CapturedEditSchema>;
+const CapturedEditsSchema = z
+  .array(CapturedEditSchema)
+  .max(150)
+  .superRefine((edits, ctx) => {
+    const captured = new Set<string>();
+    const replaced = new Set<string>();
+    edits.forEach((edit, index) => {
+      if (captured.has(edit.capturedId))
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'capturedId'],
+          message: 'Captured ids must be unique.',
+        });
+      captured.add(edit.capturedId);
+      if (edit.replacedByItemId) {
+        if (replaced.has(edit.replacedByItemId))
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'replacedByItemId'],
+            message: 'Replacing item ids must be unique.',
+          });
+        replaced.add(edit.replacedByItemId);
+      }
+    });
+  });
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
   items: z.array(PlacedItemSchema).default([]),
+  capturedEdits: CapturedEditsSchema.optional(),
   floor: MaterialRefSchema.default({ key: 'floor/oak-light' }),
   /** Applies to every wall without an explicit entry in `walls`. */
   defaultWall: MaterialRefSchema.default({ key: 'wall/paint-white' }),
@@ -405,3 +473,8 @@ export function rectangularRoomPolygon(width: number, depth: number): Vec2[] {
     [0, depth],
   ];
 }
+
+export * from './taxonomy';
+export * from './taxonomy/catalog';
+
+export * from './retypeCapturedObject';

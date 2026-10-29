@@ -1,3 +1,4 @@
+import { MIN_HEADROOM, HEADROOM_EPSILON } from './headroom';
 import {
   type CeilingFrame,
   type RaisedArea,
@@ -97,7 +98,7 @@ export function validateCeilingAreas(
         areaId: area.id,
       });
     }
-    if (room.ceilingHeight - area.elevation < 1.8) {
+    if (room.ceilingHeight - area.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
       issues.push({
         code: 'CEILING_HEADROOM',
         message: 'At least 1.80 m of headroom is required under the dropped ceiling.',
@@ -106,7 +107,7 @@ export function validateCeilingAreas(
     }
     for (const floor of room.raisedAreas) {
       if (!rectanglesOverlap(area, floor)) continue;
-      if (room.ceilingHeight - area.elevation - floor.elevation < 1.8) {
+      if (room.ceilingHeight - area.elevation - floor.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
         issues.push({
           code: 'CEILING_FLOOR_HEADROOM_CONFLICT',
           message:
@@ -124,7 +125,7 @@ export function validateCeilingAreas(
         message: 'The ceiling frame drop must be between 0.02 m and 1.00 m.',
       });
     }
-    if (room.ceilingHeight - elevation < 1.8) {
+    if (room.ceilingHeight - elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
       issues.push({
         code: 'CEILING_FRAME_HEADROOM',
         message: 'At least 1.80 m of headroom is required under the ceiling frame.',

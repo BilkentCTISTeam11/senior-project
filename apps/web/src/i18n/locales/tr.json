@@ -80,7 +80,11 @@
     "PASSWORD_UNCHANGED": "Yeni şifre eskisiyle aynı olamaz.",
     "TEMPLATE_UNKNOWN": "Oda şablonu bulunamadı.",
     "PLACEMENT_BLOCKED": "Bazı ürünler duvara, kapıya veya başka bir ürüne çakışıyor.",
-    "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile."
+    "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile.",
+    "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
+    "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
+    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
   },
   "planNames": {
     "user_free": "Ücretsiz",
@@ -1358,6 +1362,7 @@
       "rejectVersionTitle": "{{name}} · v{{version}} reddet"
     },
     "proxy": {
+      "captureKeys": "Tarama türleri",
       "title": "Proxy Mesh Kütüphanesi",
       "subtitle": "Yer tutucu şablonlarını yükleyin ve yönetin.",
       "add": "Mesh ekle",
@@ -1411,9 +1416,11 @@
         "GLB_VERSION": "Yalnızca glTF 2.0 desteklenir.",
         "GLB_JSON": "GLB içeriği okunamadı.",
         "GLB_EMPTY": "Dosyada ölçülebilir bir mesh yok.",
-        "PROXY_RANGES": "Her minimum kendi maksimumundan küçük olmalı."
+        "PROXY_RANGES": "Her minimum kendi maksimumundan küçük olmalı.",
+        "PROXY_CAPTURE_KEYS": "Listeden geçerli eşya veya sabit donanım türlerini seç."
       },
-      "upload": "Yükle"
+      "upload": "Yükle",
+      "anyCategoryKey": "Kategorideki tüm türler"
     },
     "errors": {
       "CATEGORY_SLUG_TAKEN": "Bu URL anahtarı başka bir kategoride kullanılıyor.",
@@ -3074,7 +3081,56 @@
       "open": "Kapıyı aç",
       "close": "Kapıyı kapat"
     },
-    "share": "Paylaş"
+    "share": "Paylaş",
+    "roomFieldsReset": "Oda değişti; alanlar yenilendi.",
+    "conflictReloadHint": "Güncel odayı görmek için sayfayı yenile.",
+    "draftOpeningCancelled": "Duvar kaldırıldığı için kaydedilmemiş kapı veya pencere iptal edildi.",
+    "scanned": "Taranan",
+    "selectedScanned": "Seçildi: {{name}}, taranan",
+    "hideCaptured": "Gizle",
+    "showCaptured": "Göster",
+    "capturedColour": "Renk",
+    "capturedSwatch": "Renk: {{name}}",
+    "scannedColour": "Taranan renk",
+    "replaceCaptured": "Ürünle değiştir",
+    "resetCaptured": "Taranana dön",
+    "hiddenCaptured": "Gizlenen taranan eşyalar ({{count}})",
+    "capturedSurfaceNote": "Tezgâh üstüne yerleştirilen ürünlerle taranan bir eşyayı henüz değiştiremezsin.",
+    "nudge": {
+      "xMinus": "Sola",
+      "xPlus": "Sağa",
+      "zMinus": "İleri",
+      "zPlus": "Geri"
+    },
+    "capturedColours": {
+      "black": "Siyah",
+      "white": "Beyaz",
+      "gray": "Gri",
+      "lightGray": "Açık gri",
+      "red": "Kırmızı",
+      "orange": "Turuncu",
+      "yellow": "Sarı",
+      "green": "Yeşil",
+      "cyan": "Camgöbeği",
+      "blue": "Mavi",
+      "purple": "Mor",
+      "pink": "Pembe",
+      "brown": "Kahverengi",
+      "beige": "Bej"
+    },
+    "selectedItem": "Seçildi: {{name}}",
+    "hiddenCapturedNotice": "Gizlendi. Menüden geri getirebilirsin.",
+    "capturedNudgeHint": "5 cm (Shift: 1 cm)",
+    "capturedRotationDegrees": "{{degrees}}°",
+    "retype": {
+      "changeType": "Türü değiştir",
+      "suggestions": "Öneriler",
+      "buildingParts": "Yapı elemanları",
+      "search": "Tür ara",
+      "change": "Değiştir",
+      "affectsDesigns_one": "Bu, odanın {{count}} tasarımını değiştirir.",
+      "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
+    }
   },
   "messages": {
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",

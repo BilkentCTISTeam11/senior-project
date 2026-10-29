@@ -6,22 +6,23 @@ import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
 import { Button, Card, Field } from '../ui';
 import { formatLength, parseLength, SWINGS } from './configurator';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
 
 export function LengthField({ label, value, onChange, testID }: { label: string; value: number; onChange: (value: number) => void; testID?: string }) {
   const { t, i18n } = useTranslation();
   const [text, setText] = useState(() => formatLength(value, i18n.language));
-  return <Field label={label} testID={testID} keyboardType="decimal-pad" value={text} hint={t('configurator.metres', { value: formatLength(value, i18n.language) })}
+  return <Field maxFontSizeMultiplier={MAX_FONT_SCALE} label={label} testID={testID} keyboardType="decimal-pad" value={text} hint={t('configurator.metres', { value: formatLength(value, i18n.language) })}
     onChangeText={(next) => { setText(next); onChange(parseLength(next, i18n.language)); }}
     onBlur={() => { if (Number.isFinite(value)) setText(formatLength(value, i18n.language)); }} />;
 }
 
-function Choice({ label, value, options, onSelect }: { label: string; value: string; options: { value: string; label: string }[]; onSelect: (value: string) => void }) {
+export function Choice({ label, value, options, onSelect, testID }: { label: string; value: string; options: { value: string; label: string }[]; onSelect: (value: string) => void; testID?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return <View style={{ gap: 4 }}><Text style={{ color: colors.ink[700] }}>{label}</Text>
-    <Button variant="secondary" block accessibilityLabel={`${label}: ${value}`} onPress={() => setOpen(true)}>{value}</Button>
+    <Button testID={testID} variant="secondary" block accessibilityLabel={`${value}, ${label}`} onPress={() => setOpen(true)}>{value}</Button>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><Card style={{ maxHeight: '80%', gap: 12 }}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><Card accessibilityViewIsModal style={{ maxHeight: '80%', gap: 12 }}>
         <Text accessibilityRole="header">{label}</Text><ScrollView>{options.map((option) => <Button key={option.value} variant="ghost" block onPress={() => { onSelect(option.value); setOpen(false); }}>{option.label}</Button>)}</ScrollView>
         <Button variant="secondary" block onPress={() => setOpen(false)}>{t('common.cancel')}</Button>
       </Card></View>

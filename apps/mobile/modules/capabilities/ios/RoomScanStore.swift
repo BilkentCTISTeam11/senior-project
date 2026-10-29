@@ -23,6 +23,16 @@ enum RoomScanStore {
     var key: String { owner + "/" + name }
   }
 
+  static func summary(_ json: [String: Any]) -> [String: Int]? {
+    guard let walls = json["walls"] as? [Any], let doors = json["doors"] as? [Any],
+      let windows = json["windows"] as? [Any], let openings = json["openings"] as? [Any],
+      let objects = json["objects"] as? [Any] else { return nil }
+    let marks = json["marks"] as? [[String: Any]] ?? []
+    let glassDoors = marks.filter { ($0["key"] as? String) == "openings.glass_door" }.count
+    return ["walls": walls.count, "openings": doors.count + windows.count + openings.count + glassDoors,
+      "objects": objects.count + marks.count - glassDoors, "marks": marks.count]
+  }
+
   static func validateOwner(_ ownerKey: String) throws {
     guard matches(ownerKey, "^[A-Za-z0-9_-]{1,64}$") else { throw RoomScanStoreError.invalidOwner }
   }
@@ -126,6 +136,38 @@ enum RoomScanStore {
     return ["id": id, "createdAt": dateString(epoch), "bytes": data.count]
   }
 
+  /// Recursive key removal also covers future nested colour fields. Geometry remains unchanged.
+  static func withoutColors(_ value: Any) -> Any {
+    if let dictionary = value as? [String: Any] {
+      return dictionary.filter { $0.key != "colorHex" && $0.key != "surfaceColors" }.mapValues(withoutColors)
+    }
+    if let array = value as? [Any] { return array.map(withoutColors) }
+    return value
+  }
+  static func stripColorsFile(_ url: URL) throws {
+    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+    let data = try JSONSerialization.data(withJSONObject: withoutColors(json), options: [.sortedKeys])
+    try data.write(to: url, options: [.atomic, .completeFileProtection])
+  }
+  /// Filesystem helper accepts an explicit protected owner folder, also used by isolated host tests.
+  static func stripScanColors(in folder: URL, id: String, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws {
+    guard let name = parseName(id + ".json"), !isExpired(name.epochMillis, now: now) else { return }
+    let url = folder.appendingPathComponent(id + ".json")
+    guard isCapturePathContained(url, in: folder) else { throw RoomScanStoreError.notFound }
+    do { try stripColorsFile(url) }
+    catch {
+      let failure = error as NSError
+      if failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileReadNoSuchFile.rawValue { return }
+      throw error
+    }
+  }
+  static func stripRoomScanColors(_ ownerKey: String, id: String) throws {
+    lock.lock(); defer { lock.unlock() }
+    try validateOwner(ownerKey)
+    pruneLocked()
+    try stripScanColors(in: ownerDirectory(ownerKey), id: id)
+  }
+
   private static func files(in folder: URL) -> [URL]? {
     guard let urls = try? FileManager.default.contentsOfDirectory(at: folder,
       includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: .skipsHiddenFiles) else { return nil }
@@ -169,11 +211,7 @@ enum RoomScanStore {
       if let data = try? Data(contentsOf: url),
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
         if let version = json["version"] as? Int, version == 1 || version == 2 { entry["version"] = version }
-        if let walls = json["walls"] as? [Any], let doors = json["doors"] as? [Any],
-          let windows = json["windows"] as? [Any], let openings = json["openings"] as? [Any],
-          let objects = json["objects"] as? [Any] {
-          entry["summary"] = ["walls": walls.count, "openings": doors.count + windows.count + openings.count, "objects": objects.count]
-        }
+        if let summary = summary(json) { entry["summary"] = summary }
       }
       return entry
     }

@@ -1,5 +1,6 @@
+import { captureProbe } from '../test-utils/captureProbe';
 import { footprintCorners, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
-import { RoomDocumentSchema, type Vec3 } from '@keyif/scene-schema';
+import { RoomDocumentSchema, effectiveAnchor, type Vec3 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import {
@@ -421,9 +422,15 @@ it('produces identical geometry and warnings for v2 and the same scan stripped t
   };
   const actual = normalizeCapture(raw);
   const expected = normalizeCapture(v1);
-  expect(actual.input).toEqual(expected.input);
+  const geometry = (input: CaptureRoomInput) => ({ ...input, capturedObjects: input.capturedObjects.map((object) => ({ ...object, category: undefined })) });
+  expect(geometry(actual.input)).toEqual(geometry(expected.input));
+  expect(actual.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables.coffee']);
+  expect(expected.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables.dining']);
   expect(actual.warnings).toEqual(expected.warnings);
-  expect(expected.meta.objects).toEqual([{ sourceId: 'sofa' }, { sourceId: 'table' }]);
+  expect(expected.meta.objects).toEqual([
+    { sourceId: 'sofa', classification: { key: 'seating.sofa', ruleId: null, confidence: 'high' } },
+    { sourceId: 'table', classification: { key: 'tables.dining', ruleId: 'R-table-dining', confidence: 'high' } },
+  ]);
 });
 it('keeps metadata parallel after dropping invalid and other-room objects and applying the 150 cap', () => {
   const raw = sampleScanV2();
@@ -451,6 +458,7 @@ it('keeps metadata parallel after dropping invalid and other-room objects and ap
       confidence: i % 2 ? 'low' : 'high',
       story: i,
       attributes: { sofaType: i % 2 ? 'lShaped' : 'rectangular' },
+      classification: { key: i % 2 ? 'seating.corner_sofa' : 'seating.sofa', ruleId: null, confidence: 'high' },
     });
     expect(input.capturedObjects[i]!.width).toBe(1 + i / 100);
   });
@@ -463,6 +471,7 @@ it('omits absent optional object attributes from v2 metadata', () => {
     sourceId: 'sofa',
     confidence: 'medium',
     story: 0,
+    classification: { key: 'seating.sofa', ruleId: null, confidence: 'high' },
   });
 });
 it('rejects version 3 with UNSUPPORTED_VERSION', () => {
@@ -475,9 +484,10 @@ it('drops an unknown sofa attribute value without losing the object or adding at
     (typeof raw.objects)[0]
   >['attributes'];
   const { input, warnings, meta } = normalizeCapture(raw);
-  expect(input).toEqual(normalizeCapture(sampleScan()).input);
+  expect(input.capturedObjects[0]).toEqual(normalizeCapture(sampleScan()).input.capturedObjects[0]);
   expect(warnings).toEqual([]);
-  expect(meta.objects[0]).toEqual({ sourceId: 'sofa', confidence: 'medium', story: 0 });
+  expect(meta.objects[0]).toEqual({ sourceId: 'sofa', confidence: 'medium', story: 0,
+    classification: { key: 'seating.sofa', ruleId: null, confidence: 'high' } });
   // Sanitizing metadata must not change the raw scan used for explicit sharing.
   expect(raw.objects[0]!.attributes).toEqual({ sofaType: 'sectional' });
 });
@@ -511,4 +521,49 @@ it('preserves recognized values for all eight attribute keys', () => {
   } as const;
   raw.objects[0]!.attributes = attributes;
   expect(normalizeCapture(raw).meta.objects[0]!.attributes).toEqual(attributes);
+});
+
+it('ignores the DEBUG probe throughout normalization and upload input', () => {
+  const scan = sampleScanV2();
+  const baseline = normalizeCapture(scan);
+  scan.probe = captureProbe();
+  expect(normalizeCapture(scan)).toEqual(baseline);
+  expect(baseline.input).not.toHaveProperty('probe');
+});
+
+it('keeps opening confidence aligned through drops, area sorting and the 20 cap', () => {
+  const raw = sampleScanV2();
+  raw.doors = [];
+  raw.windows = Array.from({ length: 25 }, (_, index) => ({
+    ...raw.windows[0]!, identifier: `window-${index}`,
+    confidence: (index % 2 ? 'low' : 'high') as 'low' | 'high',
+    dimensions: { ...raw.windows[0]!.dimensions, x: 0.5 + index * 0.02 },
+  }));
+  raw.windows.unshift({ ...raw.windows[0]!, identifier: 'dropped', confidence: 'medium', dimensions: { x: 9, y: 1, z: 0.1 } });
+  const { input, meta } = normalizeCapture(raw);
+  expect(input.openings).toHaveLength(20);
+  expect(meta.openings).toHaveLength(20);
+  input.openings.forEach((opening, index) => {
+    const rawIndex = 24 - index;
+    expect(opening.width).toBeCloseTo(0.5 + rawIndex * 0.02);
+    expect(meta.openings[index]).toEqual({ confidence: rawIndex % 2 ? 'low' : 'high' });
+  });
+  expect(normalizeCapture(sampleScan()).meta.openings).toEqual(normalizeCapture(sampleScan()).input.openings.map(() => ({})));
+});
+it('normalizes a passage to no sill and unknown swing', () => {
+  const raw = sampleScanV2();
+  raw.openings = [{ ...raw.windows[0]!, identifier: 'passage' }];
+  expect(normalizeCapture(raw).input.openings.find((opening) => opening.type === 'OPENING')).toMatchObject({ sillHeight: 0, swing: 'NONE' });
+});
+
+it('maps a sanitized swivel chair to office.chair without storing its attributes or derived anchor', () => {
+  const raw = sampleScanV2();
+  raw.objects[0]!.category = ' CHAIR ';
+  raw.objects[0]!.attributes = { chairType: 'swivel', material: 'wood' } as NonNullable<(typeof raw.objects)[0]['attributes']>;
+  const { input, meta } = normalizeCapture(raw);
+  expect(input.capturedObjects[0]).toMatchObject({ category: 'office.chair', rawCategory: 'chair', source: 'ROOMPLAN' });
+  expect(input.capturedObjects[0]).not.toHaveProperty('anchor');
+  expect(input.capturedObjects[0]).not.toHaveProperty('attributes');
+  expect(effectiveAnchor(input.capturedObjects[0]!)).toBe('FLOOR');
+  expect(meta.objects[0]!.attributes).toEqual({ chairType: 'swivel' });
 });

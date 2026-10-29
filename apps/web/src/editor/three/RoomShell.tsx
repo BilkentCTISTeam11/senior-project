@@ -35,7 +35,8 @@ import { resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish
 import { clickClearsSelection } from './deselect';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
-import { Model, ModelErrorBoundary } from './PlacedItemMesh';
+import { Model } from './PlacedItemMesh';
+import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { shellFade } from './shellFade';
 import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
@@ -583,6 +584,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   useEffect(() => () => {
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
   }, []);
+  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const setActiveStructure = useEditorStore((s) => s.setActiveStructure);
@@ -1210,12 +1212,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = doorArcs.get(o.id) ?? null;
                   return (
-                    <group key={o.id}>
+                    <group key={o.id} userData={{ editorInteraction: 'opening' }}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
                       <group
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
+                        {o.id === activeOpeningId && <mesh userData={{ openingHighlight: o.id }} raycast={() => null} renderOrder={10}>
+                          <boxGeometry args={[o.width + 0.08, o.height + 0.08, 0.04]} />
+                          <meshBasicMaterial color="#059669" wireframe depthTest={false} />
+                        </mesh>}
                         {o.id === draftOpeningId ? (
                           <DraggableOpening
                             opening={o}

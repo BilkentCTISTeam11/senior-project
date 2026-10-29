@@ -24,6 +24,10 @@
  *     (`datasource.shadowDatabaseUrl` of a CI-only config; Prisma 7 has no --shadow-database-url flag). It cannot see
  *     CHECKs or triggers, so it complements S3.
  *  S5 immutability: no migration directory that exists on the base was modified or deleted.
+ *  S6 data parity: the S1 database (empty -> head) and the S2 database (base -> head) hold identical `categories` and
+ *     `category_placement_rules` rows (compared by slug, without ids and timestamps). A migration that seeds data and sorts before
+ *     other seeding migrations would otherwise leave fresh and upgraded databases with different rules. It also proves that the
+ *     alignment migration 20261029100000_capture_rules_align_v2 moves only rows that still hold the exact M8-20 values.
  *
  * S2 and S5 are skipped (and say so) when no base ref can be resolved, e.g. the first push of a branch.
  */
@@ -190,6 +194,7 @@ async function s2(base) {
   } finally { await after.end(); }
   assertStatusClean(name, headMigrations);
   record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged`);
+  return name;
 }
 
 // S2b fail-closed: a base database holding a row that PR #25 accepts but the integrity rules refuse must stop the head
@@ -347,6 +352,49 @@ function s5(base) {
   record('S5 base migrations immutable', 'ok', `${onBase.size} base directories untouched`);
 }
 
+// ───────────────────────────────────────── S6
+/** Seeded catalogue data as comparable text rows: by slug, without ids, parent ids and timestamps; the S2/S3 fixtures are left out. */
+async function catalogueRows(name) {
+  const client = await connect(name);
+  try {
+    const { rows } = await client.query(`
+      SELECT 'cat|' || c.slug || '|' || COALESCE(p.slug, '-') || '|' || (to_jsonb(c) - 'id' - 'parent_id' - 'created_at' - 'updated_at')::text AS line
+        FROM categories c LEFT JOIN categories p ON p.id = c.parent_id WHERE c.id NOT LIKE 'chain-%'
+      UNION ALL
+      SELECT 'rule|' || c.slug || '|' || (to_jsonb(r) - 'category_id' - 'updated_at')::text
+        FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.id NOT LIKE 'chain-%'
+      ORDER BY 1`);
+    return rows.map((r) => r.line);
+  } finally { await client.end(); }
+}
+async function s6(freshDb, upgradedDb) {
+  const fresh = await catalogueRows(freshDb);
+  const upgraded = await catalogueRows(upgradedDb);
+  const diff = [];
+  for (const line of fresh) if (!upgraded.includes(line)) diff.push(`fresh only:    ${line.slice(0, 220)}`);
+  for (const line of upgraded) if (!fresh.includes(line)) diff.push(`upgraded only: ${line.slice(0, 220)}`);
+  if (diff.length) throw new Error(`categories / placement rules differ between a fresh database and an upgraded one:\n  ${diff.join('\n  ')}`);
+  // The alignment migration's guard: a row at the exact M8-20 values is moved to v2, an edited one is not (rolled back afterwards).
+  const align = join(headMigrations, '20261029100000_capture_rules_align_v2/migration.sql');
+  if (existsSync(align)) {
+    const client = await connect(upgradedDb);
+    try {
+      await client.query('BEGIN');
+      const rule = (slug) => client.query(`SELECT r.default_anchor::text AS d, r.allowed_anchors::text[] AS a FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = $1`, [slug]).then((x) => x.rows[0]);
+      const v2Firin = await rule('firin');
+      await client.query(`UPDATE category_placement_rules SET allowed_anchors = ARRAY['FLOOR','WALL']::"AnchorType"[] WHERE category_id = (SELECT id FROM categories WHERE slug = 'firin')`); // exact M8-20 value
+      await client.query(`UPDATE category_placement_rules SET allowed_anchors = ARRAY['WALL','FLOOR']::"AnchorType"[] WHERE category_id = (SELECT id FROM categories WHERE slug = 'klima')`); // edited (not the M8-20 value)
+      await client.query(readFileSync(align, 'utf8'));
+      const firin = await rule('firin');
+      const klima = await rule('klima');
+      await client.query('ROLLBACK');
+      if (JSON.stringify(firin) !== JSON.stringify(v2Firin)) throw new Error('the alignment migration did not move a row holding the M8-20 values');
+      if (klima.a.join() !== 'WALL,FLOOR') throw new Error('the alignment migration changed an edited row');
+    } finally { await client.query('ROLLBACK').catch(() => undefined); await client.end(); }
+  }
+  record('S6 data parity (fresh vs upgraded)', 'ok', `${fresh.length} categories and rules identical`);
+}
+
 (async () => {
   const base = resolveBase();
   let failed = false;
@@ -360,8 +408,9 @@ function s5(base) {
   };
   const s1Db = await run('S1 empty -> head (migrate deploy)', s1);
   if (s1Db) await run('S3 row-level contract', () => s3(s1Db));
-  if (base) await run('S2 base -> head (live path)', () => s2(base));
-  else record('S2 base -> head (live path)', 'skip', 'no base ref (set CHAIN_BASE_REF)');
+  const s2Db = base ? await run('S2 base -> head (live path)', () => s2(base)) : undefined;
+  if (!base) record('S2 base -> head (live path)', 'skip', 'no base ref (set CHAIN_BASE_REF)');
+  if (s1Db && s2Db) await run('S6 data parity (fresh vs upgraded)', () => s6(s1Db, s2Db));
   if (base) await run('S2b fail-closed on a violating base row', () => s2b(base));
   await run('S4 drift (migrations vs schema.prisma)', s4);
   if (base) await run('S5 base migrations immutable', () => s5(base));

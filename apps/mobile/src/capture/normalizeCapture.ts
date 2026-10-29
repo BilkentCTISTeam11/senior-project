@@ -1,4 +1,5 @@
 import {
+  classifyCapturedObjects,
   ensureCounterClockwise,
   polygonArea,
   pointInPolygon,
@@ -9,6 +10,8 @@ import {
   ROOM_CEILING_MIN,
   ROOM_CEILING_MAX,
   RoomDocumentSchema,
+  roomPlanBaseKey,
+  getCaptureKeyDef,
   type Vec2,
   type Vec3,
 } from '@keyif/scene-schema';
@@ -22,6 +25,8 @@ import {
   type CaptureMeta,
   type CaptureAttributes,
 } from './types';
+import { normalizedColor, wallEdgeColors } from './colors';
+import { markSize, pickableCaptureKey } from './markDefaults';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -286,7 +291,7 @@ export function normalizeCapture(raw: CaptureResult): {
       params: { min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX },
     });
   const walls = wallsOf(floorPolygon);
-  const openings: CaptureRoomInput['openings'] = [];
+  const openingPairs: { opening: CaptureRoomInput['openings'][number]; meta: CaptureMeta['openings'][number] }[] = [];
   for (const [type, entries] of [
     ['DOOR', raw.doors],
     ['WINDOW', raw.windows],
@@ -343,9 +348,9 @@ export function normalizeCapture(raw: CaptureResult): {
         openingsDropped++;
         continue;
       }
-      const sillHeight = type === 'DOOR' ? 0 : clamp(point.y - height / 2 - floorY, 0, 3);
-      if (type !== 'DOOR' && sillHeight !== point.y - height / 2 - floorY) sillsClamped++;
-      openings.push({
+      const sillHeight = type === 'WINDOW' ? clamp(point.y - height / 2 - floorY, 0, 3) : 0;
+      if (type === 'WINDOW' && sillHeight !== point.y - height / 2 - floorY) sillsClamped++;
+      openingPairs.push({ opening: {
         type,
         width,
         height,
@@ -353,12 +358,99 @@ export function normalizeCapture(raw: CaptureResult): {
         offset: clamp(match.along - width / 2, 0, match.wall.length - width),
         wallIndex: match.wall.index,
         swing: 'NONE',
-      });
+      }, meta: raw.version === 2 && 'confidence' in entry
+        ? { confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : {} });
     }
   }
-  openingsDropped += Math.max(0, openings.length - 20);
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
-  const meta: CaptureMeta = { objects: [] };
+  const objectMeta: CaptureMeta['objects'] = [];
+  let marksDropped = 0;
+  const nearestWall = (point: Vec2) => walls.map((wall) => {
+    const along = clamp((point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1], 0, wall.length);
+    return { wall, along, distance: segmentDistance(point, wall.start, wall.end) };
+  }).sort((a, b) => a.distance - b.distance)[0]!;
+  const clampPoint = (point: Vec2): Vec2 | null => {
+    if (pointInPolygon(point, floorPolygon)) return point;
+    // Try each boundary projection, nudged inward; corners of concave rooms may need another edge.
+    const candidates = walls.map((wall) => {
+      const along = clamp((point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1], 0.001, wall.length - 0.001);
+      const p: Vec2 = [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * 0.001,
+        wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * 0.001];
+      return { p, distance: Math.hypot(p[0] - point[0], p[1] - point[1]) };
+    }).filter(({ p }) => pointInPolygon(p, floorPolygon)).sort((a, b) => a.distance - b.distance);
+    return candidates[0]?.p ?? null;
+  };
+  for (const mark of raw.version === 2 ? raw.marks ?? [] : []) {
+    const def = getCaptureKeyDef(mark.key);
+    if (!pickableCaptureKey(mark.key) || !def?.allowedAnchors.includes(mark.anchor)
+      || ({ WALL: 'wall', FLOOR: 'floor', CEILING: 'ceiling', SURFACE: '' })[mark.anchor] !== mark.surface
+      || !Array.isArray(mark.position) || mark.position.length !== 3 || !mark.position.every(finite)) {
+      marksDropped++; continue;
+    }
+    const [wx, wy, wz] = mark.position;
+    const point = project({ x: wx, y: wy, z: wz });
+    const nearest = nearestWall(point);
+    const manualMeta = { manual: true as const, method: mark.method, reseated: mark.reseated };
+    if (mark.anchor === 'WALL' && nearest.distance > 0.3 + 1e-6) { marksDropped++; continue; }
+    if (mark.key === 'openings.glass_door') {
+      const wall = nearest.wall;
+      const existing = openingPairs.find(({ opening }) => opening.wallIndex === wall.index
+        && (opening.type === 'DOOR' || opening.type === 'OPENING')
+        && nearest.along >= opening.offset && nearest.along <= opening.offset + opening.width);
+      if (existing) { existing.opening.type = 'DOOR'; existing.meta = { ...existing.meta, ...manualMeta }; }
+      else {
+        const width = Math.min(0.9, wall.length);
+        if (width < 0.3) { marksDropped++; continue; }
+        const preferred = clamp(nearest.along - width / 2, 0, wall.length - width);
+        const windows = openingPairs.filter(({ opening }) => opening.wallIndex === wall.index && opening.type === 'WINDOW')
+          .map(({ opening }) => ({ start: opening.offset, end: opening.offset + opening.width }))
+          .sort((a, b) => a.start - b.start);
+        let offset = preferred;
+        if (windows.some((span) => offset < span.end - 1e-6 && offset + width > span.start + 1e-6)) {
+          // A free span must also avoid other doors/openings when moving away from the window.
+          const blocked = openingPairs.filter(({ opening }) => opening.wallIndex === wall.index)
+            .map(({ opening }) => ({ start: opening.offset, end: opening.offset + opening.width }))
+            .sort((a, b) => a.start - b.start);
+          const offsets: number[] = [];
+          let end = 0;
+          for (const span of [...blocked, { start: wall.length, end: wall.length }]) {
+            if (span.start - end >= width - 1e-6) offsets.push(clamp(preferred, end, span.start - width));
+            end = Math.max(end, span.end);
+          }
+          offsets.sort((a, b) => Math.abs(Math.abs(a - preferred) - Math.abs(b - preferred)) <= 1e-6
+            ? a - b : Math.abs(a - preferred) - Math.abs(b - preferred));
+          if (!offsets.length) { marksDropped++; continue; }
+          offset = offsets[0]!;
+        }
+        openingPairs.push({ opening: { type: 'DOOR', wallIndex: wall.index, width,
+          height: Math.min(2.1, ceilingHeight), sillHeight: 0, swing: 'NONE', offset }, meta: manualMeta });
+      }
+      continue;
+    }
+    const size = markSize(mark.key, mark.anchor, ceilingHeight);
+    let xz = point, rotationY = 0;
+    const wallAttached = mark.anchor === 'WALL' || (mark.anchor === 'CEILING'
+      && def.allowedAnchors.includes('WALL') && nearest.distance <= 0.3 + 1e-6);
+    if (wallAttached) {
+      const { wall, along } = nearest;
+      xz = [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * size.depth / 2,
+        wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * size.depth / 2];
+      rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+    }
+    const inside = clampPoint(xz);
+    if (!inside) { marksDropped++; continue; }
+    capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
+      position: { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
+        ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) },
+      rotationY, visible: true, userCorrected: false });
+    objectMeta.push(manualMeta);
+  }
+  const orderedOpenings = openingPairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
+    || b.opening.width * b.opening.height - a.opening.width * a.opening.height);
+  marksDropped += orderedOpenings.slice(20).filter((pair) => pair.meta.manual).length;
+  openingsDropped += orderedOpenings.slice(20).filter((pair) => !pair.meta.manual).length;
+  const keptOpenings = orderedOpenings.slice(0, 20);
+  const meta: CaptureMeta = { objects: objectMeta, openings: keptOpenings.map((pair) => pair.meta) };
   for (const [index, object] of raw.objects.entries()) {
     const { x: width, y: height, z: depth } = object.dimensions;
     if (
@@ -378,8 +470,14 @@ export function normalizeCapture(raw: CaptureResult): {
       objectsDropped++;
       continue;
     }
+    const source = raw.version === 2 ? raw.objects[index]! : undefined;
+    const attributes = sanitizeAttributes(source?.attributes);
+    const rawCategory = object.category.trim().toLowerCase();
     capturedObjects.push({
-      category: object.category.toLowerCase(),
+      ...(normalizedColor(object.colorHex) ? { colorHex: normalizedColor(object.colorHex) } : {}),
+      category: roomPlanBaseKey(rawCategory, attributes),
+      rawCategory,
+      source: 'ROOMPLAN',
       width,
       height,
       depth,
@@ -388,8 +486,6 @@ export function normalizeCapture(raw: CaptureResult): {
       visible: true,
       userCorrected: false,
     });
-    const source = raw.version === 2 ? raw.objects[index]! : undefined;
-    const attributes = sanitizeAttributes(source?.attributes);
     meta.objects.push({
       sourceId: object.identifier,
       ...(source
@@ -401,17 +497,38 @@ export function normalizeCapture(raw: CaptureResult): {
         : {}),
     });
   }
-  objectsDropped += Math.max(0, capturedObjects.length - 150);
+  marksDropped += meta.objects.slice(150).filter((entry) => entry.manual).length;
+  objectsDropped += meta.objects.slice(150).filter((entry) => !entry.manual).length;
+  if (marksDropped) warnings.push({ code: 'MARKS_DROPPED', params: { count: marksDropped } });
   if (openingsDropped)
     warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });
   if (sillsClamped) warnings.push({ code: 'SILLS_CLAMPED', params: { count: sillsClamped } });
+  const surfaceColors = {
+    ...(raw.version === 2 && normalizedColor(raw.surfaceColors?.floor) ? { floor: normalizedColor(raw.surfaceColors?.floor) } : {}),
+    ...(raw.version === 2 && normalizedColor(raw.surfaceColors?.ceiling) ? { ceiling: normalizedColor(raw.surfaceColors?.ceiling) } : {}),
+    ...wallEdgeColors(raw.walls, floorPolygon, project, rotate),
+  };
   const input = {
+    ...(Object.keys(surfaceColors).length ? { surfaceColors } : {}),
     ceilingHeight,
     floorPolygon,
-    openings: openings.sort((a, b) => b.width * b.height - a.width * a.height).slice(0, 20),
+    openings: keptOpenings.map((pair) => pair.opening),
     capturedObjects: capturedObjects.slice(0, 150),
   };
+  const classifications = classifyCapturedObjects(input.capturedObjects.map((object, index) => ({
+    ...object, attributes: meta.objects[index]?.attributes,
+  })), {
+    floorPolygon, ceilingHeight,
+    sections: raw.version === 2 ? raw.sections
+      .filter((section) => section.story === raw.story && section.label !== 'unidentified')
+      .map((section) => ({ label: section.label as Exclude<typeof section.label, 'unidentified'>, center: project(section.center) })) : [],
+    entrance: input.openings.find((opening) => opening.type === 'DOOR'),
+  });
+  classifications.forEach((classification, index) => {
+    input.capturedObjects[index]!.category = classification.key;
+    meta.objects[index]!.classification = classification;
+  });
   // Check the contract with temporary local ids, which are never sent to the server.
   const validated = RoomDocumentSchema.safeParse({
     schemaVersion: 1,
@@ -422,5 +539,5 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150) } };
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings } };
 }

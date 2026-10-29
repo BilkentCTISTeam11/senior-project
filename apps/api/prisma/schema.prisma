@@ -171,6 +171,7 @@ model UserConsent {
   type        ConsentType
   grantedAt   DateTime    @default(now()) @map("granted_at")
   withdrawnAt DateTime?   @map("withdrawn_at")
+  textVersion Int?        @map("text_version")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -473,6 +474,7 @@ enum ProxyMeshStatus {
 
 /// A23: placeholder mesh templates the team curates (listing and upload only; no automatic generation).
 model ProxyMeshTemplate {
+  captureKeys   String[]        @default([]) @map("capture_keys")
   id            String          @id @default(uuid(7))
   code          String          @unique
   name          String
@@ -1053,6 +1055,13 @@ enum RoomSource {
   CAPTURE
 }
 
+enum RoomCaptureStatus {
+  PENDING
+  VALIDATED
+  NEEDS_USER
+  REJECTED
+}
+
 enum CapabilityClass {
   A
   B
@@ -1072,6 +1081,8 @@ model Room {
   ceilingHeight  Float           @map("ceiling_height")
   /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
   document       Json
+  captureStatus  RoomCaptureStatus? @map("capture_status")
+  captureReport  Json?            @map("capture_report")
   schemaVersion  Int             @default(1) @map("schema_version")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")

@@ -39,6 +39,8 @@ export function cursorFor(input: {
   dragging: boolean;
   orbiting: boolean;
   hoveredItem: boolean;
+  hoveredCaptured?: boolean;
+  hoveredCapturedMovable?: boolean;
   hoveredHandle: HoveredHandle;
   mode: CameraMode;
 }): string {
@@ -50,5 +52,7 @@ export function cursorFor(input: {
   if (input.hoveredHandle === 'height') return 'ns-resize';
   if (input.hoveredHandle === 'sun') return 'grab';
   if (input.hoveredItem) return 'move';
+  if (input.hoveredCapturedMovable) return 'move';
+  if (input.hoveredCaptured) return 'pointer';
   return 'auto';
 }

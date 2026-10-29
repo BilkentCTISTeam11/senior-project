@@ -130,6 +130,7 @@ export const useUpdateRoom = () =>
     }: {
       id: string;
       input: {
+        baseUpdatedAt?: string;
         name?: string;
         ceilingHeight?: number;
         floorPolygon?: Vec2[];

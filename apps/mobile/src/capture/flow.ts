@@ -4,9 +4,22 @@ import { createCaptureRoom } from './capture.api';
 import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
 import { useCaptureStore } from './store';
+import { validateCapturedOpenings } from '../rooms/configurator';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
+import { stripCaptureColors } from './colors';
+import { deriveLevel } from './levels';
+import { deriveRoomStructure } from './structures';
+import { roomPlanBaseKey } from '@keyif/scene-schema';
 
-export function hasCaptureConsent(consents: Me['consents'] | undefined) {
+export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+}
+export function hasCurrentCaptureConsent(consents: Me['consents'] | undefined, required: number) {
+  // Legacy rows accepted v2; this fallback must stay 2 when the displayed text advances.
+  return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null && (c.textVersion ?? 2) >= required);
+}
+export function captureConsentRequiredVersion(me: Partial<Pick<Me, 'consentRequirements'>> | undefined) {
+  return Math.max(me?.consentRequirements?.CAPTURE ?? CAPTURE_CONSENT_TEXT_VERSION, CAPTURE_CONSENT_TEXT_VERSION);
 }
 export function captureEntry(capability: 'A' | 'B' | 'C', enabled: boolean | undefined) {
   if (capability === 'A' && enabled === undefined) return 'hidden';
@@ -18,25 +31,38 @@ export function captureEntry(capability: 'A' | 'B' | 'C', enabled: boolean | und
       ? 'depth'
       : 'hidden';
 }
-export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consent' | null {
+export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consent' | 'outdated' | 'geometry' | null {
   if (!(error instanceof ApiError)) return null;
+  if (['RAISED_AREA_INVALID', 'STRUCTURE_INVALID', 'CEILING_AREA_INVALID'].includes(error.code)) return 'geometry';
   if (error.code === 'FEATURE_NOT_IN_PLAN') return 'capture';
   if (error.code === 'QUOTA_EXCEEDED') return 'quota';
   if (error.code === 'CAPTURE_CONSENT_REQUIRED') return 'consent';
+  if (error.code === 'CAPTURE_CONSENT_OUTDATED') return 'outdated';
   return null;
 }
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();
-  if (!state.input || state.saving) return null;
+  if (!state.input || state.saving || state.colorStripPending) return null;
+  if (!state.name.trim() || validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).some((issue) => issue.blocking)) return null;
+  const level = deriveLevel(state.input, state.meta, state.level);
+  if (!state.roomId && level.level?.enabled && level.reason) return null;
   const principalId = useSession.getState().principal?.id;
   useCaptureStore.setState({ saving: true });
   try {
     let roomId = state.roomId;
     if (!roomId) {
+      const derived = deriveRoomStructure(state.input, state.meta, state.typeConfirmed, state.structureOptOut, level.savedArea);
+      const convertedIds = [...derived.convertedIds, ...level.convertedIds];
+      const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
+      const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
       const room = await createCaptureRoom({
-        ...state.input,
+        ...payloadInput,
+        capturedObjects: remaining,
+        ...(derived.structures.length ? { structures: derived.structures } : {}),
+        ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
+        ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
         name: state.name.trim(),
-        ...(state.consent ? { consent: true } : {}),
+        ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       });
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;
@@ -44,10 +70,17 @@ export async function saveCapture(): Promise<string | null> {
       if (principalId) {
         void upsertCaptureSummary(principalId, {
           roomId, savedAt: Date.now(), hints: state.hints, warnings: state.warnings,
-          objects: state.input.capturedObjects.map((object, index) => ({
-            category: object.category,
-            ...(state.meta?.objects[index]?.attributes ? { attributes: state.meta.objects[index]!.attributes } : {}),
-          })),
+          objects: state.input.capturedObjects.flatMap((object, index) => {
+            if (convertedIds.includes(index)) return [];
+            const attrs = state.meta?.objects[index]?.attributes;
+            // V1 raw scans have no attributes; older stored objects also lack rawCategory.
+            return [{
+              category: object.category,
+              ...(attrs && object.rawCategory !== undefined && (object.category === roomPlanBaseKey(object.rawCategory, attrs)
+                || object.category === state.meta?.objects[index]?.classification?.key)
+                ? { attributes: attrs } : {}),
+            }];
+          }),
         }).catch(() => {});
       }
     }

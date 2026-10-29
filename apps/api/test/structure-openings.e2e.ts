@@ -61,12 +61,19 @@ describe('interior wall openings', () => {
 
   it('prices a vendor paint on an interior wall and rejects a floor-only product there (51-B)', async () => {
     await patch({ structures: [wall, column], structureOpenings: [door] }).expect(200);
+    // The design save only accepts a published surface product of an approved vendor (`SURFACE_PRODUCT_INVALID` otherwise), and the seed
+    // also holds a wallpaper of a pending vendor. An unordered `findFirst` returned whichever row the heap listed first, which changes with
+    // the order the other e2e files ran in; so ask for a publishable product explicitly, in a fixed order.
+    const publishable = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, kind: 'SURFACE', vendor: { status: 'APPROVED' } } as const;
     const paint = await t.prisma.product.findFirstOrThrow({
-      where: { status: 'ACTIVE', deletedAt: null, kind: 'SURFACE', surface: { targets: { has: 'WALL' } } },
+      where: { ...publishable, surface: { targets: { has: 'WALL' } } },
       include: { surface: true },
+      orderBy: { slug: 'asc' },
     });
+    // Publishable too, so the 422 below can only come from the target it does not cover.
     const floorOnly = await t.prisma.product.findFirstOrThrow({
-      where: { status: 'ACTIVE', deletedAt: null, kind: 'SURFACE', surface: { NOT: { targets: { has: 'WALL' } } } },
+      where: { ...publishable, surface: { NOT: { targets: { has: 'WALL' } } } },
+      orderBy: { slug: 'asc' },
     });
     const design = await t
       .http()

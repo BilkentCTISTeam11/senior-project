@@ -71,7 +71,7 @@ public class CapabilitiesModule: Module {
     }
 
     AsyncFunction("startCapture") { (labels: [String: String], options: [String: String], promise: Promise) in
-      self.startCapture(labels: labels, ownerKey: options["ownerKey"] ?? "", promise: promise)
+      self.startCapture(labels: labels, options: options, promise: promise)
     }.runOnQueue(.main)
 
     // Expo's default serial queue handles file work independently of the capture operation.
@@ -82,6 +82,10 @@ public class CapabilitiesModule: Module {
     AsyncFunction("roomScanFileURL") { (ownerKey: String, id: String, promise: Promise) in
       do { promise.resolve(try RoomScanStore.fileURL(ownerKey, id: id)) }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }
+    }
+    AsyncFunction("stripRoomScanColors") { (ownerKey: String, id: String, promise: Promise) in
+      do { try RoomScanStore.stripRoomScanColors(ownerKey, id: id); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan colours unavailable") }
     }
     AsyncFunction("deleteRoomScan") { (ownerKey: String, id: String, promise: Promise) in
       do { try RoomScanStore.delete(ownerKey, id: id); promise.resolve() }
@@ -188,7 +192,14 @@ public class CapabilitiesModule: Module {
     }
   }
 
-  private func startCapture(labels: [String: String], ownerKey: String, promise: Promise) {
+  #if DEBUG
+  private var roomDetectorMode: RoomDetectorMode = .off
+  private var roomDetectorClasses: [RoomDetectorClass]?
+  private var roomProbeSetup: RoomProbeSetup = .off
+  #endif
+
+  private func startCapture(labels: [String: String], options: [String: String], promise: Promise) {
+    let ownerKey = options["ownerKey"] ?? ""
     guard (try? RoomScanStore.validateOwner(ownerKey)) != nil else {
       promise.reject("INVALID_OWNER", "INVALID_OWNER"); return
     }
@@ -208,6 +219,15 @@ public class CapabilitiesModule: Module {
     let id = UUID()
     activeOperation = .room
     captureID = id
+    roomMarkKeys = []
+    if let json = options["markKeys"], let data = json.data(using: .utf8), data.count <= 65536 {
+      roomMarkKeys = (try? JSONDecoder().decode([RoomMarkKey].self, from: data)) ?? []
+    }
+    #if DEBUG
+    roomDetectorMode = RoomDetectorMode(rawValue: options["detector"] ?? "off") ?? .off
+    roomDetectorClasses = roomDetectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
+    #endif
     capturePromise = promise
     backgroundObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -225,6 +245,8 @@ public class CapabilitiesModule: Module {
       presentCapture(labels: labels, ownerKey: ownerKey)
     }
   }
+
+  private var roomMarkKeys: [RoomMarkKey] = []
 
   private func presentCapture(labels: [String: String], ownerKey: String) {
     // Expo's scene-aware utility chooses the current controller. Never use a global root window.
@@ -246,9 +268,19 @@ public class CapabilitiesModule: Module {
         self.finishCapture(.failure("INTERRUPTED"))
         return
       }
-      let host = RoomCaptureHost(labels: labels, ownerKey: ownerKey) { [weak self] outcome in
-        self?.finishCapture(outcome)
+      #if DEBUG
+      let host = MainActor.assumeIsolated {
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses) { [weak self] outcome in
+          self?.finishCapture(outcome)
+        }
       }
+      #else
+      let host = MainActor.assumeIsolated {
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys) { [weak self] outcome in
+          self?.finishCapture(outcome)
+        }
+      }
+      #endif
       self.captureHost = host
       host.modalPresentationStyle = .fullScreen
       host.isModalInPresentation = true
@@ -259,7 +291,7 @@ public class CapabilitiesModule: Module {
           self.dismissalAfterPresentation = nil
           dismiss?()
         } else {
-          host.dismissIfEnded()
+          MainActor.assumeIsolated { host.dismissIfEnded() }
         }
       }
     }
@@ -272,7 +304,7 @@ public class CapabilitiesModule: Module {
     // The host marks itself ended before stop(), so callbacks decline further processing.
     if let observer = backgroundObserver { NotificationCenter.default.removeObserver(observer) }
     backgroundObserver = nil
-    captureHost?.tearDown()
+    MainActor.assumeIsolated { captureHost?.tearDown() }
     let settle = {
       guard self.finishing, self.captureID == id else { return }
       self.dismissalAfterPresentation = nil

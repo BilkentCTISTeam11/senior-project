@@ -1,9 +1,30 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import type { CostSummary, ValidationResult } from '@keyif/scene-engine';
+import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
 import type { DesignSaveResult, DesignView } from '../designs.service';
+
+export class CaptureCheckTargetResponse {
+  @ApiProperty({ enum: ['room', 'wall', 'opening', 'object', 'structure', 'raisedArea', 'ceilingArea'] }) kind!: CaptureCheck['target']['kind'];
+  @ApiPropertyOptional() id?: string;
+  @ApiPropertyOptional() index?: number;
+}
+export class CaptureCheckResponse implements CaptureCheck {
+  @ApiProperty() key!: string;
+  @ApiProperty() code!: string;
+  @ApiProperty({ enum: ['INFO', 'ASK', 'REJECT'] }) severity!: CaptureCheck['severity'];
+  @ApiProperty({ type: CaptureCheckTargetResponse }) target!: CaptureCheckTargetResponse;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'number' } }) params!: Record<string, number>;
+  @ApiProperty() fingerprint!: string;
+  @ApiPropertyOptional({ format: 'date-time' }) confirmedAt?: string;
+}
+export class CaptureReportResponse implements CaptureReport {
+  @ApiProperty({ enum: [1] }) version!: 1;
+  @ApiProperty({ format: 'date-time' }) checkedAt!: string;
+  @ApiProperty() rulesVersion!: number;
+  @ApiProperty({ type: [CaptureCheckResponse], maxItems: 50 }) items!: CaptureCheckResponse[];
+}
 
 export class RoomResponse implements RoomView {
   @ApiProperty() id!: string;
@@ -15,6 +36,8 @@ export class RoomResponse implements RoomView {
   @ApiProperty() area!: number;
   @ApiProperty() ceilingHeight!: number;
   @ApiProperty({ type: 'object', additionalProperties: true }) document!: RoomDocument;
+  @ApiProperty({ type: String, enum: ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'], nullable: true }) captureStatus!: CaptureStatus | null;
+  @ApiPropertyOptional({ type: CaptureReportResponse, nullable: true, description: 'GET room detail only; at most 50 items, unconfirmed questions first.' }) captureReport?: CaptureReport | null;
   @ApiProperty() designCount!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;

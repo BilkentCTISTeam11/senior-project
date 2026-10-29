@@ -1,3 +1,5 @@
+import { refreshRoom } from '../refreshRoom';
+import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -9,6 +11,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { type MaterialRef, type RoomStructure } from '@keyif/scene-schema';
+import { toErrorText } from '../../lib/errorText';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -137,14 +140,24 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
     setPending(id);
     setStatus(null);
     try {
-      const result = await update.mutateAsync({ id: roomId, input: { structures } });
+      const result = await update.mutateAsync({ id: roomId, input: { structures, baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt } });
       qc.setQueryData(['room', roomId], result);
       setRoom(result.document);
       forget(id);
       setStatus({ id, tone: 'success', message: t(successKey) });
       return true;
     } catch (e) {
-      setStatus({ id, tone: 'danger', message: isApiError(e) ? e.message : t('common.error') });
+      let cancelled = false;
+      if (isApiError(e) && e.statusCode === 409) {
+        try { cancelled = await refreshRoom(qc, roomId); } catch {
+          setStatus({ id, tone: 'danger', message: `${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}` });
+          return false;
+        }
+      }
+      const issue = isApiError(e) && Array.isArray(e.details) ? e.details[0] as StructureIssue | undefined : undefined;
+      const kind = structures.find((structure) => structure.id === id)?.kind ?? room.structures?.find((structure) => structure.id === id)?.kind ?? 'COLUMN';
+      const specific = issue?.code ? t(issueKey(issue, kind), { defaultValue: '' }) : '';
+      setStatus({ id, tone: 'danger', message: `${specific || toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}` });
       return false;
     } finally {
       setPending(null);

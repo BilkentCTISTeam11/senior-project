@@ -41,7 +41,46 @@ export function whitelist(raw: CaptureResultV2) {
     'openings',
     'objects',
     'floors',
+    ...(raw.probe ? ['probe'] : []),
+    ...(raw.marks ? ['marks'] : []),
   ]);
+  raw.marks?.forEach((mark) => {
+    exactKeys(mark, ['key', 'anchor', 'surface', 'position', 'method', 'reseated', ...(mark.surfaceId ? ['surfaceId'] : []), ...(mark.arDeltaCm !== undefined ? ['arDeltaCm'] : [])]);
+    expect(mark.position.every(Number.isFinite)).toBe(true);
+  });
+  if (raw.probe) {
+    const probe = raw.probe;
+    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(probe.floors ? ['floors'] : [])]);
+    probe.floors?.forEach((floor) => exactKeys(floor, ['y', 'area']));
+    probe.configurations.forEach((configuration) => exactKeys(configuration, [
+      'seconds', 'available', 'worldTracking', 'frameSemantics', 'planeDetection', 'sceneReconstruction',
+      'videoWidth', 'videoHeight', 'videoFps',
+    ]));
+    exactKeys(probe.rerun, ['status', 'sceneDepthSupported', 'smoothedSceneDepthSupported']);
+    probe.seconds.forEach((second) => {
+      exactKeys(second, ['second', 'durationSeconds', 'rateHz', 'thermal', 'sampled', 'dropped',
+        'nilFrames', 'duplicates', 'sceneDepth', 'smoothedSceneDepth', 'tracking',
+        'slowSamples', 'maxProcessingMs', 'maxFrameGapMs']);
+      exactKeys(second.tracking, ['normal', 'unavailable', 'initializing', 'excessiveMotion',
+        'insufficientFeatures', 'relocalizing', 'unknown']);
+    });
+    exactKeys(probe.pixelBuffer, ['available', 'format', 'width', 'height']);
+    exactKeys(probe.walls, ['liveCount', 'processedCount', 'matchedByIdentifier', 'unmatchedLive',
+      'unmatchedProcessed', 'pairs', 'medianCentroidCm', 'maxCentroidCm', 'medianYawDegrees', 'maxYawDegrees', 'fit']);
+    probe.walls.pairs.forEach((pair) => exactKeys(pair, ['byIdentifier', 'centroidCm', 'yawDegrees']));
+    exactKeys(probe.walls.fit, ['available', 'yawDegrees', 'translationXCm', 'translationYCm', 'translationZCm', 'rmsCm']);
+    exactKeys(probe.outcome, ['started', 'processingSucceeded', 'instructionTransitions', 'deviceTooHot', 'errors']);
+    probe.outcome.errors.forEach((error) => exactKeys(error, ['seconds', 'code', 'roomPlanCode']));
+    const numericOnly = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(numericOnly);
+      else if (value !== null && typeof value === 'object') Object.values(value).forEach(numericOnly);
+      else {
+        expect(['number', 'boolean']).toContain(typeof value);
+        if (typeof value === 'number') expect(Number.isFinite(value)).toBe(true);
+      }
+    };
+    numericOnly(probe);
+  }
   expect(raw.version).toBe(2);
   expect(Number.isInteger(raw.story)).toBe(true);
   raw.sections.forEach((section) => {
@@ -139,4 +178,3 @@ export function whitelist(raw: CaptureResultV2) {
   };
   checkValues(raw);
 }
-

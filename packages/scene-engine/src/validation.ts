@@ -4,6 +4,9 @@
  * Also validates AI proposals (FR-AIX-04) — same rules, same engine.
  */
 import {
+  effectiveAnchor,
+  toCaptureKey,
+  type CapturedObject,
   type AnchorType,
   type RoomDocument,
   type SceneDocument,
@@ -38,6 +41,7 @@ import {
   WINDOW_SILL_INWARD_REACH,
   type Footprint,
 } from './geometry';
+import { effectiveCapturedObjects } from './capturedEdits';
 import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
@@ -47,6 +51,18 @@ import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
+
+export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
+export const CAPTURED_FLOOR_TOUCH = 0.15;
+
+/** Elevated boxes do not block walking; floor-touching fixtures do, regardless of anchor. */
+export function isCapturedFloorObstacle(object: CapturedObject): boolean {
+  const key = toCaptureKey(object.category, undefined, object.rawCategory);
+  if (key === 'textiles.rug' || key.startsWith('textiles.rug.')
+    || (effectiveAnchor(object) === 'FLOOR' && object.height <= 0.03)) return false;
+  return object.visible && object.position.y < CAPTURED_OBSTACLE_MAX_BOTTOM
+    && (object.position.y <= CAPTURED_FLOOR_TOUCH || effectiveAnchor(object) === 'FLOOR');
+}
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
 export interface ProductDims {
@@ -241,8 +257,8 @@ export function validateScene(
     });
   }
 
-  const captured = room.capturedObjects
-    .filter((c) => c.visible)
+  const captured = effectiveCapturedObjects(room, scene)
+    .filter(isCapturedFloorObstacle)
     .map((c) => ({
       id: c.id,
       corners: footprintCorners({

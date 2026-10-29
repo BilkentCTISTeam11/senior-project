@@ -8,6 +8,17 @@ import { guidanceScan } from '../capture/__fixtures__/scanGuidance';
 const evaluate = (raw: CaptureResultV2) => scanHints(raw, normalizeCapture(raw));
 const code = (raw: CaptureResultV2, name: string) => evaluate(raw).find((hint) => hint.code === name);
 
+it.each(['storage', 'storage.cabinet', 'storage.shelf', 'storage.future_kind', 'storageish'])('matches only the storage domain for bulkhead hints: %s', (category) => {
+  const raw = sampleScanV2();
+  const normalized = normalizeCapture(raw);
+  const height = thresholds.bulkheadMaxHeight;
+  normalized.input.capturedObjects = [{
+    ...normalized.input.capturedObjects[0]!, category, rawCategory: undefined, height,
+    position: { x: 1, y: normalized.input.ceilingHeight - height, z: 1 },
+  }];
+  expect(scanHints(raw, normalized).some((hint) => hint.code === 'POSSIBLE_BULKHEAD')).toBe(category !== 'storageish');
+});
+
 it('uses the exact field-test measurements: two bulkheads, no upper cabinets, both stair hints', () => {
   const raw = guidanceScan();
   const normalized = normalizeCapture(raw);
@@ -122,7 +133,7 @@ it('counts all raw low-confidence opening types even if dropped, and ignores oth
 it.each(['gap', 'bottom', 'height'] as const)('uses inclusive bulkhead %s boundaries and excludes just outside', (boundary) => {
   const raw = sampleScanV2();
   const normalized = normalizeCapture(raw);
-  const object = { ...normalized.input.capturedObjects[0]!, category: 'storage', position: { x: 1, y: thresholds.bulkheadMinBottom, z: 1 }, height: thresholds.bulkheadMaxHeight };
+  const object = { ...normalized.input.capturedObjects[0]!, category: 'storage', rawCategory: 'storage', position: { x: 1, y: thresholds.bulkheadMinBottom, z: 1 }, height: thresholds.bulkheadMaxHeight };
   normalized.input.capturedObjects = [object];
   normalized.input.ceilingHeight = object.position.y + object.height;
   if (boundary === 'gap') normalized.input.ceilingHeight += thresholds.bulkheadCeilingGap;
@@ -157,4 +168,12 @@ it('rejects a bulkhead whose top exceeds ceiling plus gap by 0.01 m', () => {
     },
   }];
   expect(scanHints(raw, normalized).some((hint) => hint.code === 'POSSIBLE_BULKHEAD')).toBe(false);
+});
+
+it.each(['kitchen.wall_cabinet', 'climate.combi_boiler', 'structure.bulkhead'])('keeps raw storage hint after refinement to %s', (category) => {
+  const raw = guidanceScan();
+  const normalized = normalizeCapture(raw);
+  const baseline = scanHints(raw, normalized);
+  normalized.input.capturedObjects[0]!.category = category;
+  expect(scanHints(raw, normalized)).toEqual(baseline);
 });

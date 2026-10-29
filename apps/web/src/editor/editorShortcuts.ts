@@ -1,8 +1,16 @@
+import { handleCapturedKey } from './capturedKeyboard';
 import { useEditorStore } from './editor.store';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
 
 export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   const s = useEditorStore.getState();
+  if (s.dragging) {
+    if (e.key === 'Escape' && s.dragPointerId !== null) {
+      e.preventDefault();
+      s.cancelDrag();
+    }
+    return;
+  }
   // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
   const target = e.target as HTMLElement | null;
   if (
@@ -37,6 +45,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     }
     return;
   }
+  if (handleCapturedKey(e)) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) s.redo();
@@ -60,7 +69,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if (
     e.key === 'Escape' &&
     !s.sheet &&
-    s.selectedId &&
+    (s.selectedId || s.selectedCapturedId) &&
     !document.querySelector('[role="menu"]')
   ) {
     // No panel to close: Escape lets go of the selected item instead.

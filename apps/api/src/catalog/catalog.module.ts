@@ -1,3 +1,4 @@
+import { ProxyMeshesController } from './proxy-meshes.controller';
 import { Module } from '@nestjs/common';
 import { CategoriesController } from './categories.controller';
 import { CreditsController } from './credits.controller';
@@ -15,6 +16,7 @@ import { VendorsPublicController } from './vendors-public.controller';
 @Module({
   controllers: [
     CategoriesController,
+    ProxyMeshesController,
     ProductsController,
     CreditsController,
     VendorsPublicController,

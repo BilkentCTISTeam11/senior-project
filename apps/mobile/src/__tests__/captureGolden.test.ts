@@ -25,6 +25,7 @@ interface GoldenRoom {
   openingCount: number;
   objectCount: number;
   warningCodes: string[];
+  expectedKeys?: string[];
 }
 const rooms = manifest as GoldenRoom[];
 if (!rooms.length) {
@@ -141,7 +142,7 @@ if (!rooms.length) {
         );
       }
     }
-    const { input, warnings } = normalizeCapture(raw);
+    const { input, warnings, meta } = normalizeCapture(raw);
     expect(validatePolygon(input.floorPolygon)).toEqual([]);
     const walls = wallsOf(input.floorPolygon);
     const actualLengths = walls.map((wall) => wall.length).sort((a, b) => a - b);
@@ -158,6 +159,7 @@ if (!rooms.length) {
     );
     expect(input.openings).toHaveLength(golden.openingCount);
     expect(input.capturedObjects).toHaveLength(golden.objectCount);
+    if (golden.expectedKeys) expect(golden.expectedKeys).toHaveLength(golden.objectCount);
     expect(warnings.map((warning) => warning.code).sort()).toEqual([...golden.warningCodes].sort());
     expect(input.floorPolygon.length).toBeLessThanOrEqual(40);
     expect(input.ceilingHeight).toBeGreaterThanOrEqual(2);
@@ -177,7 +179,15 @@ if (!rooms.length) {
       expect(opening.sillHeight).toBeGreaterThanOrEqual(0);
       expect(opening.sillHeight).toBeLessThanOrEqual(3);
     }
-    for (const object of input.capturedObjects) {
+    for (const [index, object] of input.capturedObjects.entries()) {
+      const source = raw.objects.find((o) => o.identifier === meta.objects[index]!.sourceId)!;
+      expect(object.rawCategory).toBe(source.category.trim().toLowerCase());
+      expect(object.category).toBe(meta.objects[index]?.classification?.key);
+      if (golden.expectedKeys) expect(object.category).toBe(golden.expectedKeys[index]);
+      expect(object.category.length).toBeLessThanOrEqual(40);
+      expect(object.source).toBe('ROOMPLAN');
+      expect(object).not.toHaveProperty('anchor');
+      expect(object).not.toHaveProperty('attributes');
       const centre: Vec2 = [object.position.x, object.position.z];
       const nearBoundary = walls.some(
         (wall) => distancePointToSegment(centre, wall.start, wall.end) <= 0.2 + 1e-6,

@@ -1,3 +1,4 @@
+import { captureProbe } from '../test-utils/captureProbe';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import { whitelist } from './helpers/captureV2Whitelist';
 
@@ -48,5 +49,29 @@ it('accepts empty arrays and omitted optionals while keeping the closed attribut
     },
   );
   delete raw.objects[0]!.attributes;
+  whitelist(raw);
+});
+
+it('allows only the exact numeric DEBUG probe keys', () => {
+  const raw = { ...sampleScanV2(), probe: captureProbe() };
+  whitelist(raw);
+  expect(JSON.parse(JSON.stringify(raw)).probe).toEqual(raw.probe);
+});
+it.each(['image', 'depthMap', 'pixelBufferBytes'])('rejects extra probe data: %s', (key) => {
+  const raw = { ...sampleScanV2(), probe: { ...captureProbe(), [key]: 123 } };
+  expect(() => whitelist(raw)).toThrow();
+});
+it('rejects extra nested probe keys and nonfinite numbers', () => {
+  const raw = { ...sampleScanV2(), probe: captureProbe() };
+  Object.assign(raw.probe.pixelBuffer, { bytes: 1 });
+  expect(() => whitelist(raw)).toThrow();
+  raw.probe = captureProbe();
+  raw.probe.walls.fit.rmsCm = Infinity;
+  expect(() => whitelist(raw)).toThrow();
+});
+
+it('whitelists only the additive numeric manual mark contract', () => {
+  const raw = sampleScanV2();
+  raw.marks = [{ key: 'lighting.chandelier', anchor: 'CEILING', surface: 'ceiling', position: [2, 2.7, 2], method: 'capturedRoom', reseated: true, arDeltaCm: 3 }];
   whitelist(raw);
 });

@@ -2,7 +2,7 @@ import pg from 'pg';
 import { config } from './config.js';
 import type { HeightMap } from './glb.js';
 
-/** Plain pg reads authoritative product identity and writes assets; no API Prisma dependency. */
+/** Asset and room capture workers use plain SQL, independent of the API's Prisma client. */
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 4 });
 
 /** Invalid queued identity is rejected without exposing storage keys or mutating asset state. */

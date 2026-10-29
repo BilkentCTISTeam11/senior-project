@@ -1,8 +1,10 @@
+import { ModelErrorBoundary } from './ModelErrorBoundary';
+import { pointerRay } from './pointerRay';
 import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Component, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GripVertical, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -28,6 +30,7 @@ import {
   wallMountPoint,
   wallsOf,
 } from '@keyif/scene-engine';
+import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
@@ -303,39 +306,6 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       dragging || item.anchor !== 'SURFACE' || !room || !scene || surfaceRepickAvailable({ room, scene, products }, item),
     [dragging, item, room, scene, products],
   );
-  const storedPosition = useEditorStore((s) => s.toolbarPosition);
-  const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
-  const viewport = useRef<HTMLDivElement>(null);
-  const toolbar = useRef<HTMLDivElement>(null);
-  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
-  const [toolbarSize, setToolbarSize] = useState({ width: 200, height: 42 });
-  const dragStart = useRef<{ x: number; y: number; toolbarX: number; toolbarY: number } | null>(
-    null,
-  );
-
-  useLayoutEffect(() => {
-    const viewportElement = viewport.current;
-    const toolbarElement = toolbar.current;
-    if (!viewportElement || !toolbarElement) return;
-    const observer = new ResizeObserver(() => {
-      setViewportSize({ width: viewportElement.clientWidth, height: viewportElement.clientHeight });
-      setToolbarSize({ width: toolbarElement.offsetWidth, height: toolbarElement.offsetHeight });
-    });
-    observer.observe(viewportElement);
-    observer.observe(toolbarElement);
-    return () => observer.disconnect();
-  }, []);
-
-  const position = clampToolbarPosition(
-    storedPosition ?? {
-      x: viewportSize.width / 2,
-      y: viewportSize.height - toolbarSize.height / 2 - 104,
-    },
-    viewportSize,
-    toolbarSize,
-  );
-
-  const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
   const isFixture = product.fixtureType !== 'NONE';
   const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
@@ -343,162 +313,79 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';
 
   return (
-    <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
-      <div
-        ref={toolbar}
-        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
-        style={{
-          left: position.x,
-          top: position.y,
-          maxWidth: Math.max(0, viewportSize.width - 16),
-        }}
-        onPointerDown={stopCanvasEvent}
-        onPointerMove={stopCanvasEvent}
-        onPointerUp={stopCanvasEvent}
-        onPointerCancel={stopCanvasEvent}
-      >
-        <button
-          type="button"
-          aria-label={t('editor.dragToolbar')}
-          title={t('editor.dragToolbar')}
-          // Not styled as a button (Figma/TradingView toolbar): no rounded hover fill, just the grab
-          // cursor and a subtle colour shift; the touch target stays 32×32 (size-8), the visible glyph
-          // is smaller. The right border doubles as the separator from the first real button.
-          className="flex size-8 shrink-0 touch-none cursor-grab items-center justify-center border-r border-ink-200 text-ink-500 hover:text-ink-700 active:cursor-grabbing"
-          onPointerDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            dragStart.current = {
-              x: event.clientX,
-              y: event.clientY,
-              toolbarX: position.x,
-              toolbarY: position.y,
-            };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            event.stopPropagation();
-            if (!dragStart.current) return;
-            setToolbarPosition(
-              clampToolbarPosition(
-                {
-                  x: dragStart.current.toolbarX + event.clientX - dragStart.current.x,
-                  y: dragStart.current.toolbarY + event.clientY - dragStart.current.y,
-                },
-                viewportSize,
-                toolbarSize,
-              ),
-            );
-          }}
-          onPointerUp={(event) => {
-            event.stopPropagation();
-            dragStart.current = null;
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }}
-          onPointerCancel={(event) => {
-            event.stopPropagation();
-            dragStart.current = null;
-          }}
+    <FloatingSelectionToolbar>
+      {item.anchor !== 'WALL' && (
+        <>
+          <ToolbarButton
+            label={t('editor.rotateLeft')}
+            onClick={() => rotateItem(item.id, -Math.PI / 12)}
+          >
+            <RotateCcw className="size-4" />
+          </ToolbarButton>
+          <ToolbarButton
+            label={t('editor.rotateRight')}
+            onClick={() => rotateItem(item.id, Math.PI / 12)}
+          >
+            <RotateCw className="size-4" />
+          </ToolbarButton>
+          <RotationAngleInput item={item} />
+        </>
+      )}
+      {(item.anchor === 'WALL' || item.anchor === 'CEILING') &&
+        isHeightAdjustable({ ...product, anchor: item.anchor }) && (
+          <HeightInput item={item} product={product} />
+        )}
+      {availableVariants(product).length > 0 && (
+        <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
+          <Palette className="size-4" />
+        </ToolbarButton>
+      )}
+      {isFixture && (
+        <ToolbarButton
+          label={`${t('editor.toggleLight')}: ${lightState === 'glow' ? t('editor.glowOnly') : t(`editor.lightState.${lightState}`)}`}
+          pressed={lightOn}
+          onClick={() => setFixtureLight(item.id, { on: !lightOn })}
         >
-          <GripVertical className="size-3.5" />
-        </button>
-        {item.anchor !== 'WALL' && (
-          <>
-            <ToolbarButton
-              label={t('editor.rotateLeft')}
-              onClick={() => rotateItem(item.id, -Math.PI / 12)}
-            >
-              <RotateCcw className="size-4" />
-            </ToolbarButton>
-            <ToolbarButton
-              label={t('editor.rotateRight')}
-              onClick={() => rotateItem(item.id, Math.PI / 12)}
-            >
-              <RotateCw className="size-4" />
-            </ToolbarButton>
-            <RotationAngleInput item={item} />
-          </>
-        )}
-        {(item.anchor === 'WALL' || item.anchor === 'CEILING') &&
-          isHeightAdjustable({ ...product, anchor: item.anchor }) && (
-            <HeightInput item={item} product={product} />
-          )}
-        {availableVariants(product).length > 0 && (
-          <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
-            <Palette className="size-4" />
-          </ToolbarButton>
-        )}
-        {isFixture && (
-          <ToolbarButton
-            label={`${t('editor.toggleLight')}: ${lightState === 'glow' ? t('editor.glowOnly') : t(`editor.lightState.${lightState}`)}`}
-            pressed={lightOn}
-            onClick={() => setFixtureLight(item.id, { on: !lightOn })}
-          >
-            {/* One glyph per state: filled amber bulb (casts light), dashed amber outline (glow only), crossed bulb (off). */}
-            <span className="flex" data-light-state={lightState}>
-              {lightState === 'lit' ? (
-                <Lightbulb className="size-4 text-amber-500" fill="currentColor" />
-              ) : lightState === 'glow' ? (
-                <Lightbulb className="size-4 text-amber-600 [stroke-dasharray:2.5_2]" />
-              ) : (
-                <LightbulbOff className="size-4" />
-              )}
-            </span>
-          </ToolbarButton>
-        )}
-        {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
-        {product.fixtureType === 'SPOT' && maxRecess({ ...product, anchor: item.anchor }) > 0 && (
-          <SpotRecessInput item={item} product={product} scene={scene} />
-        )}
-        {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
-        <MountSwitch item={item} product={product} />
-        {item.anchor === 'SURFACE' && (
-          <ToolbarButton
-            large
-            label={t('editor.surface.repick')}
-            unavailable={repickAvailable || !scene ? undefined : t(recessNoHostKey(scene, products, item))}
-            onClick={() =>
-              repickAvailable || !scene
-                ? useEditorStore.getState().startSurfacePick(item)
-                : useEditorStore.setState({ placementNotice: recessNoHostKey(scene, products, item) })
-            }
-          >
-            <MoveUpRight className="size-4" aria-hidden />
-          </ToolbarButton>
-        )}
-        <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
-          <Repeat2 className="size-4" />
+          {/* One glyph per state: filled amber bulb (casts light), dashed amber outline (glow only), crossed bulb (off). */}
+          <span className="flex" data-light-state={lightState}>
+            {lightState === 'lit' ? (
+              <Lightbulb className="size-4 text-amber-500" fill="currentColor" />
+            ) : lightState === 'glow' ? (
+              <Lightbulb className="size-4 text-amber-600 [stroke-dasharray:2.5_2]" />
+            ) : (
+              <LightbulbOff className="size-4" />
+            )}
+          </span>
         </ToolbarButton>
-        <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
-          <Trash2 className="size-4" />
+      )}
+      {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
+      {product.fixtureType === 'SPOT' && maxRecess({ ...product, anchor: item.anchor }) > 0 && (
+        <SpotRecessInput item={item} product={product} scene={scene} />
+      )}
+      {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
+      <MountSwitch item={item} product={product} />
+      {item.anchor === 'SURFACE' && (
+        <ToolbarButton
+          large
+          label={t('editor.surface.repick')}
+          unavailable={repickAvailable || !scene ? undefined : t(recessNoHostKey(scene, products, item))}
+          onClick={() =>
+            repickAvailable || !scene
+              ? useEditorStore.getState().startSurfacePick(item)
+              : useEditorStore.setState({ placementNotice: recessNoHostKey(scene, products, item) })
+          }
+        >
+          <MoveUpRight className="size-4" aria-hidden />
         </ToolbarButton>
-      </div>
-    </div>
+      )}
+      <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
+        <Repeat2 className="size-4" />
+      </ToolbarButton>
+      <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
+        <Trash2 className="size-4" />
+      </ToolbarButton>
+    </FloatingSelectionToolbar>
   );
-}
-
-function clampToolbarPosition(
-  position: { x: number; y: number },
-  viewport: { width: number; height: number },
-  toolbar: { width: number; height: number },
-) {
-  const margin = 8;
-  const xLimit = viewport.width / 2 - toolbar.width / 2 - margin;
-  const yLimit = viewport.height / 2 - toolbar.height / 2 - margin;
-  return {
-    x:
-      viewport.width / 2 +
-      Math.max(
-        -Math.max(0, xLimit),
-        Math.min(Math.max(0, xLimit), position.x - viewport.width / 2),
-      ),
-    y:
-      viewport.height / 2 +
-      Math.max(
-        -Math.max(0, yLimit),
-        Math.min(Math.max(0, yLimit), position.y - viewport.height / 2),
-      ),
-  };
 }
 
 function RotationAngleInput({ item }: { item: PlacedItem }) {
@@ -855,26 +742,6 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       <meshBasicMaterial color={tinted} toneMapped={false} />
     </mesh>
   );
-}
-
-/**
- * NFR-REL-01: a CDN/asset failure degrades this item to its proxy instead of taking the
- * whole editor down. Class component because React error boundaries have no hook form.
- */
-export class ModelErrorBoundary extends Component<
-  { fallback: React.ReactNode; children: React.ReactNode },
-  { failed: boolean }
-> {
-  override state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-  override componentDidCatch(error: unknown): void {
-    console.warn('3D asset failed to load; showing proxy', error);
-  }
-  override render(): React.ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
 }
 
 function variantColour(p: Props): string | null {
@@ -1322,7 +1189,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
  * Pointer drag on the floor (FLOOR), cached host tops (SURFACE), wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
  */
-function Draggable({
+export function Draggable({
   item,
   product,
   editable,
@@ -1378,6 +1245,8 @@ function Draggable({
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
   const dragState = useRef<{
+    target: Element;
+    pointerId: number;
     plane: Plane;
     offset: Vector3;
     grabHeight: number;
@@ -1387,8 +1256,17 @@ function Draggable({
   } | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
 
+  useEffect(() => useEditorStore.subscribe((store) => {
+    const current = dragState.current;
+    if (current && (!store.dragging || store.dragPointerId !== current.pointerId)) {
+      dragState.current = null;
+      current.target.releasePointerCapture?.(current.pointerId);
+    }
+  }), []);
+
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
+    if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
@@ -1413,6 +1291,8 @@ function Draggable({
       }
     }
     dragState.current = {
+      target: e.target as Element,
+      pointerId: e.pointerId,
       plane,
       grabHeight: y - item.position.y,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
@@ -1420,25 +1300,23 @@ function Draggable({
       alongOffset,
     };
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    setDragging(true);
+    setDragging(true, e.pointerId);
   };
 
   const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
     const d = dragState.current;
-    if (!d || !room) return;
+    if (!d || !room || d.pointerId !== e.pointerId) return;
     // The safety-net effect (Viewport.tsx) can clear the global flag out from under a stale
     // local ref if this drag's own pointerup/cancel was missed; treat that as "drag over" too.
-    if (!useEditorStore.getState().dragging) {
+    if (
+      !useEditorStore.getState().dragging ||
+      useEditorStore.getState().dragPointerId !== d.pointerId
+    ) {
       dragState.current = null;
       return;
     }
     e.stopPropagation();
-    const rect = gl.domElement.getBoundingClientRect();
-    const ndc = {
-      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-    };
-    raycaster.setFromCamera(ndc as never, camera);
+    pointerRay(e, gl, camera, raycaster);
     const hit = new Vector3();
     if (item.anchor === 'WALL') {
       // 1:1 with the cursor: follow the pointer on the wall face under it. Over the floor (or straight
@@ -1511,16 +1389,19 @@ function Draggable({
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
-    if (!dragState.current) return;
+    if (!dragState.current || dragState.current.pointerId !== e.pointerId) return;
     e.stopPropagation();
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
-    // Keep wall attraction on drop, without pulling the grabbed point off the cursor mid-drag.
-    if (item.anchor === 'FLOOR' && !e.altKey) {
-      const current = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
-      if (current) moveItem(item.id, current.position, current.wallIndex, { snap: true });
+    const store = useEditorStore.getState();
+    if (store.dragging && store.dragPointerId === e.pointerId) {
+      // Keep wall attraction on drop, without pulling the grabbed point off the cursor mid-drag.
+      if (item.anchor === 'FLOOR' && !e.altKey) {
+        const current = store.scene?.items.find((i) => i.id === item.id);
+        if (current) moveItem(item.id, current.position, current.wallIndex, { snap: true });
+      }
+      setDragging(false, e.pointerId);
     }
-    setDragging(false);
   };
 
   const rotation: [number, number, number] = [
@@ -1532,6 +1413,7 @@ function Draggable({
   return (
     <group
       ref={group}
+      userData={{ editorInteraction: 'item' }}
       name={`placed-item-${item.id}`}
       position={[item.position.x, item.position.y, item.position.z]}
       rotation={rotation}

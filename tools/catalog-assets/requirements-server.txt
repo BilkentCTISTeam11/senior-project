@@ -1,0 +1,8 @@
+# Server-side Python dependencies for the catalog-assets texture tools (A-05/A-05b/A-05c family).
+# Install into the dedicated venv on ai-server: ~/renoda-tools/catalog-assets-py
+#   python3 -m venv ~/renoda-tools/catalog-assets-py
+#   ~/renoda-tools/catalog-assets-py/bin/pip install -r requirements-server.txt
+# Licences: OpenCV Apache-2.0, NumPy BSD-3-Clause, Pillow MIT-CMU. Tooling only, never shipped in the app.
+numpy==2.5.4
+opencv-python-headless==5.0.0.93
+pillow==12.3.0

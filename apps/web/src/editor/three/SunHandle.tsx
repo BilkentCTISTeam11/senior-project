@@ -65,7 +65,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   };
 
   return (
-    <group>
+    <group userData={{ editorInteraction: 'handle' }}>
       <group position={handlePosition.toArray()}>
         <mesh
           castShadow={false}

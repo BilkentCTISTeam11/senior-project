@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Modal, Platform, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { withdrawCaptureConsent } from '../../capture/capture.api';
-import { hasCaptureConsent } from '../../capture/flow';
+import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
 import { useSession } from '../../auth/session';
@@ -18,7 +19,13 @@ export default function Settings() {
   const me = useMe();
   const ownerKey = useSession((state) => state.principal?.id);
   const showRawScans = Platform.OS === 'ios' && capabilityClass === 'A';
-  const activeConsent = hasCaptureConsent(me.data?.consents);
+  const activeConsent = hasActiveCaptureConsent(me.data?.consents);
+  const newestActiveConsent = me.data?.consents.find((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+  const requiredVersion = captureConsentRequiredVersion(me.data);
+  const outdatedConsent = activeConsent && !hasCurrentCaptureConsent(me.data?.consents, requiredVersion);
+  const consentDate = newestActiveConsent ? t('capture.consentGiven', { date: new Date(newestActiveConsent.grantedAt).toLocaleDateString(i18n.language) }) : '';
+  const consentNotice = requiredVersion > CAPTURE_CONSENT_TEXT_VERSION ? t('capture.updateRequired')
+    : outdatedConsent ? t('capture.consentNeedsConfirmation') : '';
   usePurgeWithdrawnRoomScans(me.data?.consents);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,6 +93,7 @@ export default function Settings() {
               {activeConsent && (
                 <ListRow
                   title={t('capture.settingsConsent')}
+                  subtitle={[consentDate, consentNotice].filter(Boolean).join('\n')}
                   meta={t('capture.withdraw')}
                   onPress={() => setConfirm(true)}
                 />

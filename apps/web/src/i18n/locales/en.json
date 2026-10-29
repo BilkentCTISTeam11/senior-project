@@ -80,7 +80,11 @@
     "PASSWORD_UNCHANGED": "The new password must differ from the old one.",
     "TEMPLATE_UNKNOWN": "Room template not found.",
     "PLACEMENT_BLOCKED": "Some products overlap a wall, a door or another product.",
-    "VERSION_CONFLICT": "The design was changed elsewhere. Refresh the page."
+    "VERSION_CONFLICT": "The design was changed elsewhere. Refresh the page.",
+    "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
+    "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
+    "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
+    "CAPTURED_NOT_FOUND": "This scanned item could not be found."
   },
   "planNames": {
     "user_free": "Free",
@@ -1358,6 +1362,7 @@
       "rejectVersionTitle": "Reject {{name}} · v{{version}}"
     },
     "proxy": {
+      "captureKeys": "Capture types",
       "title": "Proxy Mesh Library",
       "subtitle": "Upload and manage placeholder templates.",
       "add": "Add mesh",
@@ -1411,9 +1416,11 @@
         "GLB_VERSION": "Only glTF 2.0 is supported.",
         "GLB_JSON": "The GLB content could not be read.",
         "GLB_EMPTY": "The file has no measurable mesh.",
-        "PROXY_RANGES": "Each minimum must not exceed its maximum."
+        "PROXY_RANGES": "Each minimum must not exceed its maximum.",
+        "PROXY_CAPTURE_KEYS": "Choose current item or fixture types from the list."
       },
-      "upload": "Upload"
+      "upload": "Upload",
+      "anyCategoryKey": "Any type in the category"
     },
     "errors": {
       "CATEGORY_SLUG_TAKEN": "Another category uses this URL key.",
@@ -3075,7 +3082,57 @@
       "open": "Show open",
       "close": "Show closed"
     },
-    "share": "Share"
+    "share": "Share",
+    "roomFieldsReset": "The room changed; the fields were reset.",
+    "conflictReloadHint": "Reload the page to get the latest room.",
+    "draftOpeningCancelled": "The wall was removed, so the unsaved door or window was cancelled.",
+    "scanned": "Scanned",
+    "selectedScanned": "Selected: {{name}}, scanned",
+    "hideCaptured": "Hide",
+    "showCaptured": "Show",
+    "capturedColour": "Colour",
+    "capturedSwatch": "Colour: {{name}}",
+    "scannedColour": "Scanned colour",
+    "replaceCaptured": "Replace with product",
+    "resetCaptured": "Reset to scan",
+    "capturedSurfaceNote": "Products placed on a counter can't replace a scanned item yet.",
+    "nudge": {
+      "xMinus": "Left",
+      "xPlus": "Right",
+      "zMinus": "Forward",
+      "zPlus": "Back"
+    },
+    "capturedColours": {
+      "black": "Black",
+      "white": "White",
+      "gray": "Grey",
+      "lightGray": "Light grey",
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "cyan": "Cyan",
+      "blue": "Blue",
+      "purple": "Purple",
+      "pink": "Pink",
+      "brown": "Brown",
+      "beige": "Beige"
+    },
+    "selectedItem": "Selected: {{name}}",
+    "hiddenCapturedNotice": "Hidden. Restore it from the menu.",
+    "capturedNudgeHint": "5 cm (Shift: 1 cm)",
+    "capturedRotationDegrees": "{{degrees}}°",
+    "hiddenCaptured_one": "Hidden scanned item ({{count}})",
+    "hiddenCaptured_other": "Hidden scanned items ({{count}})",
+    "retype": {
+      "changeType": "Change type",
+      "suggestions": "Suggestions",
+      "buildingParts": "Building parts",
+      "search": "Search types",
+      "change": "Change",
+      "affectsDesigns_one": "This changes the 1 design of this room.",
+      "affectsDesigns_other": "This changes all {{count}} designs of this room."
+    }
   },
   "messages": {
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",

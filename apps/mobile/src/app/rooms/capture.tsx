@@ -1,3 +1,4 @@
+import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -5,9 +6,10 @@ import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
-import { CaptureNormalizationError } from '../../capture/types';
+import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
-import { hasCaptureConsent } from '../../capture/flow';
+import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { sampleScan } from '../../capture/sample';
 import { reviewCapture, useCaptureStore } from '../../capture/store';
 import { placementSearch } from '../../rooms/placement';
@@ -15,6 +17,8 @@ import { colors, spacing } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { AppBar, Button, Card, Checkbox, Screen, Spinner } from '../../ui';
 import { ErrorText } from '../../ui/ErrorText';
+
+const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun'];
 
 const tips = [
   ['curtains', Eye], ['doors', ChevronRight], ['walk', Compass], ['steps', Box], ['zones', LayoutTemplate],
@@ -26,11 +30,24 @@ export default function Capture() {
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
+  const [detector, setDetector] = useState<DetectorMode>('off');
+  const [probe, setProbe] = useState<CaptureProbeSetup>('off');
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const captureRunning = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
-  const active = hasCaptureConsent(me.data?.consents);
+  const requiredVersion = captureConsentRequiredVersion(me.data);
+  const current = hasCurrentCaptureConsent(me.data?.consents, requiredVersion);
+  const outdated = hasActiveCaptureConsent(me.data?.consents) && !current;
+  const updateRequired = requiredVersion > CAPTURE_CONSENT_TEXT_VERSION;
+  const newestActiveConsent = me.data?.consents.find((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+  const consentChanges: string[] = [];
+  if (outdated && newestActiveConsent) {
+    for (let version = (newestActiveConsent.textVersion ?? 2) + 1; version <= CAPTURE_CONSENT_TEXT_VERSION; version++) {
+      const key = `capture.consentChanges.v${version}`;
+      if (i18n.exists(key)) consentChanges.push(t(key));
+    }
+  }
   if (status === 'guest')
     return (
       <Redirect
@@ -41,7 +58,7 @@ export default function Capture() {
       />
     );
   async function capture(sample: boolean) {
-    if (captureRunning.current || (!active && !accepted)) return;
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     if (!me.data?.entitlements.captureEnabled) {
       router.push('/plans?reason=capture');
       return;
@@ -57,7 +74,7 @@ export default function Capture() {
       else {
         const { scan, rawScan } = sample
           ? { scan: sampleScan(), rawScan: null }
-          : await startCapture();
+          : await startCapture(__DEV__ ? { probe, ...(detector !== 'off' ? { detector } : {}) } : undefined);
         rawScanKept = rawScan !== null;
         // A native scan can outlive the authenticated screen/session that started it.
         if (useSession.getState().principal?.id !== principalId) return;
@@ -101,6 +118,14 @@ export default function Capture() {
     <Screen scroll>
       <AppBar title={t('capture.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
+        {updateRequired ? (
+          <Card><Text testID="capture-update-required" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>
+        ) : outdated && (
+          <Card style={{ gap: spacing[2] }}>
+            <Text testID="capture-reconsent" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.reconsent')}</Text>
+            {consentChanges.map((change, index) => <Text key={index} testID="capture-consent-change" maxFontSizeMultiplier={MAX_FONT_SCALE}>• {change}</Text>)}
+          </Card>
+        )}
         <Text>{t('capture.consentBody')}</Text>
         <Card testID="capture-tips" style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
@@ -133,7 +158,7 @@ export default function Capture() {
           </Button>
         ) : (
           <>
-            {!active && (
+            {!current && !updateRequired && (
               <Checkbox
                 testID="capture-consent"
                 checked={accepted}
@@ -144,8 +169,8 @@ export default function Capture() {
             <Button
               testID="capture-start"
               loading={busy}
-              disabled={!active && !accepted}
-              accessibilityHint={!active && !accepted ? t('capture.consentHint') : undefined}
+              disabled={updateRequired || (!current && !accepted)}
+              accessibilityHint={!current && !accepted ? t('capture.consentHint') : undefined}
               onPress={() => {
                 void capture(false);
               }}
@@ -153,10 +178,34 @@ export default function Capture() {
               {t(useCaptureStore.getState().input ? 'capture.continueReview' : 'capture.start')}
             </Button>
             {__DEV__ && (
+              <Card testID="capture-probe" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.probe.title')}</Text>
+                {probeSetups.map((setup) => (
+                  <Button key={setup} testID={`capture-probe-${setup}`} variant={probe === setup ? 'primary' : 'secondary'}
+                    accessibilityRole="radio" accessibilityState={{ checked: probe === setup }}
+                    disabled={busy} onPress={() => setProbe(setup)}>
+                    {t(`capture.probe.${setup}`)}
+                  </Button>
+                ))}
+              </Card>
+            )}
+            {__DEV__ && (
+              <Card testID="capture-detector" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.detector.title')}</Text>
+                {(['off', 'ane', 'gpu'] as const).map((mode) => (
+                  <Button key={mode} testID={`capture-detector-${mode}`} variant={detector === mode ? 'primary' : 'secondary'}
+                    accessibilityRole="radio" accessibilityState={{ checked: detector === mode }}
+                    disabled={busy} onPress={() => setDetector(mode)}>
+                    {t(`capture.detector.${mode}`)}
+                  </Button>
+                ))}
+              </Card>
+            )}
+            {__DEV__ && (
               <Button
                 testID="capture-sample"
                 variant="secondary"
-                disabled={busy || (!active && !accepted)}
+                disabled={busy || updateRequired || (!current && !accepted)}
                 onPress={() => {
                   void capture(true);
                 }}

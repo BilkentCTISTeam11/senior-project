@@ -1,3 +1,5 @@
+import { refreshRoom } from '../refreshRoom';
+import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +17,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
+import { toErrorText } from '../../lib/errorText';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -532,6 +535,13 @@ function OpeningsTab() {
   const roomId = useEditorStore((s) => s.roomId);
   const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
   const setRoom = useEditorStore((s) => s.setRoom);
+  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
+  const setActiveOpening = useEditorStore((s) => s.setActiveOpening);
+  const cards = useRef<Record<string, HTMLElement | null>>({});
+  useEffect(() => {
+    if (activeOpeningId) cards.current[activeOpeningId]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [activeOpeningId]);
+  useEffect(() => () => setActiveOpening(null), [setActiveOpening]);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
   const confirmOpeningDraft = useEditorStore((s) => s.confirmOpeningDraft);
@@ -592,6 +602,7 @@ function OpeningsTab() {
         input: {
           openings: latestOpenings.filter(inOuterWall).map(toOpeningInput),
           structureOpenings: latestOpenings.filter(inInteriorWall).map(toStructureOpeningInput),
+          baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
         },
       });
       qc.setQueryData(['room', roomId], result);
@@ -599,6 +610,15 @@ function OpeningsTab() {
       else setRoom(result.document);
       return true;
     } catch (e) {
+      if (isApiError(e) && e.statusCode === 409) {
+        let cancelled: boolean;
+        try { cancelled = await refreshRoom(qc, roomId); } catch {
+          onError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
+          return false;
+        }
+        onError(`${toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
+        return false;
+      }
       onError(
         !isApiError(e)
           ? t('common.error')
@@ -791,14 +811,20 @@ function OpeningsTab() {
             return (
               <section
                 key={o.id}
+                ref={(el) => { cards.current[o.id] = el; }}
+                data-testid="opening-card"
+                aria-current={activeOpeningId === o.id ? 'true' : undefined}
+                onPointerDown={() => setActiveOpening(o.id)}
+                onFocusCapture={() => setActiveOpening(o.id)}
                 className={cn(
                   'rounded-xl border p-3',
                   isDraft ? 'border-emerald-400 bg-emerald-50' : 'border-ink-200 bg-ink-50',
+                  activeOpeningId === o.id && 'ring-2 ring-emerald-500',
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-[13px] font-semibold">
-                    {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}{t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
                     <span className="font-normal text-ink-500">
                       {' '}
                       · {hostLabel(o)}

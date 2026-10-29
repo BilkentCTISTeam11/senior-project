@@ -1,4 +1,4 @@
-import { footprintCorners, wallsOf } from '@keyif/scene-engine';
+import { footprintCorners, structureCorners, raisedAreaCorners, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -28,9 +28,17 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, onPoint, onWall, objects = [] }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [] }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   onPoint?: (point: Vec2) => void; onWall?: (index: number) => void;
+  highlightCorner?: number;
+  highlightOpeningId?: string;
+  highlightObjectId?: string;
+  highlightStructureId?: string;
+  highlightCeilingAreaId?: string;
+  structures?: RoomDocument['structures'];
+  ceilingAreas?: RoomDocument['ceilingAreas'];
+  raisedAreas?: RoomDocument['raisedAreas'];
 }) {
   const { t, i18n } = useTranslation();
   const [width, setWidth] = useState(360);
@@ -81,7 +89,24 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
             {freeform && <G>{Array.from({ length: 31 }, (_, i) => <Line key={`x${i}`} x1={i * 20} y1={0} x2={i * 20} y2={H} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}
               {Array.from({ length: 25 }, (_, i) => <Line key={`z${i}`} x1={0} y1={i * 20} x2={W} y2={i * 20} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}</G>}
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
-            {objects.filter((o) => o.visible).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[500]} fillOpacity={0.4} stroke={colors.ink[700]} strokeWidth={1} />)}
+            {raisedAreas.map((area) => <G key={area.id}>
+              <Polygon testID={`raised-footprint-${area.id}`} points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')}
+                fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2} />
+              <SvgText testID={`raised-label-${area.id}`} x={project([area.x + area.width / 2, area.z + area.depth / 2])[0]}
+                y={project([area.x + area.width / 2, area.z + area.depth / 2])[1]} textAnchor="middle" fill={colors.ink[950]} fontSize={labelFontSize}>
+                {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
+              </SvgText>
+            </G>)}
+            {objects.filter((o) => o.visible || o.id === highlightObjectId).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
+              fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
+              stroke={o.id === highlightObjectId ? colors.copper[600] : colors.ink[700]}
+              strokeWidth={o.id === highlightObjectId ? 4 : 1} strokeDasharray={!o.visible ? '6 4' : undefined} />)}
+            {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
+              points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
+              stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 : 0} />)}
+            {ceilingAreas.map((area) => <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
+              points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')} fill="none"
+              stroke={area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700]} strokeWidth={area.id === highlightCeilingAreaId ? 4 : 2} strokeDasharray="6 4" />)}
             {walls.map((wall) => {
               const [x1, y1] = project(wall.start);
               const [x2, y2] = project(wall.end);
@@ -107,11 +132,14 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               });
               return <G key={opening.id}>
                 <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colors.white} strokeWidth={8} />
-                <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colors.copper[500]} strokeWidth={opening.type === 'WINDOW' ? 5 : 2} />
+                <Line testID={`opening-stroke-${opening.id}`} x1={x1} y1={y1} x2={x2} y2={y2}
+                  stroke={highlightOpeningId === opening.id ? colors.copper[600] : colors.copper[500]}
+                  strokeWidth={highlightOpeningId === opening.id ? 8 : opening.type === 'WINDOW' ? 5 : 2}
+                  strokeDasharray={opening.type === 'OPENING' ? '6 4' : undefined} />
                 {opening.type === 'DOOR' && opening.swing !== 'NONE' && <Polyline points={[project(hinge), ...arc, project(hinge)].map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.copper[600]} strokeWidth={2} />}
               </G>;
             })}
-            {points.map((point, i) => <Circle key={i} cx={project(point)[0]} cy={project(point)[1]} r={i === 0 && !closed ? 10 : 6} fill={invalidEdges.includes(i) || invalidEdges.includes((i + points.length - 1) % points.length) ? colors.danger : colors.emerald[600]} stroke={colors.white} strokeWidth={2} />)}
+            {points.map((point, i) => <Circle key={i} testID={`plan-corner-${i}`} cx={project(point)[0]} cy={project(point)[1]} r={highlightCorner === i ? 12 : i === 0 && !closed ? 10 : 6} fill={highlightCorner === i ? colors.copper[600] : invalidEdges.includes(i) || invalidEdges.includes((i + points.length - 1) % points.length) ? colors.danger : colors.emerald[600]} stroke={colors.white} strokeWidth={2} />)}
             {!points.length && <SvgText x={W / 2} y={H / 2} textAnchor="middle" fill={colors.ink[700]} fontSize={20}>{t('configurator.tapCorners')}</SvgText>}
           </AnimatedGroup></Svg>
       </View>

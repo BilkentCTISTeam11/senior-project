@@ -1,9 +1,12 @@
+import { capturedYawToGlbFront } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
   type AnchorType,
   type MaterialRef,
   type ExteriorLight,
+  effectiveAnchor,
+  isColorHex,
   type FixtureLight,
   type OpeningFinish,
   type OpeningType,
@@ -15,6 +18,8 @@ import {
   type StructureOpening,
 } from '@keyif/scene-schema';
 import {
+  capturedEditFor,
+  effectiveCapturedObjects,
   carryGuests,
   clampSurfaceGuest,
   itemSurfaceSupport,
@@ -82,6 +87,8 @@ import {
   reprojectWallItems,
   repairDetachedWallItems,
 } from '@keyif/scene-engine';
+import { buildPlacedItem } from './buildPlacedItem';
+import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
 import { recessNoticeKey } from './recessNotices';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
@@ -175,6 +182,9 @@ export interface EditorState {
   validationBaseline: PreviousAnchors;
   surfaceValidationBaseline: PreviousSurfaceBindings;
   selectedId: string | null;
+  selectedCapturedId: string | null;
+  capturedNotice: 'hidden' | null;
+  hoveredCapturedId: string | null;
   /** Product the pointer is currently over (editable 3D modes only); drives the hover outline and
    * spacing badge, and the "move" cursor. */
   hoveredItemId: string | null;
@@ -207,7 +217,7 @@ export interface EditorState {
   hoveredWall: number | null;
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
-  replaceItemId: string | null;
+  replaceTarget: { kind: 'item' | 'captured'; id: string } | null;
   /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
    * draggable), but only PATCHed to the room once the user confirms its position. */
   draftOpeningId: string | null;
@@ -217,6 +227,8 @@ export interface EditorState {
    * and collision keep using the saved room.
    */
   structureDrafts: RoomStructure[] | null;
+  /** Door/window highlighted from its card or an editor deep link. */
+  activeOpeningId: string | null;
   /**
    * 53-A: a column/interior wall dropped after a drag in the 3D view, waiting to be PATCHed (by
    * `useStructureMovePersister`, outside the canvas). Its new layout is drawn through
@@ -231,6 +243,8 @@ export interface EditorState {
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
   dragging: boolean;
+  /** Item/scan drag owner; unrelated touch releases must not end its gesture. */
+  dragPointerId: number | null;
   /** Scene before a pointer drag, committed to undo history once on release. */
   dragStartScene: SceneDocument | null;
   validation: ValidationResult | null;
@@ -260,6 +274,17 @@ export interface EditorState {
   }) => void;
   addProducts: (products: EditorProduct[]) => void;
   select: (id: string | null) => void;
+  selectCaptured: (id: string | null) => void;
+  hideCaptured: (id: string, hidden: boolean) => void;
+  colorCaptured: (id: string, colorHex?: string) => void;
+  rotateCaptured: (id: string, delta: number) => void;
+  setCapturedRotation: (id: string, radians: number) => void;
+  nudgeCaptured: (id: string, dx: number, dz: number) => void;
+  moveCapturedTo: (id: string, x: number, z: number) => void;
+  resetCaptured: (id: string) => void;
+  startReplaceCaptured: (id: string) => void;
+  replaceCaptured: (id: string, product: EditorProduct, limit?: number | null) => string | null;
+  setHoveredCaptured: (id: string | null) => void;
   setHoveredItem: (id: string | null) => void;
   setHoveredHandle: (handle: 'height' | 'sun' | null) => void;
   setOrbiting: (orbiting: boolean) => void;
@@ -275,13 +300,14 @@ export interface EditorState {
   /** `along`: metres from the wall's start to the clicked point, used to place a new opening. */
   finishWallPick: (index: number, along?: number) => void;
   setHoveredWall: (index: number | null) => void;
-  /** Opens the catalog panel in replace mode for this item (see `replaceItemId`). */
+  /** Opens the catalog panel in replace mode for this item (see `replaceTarget`). */
   startReplace: (itemId: string) => void;
   setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
-  setDragging: (dragging: boolean) => void;
+  setDragging: (dragging: boolean, pointerId?: number) => void;
+  cancelDrag: () => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
   commit: (
@@ -418,6 +444,7 @@ export interface EditorState {
   /** Drops the draft flag without changing the room (used by older local flows). */
   clearDraftOpening: () => void;
   setStructureDrafts: (structures: RoomStructure[] | null) => void;
+  setActiveOpening: (id: string | null) => void;
   requestStructureMove: (id: string, structures: RoomStructure[]) => void;
   finishStructureMove: (error?: string | null) => void;
   setActiveStructure: (id: string | null) => void;
@@ -712,6 +739,37 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
 /** The anchors a product may be placed on (CV2-07a); older payloads only carry its default. */
 export const allowedAnchorsOf = (product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) =>
   product.allowedAnchors ?? [product.anchorType];
+
+/**
+ * Why a scanned object cannot be replaced by this product, as a translation key, or null when it can. The product only has to
+ * allow the scanned anchor (CV2-07a, like `replaceItem`); a wall replacement follows the same wall-mount rules as `addItem`.
+ */
+export function capturedReplaceRefusal(
+  state: { room: RoomDocument; scene: SceneDocument },
+  id: string,
+  product: EditorProduct,
+  limit: number | null = null,
+): string | null {
+  const { room, scene } = state;
+  const object = effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
+  if (!object || !capturedPermissions(object).replace) return 'common.error';
+  if (!product.asset?.glbUrl) return 'editor.no3dModel';
+  if (product.isBundle) return 'editor.surface.bundleRefused';
+  const anchor = effectiveAnchor(object);
+  if (!allowedAnchorsOf(product).includes(anchor)) return 'editor.replaceAnchorRefused';
+  if (limit !== null && scene.items.length >= limit) return 'editor.placementLimit';
+  if (anchor === 'WALL') {
+    const refusal = wallMountRefusal(
+      product,
+      product.categorySlug,
+      geometricSize(product),
+      ceilingElevationAt(room, object.position.x, object.position.z),
+      { walls: wallsOf(room.floorPolygon) },
+    );
+    if (!refusal.ok) return `editor.mount.${refusal.reason}`;
+  }
+  return null;
+}
 
 function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -1276,6 +1334,9 @@ const state: EditorState = {
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
   selectedId: null,
+  selectedCapturedId: null,
+  capturedNotice: null,
+  hoveredCapturedId: null,
   hoveredItemId: null,
   hoveredHandle: null,
   orbiting: false,
@@ -1290,10 +1351,11 @@ const state: EditorState = {
   wallPickPurpose: { kind: 'material' },
   openingPickFailed: false,
   hoveredWall: null,
-  replaceItemId: null,
+  replaceTarget: null,
   toolbarPosition: null,
   dirty: false,
   dragging: false,
+  dragPointerId: null,
   dragStartScene: null,
   validation: null,
   lastSavedAt: null,
@@ -1306,6 +1368,7 @@ const state: EditorState = {
   measurements: readMeasurementsPref(),
   draftOpeningId: null,
   structureDrafts: null,
+  activeOpeningId: null,
   structureMove: null,
   structureMoveError: null,
   activeStructureId: null,
@@ -1344,6 +1407,9 @@ const state: EditorState = {
       scene,
       products: map,
       selectedId: null,
+      selectedCapturedId: null,
+      capturedNotice: null,
+      hoveredCapturedId: null,
       wallTarget: 'all',
       wallPick: false,
       wallPickPurpose: { kind: 'material' },
@@ -1353,9 +1419,11 @@ const state: EditorState = {
       hoveredHandle: null,
       orbiting: false,
       structureDrafts: null,
+      activeOpeningId: null,
       activeStructureId: null,
       elevationWall: 0,
       dragging: false,
+      dragPointerId: null,
       dragStartScene: null,
       dirty: false,
       past: [],
@@ -1366,7 +1434,7 @@ const state: EditorState = {
       lastSavedAt: Date.now(),
       lastChangeAt: null,
       draftOpeningId: null,
-      replaceItemId: null,
+      replaceTarget: null,
       catalogBranch: null,
     });
   },
@@ -1377,7 +1445,133 @@ const state: EditorState = {
         ...Object.fromEntries(products.map((p) => [p.id, p])),
       },
     })),
-  select: (id) => set({ selectedId: id, placementNotice: null }),
+  select: (id) => set({ selectedId: id, selectedCapturedId: null, capturedNotice: null, placementNotice: null }),
+  selectCaptured: (id) => {
+    const { room, scene } = get();
+    if (
+      id &&
+      (!room ||
+        !scene ||
+        !effectiveCapturedObjects(room, scene).some((o) => o.id === id && o.visible))
+    )
+      return;
+    set({ selectedCapturedId: id, selectedId: null, capturedNotice: null });
+  },
+  hideCaptured: (id, hidden) => {
+    if (!get().room?.capturedObjects.some((o) => o.id === id)) return;
+    const before = get().scene;
+    get().commit((scene) => withCapturedEdit(scene, id, { hidden: hidden || undefined }));
+    if (get().scene !== before) {
+      if (hidden) set({ selectedCapturedId: null, hoveredCapturedId: null, capturedNotice: 'hidden' });
+      else set({ capturedNotice: null });
+    }
+  },
+  colorCaptured: (id, colorHex) => {
+    if (
+      !get().room?.capturedObjects.some((o) => o.id === id) ||
+      (colorHex !== undefined && !isColorHex(colorHex))
+    )
+      return;
+    get().commit((scene) => withCapturedEdit(scene, id, { colorHex }));
+  },
+  rotateCaptured: (id, delta) => {
+    const { room, scene } = get();
+    const object = room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id);
+    if (object) get().setCapturedRotation(id, object.rotationY + delta);
+  },
+  setCapturedRotation: (id, radians) => {
+    const room = get().room;
+    const object = room?.capturedObjects.find((o) => o.id === id);
+    if (!room || !object || !capturedPermissions(object).move || !Number.isFinite(radians)) return;
+    get().commit((scene) => {
+      const move = capturedEditFor(scene, id)?.move ?? { dx: 0, dz: 0, dRotationY: 0 };
+      return withCapturedEdit(scene, id, {
+        move: clampCapturedMove(room, object, {
+          ...move,
+          dRotationY: normalizeAngle(radians - object.rotationY),
+        }),
+      });
+    });
+  },
+  nudgeCaptured: (id, dx, dz) => {
+    const room = get().room;
+    const object = room?.capturedObjects.find((o) => o.id === id);
+    if (
+      !room ||
+      !object ||
+      !capturedPermissions(object).move ||
+      !Number.isFinite(dx) ||
+      !Number.isFinite(dz)
+    )
+      return;
+    get().commit((scene) => {
+      const move = capturedEditFor(scene, id)?.move ?? { dx: 0, dz: 0, dRotationY: 0 };
+      return withCapturedEdit(scene, id, {
+        move: clampCapturedMove(room, object, {
+          ...move,
+          dx: move.dx + dx,
+          dz: move.dz + dz,
+        }),
+      });
+    });
+  },
+  moveCapturedTo: (id, x, z) => {
+    const { room, dragging } = get();
+    const object = room?.capturedObjects.find((o) => o.id === id);
+    if (
+      !room ||
+      !object ||
+      !capturedPermissions(object).move ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(z)
+    )
+      return;
+    get().commit(
+      (scene) => {
+        const move = capturedEditFor(scene, id)?.move ?? { dx: 0, dz: 0, dRotationY: 0 };
+        return withCapturedEdit(scene, id, {
+          move: clampCapturedMove(room, object, {
+            ...move,
+            dx: x - object.position.x,
+            dz: z - object.position.z,
+          }),
+        });
+      },
+      { transient: dragging },
+    );
+  },
+  resetCaptured: (id) => get().commit((scene) => withCapturedEdit(scene, id, null)),
+  startReplaceCaptured: (id) => {
+    const { room, scene } = get();
+    const object =
+      room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
+    if (object && capturedPermissions(object).replace)
+      set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id } }));
+  },
+  replaceCaptured: (id, product, limit = null) => {
+    const { room, scene } = get();
+    if (!room || !scene || capturedReplaceRefusal({ room, scene }, id, product, limit) !== null)
+      return null;
+    const object = effectiveCapturedObjects(room, scene).find((o) => o.id === id)!;
+    const anchor = effectiveAnchor(object);
+    // The new item takes the anchor of the place where the scan stood (a product may default to another allowed anchor).
+    const item = {
+      id: newId(),
+      ...buildPlacedItem(room, scene, { ...product, anchorType: anchor }, {
+        ...object,
+        rotationY: capturedYawToGlbFront(object.rotationY),
+      }),
+    };
+    get().addProducts([product]);
+    get().commit((current) =>
+      withCapturedEdit({ ...current, items: [...current.items, item] }, id, {
+        replacedByItemId: item.id,
+      }),
+    );
+    set({ selectedId: item.id, selectedCapturedId: null, capturedNotice: null, hoveredCapturedId: null });
+    return item.id;
+  },
+  setHoveredCaptured: (id) => set({ hoveredCapturedId: id }),
   setHoveredItem: (id) => set({ hoveredItemId: id }),
   setHoveredHandle: (handle) => set({ hoveredHandle: handle }),
   setOrbiting: (orbiting) => set({ orbiting }),
@@ -1414,10 +1608,12 @@ const state: EditorState = {
       catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0),
       wallPick: false,
       hoveredWall: null,
-      replaceItemId: null,
+      replaceTarget: null,
+      ...(sheet !== 'openings' ? { activeOpeningId: null } : {}),
+      ...(sheet !== 'structures' ? { activeStructureId: null } : {}),
       ...(sheet === 'wall' ? { wallTarget: 'all' } : {}),
     })),
-  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceItemId: null, wallPick: false, hoveredWall: null })),
+  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
   setWallTarget: (wallTarget) => set({ wallTarget }),
   startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
@@ -1430,6 +1626,7 @@ const state: EditorState = {
     hoveredItemId: null,
     hoveredHandle: null,
     selectedId: null,
+    selectedCapturedId: null,
     cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
   })),
   cancelWallPick: () =>
@@ -1466,7 +1663,7 @@ const state: EditorState = {
     set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
   },
   setHoveredWall: (hoveredWall) => set({ hoveredWall }),
-  startReplace: (itemId) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceItemId: itemId })),
+  startReplace: (itemId) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId } })),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {
@@ -1488,7 +1685,7 @@ const state: EditorState = {
     set((s) =>
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
     ),
-  setDragging: (dragging) => {
+  setDragging: (dragging, pointerId) => {
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {
       if (!get().dragging) {
@@ -1497,6 +1694,7 @@ const state: EditorState = {
         set({
           dragging: true,
           dragStartScene: scene,
+          dragPointerId: pointerId ?? null,
           surfaceDragSpots:
             room && scene && guest?.anchor === 'SURFACE'
               ? candidates(room, scene, products, guest, true)
@@ -1505,12 +1703,25 @@ const state: EditorState = {
       }
       return;
     }
-    const changed = Boolean(dragStartScene && scene && dragStartScene !== scene);
+    if (pointerId !== undefined && get().dragPointerId !== null && pointerId !== get().dragPointerId)
+      return;
+    // Captured edits are keyed by id: their array order can change as an edit is updated.
+    const content = (document: SceneDocument) =>
+      JSON.stringify({
+        ...document,
+        capturedEdits: document.capturedEdits?.length
+          ? document.capturedEdits.slice().sort((a, b) => a.capturedId.localeCompare(b.capturedId))
+          : undefined,
+      });
+    const changed = Boolean(
+      dragStartScene && scene && dragStartScene !== scene && content(dragStartScene) !== content(scene),
+    );
     const notice = refusedDragNotice;
     refusedDragNotice = null;
     set({
       ...(notice ? { placementNotice: notice } : {}),
       dragging: false,
+      dragPointerId: null,
       dragStartScene: null,
       surfaceDragSpots: [],
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
@@ -1519,6 +1730,20 @@ const state: EditorState = {
         room && scene
           ? validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline)
           : get().validation,
+    });
+  },
+
+  cancelDrag: () => {
+    const { dragging, dragPointerId, dragStartScene, scene, room, products } = get();
+    if (!dragging || dragPointerId === null || !dragStartScene) return;
+    const changed = scene !== dragStartScene;
+    set({
+      scene: dragStartScene,
+      dragging: false,
+      dragPointerId: null,
+      dragStartScene: null,
+      ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
+      validation: room ? validateScene(room, dragStartScene, dimsOf(products)) : get().validation,
     });
   },
 
@@ -1642,7 +1867,7 @@ const state: EditorState = {
       ...(wallIndex !== undefined ? { wallIndex } : {}),
     };
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
-    set({ selectedId: id });
+    set({ selectedId: id, selectedCapturedId: null, capturedNotice: null });
     return { ok: true, value: id };
   },
 
@@ -1759,7 +1984,7 @@ const state: EditorState = {
     // group at once, even though each item is independently movable/replaceable from then on.
     if (newProducts.length) get().addProducts(newProducts);
     get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
-    set({ selectedId: items[0]?.id ?? null });
+    set({ selectedId: items[0]?.id ?? null, selectedCapturedId: null });
     return { ok: true, value: items.map((i) => i.id) };
   },
   replaceItem: (itemId, product) => {
@@ -2062,19 +2287,26 @@ const state: EditorState = {
       (get().scene?.items ?? []).filter((i) => i.id === id || i.parentItemId === id).map((i) => i.id),
     );
     removed.add(id);
-    get().commit((s) => ({
-      ...s,
-      items: s.items.filter((i) => !removed.has(i.id)),
-      lighting: {
-        ...s.lighting,
-        ...(s.lighting.fixtureItemId && removed.has(s.lighting.fixtureItemId)
-          ? { fixtureItemId: null }
-          : {}),
-        ...(s.lighting.fixtures
-          ? { fixtures: s.lighting.fixtures.filter((fixture) => !removed.has(fixture.itemId)) }
-          : {}),
-      },
-    }));
+    get().commit((s) => {
+      let next = s;
+      for (const edit of s.capturedEdits ?? []) {
+        if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
+          next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
+      }
+      return {
+        ...next,
+        items: s.items.filter((i) => !removed.has(i.id)),
+        lighting: {
+          ...s.lighting,
+          ...(s.lighting.fixtureItemId && removed.has(s.lighting.fixtureItemId)
+            ? { fixtureItemId: null }
+            : {}),
+          ...(s.lighting.fixtures
+            ? { fixtures: s.lighting.fixtures.filter((fixture) => !removed.has(fixture.itemId)) }
+            : {}),
+        },
+      };
+    });
     // The root and every removed guest: neither the selection nor the hover may point at a deleted child.
     const { selectedId, hoveredItemId } = get();
     if (selectedId && removed.has(selectedId)) set({ selectedId: null });
@@ -2192,7 +2424,10 @@ const state: EditorState = {
   setBaseboardThickness: (thickness, options) => {
     const mutate = (scene: SceneDocument): SceneDocument => {
       if (!scene.baseboard) return scene;
-      const clamped = Math.max(BASEBOARD_THICKNESS_MIN, Math.min(BASEBOARD_THICKNESS_MAX, thickness));
+      const clamped = Math.max(
+        BASEBOARD_THICKNESS_MIN,
+        Math.min(BASEBOARD_THICKNESS_MAX, thickness),
+      );
       if (
         !Number.isFinite(clamped) ||
         Math.abs((scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS) - clamped) < 1e-6
@@ -2438,6 +2673,13 @@ const state: EditorState = {
     if (!prev || !scene || !room) return;
     set({
       scene: prev,
+      capturedNotice: null,
+      selectedId: prev.items.some((item) => item.id === get().selectedId) ? get().selectedId : null,
+      selectedCapturedId: effectiveCapturedObjects(room, prev).some(
+        (o) => o.id === get().selectedCapturedId && o.visible,
+      )
+        ? get().selectedCapturedId
+        : null,
       surfacePick: null,
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
@@ -2451,6 +2693,13 @@ const state: EditorState = {
     if (!next || !scene || !room) return;
     set({
       scene: next,
+      capturedNotice: null,
+      selectedId: next.items.some((item) => item.id === get().selectedId) ? get().selectedId : null,
+      selectedCapturedId: effectiveCapturedObjects(room, next).some(
+        (o) => o.id === get().selectedCapturedId && o.visible,
+      )
+        ? get().selectedCapturedId
+        : null,
       surfacePick: null,
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
@@ -2508,6 +2757,12 @@ const state: EditorState = {
       return {
         room,
         scene,
+        activeOpeningId: room.openings.some((opening) => opening.id === s.activeOpeningId) ? s.activeOpeningId : null,
+        activeStructureId: room.structures?.some((structure) => structure.id === s.activeStructureId) ? s.activeStructureId : null,
+        selectedCapturedId:
+          scene && effectiveCapturedObjects(room, scene).some(
+            (object) => object.id === s.selectedCapturedId && object.visible,
+          ) ? s.selectedCapturedId : null,
         // Shrinking the polygon can remove the wall the elevation view was aimed at.
         elevationWall: Math.min(s.elevationWall, Math.max(0, room.floorPolygon.length - 1)),
         past: s.past.map(relevel),
@@ -2661,6 +2916,7 @@ const state: EditorState = {
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
+  setActiveOpening: (activeOpeningId) => set({ activeOpeningId }),
   requestStructureMove: (id, structures) =>
     set({ structureMove: { id, structures }, structureDrafts: structures, structureMoveError: null }),
   finishStructureMove: (error = null) =>

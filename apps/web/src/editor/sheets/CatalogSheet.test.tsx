@@ -195,7 +195,7 @@ it('the Montelenebilir chip sends mountable=true with the other filters, in add 
   expect(mocks.products.mock.lastCall?.[0].mountable).toBeUndefined();
 
   // Replacing filters by the item's current anchor instead, and offers no chip (CV2-07b D8/D11).
-  act(() => root.render(<QueryClientProvider client={client}><CatalogSheet mode="replace" replaceItemId="item" allowsAnchor="WALL" onClose={() => {}} /></QueryClientProvider>));
+  act(() => root.render(<QueryClientProvider client={client}><CatalogSheet mode="replace" replaceTarget={{ kind: 'item', id: 'item' }} allowsAnchor="WALL" onClose={() => {}} /></QueryClientProvider>));
   expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ allowsAnchor: 'WALL', mountable: undefined });
   expect([...host.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'catalog.mountable')).toBe(false);
 });
@@ -260,7 +260,7 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <CatalogSheet mode="replace" replaceItemId="missing" onClose={closed} />
+        <CatalogSheet mode="replace" replaceTarget={{ kind: 'item', id: 'missing' }} onClose={closed} />
       </QueryClientProvider>,
     );
     await new Promise((done) => setTimeout(done, 20));

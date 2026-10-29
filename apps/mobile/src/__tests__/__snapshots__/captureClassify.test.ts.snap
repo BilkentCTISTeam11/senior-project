@@ -1,0 +1,86 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`snapshots synthetic classifications and preserves geometry/counts: [Function classifiedGuidanceScan] 1`] = `
+[
+  {
+    "confidence": "high",
+    "key": "structure.bulkhead",
+    "ruleId": "S2",
+  },
+  {
+    "confidence": "high",
+    "key": "structure.bulkhead",
+    "ruleId": "S2",
+  },
+  {
+    "confidence": "high",
+    "key": "kitchen.wall_cabinet",
+    "ruleId": "S7",
+  },
+  {
+    "confidence": "high",
+    "key": "kitchen.wall_cabinet",
+    "ruleId": "S7",
+  },
+  {
+    "confidence": "low",
+    "key": "structure.step",
+    "ruleId": "R-stairs-step",
+  },
+  {
+    "confidence": "high",
+    "key": "structure.stairs",
+    "ruleId": null,
+  },
+]
+`;
+
+exports[`snapshots synthetic classifications and preserves geometry/counts: [Function guidanceScan] 1`] = `
+[
+  {
+    "confidence": "high",
+    "key": "storage.cabinet",
+    "ruleId": "S15",
+  },
+  {
+    "confidence": "high",
+    "key": "storage.cabinet",
+    "ruleId": "S15",
+  },
+  {
+    "confidence": "high",
+    "key": "storage.cabinet",
+    "ruleId": "S15",
+  },
+  {
+    "confidence": "high",
+    "key": "storage.cabinet",
+    "ruleId": "S15",
+  },
+  {
+    "confidence": "low",
+    "key": "structure.step",
+    "ruleId": "R-stairs-step",
+  },
+  {
+    "confidence": "high",
+    "key": "structure.stairs",
+    "ruleId": null,
+  },
+]
+`;
+
+exports[`snapshots synthetic classifications and preserves geometry/counts: [Function sampleScanV2] 1`] = `
+[
+  {
+    "confidence": "high",
+    "key": "seating.sofa",
+    "ruleId": null,
+  },
+  {
+    "confidence": "high",
+    "key": "tables.coffee",
+    "ruleId": null,
+  },
+]
+`;

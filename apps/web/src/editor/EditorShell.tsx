@@ -1,3 +1,6 @@
+import { EditorAnnouncements } from './capturedAccessibility';
+import { CapturedObjectToolbar } from './CapturedObjectToolbar';
+import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -72,6 +75,14 @@ export function EditorShell({
   const closeSheet = () => store.openSheet(null);
   const walking = mode === 'WALKTHROUGH';
   const readOnly = store.readOnly;
+  const replacingCaptured =
+    store.replaceTarget?.kind === 'captured'
+      ? store.room?.capturedObjects.find((object) => object.id === store.replaceTarget?.id)
+      : undefined;
+  const replacingItem =
+    store.replaceTarget?.kind === 'item'
+      ? store.scene?.items.find((item) => item.id === store.replaceTarget?.id)
+      : undefined;
 
   const status = saving
     ? t('editor.saving')
@@ -82,6 +93,7 @@ export function EditorShell({
   return (
     <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
       <SurfacePlacementUI />
+      <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
@@ -233,18 +245,27 @@ export function EditorShell({
 
       {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
+      {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
       {!readOnly && !walking && store.sheet === 'catalog' && (
         <CatalogSheet
           key={store.catalogSession}
           onClose={closeSheet}
-          branch={store.catalogBranch ?? undefined}
-          mode={store.replaceItemId ? 'replace' : 'add'}
-          replaceItemId={store.replaceItemId ?? undefined}
+          branch={
+            replacingCaptured
+              ? catalogCategoryForCaptureKey(
+                  toCaptureKey(
+                    replacingCaptured.category,
+                    undefined,
+                    replacingCaptured.rawCategory,
+                  ),
+                )
+              : (store.catalogBranch ?? undefined)
+          }
+          mode={store.replaceTarget ? 'replace' : 'add'}
+          replaceTarget={store.replaceTarget ?? undefined}
           allowsAnchor={
-            store.replaceItemId
-              ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
-              : undefined
+            replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
         />
       )}

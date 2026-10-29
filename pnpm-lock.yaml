@@ -568,6 +568,9 @@ importers:
       '@keyif/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@keyif/scene-engine':
+        specifier: workspace:*
+        version: link:../../packages/scene-engine
       '@keyif/scene-schema':
         specifier: workspace:*
         version: link:../../packages/scene-schema

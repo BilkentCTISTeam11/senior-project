@@ -2676,6 +2676,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/proxy-meshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active captured-item proxy templates, ordered by code */
+        get: operations["ProxyMeshesController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/shares/{token}": {
         parameters: {
             query?: never;
@@ -2829,6 +2846,40 @@ export interface paths {
         head?: never;
         /** Rename / edit geometry or openings */
         patch: operations["RoomsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/rooms/{id}/capture-checks/{key}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm an advisory capture check; stale checkedAt or PENDING returns CAPTURE_REPORT_CHANGED (409) */
+        post: operations["RoomsController_confirmCaptureCheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{id}/captured-objects/{objectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Correct a captured type for every design of the room */
+        patch: operations["RoomsController_retypeCapturedObject_v1"];
         trace?: never;
     };
     "/api/v1/shares/{id}": {
@@ -4286,43 +4337,97 @@ export interface components {
             /** @enum {string} */
             type: "COLLECTION" | "STORE_PROMO" | "EDITORS_PICK";
         };
-        CaptureOpeningInputDto: {
-            /** @description metres */
-            height: number;
-            /** @description distance from the wall start, metres */
-            offset: number;
-            /** @default 0 */
-            sillHeight: number;
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            swing: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+        CaptureCheckResponse: {
+            code: string;
+            /** Format: date-time */
+            confirmedAt?: string;
+            fingerprint: string;
+            key: string;
+            params: {
+                [key: string]: number;
+            };
             /** @enum {string} */
-            type: "DOOR" | "WINDOW" | "OPENING";
-            wallIndex: number;
-            /** @description metres */
-            width: number;
+            severity: "INFO" | "ASK" | "REJECT";
+            target: components["schemas"]["CaptureCheckTargetResponse"];
+        };
+        CaptureCheckTargetResponse: {
+            id?: string;
+            index?: number;
+            /** @enum {string} */
+            kind: "room" | "wall" | "opening" | "object" | "structure" | "raisedArea" | "ceilingArea";
         };
         CapturePositionDto: {
             x: number;
             y: number;
             z: number;
         };
+        CaptureReportResponse: {
+            /** Format: date-time */
+            checkedAt: string;
+            items: components["schemas"]["CaptureCheckResponse"][];
+            rulesVersion: number;
+            /** @enum {number} */
+            version: 1;
+        };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
+            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            ceilingAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
             ceilingHeight: number;
             consent?: boolean;
+            consentVersion?: number;
             floorPolygon: number[][];
             name: string;
-            openings: components["schemas"]["CaptureOpeningInputDto"][];
+            openings: components["schemas"]["OpeningInputDto"][];
+            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            raisedAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
+            structures?: {
+                /** @description metres; the thickness of an interior wall */
+                depth: number;
+                id: string;
+                /** @enum {string} */
+                kind: "COLUMN" | "WALL";
+                /** @default 0 */
+                rotationY: number;
+                /**
+                 * @default RECT
+                 * @enum {string}
+                 */
+                shape: "RECT" | "ROUND";
+                /** @description metres; the length of an interior wall, the diameter of a round column */
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
         };
         CapturedObjectInputDto: {
+            /** @enum {string} */
+            anchor?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             category: string;
+            colorHex?: string;
             depth: number;
             height: number;
             position: components["schemas"]["CapturePositionDto"];
+            rawCategory?: string;
             rotationY: number;
+            /** @enum {string} */
+            source?: "ROOMPLAN" | "DETECTOR" | "MANUAL";
             /** @default false */
             userCorrected: boolean;
             visible: boolean;
@@ -4362,9 +4467,20 @@ export interface components {
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
         };
+        ConfirmCaptureCheckDto: {
+            /**
+             * Format: date-time
+             * @description Exact checkedAt from the current capture report.
+             */
+            checkedAt: string;
+        };
+        ConsentRequirementsResponse: {
+            CAPTURE: number;
+        };
         ConsentResponse: {
             /** Format: date-time */
             grantedAt: string;
+            textVersion: number | null;
             type: string;
             /** Format: date-time */
             withdrawnAt: string | null;
@@ -5026,6 +5142,7 @@ export interface components {
             slug: string;
         };
         MeResponseDto: {
+            consentRequirements: components["schemas"]["ConsentRequirementsResponse"];
             consents: components["schemas"]["ConsentResponse"][];
             /** Format: date-time */
             createdAt: string;
@@ -5402,6 +5519,32 @@ export interface components {
             id: string;
             slug: string;
         };
+        ProxyBounds: {
+            d: number;
+            h: number;
+            w: number;
+        };
+        ProxyMeshResponse: {
+            /** @enum {string} */
+            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            bounds: components["schemas"]["ProxyBounds"];
+            captureKeys: string[];
+            categorySlug: string | null;
+            code: string;
+            /** @enum {string} */
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            glbUrl: string;
+            id: string;
+            ranges: components["schemas"]["ProxyRanges"];
+        };
+        ProxyRanges: {
+            depthMaxCm: number;
+            depthMinCm: number;
+            heightMaxCm: number;
+            heightMinCm: number;
+            widthMaxCm: number;
+            widthMinCm: number;
+        };
         PublicDesignResponse: {
             /** @description Authoritative scene-engine CostSummary. */
             cost: {
@@ -5559,6 +5702,10 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        RetypeCapturedObjectDto: {
+            /** @description Live canonical capture registry key (excluding unknown, openings and surfaces) */
+            category: string;
+        };
         ReverseGeocodeResponse: {
             city: string | null;
             district: string | null;
@@ -5578,6 +5725,10 @@ export interface components {
         };
         RoomResponse: {
             area: number;
+            /** @description GET room detail only; at most 50 items, unconfirmed questions first. */
+            captureReport?: components["schemas"]["CaptureReportResponse"] | null;
+            /** @enum {string|null} */
+            captureStatus: "PENDING" | "VALIDATED" | "NEEDS_USER" | "REJECTED" | null;
             ceilingHeight: number;
             /** Format: date-time */
             createdAt: string;
@@ -5712,6 +5863,11 @@ export interface components {
             type: "DOOR" | "WINDOW" | "OPENING";
             /** @description metres */
             width: number;
+        };
+        SurfaceColorsInputDto: {
+            ceiling?: string;
+            floor?: string;
+            walls?: components["schemas"]["WallColorInputDto"][];
         };
         SurfaceSpecDto: {
             /** @default 2 */
@@ -5926,6 +6082,8 @@ export interface components {
         UpdateProxyMeshDto: {
             /** @enum {string} */
             anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            /** @description Live canonical capture keys; multipart accepts JSON or comma-separated keys */
+            captureKeys?: string[];
             categoryId?: Record<string, never> | null;
             /** @description Stable code, e.g. "koltuk-box-soft" */
             code?: string;
@@ -5946,6 +6104,8 @@ export interface components {
             widthMinCm?: number;
         };
         UpdateRoomDto: {
+            /** Format: date-time */
+            baseUpdatedAt?: string;
             /** @description Replaces the dropped ceiling rectangle (empty array removes it) */
             ceilingAreas?: {
                 depth: number;
@@ -6155,6 +6315,10 @@ export interface components {
         };
         VerifyEmailDto: {
             token: string;
+        };
+        WallColorInputDto: {
+            colorHex: string;
+            wallIndex: number;
         };
         WarnDto: {
             /** @description Sent to the person. */
@@ -7660,6 +7824,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description JSON array or comma-separated canonical capture keys */
+                    captureKeys?: string;
                     /** Format: binary */
                     file: string;
                 };
@@ -10279,6 +10445,25 @@ export interface operations {
             };
         };
     };
+    ProxyMeshesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyMeshResponse"][];
+                };
+            };
+        };
+    };
     SharingController_publicShare_v1: {
         parameters: {
             query?: never;
@@ -10514,6 +10699,58 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateRoomDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomsController_confirmCaptureCheck_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmCaptureCheckDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomsController_retypeCapturedObject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                objectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetypeCapturedObjectDto"];
             };
         };
         responses: {

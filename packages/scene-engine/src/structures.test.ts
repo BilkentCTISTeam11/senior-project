@@ -326,6 +326,14 @@ describe('scene validation with structures', () => {
     }) as unknown as SceneDocument;
   const withColumn = { ...room, structures: [column()] };
 
+  it('capture columns block placement exactly like configurator columns', () => {
+    const placed = scene([{ id: 'sofa', productId: 'sofa', x: 2, z: 1.5 }]);
+    const configured = validateScene(withColumn, placed, products, { skipWalkway: true });
+    const captured = validateScene({ ...withColumn, source: 'CAPTURE', originClass: 'A' }, placed, products, { skipWalkway: true });
+    expect(captured.issues).toEqual(configured.issues);
+    expect(captured.issues.some((issue) => issue.code === 'STRUCTURE_COLLISION')).toBe(true);
+  });
+
   it('blocks a floor or ceiling item inside a column, not a rug or an item beside it', () => {
     const result = validateScene(
       withColumn,

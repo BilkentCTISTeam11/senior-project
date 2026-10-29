@@ -1,6 +1,7 @@
 export * from './polygon';
 export * from './offset';
 export * from './geometry';
+export * from './headroom';
 export * from './raisedAreas';
 export * from './ceilingAreas';
 export * from './structures';
@@ -33,3 +34,9 @@ export * from './surfaceBindings';
 
 export * from './surfacePlacement';
 export * from './surfaces';
+export * from './captureClassify';
+
+export * from './capturedEdits';
+
+export * from './proxyPicker';
+export * from './captureChecks';

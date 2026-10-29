@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest';
+import { CapturedObjectSchema, effectiveAnchor, retypeCapturedObject } from './index';
+const object = CapturedObjectSchema.parse({
+  id: 'scan',
+  category: 'sofa',
+  rawCategory: 'storage',
+  source: 'ROOMPLAN',
+  anchor: 'FLOOR',
+  colorHex: '#123456',
+  width: 1,
+  depth: 1,
+  height: 1,
+  position: { x: 1, y: 0, z: 1 },
+  rotationY: 0.2,
+});
+it('canonicalizes a legacy label, preserving the scan and compatible anchor; exact no-op retains reference', () => {
+  const next = retypeCapturedObject(object, 'seating.sofa');
+  expect(next).toEqual({ ...object, category: 'seating.sofa', userCorrected: true });
+  expect(retypeCapturedObject(next, next.category)).toBe(next);
+});
+it('clears only incompatible scanned anchors and rejects incompatible MANUAL anchors', () => {
+  expect(retypeCapturedObject(object, 'structure.bulkhead')).toEqual({
+    ...object,
+    anchor: undefined,
+    category: 'structure.bulkhead',
+    userCorrected: true,
+  });
+  expect(() => retypeCapturedObject({ ...object, source: 'MANUAL' }, 'structure.bulkhead')).toThrow(
+    'manual object anchor',
+  );
+  expect(object.anchor).toBe('FLOOR');
+});
+it.each([
+  'unknown',
+  'sofa',
+  'tv_unit',
+  'structure.partition',
+  'seating.sofa ',
+  'SEATING.SOFA',
+  'not.a.key',
+  'openings.door',
+  'surfaces.wall',
+])('rejects non-pickable key %s', (key) => {
+  expect(() => retypeCapturedObject(object, key)).toThrow('live canonical');
+});
+
+it.each(['openings.door', 'surfaces.wall', 'surfaces.floor'])(
+  'rejects retyping a source %s',
+  (category) => {
+    expect(() => retypeCapturedObject({ ...object, category }, 'seating.sofa')).toThrow(
+      'live canonical',
+    );
+  },
+);
+it('keeps a compatible implicit effective anchor explicitly, otherwise uses the new default', () => {
+  const implicit = { ...object, category: 'seating.sofa', anchor: undefined };
+  const next = retypeCapturedObject(implicit, 'climate.air_conditioner');
+  expect(next.anchor).toBe('FLOOR');
+  expect(effectiveAnchor(next)).toBe('FLOOR');
+  const ceiling = retypeCapturedObject(implicit, 'structure.bulkhead');
+  expect(effectiveAnchor(ceiling)).toBe('CEILING');
+  expect(implicit.anchor).toBeUndefined();
+  expect(
+    retypeCapturedObject({ ...implicit, source: 'MANUAL' }, 'climate.air_conditioner').anchor,
+  ).toBe('FLOOR');
+  expect(() =>
+    retypeCapturedObject({ ...implicit, source: 'MANUAL' }, 'structure.bulkhead'),
+  ).toThrow('manual object anchor');
+});

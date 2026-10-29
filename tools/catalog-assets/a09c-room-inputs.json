@@ -1,0 +1,335 @@
+{
+  "schema_version": 1,
+  "rows": [
+    {
+      "source_id": "bathtub-corner",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/bathtub-corner/primary.glb",
+      "source_sha256": "a13a6efad7f675cf44d9d0702d52fb96bf5ee8141b0f502a24bbaa3defd63014",
+      "bounds": {
+        "min": [
+          -0.8184892288576231,
+          0,
+          -0.7766726770033325
+        ],
+        "max": [
+          0.8184892288576231,
+          0.5906426683233934,
+          0.7766726770033325
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "bath_corner"
+    },
+    {
+      "source_id": "bathtub-corner-jet",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/bathtub-corner-jet/primary.glb",
+      "source_sha256": "5a1a3e0985a398b93e504cad83f2bf445a1c611977d0be7a2f4356ef362bf7f3",
+      "bounds": {
+        "min": [
+          -0.663975367445912,
+          0,
+          -0.76304136235572
+        ],
+        "max": [
+          0.663975367445912,
+          0.5459645465522399,
+          0.76304136235572
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "bath_corner"
+    },
+    {
+      "source_id": "cooker-freestanding-white",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/cooker-freestanding-white/primary.glb",
+      "source_sha256": "4467395c0a437f9990e065e0517016e0490ccb0f30ce34cfbaa1166a08e98c79",
+      "bounds": {
+        "min": [
+          -0.36268640868514035,
+          0,
+          -0.36138452246767333
+        ],
+        "max": [
+          0.36268640868514035,
+          1.0776699975358106,
+          0.36138452246767333
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "dishwasher-60",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/dishwasher-60/primary.glb",
+      "source_sha256": "99515f82c0ba5784c26d2180afe6e4cd48d8637e12e68ae62370ae23a05de400",
+      "bounds": {
+        "min": [
+          -0.3006563186645508,
+          0,
+          -0.3197118043899536
+        ],
+        "max": [
+          0.3006563186645508,
+          0.8500000238418579,
+          0.3197118043899536
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "fridge-combi",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/fridge-combi/primary.glb",
+      "source_sha256": "ea72a6f7541c2705bedae748ba68cfefa999562d1bfddf4266e6e47550cae4f3",
+      "bounds": {
+        "min": [
+          -0.31826883152503516,
+          0,
+          -0.30520876584787854
+        ],
+        "max": [
+          0.31826883152503516,
+          1.7399359557274525,
+          0.30520876584787854
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "fridge-french-door",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/fridge-french-door/primary.glb",
+      "source_sha256": "7d575eaef7a64eac406272b984414ba02959ca8eb1aee5e54d41dd93a31df324",
+      "bounds": {
+        "min": [
+          -0.43185333039534646,
+          0,
+          -0.398524671511813
+        ],
+        "max": [
+          0.43185333039534646,
+          1.6683362258905943,
+          0.398524671511813
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "fridge-mini",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/fridge-mini/primary.glb",
+      "source_sha256": "4b894054cbd4e3a0c6ad49093f42e905f76d2224c7d57176df4aba7c38182370",
+      "bounds": {
+        "min": [
+          -0.219870924949646,
+          0,
+          -0.23500001430511475
+        ],
+        "max": [
+          0.219870924949646,
+          0.4999999701976776,
+          0.23500001430511475
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "fridge-side-by-side",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/fridge-side-by-side/primary.glb",
+      "source_sha256": "23844082a24461c3e9f622ffdcacb162858efb9b90d1dbdfb14407db807c5404",
+      "bounds": {
+        "min": [
+          -0.46558213233947754,
+          0,
+          -0.3500000238418579
+        ],
+        "max": [
+          0.46558213233947754,
+          1.78000009059906,
+          0.3500000238418579
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "fridge-single-door",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/fridge-single-door/primary.glb",
+      "source_sha256": "83cc4f10554d69942e3eac6c0dcbbdc1020427a24a26ae06b19188ac2e375f60",
+      "bounds": {
+        "min": [
+          -0.3103994131088257,
+          0,
+          -0.33184167742729187
+        ],
+        "max": [
+          0.3103994131088257,
+          1.6999998092651367,
+          0.33184167742729187
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "fridge-top-freezer",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/fridge-top-freezer/primary.glb",
+      "source_sha256": "bac8a551128f11aa21c101458ebb031fc532a58ca6de5b417f572c8dd2e13132",
+      "bounds": {
+        "min": [
+          -0.29005196690559387,
+          0,
+          -0.28604966402053833
+        ],
+        "max": [
+          0.29005196690559387,
+          1.4500000476837158,
+          0.28604966402053833
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "kitchen_floor"
+    },
+    {
+      "source_id": "microwave-grill-25l",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/microwave-grill-25l/primary.glb",
+      "source_sha256": "4d849f103741a1936dbdb1fb9d3ea6aa2024b3081e4e07fa3c3744c582af78d4",
+      "bounds": {
+        "min": [
+          -0.24154359102249146,
+          0,
+          -0.17481958866119385
+        ],
+        "max": [
+          0.24154359102249146,
+          0.2800000011920929,
+          0.17481958866119385
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": "SURFACE",
+      "scene_kind": "kitchen_counter"
+    },
+    {
+      "source_id": "microwave-solo-20l",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/microwave-solo-20l/primary.glb",
+      "source_sha256": "79b94e0905b742c204d077e1b298182e5cd5df87832a052169cfb43efb08ff47",
+      "bounds": {
+        "min": [
+          -0.22721663117408752,
+          0,
+          -0.15996196866035461
+        ],
+        "max": [
+          0.22721663117408752,
+          0.25999999046325684,
+          0.15996196866035461
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": "SURFACE",
+      "scene_kind": "kitchen_counter"
+    },
+    {
+      "source_id": "toilet-close-coupled",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/toilet-close-coupled/primary.glb",
+      "source_sha256": "a193902e0c24b2ad7644232cf8f0b9920ca1e5d89c967414babb72fa2a76ba04",
+      "bounds": {
+        "min": [
+          -0.19986848321812642,
+          0,
+          -0.33332523209645853
+        ],
+        "max": [
+          0.19986848321812642,
+          0.7394872794203232,
+          0.33332523209645853
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "bath_floor"
+    },
+    {
+      "source_id": "toilet-modern",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/toilet-modern/primary.glb",
+      "source_sha256": "38311360fa706eb058aed824e6838f8c755f73d0cfd5c34330304bd2ae54a7be",
+      "bounds": {
+        "min": [
+          -0.1710646152496338,
+          0,
+          -0.30547305941581726
+        ],
+        "max": [
+          0.1710646152496338,
+          0.800000011920929,
+          0.30547305941581726
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "bath_floor"
+    },
+    {
+      "source_id": "washer-front-white",
+      "source_path": "/home/ulas/catalog-assets/a08b-20261025/final-a01-v1/results/run-01/washer-front-white/primary.glb",
+      "source_sha256": "96981a1146a6e503dfd4a4e152521a608f7ebe785bd7492ef55ae77beb9ad9cd",
+      "bounds": {
+        "min": [
+          -0.2940369946704233,
+          0,
+          -0.2894575013146285
+        ],
+        "max": [
+          0.2940369946704233,
+          0.805313177754785,
+          0.2894575013146285
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "laundry_floor"
+    },
+    {
+      "source_id": "washer-top-load",
+      "source_path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/washer-top-load/primary.glb",
+      "source_sha256": "63680f20a735ccc8f9a184f89eded8683cee2e15810de602b44e0ff82037c49e",
+      "bounds": {
+        "min": [
+          -0.280018150806427,
+          0,
+          -0.2915381193161011
+        ],
+        "max": [
+          0.280018150806427,
+          0.9200000166893005,
+          0.2915381193161011
+        ]
+      },
+      "anchor": "FLOOR",
+      "surface_hint": null,
+      "scene_kind": "laundry_floor"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/results.jsonl",
+      "sha256": "a6cc1b6c43302df720953be2a67d19e6da9f1d9b36379fe91489349600b52e61"
+    },
+    {
+      "path": "/home/ulas/catalog-assets/a08b-20261025/final-a01-v1/results/run-01/results.jsonl",
+      "sha256": "22be4655231f8c204a232f5d83f7c909d4d2e89d634b23909036bb4a115ef1f1"
+    }
+  ]
+}

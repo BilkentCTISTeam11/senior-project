@@ -1,5 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
+import { Queue } from 'bullmq';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
+  retypeCapturedObject,
+  RetypeCapturedObjectError,
   type RoomDocument,
   RoomDocumentSchema,
   CeilingAreaSchema,
@@ -11,6 +16,11 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import {
+  captureStatus,
+  captureFingerprint,
+  captureReportView,
+  type CaptureReport,
+  type CaptureStatus,
   ensureCounterClockwise,
   openingsOverlap,
   reanchorStructures,
@@ -25,6 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
   type CapturedObjectInputDto,
@@ -46,6 +57,8 @@ export interface RoomView {
   area: number;
   ceilingHeight: number;
   document: RoomDocument;
+  captureStatus: CaptureStatus | null;
+  captureReport?: CaptureReport | null;
   designCount: number;
   createdAt: string;
   updatedAt: string;
@@ -57,9 +70,12 @@ export interface RoomView {
  */
 @Injectable()
 export class RoomsService {
+  private readonly log = new Logger(RoomsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
+    @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -85,7 +101,7 @@ export class RoomsService {
       include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
     });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-    return this.view(room, room._count.designs);
+    return this.view(room, room._count.designs, true);
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
@@ -145,22 +161,55 @@ export class RoomsService {
 
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
-    return this.prisma.$transaction(async (tx) => {
-      const active = await tx.userConsent.findFirst({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
-      if (!active && dto.consent !== true) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.' });
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
+        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
+      }
+      const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
+      const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
+      const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
+      if (!current && dto.consent !== true) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.', details: { requiredVersion: this.requiredConsentVersion } });
+      }
+      if (!current && consentVersion < this.requiredConsentVersion) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
+      }
+      const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
+      const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
+      if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
+        && effective < CAPTURE_COLOR_CONSENT_VERSION) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
       }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], [], undefined, [], dto.capturedObjects, tx);
-      if (!active) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE } });
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
+      if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });
+    await this.enqueueCapture(result.id);
+    return result;
   }
 
   async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
+      throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    // Renames must work even for legacy documents and cannot overwrite geometry.
+    if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || dto[key as keyof UpdateRoomDto] === undefined)) {
+      const result = await this.prisma.room.updateMany({
+        where: { id, userId, deletedAt: null },
+        data: { name: dto.name },
+      });
+      if (result.count === 0)
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const room = await this.prisma.room.findFirst({
+        where: { id, userId, deletedAt: null },
+        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      });
+      if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      return this.view(room, room._count.designs);
+    }
     const current = RoomDocumentSchema.parse(existing.document);
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
@@ -217,29 +266,153 @@ export class RoomsService {
       ceilingAreasInput,
       ceilingFrameInput,
       structuresInput,
+      dto.floorPolygon
+        ? current.surfaceColors?.floor || current.surfaceColors?.ceiling
+          ? { floor: current.surfaceColors.floor, ceiling: current.surfaceColors.ceiling }
+          : undefined
+        : current.surfaceColors,
       structureOpenings,
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
     );
+    // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
+    // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
+    // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
+    const scannedByUser = existing.captureStatus !== null || current.capturedObjects.length > 0;
+    const changed =
+      existing.source === RoomSource.CAPTURE &&
+      scannedByUser &&
+      captureFingerprint(current) !== captureFingerprint(document);
     const room = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.room.updateMany({
+        where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+        data: {
+          ...(changed ? { captureStatus: 'PENDING' as const } : {}),
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          floorPolygon: document.floorPolygon,
+          ceilingHeight,
+          document: document as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (result.count === 0)
+        throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
         await tx.roomOpening.createMany({
           data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })),
         });
       }
-      return tx.room.update({
+      return tx.room.findUniqueOrThrow({
         where: { id },
-        data: {
-          name: dto.name ?? existing.name,
-          floorPolygon: document.floorPolygon,
-          ceilingHeight,
-          document: document as unknown as Prisma.InputJsonValue,
-        },
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
     });
+    if (changed) await this.enqueueCapture(room.id);
     return this.view(room, room._count.designs);
+  }
+
+  async retypeCapturedObject(
+    userId: string,
+    id: string,
+    objectId: string,
+    key: string,
+  ): Promise<RoomView> {
+    const existing = await this.prisma.room.findFirst({
+      where: { id, userId, deletedAt: null },
+      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+    });
+    if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    const current = RoomDocumentSchema.parse(existing.document);
+    const object = current.capturedObjects.find((candidate) => candidate.id === objectId);
+    if (!object)
+      throw new NotFoundException({
+        code: 'CAPTURED_NOT_FOUND',
+        message: 'Captured object not found.',
+      });
+    let next;
+    try {
+      next = retypeCapturedObject(object, key);
+    } catch (error) {
+      if (error instanceof RetypeCapturedObjectError)
+        throw new BadRequestException({ code: error.code, message: error.message });
+      throw error;
+    }
+    if (next === object) return this.view(existing, existing._count.designs);
+    // Do not rebuild geometry: older rooms may fail today's geometry checks.
+    const document = RoomDocumentSchema.parse({
+      ...current,
+      capturedObjects: current.capturedObjects.map((candidate) =>
+        candidate.id === objectId ? next : candidate,
+      ),
+    });
+    const room = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.room.updateMany({
+        where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+        data: { document: document as unknown as Prisma.InputJsonValue, ...(existing.source === RoomSource.CAPTURE ? { captureStatus: 'PENDING' as const } : {}) },
+      });
+      if (result.count === 0)
+        throw new ConflictException({
+          code: 'ROOM_CHANGED',
+          message: 'The room changed. Reload and try again.',
+        });
+      return tx.room.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      });
+    });
+    if (existing.source === RoomSource.CAPTURE) await this.enqueueCapture(id);
+    this.log.log({
+      event: 'captured_object.retyped',
+      roomId: id,
+      objectId,
+      from: object.category,
+      to: key,
+    });
+    return this.view(room, room._count.designs);
+  }
+
+  async confirmCaptureCheck(userId: string, id: string, key: string, checkedAt: string): Promise<RoomView> {
+    await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ source: string; capture_status: CaptureStatus | null; capture_report: CaptureReport | null }[]>`
+        SELECT source, capture_status, capture_report FROM rooms
+        WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL FOR UPDATE`;
+      const row = rows[0];
+      if (!row || row.source !== 'CAPTURE') throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const report = row.capture_report;
+      if (row.capture_status === 'PENDING' || !report || report.checkedAt !== checkedAt)
+        throw new ConflictException({ code: 'CAPTURE_REPORT_CHANGED', message: 'Reload the capture checks and try again.' });
+      const item = report.items.find(item => item.key === key);
+      if (!item) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Capture check not found.' });
+      if (item.severity !== 'ASK' || item.confirmedAt) return;
+      item.confirmedAt = new Date().toISOString();
+      const status = captureStatus(report.items);
+      // Row lock serializes confirmations. A worker's report CAS loses to this write and re-reads.
+      // Raw SQL deliberately leaves updated_at alone (list order and retype guard).
+      await tx.$executeRaw`UPDATE rooms SET capture_status = ${status}::"RoomCaptureStatus",
+        capture_report = ${JSON.stringify(report)}::jsonb WHERE id = ${id}`;
+    });
+    const room = await this.getOwned(userId, id);
+    delete room.captureReport; // Reports are only exposed by GET /rooms/:id.
+    return room;
+  }
+
+  private async enqueueCapture(roomId: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.captureQueue.add('validate-room-capture', { type: 'validate-room-capture', roomId }, {
+          ...ROOM_CAPTURE_JOB_OPTIONS, jobId: `room-capture-${roomId}-${randomUUID()}`,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Capture enqueue timed out')), 1_500);
+        }),
+      ]);
+    } catch {
+      // Saving succeeded. The worker sweep recovers this PENDING row.
+      this.log.warn({ event: 'room_capture.enqueue_failed', roomId });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async remove(userId: string, id: string): Promise<void> {
@@ -271,6 +444,7 @@ export class RoomsService {
     structuresInput: unknown,
     capturedObjectsInput: CapturedObjectInputDto[] = [],
     tx: Prisma.TransactionClient = this.prisma,
+    surfaceColors?: RoomDocument['surfaceColors'],
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
@@ -285,8 +459,9 @@ export class RoomsService {
       ceilingAreasInput,
       ceilingFrameInput,
       structuresInput,
+      surfaceColors,
     );
-    const room = await this.persistDocument(tx, userId, name, document);
+    const room = await this.persistDocument(tx, userId, name, document, source === RoomSource.CAPTURE);
     return this.view(room, 0);
   }
 
@@ -310,6 +485,7 @@ export class RoomsService {
     userId: string,
     name: string,
     document: RoomDocument,
+    pendingCapture = false,
   ) {
     // Opening ids are globally unique rows; copied documents need new ids (remapped in the scene).
     return db.room.create({
@@ -317,6 +493,7 @@ export class RoomsService {
         userId,
         name,
         source: document.source,
+        ...(pendingCapture ? { captureStatus: 'PENDING' as const } : {}),
         originClass: document.originClass,
         floorPolygon: document.floorPolygon,
         ceilingHeight: document.ceilingHeight,
@@ -339,6 +516,7 @@ export class RoomsService {
     ceilingAreasInput: unknown,
     ceilingFrameInput: unknown,
     structuresInput: unknown,
+    surfaceColors?: RoomDocument['surfaceColors'],
     structureOpeningsInput: NonNullable<RoomDocument['structureOpenings']> = [],
     dropOrphanOpenings = false,
   ): RoomDocument {
@@ -462,7 +640,7 @@ export class RoomsService {
     const structureOpenings = dropOrphanOpenings
       ? structureOpeningsInput.filter((o) => structureIds.has(o.structureId))
       : structureOpeningsInput;
-    const document = RoomDocumentSchema.parse({
+    const parsed = RoomDocumentSchema.safeParse({
       schemaVersion: SCHEMA_VERSION,
       source,
       originClass,
@@ -475,8 +653,11 @@ export class RoomsService {
       ceilingFrame: parsedCeilingFrame.data,
       // Omitted when empty, so a room without any stays byte-for-byte what it was before task 40.
       ...(structures.length > 0 ? { structures } : {}),
+      ...(surfaceColors === undefined ? {} : { surfaceColors }),
       ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
     });
+    if (!parsed.success) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Invalid room document.', details: parsed.error.issues });
+    const document = parsed.data;
     const raisedIssues = validateRaisedAreas(document);
     if (raisedIssues.length > 0) {
       throw new BadRequestException({
@@ -563,7 +744,7 @@ export class RoomsService {
     });
   }
 
-  private view(room: Room, designCount: number): RoomView {
+  private view(room: Room, designCount: number, includeReport = false): RoomView {
     const document = RoomDocumentSchema.parse(room.document);
     const poly = document.floorPolygon;
     const area =
@@ -583,6 +764,8 @@ export class RoomsService {
       area: Math.round(area * 100) / 100,
       ceilingHeight: room.ceilingHeight,
       document,
+      captureStatus: room.captureStatus ?? null,
+      ...(includeReport ? { captureReport: room.captureReport ? captureReportView(room.captureReport as unknown as CaptureReport) : null } : {}),
       designCount,
       createdAt: room.createdAt.toISOString(),
       updatedAt: room.updatedAt.toISOString(),
@@ -603,3 +786,11 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** Capture ids are local indices. Preserve malformed values for the existing schema errors. */
+function captureIds(value: unknown): unknown {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value.map((item: unknown) =>
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? { ...item, id: randomUUID() } : item) : value;
+}

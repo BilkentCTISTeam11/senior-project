@@ -55,3 +55,32 @@ no new one added) and released CC0. Regenerate with `pnpm --filter @keyif/api ge
 | `curtain-blackout.glb` | Pleated curtain panel, six alternating-depth folds, opaque | CC0 1.0 (generated) |
 | `curtain-sheer.glb` | Pleated curtain panel, same shape, semi-transparent ("tül") material | CC0 1.0 (generated) |
 | `curtain-patterned.glb` | Pleated curtain panel, deeper folds, opaque | CC0 1.0 (generated) |
+
+## Captured proxy models (M8-13)
+
+Reused seed files: `sofa.glb`, `armchair.glb`, `dining-chair.glb`, `dining-table.glb`, `coffee-table.glb`, `bed.glb`, `nightstand.glb`, `wardrobe.glb`, `bookcase.glb`, `floor-lamp.glb`, `table-lamp.glb`, `rug.glb`, `chandelier.glb`, `pendant.glb`, `wall-sconce.glb`, `mirror.glb`.
+
+The existing seed models are reused with their recorded conversions above. New models below bake source node transforms and per-axis scaling into vertices, with bottom-centre origins and the source +Z front. Materials use plain colours (no textures); fabric is named `Tint`.
+
+| Seed file | Source model | Source URL | Author | Licence | Applied scale factor (x, y, z) |
+| --- | --- | --- | --- | --- | --- |
+| `proxy-meshes/corner-sofa.glb` | `loungeSofaCorner.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(2.551021, 1.956522, 1.683674)` |
+| `proxy-meshes/stool.glb` | `stoolBar.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.506932, 1.494253, 1.740055)` |
+| `proxy-meshes/side-table.glb` | `sideTable.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.935497, 1.300703, 2.272727)` |
+| `proxy-meshes/cabinet.glb` | `bookcaseClosed.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(2.000000, 1.411765, 1.600000)` |
+| `proxy-meshes/shelf.glb` | `bookcaseOpenLow.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(2.750000, 2.250000, 1.360000)` |
+| `proxy-meshes/tv-unit.glb` | `cabinetTelevision.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.875000, 1.774194, 1.600000)` |
+| `proxy-meshes/desk.glb` | `desk.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.633819, 1.951054, 1.529442)` |
+| `proxy-meshes/office-chair.glb` | `chairDesk.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.791312, 1.810402, 1.909010)` |
+| `proxy-meshes/fridge.glb` | `kitchenFridge.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.511628, 1.956522, 2.226531)` |
+| `proxy-meshes/oven.glb` | `kitchenStoveElectric.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.395349, 1.888889, 1.333333)` |
+| `proxy-meshes/cooker.glb` | `kitchenStoveElectric.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.395349, 2.000000, 1.333333)` |
+| `proxy-meshes/washer.glb` | `washer.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.538461, 1.808511, 1.538462)` |
+| `proxy-meshes/toilet.glb` | `toilet.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.279795, 1.773974, 1.466962)` |
+| `proxy-meshes/basin.glb` | `bathroomSink.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.764706, 1.517857, 1.724138)` |
+| `proxy-meshes/vanity.glb` | `bathroomCabinet.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(3.478261, 2.179487, 3.846154)` |
+| `proxy-meshes/bathtub.glb` | `bathtub.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.672269, 1.428571, 3.035714)` |
+| `proxy-meshes/shower.glb` | `shower.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(1.602016, 1.919503, 1.546945)` |
+| `proxy-meshes/plant.glb` | `pottedPlant.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(2.593614, 1.834815, 2.277792)` |
+
+The Furniture Kit has no dishwasher model; that kind keeps the box fallback until the team adds one.

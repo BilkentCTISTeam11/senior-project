@@ -35,3 +35,6 @@ test-results/
 
 # Claude Code local files
 .claude/
+
+# Private local on-device detector weights (dev experiment)
+apps/mobile/modules/capabilities/ios/Detector/

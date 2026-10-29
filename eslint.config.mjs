@@ -45,6 +45,29 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {
+    // A-track catalogue asset tooling (standalone Node scripts run on the asset server, outside the workspaces):
+    // Node globals, and the stylistic rules that the one-off scripts do not follow stay off for this folder only.
+    files: ['tools/catalog-assets/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        structuredClone: 'readonly',
+        AbortSignal: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': 'off',
+      'no-empty': 'off',
+      'preserve-caught-error': 'off',
+    },
+  },
+  {
     // Reviewed Node runner scripts (CommonJS): Node globals, require() allowed.
     files: ['**/*.cjs'],
     languageOptions: {

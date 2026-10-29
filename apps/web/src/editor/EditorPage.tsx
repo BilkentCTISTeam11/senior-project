@@ -10,6 +10,7 @@ import { useEditorStore } from './editor.store';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
+import { useEditorDeepLink } from './useEditorDeepLink';
 import { usePlaceProduct } from './usePlaceProduct';
 import { toErrorText } from '../lib/errorText';
 
@@ -30,6 +31,7 @@ export function EditorPage() {
   const save = useSaveDesign(designId);
   const store = useEditorStore();
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && !s.readOnly);
+  useEditorDeepLink(designId, loaded);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);

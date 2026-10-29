@@ -15,9 +15,10 @@ export interface RawScanRecord {
 export interface RawScanEntry extends RawScanRecord {
   /** Unavailable if the protected JSON cannot be read or has no recognized version. */
   version: 1 | 2 | null;
-  summary?: { walls: number; openings: number; objects: number };
+  summary?: { walls: number; openings: number; objects: number; marks?: number };
 }
 interface RawScansModule {
+  stripRoomScanColors?: (ownerKey: string, id: string) => Promise<void>;
   listRoomScans?: (ownerKey: string) => Promise<RawScanEntry[]>;
   roomScanFileURL?: (ownerKey: string, id: string) => Promise<string>;
   deleteRoomScan?: (ownerKey: string, id: string) => Promise<void>;
@@ -27,6 +28,12 @@ function native() {
   return Platform.OS === 'ios'
     ? requireOptionalNativeModule<RawScansModule>('KeyifCapabilities')
     : null;
+}
+export async function stripRoomScanColors(ownerKey: string, id: string): Promise<void> {
+  const module = native();
+  if (Platform.OS === 'ios' && !module?.stripRoomScanColors) throw new Error('UNSUPPORTED');
+  await module?.stripRoomScanColors?.(ownerKey, id);
+  await queryClient.invalidateQueries({ queryKey: ['rawScans', ownerKey] });
 }
 export function listRoomScans(ownerKey: string): Promise<RawScanEntry[]> {
   return native()?.listRoomScans?.(ownerKey) ?? Promise.resolve([]);
