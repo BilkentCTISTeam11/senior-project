@@ -15,13 +15,15 @@ import { inlineLayoutRunner, ProposalPipeline } from './propose/pipeline';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
 import { StyleVocabularyService } from './propose/style-vocabulary.service';
+import { RoomDraftController } from './room-draft/room-draft.controller';
+import { RoomDraftService } from './room-draft/room-draft.service';
 
 @Module({
   imports: [CatalogModule, RoomsModule, RateLimitModule],
-  controllers: [AiProposeController],
+  controllers: [AiProposeController, RoomDraftController],
   providers: [
     AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
-    StyleVocabularyService, AiProposeService,
+    StyleVocabularyService, AiProposeService, RoomDraftService,
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
     {
       provide: ProposalPipeline,

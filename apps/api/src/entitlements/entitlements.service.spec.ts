@@ -284,3 +284,25 @@ describe('AI proposal allowance', () => {
     expect(f.db.$transaction).not.toHaveBeenCalled();
   });
 });
+
+describe('AI room draft entitlement (AI-05)', () => {
+  it('needs only an AI-enabled plan: no allowance check and no allowance write', async () => {
+    const f = fixture({ remaining: 0 });
+    await expect(f.service.assertUser('u1', 'ai.propose')).rejects.toBeInstanceOf(QuotaExceededException);
+    await expect(f.service.assertUser('u1', 'ai.room.draft')).resolves.toBeUndefined();
+    expect(f.tx.userSubscription.updateMany).not.toHaveBeenCalled();
+    expect(f.tx.aiProposalReceipt.create).not.toHaveBeenCalled();
+    expect(f.subs()[0]!.aiAllowanceRemaining).toBe(0);
+  });
+
+  it('a plan without AI is FEATURE_NOT_IN_PLAN', async () => {
+    const f = fixture();
+    f.subs()[0]!.plan.aiEnabled = false;
+    await expect(f.service.assertUser('u1', 'ai.room.draft')).rejects.toBeInstanceOf(FeatureNotInPlanException);
+  });
+
+  it.each(['ADMIN', 'VENDOR_USER'])('%s is refused even though the default plan has AI on (mirrors consumeAiProposal)', async (role) => {
+    const f = fixture({ legacy: true, role });
+    await expect(f.service.assertUser('u1', 'ai.room.draft')).rejects.toBeInstanceOf(FeatureNotInPlanException);
+  });
+});

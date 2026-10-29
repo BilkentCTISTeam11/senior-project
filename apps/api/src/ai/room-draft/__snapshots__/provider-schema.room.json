@@ -1,0 +1,202 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "shapeKind": {
+      "type": "string",
+      "enum": [
+        "POLYGON",
+        "RECT"
+      ]
+    },
+    "width": {
+      "type": "number"
+    },
+    "depth": {
+      "type": "number"
+    },
+    "vertices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ceilingHeight": {
+      "type": "number"
+    },
+    "openings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "DOOR",
+              "OPENING",
+              "WINDOW"
+            ]
+          },
+          "compass": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "E",
+              "N",
+              "S",
+              "W"
+            ]
+          },
+          "edge": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "sillHeight": {
+            "type": "number"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "CENTRED",
+              "DEFAULT",
+              "FROM_END",
+              "FROM_START",
+              "NEAR_END",
+              "NEAR_START",
+              "ROOM_CENTRE"
+            ]
+          },
+          "distance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "compass",
+          "edge",
+          "width",
+          "height",
+          "sillHeight",
+          "placement",
+          "distance"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "structures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "COLUMN",
+              "WALL"
+            ]
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "RECT",
+              "ROUND"
+            ]
+          },
+          "compass": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "E",
+              "N",
+              "S",
+              "W"
+            ]
+          },
+          "edge": {
+            "type": "integer"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "CENTRED",
+              "DEFAULT",
+              "FROM_END",
+              "FROM_START",
+              "NEAR_END",
+              "NEAR_START",
+              "ROOM_CENTRE"
+            ]
+          },
+          "distance": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "inset": {
+            "type": "number"
+          },
+          "length": {
+            "type": "number"
+          },
+          "thickness": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "shape",
+          "compass",
+          "edge",
+          "placement",
+          "distance",
+          "size",
+          "inset",
+          "length",
+          "thickness"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 160
+      }
+    }
+  },
+  "required": [
+    "name",
+    "shapeKind",
+    "width",
+    "depth",
+    "vertices",
+    "ceilingHeight",
+    "openings",
+    "structures",
+    "notes"
+  ],
+  "additionalProperties": false
+}

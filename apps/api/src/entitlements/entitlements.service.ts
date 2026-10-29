@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
 export type UserAction =
-  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose';
+  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose' | 'ai.room.draft';
 export type VendorAction = 'listing.activate';
 
 export interface AiProposalContext {
@@ -136,6 +136,13 @@ export class EntitlementsService {
           throw new QuotaExceededException(action, { used: 0, limit: 0 });
         }
         return;
+      case 'ai.room.draft': {
+        // AI-05: a draft needs a plan with AI enabled but never touches the proposal allowance. Non-customer accounts
+        // read the default plan's flags, so the role is checked here too (mirrors consumeAiProposal).
+        const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
+        if (user.role !== Role.END_USER || !ent.aiEnabled) throw new FeatureNotInPlanException(action);
+        return;
+      }
     }
   }
 
