@@ -1,9 +1,9 @@
 # CV3-00 — Made-to-measure furniture and built-in kitchens: plan
 
-Status: plan rev 2, 2026-10-29. Rev 1 had an independent architect review
+Status: plan rev 3, 2026-10-29 — **approved by the owner**, including every §11 recommendation (Q1–Q9). Rev 1 had an independent architect review
 ([CV3-00-architect-review.md](CV3-00-architect-review.md), APPROVE WITH CHANGES); all findings F1–F12 are accepted
-and applied here (§13). The owner decisions in §0 were taken in this window on 2026-10-29. Next step: the owner
-answers §11, then one spec per phase. No code, ClickUp task or push yet.
+and applied here (§13). The owner decisions in §0 were taken in this window on 2026-10-29. Next step: one spec per
+phase, starting with CV3-01a. No code or push yet.
 Source: `main` 5db35a3 (worktree `renoda-custom-furniture`, branch `feature/custom-furniture-plan`).
 Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 
@@ -18,6 +18,7 @@ Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 | D5 | Module source | **A Renoda standard module line first.** The user designs with it and sends the same design to several capable vendors for quotes. Vendor-own lines come later. |
 | D6 | Quote reply | **A structured quote card** inside messaging (amount, validity, lead time, site-survey flag, note). No payment, no order. |
 | D7 | Kitchen shapes in v1 | **Straight, L and U** runs on walls. Island and peninsula later. |
+| D8 | Q1–Q9 (§11) | **All recommendations accepted** by the owner ("hepsini onaylıyorum"): 3 vendors per request; capability + il/ilçe matching; reference rates until ≥ 3 vendor rate cards, then a median band; free plan 3 open requests, capability free at launch; appliance supply toggle; legal text before CV3-07/08; ClickUp parent + subtasks; platform vendor row for the Renoda line; stable wall edge ids decided with the roomplan window. |
 
 ## 1. Verified current state (what we build on)
 
@@ -313,7 +314,11 @@ checks → local commit. Large phases split further in their spec.
 
 CV3-07 can run in parallel once 01b lands.
 
-## 11. Owner questions (open, each with a recommendation)
+ClickUp (owner OK 2026-10-29): parent `z8tj1hrvfa` "Katalog v3"; subtasks 01a `z8tj1hrvfb`, 01b `z8tj1hrvfc`,
+02 `z8tj1hrvfd`, 03 `z8tj1hrvfe`, 04 `z8tj1hrvff`, 05a `z8tj1hrvfg`, 05b `z8tj1hrvfh`, 06 `z8tj1hrvfj`,
+07 `z8tj1hrvfk`, 08a `z8tj1hrvfm`, 08b `z8tj1hrvfn`, 09 `z8tj1hrvfp`, 10 `z8tj1hrvfq`.
+
+## 11. Owner questions (all recommendations accepted 2026-10-29, D8)
 | # | Question | Recommendation |
 |---|---|---|
 | Q1 | Max vendors per quote request | 3 |
