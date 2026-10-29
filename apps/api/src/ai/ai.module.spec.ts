@@ -1,0 +1,123 @@
+import { getQueueToken } from '@nestjs/bullmq';
+import { Global, Module } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { ASSET_QUEUE } from '@keyif/jobs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AdminCostsController } from '../admin/admin-costs.controller';
+import { AuditService } from '../audit/audit.service';
+import { CatalogModule } from '../catalog/catalog.module';
+import { HomeService } from '../catalog/home.service';
+import { ProductsService } from '../catalog/products.service';
+import { AppConfigService } from '../config/app-config.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { DesignsService } from '../rooms/designs.service';
+import { RoomsModule } from '../rooms/rooms.module';
+import { RoomsService } from '../rooms/rooms.service';
+import { SettingsService } from '../settings/settings.service';
+import { AiModule } from './ai.module';
+import { AiClient } from './ai.client';
+import { AI_LEASE_STORE, AiLeaseService, type AiLeaseStore } from './ai-lease.service';
+import { AiUserThrottlerGuard } from './ai-throttle.guard';
+import { AiUsageService } from './ai-usage.service';
+import { AiUserLimitsService } from './ai-user-limits.service';
+import { CandidateQueryService } from './candidate-query.service';
+import { ProposalPipeline } from './propose/pipeline';
+import { AiProposeController } from './propose/propose.controller';
+import { AiProposeService } from './propose/propose.service';
+import { StyleVocabularyService } from './propose/style-vocabulary.service';
+import { RoomDraftController } from './room-draft/room-draft.controller';
+import { RoomDraftService } from './room-draft/room-draft.service';
+
+/**
+ * S6: boots the REAL AiModule graph (providers, factories, the route guard, the controllers, the exports that
+ * AdminCostsController needs) with Prisma, Redis and the config replaced by fakes, so a DI typo fails here and not at start-up.
+ * RoomsModule and CatalogModule are replaced by stubs that export only what AiModule imports from them (DesignsService,
+ * RoomsService, ProductsService): their own graphs (BullMQ queues, storage, ...) are not what is under test.
+ */
+const config = {
+  isTest: true, isProduction: false, get: () => false, redisUrl: 'redis://127.0.0.1:1',
+  ai: {
+    model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n, leaseTtlSeconds: 120,
+    proposalDailyAttempts: 10, draftDailyLimit: 10, userMonthlyBudgetMicroUsd: 1_000_000n,
+  },
+};
+const prisma = { aiCall: { aggregate: vi.fn(), create: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() }, $queryRaw: vi.fn() };
+const entitlements = { assertUser: vi.fn(), forUser: vi.fn(), aiProposalReceipt: vi.fn(), consumeAiProposal: vi.fn() };
+const store: AiLeaseStore = { acquire: vi.fn(async () => true), renew: vi.fn(async () => true), release: vi.fn(async () => undefined), close: vi.fn(async () => undefined) };
+
+@Global()
+@Module({
+  providers: [
+    { provide: AppConfigService, useValue: config },
+    { provide: PrismaService, useValue: prisma },
+    { provide: EntitlementsService, useValue: entitlements },
+  ],
+  exports: [AppConfigService, PrismaService, EntitlementsService],
+})
+class GlobalFakes {}
+
+@Module({
+  providers: [{ provide: DesignsService, useValue: {} }, { provide: RoomsService, useValue: {} }],
+  exports: [DesignsService, RoomsService],
+})
+class RoomsStub {}
+
+@Module({
+  providers: [{ provide: ProductsService, useValue: {} }, { provide: HomeService, useValue: {} }],
+  exports: [ProductsService, HomeService],
+})
+class CatalogStub {}
+
+describe('AiModule dependency graph (S6)', () => {
+  let moduleRef: TestingModule;
+  beforeAll(async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [GlobalFakes, AiModule],
+      // AdminModule declares AdminCostsController and imports AiModule; its other dependencies are stubbed here.
+      controllers: [AdminCostsController],
+      providers: [
+        { provide: SettingsService, useValue: {} },
+        { provide: AuditService, useValue: {} },
+        { provide: getQueueToken(ASSET_QUEUE), useValue: {} },
+      ],
+    })
+      .overrideModule(RoomsModule).useModule(RoomsStub)
+      .overrideModule(CatalogModule).useModule(CatalogStub)
+      .overrideProvider(AI_LEASE_STORE).useValue(store)
+      .compile();
+  });
+  afterAll(async () => { await moduleRef.close(); });
+
+  it('resolves the propose service, its pipeline and every provider it needs', () => {
+    for (const token of [
+      AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService,
+      StyleVocabularyService, RoomDraftService,
+    ]) {
+      expect(moduleRef.get(token, { strict: false }), String(token)).toBeDefined();
+    }
+    expect(moduleRef.get(ProposalPipeline, { strict: false })).toBeInstanceOf(ProposalPipeline);
+  });
+
+  it('resolves the route guard, with the throttler options and storage of RateLimitModule', () => {
+    expect(moduleRef.get(AiUserThrottlerGuard, { strict: false })).toBeInstanceOf(AiUserThrottlerGuard);
+  });
+
+  it('resolves both AI controllers (AI-04 propose and AI-05 room draft)', () => {
+    expect(moduleRef.get(AiProposeController, { strict: false })).toBeInstanceOf(AiProposeController);
+    expect(moduleRef.get(RoomDraftController, { strict: false })).toBeInstanceOf(RoomDraftController);
+  });
+
+  it('exports AiUsageService (and the rest) to a controller outside the module: AdminCostsController resolves', () => {
+    const controller = moduleRef.get(AdminCostsController);
+    expect(controller).toBeInstanceOf(AdminCostsController);
+    expect(controller['aiUsage']).toBe(moduleRef.get(AiUsageService, { strict: false }));
+  });
+
+  it('wires the lease service to the (fake) store and shuts it down with the module, no Redis involved', async () => {
+    const lease = await moduleRef.get(AiLeaseService, { strict: false }).acquire('user:u1');
+    expect(store.acquire).toHaveBeenCalledOnce();
+    await lease.release();
+    expect(store.release).toHaveBeenCalledOnce();
+  });
+});

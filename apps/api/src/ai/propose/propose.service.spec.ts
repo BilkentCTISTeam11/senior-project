@@ -1,5 +1,6 @@
 import { emptyScene } from '@keyif/scene-schema';
 import { describe, expect, it, vi } from 'vitest';
+import { QuotaExceededException } from '../../entitlements/entitlements.service';
 import { AiHttpException } from '../ai-http';
 import { AiError } from '../ai.errors';
 import { uuid, World } from './__fixtures__/world';
@@ -62,7 +63,7 @@ describe('AiProposeService.propose', () => {
     const h = make();
     const out = await h.service.propose('u1', designId, dto());
     expect(h.order).toEqual([
-      'owned', 'receipt', 'assert:ai.propose', 'assert:design.place', 'pinned', 'lease', 'receipt', 'daily', 'monthly', 'run', 'consume', 'release',
+      'owned', 'receipt', 'assert:ai.propose', 'assert:design.place', 'pinned', 'lease', 'receipt', 'assert:ai.propose', 'daily', 'monthly', 'run', 'consume', 'release',
     ]);
     expect(h.order.indexOf('receipt')).toBeLessThan(h.order.indexOf('assert:ai.propose'));
     expect(h.order.indexOf('lease')).toBeLessThan(h.order.indexOf('daily'));
@@ -139,6 +140,61 @@ describe('AiProposeService.propose', () => {
     const monthly = make({ limits: { monthly: () => { throw new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'x'); } } });
     await expect(monthly.service.propose('u1', designId, dto())).rejects.toMatchObject({ publicCode: 'AI_USER_BUDGET_EXCEEDED' });
     expect(monthly.pipeline.run).not.toHaveBeenCalled();
+  });
+
+  it('S2: the entitlement is asserted again under the lease, before the limits and the first provider call', async () => {
+    const h = make();
+    await h.service.propose('u1', designId, dto());
+    const asserts = h.order.flatMap((step, i) => (step === 'assert:ai.propose' ? [i] : []));
+    expect(asserts).toHaveLength(2);
+    expect(asserts[0]).toBeLessThan(h.order.indexOf('lease'));
+    expect(asserts[1]).toBeGreaterThan(h.order.lastIndexOf('lease'));
+    expect(asserts[1]).toBeLessThan(h.order.indexOf('daily'));
+    expect(asserts[1]).toBeLessThan(h.order.indexOf('run'));
+  });
+
+  it('S2: two requests with two keys and ONE allowance unit: the second never reaches the provider', async () => {
+    // In-memory fakes: a one-at-a-time lease queue and an allowance that is only debited when a proposal is stored.
+    let allowance = 1;
+    const quota = () => new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
+    const h = make();
+    h.entitlements.assertUser.mockImplementation(async (_u: string, action: string) => { if (action === 'ai.propose' && allowance <= 0) throw quota(); });
+    h.entitlements.consumeAiProposal.mockImplementation(async (_u: string, c: unknown, snapshot: unknown) => {
+      if (allowance <= 0) throw quota();
+      allowance -= 1;
+      return { id: `receipt-${(c as { requestKey: string }).requestKey}`, proposalJson: snapshot };
+    });
+    h.entitlements.forUser.mockImplementation(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: allowance }));
+    let holder: Promise<void> = Promise.resolve();
+    let waiting!: () => void;
+    const secondIsWaiting = new Promise<void>((resolve) => { waiting = resolve; });
+    let acquisitions = 0;
+    h.leases.acquire.mockImplementation((async () => {
+      const previous = holder;
+      let free!: () => void;
+      holder = new Promise<void>((resolve) => { free = resolve; });
+      acquisitions += 1;
+      if (acquisitions === 2) waiting();
+      await previous;
+      return { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => { free(); }) };
+    }) as never);
+    let startRun!: () => void;
+    const firstIsRunning = new Promise<void>((resolve) => { startRun = resolve; });
+    let finishRun!: () => void;
+    const mayFinish = new Promise<void>((resolve) => { finishRun = resolve; });
+    h.pipeline.run.mockImplementation(async () => { startRun(); await mayFinish; return core(); });
+
+    const a = h.service.propose('u1', designId, dto({ requestKey: 'key-a' }));
+    await firstIsRunning; // A holds the lease and is inside the pipeline
+    const b = h.service.propose('u1', designId, dto({ requestKey: 'key-b' }));
+    await secondIsWaiting; // B passed the pre-lease checks (allowance still 1) and queues for the lease
+    finishRun();
+    await expect(a).resolves.toMatchObject({ replayed: false, proposalId: 'receipt-key-a', allowance: { remaining: 0 } });
+    await expect(b).rejects.toBeInstanceOf(QuotaExceededException);
+    expect(h.pipeline.run).toHaveBeenCalledTimes(1);
+    expect(h.limits.assertDailyOperations).toHaveBeenCalledTimes(1);
+    expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+    expect(allowance).toBe(0);
   });
 
   it('never debits on a failed pipeline and always releases the lease', async () => {

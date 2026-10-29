@@ -9,7 +9,7 @@ export class AiUsageService {
   private readonly logger = new Logger(AiUsageService.name);
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Sum of billed cost in the UTC calendar month containing `now`. Rows with unknown usage (null) add nothing. */
+  /** Sum of billed cost in the UTC calendar month containing `now`. Rows with unknown usage carry a conservative estimate when the call may have been billed (aborts, timeouts). */
   async monthlySpendMicroUsd(now: Date = new Date()): Promise<bigint> {
     try {
       const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -67,7 +67,7 @@ export class AiUsageService {
     }
   }
 
-  /** Sum of one user's billed cost, all features, in the UTC calendar month containing `now`. Null-cost rows add nothing. */
+  /** Sum of one user's billed cost, all features, in the UTC calendar month containing `now`. Aborted and timed-out calls count at their conservative estimate. */
   async userMonthlySpendMicroUsd(userId: string, now: Date = new Date()): Promise<bigint> {
     try {
       const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -115,7 +115,7 @@ export class AiUsageService {
         outputTokens: call.usage?.outputTokens ?? null,
         cacheReadTokens: call.usage?.cacheReadTokens ?? null,
         cacheWriteTokens: call.usage?.cacheWriteTokens ?? null,
-        costMicroUsd: call.usage ? aiCostMicroUsd(call.model, call.usage) : null,
+        costMicroUsd: call.usage ? aiCostMicroUsd(call.model, call.usage) : (call.estimatedCostMicroUsd ?? null),
         stopReason: call.stopReason, outcome: call.outcome, durationMs: call.durationMs,
         pricingVersion: AI_PRICING_VERSION,
       },

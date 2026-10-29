@@ -292,9 +292,16 @@ exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 0 opt
     "style": {
       "items": {
         "enum": [
+          "bohem",
+          "country",
+          "endüstriyel",
+          "japandi",
           "klasik",
+          "minimalist",
           "modern",
           "rustik",
+          "sandinavyan",
+          "vintage",
         ],
         "type": "string",
       },

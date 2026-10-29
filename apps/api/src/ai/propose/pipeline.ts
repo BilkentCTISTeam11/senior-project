@@ -19,7 +19,7 @@ import {
   type ProposalCore, type ProposeMode, type RationaleReason, type UnplacedCode,
 } from './propose.types';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
-import { safeNote } from './sanitize';
+import { promptText, safeNote } from './sanitize';
 import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
 import { briefMessage, briefPrefix, briefStage, type Brief } from './stages/brief';
 import {
@@ -73,6 +73,7 @@ export interface PipelineInput {
   /** Items the design may still receive, null = unlimited. */
   maxNewItems: number | null;
   /** The cached style vocabulary. */
+  /** Catalogue style tags beyond the curated vocabulary (each used by several vendors); untrusted data. */
   styles: readonly string[];
   /** The save rules repeated on the finished scene (`assertProductRules` + the `design.place` quota); throws on a violation. */
   finalChecks?: (scene: SceneDocument) => Promise<void>;
@@ -125,11 +126,12 @@ export class ProposalPipeline {
       const stage = briefStage(input.styles);
       brief = await runner.run({
         feature: 'brief', effort: 'low', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 2400,
-        systemPrefix: briefPrefix(stage.styles), schema: stage.provider.schema as Record<string, unknown>,
+        systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
           existing: existing.map((e) => existingItemRow(e, baseCatalog.dims)),
-          pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: p.candidate.name, priceTry: p.candidate.price })),
+          pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: promptText(p.candidate.name, 120), priceTry: p.candidate.price })),
+          catalogueStyles: stage.extraStyles.map((t) => promptText(t, 40)).filter(Boolean),
         }),
         parse: (json) => stage.zod.parse(json),
       });
@@ -205,7 +207,7 @@ export class ProposalPipeline {
     } else {
       // ── A5 relations + A6 solve ─────────────────────────────────────────────────────────────────────────────────
       const catalog = await this.ports.catalog.catalogForProductIds([...working.items.map((i) => i.productId), ...objectPicks.map((p) => candidateOf(p).id)]);
-      const nonce = input.operationId.replace(/^prop-/, '').replace(/-/g, '').slice(0, 6);
+      const nonce = input.operationId.replace(/^prop-/, '').replace(/-/g, '').slice(0, 10);
       const instances = this.buildInstances(objectPicks, moved, catalog, nonce);
       for (const inst of instances) instanceOf.set(inst.alias, inst);
       if (instances.length > 0) {

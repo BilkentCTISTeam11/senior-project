@@ -17,6 +17,8 @@ export interface Pick {
 }
 
 export interface Choice { candidateIndex: number; variantIndex: number | null; unitPrice: number }
+/** A choice with the TRY total the slot would cost with it (`summarizeCost` for surfaces, unit price x instances otherwise). */
+export interface PricedChoice extends Choice { total: number }
 
 export const candidateOf = (p: Pick): CompactCandidate => p.candidates[p.candidateIndex]!;
 export const variantIdOf = (p: Pick): string | null => (p.variantIndex === null ? null : candidateOf(p).variants[p.variantIndex]?.id ?? null);
@@ -33,6 +35,24 @@ export function choicesOf(candidates: readonly CompactCandidate[]): Choice[] {
     c.variants.forEach((v, variantIndex) => out.push({ candidateIndex, variantIndex, unitPrice: v.price }));
   });
   return out.sort((a, b) => a.unitPrice - b.unitPrice || a.candidateIndex - b.candidateIndex || (a.variantIndex ?? -1) - (b.variantIndex ?? -1));
+}
+
+const sameChoice = (a: Choice, b: Choice): boolean => a.candidateIndex === b.candidateIndex && a.variantIndex === b.variantIndex;
+
+/**
+ * What the slot costs in TRY with the given choice. A surface slot is priced by the real `summarizeCost` of that single pick
+ * (area, coats and coverage included): unit prices of M2 and LITRE products are not comparable, so 150 TRY/L can cost more or
+ * less than 100 TRY/m2. Object and opening slots are linear in the unit price.
+ */
+export function choiceTotal(roomId: string, room: RoomDocument, pick: Pick, choice: Choice): number {
+  if (pick.slot.kind === 'SURFACE') return pickCost(roomId, room, { ...pick, candidateIndex: choice.candidateIndex, variantIndex: choice.variantIndex });
+  return choice.unitPrice * (pick.instances ?? pick.slot.count);
+}
+
+/** The pick's choices ordered by their TRY total, cheapest first (ties keep the unit-price order, then list order). */
+export function choicesByTotal(roomId: string, room: RoomDocument, pick: Pick): PricedChoice[] {
+  const ordered = choicesOf(pick.candidates).map((ch, i) => ({ ch, i, total: choiceTotal(roomId, room, pick, ch) }));
+  return ordered.sort((a, b) => a.total - b.total || a.i - b.i).map(({ ch, total }) => ({ ...ch, total }));
 }
 
 export function toPriced(c: CompactCandidate): PricedProduct {
@@ -132,7 +152,8 @@ export type BudgetOutcome =
 /**
  * Deterministic budget enforcement (Haiku is never asked about money). While the total is above `max`: take the non-pinned
  * picks in order of lowest priority (ties: higher unit price, then slot id) and move the first one that still has a strictly
- * cheaper choice in its own list to the next cheaper choice. Only when every pick is at its cheapest choice is the
+ * cheaper choice in its own list (by the slot's TRY total, see `choiceTotal`) to the next cheaper choice; `savedTry` is the
+ * difference of those two totals. Only when every pick is at its cheapest choice is the
  * non-mustHave pick of lowest priority dropped (`OVER_BUDGET`). Nothing left to change is `ok: false`.
  */
 export function enforceBudget(roomId: string, room: RoomDocument, input: readonly Pick[], max: number): BudgetOutcome {
@@ -147,13 +168,16 @@ export function enforceBudget(roomId: string, room: RoomDocument, input: readonl
     let changed = false;
     // 1. Downgrade: the lowest-priority pick that still has a strictly cheaper choice moves to the next cheaper one.
     for (const pick of order) {
-      const cheaper = choicesOf(pick.candidates).filter((ch) => ch.unitPrice < unitPriceOf(pick) - 1e-9).at(-1);
+      const choices = choicesByTotal(roomId, room, pick);
+      const here: Choice = { candidateIndex: pick.candidateIndex, variantIndex: pick.variantIndex, unitPrice: unitPriceOf(pick) };
+      const hereTotal = choices.find((ch) => sameChoice(ch, here))?.total ?? choiceTotal(roomId, room, pick, here);
+      // "Cheaper" is judged by the slot's TRY total, so a LITRE/M2 mix can never move a slot to a dearer choice.
+      const cheaper = choices.filter((ch) => ch.total < hereTotal - 1e-9).at(-1);
       if (!cheaper) continue;
       const from = candidateOf(pick);
-      const before = unitPriceOf(pick);
       const next: Pick = { ...pick, candidateIndex: cheaper.candidateIndex, variantIndex: cheaper.variantIndex };
       picks = picks.map((p) => (p === pick ? next : p));
-      downgrades.push({ slotId: pick.slot.slotId, fromProductId: from.id, toProductId: candidateOf(next).id, savedTry: Math.round((before - cheaper.unitPrice) * (pick.instances ?? pick.slot.count) * 100) / 100 });
+      downgrades.push({ slotId: pick.slot.slotId, fromProductId: from.id, toProductId: candidateOf(next).id, savedTry: Math.round((hereTotal - cheaper.total) * 100) / 100 });
       changed = true;
       break;
     }

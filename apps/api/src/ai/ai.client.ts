@@ -104,10 +104,12 @@ export class AiClient {
     const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control: { type: 'ephemeral' as const } }];
     const options = { signal: request.signal };
     const output_config = { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort };
+    let countedInputTokens: number;
     try {
       const count = await sdk.messages.countTokens({ model, system, messages: input.messages, output_config }, options);
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       if (count.input_tokens > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
+      countedInputTokens = count.input_tokens;
     } catch (error) {
       throw this.mapError(error, request.signal);
     }
@@ -128,6 +130,9 @@ export class AiClient {
         await this.usage.record({
           operationId: input.operationId, userId: input.userId, vendorId: input.vendorId,
           feature: input.feature, model, usage: null, stopReason: null,
+          // The provider may have billed what it generated before the abort/timeout, so book the worst case from the
+          // counted input and `max_tokens` (S1); otherwise these rows would escape every spend cap.
+          ...(this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: this.worstCaseCost(model, countedInputTokens, input.maxTokens) } : {}),
           // N-4: a client cancellation may still be billed, but is not a provider fault.
           outcome: mapped.code === 'AI_ABORTED' ? 'aborted' : 'provider_error',
           durationMs: Math.max(0, Math.round(performance.now() - started)),
@@ -171,6 +176,16 @@ export class AiClient {
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
     return { data: data as T, callId, model, durationMs };
+  }
+
+  /** Rejections the provider answers before doing any work are never billed; everything else (abort, timeout, loss) may be. */
+  private mayHaveBeenBilled(error: AiError): boolean {
+    return !['AI_RATE_LIMITED', 'AI_PROVIDER_AUTH', 'AI_PROVIDER_REQUEST'].includes(error.code);
+  }
+
+  /** The counted prompt priced as a cache write (the dearest input rate) plus the whole `maxTokens` as output. */
+  private worstCaseCost(model: string, inputTokens: number, maxTokens: number): bigint {
+    return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: inputTokens });
   }
 
   private mapError(error: unknown, signal?: AbortSignal): AiError {

@@ -196,10 +196,25 @@ export const COLOUR_VOCABULARY: readonly [string, ...string[]] = [
   'siyah', 'taş', 'terracotta', 'yeşil',
 ];
 
-/** Used when the catalogue has no style tags yet, so the enum is never empty. Sorted. */
+/**
+ * The fixed, curated style vocabulary (closed enum, in code, sorted). It is the ONLY style list that is written into the
+ * trusted system prompt. Vendor `style_tags` never define it: a tag may extend the output enum only when at least
+ * `MIN_VENDORS_FOR_STYLE` distinct vendors use it, and then it is shown to the model inside the untrusted data block only.
+ */
 export const DEFAULT_STYLE_VOCABULARY: readonly [string, ...string[]] = [
   'klasik', 'minimalist', 'modern', 'rustik', 'sandinavyan', 'endüstriyel', 'bohem', 'country', 'japandi', 'vintage',
 ].sort() as [string, ...string[]];
+
+/** Distinct vendors that must use a catalogue style tag before it may extend the curated vocabulary. */
+export const MIN_VENDORS_FOR_STYLE = 3;
+/** Plain words only: letters, digits, spaces and hyphens, at most 30 characters. */
+export const PLAIN_STYLE_TAG = /^[\p{L}\p{N}][\p{L}\p{N} -]{0,29}$/u;
+
+/** Curated vocabulary plus the plain extra tags (normalised, de-duplicated), sorted: the closed enum of the brief stage. */
+export function allowedStyles(extra: readonly string[]): [string, ...string[]] {
+  const plain = extra.map((t) => t.normalize('NFKC').trim().toLowerCase()).filter((t) => PLAIN_STYLE_TAG.test(t));
+  return [...new Set([...DEFAULT_STYLE_VOCABULARY, ...plain])].sort() as [string, ...string[]];
+}
 
 /**
  * The plain-paint wall keys (`group: 'paint'`) of the editor's material list (`apps/web/src/editor/materials.ts`); the spec

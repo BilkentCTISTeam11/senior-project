@@ -16,6 +16,36 @@ describe('AiUsageService', () => {
     await service.record({ ...call, usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 100, cacheWriteTokens: 0 }, outcome: 'success' });
     expect(create.mock.calls[1]![0].data.costMicroUsd).toBe(3n);
   });
+  it('S1: books the estimate of an aborted call as its cost, and a measured usage always wins over it', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'call1' });
+    const service = new AiUsageService({ aiCall: { create } } as unknown as PrismaService);
+    await service.record({ ...call, outcome: 'aborted', estimatedCostMicroUsd: 63n });
+    expect(create.mock.calls[0]![0].data).toMatchObject({ inputTokens: null, outputTokens: null, costMicroUsd: 63n, outcome: 'aborted' });
+    await service.record({ ...call, estimatedCostMicroUsd: 999n, usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 100, cacheWriteTokens: 0 }, outcome: 'success' });
+    expect(create.mock.calls[1]![0].data.costMicroUsd).toBe(3n);
+  });
+  it('S1: an aborted call with an estimate is seen by the per-proposal, per-user and global sums', async () => {
+    type Row = { operationId: string; userId?: string; costMicroUsd: bigint | null; createdAt: Date; feature: string; outcome: string };
+    const rows: Row[] = [];
+    const prisma = {
+      aiCall: {
+        create: vi.fn(async ({ data }: { data: Row }) => { rows.push({ ...data, createdAt: new Date() }); return { id: `c${rows.length}` }; }),
+        findMany: vi.fn(async ({ where }: { where: { operationId: string } }) => rows.filter((r) => r.operationId === where.operationId)
+          .map((r) => ({ ...r, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, durationMs: 1 }))),
+        aggregate: vi.fn(async ({ where }: { where: { userId?: string } }) => ({
+          _sum: { costMicroUsd: rows.filter((r) => where.userId === undefined || r.userId === where.userId).reduce<bigint | null>((n, r) => (r.costMicroUsd === null ? n : (n ?? 0n) + r.costMicroUsd), null) },
+        })),
+      },
+    };
+    const service = new AiUsageService(prisma as unknown as PrismaService);
+    await service.record({ ...call, operationId: 'op-a', userId: 'u1', outcome: 'aborted', estimatedCostMicroUsd: 3_000n });
+    await service.record({ ...call, operationId: 'op-a', userId: 'u1', outcome: 'success', usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 100, cacheWriteTokens: 0 } });
+    await service.record({ ...call, operationId: 'op-b', userId: 'u2', outcome: 'provider_error' }); // rejected up front: not billed, stays null
+    expect((await service.operationUsage('op-a')).costMicroUsd).toBe(3_003n);
+    expect(await service.userMonthlySpendMicroUsd('u1')).toBe(3_003n);
+    expect(await service.userMonthlySpendMicroUsd('u2')).toBe(0n);
+    expect(await service.monthlySpendMicroUsd()).toBe(3_003n);
+  });
   it('logs only sanitized correlation metadata and fails closed', async () => {
     const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {

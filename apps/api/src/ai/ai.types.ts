@@ -64,6 +64,11 @@ export interface AiCallRecord {
   feature: AiFeature;
   model: string;
   usage: AiUsage | null;
+  /**
+   * Conservative worst-case cost booked when the provider may have billed a call whose usage is unknown (abort, timeout,
+   * connection loss after the request was sent). Only used while `usage` is null, so every spend cap still sees the call.
+   */
+  estimatedCostMicroUsd?: bigint;
   stopReason: string | null;
   outcome: AiOutcome;
   durationMs: number;

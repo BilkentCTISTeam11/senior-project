@@ -35,7 +35,7 @@ export function normaliseBrief(raw: string): string {
  * `POST /designs/:id/ai/propose`: authentication-side orchestration around the pipeline: ownership, idempotency (replay by
  * `requestKey`), entitlement, per-user lease and limits, receipt and allowance. The effects happen in this order, and
  * nothing before "lease and limits" costs money: ownership -> hash -> replay -> version check -> entitlement -> baseline ->
- * pinned -> lease -> replay re-check -> user limits -> first provider call.
+ * pinned -> lease -> replay re-check -> entitlement again (S2) -> user limits -> first provider call.
  */
 @Injectable()
 export class AiProposeService {
@@ -98,7 +98,9 @@ export class AiProposeService {
       throw new BadRequestException({ code: 'NOTHING_TO_PLACE', message: 'Pin a product or allow moving your own items.' });
     }
     const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? working.items.length : 0;
-    if (moved + (maxNewItems === null ? pinnedIds.length : Math.min(maxNewItems, 30)) > 64) {
+    // PLACE_ONLY adds exactly the pinned products; the other modes may add as many as the plan and the 30-item cap allow.
+    const newItems = dto.mode === 'PLACE_ONLY' ? pinnedIds.length : (maxNewItems === null ? pinnedIds.length : Math.min(maxNewItems, 30));
+    if (moved + newItems > 64) {
       throw new AiProposalFailedException('TOO_MANY_ITEMS', { items: moved });
     }
 
@@ -116,6 +118,10 @@ export class AiProposeService {
     try {
       const again = await this.replayOf(userId, identity);
       if (again) return again;
+      // S2: the entitlement and the allowance were read before the lease. Another request of this user may have run and
+      // debited while we waited, so check again here, before the first provider call: a paid proposal that can no longer
+      // be charged must not start.
+      await this.entitlements.assertUser(userId, 'ai.propose');
       await this.limits.assertDailyOperations(userId, PROPOSAL_FEATURES, this.config.ai.proposalDailyAttempts, 'AI_DAILY_LIMIT');
       await this.limits.assertUserMonthlyBudget(userId, PROPOSE_COST_CAP_MICRO_USD);
       if (closeSignal?.aborted) throw new AiError('AI_ABORTED');

@@ -130,6 +130,21 @@ describe('AiClient SDK boundary', () => {
     expect(record.mock.calls[0]![0]).toMatchObject({ usage: null, stopReason: null,
       outcome: name === 'APIUserAbortError' ? 'aborted' : 'provider_error' });
   });
+  it.each([
+    ['APIUserAbortError', 'aborted', true], ['APIConnectionTimeoutError', 'provider_error', true],
+    ['APIConnectionError', 'provider_error', true], ['APIError', 'provider_error', true],
+    ['RateLimitError', 'provider_error', false], ['AuthenticationError', 'provider_error', false],
+    ['BadRequestError', 'provider_error', false],
+  ] as const)('S1: %s books a worst-case cost only when the provider may have billed it', async (name, outcome, billed) => {
+    const error = new mock.errors[name]('x'); error.status = name === 'APIError' ? 503 : 400;
+    mock.create.mockRejectedValue(error);
+    await expect(client.generate(request())).rejects.toBeInstanceOf(AiError);
+    const row = record.mock.calls[0]![0];
+    expect(row).toMatchObject({ usage: null, outcome });
+    // 100 counted input tokens as cache write (125) + 100 max output tokens (500), rounded up: ceil(62_500 / 1000).
+    if (billed) expect(row.estimatedCostMicroUsd).toBe(63n);
+    else expect(row.estimatedCostMicroUsd).toBeUndefined();
+  });
   it('keeps the provider error when the accounting write fails on the provider-error path (S-5)', async () => {
     const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {

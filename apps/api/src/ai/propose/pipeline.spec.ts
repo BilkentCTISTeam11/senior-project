@@ -147,7 +147,7 @@ describe('ProposalPipeline FULL_ROOM', () => {
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 30_000 } }));
     const sehpa = out.slots.find((s) => s.category === 'sehpa')!;
     expect(sehpa.itemIds).toHaveLength(2);
-    expect(sehpa.itemIds.map((id) => id.replace(/^ai-[0-9a-f]{6}-/, ''))).toEqual([`${sehpa.slotId}-1`, `${sehpa.slotId}-2`]);
+    expect(sehpa.itemIds.map((id) => id.replace(/^ai-[0-9a-f]{10}-/, ''))).toEqual([`${sehpa.slotId}-1`, `${sehpa.slotId}-2`]);
 
     const dup = rig({ ...happy(), relations: (req) => {
       const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
@@ -228,6 +228,21 @@ describe('modes', () => {
     expect(out.scene.baseboard).toBeUndefined();
     expect(out.scene.lighting.preset).toBe('DAYLIGHT');
     expect(out.slots[0]).toMatchObject({ slotId: 'p1', status: 'PLACED', productId: sofa.id });
+  });
+
+  it('S4: a pinned product name reaches A1 only through promptText (contact-like text stripped, clamped)', async () => {
+    let sent = '';
+    const r = rig({ ...happy(), brief: (request) => { sent = (request.messages[0]!.content[1] as { text: string }).text; return briefOut(); } });
+    const sofa = r.world.product('kanepe', 1);
+    const found = (await r.world.candidates.candidatesFor({ slotId: 'x', category: 'kanepe', kind: 'OBJECT', style: [], colour: [], material: [], priceMax: 99999 }, { room: r.world.room })).candidates.find((c) => c.id === sofa.id)!;
+    const evil = `Rahat Kanepe 0532 123 45 67 www.promo.com a@b.co @shop ${'x'.repeat(300)}`;
+    const pinned: PinnedProduct[] = [{ id: sofa.id, categorySlug: 'kanepe', candidate: { ...found, name: evil } }];
+    await r.pipeline.run(r.input({ pinned }));
+    const data = JSON.parse(sent.split('\n')[1]!) as { pinned: { name: string }[] };
+    expect(data.pinned).toHaveLength(1);
+    expect(data.pinned[0]!.name).toContain('Rahat Kanepe');
+    expect(sent).not.toMatch(/0532|promo|a@b\.co|@shop/);
+    expect(data.pinned[0]!.name.length).toBeLessThanOrEqual(120);
   });
 
   it('PLACE_ONLY with allowMoveManual moves existing items as aliases of their own ids', async () => {

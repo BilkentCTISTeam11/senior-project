@@ -2,7 +2,7 @@ import { summarizeCost } from '@keyif/scene-engine';
 import { describe, expect, it } from 'vitest';
 import { World, toCandidate, uuid } from './__fixtures__/world';
 import {
-  choicesOf, enforceBudget, minimumTotal, proposalTotal, scratchScene, surfaceAreaOf, surfaceUnitWindow, toPriced, unitBudgets, type Pick,
+  choiceTotal, choicesByTotal, choicesOf, enforceBudget, minimumTotal, proposalTotal, scratchScene, surfaceAreaOf, surfaceUnitWindow, toPriced, unitBudgets, type Pick,
 } from './budget';
 import type { PlanSlot } from './slots';
 import { DEFAULT_BUDGET_SHARE } from './vocabulary';
@@ -109,5 +109,51 @@ describe('enforceBudget', () => {
     const c = choicesOf(list);
     expect(c.map((x) => x.unitPrice)).toEqual([...c.map((x) => x.unitPrice)].sort((a, b) => a - b));
     expect(c.length).toBe(1 + 2 + 1 + 2 + 1);
+  });
+  describe('S5: a surface slot with mixed M2 and LITRE candidates is compared by TRY total', () => {
+    const paint = w.products.filter((p) => p.category === 'boya').map(toCandidate)[1]!;
+    const parke = w.products.filter((p) => p.category === 'parke').map(toCandidate)[0]!;
+    // A paint at 600 TRY/L covers 10 m2 per litre with 2 coats, so it costs 120 TRY/m2; a 150 TRY/m2 product costs more
+    // although its unit price is far lower.
+    const dear = { ...paint, id: uuid(901), name: 'Pahalı Boya', price: 600 };
+    const m2 = { ...parke, id: uuid(902), name: 'Duvar Kaplama', target: 'WALL' as const, price: 150 };
+    const wallPick = (candidateIndex: number): Pick => ({
+      slot: { slotId: 's1', category: 'boya', kind: 'SURFACE', layer: 'WALL', surfaceTarget: 'WALL', count: 1, priority: 3, mustHave: true } as PlanSlot,
+      candidates: [m2, dear], candidateIndex, variantIndex: null, pinned: false,
+    });
+    const area = surfaceAreaOf(wallPick(0).slot, room);
+
+    it('orders the choices by their real TRY total, not by unit price', () => {
+      expect(choicesOf([m2, dear]).map((c) => c.unitPrice)).toEqual([150, 600]);
+      const byTotal = choicesByTotal(roomId, room, wallPick(0));
+      expect(byTotal.map((c) => c.candidateIndex)).toEqual([1, 0]);
+      expect(byTotal[0]!.total).toBeLessThan(byTotal[1]!.total);
+      expect(byTotal[0]!.total).toBe(choiceTotal(roomId, room, wallPick(0), { candidateIndex: 1, variantIndex: null, unitPrice: 600 }));
+      expect(byTotal[0]!.total).toBeCloseTo(120 * area, -2);
+    });
+
+    it('downgrades to the cheaper total instead of failing with a false BUDGET_TOO_LOW, and savedTry is a TRY difference', () => {
+      const start = proposalTotal(roomId, room, [wallPick(0)]).total;
+      const cheaper = proposalTotal(roomId, room, [wallPick(1)]).total;
+      expect(cheaper).toBeLessThan(start);
+      const max = (start + cheaper) / 2;
+      expect(minimumTotal(roomId, room, [], [wallPick(0)])).toBe(cheaper);
+      const r = enforceBudget(roomId, room, [wallPick(0)], max);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.picks[0]!.candidateIndex).toBe(1);
+      expect(r.dropped).toEqual([]);
+      expect(r.total).toBe(cheaper);
+      expect(r.downgrades).toHaveLength(1);
+      expect(r.downgrades[0]).toMatchObject({ fromProductId: m2.id, toProductId: dear.id });
+      expect(r.downgrades[0]!.savedTry).toBeCloseTo(start - cheaper, 2);
+      expect(r.downgrades[0]!.savedTry).toBeGreaterThan(1); // a TRY amount (unit delta x 1 would have been -450)
+    });
+
+    it('never moves a slot to a dearer total: from the cheapest total it stays put, and below that the result is not ok', () => {
+      const cheaper = proposalTotal(roomId, room, [wallPick(1)]).total;
+      expect(enforceBudget(roomId, room, [wallPick(1)], cheaper + 1)).toMatchObject({ ok: true, downgrades: [] });
+      expect(enforceBudget(roomId, room, [wallPick(1)], cheaper - 1)).toMatchObject({ ok: false, minimumTotal: cheaper });
+    });
   });
 });
