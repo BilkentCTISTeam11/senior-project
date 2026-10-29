@@ -4356,24 +4356,6 @@ export interface components {
             /** @enum {string} */
             kind: "room" | "wall" | "opening" | "object" | "structure" | "raisedArea" | "ceilingArea";
         };
-        CaptureOpeningInputDto: {
-            /** @description metres */
-            height: number;
-            /** @description distance from the wall start, metres */
-            offset: number;
-            /** @default 0 */
-            sillHeight: number;
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            swing: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
-            /** @enum {string} */
-            type: "DOOR" | "WINDOW" | "OPENING";
-            wallIndex: number;
-            /** @description metres */
-            width: number;
-        };
         CapturePositionDto: {
             x: number;
             y: number;
@@ -4403,7 +4385,7 @@ export interface components {
             consentVersion?: number;
             floorPolygon: number[][];
             name: string;
-            openings: components["schemas"]["CaptureOpeningInputDto"][];
+            openings: components["schemas"]["OpeningInputDto"][];
             /** @description At most one axis-aligned raised floor rectangle, in metres */
             raisedAreas?: {
                 depth: number;

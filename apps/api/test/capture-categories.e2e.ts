@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CAPTURE_CATEGORY_SLUGS } from '@keyif/scene-schema';
 import { AdminProductModerationService } from '../src/admin/admin-product-moderation.service';
 import { createTestApp, type TestApp, unique } from './helpers/app';
-import { EXPECTED_CAPTURE_CATEGORIES, EXPECTED_CAPTURE_RULES } from './helpers/capture-categories';
+import { EXPECTED_CAPTURE_CATEGORIES } from './helpers/capture-categories';
 
 const migration = readFileSync(
   resolve(__dirname, '../prisma/migrations/20261013150000_capture_categories/migration.sql'),
@@ -41,33 +41,11 @@ describe('capture categories (isolated data migration)', () => {
     }
   }
 
-  it('has every mapped slug, expected parent/depth and placement default', async () => {
-    const rows = (
-      await db.query(
-        'SELECT c.*, p.slug AS parent_slug FROM categories c LEFT JOIN categories p ON p.id = c.parent_id',
-      )
-    ).rows;
-    const categories = new Map(rows.map((c) => [c.slug, c]));
-    for (const slug of CAPTURE_CATEGORY_SLUGS) expect(categories.has(slug), slug).toBe(true);
-    for (const c of EXPECTED_CAPTURE_CATEGORIES) {
-      const actual = categories.get(c.slug)!;
-      expect(actual.parent_slug, c.slug).toBe(c.parentSlug);
-      expect(actual.depth, c.slug).toBe(c.parentSlug ? categories.get(c.parentSlug)!.depth + 1 : 0);
-      expect(actual.depth).toBeLessThanOrEqual(2);
-    }
-    const rules = (
-      await db.query(
-        'SELECT c.slug, r.default_anchor, r.default_fixture, r.allowed_anchors::text[] AS allowed_anchors FROM category_placement_rules r JOIN categories c ON c.id = r.category_id',
-      )
-    ).rows;
-    for (const r of EXPECTED_CAPTURE_RULES) {
-      expect(rules.find((a) => a.slug === r.slug)).toEqual({
-        slug: r.slug,
-        default_anchor: r.defaultAnchor,
-        default_fixture: r.defaultFixture,
-        allowed_anchors: [...r.allowedAnchors],
-      });
-    }
+  // The catalogue v2 tree (migration 20261022101000 onwards) owns the final category tree and placement rules, so
+  // this data migration is only checked for the capture mapping, not for its own old tree (which v2 restructures).
+  it('has a catalogue category for every capture-mapped slug', async () => {
+    const slugs = new Set((await db.query('SELECT slug FROM categories')).rows.map((c) => c.slug));
+    for (const slug of CAPTURE_CATEGORY_SLUGS) expect(slugs.has(slug), slug).toBe(true);
   });
 
   it('is idempotent for every row, including placement timestamps', async () =>
