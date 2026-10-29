@@ -43,16 +43,18 @@ async function setup(page: Page) {
   });
   expect(design.ok()).toBeTruthy();
   const designId = ((await design.json()) as { id: string }).id;
-  // Seed the browser session: the app reads the access token from localStorage (zustand persist).
-  await page.goto('/');
-  await page.evaluate(
-    (token) =>
-      localStorage.setItem(
-        'keyif.auth',
-        JSON.stringify({ state: { accessToken: token }, version: 0 }),
-      ),
-    accessToken,
-  );
+  // Seed auth without loading the unrelated home catalog before navigating to the editor.
+  // Keep the registration's refresh cookie; set storage once so reloads exercise the saved session.
+  await page.context().setStorageState({
+    cookies: await page.context().cookies(),
+    origins: [{
+      origin: new URL(reg.url()).origin,
+      localStorage: [{
+        name: 'keyif.auth',
+        value: JSON.stringify({ state: { accessToken }, version: 0 }),
+      }],
+    }],
+  });
   return { designId, auth };
 }
 

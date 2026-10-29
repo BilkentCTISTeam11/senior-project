@@ -1,11 +1,13 @@
-import { ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
-import { Worker } from 'bullmq';
+import { ASSET_QUEUE, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
+import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pino from 'pino';
+import { withTimeout } from './timeout.js';
 import { config } from './config.js';
 import { pool } from './db.js';
+import { ROOM_CAPTURE_SWEEP_MS, sweepPendingCaptures, validateRoomCapture } from './room-capture.js';
 import { handleJob } from './pipeline.js';
 
 const log = pino({
@@ -29,16 +31,53 @@ const worker = new Worker<AssetJob>(
   { connection, concurrency: config.WORKER_CONCURRENCY },
 );
 
+worker.on('error', () => log.error('asset worker connection failure'));
 worker.on('ready', () => log.info({ queue: ASSET_QUEUE, blender: config.BLENDER_MODE }, 'worker ready'));
 worker.on('completed', (job, result) => log.info({ jobId: job.id, status: (result as { status?: string })?.status }, 'job completed'));
 worker.on('failed', (job, err) => log.error({ jobId: job?.id, err: err.message }, 'job failed'));
 
+const captureQueue = new Queue<ValidateRoomCaptureJob>(ROOM_CAPTURE_QUEUE, { connection });
+const captureWorker = new Worker<ValidateRoomCaptureJob>(ROOM_CAPTURE_QUEUE,
+  job => validateRoomCapture(job.data, pool, log),
+  { connection, concurrency: config.ROOM_CAPTURE_CONCURRENCY });
+captureWorker.on('ready', () => log.info({ queue: ROOM_CAPTURE_QUEUE }, 'worker ready'));
+captureWorker.on('failed', job => log.error({ roomId: job?.data.roomId }, 'room capture DB failure; will retry'));
+captureWorker.on('error', () => log.error('room capture worker connection failure'));
+let sweeping: Promise<void> | undefined;
+let shuttingDown = false;
+const sweep = () => {
+  if (shuttingDown || sweeping) return;
+  const pending = sweepPendingCaptures(pool, captureQueue);
+  sweeping = pending;
+  // Retain the in-flight latch after a timeout until Redis actually settles, avoiding overlaps.
+  void pending.finally(() => { if (sweeping === pending) sweeping = undefined; }).catch(() => {});
+  void withTimeout(pending, 3_000).catch(() => {
+    log.error('room capture sweep failed or timed out; will retry next interval');
+  });
+};
+
 async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(sweepTimer);
   log.info({ signal }, 'shutting down');
-  await worker.close();
-  await connection.quit();
-  await pool.end();
-  process.exit(0);
+  // Redis can also stall close()/quit(), so bound the whole shutdown as well as the sweep wait.
+  const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 4_000);
+  try {
+    await withTimeout(sweeping ?? Promise.resolve(), 1_000).catch(() => {});
+    await withTimeout(Promise.all([worker.close(), captureWorker.close(), captureQueue.close()]), 2_000)
+      .catch(() => { log.error('worker close timed out; disconnecting'); });
+    connection.disconnect();
+    await withTimeout(pool.end(), 500).catch(() => {});
+  } finally {
+    clearTimeout(deadline);
+    connection.disconnect();
+    process.exit(0);
+  }
 }
+// Install handlers before starting any Redis-dependent sweep; startup never awaits Redis.
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+const sweepTimer = setInterval(() => void sweep(), ROOM_CAPTURE_SWEEP_MS);
+sweepTimer.unref();
+void sweep();

@@ -1,3 +1,4 @@
+import { selectEffectiveCapturedObjects } from './capturedSelectors';
 import { useTranslation } from 'react-i18next';
 import {
   ceilingFrameOpenPolygon,
@@ -21,13 +22,18 @@ export function FloorPlanView() {
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
+  const readOnly = useEditorStore((s) => s.readOnly);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
+  const selectCaptured = useEditorStore((s) => s.selectCaptured);
   const select = useEditorStore((s) => s.select);
   const validation = useEditorStore((s) => s.validation);
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
 
+  const captured = useEditorStore(selectEffectiveCapturedObjects);
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -175,7 +181,8 @@ export function FloorPlanView() {
             bz = az + w.dir[1] * o.width;
           const arc = o.type === 'DOOR' ? doorSwingPolygon(poly, o) : null;
           return (
-            <g key={o.id}>
+            <g key={o.id} data-testid="opening-plan" data-selected={activeOpeningId === o.id}>
+              {activeOpeningId === o.id && <line x1={ax} y1={az} x2={bx} y2={bz} stroke="#059669" strokeWidth={0.2} strokeDasharray="0.08 0.04" />}
               <line
                 x1={ax}
                 y1={az}
@@ -210,7 +217,7 @@ export function FloorPlanView() {
           />
         ))}
         {/* Captured objects (proxies) */}
-        {room.capturedObjects
+        {captured
           .filter((c) => c.visible)
           .map((c) => {
             const pts = footprintCorners({
@@ -223,9 +230,13 @@ export function FloorPlanView() {
             return (
               <polygon
                 key={c.id}
+                data-captured-id={c.id}
+                onClick={() => selectCaptured(c.id)}
+                className="cursor-pointer"
                 points={pts.map((p) => p.join(',')).join(' ')}
-                fill="#d9d2c8"
-                stroke="#7d746a"
+                fill={c.colorHex ?? '#808080'}
+                fillOpacity={0.6}
+                stroke={c.id === selectedCapturedId ? '#c9643a' : '#7d746a'}
                 strokeWidth={0.03}
                 strokeDasharray="0.08 0.06"
               />
@@ -248,7 +259,7 @@ export function FloorPlanView() {
             (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
           );
           return (
-            <g key={item.id} onClick={() => select(item.id)} className="cursor-pointer">
+            <g key={item.id} onClick={readOnly ? undefined : () => select(item.id)} className={readOnly ? undefined : "cursor-pointer"}>
               <polygon
                 points={pts.map((q) => q.join(',')).join(' ')}
                 fill={sel ? 'rgba(201,100,58,0.35)' : 'rgba(31,27,22,0.12)'}

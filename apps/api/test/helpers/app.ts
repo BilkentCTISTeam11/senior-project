@@ -1,4 +1,4 @@
-import { ValidationPipe, VersioningType, type INestApplication } from '@nestjs/common';
+import { ValidationPipe, VersioningType, type INestApplication, type InjectionToken } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import { config as loadEnv } from 'dotenv';
@@ -25,9 +25,11 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-/** Boots the real AppModule against the dev database (run `pnpm infra:up` + migrations first). */
-export async function createTestApp(): Promise<TestApp> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+/** Boots AppModule against DATABASE_URL; use the isolated e2e DB/Redis from docs/ops/mobile.md. */
+export async function createTestApp(overrides: { token: InjectionToken; useValue: unknown }[] = []): Promise<TestApp> {
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  for (const override of overrides) builder.overrideProvider(override.token).useValue(override.useValue);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ logger: false });
   app.use(cookieParser());
   app.setGlobalPrefix('api');

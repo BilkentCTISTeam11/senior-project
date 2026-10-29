@@ -3,5 +3,5 @@ export const colors = {
   emerald: { 700: '#34523a', 600: '#47664a', 500: '#5b7f5e', 100: '#e2ebe1', 50: '#f1f6f1' },
   copper: { 600: '#a8672f', 500: '#c17d40', 100: '#f0ddc8' },
   success: '#2f7a4f', warning: '#b7791f', danger: '#b3261e',
-  white: '#ffffff', transparent: 'transparent',
+  white: '#ffffff', transparent: 'transparent', scrim: '#0008',
 } as const;

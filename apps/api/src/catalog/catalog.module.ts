@@ -1,3 +1,4 @@
+import { ProxyMeshesController } from './proxy-meshes.controller';
 import { Module } from '@nestjs/common';
 import { CategoriesController } from './categories.controller';
 import { CreditsController } from './credits.controller';
@@ -8,23 +9,23 @@ import { HomeController } from './home.controller';
 import { HomeService } from './home.service';
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
-import { SurfaceProductsService } from './surface-products.service';
+import { VendorSurfaceTexturesController } from './vendor-surface-textures.controller';
 import { VendorProductsController } from './vendor-products.controller';
-import { VendorSurfaceProductsController } from './vendor-surface-products.controller';
 import { VendorsPublicController } from './vendors-public.controller';
 
 @Module({
   controllers: [
     CategoriesController,
+    ProxyMeshesController,
     ProductsController,
     CreditsController,
     VendorsPublicController,
     VendorProductsController,
-    VendorSurfaceProductsController,
+    VendorSurfaceTexturesController,
     FavoritesController,
     HomeController,
   ],
-  providers: [ProductsService, CreditsService, FavoritesService, HomeService, SurfaceProductsService],
-  exports: [ProductsService, HomeService, SurfaceProductsService],
+  providers: [ProductsService, CreditsService, FavoritesService, HomeService],
+  exports: [ProductsService, HomeService],
 })
 export class CatalogModule {}

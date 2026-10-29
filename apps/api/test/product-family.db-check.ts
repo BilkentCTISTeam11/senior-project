@@ -19,7 +19,7 @@ import { HISTORY_SQL, migrationHistoryProblems, readMigrationDirectories } from 
 const runId = randomUUID();
 const application = `cv2-05v1-${runId}`;
 const migrationRoot = resolve(__dirname, '../prisma/migrations');
-const MIGRATION = '20261028120000_product_families';
+const MIGRATION = '20261029110000_product_families';
 const migrationSql = readFileSync(resolve(migrationRoot, MIGRATION, 'migration.sql'), 'utf8');
 const evidencePath = `${process.env.CV2_05V1_RUN_DIR ?? '/tmp'}/db-check-evidence-${process.env.CV2_05V1_TARGET ?? 'unknown'}-${runId}.json`;
 const evidence: Record<string, unknown> = { runId };
@@ -65,7 +65,8 @@ const product = (vendor: string, over: Row = {}): Row => {
   const id = randomUUID();
   return { id, vendor_id: vendor, category_id: categoryId, name: 'CV2-05v-1 fixture', slug: `cv2-05v1-${id}`, price: 10, currency: 'TRY', kind: 'OBJECT', status: 'DRAFT', width: 1, depth: 1, height: 1, anchor_type: 'FLOOR', fixture_type: 'NONE', updated_at: new Date(), ...over };
 };
-const surface = (vendor: string, over: Row = {}) => product(vendor, { kind: 'SURFACE', width: null, depth: null, height: null, anchor_type: null, fixture_type: null, ...over });
+// main's model (#25 + 03r): a SURFACE product keeps placeholder 1 x 1 x 0.01 dimensions and its spec lives in product_surface_specs.
+const surface = (vendor: string, over: Row = {}) => product(vendor, { kind: 'SURFACE', width: 1, depth: 1, height: 0.01, ...over });
 const member = (productId: unknown, familyId: unknown, over: Row = {}): Row => ({ product_id: productId, family_id: familyId, label: `L-${String(productId).slice(0, 8)}`, axis: 'COLOUR', colour_hex: '#102030', ...over });
 const family = (vendor: string, over: Row = {}): Row => ({ id: randomUUID(), vendor_id: vendor, ...over });
 
@@ -403,7 +404,7 @@ describe('membership guards (deferred, final committed state)', () => {
       const row = surface(vendorA);
       p = row.id as string;
       await put(c, 'products', row);
-      await c.query(`INSERT INTO product_surface_profiles (product_id, targets) VALUES ($1, '{FLOOR}'::"SurfaceTarget"[])`, [p]);
+      await c.query(`INSERT INTO product_surface_specs (product_id, targets, price_unit, repeat_width, repeat_height) VALUES ($1, '{FLOOR}'::"SurfaceTarget"[], 'M2', 1, 1)`, [p]);
       const f = await newFamily(c, vendorA);
       await put(c, 'product_family_members', member(p, f));
     }, 'product_family_members_object_only');

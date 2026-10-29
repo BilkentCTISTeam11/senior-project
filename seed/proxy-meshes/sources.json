@@ -1,0 +1,614 @@
+[
+  {
+    "code": "kenney-sofa",
+    "name": "Sofa",
+    "file": "sofa.glb",
+    "captureKeys": [
+      "seating.sofa"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/sofa.glb",
+    "reuse": true,
+    "target": [
+      2.4,
+      0.9,
+      0.86
+    ]
+  },
+  {
+    "code": "kenney-armchair",
+    "name": "Armchair",
+    "file": "armchair.glb",
+    "captureKeys": [
+      "seating.armchair"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/armchair.glb",
+    "reuse": true,
+    "target": [
+      0.82,
+      0.88,
+      0.88
+    ]
+  },
+  {
+    "code": "kenney-chair",
+    "name": "Chair",
+    "file": "chair.glb",
+    "captureKeys": [
+      "seating.chair"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/dining-chair.glb",
+    "reuse": true,
+    "target": [
+      0.48,
+      0.84,
+      0.52
+    ]
+  },
+  {
+    "code": "kenney-dining-table",
+    "name": "Dining Table",
+    "file": "dining-table.glb",
+    "captureKeys": [
+      "tables.dining"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/dining-table.glb",
+    "reuse": true,
+    "target": [
+      1.8,
+      0.76,
+      0.9
+    ]
+  },
+  {
+    "code": "kenney-coffee-table",
+    "name": "Coffee Table",
+    "file": "coffee-table.glb",
+    "captureKeys": [
+      "tables.coffee"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/coffee-table.glb",
+    "reuse": true,
+    "target": [
+      1.1,
+      0.42,
+      0.65
+    ]
+  },
+  {
+    "code": "kenney-bed",
+    "name": "Bed",
+    "file": "bed.glb",
+    "captureKeys": [
+      "beds.bed"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/bed.glb",
+    "reuse": true,
+    "target": [
+      1.6,
+      1.0,
+      2.0
+    ]
+  },
+  {
+    "code": "kenney-nightstand",
+    "name": "Nightstand",
+    "file": "nightstand.glb",
+    "captureKeys": [
+      "beds.nightstand"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/nightstand.glb",
+    "reuse": true,
+    "target": [
+      0.48,
+      0.5,
+      0.4
+    ]
+  },
+  {
+    "code": "kenney-wardrobe",
+    "name": "Wardrobe",
+    "file": "wardrobe.glb",
+    "captureKeys": [
+      "storage.wardrobe"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/wardrobe.glb",
+    "reuse": true,
+    "target": [
+      2.2,
+      2.18,
+      0.62
+    ]
+  },
+  {
+    "code": "kenney-bookcase",
+    "name": "Bookcase",
+    "file": "bookcase.glb",
+    "captureKeys": [
+      "storage.bookcase"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/bookcase.glb",
+    "reuse": true,
+    "target": [
+      1.15,
+      1.88,
+      0.34
+    ]
+  },
+  {
+    "code": "kenney-floor-lamp",
+    "name": "Floor Lamp",
+    "file": "floor-lamp.glb",
+    "captureKeys": [
+      "lighting.floor_lamp"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "FLOOR_LAMP",
+    "source": "seed/assets/models/floor-lamp.glb",
+    "reuse": true,
+    "target": [
+      0.5,
+      1.84,
+      0.5
+    ]
+  },
+  {
+    "code": "kenney-table-lamp",
+    "name": "Table Lamp",
+    "file": "table-lamp.glb",
+    "captureKeys": [
+      "lighting.table_lamp"
+    ],
+    "categorySlug": null,
+    "anchorType": "SURFACE",
+    "fixtureType": "TABLE_LAMP",
+    "source": "seed/assets/models/table-lamp.glb",
+    "reuse": true,
+    "target": [
+      0.26,
+      0.55,
+      0.26
+    ]
+  },
+  {
+    "code": "kenney-rug",
+    "name": "Rug",
+    "file": "rug.glb",
+    "captureKeys": [
+      "textiles.rug"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/rug.glb",
+    "reuse": true,
+    "target": [
+      1.6,
+      0.015,
+      2.4
+    ]
+  },
+  {
+    "code": "kenney-corner-sofa",
+    "name": "Corner Sofa",
+    "file": "corner-sofa.glb",
+    "captureKeys": [
+      "seating.corner_sofa"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/loungeSofaCorner.glb",
+    "reuse": false,
+    "target": [
+      2.5,
+      0.9,
+      1.65
+    ]
+  },
+  {
+    "code": "kenney-stool",
+    "name": "Stool",
+    "file": "stool.glb",
+    "captureKeys": [
+      "seating.stool"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/stoolBar.glb",
+    "reuse": false,
+    "target": [
+      0.4,
+      0.65,
+      0.4
+    ]
+  },
+  {
+    "code": "kenney-side-table",
+    "name": "Side Table",
+    "file": "side-table.glb",
+    "captureKeys": [
+      "tables.side"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/sideTable.glb",
+    "reuse": false,
+    "target": [
+      0.5,
+      0.5,
+      0.5
+    ]
+  },
+  {
+    "code": "kenney-cabinet",
+    "name": "Cabinet",
+    "file": "cabinet.glb",
+    "captureKeys": [
+      "storage.cabinet"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/bookcaseClosed.glb",
+    "reuse": false,
+    "target": [
+      0.8,
+      1.2,
+      0.4
+    ]
+  },
+  {
+    "code": "kenney-shelf",
+    "name": "Shelf",
+    "file": "shelf.glb",
+    "captureKeys": [
+      "storage.shelf"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/bookcaseOpenLow.glb",
+    "reuse": false,
+    "target": [
+      1.1,
+      0.9,
+      0.34
+    ]
+  },
+  {
+    "code": "kenney-tv-unit",
+    "name": "Tv Unit",
+    "file": "tv-unit.glb",
+    "captureKeys": [
+      "storage.tv_unit"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/cabinetTelevision.glb",
+    "reuse": false,
+    "target": [
+      1.5,
+      0.55,
+      0.4
+    ]
+  },
+  {
+    "code": "kenney-desk",
+    "name": "Desk",
+    "file": "desk.glb",
+    "captureKeys": [
+      "office.desk"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/desk.glb",
+    "reuse": false,
+    "target": [
+      1.2,
+      0.75,
+      0.6
+    ]
+  },
+  {
+    "code": "kenney-office-chair",
+    "name": "Office Chair",
+    "file": "office-chair.glb",
+    "captureKeys": [
+      "office.chair"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/chairDesk.glb",
+    "reuse": false,
+    "target": [
+      0.6,
+      1.1,
+      0.6
+    ]
+  },
+  {
+    "code": "kenney-fridge",
+    "name": "Fridge",
+    "file": "fridge.glb",
+    "captureKeys": [
+      "appliances.refrigerator"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/kitchenFridge.glb",
+    "reuse": false,
+    "target": [
+      0.65,
+      1.8,
+      0.65
+    ]
+  },
+  {
+    "code": "kenney-oven",
+    "name": "Oven",
+    "file": "oven.glb",
+    "captureKeys": [
+      "appliances.oven"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/kitchenStoveElectric.glb",
+    "reuse": false,
+    "target": [
+      0.6,
+      0.85,
+      0.6
+    ]
+  },
+  {
+    "code": "kenney-cooker",
+    "name": "Cooker",
+    "file": "cooker.glb",
+    "captureKeys": [
+      "appliances.range"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/kitchenStoveElectric.glb",
+    "reuse": false,
+    "target": [
+      0.6,
+      0.9,
+      0.6
+    ]
+  },
+  {
+    "code": "kenney-washer",
+    "name": "Washer",
+    "file": "washer.glb",
+    "captureKeys": [
+      "appliances.washing_machine"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/washer.glb",
+    "reuse": false,
+    "target": [
+      0.6,
+      0.85,
+      0.6
+    ]
+  },
+  {
+    "code": "kenney-toilet",
+    "name": "Toilet",
+    "file": "toilet.glb",
+    "captureKeys": [
+      "bathroom.toilet"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/toilet.glb",
+    "reuse": false,
+    "target": [
+      0.4,
+      0.8,
+      0.7
+    ]
+  },
+  {
+    "code": "kenney-basin",
+    "name": "Basin",
+    "file": "basin.glb",
+    "captureKeys": [
+      "bathroom.basin"
+    ],
+    "categorySlug": null,
+    "anchorType": "WALL",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/bathroomSink.glb",
+    "reuse": false,
+    "target": [
+      0.6,
+      0.85,
+      0.5
+    ]
+  },
+  {
+    "code": "kenney-vanity",
+    "name": "Vanity",
+    "file": "vanity.glb",
+    "captureKeys": [
+      "bathroom.vanity_unit"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/bathroomCabinet.glb",
+    "reuse": false,
+    "target": [
+      0.8,
+      0.85,
+      0.5
+    ]
+  },
+  {
+    "code": "kenney-bathtub",
+    "name": "Bathtub",
+    "file": "bathtub.glb",
+    "captureKeys": [
+      "bathroom.bathtub"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/bathtub.glb",
+    "reuse": false,
+    "target": [
+      0.8,
+      0.6,
+      1.7
+    ]
+  },
+  {
+    "code": "kenney-shower",
+    "name": "Shower",
+    "file": "shower.glb",
+    "captureKeys": [
+      "bathroom.shower_enclosure"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/shower.glb",
+    "reuse": false,
+    "target": [
+      0.9,
+      2.1,
+      0.9
+    ]
+  },
+  {
+    "code": "kenney-plant",
+    "name": "Plant",
+    "file": "plant.glb",
+    "captureKeys": [
+      "decor.plant"
+    ],
+    "categorySlug": null,
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "source": "Models/GLTF format/pottedPlant.glb",
+    "reuse": false,
+    "target": [
+      0.55,
+      1.2,
+      0.55
+    ]
+  },
+  {
+    "code": "kenney-chandelier",
+    "name": "Chandelier",
+    "file": "chandelier.glb",
+    "captureKeys": [
+      "lighting.chandelier"
+    ],
+    "categorySlug": null,
+    "anchorType": "CEILING",
+    "fixtureType": "CHANDELIER",
+    "source": "seed/assets/models/chandelier.glb",
+    "reuse": true,
+    "target": [
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "code": "kenney-pendant",
+    "name": "Pendant",
+    "file": "pendant.glb",
+    "captureKeys": [
+      "lighting.pendant"
+    ],
+    "categorySlug": null,
+    "anchorType": "CEILING",
+    "fixtureType": "PENDANT",
+    "source": "seed/assets/models/pendant.glb",
+    "reuse": true,
+    "target": [
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "code": "kenney-wall-sconce",
+    "name": "Wall Sconce",
+    "file": "wall-sconce.glb",
+    "captureKeys": [
+      "lighting.wall_sconce"
+    ],
+    "categorySlug": null,
+    "anchorType": "WALL",
+    "fixtureType": "SCONCE",
+    "source": "seed/assets/models/wall-sconce.glb",
+    "reuse": true,
+    "target": [
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "code": "kenney-mirror",
+    "name": "Mirror",
+    "file": "mirror.glb",
+    "captureKeys": [
+      "decor.mirror"
+    ],
+    "categorySlug": null,
+    "anchorType": "WALL",
+    "fixtureType": "NONE",
+    "source": "seed/assets/models/mirror.glb",
+    "reuse": true,
+    "target": [
+      1,
+      1,
+      1
+    ]
+  }
+]

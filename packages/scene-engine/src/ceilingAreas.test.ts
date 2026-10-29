@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type CeilingFrame, type RoomDocument } from '@keyif/scene-schema';
 import { ceilingElevationAt, ceilingFrameOpenPolygon, validateCeilingAreas } from './ceilingAreas';
+import { MIN_HEADROOM, HEADROOM_EPSILON } from './index';
 import { extrudeRoom } from './extrude';
 
 const room: RoomDocument = {
@@ -66,6 +67,22 @@ describe('dropped ceiling areas (§15)', () => {
         ceilingAreas: [{ ...room.ceilingAreas[0]!, elevation: 0.9 }],
       }),
     ).toEqual([]);
+  });
+
+  it('uses the shared exact headroom boundary for a drop, overlapping platform and frame', () => {
+    expect(MIN_HEADROOM).toBe(1.8);
+    expect(HEADROOM_EPSILON).toBe(1e-9);
+    const ceilingAreas = [{ ...room.ceilingAreas[0]!, elevation: 1 }];
+    expect(validateCeilingAreas({ ...room, ceilingHeight: 2.8, ceilingAreas })).toEqual([]);
+    expect(validateCeilingAreas({ ...room, ceilingHeight: 2.799, ceilingAreas })).toContainEqual(expect.objectContaining({ code: 'CEILING_HEADROOM' }));
+    const overlapping = { ...room, ceilingHeight: 2.6,
+      ceilingAreas: [{ ...room.ceilingAreas[0]!, elevation: 0.2 }],
+      raisedAreas: [{ ...room.ceilingAreas[0]!, id: 'floor', elevation: 0.6 }] };
+    expect(validateCeilingAreas(overlapping)).toEqual([]);
+    expect(validateCeilingAreas({ ...overlapping, ceilingHeight: 2.599 })).toContainEqual(expect.objectContaining({ code: 'CEILING_FLOOR_HEADROOM_CONFLICT' }));
+    const framed = { ...room, ceilingHeight: 2.8, ceilingAreas: [], ceilingFrame: { width: 0.3, elevation: 1 } };
+    expect(validateCeilingAreas(framed)).toEqual([]);
+    expect(validateCeilingAreas({ ...framed, ceilingHeight: 2.799 })).toContainEqual(expect.objectContaining({ code: 'CEILING_FRAME_HEADROOM' }));
   });
 
   it('is independent of any raised floor area that does not overlap it', () => {

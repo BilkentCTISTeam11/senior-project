@@ -8,8 +8,8 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { ConversionError, fbxToGlb, gltfJsonToGlb, objToGlb } from './convert.js';
-import { assertObjectAssetTarget, promoteAsset, updateAsset } from './db.js';
+import { ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
+import { assertObjectAssetTarget, pool, promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
 import { issueReason } from './reason.js';
@@ -44,11 +44,27 @@ export async function tryBuildMobileDerivative(
 ): Promise<void> {
   try {
     const { buffer, report } = await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
-    const url = await putObject(`products/${productId}/assets/${assetId}.mobile.glb`, buffer, 'model/gltf-binary');
+    const url = await putObject(mobileGlbObjectKey(assetId, productId, buffer), buffer, 'model/gltf-binary');
     await updateAsset(assetId, { status, mobileGlbUrl: url });
     log.info({ assetId, ...report }, 'mobile derivative ready');
   } catch (err) {
     log.warn({ assetId, err }, 'mobile derivative failed; full asset remains validated');
+  }
+}
+
+/** Update only the derivative URL; a conversion failure must never change the source status. */
+export async function tryBuildUsdzDerivative(assetId: string, productId: string, glb: Buffer, log: pino.Logger): Promise<void> {
+  try {
+    const buffer = await glbToUsdz(glb);
+    const url = await putObject(usdzObjectKey(assetId, productId, buffer), buffer, 'model/vnd.usdz+zip');
+    await pool.query('UPDATE assets_3d SET usdz_url = $2 WHERE id = $1', [assetId, url]);
+    log.info({ assetId, bytes: buffer.length }, 'USDZ derivative ready');
+  } catch (err) {
+    if (err instanceof ConversionError && err.code === 'USDZ_UNAVAILABLE') {
+      log.debug({ assetId }, 'USDZ derivative skipped; Blender disabled');
+    } else {
+      log.warn({ assetId, err }, 'USDZ derivative failed; source asset unchanged');
+    }
   }
 }
 
@@ -89,6 +105,9 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       case 'FBX':
         glb = await fbxToGlb(raw);
         break;
+      case 'USDZ':
+        glb = await usdzToGlb(raw);
+        break;
     }
 
     await updateAsset(job.assetId, { status: 'VALIDATING' });
@@ -97,6 +116,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       doc = await readGlb(glb);
     } catch (err) {
       throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`, 'GLB_INVALID');
+    }
+    const sourceReport = await inspectGlb(doc);
+    if (!sourceReport.hasDefaultScene || sourceReport.primitivesWithoutNormals > 0) {
+      log.warn({ assetId: job.assetId, hasDefaultScene: sourceReport.hasDefaultScene, primitivesWithoutNormals: sourceReport.primitivesWithoutNormals }, 'GLB scene/normal gaps; reported only, mobile derivative repairs supported triangles');
     }
     doc = await normalizeGlb(doc);
     const out = await writeGlb(doc);
@@ -117,7 +140,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
     }
 
-    const key = `products/${job.productId}/assets/${job.assetId}.glb`;
+    const key = fullGlbObjectKey(job.assetId, job.productId, out);
     const url = await putObject(key, out, 'model/gltf-binary');
     await updateAsset(job.assetId, {
       status: 'ADMIN_REVIEW',
@@ -125,6 +148,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       glbObjectKey: key,
       glbUrl: url,
       mobileGlbUrl: null,
+      usdzUrl: null,
       triangleCount: report.triangleCount,
       fileSize: out.length,
       bounds: report.size,
@@ -132,6 +156,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       processingMs: Date.now() - started,
     });
     await tryBuildMobileDerivative(job.assetId, job.productId, out, log, 'ADMIN_REVIEW');
+    await tryBuildUsdzDerivative(job.assetId, job.productId, out, log);
     log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset passed validation, waiting for admin review');
     return done({ status: 'ADMIN_REVIEW', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
   } catch (err) {
@@ -166,7 +191,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
     const glb = await buildParametricBox(job.declared, photo);
     const doc = await readGlb(glb);
     const report = await inspectGlb(doc);
-    const key = `products/${job.productId}/assets/${job.assetId}.glb`;
+    const key = fullGlbObjectKey(job.assetId, job.productId, glb);
     const url = await putObject(key, glb, 'model/gltf-binary');
     await updateAsset(job.assetId, {
       status: 'VALIDATED',
@@ -174,6 +199,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
       glbObjectKey: key,
       glbUrl: url,
       mobileGlbUrl: null,
+      usdzUrl: null,
       triangleCount: report.triangleCount,
       fileSize: glb.length,
       bounds: report.size,
@@ -182,6 +208,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
     });
     await promoteAsset(job.assetId, job.productId);
     await tryBuildMobileDerivative(job.assetId, job.productId, glb, log);
+    await tryBuildUsdzDerivative(job.assetId, job.productId, glb, log);
     log.info({ assetId: job.assetId, ms: Date.now() - started }, 'parametric placeholder generated');
     return { assetId: job.assetId, status: 'VALIDATED', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: glb.length, bounds: report.size, processingMs: Date.now() - started };
   } catch (err) {

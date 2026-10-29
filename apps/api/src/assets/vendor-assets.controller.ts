@@ -23,7 +23,7 @@ import { IsBoolean, IsOptional } from 'class-validator';
 import { type Request } from 'express';
 import { extname } from 'node:path';
 import { type AuthUser } from '../auth/auth.types';
-import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
+import { isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -48,10 +48,19 @@ class ParametricDto {
 }
 
 /** Content sniffing (NFR-SEC-04): the declared extension is only a hint. */
-function detectFormat(buffer: Buffer, filename: string): AssetSourceFormat | null {
+export function detectFormat(buffer: Buffer, filename: string): AssetSourceFormat | null {
   const head = buffer.subarray(0, 32);
   if (head.length >= 4 && head.toString('ascii', 0, 4) === 'glTF') return AssetSourceFormat.GLB;
   if (head.toString('ascii', 0, 18) === 'Kaydara FBX Binary') return AssetSourceFormat.FBX;
+  // Check binary ZIP before text: an OBJ-looking line can occur inside an arbitrary ZIP.
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    if (buffer.length < 30 || !head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) || buffer.readUInt16LE(8) !== 0) return null;
+    const nameLength = buffer.readUInt16LE(26);
+    if (!nameLength || buffer.length < 30 + nameLength) return null;
+    const firstName = buffer.toString('utf8', 30, 30 + nameLength);
+    return /\.(usdc|usda|usd)$/i.test(firstName) ? AssetSourceFormat.USDZ : null;
+  }
+  if (extname(filename).toLowerCase() === '.usdz') return null;
   const text = buffer.subarray(0, 4096).toString('utf8');
   if (/^\s*\{/.test(text) && /"asset"\s*:/.test(text)) return AssetSourceFormat.GLTF;
   if (/^(#|v\s|vn\s|vt\s|f\s|o\s|g\s|mtllib\s|usemtl\s)/m.test(text)) return AssetSourceFormat.OBJ;
@@ -61,7 +70,7 @@ function detectFormat(buffer: Buffer, filename: string): AssetSourceFormat | nul
 }
 
 /**
- * FR-AST-01/02/03: 3D asset upload (Tier 3, web-only), parametric placeholder (Tier 2),
+ * FR-AST-01/02/03: 3D asset upload (Tier 3), parametric placeholder (Tier 2),
  * status polling. Conversion and validation happen in the worker (FigJam pipeline v2).
  */
 @ApiTags('vendor')
@@ -92,7 +101,7 @@ export class VendorAssetsController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RAW_UPLOAD, files: 1 } }))
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
-  @ApiOperation({ summary: 'Upload a GLB / glTF / OBJ / FBX scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)' })
+  @ApiOperation({ summary: 'Upload a GLB / glTF / OBJ / FBX / USDZ scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)' })
   async upload(
     @VendorId() vendorId: string,
     @Param('productId', ParseUUIDPipe) productId: string,
@@ -106,11 +115,10 @@ export class VendorAssetsController {
     if (!format) {
       throw new BadRequestException({
         code: 'ASSET_FORMAT',
-        message: 'Unsupported file. Upload a .glb, .gltf (embedded), .obj or .fbx exported from your scanning app.',
+        message: 'Unsupported file. Upload a .glb, .gltf (embedded), .obj, .fbx or .usdz exported from your scanning app.',
       });
     }
 
-    if (!hasRequiredDimensions(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const rawKey = this.storage.newKey(`products/${product.id}/raw`, format.toLowerCase());
     await this.storage.put(rawKey, file.buffer, file.mimetype || 'application/octet-stream', 'private, max-age=0');
@@ -151,7 +159,6 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    if (!hasRequiredGeometry(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.prisma.asset3D.create({
@@ -261,6 +268,8 @@ export class VendorAssetsController {
   private async owned(productId: string, vendorId: string, user: AuthUser, req: Request) {
     const row = await this.prisma.product.findFirst({ where: { id: productId, deletedAt: null } });
     const product = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    // CV2-03r parity: assets_3d is OBJECT-only in the database (assets_3d_object_parent), so a write on a SURFACE answers 400.
+    if (product.kind === 'SURFACE' && req.method !== 'GET') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     return product;
   }

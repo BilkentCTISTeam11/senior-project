@@ -1,0 +1,2049 @@
+{
+  "schema_version": 1,
+  "diagnostic_only": true,
+  "reviewed_on": "2026-10-26",
+  "import_ready": false,
+  "status": "diagnosis_complete_holds_pending_root",
+  "assets_modified": false,
+  "browser_test": "not_checked",
+  "extraction_directory": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1",
+  "tools": {
+    "python": "/Users/ulasctmac/projects/keyif-mobile/ml/detector-data/.venv/bin/python",
+    "Pillow": "12.3.0",
+    "numpy": "2.5.4",
+    "new_dependencies": false
+  },
+  "methods": {
+    "glb": "stdlib struct/json, no GLB rewrite; embedded images extracted byte-identically with exclusive creation",
+    "alpha": "Decoded RGBA8 histogram; effective alpha = baseColorFactor.a(default 1) * texture alpha/255; MASK rejects alpha < 0.5.",
+    "triangle_sampling": "Seven barycentric UV samples: vertices, edge midpoints, centroid; base-level bilinear repeat sampler, pixel coordinate uv*[width,height]-0.5; not a browser/raster test.",
+    "conservative_uv_certificate": "For each triangle, inspect all alpha texels in its UV AABB plus bilinear neighbour footprint at base level; max<127.5 certifies cutoff rejection throughout that footprint. No mipmap/browser validation.",
+    "component_method": "Connected components of seven-sample-masked triangles, welding positions rounded to 6 decimal metres for analysis only. Bounds are raw mesh-local; A04 parent translation recorded separately.",
+    "clock_detection": "Read full unmodified maps visually; ROI white-pixel bbox uses min RGB>150 and max(RGB)-min(RGB)<80. Candidate rectangles include padding and require root visual approval."
+  },
+  "sources": [
+    {
+      "path": "/private/tmp/keyif-a08c-visual-holds/inputs.json",
+      "sha256": "6366d6280ee7bc64a96ff26ea8bf9c5e535efdc33f83c2b1a8706d3b8ffe9b6b",
+      "bytes": 17388,
+      "hash_verified": true
+    },
+    {
+      "path": "/Users/ulasctmac/projects/keyif-mobile-m8/docs/tasks/mobile/A-07-root-visual-review-2026-10-25.json",
+      "sha256": "9126c11d86998e1ca6923dd54fb5dc2c7fdd37bfba733fabab887424e8a353f0",
+      "bytes": 311139,
+      "hash_verified": true
+    },
+    {
+      "path": "/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-mobile/be726a9a-0a73-4e64-9783-774a58e8f050/scratchpad/a07qa/index.json",
+      "sha256": "0dd7654bb3f6facbe3db5bcecbbcc539e7326f92253cd95dfcc08cf64d2949e3",
+      "bytes": 1004020,
+      "hash_verified": true
+    },
+    {
+      "path": "/private/tmp/keyif-a07-takeover/server-evidence.json",
+      "sha256": "2ab3a690ea4362c2815558a2fe06839e9ce408497b612d85b966fa998db21e78",
+      "bytes": 6646575,
+      "hash_verified": true
+    },
+    {
+      "path": "/Users/ulasctmac/projects/keyif-mobile-m8/tools/catalog-assets/render-evidence.py",
+      "sha256": "2000ff641369e6cddadaefb16741ccfedcf908a51c5dfe4e85e2f28122f64632",
+      "bytes": 37136,
+      "hash_verified": true
+    },
+    {
+      "path": "/Users/ulasctmac/projects/keyif-mobile-m8/docs/tasks/mobile/A-05-implementation-spec.md",
+      "sha256": "b54d96a6dea0924358ee015aad9ed4ba31de82825a8026051dda491299b6f990",
+      "bytes": 3238,
+      "hash_verified": true
+    },
+    {
+      "path": "/Users/ulasctmac/projects/keyif-mobile-m8/docs/tasks/mobile/A-05-brand-mark-removal-task.md",
+      "sha256": "529a2eda1b4a663995ed64a8a48bbbce22e90b8f8aa7a5972bd01a39e4898d19",
+      "bytes": 4929,
+      "hash_verified": true
+    },
+    {
+      "path": "/Users/ulasctmac/projects/keyif-mobile-m8/docs/tasks/mobile/A-05-verification-report.md",
+      "sha256": "5830f9ea150ff576fff1af6dba7ef0301c0b1378334d5cb56a3cc6a3e71c777d",
+      "bytes": 9000,
+      "hash_verified": true
+    },
+    {
+      "path": "/Users/ulasctmac/projects/keyif-mobile-m8/node_modules/.pnpm/three@0.186.0/node_modules/three/examples/jsm/loaders/GLTFLoader.js",
+      "sha256": "131c0f78c01d19368ae495caa65b3adaa10487810a36a05bb5901b769a35ac16",
+      "bytes": 117570,
+      "hash_verified": true,
+      "relevant_lines": "3670-3685: MASK -> alphaTest, BLEND -> transparent; static code inspection only"
+    }
+  ],
+  "cases": [
+    {
+      "source_id": "abo-B07B4SC2KW",
+      "glb": {
+        "path": "/private/tmp/keyif-a08c-visual-holds/inputs/abo-B07B4SC2KW.glb",
+        "sha256": "cd276df0389715e79a8590b65268076f757164bb2e780637eb1a5d6ffdf4d9c3",
+        "bytes": 2394784,
+        "hash_verified": true
+      },
+      "source_photo": {
+        "path": "/private/tmp/keyif-a01-qa/abo-photos/B07B4SC2KW-1.jpg",
+        "sha256": "f4eb1d739bcf13b48f666945987be6b427341d7c6155b2cba04ff6ed3c9f4017",
+        "bytes": 69249,
+        "hash_verified": true
+      },
+      "expected_glb_sha256": "cd276df0389715e79a8590b65268076f757164bb2e780637eb1a5d6ffdf4d9c3",
+      "remote_a06_primary": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/abo-B07B4SC2KW/primary.glb",
+      "a06_identity": "5a7c393ad8b32c9ac1de28c14d152ab1f9bbb4657ba7e63b175cf095c990795f",
+      "a06_recipe": "preserve",
+      "a06_input_sha256": "cd276df0389715e79a8590b65268076f757164bb2e780637eb1a5d6ffdf4d9c3",
+      "glb_json_sha256": "d367d308aa23d192ff3cf6fae94e2dd2e4cfbd6032a0b5db0a9667ca4e2aef37",
+      "bin_chunk_sha256": "44daec40322e8d1e56fd2ec04b7663eaaa3728f63eb6a699734bfcd104d95a4e",
+      "bin_chunk_bytes": 2391712,
+      "buffers": [
+        {
+          "byteLength": 2391712
+        }
+      ],
+      "materials": [
+        {
+          "name": "\"AEPOCOFJEHBAAAAAFMBAAAAAAAAAKCPFMHAE\"",
+          "extras": {
+            "fromMI": {
+              "shadingModel": "Metallic/Roughness",
+              "isTruePBR": true
+            }
+          },
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.5,
+          "pbrMetallicRoughness": {
+            "baseColorTexture": {
+              "index": 0
+            },
+            "metallicRoughnessTexture": {
+              "index": 2
+            }
+          },
+          "normalTexture": {
+            "index": 1
+          }
+        }
+      ],
+      "textures": [
+        {
+          "source": 2,
+          "sampler": 0
+        },
+        {
+          "source": 0,
+          "sampler": 0
+        },
+        {
+          "source": 1,
+          "sampler": 0
+        }
+      ],
+      "samplers": [
+        {
+          "wrapS": 10497,
+          "wrapT": 10497
+        }
+      ],
+      "extensions_used": [],
+      "extensions_required": [],
+      "images": [
+        {
+          "index": 0,
+          "name": "GLT4FBD.tmp_normal.jpg",
+          "mime": "image/jpeg",
+          "bufferView": 0,
+          "bin_offset": 1046648,
+          "bytes": 104520,
+          "sha256": "2a39a835733b5094c79ea204bb00477e478beddf9044fbb3733b79db61ec7c0c",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4SC2KW/image-0.jpg",
+            "sha256": "2a39a835733b5094c79ea204bb00477e478beddf9044fbb3733b79db61ec7c0c",
+            "bytes": 104520,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "normalTexture",
+              "texture": 1,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "2a68bf71224e10957f563ce31db8a2752dcd691794b76a4ddf6f994b22f379a5",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        },
+        {
+          "index": 1,
+          "name": "ao_met_rough_GLT503B.tmp_metallic_GLT5184.tmp_roughness",
+          "mime": "image/jpeg",
+          "bufferView": 1,
+          "bin_offset": 1151168,
+          "bytes": 134892,
+          "sha256": "c9cf78f21c04d9d5ee05c8f6284c981bf755562b916d2a395465ebcfcee77d65",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4SC2KW/image-1.jpg",
+            "sha256": "c9cf78f21c04d9d5ee05c8f6284c981bf755562b916d2a395465ebcfcee77d65",
+            "bytes": 134892,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "metallicRoughnessTexture",
+              "texture": 2,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "f06e901db64e67d4b0a522d603db1bef3db64afa73b59baa517bb976db12ebb9",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        },
+        {
+          "index": 2,
+          "name": "GLT4CEE.tmp_albedo.png",
+          "mime": "image/png",
+          "bufferView": 2,
+          "bin_offset": 1286064,
+          "bytes": 1105642,
+          "sha256": "770044d9bb0d86f8bf773639ac615f9246d07b549b07d97b294065388a2f6d67",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4SC2KW/image-2.png",
+            "sha256": "770044d9bb0d86f8bf773639ac615f9246d07b549b07d97b294065388a2f6d67",
+            "bytes": 1105642,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGBA",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "baseColorTexture",
+              "texture": 0,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "825dd8e6cd1359e4f2d6cf967b422836b88b37faf6f72223374de1eae90c0eb6",
+          "alpha_histogram": [
+            {
+              "value": 25,
+              "count": 201345
+            },
+            {
+              "value": 35,
+              "count": 1
+            },
+            {
+              "value": 45,
+              "count": 3
+            },
+            {
+              "value": 56,
+              "count": 1
+            },
+            {
+              "value": 64,
+              "count": 56
+            },
+            {
+              "value": 78,
+              "count": 10
+            },
+            {
+              "value": 83,
+              "count": 189
+            },
+            {
+              "value": 87,
+              "count": 3
+            },
+            {
+              "value": 103,
+              "count": 30
+            },
+            {
+              "value": 104,
+              "count": 3
+            },
+            {
+              "value": 105,
+              "count": 13
+            },
+            {
+              "value": 107,
+              "count": 1
+            },
+            {
+              "value": 113,
+              "count": 47
+            },
+            {
+              "value": 116,
+              "count": 1
+            },
+            {
+              "value": 118,
+              "count": 4
+            },
+            {
+              "value": 121,
+              "count": 3
+            },
+            {
+              "value": 126,
+              "count": 3
+            },
+            {
+              "value": 128,
+              "count": 1
+            },
+            {
+              "value": 134,
+              "count": 2
+            },
+            {
+              "value": 135,
+              "count": 3
+            },
+            {
+              "value": 136,
+              "count": 3
+            },
+            {
+              "value": 140,
+              "count": 1325
+            },
+            {
+              "value": 141,
+              "count": 11
+            },
+            {
+              "value": 143,
+              "count": 2
+            },
+            {
+              "value": 148,
+              "count": 1
+            },
+            {
+              "value": 149,
+              "count": 3
+            },
+            {
+              "value": 156,
+              "count": 3
+            },
+            {
+              "value": 159,
+              "count": 11
+            },
+            {
+              "value": 160,
+              "count": 14
+            },
+            {
+              "value": 163,
+              "count": 10
+            },
+            {
+              "value": 166,
+              "count": 4
+            },
+            {
+              "value": 167,
+              "count": 2
+            },
+            {
+              "value": 168,
+              "count": 2
+            },
+            {
+              "value": 170,
+              "count": 3
+            },
+            {
+              "value": 171,
+              "count": 1
+            },
+            {
+              "value": 173,
+              "count": 9
+            },
+            {
+              "value": 179,
+              "count": 2
+            },
+            {
+              "value": 180,
+              "count": 4
+            },
+            {
+              "value": 184,
+              "count": 17
+            },
+            {
+              "value": 187,
+              "count": 17
+            },
+            {
+              "value": 188,
+              "count": 2
+            },
+            {
+              "value": 195,
+              "count": 5
+            },
+            {
+              "value": 196,
+              "count": 4
+            },
+            {
+              "value": 198,
+              "count": 227
+            },
+            {
+              "value": 200,
+              "count": 8
+            },
+            {
+              "value": 203,
+              "count": 3
+            },
+            {
+              "value": 205,
+              "count": 95
+            },
+            {
+              "value": 207,
+              "count": 6
+            },
+            {
+              "value": 209,
+              "count": 1
+            },
+            {
+              "value": 210,
+              "count": 1
+            },
+            {
+              "value": 211,
+              "count": 5
+            },
+            {
+              "value": 212,
+              "count": 10
+            },
+            {
+              "value": 214,
+              "count": 25
+            },
+            {
+              "value": 216,
+              "count": 9
+            },
+            {
+              "value": 217,
+              "count": 135
+            },
+            {
+              "value": 218,
+              "count": 11
+            },
+            {
+              "value": 219,
+              "count": 6
+            },
+            {
+              "value": 220,
+              "count": 10
+            },
+            {
+              "value": 221,
+              "count": 5
+            },
+            {
+              "value": 222,
+              "count": 48
+            },
+            {
+              "value": 225,
+              "count": 3
+            },
+            {
+              "value": 227,
+              "count": 3
+            },
+            {
+              "value": 228,
+              "count": 21
+            },
+            {
+              "value": 230,
+              "count": 30
+            },
+            {
+              "value": 231,
+              "count": 1
+            },
+            {
+              "value": 232,
+              "count": 3
+            },
+            {
+              "value": 233,
+              "count": 12
+            },
+            {
+              "value": 234,
+              "count": 1
+            },
+            {
+              "value": 235,
+              "count": 3
+            },
+            {
+              "value": 236,
+              "count": 1
+            },
+            {
+              "value": 237,
+              "count": 2
+            },
+            {
+              "value": 238,
+              "count": 3
+            },
+            {
+              "value": 239,
+              "count": 19
+            },
+            {
+              "value": 240,
+              "count": 3
+            },
+            {
+              "value": 241,
+              "count": 4
+            },
+            {
+              "value": 243,
+              "count": 16
+            },
+            {
+              "value": 244,
+              "count": 1
+            },
+            {
+              "value": 245,
+              "count": 1
+            },
+            {
+              "value": 247,
+              "count": 1
+            },
+            {
+              "value": 249,
+              "count": 1
+            },
+            {
+              "value": 255,
+              "count": 3990396
+            }
+          ],
+          "alpha_min": 25,
+          "alpha_max": 255,
+          "alpha_below_128": 201713
+        }
+      ],
+      "primitives": [
+        {
+          "mesh": 0,
+          "primitive": 0,
+          "attributes": {
+            "NORMAL": 2,
+            "POSITION": 1,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ],
+      "hold": {
+        "source_id": "abo-B07B4SC2KW",
+        "primary_sha256": "cd276df0389715e79a8590b65268076f757164bb2e780637eb1a5d6ffdf4d9c3",
+        "a07_receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4SC2KW/receipt.json",
+        "a07_observation": {
+          "source_id": "abo-B07B4SC2KW",
+          "status": "rendered_evidence",
+          "receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4SC2KW/receipt.json",
+          "receipt_sha256": "5fca4c5ded3ea4241a67925615f95a4dc7c831316d0953aaa07bed759b929635",
+          "import_ready": false
+        },
+        "sheet": 5,
+        "views": [
+          {
+            "label": "coordinate-plus-Z-front",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4SC2KW/coordinate-plus-Z-front.png",
+            "sha256": "629e694898a743dbadba052ad3806794730d26500965e5a0604b83aca8ab9a85"
+          },
+          {
+            "label": "coordinate-front-right",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4SC2KW/coordinate-front-right.png",
+            "sha256": "7cfc9261728750a249ec3aafe18be0829b2b67dc1729572b6abf9ddb0a86cf28"
+          },
+          {
+            "label": "coordinate-rear-left",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4SC2KW/coordinate-rear-left.png",
+            "sha256": "524ee7511387ae5b0abf06a652c31ed9718b233ae2cc35352c7bf47c329ffccd"
+          }
+        ],
+        "reviewer": "root Codex",
+        "reviewed_on": "2026-10-25",
+        "appearance_decision": "hold",
+        "hold_reason": "source_glass_not_visible",
+        "rationale": "Four substantial clear glass shades in the public source photo are absent/invisible in all contact-sheet views and the independently inspected 1000px front. Hold pending source/material diagnosis; no geometry loss asserted.",
+        "import_ready": false
+      },
+      "indexed_view": {
+        "index": 49,
+        "sheet": 5,
+        "receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4SC2KW/receipt.json"
+      },
+      "receipt_bytes_state": "missing_locally; ledger and server-evidence snapshot carry remote receipt digest; full shader snapshot not available",
+      "a04_parent_translation": [
+        0,
+        0.14606428146362305,
+        0
+      ],
+      "root_decision": "pending",
+      "import_ready": false,
+      "geometry_diagnosis": {
+        "total_triangles": 39732,
+        "positions": 25258,
+        "seven_sample_masked_triangles": 20240,
+        "centroid_masked_triangles": 20240,
+        "conservative_entire_uv_aabb_masked": 20208,
+        "conservative_alpha_ranges": [
+          {
+            "min": 25,
+            "max": 25,
+            "triangles": 20208
+          }
+        ],
+        "masked_components": [
+          {
+            "triangles": 3452,
+            "raw_mesh_bounds_m": {
+              "min": [
+                0.27003198862075806,
+                -0.14606428146362305,
+                -0.06013909727334976
+              ],
+              "max": [
+                0.4188113212585449,
+                0.01995733380317688,
+                0.08864022046327591
+              ]
+            },
+            "first_triangle": 19204,
+            "triangle_ids_sha256": "53a2a9f59d32618e237b8e9100c1213cec12b06d6c5fb91bcfc5e61c4a065ee1",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 3452,
+            "raw_mesh_bounds_m": {
+              "min": [
+                0.03770505264401436,
+                -0.14606428146362305,
+                -0.06013909727334976
+              ],
+              "max": [
+                0.18648439645767212,
+                0.01995733007788658,
+                0.08864022046327591
+              ]
+            },
+            "first_triangle": 22656,
+            "triangle_ids_sha256": "b9201f40e13c4027c90cfdf12b3e795d0864b255d8053e3704812bdd0f541605",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 3452,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.1864844113588333,
+                -0.14606428146362305,
+                -0.06013909727334976
+              ],
+              "max": [
+                -0.03770507872104645,
+                0.01995733007788658,
+                0.08864022046327591
+              ]
+            },
+            "first_triangle": 26108,
+            "triangle_ids_sha256": "f445fce58d7f0721e59be5d92ea7eb06541707fca6f18dba55ad6a0ae814a025",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 3452,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.4188113212585449,
+                -0.14606428146362305,
+                -0.06013909727334976
+              ],
+              "max": [
+                -0.27003198862075806,
+                0.01995733380317688,
+                0.08864022046327591
+              ]
+            },
+            "first_triangle": 29560,
+            "triangle_ids_sha256": "faf09f595994bc01c9d37d147dd2ad40842e6366099c48685d69f03e9c7dcf88",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 1056,
+            "raw_mesh_bounds_m": {
+              "min": [
+                0.3207128047943115,
+                -0.09662918001413345,
+                -0.009458388201892376
+              ],
+              "max": [
+                0.36813056468963623,
+                -0.015869615599513054,
+                0.03795940428972244
+              ]
+            },
+            "first_triangle": 34068,
+            "triangle_ids_sha256": "851258ae47956b3b18cf78938dbe9e72c657d8b48a314d5fa95075dbf67c354d",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 1056,
+            "raw_mesh_bounds_m": {
+              "min": [
+                0.08838582783937454,
+                -0.09662918001413345,
+                -0.009458388201892376
+              ],
+              "max": [
+                0.13580362498760223,
+                -0.0158696286380291,
+                0.03795940428972244
+              ]
+            },
+            "first_triangle": 35124,
+            "triangle_ids_sha256": "f7ba8a35c137f0f9793b93b0015536d146ff637ad12046cd4414e6a52e018a85",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 1056,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.13580363988876343,
+                -0.09662918001413345,
+                -0.009458388201892376
+              ],
+              "max": [
+                -0.08838585019111633,
+                -0.015869630500674248,
+                0.03795940428972244
+              ]
+            },
+            "first_triangle": 36180,
+            "triangle_ids_sha256": "88f71c451ba897e5f4de0516078048baedf86093611f365c373b8725ff17c439",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 1056,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.36813056468963623,
+                -0.09662918001413345,
+                -0.009458388201892376
+              ],
+              "max": [
+                -0.3207128047943115,
+                -0.015869615599513054,
+                0.03795940428972244
+              ]
+            },
+            "first_triangle": 37236,
+            "triangle_ids_sha256": "f4d26ecc87632324420d860b76f446040dba6d98fec690934d2aeeaa01786714",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 552,
+            "raw_mesh_bounds_m": {
+              "min": [
+                0.33863669633865356,
+                -0.09057601541280746,
+                0.008465527556836605
+              ],
+              "max": [
+                0.3502066731452942,
+                -0.016105951741337776,
+                0.020035507157444954
+              ]
+            },
+            "first_triangle": 9120,
+            "triangle_ids_sha256": "492c53179b7b793dad40c42b1bffe422cf2f81d8be09b1454c5082c6b206c536",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 552,
+            "raw_mesh_bounds_m": {
+              "min": [
+                0.10630973428487778,
+                -0.09057601541280746,
+                0.008465527556836605
+              ],
+              "max": [
+                0.1178797110915184,
+                -0.016105951741337776,
+                0.020035507157444954
+              ]
+            },
+            "first_triangle": 10854,
+            "triangle_ids_sha256": "09b326e6541e34895f3aa5569353a578956bcd582dd63e844363bd4b2f0ec819",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 552,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.11787974834442139,
+                -0.09057601541280746,
+                0.008465527556836605
+              ],
+              "max": [
+                -0.10630977153778076,
+                -0.016105951741337776,
+                0.020035507157444954
+              ]
+            },
+            "first_triangle": 12588,
+            "triangle_ids_sha256": "45968ccf44b9875277e128fc8392eb549cdf145ba05d9ba8651c375c5f4ca7f4",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          },
+          {
+            "triangles": 552,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.3502066731452942,
+                -0.09057601541280746,
+                0.008465527556836605
+              ],
+              "max": [
+                -0.33863669633865356,
+                -0.016105951741337776,
+                0.020035507157444954
+              ]
+            },
+            "first_triangle": 14322,
+            "triangle_ids_sha256": "5f1974e8852d5e87be833c82a218ed56a1e740546a8c6230d7323200923867d0",
+            "sampled_alpha_min": 24.999999999999996,
+            "sampled_alpha_max": 25.000000000000004
+          }
+        ],
+        "geometry_missing_for_diagnosed_shells": false,
+        "confirmed_cause": "Cam hacimleri mevcut; tek MASK malzemenin alpha dokusu 0.5 altında olduğundan yüzeyler cutout ile eleniyor. BLEND veya transmission tanımı yok.",
+        "semantic_component_labels": "Bileşen biçim/boyut ve konumları dört dış fanus / kase ve iç ampul hacimleriyle örtüşüyor; tam fiziksel montaj onayı değildir.",
+        "not_verified": [
+          "Tarayıcı/mobil gerçek görünümü",
+          "Blender ithal shader graph; tam makbuz yerelde yok",
+          "Hatalı alphaMode seçiminin ilk hangi özgün export aşamasında oluştuğu",
+          "Yeni malzeme reçetesi ve optik doğruluk"
+        ]
+      },
+      "viewed_local_front": {
+        "path": "/private/tmp/keyif-a07-takeover/light4-front.png",
+        "sha256": "629e694898a743dbadba052ad3806794730d26500965e5a0604b83aca8ab9a85",
+        "bytes": 645630,
+        "hash_verified": true
+      },
+      "minimum_next_action": "Root camı koruma/erteleme kararını versin; korunacaksa yalnız bu iki ID için malzeme/alpha semantiği düzeltme deneyi ayrı spec ile incelensin. Global shader, alphaCutoff veya renderer değişikliği önerilmiyor. Mevcut GLB/tekstür/geometri şimdi değişmez."
+    },
+    {
+      "source_id": "abo-B07B4Z9BS4",
+      "glb": {
+        "path": "/private/tmp/keyif-a08c-visual-holds/inputs/abo-B07B4Z9BS4.glb",
+        "sha256": "be9150d160f2b8505932685abe0e49c6c27f93b63a62a14f2d5e329097d99d30",
+        "bytes": 1195636,
+        "hash_verified": true
+      },
+      "source_photo": {
+        "path": "/private/tmp/keyif-a01-qa/abo-photos/B07B4Z9BS4-1.jpg",
+        "sha256": "d12ef3eabf63aaa28fe5617c20ee70b07deef7e5f92d5e88556a2a2aeaf674d2",
+        "bytes": 93050,
+        "hash_verified": true
+      },
+      "expected_glb_sha256": "be9150d160f2b8505932685abe0e49c6c27f93b63a62a14f2d5e329097d99d30",
+      "remote_a06_primary": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/abo-B07B4Z9BS4/primary.glb",
+      "a06_identity": "306bd42f5994cbc9f169a6e86f2bb84578f366debe08c64b184adf403d26f5c6",
+      "a06_recipe": "preserve",
+      "a06_input_sha256": "be9150d160f2b8505932685abe0e49c6c27f93b63a62a14f2d5e329097d99d30",
+      "glb_json_sha256": "7cadb10d5fcf9aa2b5ab9a06692e7847f337bab4aebae176f47bf92fb30e2dfb",
+      "bin_chunk_sha256": "f2fa9f171bf901603ea4a9f0c1d02a1cb996b29742c051a7c7cf2225e44b5ca8",
+      "bin_chunk_bytes": 1192312,
+      "buffers": [
+        {
+          "byteLength": 1192312
+        }
+      ],
+      "materials": [
+        {
+          "name": "\"B07B4Z9BS4_TRB_MDL_MR\"",
+          "extras": {
+            "fromMI": {
+              "shadingModel": "Metallic/Roughness",
+              "isTruePBR": true
+            }
+          },
+          "alphaMode": "MASK",
+          "alphaCutoff": 0.5,
+          "pbrMetallicRoughness": {
+            "baseColorTexture": {
+              "index": 0
+            },
+            "metallicRoughnessTexture": {
+              "index": 3
+            }
+          },
+          "emissiveTexture": {
+            "index": 1
+          },
+          "normalTexture": {
+            "index": 2
+          }
+        }
+      ],
+      "textures": [
+        {
+          "source": 3,
+          "sampler": 0
+        },
+        {
+          "source": 1,
+          "sampler": 0
+        },
+        {
+          "source": 0,
+          "sampler": 0
+        },
+        {
+          "source": 2,
+          "sampler": 0
+        }
+      ],
+      "samplers": [
+        {
+          "wrapS": 10497,
+          "wrapT": 10497
+        }
+      ],
+      "extensions_used": [],
+      "extensions_required": [],
+      "images": [
+        {
+          "index": 0,
+          "name": "GLTE830.tmp_normal.jpg",
+          "mime": "image/jpeg",
+          "bufferView": 0,
+          "bin_offset": 393356,
+          "bytes": 198740,
+          "sha256": "08067647aabbe8536cc18789e9ff6255ca7bb4ed394e04e94eb1d73d6053b19d",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4Z9BS4/image-0.jpg",
+            "sha256": "08067647aabbe8536cc18789e9ff6255ca7bb4ed394e04e94eb1d73d6053b19d",
+            "bytes": 198740,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "normalTexture",
+              "texture": 2,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "cd647e72223c985947599fcdc4d84b15e64f5c38f4a0fc54f15a8134bc798372",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        },
+        {
+          "index": 1,
+          "name": "GLTE669.tmp_emissive.jpg",
+          "mime": "image/jpeg",
+          "bufferView": 1,
+          "bin_offset": 592096,
+          "bytes": 69003,
+          "sha256": "c1cad986dad1e36d329478e500780d88a01c3cf80de29c28295385d44cdfa4db",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4Z9BS4/image-1.jpg",
+            "sha256": "c1cad986dad1e36d329478e500780d88a01c3cf80de29c28295385d44cdfa4db",
+            "bytes": 69003,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "emissiveTexture",
+              "texture": 1,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "55ed49578fed1292b8b7ab802f375c67f931029af6ff00c81037a6f013ddbc63",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        },
+        {
+          "index": 2,
+          "name": "ao_met_rough_GLTE9A8.tmp_metallic_GLTEB20.tmp_roughness",
+          "mime": "image/jpeg",
+          "bufferView": 2,
+          "bin_offset": 661104,
+          "bytes": 129617,
+          "sha256": "745968718ab1a31afb9ec7abce48b5395df9efec660932f43577de3a9a3acb6f",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4Z9BS4/image-2.jpg",
+            "sha256": "745968718ab1a31afb9ec7abce48b5395df9efec660932f43577de3a9a3acb6f",
+            "bytes": 129617,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "metallicRoughnessTexture",
+              "texture": 3,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "863d03419583e62d6db8278a77579907dcce13517eaa24c416329c1188bbca41",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        },
+        {
+          "index": 3,
+          "name": "GLTE465.tmp_albedo.png",
+          "mime": "image/png",
+          "bufferView": 3,
+          "bin_offset": 790728,
+          "bytes": 401583,
+          "sha256": "07df79a6873a091394b4a6736fa70d6ce8a09bdd28e9b7c82aced437e0c1493d",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B07B4Z9BS4/image-3.png",
+            "sha256": "07df79a6873a091394b4a6736fa70d6ce8a09bdd28e9b7c82aced437e0c1493d",
+            "bytes": 401583,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGBA",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "baseColorTexture",
+              "texture": 0,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "ef291e94657a4c9fa3abf052f9bad6ca164dbb8499046ddd1ce9dfad631279b9",
+          "alpha_histogram": [
+            {
+              "value": 2,
+              "count": 1812465
+            },
+            {
+              "value": 3,
+              "count": 125
+            },
+            {
+              "value": 4,
+              "count": 1
+            },
+            {
+              "value": 5,
+              "count": 10
+            },
+            {
+              "value": 6,
+              "count": 1
+            },
+            {
+              "value": 7,
+              "count": 1
+            },
+            {
+              "value": 8,
+              "count": 220
+            },
+            {
+              "value": 11,
+              "count": 11
+            },
+            {
+              "value": 12,
+              "count": 3
+            },
+            {
+              "value": 13,
+              "count": 262
+            },
+            {
+              "value": 14,
+              "count": 22321
+            },
+            {
+              "value": 17,
+              "count": 1
+            },
+            {
+              "value": 19,
+              "count": 1
+            },
+            {
+              "value": 22,
+              "count": 131
+            },
+            {
+              "value": 23,
+              "count": 10
+            },
+            {
+              "value": 25,
+              "count": 1
+            },
+            {
+              "value": 31,
+              "count": 1
+            },
+            {
+              "value": 33,
+              "count": 35
+            },
+            {
+              "value": 35,
+              "count": 2
+            },
+            {
+              "value": 37,
+              "count": 1
+            },
+            {
+              "value": 41,
+              "count": 10
+            },
+            {
+              "value": 43,
+              "count": 10
+            },
+            {
+              "value": 47,
+              "count": 130
+            },
+            {
+              "value": 48,
+              "count": 16
+            },
+            {
+              "value": 49,
+              "count": 1
+            },
+            {
+              "value": 55,
+              "count": 1
+            },
+            {
+              "value": 56,
+              "count": 124
+            },
+            {
+              "value": 60,
+              "count": 14
+            },
+            {
+              "value": 65,
+              "count": 482
+            },
+            {
+              "value": 81,
+              "count": 182
+            },
+            {
+              "value": 89,
+              "count": 1
+            },
+            {
+              "value": 93,
+              "count": 2
+            },
+            {
+              "value": 114,
+              "count": 1
+            },
+            {
+              "value": 116,
+              "count": 1
+            },
+            {
+              "value": 118,
+              "count": 1
+            },
+            {
+              "value": 119,
+              "count": 1
+            },
+            {
+              "value": 120,
+              "count": 12
+            },
+            {
+              "value": 121,
+              "count": 1
+            },
+            {
+              "value": 125,
+              "count": 1
+            },
+            {
+              "value": 128,
+              "count": 4
+            },
+            {
+              "value": 129,
+              "count": 1224
+            },
+            {
+              "value": 130,
+              "count": 1
+            },
+            {
+              "value": 135,
+              "count": 1
+            },
+            {
+              "value": 138,
+              "count": 3
+            },
+            {
+              "value": 139,
+              "count": 10
+            },
+            {
+              "value": 144,
+              "count": 1
+            },
+            {
+              "value": 157,
+              "count": 1
+            },
+            {
+              "value": 159,
+              "count": 23948
+            },
+            {
+              "value": 162,
+              "count": 10
+            },
+            {
+              "value": 163,
+              "count": 1
+            },
+            {
+              "value": 164,
+              "count": 130
+            },
+            {
+              "value": 165,
+              "count": 1
+            },
+            {
+              "value": 178,
+              "count": 1
+            },
+            {
+              "value": 179,
+              "count": 1
+            },
+            {
+              "value": 180,
+              "count": 16
+            },
+            {
+              "value": 183,
+              "count": 56
+            },
+            {
+              "value": 184,
+              "count": 770
+            },
+            {
+              "value": 185,
+              "count": 1
+            },
+            {
+              "value": 188,
+              "count": 124
+            },
+            {
+              "value": 192,
+              "count": 589
+            },
+            {
+              "value": 193,
+              "count": 35
+            },
+            {
+              "value": 202,
+              "count": 4
+            },
+            {
+              "value": 207,
+              "count": 142
+            },
+            {
+              "value": 211,
+              "count": 1
+            },
+            {
+              "value": 215,
+              "count": 24
+            },
+            {
+              "value": 218,
+              "count": 1
+            },
+            {
+              "value": 220,
+              "count": 1
+            },
+            {
+              "value": 229,
+              "count": 124
+            },
+            {
+              "value": 230,
+              "count": 125
+            },
+            {
+              "value": 231,
+              "count": 55
+            },
+            {
+              "value": 233,
+              "count": 125
+            },
+            {
+              "value": 234,
+              "count": 135
+            },
+            {
+              "value": 235,
+              "count": 126
+            },
+            {
+              "value": 236,
+              "count": 252
+            },
+            {
+              "value": 237,
+              "count": 131
+            },
+            {
+              "value": 238,
+              "count": 140
+            },
+            {
+              "value": 239,
+              "count": 127
+            },
+            {
+              "value": 240,
+              "count": 128
+            },
+            {
+              "value": 241,
+              "count": 128
+            },
+            {
+              "value": 242,
+              "count": 1
+            },
+            {
+              "value": 243,
+              "count": 1
+            },
+            {
+              "value": 244,
+              "count": 2
+            },
+            {
+              "value": 245,
+              "count": 2
+            },
+            {
+              "value": 246,
+              "count": 260
+            },
+            {
+              "value": 247,
+              "count": 2
+            },
+            {
+              "value": 248,
+              "count": 2
+            },
+            {
+              "value": 250,
+              "count": 2
+            },
+            {
+              "value": 253,
+              "count": 129
+            },
+            {
+              "value": 254,
+              "count": 140
+            },
+            {
+              "value": 255,
+              "count": 2328472
+            }
+          ],
+          "alpha_min": 2,
+          "alpha_max": 255,
+          "alpha_below_128": 1836594
+        }
+      ],
+      "primitives": [
+        {
+          "mesh": 0,
+          "primitive": 0,
+          "attributes": {
+            "NORMAL": 2,
+            "POSITION": 1,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ],
+      "hold": {
+        "source_id": "abo-B07B4Z9BS4",
+        "primary_sha256": "be9150d160f2b8505932685abe0e49c6c27f93b63a62a14f2d5e329097d99d30",
+        "a07_receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4Z9BS4/receipt.json",
+        "a07_observation": {
+          "source_id": "abo-B07B4Z9BS4",
+          "status": "rendered_evidence",
+          "receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4Z9BS4/receipt.json",
+          "receipt_sha256": "6e239f1a562d23922fb82539ea740beab3d3c744635a4fe68a6efa6ba8937a8a",
+          "import_ready": false
+        },
+        "sheet": 5,
+        "views": [
+          {
+            "label": "coordinate-plus-Z-front",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4Z9BS4/coordinate-plus-Z-front.png",
+            "sha256": "01a41aede8b9b775005c158f320d4565f6c2602cc0cc8cb16185ae47ab6ca60e"
+          },
+          {
+            "label": "coordinate-front-right",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4Z9BS4/coordinate-front-right.png",
+            "sha256": "b2e400bc89065c2eea5b35853802b32b8e0ed5e992e9e140b2ccf1f9a6b55c0f"
+          },
+          {
+            "label": "coordinate-rear-left",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4Z9BS4/coordinate-rear-left.png",
+            "sha256": "fa76e44ecfcade35b95911884e6465a11aab15ed57df67299908d0cbefae4719"
+          }
+        ],
+        "reviewer": "root Codex",
+        "reviewed_on": "2026-10-25",
+        "appearance_decision": "hold",
+        "hold_reason": "source_glass_not_visible",
+        "rationale": "Clear bowl and bulb envelope shown in the public source photo are absent/invisible in final views and independently inspected 1000px front. Hold pending diagnosis; do not change material automatically.",
+        "import_ready": false
+      },
+      "indexed_view": {
+        "index": 52,
+        "sheet": 5,
+        "receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B07B4Z9BS4/receipt.json"
+      },
+      "receipt_bytes_state": "missing_locally; ledger and server-evidence snapshot carry remote receipt digest; full shader snapshot not available",
+      "a04_parent_translation": [
+        -2.9802322387695312e-08,
+        0.2693932056427002,
+        7.450580596923828e-08
+      ],
+      "root_decision": "pending",
+      "import_ready": false,
+      "geometry_diagnosis": {
+        "total_triangles": 16178,
+        "positions": 9259,
+        "seven_sample_masked_triangles": 9941,
+        "centroid_masked_triangles": 9941,
+        "conservative_entire_uv_aabb_masked": 9914,
+        "conservative_alpha_ranges": [
+          {
+            "min": 2,
+            "max": 2,
+            "triangles": 9904
+          },
+          {
+            "min": 2,
+            "max": 8,
+            "triangles": 6
+          },
+          {
+            "min": 2,
+            "max": 12,
+            "triangles": 4
+          }
+        ],
+        "masked_components": [
+          {
+            "triangles": 4992,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.13967697322368622,
+                -0.2693932056427002,
+                -0.13967709243297577
+              ],
+              "max": [
+                0.139677032828331,
+                -0.09160243719816208,
+                0.13967694342136383
+              ]
+            },
+            "first_triangle": 0,
+            "triangle_ids_sha256": "f28289b96003fc4543298e687ae6c4c7804e46cede38f49d13fdd0360c1694c1",
+            "sampled_alpha_min": 1.9999999999999998,
+            "sampled_alpha_max": 2.0
+          },
+          {
+            "triangles": 2400,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.13001978397369385,
+                -0.26107439398765564,
+                -0.13001985847949982
+              ],
+              "max": [
+                0.13001982867717743,
+                -0.0871763750910759,
+                0.13001970946788788
+              ]
+            },
+            "first_triangle": 384,
+            "triangle_ids_sha256": "1c2c1050936a90f968151f8232c3fa300edc65442e90e3595f3bd8157ae6b067",
+            "sampled_alpha_min": 1.9999999999999998,
+            "sampled_alpha_max": 2.0
+          },
+          {
+            "triangles": 1597,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.02541474439203739,
+                -0.20608371496200562,
+                -0.025414852425456047
+              ],
+              "max": [
+                0.025414815172553062,
+                -0.11571834236383438,
+                0.025414714589715004
+              ]
+            },
+            "first_triangle": 10494,
+            "triangle_ids_sha256": "5e4ae74f037c3e2dba662ddf6bff39379dc8932ed4c5cece7fd79d8b048bebce",
+            "sampled_alpha_min": 1.9999999999999998,
+            "sampled_alpha_max": 2.0
+          },
+          {
+            "triangles": 432,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.024401187896728516,
+                -0.20357680320739746,
+                -0.02440130151808262
+              ],
+              "max": [
+                0.02440125122666359,
+                -0.11168868839740753,
+                0.024401137605309486
+              ]
+            },
+            "first_triangle": 2913,
+            "triangle_ids_sha256": "f111789ccc70985bbdfef546ece33720e76281e9f47393c09dea54d3930d7d60",
+            "sampled_alpha_min": 2.0,
+            "sampled_alpha_max": 2.0
+          },
+          {
+            "triangles": 216,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.0035171182826161385,
+                -0.18837107717990875,
+                -0.003517232369631529
+              ],
+              "max": [
+                0.0035171816125512123,
+                -0.13668876886367798,
+                0.003517077537253499
+              ]
+            },
+            "first_triangle": 2784,
+            "triangle_ids_sha256": "31495d4efd9727e46b680237a6097c719f3bd056649ad44d00f22b89baed7ad9",
+            "sampled_alpha_min": 1.9999999999999998,
+            "sampled_alpha_max": 2.0
+          },
+          {
+            "triangles": 152,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.004489128477871418,
+                -0.1404913365840912,
+                -0.004489232320338488
+              ],
+              "max": [
+                0.0044891913421452045,
+                -0.1162622794508934,
+                0.004489087499678135
+              ]
+            },
+            "first_triangle": 3345,
+            "triangle_ids_sha256": "12b87e80c8c02a782aeddc0d19868e173f30a2d010876ea1f2aaf70622567eb3",
+            "sampled_alpha_min": 1.9999999999999998,
+            "sampled_alpha_max": 2.0
+          },
+          {
+            "triangles": 152,
+            "raw_mesh_bounds_m": {
+              "min": [
+                -0.005224218126386404,
+                -0.1412937492132187,
+                -0.005224332213401794
+              ],
+              "max": [
+                0.005224281456321478,
+                -0.1162622794508934,
+                0.005224177613854408
+              ]
+            },
+            "first_triangle": 3497,
+            "triangle_ids_sha256": "a03823a723d780382ba276f89aa08fcdfccc71f92c1d43199ce8b3bd7903333b",
+            "sampled_alpha_min": 1.9999999999999998,
+            "sampled_alpha_max": 2.0
+          }
+        ],
+        "geometry_missing_for_diagnosed_shells": false,
+        "confirmed_cause": "Cam hacimleri mevcut; tek MASK malzemenin alpha dokusu 0.5 altında olduğundan yüzeyler cutout ile eleniyor. BLEND veya transmission tanımı yok.",
+        "semantic_component_labels": "Bileşen biçim/boyut ve konumları dört dış fanus / kase ve iç ampul hacimleriyle örtüşüyor; tam fiziksel montaj onayı değildir.",
+        "not_verified": [
+          "Tarayıcı/mobil gerçek görünümü",
+          "Blender ithal shader graph; tam makbuz yerelde yok",
+          "Hatalı alphaMode seçiminin ilk hangi özgün export aşamasında oluştuğu",
+          "Yeni malzeme reçetesi ve optik doğruluk"
+        ]
+      },
+      "viewed_local_front": {
+        "path": "/private/tmp/keyif-a07-takeover/bowl-front.png",
+        "sha256": "01a41aede8b9b775005c158f320d4565f6c2602cc0cc8cb16185ae47ab6ca60e",
+        "bytes": 665179,
+        "hash_verified": true
+      },
+      "minimum_next_action": "Root camı koruma/erteleme kararını versin; korunacaksa yalnız bu iki ID için malzeme/alpha semantiği düzeltme deneyi ayrı spec ile incelensin. Global shader, alphaCutoff veya renderer değişikliği önerilmiyor. Mevcut GLB/tekstür/geometri şimdi değişmez."
+    },
+    {
+      "source_id": "abo-B076VG6LF3",
+      "glb": {
+        "path": "/private/tmp/keyif-a08c-visual-holds/inputs/abo-B076VG6LF3.glb",
+        "sha256": "c74a4381f7cae9af3ed3866739f92997c8842eb9d6e362c4e769df365708d8f4",
+        "bytes": 747164,
+        "hash_verified": true
+      },
+      "source_photo": {
+        "path": "/private/tmp/keyif-a01-qa/abo-photos/B076VG6LF3-1.jpg",
+        "sha256": "5ce96e35bfa7750dda25de3aac5106a448703f9ae7472ef289e800bd6664c08b",
+        "bytes": 183834,
+        "hash_verified": true
+      },
+      "expected_glb_sha256": "c74a4381f7cae9af3ed3866739f92997c8842eb9d6e362c4e769df365708d8f4",
+      "remote_a06_primary": "/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/abo-B076VG6LF3/primary.glb",
+      "a06_identity": "1edc2666e3667a9305091d6b38576f6fe48e4589e24dd4cff2e584c4cd058e96",
+      "a06_recipe": "preserve",
+      "a06_input_sha256": "c74a4381f7cae9af3ed3866739f92997c8842eb9d6e362c4e769df365708d8f4",
+      "glb_json_sha256": "5e01732f4d5dddadc619ca615cc0c8955dbe2602cb20263bf44cd2e5855c1514",
+      "bin_chunk_sha256": "830f0ac1f984483a420a54483c7294d47a062cbe3e1e67af580eab55c5c3f747",
+      "bin_chunk_bytes": 745096,
+      "buffers": [
+        {
+          "byteLength": 745096
+        }
+      ],
+      "materials": [
+        {
+          "name": "\"B076VG6LF3_TRB_MDL_MR\"",
+          "extras": {
+            "fromMI": {
+              "shadingModel": "Metallic/Roughness",
+              "isTruePBR": true
+            }
+          },
+          "pbrMetallicRoughness": {
+            "baseColorTexture": {
+              "index": 0
+            },
+            "metallicRoughnessTexture": {
+              "index": 1
+            }
+          }
+        }
+      ],
+      "textures": [
+        {
+          "sampler": 0,
+          "extensions": {
+            "EXT_texture_webp": {
+              "source": 1
+            }
+          }
+        },
+        {
+          "sampler": 0,
+          "extensions": {
+            "EXT_texture_webp": {
+              "source": 0
+            }
+          }
+        }
+      ],
+      "samplers": [
+        {
+          "wrapS": 10497,
+          "wrapT": 10497
+        }
+      ],
+      "extensions_used": [
+        "EXT_texture_webp",
+        "KHR_mesh_quantization"
+      ],
+      "extensions_required": [
+        "EXT_texture_webp",
+        "KHR_mesh_quantization"
+      ],
+      "images": [
+        {
+          "index": 0,
+          "name": "ao_met_rough_Metallic_1d331093-9e55-409a-b6fc-84b849f209c0_Roughness_ac5d919b-c582-4c36-9b72-717c43d6be00",
+          "mime": "image/webp",
+          "bufferView": 0,
+          "bin_offset": 615604,
+          "bytes": 14492,
+          "sha256": "3ebd9cbe649b3c19eea15c392a61317f6332c0a129bc753a5dbc56a36b581a2e",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B076VG6LF3/image-0.webp",
+            "sha256": "3ebd9cbe649b3c19eea15c392a61317f6332c0a129bc753a5dbc56a36b581a2e",
+            "bytes": 14492,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "metallicRoughnessTexture",
+              "texture": 1,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "372815e49ad7a34b1ac1cdf4b9bf6d3627249683d02b54283d3481b7b3e4afdd",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        },
+        {
+          "index": 1,
+          "name": "B076VG6LF3_Base_Color.png",
+          "mime": "image/webp",
+          "bufferView": 1,
+          "bin_offset": 630096,
+          "bytes": 114998,
+          "sha256": "99c61baa6a67befa76da692d2de4a5ef962c4efd0fc321f138f4ba5966dd73bf",
+          "extraction": {
+            "path": "/private/tmp/keyif-a08c-visual-holds/diagnostic-images-v1/abo-B076VG6LF3/image-1.webp",
+            "sha256": "99c61baa6a67befa76da692d2de4a5ef962c4efd0fc321f138f4ba5966dd73bf",
+            "bytes": 114998,
+            "hash_verified": true
+          },
+          "width": 2048,
+          "height": 2048,
+          "mode": "RGB",
+          "material_users": [
+            {
+              "material": 0,
+              "slot": "baseColorTexture",
+              "texture": 0,
+              "texCoord": 0
+            }
+          ],
+          "decoded_rgba_sha256": "f5e57cf73d765501b497a08b9c46c9397696f2cac668b812fbeab90ddfc5618b",
+          "alpha_histogram": [
+            {
+              "value": 255,
+              "count": 4194304
+            }
+          ],
+          "alpha_min": 255,
+          "alpha_max": 255,
+          "alpha_below_128": 0
+        }
+      ],
+      "primitives": [
+        {
+          "mesh": 0,
+          "primitive": 0,
+          "attributes": {
+            "NORMAL": 1,
+            "POSITION": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ],
+      "hold": {
+        "source_id": "abo-B076VG6LF3",
+        "primary_sha256": "c74a4381f7cae9af3ed3866739f92997c8842eb9d6e362c4e769df365708d8f4",
+        "a07_receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B076VG6LF3/receipt.json",
+        "a07_observation": {
+          "source_id": "abo-B076VG6LF3",
+          "status": "rendered_evidence",
+          "receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B076VG6LF3/receipt.json",
+          "receipt_sha256": "57ec82f8159fa452be45bc4345d927f8134dad2c0672f1b7ea834578f221f32b",
+          "import_ready": false
+        },
+        "sheet": 4,
+        "views": [
+          {
+            "label": "coordinate-plus-Z-front",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B076VG6LF3/coordinate-plus-Z-front.png",
+            "sha256": "e4e01f23b6622e381616861326c66fd55784c075eb2a176c33e45c2f37f8b7a9"
+          },
+          {
+            "label": "coordinate-front-right",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B076VG6LF3/coordinate-front-right.png",
+            "sha256": "1999606d7b9bdb4c8eccff94f1e394aff954693b9c6694ab0a4b9551831815d9"
+          },
+          {
+            "label": "coordinate-rear-left",
+            "path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B076VG6LF3/coordinate-rear-left.png",
+            "sha256": "5cb89b50d5d44bc1a80ddd89933d75ed93906dc7dfac09df5cb331eacb8b18a7"
+          }
+        ],
+        "reviewer": "root Codex",
+        "reviewed_on": "2026-10-25",
+        "appearance_decision": "hold",
+        "hold_reason": "visible_brand_mark",
+        "rationale": "SOLIMO wordmark remains visible on the clock face in the final front render, consistent with the source photo. Existing no-brand acceptance policy needs the same reviewed repair flow or explicit disposition.",
+        "import_ready": false
+      },
+      "indexed_view": {
+        "index": 36,
+        "sheet": 4,
+        "receipt_path": "/home/ulas/catalog-assets/a07-20261025/render-v1/abo-B076VG6LF3/receipt.json"
+      },
+      "receipt_bytes_state": "missing_locally; ledger and server-evidence snapshot carry remote receipt digest; full shader snapshot not available",
+      "a04_parent_translation": [
+        0,
+        0.1499669998884201,
+        -0.029999999329447746
+      ],
+      "root_decision": "pending",
+      "import_ready": false,
+      "clock_regions": {
+        "rect_convention": "[x1,y1,x2,y2), top-left pixel origin, 2048x2048 original map; not source photo or rendered-image coordinates",
+        "mark_images": [
+          1
+        ],
+        "no_mark_images": [
+          0
+        ],
+        "candidate_rectangles": [
+          {
+            "name": "CLOCK-BRAND-COMBINED",
+            "image": 1,
+            "rect": [
+              886,
+              318,
+              1092,
+              385
+            ],
+            "includes": "SOLIMO sözcüğü + soldaki marka ikonu",
+            "approved": false
+          },
+          {
+            "name": "CLOCK-ICON-ALTERNATIVE",
+            "image": 1,
+            "rect": [
+              886,
+              318,
+              929,
+              385
+            ],
+            "includes": "yalnız ikon; combined yerine alternatif",
+            "approved": false
+          },
+          {
+            "name": "CLOCK-WORD-ALTERNATIVE",
+            "image": 1,
+            "rect": [
+              933,
+              350,
+              1092,
+              384
+            ],
+            "includes": "yalnız SOLIMO; combined yerine alternatif",
+            "approved": false
+          }
+        ],
+        "detected_white_pixel_bbox": [
+          891,
+          323,
+          1086,
+          380
+        ],
+        "detected_white_pixel_count": 2723,
+        "padded_region_mr_uniform_values": [
+          {
+            "rgb": [
+              254,
+              77,
+              0
+            ],
+            "count": 13802
+          }
+        ],
+        "normal_map": "absent",
+        "emissive_map": "absent",
+        "note": "Image-1 gerçek WebP baytları taşır; adı Base_Color.png olsa da PNG değildir. Image-0 packed AO(Gltf R)/roughness(G)/metallic(B) bölgesi tek renk, logo kopyası/relief saptanmadı. Image-1 dışında marka taşıyan başka image slot yok.",
+        "approval": "pending_root_visual_confirmation; eski A05 AC/fan dikdörtgen onayları saate uygulanmaz"
+      },
+      "minimum_next_action": "Root sadece image-1 aday bölgelerini tam dokuda görsel doğrulasın; sonra ayrı incelenmiş marka temizleme spec: geometri/material/sampler/UV sabit, diğer image-0 baytları sabit, dış piksel farkı sıfır, ahşap çizgilerini koruyan yerel dolgu ve yeni hash/numeric/render/mobile kanıtları. Şimdi hiçbir piksel değiştirilmez.",
+      "viewed_contact_sheet": {
+        "path": "/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-mobile/be726a9a-0a73-4e64-9783-774a58e8f050/scratchpad/a07qa/finals-4.jpg",
+        "sha256": "253017b065f99b66d3c63045c28cd0b4032a67973b65e7f3d7296fee70279b5b",
+        "bytes": 399236,
+        "hash_verified": true
+      }
+    }
+  ],
+  "checks": {
+    "exact_source_ids": [
+      "abo-B07B4SC2KW",
+      "abo-B07B4Z9BS4",
+      "abo-B076VG6LF3"
+    ],
+    "unique_ids": 3,
+    "glb_hashes_before_after_unchanged": 3,
+    "source_photo_hashes_before_after_unchanged": 3,
+    "extracted_images_byte_identical": 9,
+    "new_renders": 0,
+    "browser_runs": 0,
+    "network_calls": 0,
+    "assets_edited": 0,
+    "image_edits": 0,
+    "holds_retained": 3,
+    "root_approvals_generated": 0,
+    "output_json_parse": "passed:3 unique IDs; all pending holds/import_ready false; source and evidence hashes rechecked",
+    "git_diff_check": "passed"
+  },
+  "limitations": [
+    "Bu rapor malzeme teşhisi ve aday bölge envanteridir; kabul/promosyon veya düzeltme onayı değildir.",
+    "Yedi UV örneği ve konservatif UV dikdörtgen kontrolü base-level texture analizidir; tüm framebuffer/mipmap/raster görünümü denenmedi.",
+    "Yerel renderer kaynak kodu okundu; gerçek A07 shader snapshot makbuzları bu kopyalarda yok. Server-evidence içerikleri kısaltılmış metadata olduğu için tam remote makbuz hashleri yerelde yeniden hesaplanmadı.",
+    "A06 mevcut primaryleri korumuş; bu teşhis hatanın A06 tarafından yaratıldığını göstermez. Özgün pre-A01 materyal baytları incelenmedi.",
+    "Mobile metadata mevcut ama mobile GLB baytları bu görevin üç primary girdisine dahil değil; mobile malzeme/görünüm ayrı denenmedi."
+  ]
+}

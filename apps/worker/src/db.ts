@@ -2,7 +2,7 @@ import pg from 'pg';
 import { config } from './config.js';
 import type { HeightMap } from './glb.js';
 
-/** Plain pg reads authoritative product identity and writes assets; no API Prisma dependency. */
+/** Asset and room capture workers use plain SQL, independent of the API's Prisma client. */
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 4 });
 
 /** Invalid queued identity is rejected without exposing storage keys or mutating asset state. */
@@ -38,6 +38,7 @@ export interface AssetUpdate {
   glbObjectKey?: string | null;
   glbUrl?: string | null;
   mobileGlbUrl?: string | null;
+  usdzUrl?: string | null;
   thumbnailUrl?: string | null;
   triangleCount?: number | null;
   fileSize?: number | null;
@@ -58,6 +59,7 @@ export async function updateAsset(assetId: string, u: AssetUpdate): Promise<void
   if (u.glbObjectKey !== undefined) add('glb_object_key', u.glbObjectKey);
   if (u.glbUrl !== undefined) add('glb_url', u.glbUrl);
   if (u.mobileGlbUrl !== undefined) add('mobile_glb_url', u.mobileGlbUrl);
+  if (u.usdzUrl !== undefined) add('usdz_url', u.usdzUrl);
   if (u.thumbnailUrl !== undefined) add('thumbnail_url', u.thumbnailUrl);
   if (u.triangleCount !== undefined) add('triangle_count', u.triangleCount);
   if (u.fileSize !== undefined) add('file_size', u.fileSize);

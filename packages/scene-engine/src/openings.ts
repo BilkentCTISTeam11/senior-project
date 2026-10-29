@@ -10,6 +10,41 @@ export function openingsOverlap(a: WallSpan, b: WallSpan, epsilon = 1e-6): boole
   return a.offset < b.offset + b.width - epsilon && b.offset < a.offset + a.width - epsilon;
 }
 
+/** Clearance kept between an opening and its wall's ends (and its neighbours) when placing one. */
+export const OPENING_END_MARGIN = 0.05;
+
+/**
+ * Where an opening's left edge goes when it is centred on `along` (metres from the wall's start),
+ * kept `margin` inside the wall's ends: the offset a drag or a click on the wall asks for. Works for
+ * a pointer past either end of the wall too, so a drag keeps following it instead of stopping.
+ */
+export function clampOpeningOffset(
+  along: number,
+  wallLength: number,
+  width: number,
+  margin = OPENING_END_MARGIN,
+): number {
+  const min = Math.min(margin, Math.max(0, (wallLength - width) / 2));
+  const max = Math.max(min, wallLength - width - min);
+  return Math.max(min, Math.min(max, along - width / 2));
+}
+
+/**
+ * The offset for a new opening centred where the user clicked the wall, or `null` when it would
+ * overlap an opening already there (the caller then falls back to `findFreeOffsetOnWall`).
+ */
+export function offsetAtPoint(
+  existing: readonly WallSpan[],
+  wallLength: number,
+  width: number,
+  along: number,
+  margin = OPENING_END_MARGIN,
+): number | null {
+  if (width > wallLength) return null;
+  const offset = clampOpeningOffset(along, wallLength, width, margin);
+  return existing.some((o) => openingsOverlap(o, { offset, width })) ? null : offset;
+}
+
 /**
  * A sensible starting offset for a new opening of `width` on a wall of `wallLength`, clear of
  * `existing` openings already on that wall. Prefers the wall's centre; otherwise the first gap
@@ -20,7 +55,7 @@ export function findFreeOffsetOnWall(
   existing: readonly WallSpan[],
   wallLength: number,
   width: number,
-  margin = 0.05,
+  margin = OPENING_END_MARGIN,
 ): number | null {
   if (width > wallLength) return null;
   const centred = (wallLength - width) / 2;

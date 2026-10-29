@@ -10,7 +10,7 @@
  * dev API 3100 / web 5273 listeners and fails when they change.
  *
  * Phases
- *  1. e2e preflight (read-only): every migration except 20261028120000_product_families has exactly one successful row
+ *  1. e2e preflight (read-only): every migration except 20261029110000_product_families has exactly one successful row
  *     with the file checksum; the new one is pending or already applied with its file checksum.
  *  2. scratch: create DB, apply the prior migrations as raw SQL, copy every public table of e2e into it (superuser
  *     session_replication_role=replica; row copy through jsonb), take schema snapshot + per-table fingerprints, apply the
@@ -29,7 +29,7 @@ const { createRequire } = require('node:module');
 const { resolve, join } = require('node:path');
 const { migrationHistoryProblems, readMigrationDirectories, HISTORY_SQL } = require('./migration-history.cjs');
 
-const MIGRATION = '20261028120000_product_families';
+const MIGRATION = '20261029110000_product_families';
 const NEW_TABLES = ['product_families', 'product_family_members'];
 const apiRoot = resolve(__dirname, '..');
 const repoRoot = resolve(apiRoot, '../..');
@@ -81,7 +81,7 @@ DROP FUNCTION "products_vendor_immutable"();
 DROP TABLE "product_family_members";
 DROP TABLE "product_families";
 DROP TYPE "FamilyAxis";
-DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261028120000_product_families';
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261029110000_product_families';
 COMMIT;
 `;
 const resetE2e = process.argv.slice(2).includes('--reset-e2e-migration');

@@ -23,7 +23,7 @@ const room: RoomDocument = {
     { id: 'door', type: 'DOOR', wallIndex: 0, offset: 2, width: 0.9, height: 2.1, sillHeight: 0, swing: 'IN_LEFT' },
     { id: 'win', type: 'WINDOW', wallIndex: 1, offset: 2, width: 1.2, height: 1.2, sillHeight: 0.9 },
   ] as RoomDocument['openings'],
-  capturedObjects: [{ id: 'cap', position: { x: 6.5, y: 0, z: 6.5 }, width: 0.8, depth: 0.8, height: 1, rotationY: 0, visible: true }] as RoomDocument['capturedObjects'],
+  capturedObjects: [{ id: 'cap', category: 'storage', userCorrected: false, position: { x: 6.5, y: 0, z: 6.5 }, width: 0.8, depth: 0.8, height: 1, rotationY: 0, visible: true }] as RoomDocument['capturedObjects'],
   raisedAreas: [{ id: 'step', x: 5, y: 0, z: 5, width: 2, depth: 2, elevation: 0.15 }] as unknown as RoomDocument['raisedAreas'],
   ceilingAreas: [],
 };

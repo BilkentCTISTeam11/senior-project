@@ -5,7 +5,7 @@
 
 export const ASSET_QUEUE = 'asset-pipeline';
 
-export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'GENERATED';
+export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'USDZ' | 'GENERATED';
 
 /** FR-AST-02: convert (if needed) → validate against CON-06 → store derivatives. */
 export interface ProcessAssetJob {
@@ -61,6 +61,19 @@ export const DEFAULT_ASSET_BUDGET: AssetBudget = {
 export const ASSET_JOB_OPTIONS = {
   attempts: 2,
   backoff: { type: 'exponential' as const, delay: 5_000 },
+  removeOnComplete: { age: 24 * 3600, count: 500 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+};
+
+/** Capture validation is advisory and isolated from saving a room. */
+export const ROOM_CAPTURE_QUEUE = 'room-capture';
+export interface ValidateRoomCaptureJob {
+  type: 'validate-room-capture';
+  roomId: string;
+}
+export const ROOM_CAPTURE_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential' as const, delay: 2_000 },
   removeOnComplete: { age: 24 * 3600, count: 500 },
   removeOnFail: { age: 7 * 24 * 3600 },
 };

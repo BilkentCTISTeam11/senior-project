@@ -8,7 +8,7 @@ vi.mock('pg', () => ({ default: { Pool: class {
   query = query;
   connect = connect;
 } } }));
-import { assertObjectAssetTarget, AssetTargetError, promoteAsset } from './db.js';
+import { assertObjectAssetTarget, AssetTargetError, promoteAsset, updateAsset } from './db.js';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -85,5 +85,16 @@ describe('transactional promotion', () => {
     expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
     expect(clientQuery).not.toHaveBeenCalledWith('COMMIT');
     expect(release).toHaveBeenCalledOnce();
+  });
+});
+
+describe('asset update SQL', () => {
+  it('clears mobile and stale USDZ URLs in the same source status update', async () => {
+    query.mockResolvedValue({ rows: [] });
+    await updateAsset('asset', { status: 'ADMIN_REVIEW', mobileGlbUrl: null, usdzUrl: null });
+    expect(query).toHaveBeenCalledWith(
+      'UPDATE assets_3d SET status = $2, updated_at = now(), mobile_glb_url = $3, usdz_url = $4 WHERE id = $1',
+      ['asset', 'ADMIN_REVIEW', null, null],
+    );
   });
 });

@@ -2,7 +2,22 @@
 
 ## Asset derivatives after seeding
 
-Apply the API migrations, then run `pnpm --filter @keyif/worker mobile:backfill` after `pnpm seed` (or the API seed command). The command finds validated assets with no mobile URL, downloads each original GLB from the configured bucket, uploads its mobile derivative, and prints triangle, texture, and byte counts. It is safe to rerun; completed rows are skipped. It uses the root `.env` storage and database settings and accepts `MOBILE_MAX_TRIANGLES` (default 25000) and `MOBILE_MAX_TEXTURE_PX` (default 1024).
+Apply the API migrations, then run `pnpm --filter @keyif/worker mobile:backfill` after `pnpm seed` (or the API seed command). The command finds validated assets with no mobile URL, downloads each original GLB from the configured bucket, uploads its mobile derivative, and prints triangle, texture, and byte counts. The default mode is safe to rerun; completed rows are skipped. It uses the root `.env` storage and database settings and accepts `MOBILE_MAX_TRIANGLES` (default 25000) and `MOBILE_MAX_TEXTURE_PX` (default 1024).
+
+For regeneration after a worker derivative change (M7-06f), run these from the repository root with the intended root `.env` database/bucket settings:
+
+```bash
+# Read-only plan: count and IDs of VALIDATED / ADMIN_REVIEW assets with a stored GLB.
+pnpm --filter @keyif/worker mobile:backfill --all
+# After reviewing the plan, regenerate that eligible set (reselected at run time).
+pnpm --filter @keyif/worker mobile:backfill --all --confirm
+# Or regenerate only explicit eligible assets, preserving their current status.
+pnpm --filter @keyif/worker mobile:backfill --force --asset-id=<asset-id> --asset-id=<another-asset-id>
+```
+
+`--all` without `--confirm` only selects and prints the plan; it does not download, transform or upload objects or update rows. `--force` requires at least one `--asset-id` and aborts before storage reads/writes if any requested asset is missing, lacks a stored GLB, or is outside `VALIDATED` / `ADMIN_REVIEW`. The two modes cannot be combined. The flag is `--all`, not `--all-validated`; the default command still processes only `VALIDATED` assets with a null mobile URL.
+
+Every real run prints its count and asset IDs before storage work. It writes immutable, content-hashed keys of the form `products/<productId>/assets/<assetId>.mobile.<sha256-12>.glb` and updates only the derivative URL/timestamp when the asset's status, full-GLB object key and exact `updated_at` timestamp still match the selected snapshot (and, in default mode, the mobile URL is still null). Changed assets are reported as skipped. Old objects are retained. The script emits JSON plan/asset/summary records and exits 1 if any asset fails. Plan-only runs require database access but no storage access. Mobile derivatives repair a missing default scene and add smooth normals only to triangle primitives missing them; they retain meshopt compression and the configured texture/triangle budgets.
 
 The mobile app is an Expo SDK 57 workspace at `apps/mobile`. Install Node 22+ and pnpm 12.3.4. For iOS, install Xcode and CocoaPods. For Android, install Android Studio and set `JAVA_HOME` to its bundled JBR.
 

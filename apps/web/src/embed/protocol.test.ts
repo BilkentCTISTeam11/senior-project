@@ -57,3 +57,11 @@ describe('summarizeFps', () => {
     expect(summarizeFps([])).toEqual({ p50: 0, p10: 0, avg: 0 });
   });
 });
+
+
+it('accepts a PNG bridge payload without a data prefix and rejects malformed image messages', () => {
+  const message = { type: 'share/image', filename: 'room-2026-10-11.png', mimeType: 'image/png', dataBase64: 'iVBORw==' };
+  expect(parseWebToHost(message)).toEqual(message);
+  expect(parseWebToHost(JSON.stringify(message))).toEqual(message);
+  for (const patch of [{ filename: '' }, { mimeType: 'image/jpeg' }, { dataBase64: 'data:image/png;base64,iVBORw==' }, { dataBase64: '' }, { dataBase64: '!invalid!' }]) expect(parseWebToHost({ ...message, ...patch })).toBeNull();
+});

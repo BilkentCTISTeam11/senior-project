@@ -8,6 +8,9 @@ import { initReactI18next } from 'react-i18next';
 import en from './locales/en.json';
 import tr from './locales/tr.json';
 
+// Bump whenever capture.consentBody changes in substance (in either locale).
+export const CAPTURE_CONSENT_TEXT_VERSION = 3;
+
 const storageKey = 'keyif.locale';
 export type Language = 'tr' | 'en';
 const supported = (value: string | undefined): Language | undefined => {

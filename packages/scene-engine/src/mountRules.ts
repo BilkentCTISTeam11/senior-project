@@ -5,12 +5,16 @@
  */
 import {
   type AnchorType,
+  type CurtainRail,
   type PlacedItem,
   type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
+import { CEILING_EDGE_THICKNESS } from './extrude';
+import { railAt } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
+import { wallsOf } from './polygon';
 
 /** What the height rules read: the item's anchor plus two product facts. */
 export interface HeightSubject {
@@ -38,17 +42,58 @@ export function isHeightAdjustable(subject: HeightSubject): boolean {
   return false;
 }
 
-/** For a fixed-height item, the only height it may have: its top at the local ceiling. */
+/** A curtain (54-C): a wall item of a ceiling-hung category; it hangs from a curtain rail, its top at the rod. */
+export function isCurtain(subject: Pick<HeightSubject, 'anchor' | 'categorySlug'>): boolean {
+  return subject.anchor === 'WALL' && CEILING_HUNG_CATEGORIES.has(subject.categorySlug ?? '');
+}
+
+/**
+ * 54-B: how deep a spot may sink into the ceiling slab, in metres: the slab's thickness, or the
+ * spot's own height if that is less (its light face must stay visible). 0 for anything else.
+ */
+export function maxRecess(subject: HeightSubject & ProductWithBounds): number {
+  if (subject.anchor !== 'CEILING' || subject.fixtureType !== 'SPOT') return 0;
+  // 2 mm short of its full height, so its face never sits on (and flickers with) the ceiling plane.
+  return Math.max(0, Math.min(CEILING_EDGE_THICKNESS, geometricSize(subject).height - 0.002));
+}
+
+/** A spot's recess from the scene's fixture settings, kept within `maxRecess`. */
+export function recessOf(
+  scene: Pick<SceneDocument, 'lighting'>,
+  itemId: string,
+  subject: HeightSubject & ProductWithBounds,
+): number {
+  const recess = scene.lighting.fixtures?.find((f) => f.itemId === itemId)?.recess ?? 0;
+  return Math.max(0, Math.min(maxRecess(subject), recess));
+}
+
+/**
+ * For a fixed-height item, the only height it may have: its top at the local ceiling, for a
+ * recessed spot (54-B) its top `recess` metres up inside the ceiling slab, and for a curtain on a
+ * rail (54-C) its top at the rod.
+ */
 export function pinnedHeight(
   room: RoomDocument,
-  item: Pick<PlacedItem, 'position' | 'anchor'>,
+  item: Pick<PlacedItem, 'position' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex'>>,
   product: HeightProduct,
+  recess = 0,
+  rails?: readonly CurtainRail[],
 ): number | null {
   if (item.anchor !== 'WALL' && item.anchor !== 'CEILING') return null;
   if (isHeightAdjustable({ ...product, anchor: item.anchor })) return null;
+  // 54-C: a curtain on a rail hangs from the rod, not from the ceiling.
+  const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+  if (rails && wall && item.wallIndex !== undefined && isCurtain({ ...product, anchor: item.anchor })) {
+    const along =
+      (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    const rail = railAt(rails, item.wallIndex, along);
+    if (rail) return Math.max(0, rail.height - geometricSize(product).height);
+  }
   return Math.max(
     0,
-    ceilingElevationAt(room, item.position.x, item.position.z) - geometricSize(product).height,
+    ceilingElevationAt(room, item.position.x, item.position.z) -
+      geometricSize(product).height +
+      Math.max(0, Math.min(maxRecess({ ...product, anchor: item.anchor }), recess)),
   );
 }
 
@@ -65,7 +110,7 @@ export function pinFixedItems(
   let changed = false;
   const items = scene.items.map((item) => {
     const product = products[item.productId];
-    const y = product ? pinnedHeight(room, item, product) : null;
+    const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, { ...product, anchor: item.anchor }), scene.curtainRails) : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;
     changed = true;
     return { ...item, position: { ...item.position, y } };

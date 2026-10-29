@@ -6,15 +6,19 @@ export interface ReviewSnippet {
   id: string;
   rating: number;
   body: string;
-  status: 'PUBLISHED' | 'HIDDEN';
+  status: 'PUBLISHED' | 'HIDDEN' | 'REMOVED';
   product?: { id: string; name: string };
   vendor?: { id: string; companyName: string };
 }
+
+export type ReportSource = 'VENDOR' | 'USER';
 
 export interface ReportRow {
   id: string;
   reason: string;
   status: 'OPEN' | 'UPHELD' | 'DISMISSED';
+  /** A store reported a review of itself, or a customer reported someone else's. */
+  source: ReportSource;
   createdAt: string;
   vendorId: string;
   productReview: ReviewSnippet | null;
@@ -36,7 +40,7 @@ export interface ReviewInContext {
   id: string;
   rating: number;
   body: string;
-  status: 'PUBLISHED' | 'HIDDEN';
+  status: 'PUBLISHED' | 'HIDDEN' | 'REMOVED';
   createdAt: string;
   author: { id: string; name: string };
   subject: { id: string; name: string; slug: string };
@@ -46,8 +50,10 @@ export interface ReviewInContext {
 
 export interface ReportDetail extends Omit<ReportRow, 'productReview' | 'storeReview'> {
   vendor: { id: string; companyName: string } | null;
+  /** The customer who filed it; null for a store's report. */
+  reporter: { id: string; name: string } | null;
   review: ReviewInContext | null;
-  reports: { id: string; reason: string; status: string; createdAt: string }[];
+  reports: { id: string; reason: string; status: string; source: ReportSource; createdAt: string }[];
 }
 
 export interface ReplyDetail extends Omit<ReplyRow, 'productReview' | 'storeReview'> {
@@ -98,7 +104,7 @@ export const useReportDecision = () =>
 
 export const useReviewVisibility = () =>
   useModerationMutation(
-    ({ kind, id, action, reasonCode, note }: { kind: 'product' | 'store'; id: string; action: 'hide' | 'restore'; reasonCode?: ReasonCode; note: string }) =>
+    ({ kind, id, action, reasonCode, note }: { kind: 'product' | 'store'; id: string; action: 'hide' | 'restore' | 'remove'; reasonCode?: ReasonCode; note: string }) =>
       api(`/admin/reviews/${kind}/${id}/${action}`, { method: 'POST', body: { reasonCode, note } }),
   );
 

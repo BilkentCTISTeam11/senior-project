@@ -1,0 +1,75 @@
+import { QueryClient } from '@tanstack/react-query';
+import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
+import { expect, it, vi } from 'vitest';
+import { api } from '../api/client';
+import { refreshRoom } from './refreshRoom';
+import { useEditorStore } from './editor.store';
+vi.mock('../api/client', () => ({ api: vi.fn() }));
+it.each([true, false])(
+  'refresh keeps the pending opening only when its wall survives: %s',
+  async (survives) => {
+    const room = RoomDocumentSchema.parse({
+      schemaVersion: 1,
+      source: 'CAPTURE',
+      originClass: 'A',
+      ceilingHeight: 3,
+      floorPolygon: [
+        [0, 0],
+        [4, 0],
+        [4, 4],
+        [0, 4],
+      ],
+    });
+    useEditorStore
+      .getState()
+      .load({
+        designId: 'd',
+        roomId: 'r',
+        name: 'R',
+        version: 1,
+        room,
+        scene: emptyScene('r'),
+        products: [],
+      });
+    const id = useEditorStore.getState().addOpeningDraft(2, 'DOOR');
+    const original = useEditorStore.getState().room!.openings[0]!;
+    const fresh = {
+      id: 'r',
+      updatedAt: 'new',
+      document: {
+        ...room,
+        ceilingHeight: 2.8,
+        floorPolygon: survives
+          ? room.floorPolygon
+          : [
+              [0, 0],
+              [4, 0],
+              [0, 4],
+            ],
+      },
+    };
+    vi.mocked(api).mockResolvedValue(fresh);
+    const qc = new QueryClient();
+    expect(await refreshRoom(qc, 'r')).toBe(!survives);
+    expect(qc.getQueryData(['room', 'r'])).toBe(fresh);
+    expect(useEditorStore.getState().room!.ceilingHeight).toBe(2.8);
+    expect(useEditorStore.getState().draftOpeningId).toBe(survives ? id : null);
+    expect(useEditorStore.getState().room!.openings).toEqual(survives ? [original] : []);
+  },
+);
+
+it('a refresh clears opening/structure focus for removed targets, including never-mounted sheets', () => {
+  const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 3, floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]] });
+  useEditorStore.getState().setActiveOpening('gone'); useEditorStore.getState().setActiveStructure('gone');
+  useEditorStore.getState().setRoom(room);
+  expect(useEditorStore.getState()).toMatchObject({ activeOpeningId: null, activeStructureId: null });
+});
+it('other sheets clear focus even when the focused tab never mounted', () => {
+  const store = useEditorStore.getState();
+  store.setActiveOpening('door'); store.openSheet('structures');
+  expect(useEditorStore.getState().activeOpeningId).toBeNull();
+  store.setActiveStructure('wall'); store.openSheet('openings');
+  expect(useEditorStore.getState().activeStructureId).toBeNull();
+  store.setActiveOpening('door'); store.openSheet(null);
+  expect(useEditorStore.getState().activeOpeningId).toBeNull();
+});

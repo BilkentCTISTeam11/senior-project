@@ -1,3 +1,5 @@
+import { refreshRoom } from '../refreshRoom';
+import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -126,7 +128,7 @@ export function DimensionsTab() {
   const rect = isAxisAlignedRect(initial);
   const xs = initial.map((p) => p[0]);
   const zs = initial.map((p) => p[1]);
-  const [name, setName] = useState(roomQuery.data?.name ?? '');
+  const [name, setName] = useState<string | null>(null);
   const [widthCm, setWidthCm] = useState(cm(Math.max(...xs) - Math.min(...xs)));
   const [depthCm, setDepthCm] = useState(cm(Math.max(...zs) - Math.min(...zs)));
   const [ceilingCm, setCeilingCm] = useState(cm(room?.ceilingHeight ?? 2.7));
@@ -221,7 +223,8 @@ export function DimensionsTab() {
       const result = await update.mutateAsync({
         id: roomId,
         input: {
-          name: name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
+          baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+          name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
           ceilingHeight: ceiling,
           floorPolygon,
           raisedAreas,
@@ -242,7 +245,31 @@ export function DimensionsTab() {
             : null,
       );
       setSaved(true);
+      setName(null);
     } catch (error) {
+      if (isApiError(error) && error.statusCode === 409) {
+        let cancelled: boolean;
+        try { cancelled = await refreshRoom(qc, roomId); } catch {
+          setFieldError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
+          return;
+        }
+        const refreshed = useEditorStore.getState().room!;
+        const reset = rect !== isAxisAlignedRect(refreshed.floorPolygon) || room.floorPolygon.length !== refreshed.floorPolygon.length;
+        if (reset) {
+          const next = refreshed.floorPolygon;
+          setName(null);
+          setWidthCm(cm(Math.max(...next.map(([x]) => x)) - Math.min(...next.map(([x]) => x))));
+          setDepthCm(cm(Math.max(...next.map(([, z]) => z)) - Math.min(...next.map(([, z]) => z))));
+          setCeilingCm(cm(refreshed.ceilingHeight));
+          setPolygon(next);
+          setWallCm(wallsOf(next).map((wall) => cm(wall.length)));
+          setAreaDraft(refreshed.raisedAreas[0] ? toDraft(refreshed.raisedAreas[0]) : null);
+          setCeilingDropDraft(refreshed.ceilingFrame ? { mode: 'frame', frame: toFrameDraft(refreshed.ceilingFrame) }
+            : refreshed.ceilingAreas[0] ? { mode: 'area', area: toDraft(refreshed.ceilingAreas[0]) } : null);
+        }
+        setFieldError(`${reset ? t('editor.roomFieldsReset') : toErrorText(t, error)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
+        return;
+      }
       if (
         isApiError(error) &&
         error.code === 'RAISED_AREA_INVALID' &&
@@ -318,7 +345,7 @@ export function DimensionsTab() {
       <p className="text-xs text-ink-500">{t('editor.dimensionsHint')}</p>
       <Field
         label={t('editor.roomNameLabel')}
-        value={name}
+        value={name ?? roomQuery.data?.name ?? ''}
         maxLength={80}
         placeholder={roomQuery.data?.name ?? ''}
         onChange={(e) => setName(e.target.value)}

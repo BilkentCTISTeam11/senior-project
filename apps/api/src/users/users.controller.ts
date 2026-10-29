@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -11,7 +11,9 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ConsentType } from '../generated/prisma/client';
 import { MeResponseDto } from './dto/me.response';
+import { CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
 
 class OnboardingDto {
   @ApiProperty()
@@ -54,7 +56,8 @@ export interface MeResponse {
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
   entitlements: UserEntitlements;
-  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
+  consentRequirements: { CAPTURE: number };
 }
 
 /** FR-ACC-11: the profile surface — account, plan and quota status, consents. */
@@ -66,6 +69,7 @@ export class UsersController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
   ) {}
 
   @Get('me')
@@ -117,10 +121,12 @@ export class UsersController {
       createdAt: row.createdAt.toISOString(),
       vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
+      consentRequirements: { CAPTURE: this.requiredConsentVersion },
       consents: row.consents.map((c) => ({
         type: c.type,
         grantedAt: c.grantedAt.toISOString(),
         withdrawnAt: c.withdrawnAt?.toISOString() ?? null,
+        textVersion: c.textVersion,
       })),
     };
   }
@@ -132,6 +138,18 @@ export class UsersController {
   @ApiNoContentResponse()
   async onboarding(@CurrentUser() user: AuthUser, @Body() dto: OnboardingDto): Promise<void> {
     await this.prisma.user.update({ where: { id: user.id }, data: dto.client === 'mobile' ? { onboardingSeenMobile: dto.seen } : { onboardingSeen: dto.seen } });
+  }
+
+  @Post('me/consents/capture/withdraw')
+  @CustomerOnly()
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Withdraw active room capture consent; existing rooms remain' })
+  @ApiNoContentResponse()
+  async withdrawCapture(@CurrentUser() user: AuthUser): Promise<void> {
+    await this.prisma.userConsent.updateMany({
+      where: { userId: user.id, type: ConsentType.CAPTURE, withdrawnAt: null },
+      data: { withdrawnAt: new Date() },
+    });
   }
 
   @Post('me/plan')

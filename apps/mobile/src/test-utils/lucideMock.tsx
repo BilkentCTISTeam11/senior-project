@@ -21,3 +21,6 @@ export const Share2 = Icon;
 export const X = Icon;
 
 export const Paperclip = Icon;
+
+export const Plus = Icon;
+export const MoreHorizontal = Icon;

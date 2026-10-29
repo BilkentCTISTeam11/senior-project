@@ -1,0 +1,3 @@
+0ae2cb32d36c4c13d545fe93c4d0ad3b6dbcdf42bbe85e955fa74c14427a1f0f  docs/tasks/mobile/A-09-final-v1/final-manifest-v1.jsonl
+9481cf13d104c2f8c7624f18f145e07c8aa4555651cac774a523f6d01be4a70f  docs/tasks/mobile/A-09-final-v1/SUMMARY.json
+acd6ee7d81de7fb25fb6a209883c452bcd7368256191c3e42cf724e23f3e379b  docs/tasks/mobile/A-09-final-v1/COMPLETED.json

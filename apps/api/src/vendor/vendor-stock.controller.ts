@@ -214,14 +214,17 @@ export class VendorStockController {
     const productIds = dto.items.filter((i) => i.productId).map((i) => i.productId!);
     const [variants, products] = await Promise.all([
       this.prisma.productVariant.findMany({
-        where: { id: { in: variantIds }, product: { kind: 'OBJECT', vendorId, deletedAt: null } },
+        where: { id: { in: variantIds }, product: { vendorId, deletedAt: null } },
         select: { id: true, stock: true, product: { select: { kind: true } } },
       }),
       this.prisma.product.findMany({
-        where: { kind: 'OBJECT', id: { in: productIds }, vendorId, deletedAt: null },
+        where: { id: { in: productIds }, vendorId, deletedAt: null },
         select: { id: true, kind: true },
       }),
     ]);
+    // products_surface_commercial: a SURFACE carries no stock, so a stock row naming one is a 400, never a database error.
+    if (variants.some((v) => v.product.kind === 'SURFACE') || products.some((p) => p.kind === 'SURFACE'))
+      throw new BadRequestException({ code: 'PRODUCT_KIND_UNSUPPORTED', message: 'Surface materials have no stock.' });
     // Anything not owned answers 404 as a whole, so ids of other tenants are never confirmed.
     if (variants.length !== new Set(variantIds).size || products.length !== new Set(productIds).size ||
       variants.some((v) => !isObjectProduct(v.product)) || products.some((p) => !isObjectProduct(p))) {

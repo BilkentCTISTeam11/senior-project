@@ -1,11 +1,6 @@
-import {
-  CreateBucketCommand,
-  HeadBucketCommand,
-  HeadObjectCommand,
-  PutBucketPolicyCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
+import { seedSurfaces } from './surfaces';
+import { ensureBucket } from '../../src/storage/ensure-bucket';
+import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getBounds, NodeIO } from '@gltf-transform/core';
 import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { hashPassword } from '../../src/auth/password';
@@ -144,12 +139,6 @@ function isNotFound(error: unknown): boolean {
   );
 }
 
-function isNotImplemented(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-  return candidate.$metadata?.httpStatusCode === 501 || candidate.name === 'NotImplemented';
-}
-
 function createStorage(): {
   client: S3Client;
   bucket: string;
@@ -168,46 +157,6 @@ function createStorage(): {
     bucket: requireEnv('S3_BUCKET'),
     publicUrl: requireEnv('ASSET_PUBLIC_URL').replace(/\/$/, ''),
   };
-}
-
-async function ensureBucket(client: S3Client, bucket: string): Promise<void> {
-  try {
-    await client.send(new HeadBucketCommand({ Bucket: bucket }));
-  } catch (error) {
-    if (!isNotFound(error)) throw error;
-    await client.send(new CreateBucketCommand({ Bucket: bucket }));
-  }
-
-  // R2 has no bucket policies; public reads come from the bucket's custom domain instead
-  // (docs/ops/deploy-ai-server.md).
-  try {
-    await putSeedReadPolicy(client, bucket);
-  } catch (error) {
-    if (!isNotImplemented(error)) throw error;
-    console.log(
-      `storage: bucket policies unsupported, ${bucket} must be made public by the provider`,
-    );
-  }
-}
-
-async function putSeedReadPolicy(client: S3Client, bucket: string): Promise<void> {
-  await client.send(
-    new PutBucketPolicyCommand({
-      Bucket: bucket,
-      Policy: JSON.stringify({
-        Version: '2012-10-17',
-        Statement: [
-          {
-            Sid: 'SeedAssetsPublicRead',
-            Effect: 'Allow',
-            Principal: '*',
-            Action: ['s3:GetObject'],
-            Resource: [`arn:aws:s3:::${bucket}/products/*`],
-          },
-        ],
-      }),
-    }),
-  );
 }
 
 async function uploadIfChanged(
@@ -748,6 +697,10 @@ export async function seedCatalog(prisma: PrismaClient): Promise<void> {
     await seedCategories(prisma, catalog.categories, catalog.retiredCategorySlugs);
     await seedVendors(prisma, catalog.vendors);
     await seedProducts(prisma, catalog, storage);
+    await seedSurfaces(prisma, catalog.products, async (file, key) => {
+      await uploadIfChanged(storage.client, storage.bucket, key, file, 'image/jpeg');
+      return `${storage.publicUrl}/${key}`;
+    });
     await seedBundleMembers(prisma, catalog);
     await seedRooms(prisma);
   } finally {

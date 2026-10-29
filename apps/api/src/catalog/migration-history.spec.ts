@@ -43,6 +43,6 @@ describe('migrationHistoryProblems (shared by the reviewed runner and the db-che
     const real = readMigrationDirectories(resolve(__dirname, '../../prisma/migrations'));
     expect(real.length).toBeGreaterThan(30);
     expect(real.every((d) => /^[0-9a-f]{64}$/.test(d.checksum))).toBe(true);
-    expect(real.some((d) => d.name === '20261027213000_surface_draft_admission')).toBe(true);
+    expect(real.some((d) => d.name === '20261027213000_surface_integrity_on_specs')).toBe(true);
   });
 });

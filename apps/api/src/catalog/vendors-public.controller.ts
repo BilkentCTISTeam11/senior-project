@@ -23,11 +23,11 @@ export class VendorsPublicController {
   async profile(@Param('slug') slug: string) {
     const v = await this.prisma.vendorProfile.findFirst({
       where: { slug, status: 'APPROVED' },
-      include: { locations: true, _count: { select: { products: { where: { kind: 'OBJECT', status: 'ACTIVE', deletedAt: null, takenDownAt: null } } } } },
+      include: { locations: true, _count: { select: { products: { where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null } } } } },
     });
     if (!v) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
     const ids = await this.prisma.product.findMany({
-      where: { kind: 'OBJECT', vendorId: v.id, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
+      where: { vendorId: v.id, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
       orderBy: { createdAt: 'desc' },
       take: 48,
       select: { id: true },
@@ -63,12 +63,12 @@ export class VendorsPublicController {
           status: 'APPROVED',
           ...(vendor ? { slug: vendor } : {}),
           ...(category
-            ? { products: { some: { kind: 'OBJECT', status: 'ACTIVE', deletedAt: null, takenDownAt: null, category: { OR: [{ slug: category }, { parent: { slug: category } }, { parent: { parent: { slug: category } } }] } } } }
+            ? { products: { some: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, category: { OR: [{ slug: category }, { parent: { slug: category } }, { parent: { parent: { slug: category } } }] } } } }
             : {}),
         },
         ...(city ? { city: { equals: city, mode: 'insensitive' } } : {}),
       },
-      include: { vendor: { select: { id: true, slug: true, companyName: true, _count: { select: { products: { where: { kind: 'OBJECT', status: 'ACTIVE', deletedAt: null, takenDownAt: null } } } } } } },
+      include: { vendor: { select: { id: true, slug: true, companyName: true, _count: { select: { products: { where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null } } } } } } },
     });
     return rows.map((l) => ({
       id: l.id,

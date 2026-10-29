@@ -1,0 +1,580 @@
+[
+  {
+    "code": "kenney-sofa",
+    "name": "Sofa",
+    "file": "sofa.glb",
+    "categorySlug": "kanepe",
+    "captureKeys": [
+      "seating.sofa"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 190,
+    "widthMaxCm": 190,
+    "depthMinCm": 86,
+    "depthMaxCm": 86,
+    "heightMinCm": 90,
+    "heightMaxCm": 90
+  },
+  {
+    "code": "kenney-armchair",
+    "name": "Armchair",
+    "file": "armchair.glb",
+    "categorySlug": "koltuk",
+    "captureKeys": [
+      "seating.armchair"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 82,
+    "widthMaxCm": 82,
+    "depthMinCm": 88,
+    "depthMaxCm": 88,
+    "heightMinCm": 88,
+    "heightMaxCm": 88
+  },
+  {
+    "code": "kenney-chair",
+    "name": "Chair",
+    "file": "chair.glb",
+    "categorySlug": "sandalye",
+    "captureKeys": [
+      "seating.chair"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 48,
+    "widthMaxCm": 48,
+    "depthMinCm": 52,
+    "depthMaxCm": 52,
+    "heightMinCm": 84,
+    "heightMaxCm": 84
+  },
+  {
+    "code": "kenney-dining-table",
+    "name": "Dining Table",
+    "file": "dining-table.glb",
+    "categorySlug": "yemek-masasi",
+    "captureKeys": [
+      "tables.dining"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 185,
+    "widthMaxCm": 185,
+    "depthMinCm": 92,
+    "depthMaxCm": 92,
+    "heightMinCm": 76,
+    "heightMaxCm": 76
+  },
+  {
+    "code": "kenney-coffee-table",
+    "name": "Coffee Table",
+    "file": "coffee-table.glb",
+    "categorySlug": "sehpa",
+    "captureKeys": [
+      "tables.coffee"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 100,
+    "widthMaxCm": 100,
+    "depthMinCm": 65,
+    "depthMaxCm": 65,
+    "heightMinCm": 42,
+    "heightMaxCm": 42
+  },
+  {
+    "code": "kenney-bed",
+    "name": "Bed",
+    "file": "bed.glb",
+    "categorySlug": "yatak",
+    "captureKeys": [
+      "beds.bed"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 174,
+    "widthMaxCm": 174,
+    "depthMinCm": 216,
+    "depthMaxCm": 216,
+    "heightMinCm": 108,
+    "heightMaxCm": 108
+  },
+  {
+    "code": "kenney-nightstand",
+    "name": "Nightstand",
+    "file": "nightstand.glb",
+    "categorySlug": "komodin",
+    "captureKeys": [
+      "beds.nightstand"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 48,
+    "widthMaxCm": 48,
+    "depthMinCm": 40,
+    "depthMaxCm": 40,
+    "heightMinCm": 55,
+    "heightMaxCm": 55
+  },
+  {
+    "code": "kenney-wardrobe",
+    "name": "Wardrobe",
+    "file": "wardrobe.glb",
+    "categorySlug": "gardirop",
+    "captureKeys": [
+      "storage.wardrobe"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 220,
+    "widthMaxCm": 220,
+    "depthMinCm": 62,
+    "depthMaxCm": 62,
+    "heightMinCm": 218,
+    "heightMaxCm": 218
+  },
+  {
+    "code": "kenney-bookcase",
+    "name": "Bookcase",
+    "file": "bookcase.glb",
+    "categorySlug": "kitaplik",
+    "captureKeys": [
+      "storage.bookcase"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 115,
+    "widthMaxCm": 115,
+    "depthMinCm": 34,
+    "depthMaxCm": 34,
+    "heightMinCm": 188,
+    "heightMaxCm": 188
+  },
+  {
+    "code": "kenney-floor-lamp",
+    "name": "Floor Lamp",
+    "file": "floor-lamp.glb",
+    "categorySlug": "lambader",
+    "captureKeys": [
+      "lighting.floor_lamp"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "FLOOR_LAMP",
+    "widthMinCm": 52,
+    "widthMaxCm": 52,
+    "depthMinCm": 52,
+    "depthMaxCm": 52,
+    "heightMinCm": 172,
+    "heightMaxCm": 172
+  },
+  {
+    "code": "kenney-table-lamp",
+    "name": "Table Lamp",
+    "file": "table-lamp.glb",
+    "categorySlug": "masa-lambasi",
+    "captureKeys": [
+      "lighting.table_lamp"
+    ],
+    "anchorType": "SURFACE",
+    "fixtureType": "TABLE_LAMP",
+    "widthMinCm": 28,
+    "widthMaxCm": 28,
+    "depthMinCm": 28,
+    "depthMaxCm": 28,
+    "heightMinCm": 46,
+    "heightMaxCm": 46
+  },
+  {
+    "code": "kenney-rug",
+    "name": "Rug",
+    "file": "rug.glb",
+    "categorySlug": "hali",
+    "captureKeys": [
+      "textiles.rug"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 200,
+    "widthMaxCm": 200,
+    "depthMinCm": 300,
+    "depthMaxCm": 300,
+    "heightMinCm": 1,
+    "heightMaxCm": 1
+  },
+  {
+    "code": "kenney-corner-sofa",
+    "name": "Corner Sofa",
+    "file": "corner-sofa.glb",
+    "categorySlug": "kanepe",
+    "captureKeys": [
+      "seating.corner_sofa"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 250,
+    "widthMaxCm": 250,
+    "depthMinCm": 165,
+    "depthMaxCm": 165,
+    "heightMinCm": 90,
+    "heightMaxCm": 90
+  },
+  {
+    "code": "kenney-stool",
+    "name": "Stool",
+    "file": "stool.glb",
+    "categorySlug": "tabure",
+    "captureKeys": [
+      "seating.stool"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 40,
+    "widthMaxCm": 40,
+    "depthMinCm": 40,
+    "depthMaxCm": 40,
+    "heightMinCm": 65,
+    "heightMaxCm": 65
+  },
+  {
+    "code": "kenney-side-table",
+    "name": "Side Table",
+    "file": "side-table.glb",
+    "categorySlug": "sehpa",
+    "captureKeys": [
+      "tables.side"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 50,
+    "widthMaxCm": 50,
+    "depthMinCm": 50,
+    "depthMaxCm": 50,
+    "heightMinCm": 50,
+    "heightMaxCm": 50
+  },
+  {
+    "code": "kenney-cabinet",
+    "name": "Cabinet",
+    "file": "cabinet.glb",
+    "categorySlug": "depolama",
+    "captureKeys": [
+      "storage.cabinet"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 80,
+    "widthMaxCm": 80,
+    "depthMinCm": 40,
+    "depthMaxCm": 40,
+    "heightMinCm": 120,
+    "heightMaxCm": 120
+  },
+  {
+    "code": "kenney-shelf",
+    "name": "Shelf",
+    "file": "shelf.glb",
+    "categorySlug": "kitaplik",
+    "captureKeys": [
+      "storage.shelf"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 110,
+    "widthMaxCm": 110,
+    "depthMinCm": 34,
+    "depthMaxCm": 34,
+    "heightMinCm": 90,
+    "heightMaxCm": 90
+  },
+  {
+    "code": "kenney-tv-unit",
+    "name": "Tv Unit",
+    "file": "tv-unit.glb",
+    "categorySlug": "tv-unitesi",
+    "captureKeys": [
+      "storage.tv_unit"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 150,
+    "widthMaxCm": 150,
+    "depthMinCm": 40,
+    "depthMaxCm": 40,
+    "heightMinCm": 55,
+    "heightMaxCm": 55
+  },
+  {
+    "code": "kenney-desk",
+    "name": "Desk",
+    "file": "desk.glb",
+    "categorySlug": "calisma-masasi",
+    "captureKeys": [
+      "office.desk"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 120,
+    "widthMaxCm": 120,
+    "depthMinCm": 60,
+    "depthMaxCm": 60,
+    "heightMinCm": 75,
+    "heightMaxCm": 75
+  },
+  {
+    "code": "kenney-office-chair",
+    "name": "Office Chair",
+    "file": "office-chair.glb",
+    "categorySlug": "calisma-koltugu",
+    "captureKeys": [
+      "office.chair"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 60,
+    "widthMaxCm": 60,
+    "depthMinCm": 60,
+    "depthMaxCm": 60,
+    "heightMinCm": 110,
+    "heightMaxCm": 110
+  },
+  {
+    "code": "kenney-fridge",
+    "name": "Fridge",
+    "file": "fridge.glb",
+    "categorySlug": "buzdolabi",
+    "captureKeys": [
+      "appliances.refrigerator"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 65,
+    "widthMaxCm": 65,
+    "depthMinCm": 65,
+    "depthMaxCm": 65,
+    "heightMinCm": 180,
+    "heightMaxCm": 180
+  },
+  {
+    "code": "kenney-oven",
+    "name": "Oven",
+    "file": "oven.glb",
+    "categorySlug": "firin",
+    "captureKeys": [
+      "appliances.oven"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 60,
+    "widthMaxCm": 60,
+    "depthMinCm": 60,
+    "depthMaxCm": 60,
+    "heightMinCm": 85,
+    "heightMaxCm": 85
+  },
+  {
+    "code": "kenney-cooker",
+    "name": "Cooker",
+    "file": "cooker.glb",
+    "categorySlug": "firin",
+    "captureKeys": [
+      "appliances.range"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 60,
+    "widthMaxCm": 60,
+    "depthMinCm": 60,
+    "depthMaxCm": 60,
+    "heightMinCm": 90,
+    "heightMaxCm": 90
+  },
+  {
+    "code": "kenney-washer",
+    "name": "Washer",
+    "file": "washer.glb",
+    "categorySlug": "camasir-makinesi",
+    "captureKeys": [
+      "appliances.washing_machine"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 60,
+    "widthMaxCm": 60,
+    "depthMinCm": 60,
+    "depthMaxCm": 60,
+    "heightMinCm": 85,
+    "heightMaxCm": 85
+  },
+  {
+    "code": "kenney-toilet",
+    "name": "Toilet",
+    "file": "toilet.glb",
+    "categorySlug": "klozet",
+    "captureKeys": [
+      "bathroom.toilet"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 40,
+    "widthMaxCm": 40,
+    "depthMinCm": 70,
+    "depthMaxCm": 70,
+    "heightMinCm": 80,
+    "heightMaxCm": 80
+  },
+  {
+    "code": "kenney-basin",
+    "name": "Basin",
+    "file": "basin.glb",
+    "categorySlug": "lavabo-dolabi",
+    "captureKeys": [
+      "bathroom.basin"
+    ],
+    "anchorType": "WALL",
+    "fixtureType": "NONE",
+    "widthMinCm": 60,
+    "widthMaxCm": 60,
+    "depthMinCm": 50,
+    "depthMaxCm": 50,
+    "heightMinCm": 85,
+    "heightMaxCm": 85
+  },
+  {
+    "code": "kenney-vanity",
+    "name": "Vanity",
+    "file": "vanity.glb",
+    "categorySlug": "lavabo-dolabi",
+    "captureKeys": [
+      "bathroom.vanity_unit"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 80,
+    "widthMaxCm": 80,
+    "depthMinCm": 50,
+    "depthMaxCm": 50,
+    "heightMinCm": 85,
+    "heightMaxCm": 85
+  },
+  {
+    "code": "kenney-bathtub",
+    "name": "Bathtub",
+    "file": "bathtub.glb",
+    "categorySlug": "kuvet",
+    "captureKeys": [
+      "bathroom.bathtub"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 80,
+    "widthMaxCm": 80,
+    "depthMinCm": 170,
+    "depthMaxCm": 170,
+    "heightMinCm": 60,
+    "heightMaxCm": 60
+  },
+  {
+    "code": "kenney-shower",
+    "name": "Shower",
+    "file": "shower.glb",
+    "categorySlug": "dusakabin",
+    "captureKeys": [
+      "bathroom.shower_enclosure"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 90,
+    "widthMaxCm": 90,
+    "depthMinCm": 90,
+    "depthMaxCm": 90,
+    "heightMinCm": 210,
+    "heightMaxCm": 210
+  },
+  {
+    "code": "kenney-plant",
+    "name": "Plant",
+    "file": "plant.glb",
+    "categorySlug": "bitki",
+    "captureKeys": [
+      "decor.plant"
+    ],
+    "anchorType": "FLOOR",
+    "fixtureType": "NONE",
+    "widthMinCm": 55,
+    "widthMaxCm": 55,
+    "depthMinCm": 55,
+    "depthMaxCm": 55,
+    "heightMinCm": 120,
+    "heightMaxCm": 120
+  },
+  {
+    "code": "kenney-chandelier",
+    "name": "Chandelier",
+    "file": "chandelier.glb",
+    "categorySlug": "avize-sarkit",
+    "captureKeys": [
+      "lighting.chandelier"
+    ],
+    "anchorType": "CEILING",
+    "fixtureType": "CHANDELIER",
+    "widthMinCm": 76,
+    "widthMaxCm": 76,
+    "depthMinCm": 42,
+    "depthMaxCm": 42,
+    "heightMinCm": 65,
+    "heightMaxCm": 65
+  },
+  {
+    "code": "kenney-pendant",
+    "name": "Pendant",
+    "file": "pendant.glb",
+    "categorySlug": "avize-sarkit",
+    "captureKeys": [
+      "lighting.pendant"
+    ],
+    "anchorType": "CEILING",
+    "fixtureType": "PENDANT",
+    "widthMinCm": 38,
+    "widthMaxCm": 38,
+    "depthMinCm": 38,
+    "depthMaxCm": 38,
+    "heightMinCm": 72,
+    "heightMaxCm": 72
+  },
+  {
+    "code": "kenney-wall-sconce",
+    "name": "Wall Sconce",
+    "file": "wall-sconce.glb",
+    "categorySlug": "duvar-aplik",
+    "captureKeys": [
+      "lighting.wall_sconce"
+    ],
+    "anchorType": "WALL",
+    "fixtureType": "SCONCE",
+    "widthMinCm": 18,
+    "widthMaxCm": 18,
+    "depthMinCm": 24,
+    "depthMaxCm": 24,
+    "heightMinCm": 42,
+    "heightMaxCm": 42
+  },
+  {
+    "code": "kenney-mirror",
+    "name": "Mirror",
+    "file": "mirror.glb",
+    "categorySlug": "ayna",
+    "captureKeys": [
+      "decor.mirror"
+    ],
+    "anchorType": "WALL",
+    "fixtureType": "NONE",
+    "widthMinCm": 72,
+    "widthMaxCm": 72,
+    "depthMinCm": 5,
+    "depthMaxCm": 5,
+    "heightMinCm": 170,
+    "heightMaxCm": 170
+  }
+]

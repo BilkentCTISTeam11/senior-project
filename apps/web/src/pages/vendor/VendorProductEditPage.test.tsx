@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type * as ReactI18next from 'react-i18next';
+import type * as ProductsApi from '../../vendor/products.api';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CategoryNode } from '../../catalog/categories.api';
 import { VendorProductEditPage } from './VendorProductEditPage';
@@ -14,9 +15,10 @@ vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof ReactI18next>(),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock('../../vendor/products.api', () => {
+vi.mock('../../vendor/products.api', async (importOriginal) => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() });
   return {
+    ...(await importOriginal<typeof ProductsApi>()),
     useVendorProduct: () => ({}),
     useVendorProducts: () => ({ data: { items: [] } }),
     useVendorAssets: () => ({}),
@@ -28,6 +30,8 @@ vi.mock('../../vendor/products.api', () => {
     useDeleteImage: mutation,
     useUploadAsset: mutation,
     useMakeAssetCurrent: mutation,
+    useUploadSurfaceTexture: mutation,
+    useDeleteSurfaceTexture: mutation,
   };
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -131,5 +135,36 @@ describe('vendor form category validation', () => {
     expect([...host.querySelectorAll('label')].some(
       (entry) => entry.textContent === 'vendorProducts.fields.categoryLevel2',
     )).toBe(false);
+  });
+});
+
+describe('kind-aware form (CV2-03r)', () => {
+  const radios = () => [...host.querySelectorAll<HTMLInputElement>('input[name="productKind"]')];
+
+  it('offers a new surface finish only the Yüzey Malzemeleri categories', () => {
+    act(() => root.unmount());
+    mocks.tree = [node('mobilya', [node('kanepe', [], 1)]), node('yuzey-malzemeleri', [node('parke', [], 1)])];
+    root = createRoot(host);
+    act(() => root.render(<MemoryRouter><VendorProductEditPage /></MemoryRouter>));
+    expect([...picker(0).options].map((option) => option.value)).toEqual(['', 'mobilya', 'yuzey-malzemeleri']);
+    act(() => radios()[1]!.click());
+    expect(radios()[1]!.checked).toBe(true);
+    expect([...picker(0).options].map((option) => option.value)).toEqual(['', 'yuzey-malzemeleri']);
+  });
+
+  it('locks the kind radios on an existing product (products_kind_immutable)', () => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    act(() =>
+      root.render(
+        <MemoryRouter initialEntries={['/vendor/products/p1']}>
+          <Routes>
+            <Route path="/vendor/products/:id" element={<VendorProductEditPage />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    expect(radios()).toHaveLength(2);
+    expect(radios().every((radio) => radio.disabled)).toBe(true);
   });
 });

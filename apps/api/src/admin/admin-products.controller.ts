@@ -1,4 +1,3 @@
-import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
@@ -145,7 +144,7 @@ export class AdminProductsController {
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string; name: string }[]>`
         UPDATE products SET moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
-         WHERE id = ANY (${dto.ids}::text[]) AND kind = 'OBJECT' AND deleted_at IS NULL AND taken_down_at IS NULL
+         WHERE id = ANY (${dto.ids}::text[]) AND deleted_at IS NULL AND taken_down_at IS NULL
            AND (moderated_version IS NULL OR moderated_version < content_version)
      RETURNING id, name`;
       for (const row of rows) {
@@ -159,8 +158,10 @@ export class AdminProductsController {
   @ApiOperation({ summary: 'A11: the product as customers see it, its checks, its 3D model and the vendor' })
   async detail(@Param('id', ParseUUIDPipe) id: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id, kind: 'OBJECT', deletedAt: null },
+      where: { id, deletedAt: null },
       include: {
+        surface: true,
+        opening: true,
         category: { select: { id: true, name: true, slug: true, depth: true, placementRule: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, width: true, height: true } },
         assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbObjectKey: true, version: true } },
@@ -168,7 +169,7 @@ export class AdminProductsController {
         _count: { select: { variants: true } },
       },
     });
-    if (!isObjectProduct(product) || !hasRequiredGeometry(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     const [checks, activeProducts, takedowns, rejectedAssets] = await Promise.all([
       this.moderation.checks(id),
       this.prisma.product.count({ where: { vendorId: product.vendorId, status: 'ACTIVE', deletedAt: null, takenDownAt: null } }),
@@ -192,7 +193,7 @@ export class AdminProductsController {
       price: Number(product.price),
       averageScore: Number(product.averageScore),
       model,
-      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, hasModel: checks.hasModel } : null,
+      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, productKind: checks.productKind, hasModel: checks.hasModel } : null,
       inQueue: Boolean(
         !product.takenDownAt && product.status === 'ACTIVE' && (product.moderatedVersion === null || product.moderatedVersion < product.contentVersion),
       ),
@@ -235,9 +236,9 @@ export class AdminProductsController {
       const claimed = await tx.$executeRaw`
         UPDATE products SET taken_down_at = now(), takedown_reason = ${note}, taken_down_by_id = ${admin.id},
                moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
-         WHERE id = ${id} AND kind = 'OBJECT' AND deleted_at IS NULL AND taken_down_at IS NULL`;
+         WHERE id = ${id} AND deleted_at IS NULL AND taken_down_at IS NULL`;
       if (claimed === 0) {
-        const exists = (await tx.product.count({ where: { id, kind: 'OBJECT', deletedAt: null } })) > 0;
+        const exists = (await tx.product.count({ where: { id, deletedAt: null } })) > 0;
         throw claimLost(exists, { code: 'PRODUCT_ALREADY_TAKEN_DOWN', message: 'This product is already taken down.' }, 'Product not found.');
       }
       const row = await tx.product.findUniqueOrThrow({ where: { id }, select: { name: true, vendorId: true } });
@@ -261,9 +262,9 @@ export class AdminProductsController {
       const claimed = await tx.$executeRaw`
         UPDATE products SET taken_down_at = NULL, takedown_reason = NULL, taken_down_by_id = NULL,
                moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
-         WHERE id = ${id} AND kind = 'OBJECT' AND deleted_at IS NULL AND taken_down_at IS NOT NULL`;
+         WHERE id = ${id} AND deleted_at IS NULL AND taken_down_at IS NOT NULL`;
       if (claimed === 0) {
-        const exists = (await tx.product.count({ where: { id, kind: 'OBJECT', deletedAt: null } })) > 0;
+        const exists = (await tx.product.count({ where: { id, deletedAt: null } })) > 0;
         throw claimLost(exists, { code: 'PRODUCT_NOT_TAKEN_DOWN', message: 'This product is not taken down.' }, 'Product not found.');
       }
       const row = await tx.product.findUniqueOrThrow({ where: { id }, select: { name: true, vendorId: true } });
@@ -282,11 +283,11 @@ export class AdminProductsController {
   private async claimReview(tx: Prisma.TransactionClient, id: string, admin: AuthUser) {
     const rows = await tx.$queryRaw<{ name: string; vendor_id: string }[]>`
       UPDATE products SET moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
-       WHERE id = ${id} AND kind = 'OBJECT' AND deleted_at IS NULL AND taken_down_at IS NULL
+       WHERE id = ${id} AND deleted_at IS NULL AND taken_down_at IS NULL
          AND (moderated_version IS NULL OR moderated_version < content_version)
    RETURNING name, vendor_id`;
     if (!rows[0]) {
-      const exists = (await tx.product.count({ where: { id, kind: 'OBJECT', deletedAt: null } })) > 0;
+      const exists = (await tx.product.count({ where: { id, deletedAt: null } })) > 0;
       throw claimLost(exists, ALREADY_REVIEWED, 'Product not found.');
     }
     return rows[0];

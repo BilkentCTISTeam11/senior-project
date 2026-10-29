@@ -1,5 +1,9 @@
 # CV2-03c — Surface admission and authoring
 
+> **SUPERSEDED by [CV2-03r](CV2-03r-surface-rebase-on-main.md) (2026-10-28).** Main's PR #25 introduced `product_surface_specs` / `product_opening_specs` first, so the
+> DDL and the surface routes of this document were replaced by one incremental migration (`20261027213000_surface_integrity_on_specs`) on those tables. Kept as history; the
+> migration, the profile table and the `vendor|admin/surface-products` routes described here no longer exist.
+
 ClickUp `z8tj1hpghm`; item 3 of [CV2-03](CV2-03-surface-products.md), following 03a and the complete
 03b guard sequence through 03b3c2. Status: independent architect **APPROVE** after the four
 clarifications recorded below; not implemented. Source verification: 2026-10-27,

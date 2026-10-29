@@ -1,31 +1,17 @@
 import { editorKeydown } from './editorShortcuts';
-import { PlacementNotice } from './PlacementNotice';
-import { SurfacePlacementUI } from './SurfacePlacementUI';
-import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
-import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
-import { Chip } from '../components/ui/Chip';
-import { cn } from '../lib/cn';
-import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
-import { EditorMenu } from './chrome/EditorMenu';
-import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
-import { ToolRail } from './chrome/ToolRail';
-import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
-import { WalkthroughControls } from './chrome/WalkthroughControls';
+import { ToastViewport } from '../components/ui/Toast';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { EditorShell } from './EditorShell';
+import { ShareDialog } from './share/ShareDialog';
+import { editorProductIds } from './surfaceProducts';
+import { useEditorDeepLink } from './useEditorDeepLink';
 import { usePlaceProduct } from './usePlaceProduct';
-import { groupIssues, issueText } from './issues';
-import { recessGuestIdsOf } from './recessSelectors';
-import { FloorPlanView } from './FloorPlanView';
-import { CatalogSheet } from './sheets/CatalogSheet';
-import { CostSheet, useCostSummary } from './sheets/CostSheet';
-import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
-import { Viewport } from './three/Viewport';
 import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
@@ -44,7 +30,9 @@ export function EditorPage() {
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const store = useEditorStore();
-  const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null);
+  const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && !s.readOnly);
+  useEditorDeepLink(designId, loaded);
+  const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -52,9 +40,12 @@ export function EditorPage() {
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
     if (!design.data || !room.data || loaded) return;
-    const ids = [...new Set(design.data.scene.items.map((i) => i.productId))];
+    let active = true;
+    // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
+    const ids = editorProductIds(design.data.scene, room.data.document);
     fetchProductsBatch(ids)
       .then((products) => {
+        if (!active) return;
         useEditorStore.getState().load({
           designId: design.data!.id,
           roomId: room.data!.id,
@@ -65,12 +56,17 @@ export function EditorPage() {
           products,
         });
       })
-      .catch((e) => setLoadError(toErrorText(t, e)));
+      .catch((e) => {
+        if (active) setLoadError(toErrorText(t, e));
+      });
+    return () => {
+      active = false;
+    };
   }, [design.data, room.data, loaded, t]);
 
   const doSave = async (autosave = false) => {
     const s = useEditorStore.getState();
-    if (!s.scene || !s.designId || save.isPending) return;
+    if (s.readOnly || !s.scene || !s.designId || save.isPending) return;
     setSaveError(null);
     try {
       const result = await save.mutateAsync({
@@ -96,7 +92,7 @@ export function EditorPage() {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (dirty && lastChangeAt)
+    if (!store.readOnly && dirty && lastChangeAt)
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
@@ -105,7 +101,8 @@ export function EditorPage() {
   }, [dirty, lastChangeAt]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (useEditorStore.getState().dirty) e.preventDefault();
+      if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)
+        e.preventDefault();
     };
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);
@@ -120,24 +117,6 @@ export function EditorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const cost = useCostSummary();
-  const validation = useEditorStore((s) => s.validation);
-  // Stacked recess-overlap BLOCKs show once per host; the recess-aware copy applies only to guests that resolve a depth.
-  const sceneItems = store.scene?.items;
-  const recessGuestIds = recessGuestIdsOf(store.scene, store.products);
-  const blocks = useMemo(
-    () =>
-      groupIssues(
-        validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [],
-        (id) => sceneItems?.find((item) => item.id === id)?.parentItemId,
-      ),
-    [validation, sceneItems],
-  );
-  const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
-  const mode = store.cameraMode;
-  const closeSheet = () => store.openSheet(null);
-  const walking = mode === 'WALKTHROUGH';
-
   if (design.isError || room.isError || loadError)
     return (
       <div className="p-6">
@@ -145,195 +124,27 @@ export function EditorPage() {
       </div>
     );
   if (!loaded) return <div className="p-6 text-ink-500">{t('common.loading')}</div>;
-
-  const status = save.isPending
-    ? t('editor.saving')
-    : dirty
-      ? t('editor.unsaved')
-      : t('editor.saved', { v: store.version });
-
   return (
-    <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
-      <SurfacePlacementUI />
-      {/* Viewport fills the screen; everything else floats above it. */}
-      <div className="absolute inset-0">
-        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
-      </div>
-
-      {store.wallPick && (
-        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
-          <div className="pointer-events-none flex items-center gap-3 rounded-xl bg-ink-950/90 px-4 py-2 text-sm font-medium text-white shadow-lg">
-            <span>{t('editor.pickWallPrompt')}</span>
-            <button
-              type="button"
-              onClick={store.cancelWallPick}
-              className="pointer-events-auto rounded-lg bg-white px-3 py-2 text-ink-950"
-            >
-              {t('common.cancel')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Top-left: menu + save (Figma "TopLeft"). */}
-      <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
-        {!walking && <EditorMenu />}
-        <FloatPill
-          onClick={() => void doSave()}
-          disabled={!dirty || save.isPending}
-          aria-describedby="editor-save-status"
-        >
-          <Save className="size-4" aria-hidden />
-          {t('common.save')}
-        </FloatPill>
-        <span
-          id="editor-save-status"
-          className="hidden text-xs text-ink-700 md:inline"
-          aria-live="polite"
-        >
-          {status}
-        </span>
-      </div>
-
-      {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
-      <div
-        className={cn(
-          'absolute right-3 top-3 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:pl-[18px] md:pr-1.5',
-          FLOAT_SHADOW,
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex items-center gap-2 pr-3 text-base font-semibold md:pr-5 md:text-lg"
-          data-testid="running-total"
-          aria-label={t('editor.grandTotal')}
-        >
-          {cost ? formatPrice(cost.total, cost.currency) : '—'}
-        </button>
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex h-9 items-center gap-2 rounded-full bg-ink-950 px-4 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:px-[18px]"
-        >
-          {t('editor.summary')}
-          <ArrowRight className="size-4" aria-hidden />
-        </button>
-      </div>
-
-      {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
-      <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
-        <PlacementNotice />
-        {placeNotice && <Alert tone="warning" className="pointer-events-auto w-full">{placeNotice}</Alert>}
-        {saveError && (
-          <div className="pointer-events-auto w-full">
-            <Alert tone="danger">
-              {saveError}{' '}
-              {saveError === t('editor.conflict') && (
-                <button
-                  type="button"
-                  className="underline"
-                  onClick={() => window.location.reload()}
-                >
-                  {t('editor.reload')}
-                </button>
-              )}
-            </Alert>
-          </div>
-        )}
-        {mode !== 'FLOOR_PLAN' &&
-          blocks.slice(0, 2).map((i, k) => (
-            <p
-              key={`b${k}`}
-              className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
-            >
-              {issueText(t, i, recessGuestIds)}
-            </p>
-          ))}
-        {mode !== 'FLOOR_PLAN' &&
-          warnings.slice(0, 2).map((i, k) => (
-            <p
-              key={`w${k}`}
-              className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
-            >
-              {issueText(t, i, recessGuestIds)}
-            </p>
-          ))}
-        {mode === 'ELEVATION' && store.room && (
-          <div className="pointer-events-auto flex flex-wrap justify-center gap-1.5">
-            {store.room.floorPolygon.map((_, i) => (
-              <Chip
-                key={i}
-                active={store.elevationWall === i}
-                onClick={() => {
-                  // Choosing the wall the camera is already aimed at brings it back to that view.
-                  if (store.elevationWall === i) store.requestCamera('reset');
-                  else store.setElevationWall(i);
-                }}
-              >
-                {t('editor.wallN', { n: i + 1 })}
-              </Chip>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
-      {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
-      {!walking && <ToolRail />}
-      {!walking && store.sheet === 'catalog' && (
-        <CatalogSheet
-          key={store.catalogSession}
-          onClose={closeSheet}
-          branch={store.catalogBranch ?? undefined}
-          mode={store.replaceItemId ? 'replace' : 'add'}
-          replaceItemId={store.replaceItemId ?? undefined}
-          allowsAnchor={
-            store.replaceItemId
-              ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
-              : undefined
-          }
+    <>
+      <EditorShell
+        saving={save.isPending}
+        onSave={doSave}
+        saveError={saveError}
+        placeNotice={placeNotice}
+        onShare={() => setShareOpen(true)}
+      />
+      {shareOpen && (
+        <ShareDialog
+          designId={designId!}
+          name={store.name}
+          dirty={dirty}
+          saving={save.isPending}
+          onSave={doSave}
+          onClose={() => setShareOpen(false)}
+          image
         />
       )}
-      {!walking &&
-        (store.sheet === 'room' ||
-          store.sheet === 'floor' ||
-          store.sheet === 'wall' ||
-          store.sheet === 'ceiling' ||
-          store.sheet === 'openings' ||
-          store.sheet === 'structures' ||
-          store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
-      {!walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
-      {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
-
-      {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
-      {walking ? (
-        <>
-          <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center md:bottom-8">
-            <WalkthroughExit />
-          </div>
-          <WalkthroughControls />
-          <WalkthroughOverlay />
-        </>
-      ) : (
-        <div
-          data-testid="editor-bottom-row"
-          className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8"
-        >
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-            <CameraMenu />
-            <ResetViewButton />
-          </div>
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-            <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
-              <Undo2 className="size-5" aria-hidden />
-            </Fab>
-            <Fab label={t('editor.redo')} onClick={store.redo} disabled={store.future.length === 0}>
-              <Redo2 className="size-5" aria-hidden />
-            </Fab>
-          </div>
-        </div>
-      )}
-    </div>
+      <ToastViewport />
+    </>
   );
 }

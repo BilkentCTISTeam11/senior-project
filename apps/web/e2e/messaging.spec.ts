@@ -23,7 +23,7 @@ test.describe('inquiry messaging', () => {
     });
     const admin = ((await adminLogin.json()) as { accessToken: string }).accessToken;
     const vEmail = `e2e-msg-vendor-${stamp()}@test.local`;
-    await page.request.post('/api/v1/auth/register-vendor', {
+    const registered = await page.request.post('/api/v1/auth/register-vendor', {
       data: {
         name: 'Mesaj Satıcı',
         email: vEmail,
@@ -34,12 +34,13 @@ test.describe('inquiry messaging', () => {
         location: { name: 'Merkez', address: 'Cad. 1', city: 'İstanbul' },
       },
     });
-    const pending = (await (
-      await page.request.get('/api/v1/admin/vendors?status=PENDING', {
-        headers: { Authorization: `Bearer ${admin}` },
+    // The pending vendor can read its own profile, which gives the id the admin approves.
+    const pendingToken = ((await registered.json()) as { accessToken: string }).accessToken;
+    const vendorRow = (await (
+      await page.request.get('/api/v1/vendor/me', {
+        headers: { Authorization: `Bearer ${pendingToken}` },
       })
-    ).json()) as { id: string; user: { email: string } }[];
-    const vendorRow = pending.find((v) => v.user.email === vEmail)!;
+    ).json()) as { id: string };
     await page.request.post(`/api/v1/admin/vendors/${vendorRow.id}/approve`, {
       headers: { Authorization: `Bearer ${admin}` },
       data: {},
@@ -170,9 +171,12 @@ test.describe('inquiry messaging', () => {
 
     // User sees the reply (polling) and the unread badge on the tab.
     await page.goto('/');
-    await expect(page.locator('nav span.bg-copper-600').first()).toContainText('1', {
-      timeout: 20_000,
-    });
+    // The unread dot on the messages tab names the count for screen readers.
+    await expect(page.getByRole('status', { name: '1 okunmamış mesajın var' }).first()).toBeVisible(
+      {
+        timeout: 20_000,
+      },
+    );
     await page.goto('/messages');
     await page
       .getByText(/Mesaj Mobilya/)

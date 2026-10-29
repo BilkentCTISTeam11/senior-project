@@ -1,54 +1,56 @@
-import { describe, expect, it } from 'vitest';
-import { canonicalSurfaceTargets, surfaceDraftReadiness } from './surface-readiness';
+import { describe, expect, it, vi } from 'vitest';
+import { assertKindUnchanged, surfaceSpecSchema } from './surface-spec';
+import { assertSurfaceReady, surfaceCategoryEligible, surfaceCategoryEligibleSql, surfaceReadiness } from './surface-readiness';
 
-const base = { categoryEligible: true, targets: ['FLOOR'], price: 120, vendorStatus: 'APPROVED' };
+const spec = { targets: ['FLOOR'], priceUnit: 'M2', repeatWidth: 1, repeatHeight: 1, colorMapUrl: 'https://example.test/c.jpg' };
+const ready = { spec, price: 180, categoryEligible: true, active: true };
 
-describe('surfaceDraftReadiness', () => {
-  it('reports complete metadata without ever claiming publication or render readiness', () => {
-    expect(surfaceDraftReadiness(base)).toEqual({
-      checks: { category: true, targets: true, price: true },
-      metadataReady: true,
-      vendorApproved: true,
-      publicationReady: false,
-      blockers: ['SURFACE_PUBLICATION_CLOSED', 'SURFACE_APPEARANCE_DEFERRED'],
-    });
+describe('CV2-03r surface readiness', () => {
+  it('passes a complete published finish and reports nothing', () => {
+    expect(surfaceReadiness(ready)).toEqual({ ok: true, failures: [] });
   });
 
   it.each([
-    ['category', { categoryEligible: false }, { category: false, targets: true, price: true }],
-    ['targets', { targets: [] as string[] }, { category: true, targets: false, price: true }],
-    ['duplicate targets', { targets: ['FLOOR', 'FLOOR'] }, { category: true, targets: false, price: true }],
-    ['unknown target', { targets: ['ROOF'] }, { category: true, targets: false, price: true }],
-    ['zero price', { price: 0 }, { category: true, targets: true, price: false }],
-    ['NaN price', { price: Number.NaN }, { category: true, targets: true, price: false }],
-    ['infinite price', { price: Number.POSITIVE_INFINITY }, { category: true, targets: true, price: false }],
-  ])('a failing %s makes the metadata incomplete and says which check failed', (_label, patch, checks) => {
-    const result = surfaceDraftReadiness({ ...base, ...patch });
-    expect(result.checks).toEqual(checks);
-    expect(result.metadataReady).toBe(false);
-    expect(result.blockers).toEqual(['SURFACE_PUBLICATION_CLOSED', 'SURFACE_APPEARANCE_DEFERRED', 'SURFACE_METADATA_INCOMPLETE']);
+    ['spec', { ...ready, spec: { ...spec, colorMapUrl: null } }, 'SURFACE_SPEC_INVALID', 'colorMapUrl'],
+    ['spec range', { ...ready, spec: { ...spec, repeatWidth: 9 } }, 'SURFACE_SPEC_INVALID', 'repeatWidth'],
+    ['price', { ...ready, price: 0 }, 'SURFACE_PRICE_INVALID', 'price'],
+    ['category', { ...ready, categoryEligible: false }, 'SURFACE_CATEGORY_INVALID', 'categoryId'],
+  ])('refuses a bad %s with its own code and field', (_label, input, code, field) => {
+    expect(surfaceReadiness(input).failures[0]).toMatchObject({ code, field });
+    expect(() => assertSurfaceReady(input)).toThrow(expect.objectContaining({ response: expect.objectContaining({ code, field }) }));
   });
 
-  it.each(['PENDING', 'REJECTED', 'SUSPENDED'])('lists VENDOR_NOT_APPROVED last for a %s vendor, independent of the metadata', (vendorStatus) => {
-    const result = surfaceDraftReadiness({ ...base, vendorStatus });
-    expect(result).toMatchObject({ vendorApproved: false, metadataReady: true, publicationReady: false });
-    expect(result.blockers).toEqual(['SURFACE_PUBLICATION_CLOSED', 'SURFACE_APPEARANCE_DEFERRED', 'VENDOR_NOT_APPROVED']);
-    const both = surfaceDraftReadiness({ ...base, vendorStatus, categoryEligible: false });
-    expect(both.blockers).toEqual(['SURFACE_PUBLICATION_CLOSED', 'SURFACE_APPEARANCE_DEFERRED', 'SURFACE_METADATA_INCOMPLETE', 'VENDOR_NOT_APPROVED']);
+  it('a draft may lack the colour map, and reports spec, price and category in the order a vendor fixes them', () => {
+    expect(surfaceReadiness({ ...ready, spec: { ...spec, colorMapUrl: null }, active: false })).toEqual({ ok: true, failures: [] });
+    const all = surfaceReadiness({ spec: undefined, price: 0, categoryEligible: false, active: true });
+    expect(all.failures.map((f) => f.code)).toEqual(['SURFACE_SPEC_INVALID', 'SURFACE_PRICE_INVALID', 'SURFACE_CATEGORY_INVALID']);
   });
 
-  it('has no object dimension, placement or GLB checks (not applicable, not failing booleans)', () => {
-    const result = surfaceDraftReadiness(base);
-    expect(Object.keys(result.checks)).toEqual(['category', 'targets', 'price']);
+  it('judges the category in one statement: active leaf, active chain, the surface root strictly above', async () => {
+    const sql = surfaceCategoryEligibleSql({ strings: ['$1'], values: [] } as never);
+    expect(sql.text).toContain('WITH RECURSIVE');
+    expect(sql.text).toContain("status = 'ACTIVE'");
+    expect(sql.values).toContain('yuzey-malzemeleri');
+    const db = { $queryRaw: vi.fn().mockResolvedValueOnce([{ ok: true }]).mockResolvedValueOnce([{ ok: false }]).mockResolvedValueOnce([]) };
+    expect(await surfaceCategoryEligible(db as never, 'a')).toBe(true);
+    expect(await surfaceCategoryEligible(db as never, 'b')).toBe(false);
+    expect(await surfaceCategoryEligible(db as never, 'c')).toBe(false);
   });
 });
 
-describe('canonicalSurfaceTargets', () => {
-  it('orders FLOOR/WALL/CEILING and refuses duplicates, nulls, unknowns and empties', () => {
-    expect(canonicalSurfaceTargets(['CEILING', 'FLOOR'])).toEqual(['FLOOR', 'CEILING']);
-    expect(canonicalSurfaceTargets(['WALL', 'CEILING', 'FLOOR'])).toEqual(['FLOOR', 'WALL', 'CEILING']);
-    for (const bad of [[], ['FLOOR', 'FLOOR'], ['FLOOR', null], ['ROOF'], ['floor'], ['FLOOR', 'WALL', 'CEILING', 'FLOOR']]) {
-      expect(canonicalSurfaceTargets(bad)).toBeNull();
-    }
+describe('CV2-03r guard parity helpers', () => {
+  it('refuses duplicate targets with the field before the database does (surface_spec_targets_valid)', () => {
+    const result = surfaceSpecSchema.safeParse({ ...spec, targets: ['FLOOR', 'FLOOR'] });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['targets']);
+    expect(surfaceSpecSchema.safeParse({ ...spec, targets: ['FLOOR', 'WALL', 'CEILING'] }).success).toBe(true);
+  });
+
+  it('keeps the kind fixed: another kind is a 400, the same kind is a no-op (products_kind_immutable)', () => {
+    expect(() => assertKindUnchanged({ kind: 'SURFACE' }, { kind: 'OBJECT' })).toThrow(
+      expect.objectContaining({ response: expect.objectContaining({ code: 'PRODUCT_KIND_IMMUTABLE' }) }),
+    );
+    expect(() => assertKindUnchanged({ kind: 'SURFACE' }, { kind: 'SURFACE' })).not.toThrow();
+    expect(() => assertKindUnchanged({ kind: 'OBJECT' }, {})).not.toThrow();
   });
 });

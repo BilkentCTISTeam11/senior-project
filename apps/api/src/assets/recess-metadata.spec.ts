@@ -268,13 +268,14 @@ describe('vendor PATCH /vendor/products/:productId/assets/:assetId/placement', (
     expect(f.ops).toEqual(['lock:product', 'lock:asset', 'asset.update']);
   });
 
-  it('answers 404 (and logs) for a foreign tenant product, 404 for another product asset and for a non-OBJECT root', async () => {
+  it('answers 404 (and logs) for a foreign tenant product and for another product asset, 400 for a SURFACE root', async () => {
     const f = fixture();
     await rejects(f.vendor.setPlacement('v', 'q', 'a', body({ recessDepth: 0 }), user, req), 404, 'NOT_FOUND');
     expect(f.tenantLogs).toHaveLength(1);
     await rejects(f.vendor.setPlacement('v', 'p', 'zzz', body({ recessDepth: 0 }), user, req), 404, 'NOT_FOUND');
     f.assets.push(asset({ id: 'b', productId: 's' }));
-    await rejects(f.vendor.setPlacement('v', 's', 'b', body({ recessDepth: 0 }), user, req), 404, 'NOT_FOUND');
+    // A write on a SURFACE root is a 400 (assets_3d_object_parent), never a 500.
+    await rejects(f.vendor.setPlacement('v', 's', 'b', body({ recessDepth: 0 }), user, req), 400, 'SURFACE_SPEC_INVALID');
     f.assets.push(asset({ id: 'c', productId: 'q' }));
     await rejects(f.vendor.setPlacement('v', 'p', 'c', body({ recessDepth: 0 }), user, req), 404, 'NOT_FOUND'); // asset of a different product
     expect(f.tx.asset3D.update).not.toHaveBeenCalled();

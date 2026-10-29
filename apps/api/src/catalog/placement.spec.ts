@@ -162,7 +162,7 @@ describe('placement product responses and SQL filters', () => {
         expect(sql.text).toContain('category_placement_rules');
         expect(sql.text).toContain('NOT p.is_bundle');
         expect(sql.values).toEqual(
-          expect.arrayContaining(['elektronik', 'LIVING', 'WALL', 'FLOOR', 'SURFACE']),
+          expect.arrayContaining([['elektronik'], 'LIVING', 'WALL', 'FLOOR', 'SURFACE']),
         );
         expect(sql.text.includes('NOT (p.kind')).toBe(!mountable);
       }

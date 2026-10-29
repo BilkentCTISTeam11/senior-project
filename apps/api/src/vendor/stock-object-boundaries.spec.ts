@@ -32,15 +32,12 @@ describe('stock OBJECT boundary and whole-request preflight', () => {
     expect(out.items.map(p => p.id)).toEqual(['variant']); expect(out.total).toBe(1);
   });
 
-  it.each(['SURFACE', undefined])('rejects a mixed direct-product request with unsupported %s before mutation construction', async kind => {
-    const { controller, prisma } = setup([{ id: 'good', kind: 'OBJECT' }, { id: 'bad', kind }]);
-    await expect(controller.update('vendor', { items: [{ productId: 'good', stock: 5 }, { productId: 'bad', stock: 7 }] })).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
-    noWrites(prisma);
-  });
-
-  it.each(['SURFACE', undefined])('rejects mixed direct/variant targets when the variant parent is %s', async kind => {
-    const { controller, prisma } = setup([{ id: 'good', kind: 'OBJECT' }], [{ id: 'variant', stock: 0, product: { kind } }]);
-    await expect(controller.update('vendor', { items: [{ productId: 'good', stock: 5 }, { variantId: 'variant', stock: 6 }] })).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+  it.each([
+    ['a direct product', [{ id: 'good', kind: 'OBJECT' }, { id: 'bad', kind: 'SURFACE' }], [] as unknown[], { items: [{ productId: 'good', stock: 5 }, { productId: 'bad', stock: 7 }] }],
+    ['a variant parent', [{ id: 'good', kind: 'OBJECT' }], [{ id: 'variant', stock: 0, product: { kind: 'SURFACE' } }], { items: [{ productId: 'good', stock: 5 }, { variantId: 'variant', stock: 6 }] }],
+  ])('answers 400 PRODUCT_KIND_UNSUPPORTED (never a database error) when %s is a SURFACE', async (_label, products, variants, body) => {
+    const { controller, prisma } = setup(products, variants);
+    await expect(controller.update('vendor', body)).rejects.toMatchObject({ status: 400, response: { code: 'PRODUCT_KIND_UNSUPPORTED' } });
     noWrites(prisma);
   });
 

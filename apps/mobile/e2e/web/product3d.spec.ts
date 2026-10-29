@@ -1,10 +1,21 @@
 import { expect, test } from '@playwright/test';
 
+// Product-preview checks are read-only even if a viewer later adds view analytics.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) await route.continue();
+    else await route.fulfill({ status: 204 });
+  });
+});
+
 test('3D badge opens the isolated iframe, receives ready and switches back to photos', async ({
   page,
 }) => {
   await page.goto('http://localhost:8081/product/ince-ahsap-sandalye');
+  await expect(page.getByTestId('product-detail')).toBeVisible();
+  await expect(page.getByTestId('view-in-ar')).toHaveCount(0);
   await page.getByTestId('product-3d-badge').click();
+  await expect(page.getByTestId('view-in-ar')).toHaveCount(0);
   await expect(page.getByTestId('media-mode-3d')).toHaveAttribute('aria-selected', 'true');
   const frame = page.getByTestId('product-3d-frame');
   await expect(frame).toHaveAttribute('src', /\/embed\/product\/ince-ahsap-sandalye\?host=app-web/);

@@ -158,7 +158,7 @@ it('hides real React Query placeholder cards while a category or search response
   mocks.tree = [node('decor')];
   const card = { id: 'cached', name: 'Cached product', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, vendor: { companyName: 'Vendor' } };
   const page = { items: [card], page: 1, pageSize: 40, total: 1 } as ProductPage;
-  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
+  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
   let resolve!: (page: ProductPage) => void;
   vi.mocked(api).mockImplementation(() => new Promise<ProductPage>(done => { resolve = done; }) as ReturnType<typeof api>);
   render();
@@ -195,7 +195,7 @@ it('the Montelenebilir chip sends mountable=true with the other filters, in add 
   expect(mocks.products.mock.lastCall?.[0].mountable).toBeUndefined();
 
   // Replacing filters by the item's current anchor instead, and offers no chip (CV2-07b D8/D11).
-  act(() => root.render(<QueryClientProvider client={client}><CatalogSheet mode="replace" replaceItemId="item" allowsAnchor="WALL" onClose={() => {}} /></QueryClientProvider>));
+  act(() => root.render(<QueryClientProvider client={client}><CatalogSheet mode="replace" replaceTarget={{ kind: 'item', id: 'item' }} allowsAnchor="WALL" onClose={() => {}} /></QueryClientProvider>));
   expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ allowsAnchor: 'WALL', mountable: undefined });
   expect([...host.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'catalog.mountable')).toBe(false);
 });
@@ -246,6 +246,7 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
       {
         q: undefined,
         category: undefined,
+        kind: 'OBJECT',
         has3d: true,
         allowsAnchor: undefined,
         mountable: undefined,
@@ -259,7 +260,7 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <CatalogSheet mode="replace" replaceItemId="missing" onClose={closed} />
+        <CatalogSheet mode="replace" replaceTarget={{ kind: 'item', id: 'missing' }} onClose={closed} />
       </QueryClientProvider>,
     );
     await new Promise((done) => setTimeout(done, 20));

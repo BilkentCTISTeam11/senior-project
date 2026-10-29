@@ -1,15 +1,28 @@
 import { unwrap, type Design, type Room } from '@keyif/api-client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { capabilityClass, getCapabilityClass } from '../capabilities';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
+import { useSession } from '../auth/session';
+import { removeCaptureSummary } from '../capture/summaryStorage';
 import { openingInput } from './configurator';
 
 export const roomsKey = ['rooms'] as const;
 export const designsKey = ['designs'] as const;
 export const useRooms = (enabled = true) => useQuery({ queryKey: roomsKey, queryFn: () => unwrap<Room[]>(client.GET('/api/v1/rooms')), enabled });
-export const useDesigns = (enabled = true) => useQuery({ queryKey: designsKey, queryFn: () => unwrap<Design[]>(client.GET('/api/v1/designs')), enabled });
+export const useRoom = (id: string, enabled = true, options: Pick<UseQueryOptions<Room>, 'refetchInterval' | 'refetchIntervalInBackground'> = {}) => useQuery({ ...options, queryKey: [...roomsKey, id], queryFn: () => unwrap<Room>(client.GET('/api/v1/rooms/{id}', { params: { path: { id } } })), enabled: enabled && !!id });
+export const designsQuery = { queryKey: designsKey, queryFn: () => unwrap<Design[]>(client.GET('/api/v1/designs')) };
+export const useDesigns = (enabled = true) => useQuery({ ...designsQuery, enabled });
+export async function confirmCaptureCheck(id: string, key: string, checkedAt: string) {
+  // openapi-fetch path serialization encodes the raw key, including corner fingerprints.
+  await unwrap(client.POST('/api/v1/rooms/{id}/capture-checks/{key}/confirm', { params: { path: { id, key } }, body: { checkedAt } }));
+  await queryClient.invalidateQueries({ queryKey: roomsKey });
+}
+export async function changeCapturedObjectType(id: string, objectId: string, category: string) {
+  await unwrap(client.PATCH('/api/v1/rooms/{id}/captured-objects/{objectId}', { params: { path: { id, objectId } }, body: { category } }));
+  await queryClient.invalidateQueries({ queryKey: roomsKey });
+}
 export const useTemplates = () => useQuery({ queryKey: ['room-templates'], queryFn: () => unwrap<Room[]>(client.GET('/api/v1/rooms/templates')), staleTime: 300_000 });
 export async function refreshRooms() {
   await Promise.all([
@@ -45,7 +58,9 @@ export async function renameRoom(id: string, name: string) {
   await refreshRooms();
 }
 export async function deleteRoom(id: string) {
+  const owner = useSession.getState().principal?.id;
   await unwrap(client.DELETE('/api/v1/rooms/{id}', { params: { path: { id } } }));
+  if (owner) await removeCaptureSummary(owner, id).catch(() => {});
   await refreshRooms();
 }
 export async function renameDesign(id: string, name: string) {

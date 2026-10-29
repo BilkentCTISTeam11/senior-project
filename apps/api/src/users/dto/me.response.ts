@@ -4,6 +4,7 @@ import { UserEntitlementsResponse } from '../../entitlements/dto/entitlements.re
 import { type MeResponse } from '../users.controller';
 type MeVendor = NonNullable<MeResponse['vendor']>;
 type Consent = MeResponse['consents'][number];
+type ConsentRequirements = MeResponse['consentRequirements'];
 
 export class MeVendorResponse implements MeVendor {
   @ApiProperty({ type: String }) id!: string;
@@ -16,6 +17,11 @@ export class ConsentResponse implements Consent {
   @ApiProperty({ type: String }) type!: string;
   @ApiProperty({ type: String, format: 'date-time' }) grantedAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) withdrawnAt!: string | null;
+  @ApiProperty({ type: 'integer', nullable: true }) textVersion!: number | null;
+}
+
+export class ConsentRequirementsResponse implements ConsentRequirements {
+  @ApiProperty({ type: 'integer' }) CAPTURE!: number;
 }
 
 export class MeResponseDto implements MeResponse {
@@ -31,4 +37,5 @@ export class MeResponseDto implements MeResponse {
   @ApiProperty({ type: MeVendorResponse, nullable: true }) vendor!: MeVendorResponse | null;
   @ApiProperty({ type: UserEntitlementsResponse }) entitlements!: UserEntitlementsResponse;
   @ApiProperty({ type: ConsentResponse, isArray: true }) consents!: ConsentResponse[];
+  @ApiProperty({ type: ConsentRequirementsResponse }) consentRequirements!: ConsentRequirementsResponse;
 }

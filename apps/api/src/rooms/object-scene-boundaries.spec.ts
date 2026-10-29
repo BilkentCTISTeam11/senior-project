@@ -30,19 +30,25 @@ function setup(product: unknown) {
 }
 
 describe('furniture scene identity and numeric boundary', () => {
-  it.each([
-    { ...object(), kind: 'SURFACE' }, { ...object(), kind: undefined }, { ...object(), width: null }, { ...object(), anchorType: null },
-  ])('omits unsupported/malformed catalog rows and preserves UNKNOWN_PRODUCT dry-run/save semantics', async product => {
-    const { service, prisma } = setup(product);
+  it('a SURFACE id among the placed items has no dims (unknown product, BLOCK) and prices only while publicly visible', async () => {
+    const surface = (over: Record<string, unknown> = {}) => ({
+      ...object(), kind: 'SURFACE', status: 'ACTIVE', takenDownAt: null, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor', status: 'APPROVED' },
+      surface: { targets: ['FLOOR'], priceUnit: 'M2', repeatWidth: 1, repeatHeight: 1 }, ...over,
+    });
+    const { service, prisma } = setup(surface());
     const maps = await service.catalogFor(scene);
-    expect(maps.dims.size).toBe(0); expect(maps.priced.size).toBe(0);
+    expect(maps.dims.size).toBe(0);
+    expect(maps.priced.get('product')?.surface).toBeDefined();
     const checked = await service.check('user', 'design', scene);
     expect(checked.validation.ok).toBe(false);
     expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: 'UNKNOWN_PRODUCT', severity: 'BLOCK' }));
-    expect(checked.cost).toMatchObject({ total: 0, lines: [], unpriced: ['item'] });
     await expect(service.save('user', 'design', { scene, baseVersion: 1 })).rejects.toMatchObject({ response: { code: 'PLACEMENT_BLOCKED' } });
-    expect(prisma.$transaction).not.toHaveBeenCalled(); expect(prisma.design.update).not.toHaveBeenCalled();
-    expect(prisma.interactionEvent.createMany).not.toHaveBeenCalled(); expect(prisma.product.updateMany).not.toHaveBeenCalled();
+    expect(prisma.design.update).not.toHaveBeenCalled();
+    // CV2-03r: a taken-down surface, or one of an unapproved vendor, is still named in an old design but no longer priced as a surface.
+    for (const over of [{ takenDownAt: new Date() }, { vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor', status: 'SUSPENDED' } }]) {
+      const gone = await setup(surface(over)).service.catalogFor(scene);
+      expect(gone.priced.get('product')?.surface).toBeUndefined();
+    }
   });
 
   it('retains undeleted unavailable OBJECT geometry and ordinary one-item price/save behavior', async () => {

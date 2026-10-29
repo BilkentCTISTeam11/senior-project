@@ -130,6 +130,9 @@ export class VendorModelRequestsController {
       vendorId,
       { user, resourceType: 'Product', method: req.method, path: req.originalUrl },
     );
+    // model_requests_object_parent: a SURFACE has no 3D model to request, so it is a 400 here, never a database error.
+    if (product.kind === 'SURFACE')
+      throw new BadRequestException({ code: 'PRODUCT_KIND_UNSUPPORTED', field: 'productId', message: 'Surface materials do not have 3D models.' });
     if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const photos = files ?? [];
     if (photos.length < MODEL_REQUEST_MIN_PHOTOS || photos.length > MODEL_REQUEST_MAX_PHOTOS) {

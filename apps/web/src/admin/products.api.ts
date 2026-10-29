@@ -5,6 +5,17 @@ import { type ReasonCode } from './api';
 export type ProductCheck = 'images' | 'description' | 'dimensions' | 'materials' | 'category' | 'placement';
 export const PRODUCT_CHECKS: ProductCheck[] = ['images', 'description', 'dimensions', 'materials', 'category', 'placement'];
 export type Risk = 'LOW' | 'MEDIUM' | 'HIGH';
+export type ProductKind = 'OBJECT' | 'SURFACE';
+
+/**
+ * The checks a moderator sees for a product (CV2-03r). A surface finish has placeholder dimensions and no materials,
+ * placement rule or 3D model, so those checks are hidden for it and `dimensions` is shown as the tile size and price.
+ */
+export const checksFor = (kind: ProductKind | undefined): ProductCheck[] =>
+  kind === 'SURFACE' ? PRODUCT_CHECKS.filter((check) => check !== 'materials' && check !== 'placement') : PRODUCT_CHECKS;
+/** i18n key of a check's label, which differs for a surface (size, image count). */
+export const checkLabelKey = (check: ProductCheck, kind: ProductKind | undefined): string =>
+  kind === 'SURFACE' && (check === 'dimensions' || check === 'images') ? `admin.products.checks.surface.${check}` : `admin.products.checks.${check}`;
 export type Anchor = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export const ANCHORS: Anchor[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
 export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
@@ -17,6 +28,7 @@ export interface ProductQueueRow {
   vendor: { id: string; companyName: string };
   category: { id: string; name: string };
   kind: 'NEW' | 'UPDATE';
+  productKind?: ProductKind;
   risk: Risk;
   failedChecks: ProductCheck[];
   hasModel: boolean;
@@ -26,6 +38,8 @@ export interface ProductQueueRow {
 }
 
 export interface ProductDetail {
+  kind?: ProductKind;
+  surface?: { targets: ('FLOOR' | 'WALL' | 'CEILING')[]; priceUnit: 'M2' | 'LITRE'; repeatWidth: number; repeatHeight: number } | null;
   id: string;
   name: string;
   slug: string;
@@ -49,7 +63,7 @@ export interface ProductDetail {
   images: { id: string; url: string }[];
   vendor: { id: string; companyName: string; slug: string; status: string };
   model: { id: string; status: string; tier: string; glbUrl: string | null; version: number } | null;
-  checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; hasModel: boolean } | null;
+  checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; productKind?: ProductKind; hasModel: boolean } | null;
   inQueue: boolean;
   vendorSummary: { activeProducts: number; previousTakedowns: number; rejectedAssets: number };
 }
@@ -127,6 +141,7 @@ export interface PlacementOverview {
 }
 
 export interface ProxyMesh {
+  captureKeys: string[];
   id: string;
   code: string;
   name: string;
@@ -250,14 +265,14 @@ export const useDeletePlacementRule = () => {
   });
 };
 
-export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
+export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'captureKeys' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
   categoryId: string | null;
 };
 
 export const useCreateProxyMesh = () =>
   useCatalogMutation(({ fields, file }: { fields: ProxyFields; file: File }) => {
     const form = new FormData();
-    for (const [k, v] of Object.entries(fields)) if (v !== null && v !== '') form.append(k, String(v));
+    for (const [k, v] of Object.entries(fields)) if (v !== null && v !== '') form.append(k, Array.isArray(v) ? JSON.stringify(v) : String(v));
     form.append('file', file);
     return apiUpload<ProxyMesh>('/admin/proxy-meshes', form);
   });

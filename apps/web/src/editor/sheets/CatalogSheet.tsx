@@ -1,3 +1,4 @@
+import { focusEditorMenu } from '../capturedAccessibility';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrickWall, ChevronLeft } from 'lucide-react';
@@ -6,7 +7,7 @@ import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
 import { fetchProductsBatch } from '../editor.api';
-import { useEditorStore } from '../editor.store';
+import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -15,9 +16,9 @@ interface Props {
   title?: string;
   /** Start at this branch; Tümü and Geri can navigate back to the whole tree. */
   branch?: string;
-  /** 'replace' swaps `replaceItemId`'s product in place instead of adding a new item. */
+  /** 'replace' swaps a placed item's product in place, or replaces a captured object. */
   mode?: 'add' | 'replace';
-  replaceItemId?: string;
+  replaceTarget?: { kind: 'item' | 'captured'; id: string };
   /** Replace mode only: restrict results to products that allow this anchor (the item's current
    * one), so the swap stays placeable where the item is (CV2-07b D8). */
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
@@ -30,7 +31,7 @@ export function CatalogSheet({
   title,
   branch,
   mode = 'add',
-  replaceItemId,
+  replaceTarget,
   allowsAnchor,
 }: Props) {
   const { t } = useTranslation();
@@ -60,6 +61,7 @@ export function CatalogSheet({
   const products = useInfiniteProducts({
     q: q || undefined,
     category,
+    kind: 'OBJECT', // the object sheet lists placeable objects; surface finishes have their own material panels
     has3d: true, // only products with a 3D model can be placed in the editor
     allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
     mountable: mountable || undefined,
@@ -67,10 +69,11 @@ export function CatalogSheet({
   });
   const addItem = useEditorStore((s) => s.addItem);
   const addBundle = useEditorStore((s) => s.addBundle);
+  const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
   const replaceItem = useEditorStore((s) => s.replaceItem);
   const currentProductId = useEditorStore((s) =>
-    mode === 'replace' && replaceItemId
-      ? s.scene?.items.find((i) => i.id === replaceItemId)?.productId
+    mode === 'replace' && replaceTarget?.kind === 'item'
+      ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
       : undefined,
   );
   const allItems = products.isPlaceholderData
@@ -82,8 +85,9 @@ export function CatalogSheet({
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
-  // Replacing doesn't change the item count, so the quota never blocks it.
-  const atLimit = mode === 'add' && limit !== null && itemCount >= limit;
+  // Captured replacement adds a scene item; placed-item replacement keeps the count.
+  const atLimit =
+    (mode === 'add' || replaceTarget?.kind === 'captured') && limit !== null && itemCount >= limit;
   const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -93,6 +97,20 @@ export function CatalogSheet({
     setNotice(null);
     try {
       const [full] = await fetchProductsBatch([card.id]);
+      // Re-check after fetching: another placement may have happened while the request was pending.
+      const latest = useEditorStore.getState();
+      if (replaceTarget?.kind === 'captured' && !latest.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
+        onClose(); focusEditorMenu(); return;
+      }
+      if (
+        (mode === 'add' || replaceTarget?.kind === 'captured') &&
+        limit !== null &&
+        (latest.scene?.items.length ?? 0) >= limit
+      ) {
+        setNotice(t('editor.placementLimit'));
+        return;
+      }
+      if (mode === 'replace' && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
       if (full?.isBundle) {
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
@@ -103,15 +121,25 @@ export function CatalogSheet({
         }
       } else if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
-      } else if (full && mode === 'replace' && replaceItemId) {
-        const result = replaceItem(replaceItemId, full);
-        if (result.ok) onClose();
-        else setNotice(t(result.reason));
+      } else if (full && mode === 'replace' && replaceTarget) {
+        if (replaceTarget.kind === 'captured') {
+          if (replaceCaptured(replaceTarget.id, full, limit)) { onClose(); focusEditorMenu(); }
+          else {
+            const state = useEditorStore.getState();
+            setNotice(t(state.room && state.scene ? (capturedReplaceRefusal({ room: state.room, scene: state.scene }, replaceTarget.id, full, limit) ?? 'common.error') : 'common.error'));
+          }
+        } else {
+          const result = replaceItem(replaceTarget.id, full);
+          if (result.ok) onClose();
+          else setNotice(t(result.reason));
+        }
       } else if (full) {
         const result = addItem(full);
         if (result.ok) onClose();
         else setNotice(t(result.reason));
-      }
+      } else if (replaceTarget?.kind === 'captured') setNotice(t('common.error'));
+    } catch {
+      setNotice(t('common.error'));
     } finally {
       setAdding(null);
     }
@@ -163,6 +191,9 @@ export function CatalogSheet({
           : t('editor.placementsOf', { count: itemCount, limit })}
         {atLimit && <span className="ml-1 text-warning-600">{t('editor.placementLimit')}</span>}
       </p>
+      {replaceTarget?.kind === 'captured' && (
+        <p className="mb-3 text-xs text-ink-500">{t('editor.capturedSurfaceNote')}</p>
+      )}
       {notice && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {notice}

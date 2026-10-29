@@ -1,0 +1,398 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { rememberUncertainUpload, rememberUpload, readUploadReceipt } from '../objectCapture/uploadReceipts';
+import { usePreventRemove } from 'expo-router/react-navigation';
+import type * as ReactModule from 'react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
+import type * as ReactNative from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Redirect, router } from 'expo-router';
+import { ObjectCaptureScanScreen } from '../objectCapture/ScanScreen';
+import { ObjectCaptureStatusScreen } from '../objectCapture/StatusScreen';
+import * as capture from '../objectCapture/objectCapture';
+import { loadScanAsset } from '../objectCapture/products.api';
+import { recoverSentUpload, ScanUploadError, UploadUncertainError, uploadObjectCapture } from '../objectCapture/upload';
+import { viewInAR } from '../product/ar';
+import i18n from '../i18n';
+import type { ObjectReconstructionResult, StoredObjectCapture } from '../objectCapture/objectCapture';
+import type { ScanAsset, ScanProduct } from '../objectCapture/model';
+
+const mockPrincipal = { id: 'user', role: 'VENDOR_USER', vendorId: 'vendor' };
+const mockVendor = { id: 'vendor', status: 'APPROVED' };
+const mockProduct: ScanProduct = { id: '00000000-0000-4000-8000-000000000002', name: 'Chair', thumbnailUrl: 'https://cdn.test/chair.jpg', asset: { id: 'old', status: 'VALIDATED', rejectionReason: null } };
+const mockProducts = { data: { pages: [{ items: [mockProduct], page: 1, pageSize: 30, total: 1 }] }, isPending: false, isError: false,
+  hasNextPage: false, isFetchingNextPage: false, fetchNextPage: jest.fn(), refetch: jest.fn() };
+const mockParams = { productId: mockProduct.id, assetId: '00000000-0000-4000-8000-000000000003', productName: 'Chair' };
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null),
+  useNavigation: () => ({ dispatch: jest.fn() }),
+  useLocalSearchParams: () => mockParams,
+  useFocusEffect: (callback: () => (() => void)) => jest.requireActual<typeof ReactModule>('react').useEffect(callback, [callback]),
+}));
+jest.mock('../auth/session', () => ({ useSession: (selector: (state: { principal: typeof mockPrincipal }) => unknown) => selector({ principal: mockPrincipal }) }));
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: mockVendor }) }));
+jest.mock('../objectCapture/products.api', () => ({ useScanProducts: () => mockProducts, loadScanAsset: jest.fn() }));
+jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
+jest.mock('../objectCapture/upload', () => ({ ...jest.requireActual('../objectCapture/upload'), uploadObjectCapture: jest.fn(), recoverSentUpload: jest.fn() }));
+jest.mock('../objectCapture/objectCapture', () => ({
+  ...jest.requireActual('../objectCapture/objectCapture'), getObjectCaptureSupport: jest.fn(),
+  listObjectCaptures: jest.fn(), startObjectCapture: jest.fn(), reconstructObject: jest.fn(), cancelReconstruction: jest.fn(),
+  discardObjectCapture: jest.fn(), useObjectReconstructionProgress: () => 0.42,
+}));
+jest.mock('../product/ar', () => ({ viewInAR: jest.fn(), cancelARQuickLook: jest.fn(), arErrorKey: () => 'ar.errors.interrupted' }));
+jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn() } }));
+const model = { uri: 'file:///container/model.usdz', bytes: 2_097_152 };
+const saved = (vendorId = 'vendor', hasModel = false): StoredObjectCapture => ({
+  captureId: '00000000-0000-4000-8000-000000000001', imageCount: hasModel ? 0 : 24, hasModel, bytes: model.bytes,
+  createdAt: '2026-10-09T12:00:00Z', meta: { productId: mockProduct.id, productName: 'Chair', vendorId },
+});
+const originalOS = Platform.OS;
+const wrap = (screen: React.ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{screen}</SafeAreaProvider>;
+beforeEach(async () => {
+  jest.clearAllMocks(); await AsyncStorage.clear(); mockVendor.status = 'APPROVED'; Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  AppState.currentState = 'active';
+  await i18n.changeLanguage('en');
+  jest.mocked(recoverSentUpload).mockResolvedValue(null);
+  jest.mocked(capture.getObjectCaptureSupport).mockReturnValue('supported');
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([]);
+  jest.mocked(capture.reconstructObject).mockResolvedValue(model);
+  jest.mocked(capture.discardObjectCapture).mockResolvedValue(undefined);
+  jest.mocked(capture.cancelReconstruction).mockResolvedValue(undefined);
+  jest.mocked(capture.startObjectCapture).mockResolvedValue({ captureId: saved().captureId, imageCount: 24 });
+});
+afterEach(() => Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS }));
+
+it.each(['en', 'tr'])('starts capture control names with visible labels and focuses step titles in %s', async (language) => {
+  await i18n.changeLanguage(language);
+  const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockReturnValue(123);
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  try {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    for (const [label, visible] of [['continueCapture', 'continue'], ['discardCapture', 'discard']] as const) {
+      const name = i18n.t(`objectCapture.flow.${label}`, { name: 'Chair' });
+      expect(name.startsWith(i18n.t(`objectCapture.flow.${visible}`))).toBe(true);
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    expect(i18n.t('objectCapture.flow.reloadSaved').startsWith(i18n.t('common.retry'))).toBe(true);
+    expect(screen.getByRole('button', { name: i18n.t('objectCapture.flow.reloadSaved') })).toBeTruthy();
+    focus.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('objectCapture.flow.pickAnother') }));
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith(123);
+    const name = i18n.t('objectCapture.flow.selectProduct', { name: 'Chair' });
+    expect(name.startsWith(i18n.t('objectCapture.flow.select'))).toBe(true);
+    await fireEvent.press(screen.getByRole('button', { name }));
+    expect(screen.getByRole('header', { name: i18n.t('objectCapture.flow.tips.title') })).toBeTruthy();
+    expect(focus).toHaveBeenCalledTimes(2);
+  } finally { focus.mockRestore(); handle.mockRestore(); }
+});
+
+it('queues only the object-capture error, without re-announcing its title', async () => {
+  jest.mocked(capture.listObjectCaptures).mockRejectedValueOnce({ code: 'CAPTURE_FAILED' });
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  try {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    const error = screen.getByRole('alert').props.children;
+    expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('assertive');
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(error, { queue: true });
+  } finally { announce.mockRestore(); }
+});
+
+it.each(['ios', 'android'])('moves focus to the title on a step change on %s without speaking titles', async (os) => {
+  // Enter the iOS-only capability gate, then exercise the shared flow's platform-specific effect.
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockReturnValue(321);
+  const speech = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  try {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+    focus.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('objectCapture.flow.pickAnother') }));
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith(321);
+    expect(handle).toHaveBeenCalled();
+    expect(speech).not.toHaveBeenCalled();
+  } finally { focus.mockRestore(); handle.mockRestore(); speech.mockRestore(); }
+});
+
+it('keeps the capture error region mounted while an asynchronous error arrives', async () => {
+  let reject!: (error: unknown) => void;
+  jest.mocked(capture.listObjectCaptures).mockReturnValueOnce(new Promise((_resolve, fail) => { reject = fail; }));
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  const region = screen.getByTestId('object-capture-error');
+  expect(region.props.children).toBe('');
+  expect(region.props.accessibilityLiveRegion).toBe('assertive');
+  await act(() => reject({ code: 'CAPTURE_FAILED' }));
+  expect(screen.getByTestId('object-capture-error')).toBe(region);
+  expect(region.props.children).not.toBe('');
+});
+it('shows saved scans before the picker, and another vendor gets only Discard', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('other')]);
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await waitFor(() => expect(screen.getByText('Saved scan from another account')).toBeTruthy());
+  expect(screen.queryByRole('button', { name: 'Continue scanning Chair' })).toBeNull();
+  expect(screen.queryByLabelText('Search your products')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /Discard saved scan/ }));
+  await waitFor(() => expect(screen.getByLabelText('Search your products')).toBeTruthy());
+  expect(capture.discardObjectCapture).toHaveBeenCalledWith(saved().captureId);
+  expect(capture.reconstructObject).not.toHaveBeenCalled();
+});
+it('continues a completed model directly into review, with preview/upload/discard', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
+  expect(capture.reconstructObject).toHaveBeenCalledWith(saved().captureId);
+  expect(screen.queryByRole('progressbar', { name: 'Creating the 3D model' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Preview at true scale' }));
+  expect(viewInAR).toHaveBeenCalledWith(expect.objectContaining({ name: 'Chair', asset: { usdzUrl: model.uri } }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Discard' }));
+  expect(capture.discardObjectCapture).toHaveBeenCalledWith(saved().captureId);
+});
+it('shows reconstruction progress and cancels back to retained resume controls', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  let reject!: (reason: unknown) => void;
+  jest.mocked(capture.reconstructObject).mockReturnValue(new Promise((_resolve, fail) => { reject = fail; }));
+  jest.mocked(capture.cancelReconstruction).mockImplementation(async () => { reject({ code: 'CANCELLED' }); });
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  expect(screen.getByRole('progressbar', { name: 'Creating the 3D model' }).props.accessibilityValue.now).toBe(42);
+  expect(screen.getByText(/Keep the app open/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
+  expect(capture.cancelReconstruction).toHaveBeenCalledWith(saved().captureId);
+  expect(capture.discardObjectCapture).not.toHaveBeenCalled();
+});
+it('shows the current model, tips and own-product capture metadata, then reviews the result', async () => {
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  expect(screen.getByText('Current model: Live')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+  expect(screen.getByText('Place the object on a plain, matte surface that contrasts with it (not a patterned rug).')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
+  await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
+  expect(capture.startObjectCapture).toHaveBeenCalledWith({ productId: mockProduct.id, productName: 'Chair', vendorId: 'vendor' });
+});
+it('retains the accepted id before cleanup completes and routes to exactly that asset', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  let resolve!: (result: { asset: ScanAsset; cleanupFailed: boolean }) => void;
+  let options!: Parameters<typeof uploadObjectCapture>[1];
+  jest.mocked(uploadObjectCapture).mockImplementation((_input, callbacks) => {
+    options = callbacks;
+    return { promise: new Promise((done) => { resolve = done; }), cancel: jest.fn() };
+  });
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Upload for review' }));
+  await act(() => options.onProgress(0.25));
+  expect(screen.getByRole('progressbar', { name: 'Uploading the model' }).props.accessibilityValue.now).toBe(25);
+  const asset: ScanAsset = { id: mockParams.assetId, status: 'PENDING', rejectionReason: null };
+  await act(() => options.onAccepted(asset));
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Upload for review' })).toBeNull();
+  await act(() => resolve({ asset, cleanupFailed: false }));
+  expect(router.replace).toHaveBeenCalledWith({ pathname: '/vendor-scan/status', params: { productId: mockProduct.id, assetId: mockParams.assetId, productName: 'Chair' } });
+});
+it('cancels in-flight reconstruction when the flow unmounts', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  let resolve!: (model: ObjectReconstructionResult) => void;
+  jest.mocked(capture.reconstructObject).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  await screen.unmount(); expect(capture.cancelReconstruction).toHaveBeenCalledWith(saved().captureId);
+  await act(() => resolve(model)); expect(router.replace).not.toHaveBeenCalled();
+});
+it.each(['ADMIN_REVIEW', 'VALIDATED', 'REJECTED', 'FAILED'] as const)('renders terminal %s and opens the correct product panel', async (status) => {
+  jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status, rejectionReason: JSON.stringify({ issues: [{ code: 'USDZ_SOURCE_CONVERSION' }] }) });
+  const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+  await waitFor(() => expect(screen.getByText(i18n.t(`objectCapture.flow.status.${status}`))).toBeTruthy());
+  if (status === 'REJECTED' || status === 'FAILED') expect(screen.getByText(i18n.t('assetIssues.USDZ_SOURCE_CONVERSION'))).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Open in web panel' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/vendor-panel', params: { path: `/vendor/products/${mockProduct.id}/model` } });
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' })); expect(router.replace).toHaveBeenCalledWith('/(vendor)/vendor');
+});
+
+it.each(['PENDING', 'SUSPENDED'])('redirects both scan routes for an unapproved %s vendor', async (status) => {
+  mockVendor.status = status;
+  for (const element of [<ObjectCaptureScanScreen key="scan" />, <ObjectCaptureStatusScreen key="status" />]) {
+    const screen = await render(wrap(element));
+    expect(Redirect).toHaveBeenLastCalledWith(expect.objectContaining({ href: '/(vendor)/vendor' }), undefined);
+    expect(capture.listObjectCaptures).not.toHaveBeenCalled(); expect(loadScanAsset).not.toHaveBeenCalled();
+    await screen.unmount();
+  }
+});
+it('only continues the own capture in a mixed resume list', async () => {
+  const other = { ...saved('other', true), captureId: '00000000-0000-4000-8000-000000000005' };
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved(), other]);
+  jest.mocked(capture.reconstructObject).mockReturnValue(new Promise(() => {}));
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await waitFor(() => expect(screen.getByText('Saved scan from another account')).toBeTruthy());
+  expect(screen.getAllByRole('button', { name: /Continue scanning/ })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /Discard saved scan/ })).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Retry: reload saved scans' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  expect(capture.reconstructObject).toHaveBeenCalledWith(saved().captureId);
+  expect(capture.reconstructObject).toHaveBeenCalledTimes(1);
+});
+it('keeps an uploaded model protected across remounts and retries cleanup without offering Upload', async () => {
+  const receipt = { assetId: mockParams.assetId, productId: mockProduct.id };
+  await rememberUpload(saved().captureId, receipt);
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  jest.mocked(capture.discardObjectCapture).mockRejectedValue({ code: 'BUSY' });
+  for (let mount = 0; mount < 2; mount++) {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByText('Already uploaded')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /Continue scanning/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload for review' })).toBeNull();
+    expect(capture.reconstructObject).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'View status' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/vendor-scan/status', params: { ...mockParams } });
+    if (mount === 1) {
+      jest.mocked(capture.discardObjectCapture).mockResolvedValue(undefined);
+      await fireEvent.press(screen.getByRole('button', { name: /Discard saved scan/ }));
+      await waitFor(() => expect(screen.getByLabelText('Search your products')).toBeTruthy());
+      expect(await readUploadReceipt(saved().captureId)).toBeNull();
+    }
+    await screen.unmount();
+  }
+  expect(capture.discardObjectCapture).toHaveBeenCalledTimes(3);
+});
+it('silently removes an uploaded capture when cleanup succeeds on entry', async () => {
+  await rememberUpload(saved().captureId, { assetId: mockParams.assetId, productId: mockProduct.id });
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await waitFor(() => expect(screen.getByLabelText('Search your products')).toBeTruthy());
+  expect(screen.queryByRole('button', { name: /Continue scanning/ })).toBeNull();
+  expect(await readUploadReceipt(saved().captureId)).toBeNull(); expect(capture.reconstructObject).not.toHaveBeenCalled();
+});
+it('double tapping Start calls native capture only once', async () => {
+  jest.mocked(capture.startObjectCapture).mockReturnValue(new Promise(() => {}));
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+  const start = screen.getByRole('button', { name: 'Start product scan' });
+  await fireEvent.press(start); await fireEvent.press(start);
+  expect(capture.startObjectCapture).toHaveBeenCalledTimes(1);
+});
+it('double tapping Upload creates only one request and hides Cancel after sending the body', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  let callbacks!: Parameters<typeof uploadObjectCapture>[1];
+  jest.mocked(uploadObjectCapture).mockImplementation((_input, options) => {
+    callbacks = options; return { promise: new Promise(() => {}), cancel: jest.fn() };
+  });
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  const upload = screen.getByRole('button', { name: 'Upload for review' });
+  await fireEvent.press(upload); await fireEvent.press(upload);
+  expect(uploadObjectCapture).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  await act(() => callbacks.onProgress(1));
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull(); expect(screen.getByText('Finishing…')).toBeTruthy();
+});
+it.each(['TOO_LARGE', 'ASSET_FORMAT', 'NETWORK', 'UNAUTHORIZED'])('renders the real %s upload error translation', async (code) => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  jest.mocked(uploadObjectCapture).mockImplementation(() => ({ promise: Promise.reject(new ScanUploadError(code)), cancel: jest.fn() }));
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Upload for review' }));
+  const key = { TOO_LARGE: 'tooLarge', ASSET_FORMAT: 'format', NETWORK: 'network', UNAUTHORIZED: 'unauthorized' }[code];
+  await waitFor(() => expect(screen.getByText(i18n.t(`objectCapture.flow.uploadErrors.${key}`))).toBeTruthy());
+});
+it('offers Check again before Upload again when acceptance is uncertain, then opens the recovered asset', async () => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  jest.mocked(uploadObjectCapture).mockImplementation(() => ({ promise: Promise.reject(new UploadUncertainError(123)), cancel: jest.fn() }));
+  jest.mocked(recoverSentUpload).mockImplementation(async (_input, _startedAt, onAccepted) => {
+    const asset: ScanAsset = { id: mockParams.assetId, status: 'PENDING', rejectionReason: null };
+    onAccepted(asset); return { asset, cleanupFailed: false };
+  });
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Upload for review' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy());
+  expect(screen.queryByRole('button', { name: 'Upload for review' })).toBeNull();
+  expect(screen.getByText(i18n.t('objectCapture.flow.uploadErrors.uncertain'))).toBeTruthy();
+  const buttons = screen.getAllByRole('button').map((button) => button.props.accessibilityLabel);
+  expect(buttons.indexOf('Check again')).toBeLessThan(buttons.indexOf('Upload again'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Check again' }));
+  expect(recoverSentUpload).toHaveBeenCalledWith(expect.objectContaining({ bytes: model.bytes }), 123, expect.any(Function));
+  expect(uploadObjectCapture).toHaveBeenCalledTimes(1);
+  expect(router.replace).toHaveBeenCalledWith({ pathname: '/vendor-scan/status', params: { ...mockParams } });
+});
+it('Back steps from tips to picker and review to saved scans', async () => {
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByLabelText('Search your products')).toBeTruthy(); expect(router.back).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
+  await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
+  expect(router.back).not.toHaveBeenCalled();
+});
+it.each(['CANCELLED', 'CAPTURE_FAILED', 'INTERRUPTED'])('returns capture %s to the correct step with the same product', async (code) => {
+  jest.mocked(capture.startObjectCapture).mockRejectedValue({ code });
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
+  if (code === 'INTERRUPTED') await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
+  else {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start product scan' })).toBeTruthy());
+    expect(screen.getByRole('header', { name: 'Chair' })).toBeTruthy();
+    expect(capture.listObjectCaptures).toHaveBeenCalledTimes(1);
+  }
+});
+it.each(['reconstruction', 'upload'])('confirms Back during %s and cancels only after leaving', async (operation) => {
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', operation === 'upload')]);
+  const cancel = jest.fn();
+  if (operation === 'reconstruction') jest.mocked(capture.reconstructObject).mockReturnValue(new Promise(() => {}));
+  else jest.mocked(uploadObjectCapture).mockReturnValue({ promise: new Promise(() => {}), cancel });
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  if (operation === 'upload') await fireEvent.press(screen.getByRole('button', { name: 'Upload for review' }));
+  expect(usePreventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  expect(router.back).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled(); expect(capture.cancelReconstruction).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Keep working' }));
+  expect(router.back).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Leave scan' }));
+  expect(router.back).toHaveBeenCalledTimes(1);
+  await screen.unmount();
+  if (operation === 'upload') expect(cancel).toHaveBeenCalledTimes(1);
+  else expect(capture.cancelReconstruction).toHaveBeenCalledWith(saved().captureId);
+});
+it('marks product thumbnails as decorative', async () => {
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  expect(screen.queryByLabelText('Chair')).toBeNull();
+  expect(screen.getByTestId(`product-thumbnail-${mockProduct.id}`, { includeHiddenElements: true }).props)
+    .toMatchObject({ accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+});
+
+it('preserves Check again after Back and remounting an uncertain uploaded model', async () => {
+  await rememberUncertainUpload(saved().captureId, 123);
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  for (let mount = 0; mount < 2; mount++) {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Upload for review' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());
+    await screen.unmount();
+  }
+  expect(uploadObjectCapture).not.toHaveBeenCalled();
+});
+it('returns an uncertain model to normal Review only after a successful no-match check', async () => {
+  await rememberUncertainUpload(saved().captureId, 123);
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload for review' })).toBeTruthy());
+  expect(screen.getByText(i18n.t('objectCapture.flow.notFoundUpload'))).toBeTruthy();
+  expect(recoverSentUpload).toHaveBeenCalledTimes(1); expect(uploadObjectCapture).not.toHaveBeenCalled();
+});

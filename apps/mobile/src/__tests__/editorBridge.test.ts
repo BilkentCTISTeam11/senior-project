@@ -130,3 +130,16 @@ it('routes the editor cost-sheet exit to a design inquiry with its id', () => {
   expect(BUILT_ACTIONS.has('messageVendor')).toBe(true);
   expect(mapWebPathToRoute(`/messages/new?design=${id}`)).toEqual({ kind: 'route', href: `/messages/new?design=${id}`, action: 'messageVendor', param: id });
 });
+
+const focusId = '01234567-89ab-cdef-0123-456789abcdef';
+it.each(['dimensions', 'openings', 'structures'])('editorUrl forwards validated %s and UUID focus', (panel) => {
+  const url = new URL(editorUrl('https://example.com', focusId, { perf: false, panel, focus: focusId }));
+  expect(url.searchParams.get('panel')).toBe(panel);
+  expect(url.searchParams.get('focus')).toBe(focusId);
+});
+it('editorUrl drops unknown panels and non-UUID focus, including query injection', () => {
+  const url = new URL(editorUrl('https://example.com', focusId, { perf: false, panel: 'openings&admin=1', focus: 'bad&admin=1' }));
+  expect(url.searchParams.has('panel')).toBe(false);
+  expect(url.searchParams.has('focus')).toBe(false);
+  expect(url.searchParams.has('admin')).toBe(false);
+});

@@ -1,0 +1,231 @@
+import type { CaptureRoomBody } from '@keyif/api-client';
+import type { Classification } from '@keyif/scene-engine';
+import type { AnchorType, Vec2, Vec3 } from '@keyif/scene-schema';
+
+/** RoomPlan matrix: 16 column-major values, translation in indices 12–14. */
+export type CaptureTransform = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+export interface CaptureElement {
+  colorHex?: string;
+  identifier: string;
+  parentIdentifier?: string;
+  transform: CaptureTransform;
+  dimensions: Vec3;
+}
+export interface CaptureResultV1 {
+  version: 1;
+  walls: CaptureElement[];
+  doors: (CaptureElement & { isOpen?: boolean })[];
+  windows: CaptureElement[];
+  openings: CaptureElement[];
+  objects: (CaptureElement & { category: string })[];
+  floors: { transform: CaptureTransform; polygonCorners: Vec3[] }[];
+}
+export type Confidence = 'low' | 'medium' | 'high';
+export type CaptureEdge = 'top' | 'right' | 'bottom' | 'left';
+export type CaptureSectionLabel =
+  'livingRoom' | 'bedroom' | 'bathroom' | 'kitchen' | 'diningRoom' | 'unidentified';
+export interface CaptureCurve {
+  /** Centre in the surface's local plane, in metres. */
+  centerX: number;
+  centerY: number;
+  /** Radius in metres. */
+  radius: number;
+  /** Angles in radians. */
+  startAngle: number;
+  endAngle: number;
+}
+export type CaptureAttributes = {
+  chairType?: 'dining' | 'stool' | 'swivel' | 'unidentified';
+  chairLegType?: 'four' | 'star' | 'unidentified';
+  chairArmType?: 'existing' | 'missing';
+  chairBackType?: 'existing' | 'missing';
+  sofaType?: 'rectangular' | 'lShaped' | 'lShapedExtension' | 'singleSeat' | 'unidentified';
+  tableType?: 'coffee' | 'dining' | 'unidentified';
+  tableShapeType?: 'rectangular' | 'circularElliptic' | 'lShaped' | 'unidentified';
+  storageType?: 'cabinet' | 'shelf';
+};
+export type CaptureInstruction =
+  'moveCloseToWall' | 'moveAwayFromWall' | 'slowDown' | 'turnOnLight' | 'lowTexture';
+export interface CaptureSession {
+  durationSeconds: number;
+  instructions: Partial<Record<CaptureInstruction, { transitions: number; seconds: number }>>;
+}
+export interface CaptureSurfaceV2 extends CaptureElement {
+  confidence: Confidence;
+  story: number;
+  completedEdges: CaptureEdge[];
+  polygonCorners?: Vec3[];
+  curve?: CaptureCurve;
+}
+export interface CaptureMark {
+  colorHex?: string;
+  key: string;
+  anchor: AnchorType;
+  surface: 'wall' | 'floor' | 'ceiling';
+  position: [number, number, number];
+  surfaceId?: string;
+  method: 'capturedRoom' | 'arRaycast';
+  reseated: boolean;
+  arDeltaCm?: number;
+}
+export interface ManualMarkMeta {
+  manual?: true;
+  method?: CaptureMark['method'];
+  reseated?: boolean;
+}
+export interface CaptureResultV2 {
+  version: 2;
+  story: number;
+  sections: { label: CaptureSectionLabel; center: Vec3; story: number }[];
+  walls: CaptureSurfaceV2[];
+  doors: (CaptureSurfaceV2 & { isOpen?: boolean })[];
+  windows: CaptureSurfaceV2[];
+  openings: CaptureSurfaceV2[];
+  objects: (CaptureElement & {
+    category: string;
+    confidence: Confidence;
+    story: number;
+    attributes?: CaptureAttributes;
+  })[];
+  floors: {
+    transform: CaptureTransform;
+    polygonCorners: Vec3[];
+    confidence: Confidence;
+    story: number;
+  }[];
+  session: CaptureSession;
+  marks?: CaptureMark[];
+  surfaceColors?: { floor?: string; ceiling?: string };
+  /** Native DEBUG builds only; ignored by normalization. */
+  probe?: CaptureProbe;
+}
+export type CaptureResult = CaptureResultV1 | CaptureResultV2;
+export interface CapturedObjectMeta extends ManualMarkMeta {
+  classification?: Classification;
+  sourceId?: string;
+  confidence?: Confidence;
+  attributes?: CaptureAttributes;
+  story?: number;
+}
+export interface CaptureMeta {
+  objects: CapturedObjectMeta[];
+  openings: (ManualMarkMeta & { confidence?: Confidence })[];
+}
+export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
+  floorPolygon: Vec2[];
+};
+
+export type CaptureErrorCode =
+  | 'NO_FLOOR'
+  | 'TOO_COMPLEX'
+  | 'INVALID_POLYGON'
+  | 'INVALID_SCAN'
+  | 'NO_WALLS'
+  | 'UNSUPPORTED_VERSION';
+export class CaptureNormalizationError extends Error {
+  constructor(public readonly code: CaptureErrorCode) {
+    super(code);
+    this.name = 'CaptureNormalizationError';
+  }
+}
+export type CaptureWarning =
+  | { code: 'MULTIPLE_FLOORS'; params: { count: number } }
+  | { code: 'UNEVEN_FLOOR'; params: { differenceCm: number } }
+  | { code: 'CEILING_CLAMPED'; params: { min: number; max: number } }
+  | { code: 'AREA_CHANGED'; params: { percent: number } }
+  | { code: 'OPENINGS_DROPPED'; params: { count: number } }
+  | { code: 'SILLS_CLAMPED'; params: { count: number } }
+  | { code: 'MARKS_DROPPED'; params: { count: number } }
+  | { code: 'OBJECTS_DROPPED'; params: { count: number } };
+
+/** Development-only setup; native Release ignores this option. */
+export type CaptureProbeSetup = 'off' | 'default' | 'customSession' | 'customSessionRerun';
+export interface CaptureProbeConfiguration {
+  seconds: number;
+  available: boolean;
+  worldTracking: boolean;
+  frameSemantics: number;
+  planeDetection: number;
+  sceneReconstruction: number;
+  videoWidth: number;
+  videoHeight: number;
+  videoFps: number;
+}
+export interface CaptureProbeSecond {
+  second: number;
+  durationSeconds: number;
+  rateHz: number;
+  /** 0 nominal, 1 fair, 2 serious, 3 critical. */
+  thermal: number;
+  sampled: number;
+  dropped: number;
+  nilFrames: number;
+  duplicates: number;
+  sceneDepth: number;
+  smoothedSceneDepth: number;
+  tracking: Record<'normal' | 'unavailable' | 'initializing' | 'excessiveMotion' |
+    'insufficientFeatures' | 'relocalizing' | 'unknown', number>;
+  slowSamples: number;
+  maxProcessingMs: number;
+  maxFrameGapMs: number;
+}
+export interface CaptureProbe {
+  /** DEBUG world-space floor evidence only; never part of review geometry or payload. */
+  floors?: { y: number; area: number }[];
+  /** 1 default, 2 injected session, 3 injected session + rerun. */
+  setup: number;
+  durationSeconds: number;
+  configurations: CaptureProbeConfiguration[];
+  rerun: {
+    /** 0 not requested, 1 ran, 2 missing configuration, 3 wrong configuration type. */
+    status: number;
+    sceneDepthSupported: boolean;
+    smoothedSceneDepthSupported: boolean;
+  };
+  seconds: CaptureProbeSecond[];
+  pixelBuffer: { available: boolean; format: number; width: number; height: number };
+  walls: {
+    liveCount: number;
+    processedCount: number;
+    matchedByIdentifier: number;
+    unmatchedLive: number;
+    unmatchedProcessed: number;
+    pairs: { byIdentifier: boolean; centroidCm: number; yawDegrees: number }[];
+    medianCentroidCm: number;
+    maxCentroidCm: number;
+    medianYawDegrees: number;
+    maxYawDegrees: number;
+    fit: {
+      available: boolean;
+      yawDegrees: number;
+      translationXCm: number;
+      translationYCm: number;
+      translationZCm: number;
+      rmsCm: number;
+    };
+  };
+  outcome: {
+    started: boolean;
+    processingSucceeded: boolean;
+    instructionTransitions: number;
+    deviceTooHot: boolean;
+    errors: { seconds: number; code: number; roomPlanCode: number }[];
+  };
+}

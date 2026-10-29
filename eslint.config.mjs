@@ -17,6 +17,7 @@ export default tseslint.config(
       'apps/api/src/generated/**',
       'infra/data/**',
       'seed/assets/**',
+      'ml/**',
     ],
   },
   eslint.configs.recommended,
@@ -39,11 +40,46 @@ export default tseslint.config(
     },
   },
   {
+    // OPS-01 owner export tooling: reads untyped rows from raw pg/JSON dumps, so `any` is deliberate here.
+    files: ['tools/ops/**/*.mts'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+  {
+    // A-track catalogue asset tooling (standalone Node scripts run on the asset server, outside the workspaces):
+    // Node globals, and the stylistic rules that the one-off scripts do not follow stay off for this folder only.
+    files: ['tools/catalog-assets/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        structuredClone: 'readonly',
+        AbortSignal: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': 'off',
+      'no-empty': 'off',
+      'preserve-caught-error': 'off',
+    },
+  },
+  {
     // Reviewed Node runner scripts (CommonJS): Node globals, require() allowed.
     files: ['**/*.cjs'],
     languageOptions: {
       sourceType: 'commonjs',
-      globals: { __dirname: 'readonly', process: 'readonly', console: 'readonly', URL: 'readonly', require: 'readonly', module: 'writable' },
+      globals: {
+        __dirname: 'readonly',
+        process: 'readonly',
+        console: 'readonly',
+        URL: 'readonly',
+        require: 'readonly',
+        module: 'writable',
+      },
     },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },

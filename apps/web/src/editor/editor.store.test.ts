@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { capturedReplaceRefusal, structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
+import { resolveOpeningProduct } from './openings';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -75,6 +76,41 @@ const floorProduct: EditorProduct = {
   width: 1,
   depth: 1,
 };
+
+it('a placed-item drag back to its starting pose adds no undo entry', () => {
+  const store = useEditorStore.getState();
+  store.load({ designId: 'd', roomId: 'room', name: 'D', version: 1, room, scene, products: [wallProduct, floorProduct] });
+  const before = useEditorStore.getState();
+  const start = before.scene!.items.find((item) => item.id === 'floor')!.position;
+  store.setDragging(true, 7);
+  store.moveItem('floor', { ...start, x: start.x + 0.5 });
+  store.moveItem('floor', start);
+  expect(useEditorStore.getState().scene).not.toBe(before.scene);
+  store.setDragging(false, 7);
+  expect(useEditorStore.getState().scene).toEqual(before.scene);
+  expect(useEditorStore.getState().past).toBe(before.past);
+  expect(useEditorStore.getState().future).toBe(before.future);
+});
+
+it('preserves captured taxonomy fields across loading, scene edits and room updates', () => {
+  const capturedRoom: RoomDocument = {
+    ...room, source: 'CAPTURE', capturedObjects: [{
+      id: 'tv', category: 'electronics.television', rawCategory: 'television',
+      anchor: 'WALL', source: 'ROOMPLAN', width: 1, depth: 0.1, height: 0.6,
+      position: { x: 2, y: 1, z: 0.1 }, rotationY: 0, visible: true, userCorrected: false,
+    }],
+  };
+  useEditorStore.getState().load({
+    designId: 'captured-design', roomId: 'captured-room', name: 'Captured room',
+    version: 1, room: capturedRoom, scene, products: [wallProduct, floorProduct],
+  });
+  const expected = structuredClone(capturedRoom.capturedObjects);
+  useEditorStore.getState().rotateItem('floor', Math.PI / 12);
+  useEditorStore.getState().undo();
+  useEditorStore.getState().redo();
+  useEditorStore.getState().setRoom({ ...capturedRoom, ceilingHeight: 3 });
+  expect(useEditorStore.getState().room?.capturedObjects).toEqual(expected);
+});
 
 const fixtureProduct: EditorProduct = {
   ...wallProduct,
@@ -357,6 +393,26 @@ describe('fixed-height items: spots and curtains stay at the ceiling (task 43)',
     });
   const yOf = (id: string) =>
     useEditorStore.getState().scene?.items.find((i) => i.id === id)?.position.y;
+
+  it('recesses a spot into the ceiling slab, clamped to its height, in one undo step (54-B)', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const id = added(store.addItem(spot));
+    store.setFixtureLight(id, { recess: 0.04 });
+    expect(yOf(id)).toBeCloseTo(2.68);
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.recess).toBe(0.04);
+    // The spot is 6 cm tall: it never sinks out of sight (2 mm short of the ceiling plane).
+    useEditorStore.getState().setFixtureLight(id, { recess: 0.5 });
+    expect(yOf(id)).toBeCloseTo(2.698);
+    useEditorStore.getState().undo();
+    expect(yOf(id)).toBeCloseTo(2.68);
+    // Moving it keeps the recess.
+    useEditorStore.getState().moveItem(id, { x: 1, y: 0, z: 1 });
+    expect(yOf(id)).toBeCloseTo(2.68);
+    useEditorStore.getState().setFixtureLight(id, { recess: 0 });
+    expect(yOf(id)).toBeCloseTo(2.64);
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.recess).toBeUndefined();
+  });
 
   it('places a spot flush and ignores any height change', () => {
     reset();
@@ -687,6 +743,67 @@ describe('opening drafts', () => {
     expect(id).toBeNull();
     expect(useEditorStore.getState().draftOpeningId).toBeNull();
     expect(useEditorStore.getState().room?.openings).toHaveLength(2);
+  });
+
+  it('starts the new opening where the wall was clicked (task 50-B)', () => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR', 3)!;
+    // Centred on 3 m: 3 - 0.9 / 2.
+    expect(useEditorStore.getState().room?.openings.find((o) => o.id === id)?.offset).toBeCloseTo(2.55);
+  });
+
+  it('falls back to a free spot when the clicked point is taken', () => {
+    reset([
+      { id: 'w', wallIndex: 0, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 2.4, swing: 'NONE' },
+    ]);
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR', 3)!;
+    const added = useEditorStore.getState().room!.openings.find((o) => o.id === id)!;
+    expect(added.offset + added.width).toBeLessThanOrEqual(2.4 + 1e-9);
+  });
+});
+
+describe('wall pick purpose (task 50-B)', () => {
+  const reset = () =>
+    useEditorStore.setState({
+      scene: { ...scene },
+      room: { ...room, openings: [] },
+      sheet: 'wall',
+      wallTarget: 'all',
+      wallPick: false,
+      wallPickPurpose: { kind: 'material' },
+      openingPickFailed: false,
+      draftOpeningId: null,
+    });
+
+  it('a material pick sets the wall target and returns to the wall sheet', () => {
+    reset();
+    useEditorStore.getState().startWallPick();
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: true, sheet: null });
+    useEditorStore.getState().finishWallPick(2, 1);
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: false, sheet: 'wall', wallTarget: 2 });
+    expect(useEditorStore.getState().room?.openings).toHaveLength(0);
+  });
+
+  it('an opening pick adds the draft on the clicked wall and reopens the openings sheet', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'WINDOW' });
+    useEditorStore.getState().finishWallPick(1, 1.5);
+    const state = useEditorStore.getState();
+    expect(state).toMatchObject({ wallPick: false, sheet: 'openings', wallTarget: 'all', openingPickFailed: false });
+    const draft = state.room?.openings.find((o) => o.id === state.draftOpeningId);
+    expect(draft).toMatchObject({ wallIndex: 1, type: 'WINDOW' });
+    expect(draft!.offset + draft!.width / 2).toBeCloseTo(1.5);
+  });
+
+  it('flags an opening pick on a wall with no room, and cancel returns to the openings sheet', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    useEditorStore.getState().finishWallPick(99, 0);
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'openings', openingPickFailed: 'noRoom', draftOpeningId: null });
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    expect(useEditorStore.getState().openingPickFailed).toBe(false);
+    useEditorStore.getState().cancelWallPick();
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: false, sheet: 'openings' });
   });
 });
 
@@ -1544,11 +1661,281 @@ describe('hover state', () => {
   });
 });
 
+describe('per-design captured edits', () => {
+  const capturedRoom: RoomDocument = {
+    ...room,
+    capturedObjects: [
+      {
+        id: 'scan',
+        category: 'appliances.refrigerator',
+        anchor: 'FLOOR',
+        width: 0.6,
+        depth: 0.7,
+        height: 1.8,
+        position: { x: 2, y: 0, z: 1.5 },
+        rotationY: 0.4,
+        visible: true,
+        userCorrected: false,
+        colorHex: '#eeeeee',
+      },
+    ],
+  };
+  const original: SceneDocument = { ...scene, items: [] };
+  const reset = (r = capturedRoom, s = original) => {
+    useEditorStore
+      .getState()
+      .load({
+        designId: 'd',
+        roomId: 'r',
+        name: 'D',
+        version: 1,
+        room: r,
+        scene: s,
+        products: [floorProduct, wallProduct, fixtureProduct],
+      });
+  };
+  const oneUndo = (action: () => void) => {
+    const before = useEditorStore.getState().scene;
+    const count = useEditorStore.getState().past.length;
+    action();
+    const after = useEditorStore.getState().scene;
+    expect(after).not.toEqual(before);
+    expect(useEditorStore.getState().past).toHaveLength(count + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene).toEqual(before);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().scene).toEqual(after);
+  };
+  it('mutually excludes selections and clears captured selection on load and invalid redo', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.select('item');
+    store.selectCaptured('scan');
+    expect(useEditorStore.getState()).toMatchObject({
+      selectedId: null,
+      selectedCapturedId: 'scan',
+    });
+    store.select('item');
+    expect(useEditorStore.getState().selectedCapturedId).toBeNull();
+    store.selectCaptured('missing');
+    expect(useEditorStore.getState().selectedId).toBe('item');
+    store.selectCaptured('scan');
+    store.hideCaptured('scan', true);
+    store.undo();
+    store.selectCaptured('scan');
+    store.redo();
+    expect(useEditorStore.getState().selectedCapturedId).toBeNull();
+    reset();
+    expect(useEditorStore.getState().selectedCapturedId).toBeNull();
+  });
+  it('hide/show, colour/clear, rotate, absolute angle, nudge and reset each use one undo step', () => {
+    reset();
+    const store = useEditorStore.getState();
+    oneUndo(() => store.hideCaptured('scan', true));
+    oneUndo(() => store.hideCaptured('scan', false));
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+    oneUndo(() => store.colorCaptured('scan', '#123456'));
+    oneUndo(() => store.colorCaptured('scan'));
+    oneUndo(() => store.rotateCaptured('scan', Math.PI / 12));
+    oneUndo(() => store.setCapturedRotation('scan', 1));
+    oneUndo(() => store.nudgeCaptured('scan', 0.05, -0.01));
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.move).toMatchObject({
+      dx: 0.05,
+      dz: -0.01,
+    });
+    oneUndo(() => store.resetCaptured('scan'));
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+    expect(useEditorStore.getState().room).toEqual(capturedRoom);
+    reset(capturedRoom, original);
+    expect(useEditorStore.getState().scene).toEqual(original);
+  });
+  it('rejects empty/no-op writes and drops zero deltas without changing legacy payload', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.resetCaptured('scan');
+    store.hideCaptured('scan', false);
+    store.colorCaptured('scan');
+    store.colorCaptured('scan', '#ABCDEF');
+    store.nudgeCaptured('scan', 0, 0);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    store.nudgeCaptured('scan', 0.05, 0);
+    store.nudgeCaptured('scan', -0.05, 0);
+    expect(useEditorStore.getState().scene).toEqual(original);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+  });
+  it.each(['structure.column', 'openings.door', 'surfaces.floor.wood'])(
+    'allows only hide and colour for %s',
+    (category) => {
+      reset({
+        ...capturedRoom,
+        capturedObjects: [{ ...capturedRoom.capturedObjects[0]!, category }],
+      });
+      const store = useEditorStore.getState();
+      store.nudgeCaptured('scan', 1, 1);
+      store.rotateCaptured('scan', 1);
+      store.startReplaceCaptured('scan');
+      expect(store.replaceCaptured('scan', floorProduct)).toBeNull();
+      expect(useEditorStore.getState().past).toHaveLength(0);
+      expect(useEditorStore.getState().replaceTarget).toBeNull();
+      oneUndo(() => store.colorCaptured('scan', '#123456'));
+      oneUndo(() => store.hideCaptured('scan', true));
+    },
+  );
+  it.each(['WALL', 'CEILING'] as const)(
+    'prevents movement and rotation for %s captures',
+    (anchor) => {
+      reset({
+        ...capturedRoom,
+        capturedObjects: [{ ...capturedRoom.capturedObjects[0]!, anchor }],
+      });
+      const store = useEditorStore.getState();
+      store.nudgeCaptured('scan', 1, 1);
+      store.rotateCaptured('scan', 1);
+      expect(useEditorStore.getState().past).toHaveLength(0);
+    },
+  );
+  it('replaces in one commit and prunes only the removed replacement link; undo restores both', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.colorCaptured('scan', '#123456');
+    store.startReplaceCaptured('scan');
+    expect(useEditorStore.getState().replaceTarget).toEqual({ kind: 'captured', id: 'scan' });
+    let id: string | null = null;
+    oneUndo(() => {
+      id = store.replaceCaptured('scan', floorProduct);
+      expect(useEditorStore.getState()).toMatchObject({ selectedId: id, selectedCapturedId: null });
+    });
+    expect(useEditorStore.getState().selectedId).toBeNull();
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]).toMatchObject({
+      replacedByItemId: id,
+    });
+    oneUndo(() => store.removeItem(id!));
+    expect(useEditorStore.getState().scene?.items).toHaveLength(0);
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]).toEqual({
+      capturedId: 'scan',
+      colorHex: '#123456',
+    });
+    store.undo();
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+  });
+  it('removes an otherwise empty replacement edit inside delete and restores it with undo', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const id = store.replaceCaptured('scan', floorProduct)!;
+    store.removeItem(id);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+    store.undo();
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+  });
+  describe('a scanned wall item is replaced through the anchors the product allows (CV2-07a)', () => {
+    const wallScan = (width = 0.9): RoomDocument => ({
+      ...capturedRoom,
+      capturedObjects: [
+        {
+          ...capturedRoom.capturedObjects[0]!,
+          category: 'electronics.television',
+          anchor: 'WALL',
+          width,
+          depth: 0.08,
+          height: 0.6,
+          position: { x: 2, y: 1.2, z: 0.04 },
+        },
+      ],
+    });
+    // The default is SURFACE, a wall mount is allowed too (a screen or picture stands on a unit or hangs).
+    const tv: EditorProduct = {
+      ...wallProduct,
+      id: 'tv-product',
+      categorySlug: 'tablo',
+      anchorType: 'SURFACE',
+      allowedAnchors: ['WALL', 'SURFACE'],
+      width: 1.2,
+      depth: 0.08,
+      height: 0.7,
+    };
+    it('places a SURFACE-default product on the wall the scan stood on', () => {
+      reset(wallScan());
+      const store = useEditorStore.getState();
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', tv)).toBeNull();
+      const id = store.replaceCaptured('scan', tv);
+      expect(id).not.toBeNull();
+      const item = useEditorStore.getState().scene!.items.find((i) => i.id === id)!;
+      expect(item).toMatchObject({ productId: 'tv-product', anchor: 'WALL', wallIndex: 0 });
+      expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+    });
+    it('still refuses a product that does not allow the scanned anchor, with its own reason', () => {
+      reset(wallScan());
+      const floorOnly = { ...tv, anchorType: 'FLOOR' as const, allowedAnchors: ['FLOOR' as const] };
+      expect(useEditorStore.getState().replaceCaptured('scan', floorOnly)).toBeNull();
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', floorOnly)).toBe('editor.replaceAnchorRefused');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', tv, 0)).toBe('editor.placementLimit');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', { ...tv, isBundle: true })).toBe('editor.surface.bundleRefused');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', { ...tv, asset: null })).toBe('editor.no3dModel');
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'missing', tv)).toBe('common.error');
+    });
+    it('applies the wall-mount rules of addItem: a product wider than every wall is refused with the same reason', () => {
+      reset(wallScan());
+      const wide: EditorProduct = { ...tv, anchorType: 'WALL', allowedAnchors: ['WALL'], width: 9 };
+      const added = useEditorStore.getState().addItem(wide);
+      expect(added).toEqual({ ok: false, reason: 'editor.mount.noWall' });
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', wide)).toBe('editor.mount.noWall');
+      expect(useEditorStore.getState().replaceCaptured('scan', wide)).toBeNull();
+      expect(useEditorStore.getState().scene?.items).toHaveLength(0);
+      // Same rule as the mount switch for a non-wall default: a deep unit is refused as too deep.
+      const deep: EditorProduct = { ...tv, allowedAnchors: ['WALL', 'SURFACE'], depth: 0.9 };
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', deep)).toBe('editor.mount.tooDeep');
+    });
+    it('keeps main\'s rule that a television with a visible stand is not hung without a wall variant', () => {
+      reset(wallScan());
+      const television = { ...tv, categorySlug: 'televizyon' };
+      expect(capturedReplaceRefusal({ room: wallScan(), scene: original }, 'scan', television)).toBe('editor.mount.needsVariant');
+      expect(useEditorStore.getState().replaceCaptured('scan', television)).toBeNull();
+    });
+  });
+  it('blocks quota, bundles, missing models and wrong anchors; openSheet clears both replace kinds', () => {
+    reset();
+    const store = useEditorStore.getState();
+    expect(store.replaceCaptured('scan', floorProduct, 0)).toBeNull();
+    expect(store.replaceCaptured('scan', wallProduct)).toBeNull();
+    expect(store.replaceCaptured('scan', { ...floorProduct, anchorType: 'SURFACE' })).toBeNull();
+    expect(store.replaceCaptured('scan', { ...floorProduct, isBundle: true })).toBeNull();
+    expect(store.replaceCaptured('scan', { ...floorProduct, asset: null })).toBeNull();
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    store.startReplaceCaptured('scan');
+    store.openSheet(null);
+    expect(useEditorStore.getState().replaceTarget).toBeNull();
+    store.startReplace('floor');
+    store.openSheet(null);
+    expect(useEditorStore.getState().replaceTarget).toBeNull();
+  });
+});
+
+it('clears missing placed-item selection on undo and redo', () => {
+  const store = useEditorStore.getState();
+  store.load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene: { ...scene, items: [] }, products: [floorProduct] });
+  const placed = store.addItem(floorProduct);
+  const id = placed.ok ? placed.value : '';
+  expect(useEditorStore.getState().selectedId).toBe(id);
+  store.undo(); expect(useEditorStore.getState().selectedId).toBeNull();
+  store.redo(); store.select(id); store.removeItem(id); store.undo(); store.select(id); store.redo();
+  expect(useEditorStore.getState().selectedId).toBeNull();
+});
+it('lets colour and movement edits take effect after loading a stale replacement link', () => {
+  const capturedRoom = { ...room, capturedObjects: [{ id: 'scan', category: 'seating.sofa', width: 1, depth: 1, height: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, visible: true, userCorrected: false }] };
+  const store = useEditorStore.getState();
+  store.load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room: capturedRoom, scene: { ...scene, items: [], capturedEdits: [{ capturedId: 'scan', replacedByItemId: 'missing' }] }, products: [] });
+  store.colorCaptured('scan', '#123456');
+  expect(useEditorStore.getState().scene?.capturedEdits).toEqual([{ capturedId: 'scan', colorHex: '#123456' }]);
+  store.nudgeCaptured('scan', 0.05, 0);
+  expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.move?.dx).toBe(0.05);
+  store.undo(); store.undo(); expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe('missing');
+});
+
 describe('catalog shortcuts', () => {
   it('opens a branch or whole tree and clears replacement state', () => {
     useEditorStore.getState().startReplace('item');
     useEditorStore.getState().openCatalog('dekorasyon');
-    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: 'dekorasyon', replaceItemId: null });
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: 'dekorasyon', replaceTarget: null });
     useEditorStore.getState().openCatalog();
     expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: null });
   });
@@ -1558,7 +1945,7 @@ describe('catalog shortcuts', () => {
     expect(useEditorStore.getState().catalogBranch).toBeNull();
     useEditorStore.getState().openCatalog('dekorasyon');
     useEditorStore.getState().startReplace('item');
-    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: null, replaceItemId: 'item' });
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: null, replaceTarget: { kind: 'item', id: 'item' } });
     useEditorStore.getState().openSheet(null);
   });
 });
@@ -1582,3 +1969,260 @@ function added(result: ReturnType<ReturnType<typeof useEditorStore.getState>["ad
   if (!result.ok) throw new Error(result.reason);
   return result.value;
 }
+
+describe('opening products (task 50-A)', () => {
+  const doorProduct: EditorProduct = {
+    ...wallProduct,
+    id: 'door-product',
+    name: 'Panel Kapı',
+    width: 0.9,
+    height: 2.05,
+    depth: 0.045,
+    opening: { productId: 'door-product', openingType: 'DOOR', operation: 'SINGLE_LEAF' },
+  };
+  const door = { id: 'd', wallIndex: 0, type: 'DOOR' as const, width: 0.9, height: 2.05, sillHeight: 0, offset: 1, swing: 'NONE' as const };
+  const reset = (openings: SceneDocument['openings'] = []) =>
+    useEditorStore.setState({
+      scene: { ...scene, openings },
+      room: { ...room, openings: [door] },
+      products: { 'door-product': doorProduct },
+      past: [],
+      future: [],
+      dirty: false,
+    });
+
+  it('fits a product into an opening, keeps its style, and undoes in one step', () => {
+    reset([{ openingId: 'd', style: 'FLAT' }]);
+    useEditorStore.getState().setOpeningProduct('d', { productId: 'door-product' });
+    expect(useEditorStore.getState().scene?.openings).toEqual([
+      { openingId: 'd', style: 'FLAT', productId: 'door-product' },
+    ]);
+    const s = useEditorStore.getState();
+    expect(resolveOpeningProduct(s.scene!, door, s.products)?.product.id).toBe('door-product');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.openings).toEqual([{ openingId: 'd', style: 'FLAT' }]);
+  });
+
+  it('taking the product out drops a finish that had nothing else', () => {
+    reset([{ openingId: 'd', productId: 'door-product', variantId: 'v' }]);
+    useEditorStore.getState().setOpeningProduct('d', null);
+    expect(useEditorStore.getState().scene?.openings).toEqual([]);
+  });
+
+  it('does not resolve a product of the wrong type or one no longer available', () => {
+    const s = { openings: [{ openingId: 'd', productId: 'door-product' }] };
+    expect(resolveOpeningProduct(s, { ...door, type: 'WINDOW' }, { 'door-product': doorProduct })).toBeNull();
+    expect(
+      resolveOpeningProduct(s, door, { 'door-product': { ...doorProduct, available: false } }),
+    ).toBeNull();
+    expect(resolveOpeningProduct(s, door, {})).toBeNull();
+  });
+});
+
+describe('doors/windows in interior walls (task 50-E)', () => {
+  // Room 4 x 3; a 3 m interior wall along x from (0.5, 1.5) to (3.5, 1.5), crossed at x = 2.5.
+  const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: 0 };
+  const crossing = { ...wall, id: 'x', x: 2.5, width: 1, rotationY: Math.PI / 2 };
+  const column = { id: 'c', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 0.5, z: 0.5, width: 0.3, depth: 0.3, rotationY: 0 };
+  const reset = (structures = [wall, column]) =>
+    useEditorStore.setState({
+      scene: { ...scene },
+      room: { ...room, openings: [], structures, structureOpenings: [] },
+      sheet: null,
+      wallPick: false,
+      wallPickPurpose: { kind: 'material' },
+      openingPickFailed: false,
+      draftOpeningId: null,
+    });
+
+  it('adds a draft door where the interior wall was clicked', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    useEditorStore.getState().finishStructurePick('iw', 1);
+    const state = useEditorStore.getState();
+    expect(state).toMatchObject({ wallPick: false, sheet: 'openings', openingPickFailed: false });
+    const draft = state.room?.structureOpenings?.find((o) => o.id === state.draftOpeningId);
+    expect(draft).toMatchObject({ structureId: 'iw', type: 'DOOR', width: 0.9 });
+    expect(draft!.offset).toBeCloseTo(0.55);
+    expect(state.room?.openings).toEqual([]);
+  });
+
+  it('keeps a new door out of a junction with a crossing wall', () => {
+    reset([wall, crossing]);
+    // Clicked right on the junction (2 m along the wall): moved clear of it.
+    const id = useEditorStore.getState().addStructureOpeningDraft('iw', 'DOOR', 2)!;
+    const draft = useEditorStore.getState().room!.structureOpenings!.find((o) => o.id === id)!;
+    expect(draft.offset + draft.width <= 1.95 + 1e-9 || draft.offset >= 2.05 - 1e-9).toBe(true);
+  });
+
+  it('refuses a column, staying in pick mode with a notice', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'WINDOW' });
+    useEditorStore.getState().finishStructurePick('c', 0.1);
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: true, openingPickFailed: 'column', draftOpeningId: null });
+  });
+
+  it('drags, resizes and cancels the interior-wall draft like an outer-wall one', () => {
+    reset();
+    const id = useEditorStore.getState().addStructureOpeningDraft('iw', 'WINDOW')!;
+    useEditorStore.getState().moveOpeningDraft(0.3);
+    useEditorStore.getState().resizeOpeningDraft({ width: 1, height: 1.1, sillHeight: 0.8 });
+    expect(useEditorStore.getState().room!.structureOpenings![0]).toMatchObject({ id, offset: 0.3, width: 1, sillHeight: 0.8 });
+    useEditorStore.getState().cancelOpeningDraft();
+    expect(useEditorStore.getState().room!.structureOpenings).toEqual([]);
+    expect(useEditorStore.getState().draftOpeningId).toBeNull();
+  });
+
+  it('re-keys the draft to the id the server gives it on confirm', () => {
+    reset();
+    const id = useEditorStore.getState().addStructureOpeningDraft('iw', 'DOOR')!;
+    useEditorStore.getState().setOpeningFinish(id, { style: 'FLAT' });
+    const draft = useEditorStore.getState().room!.structureOpenings![0]!;
+    const confirmed = { ...useEditorStore.getState().room!, structureOpenings: [{ ...draft, id: 'server-id' }] };
+    useEditorStore.getState().confirmOpeningDraft(confirmed);
+    const state = useEditorStore.getState();
+    expect(state.draftOpeningId).toBeNull();
+    expect(state.room!.structureOpenings![0]!.id).toBe('server-id');
+    expect(state.scene!.openings).toEqual([{ openingId: 'server-id', style: 'FLAT' }]);
+  });
+});
+
+describe('column and interior wall material (51-B)', () => {
+  const reset = () =>
+    useEditorStore.setState({ scene: { ...scene }, room: { ...room }, past: [], future: [], dirty: false });
+
+  it('paints one structure with a key or a product, undoes, and resets to the default', () => {
+    reset();
+    useEditorStore.getState().setStructureMaterial('iw', 'wall/paint-sage');
+    useEditorStore.getState().setStructureMaterial('c', { key: 'wall/paint-white', productId: 'p' });
+    expect(useEditorStore.getState().scene?.structureFinishes).toEqual([
+      { structureId: 'iw', material: { key: 'wall/paint-sage' } },
+      { structureId: 'c', material: { key: 'wall/paint-white', productId: 'p' } },
+    ]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.structureFinishes).toEqual([
+      { structureId: 'iw', material: { key: 'wall/paint-sage' } },
+    ]);
+    useEditorStore.getState().setStructureMaterial('iw', null);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('structureFinishes');
+  });
+});
+
+describe('wall sheet targets columns and interior walls (53-C)', () => {
+  const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 };
+  it('a material pick on a structure targets it in the wall sheet', () => {
+    useEditorStore.setState({ scene: { ...scene }, room: { ...room, structures: [wall] }, sheet: null, wallPick: false });
+    useEditorStore.getState().startWallPick();
+    useEditorStore.getState().finishStructurePick('iw', 1);
+    const state = useEditorStore.getState();
+    expect(state).toMatchObject({ wallPick: false, sheet: 'wall', wallTarget: 'structure:iw' });
+    expect(structureTargetId(state.wallTarget)).toBe('iw');
+    expect(structureTargetId(2)).toBeNull();
+    expect(structureTargetId('all')).toBeNull();
+  });
+});
+
+describe('curtain rails (54-C)', () => {
+  const curtain: EditorProduct = {
+    ...wallProduct,
+    id: 'curtain',
+    anchorType: 'WALL',
+    categorySlug: 'perde',
+    width: 1.4,
+    depth: 0.1,
+    height: 2.1,
+  };
+  const window = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE' as const };
+  const reset = () =>
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room: { ...room, openings: [window] },
+      products: { curtain },
+      past: [],
+      future: [],
+      dirty: false,
+    });
+  const curtainItem = () => useEditorStore.getState().scene!.items.find((i) => i.productId === 'curtain')!;
+
+  it('adds a rail over a window and hangs a curtain under it on the rod, in front of the sill', () => {
+    reset();
+    const id = added(useEditorStore.getState().addItem(curtain));
+    useEditorStore.getState().addCurtainRail('w');
+    const rail = useEditorStore.getState().scene!.curtainRails![0]!;
+    expect(rail).toMatchObject({ wallIndex: 0, offset: 1.25, height: 2.25 });
+    // Dragged anywhere on wall 0, it snaps onto the rail.
+    useEditorStore.getState().moveItem(id, { x: 3.9, y: 1, z: 0.05 }, 0);
+    const item = curtainItem();
+    expect(item.position.x).toBeCloseTo(2.75);
+    expect(item.position.y).toBeCloseTo(0.15);
+    expect(item.position.z).toBeGreaterThan(0.12 + 0.05);
+  });
+
+  it('grows a rail about its centre, removes it in one undo step each', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w');
+    const railId = useEditorStore.getState().scene!.curtainRails![0]!.id;
+    useEditorStore.getState().setCurtainRailLength(railId, 2.5);
+    expect(useEditorStore.getState().scene!.curtainRails![0]).toMatchObject({ length: 2.5, offset: 0.75 });
+    useEditorStore.getState().removeCurtainRail(railId);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('curtainRails');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.curtainRails).toHaveLength(1);
+  });
+
+  it('flags a curtain without a rail as blocking', () => {
+    reset();
+    useEditorStore.getState().addItem(curtain);
+    const issues = useEditorStore.getState().validation?.issues.map((i) => i.code) ?? [];
+    expect(issues).toContain('CURTAIN_NOT_ON_RAIL');
+  });
+});
+
+describe('door swing and open view (55)', () => {
+  it('a new door opens inward from its left jamb; a window has no swing', () => {
+    useEditorStore.setState({ scene: { ...scene }, room: { ...room, openings: [] }, draftOpeningId: null });
+    const doorId = useEditorStore.getState().addOpeningDraft(0, 'DOOR')!;
+    expect(useEditorStore.getState().room!.openings.find((o) => o.id === doorId)!.swing).toBe('INWARD_LEFT');
+    useEditorStore.getState().setOpeningDraftSwing('OUTWARD_RIGHT');
+    expect(useEditorStore.getState().room!.openings.find((o) => o.id === doorId)!.swing).toBe('OUTWARD_RIGHT');
+    useEditorStore.getState().cancelOpeningDraft();
+    const windowId = useEditorStore.getState().addOpeningDraft(0, 'WINDOW')!;
+    expect(useEditorStore.getState().room!.openings.find((o) => o.id === windowId)!.swing).toBe('NONE');
+  });
+
+  it('shows a door open or shut without touching the design or its history', () => {
+    useEditorStore.setState({ scene: { ...scene }, past: [], openDoors: {} });
+    useEditorStore.getState().toggleDoorOpen('d');
+    expect(useEditorStore.getState().openDoors).toEqual({ d: true });
+    useEditorStore.getState().toggleDoorOpen('d');
+    expect(useEditorStore.getState().openDoors).toEqual({});
+    expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('read-only sharing guard', () => {
+  it('blocks every editing action before any scene, room, selection or history mutation', () => {
+    const store = useEditorStore.getState();
+    store.load({ designId: 'shared', roomId: 'room', name: 'Shared', version: 0, room, scene, products: [], readOnly: true });
+    const before = useEditorStore.getState();
+    for (const [name, action] of Object.entries(before)) {
+      if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
+      Reflect.apply(action, undefined, [() => { throw new Error(`Editing action ${name} escaped the guard`); }]);
+      expect(useEditorStore.getState(), name).toBe(before);
+    }
+    store.openSheet('catalog');
+    expect(useEditorStore.getState().sheet).toBeNull();
+    store.openSheet('cost');
+    expect(useEditorStore.getState().sheet).toBe('cost');
+    store.setCameraMode('FLOOR_PLAN');
+    expect(useEditorStore.getState().cameraMode).toBe('FLOOR_PLAN');
+    store.enterWalkthrough(); store.exitWalkthrough();
+    expect(useEditorStore.getState().cameraMode).toBe('FLOOR_PLAN');
+    expect(useEditorStore.getState().scene).toBe(before.scene);
+    expect(useEditorStore.getState().room).toBe(before.room);
+    store.load({ designId: 'normal', roomId: 'room', name: 'Normal', version: 1, room, scene, products: [] });
+    expect(useEditorStore.getState().readOnly).toBe(false);
+    store.setFloor('floor/changed');
+    expect(useEditorStore.getState().scene?.floor.key).toBe('floor/changed');
+  });
+});

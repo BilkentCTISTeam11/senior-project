@@ -1,0 +1,221 @@
+import type { DetectorMode } from '../../capture/detectorClasses';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
+import { useMe } from '../../api/client';
+import { useSession } from '../../auth/session';
+import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
+import { captureNativeErrorCode, startCapture } from '../../capture/capture';
+import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
+import { sampleScan } from '../../capture/sample';
+import { reviewCapture, useCaptureStore } from '../../capture/store';
+import { placementSearch } from '../../rooms/placement';
+import { colors, spacing } from '../../theme';
+import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { AppBar, Button, Card, Checkbox, Screen, Spinner } from '../../ui';
+import { ErrorText } from '../../ui/ErrorText';
+
+const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun'];
+
+const tips = [
+  ['curtains', Eye], ['doors', ChevronRight], ['walk', Compass], ['steps', Box], ['zones', LayoutTemplate],
+  ['light', Eye], ['corners', Compass], ['mirrors', Eye],
+] as const;
+
+export default function Capture() {
+  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { t, i18n } = useTranslation();
+  const status = useSession((s) => s.status);
+  const me = useMe();
+  const [detector, setDetector] = useState<DetectorMode>('off');
+  const [probe, setProbe] = useState<CaptureProbeSetup>('off');
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const captureRunning = useRef(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const requiredVersion = captureConsentRequiredVersion(me.data);
+  const current = hasCurrentCaptureConsent(me.data?.consents, requiredVersion);
+  const outdated = hasActiveCaptureConsent(me.data?.consents) && !current;
+  const updateRequired = requiredVersion > CAPTURE_CONSENT_TEXT_VERSION;
+  const newestActiveConsent = me.data?.consents.find((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+  const consentChanges: string[] = [];
+  if (outdated && newestActiveConsent) {
+    for (let version = (newestActiveConsent.textVersion ?? 2) + 1; version <= CAPTURE_CONSENT_TEXT_VERSION; version++) {
+      const key = `capture.consentChanges.v${version}`;
+      if (i18n.exists(key)) consentChanges.push(t(key));
+    }
+  }
+  if (status === 'guest')
+    return (
+      <Redirect
+        href={{
+          pathname: '/auth/gate',
+          params: { feature: 'rooms', returnTo: `/rooms/capture${placementSearch(place)}` },
+        }}
+      />
+    );
+  async function capture(sample: boolean) {
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
+    if (!me.data?.entitlements.captureEnabled) {
+      router.push('/plans?reason=capture');
+      return;
+    }
+    const principalId = useSession.getState().principal?.id;
+    setMessage(null);
+    captureRunning.current = true;
+    setBusy(true);
+    let rawScanKept = false;
+    try {
+      const existing = useCaptureStore.getState();
+      if (existing.input && !sample) useCaptureStore.setState({ consent: accepted });
+      else {
+        const { scan, rawScan } = sample
+          ? { scan: sampleScan(), rawScan: null }
+          : await startCapture(__DEV__ ? { probe, ...(detector !== 'off' ? { detector } : {}) } : undefined);
+        rawScanKept = rawScan !== null;
+        // A native scan can outlive the authenticated screen/session that started it.
+        if (useSession.getState().principal?.id !== principalId) return;
+        reviewCapture(
+          scan,
+          accepted,
+          t('capture.defaultName', { date: new Date().toLocaleDateString(i18n.language) }),
+          rawScan?.id ?? null,
+        );
+      }
+      router.replace(`/rooms/capture-review${placementSearch(place)}`);
+    } catch (error) {
+      if (useSession.getState().principal?.id !== principalId) return;
+      const nativeCode = captureNativeErrorCode(error);
+      if (nativeCode === 'CANCELLED') return;
+      const normalizerCode = error instanceof CaptureNormalizationError ? error.code : undefined;
+      const messageKey =
+        normalizerCode === 'NO_FLOOR' ||
+        normalizerCode === 'TOO_COMPLEX' ||
+        normalizerCode === 'INVALID_POLYGON'
+          ? `capture.errors.${normalizerCode}`
+          : nativeCode === 'UNSUPPORTED'
+            ? 'capture.unsupported'
+            : nativeCode === 'CAMERA_DENIED' ||
+                nativeCode === 'INTERRUPTED' ||
+                nativeCode === 'BUSY' ||
+                nativeCode === 'PROCESSING_FAILED' ||
+                nativeCode === 'SCENE_TOO_LARGE' ||
+                nativeCode === 'TOO_HOT' ||
+                nativeCode === 'TRACKING_LOST'
+              ? `capture.errors.${nativeCode}`
+              : 'capture.scanError';
+      const text = t(messageKey) + (normalizerCode && rawScanKept ? ` ${t('capture.rawScanKept')}` : '');
+      setMessage(text);
+    } finally {
+      captureRunning.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Screen scroll>
+      <AppBar title={t('capture.title')} back safeArea={false} />
+      <View style={{ gap: spacing[4] }}>
+        {updateRequired ? (
+          <Card><Text testID="capture-update-required" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>
+        ) : outdated && (
+          <Card style={{ gap: spacing[2] }}>
+            <Text testID="capture-reconsent" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.reconsent')}</Text>
+            {consentChanges.map((change, index) => <Text key={index} testID="capture-consent-change" maxFontSizeMultiplier={MAX_FONT_SCALE}>• {change}</Text>)}
+          </Card>
+        )}
+        <Text>{t('capture.consentBody')}</Text>
+        <Card testID="capture-tips" style={{ gap: spacing[3] }}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
+            {t('capture.tips.title')}
+          </Text>
+          {tips.map(([key, Icon]) => {
+            const text = t(`capture.tips.${key}`);
+            return (
+              <View key={key} accessible accessibilityLabel={text} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] }}>
+                <View testID={`capture-tip-icon-${key}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+                  <Icon size={20} color={colors.ink[700]} />
+                </View>
+                <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1, color: colors.ink[700] }}>{text}</Text>
+              </View>
+            );
+          })}
+        </Card>
+        <Card style={!message ? { padding: 0, borderWidth: 0, backgroundColor: colors.transparent } : undefined}>
+          <ErrorText testID="capture-error">{message}</ErrorText>
+        </Card>
+        {me.isPending ? (
+          <Spinner />
+        ) : me.isError ? (
+          <Button
+            onPress={() => {
+              void me.refetch();
+            }}
+          >
+            {t('common.retry')}
+          </Button>
+        ) : (
+          <>
+            {!current && !updateRequired && (
+              <Checkbox
+                testID="capture-consent"
+                checked={accepted}
+                onChange={setAccepted}
+                label={t('capture.accept')}
+              />
+            )}
+            <Button
+              testID="capture-start"
+              loading={busy}
+              disabled={updateRequired || (!current && !accepted)}
+              accessibilityHint={!current && !accepted ? t('capture.consentHint') : undefined}
+              onPress={() => {
+                void capture(false);
+              }}
+            >
+              {t(useCaptureStore.getState().input ? 'capture.continueReview' : 'capture.start')}
+            </Button>
+            {__DEV__ && (
+              <Card testID="capture-probe" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.probe.title')}</Text>
+                {probeSetups.map((setup) => (
+                  <Button key={setup} testID={`capture-probe-${setup}`} variant={probe === setup ? 'primary' : 'secondary'}
+                    accessibilityRole="radio" accessibilityState={{ checked: probe === setup }}
+                    disabled={busy} onPress={() => setProbe(setup)}>
+                    {t(`capture.probe.${setup}`)}
+                  </Button>
+                ))}
+              </Card>
+            )}
+            {__DEV__ && (
+              <Card testID="capture-detector" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.detector.title')}</Text>
+                {(['off', 'ane', 'gpu'] as const).map((mode) => (
+                  <Button key={mode} testID={`capture-detector-${mode}`} variant={detector === mode ? 'primary' : 'secondary'}
+                    accessibilityRole="radio" accessibilityState={{ checked: detector === mode }}
+                    disabled={busy} onPress={() => setDetector(mode)}>
+                    {t(`capture.detector.${mode}`)}
+                  </Button>
+                ))}
+              </Card>
+            )}
+            {__DEV__ && (
+              <Button
+                testID="capture-sample"
+                variant="secondary"
+                disabled={busy || updateRequired || (!current && !accepted)}
+                onPress={() => {
+                  void capture(true);
+                }}
+              >
+                {t('capture.sample')}
+              </Button>
+            )}
+          </>
+        )}
+      </View>
+    </Screen>
+  );
+}

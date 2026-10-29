@@ -56,6 +56,16 @@ async function setup(request: APIRequestContext) {
   return { headers, roomId, designId, version, curtainId };
 }
 
+// 54-C: a curtain hangs only from a curtain rail. These task-18 cases are about the window
+// warning, so each gives its curtain a rail on its wall.
+const rail = (wallIndex: number, offset: number, length: number) => ({
+  id: `rail-${wallIndex}`,
+  wallIndex,
+  offset,
+  length,
+  height: 2.4,
+});
+
 const wallItem = (id: string, productId: string, x: number, z: number, wallIndex: number) => ({
   id,
   productId,
@@ -77,6 +87,8 @@ test('a curtain over the window wall raises no warning and saves normally', asyn
     schemaVersion: 1,
     roomId,
     items: [wallItem('curtain-on-window', curtainId, 2.6, 3.54, 2)],
+    // Wall 2 runs from x = 4.2 toward −x: x = 2.6 is 1.6 m along it.
+    curtainRails: [rail(2, 0.85, 1.5)],
   };
   const check = await request.post(`/api/v1/designs/${designId}/check`, {
     headers,
@@ -106,6 +118,7 @@ test('a curtain moved to a wall with no window warns, but still saves (WARNING, 
     schemaVersion: 1,
     roomId,
     items: [wallItem('curtain-elsewhere', curtainId, 4.14, 1.5, 1)],
+    curtainRails: [rail(1, 0.5, 2)],
   };
   const check = await request.post(`/api/v1/designs/${designId}/check`, {
     headers,
@@ -125,4 +138,21 @@ test('a curtain moved to a wall with no window warns, but still saves (WARNING, 
     data: { scene: elsewhere, baseVersion: version },
   });
   expect(save.ok()).toBeTruthy();
+});
+
+test('a curtain with no curtain rail under it is refused (54-C, BLOCK)', async ({ request }) => {
+  const { headers, roomId, designId, version, curtainId } = await setup(request);
+  const noRail = {
+    schemaVersion: 1,
+    roomId,
+    items: [wallItem('curtain-no-rail', curtainId, 2.6, 3.54, 2)],
+  };
+  const check = await request.post(`/api/v1/designs/${designId}/check`, { headers, data: { scene: noRail } });
+  const result = (await check.json()) as { validation: { ok: boolean; issues: { code: string; severity: string }[] } };
+  expect(result.validation.ok).toBe(false);
+  expect(result.validation.issues).toContainEqual(
+    expect.objectContaining({ code: 'CURTAIN_NOT_ON_RAIL', severity: 'BLOCK' }),
+  );
+  const save = await request.put(`/api/v1/designs/${designId}`, { headers, data: { scene: noRail, baseVersion: version } });
+  expect(save.status()).toBe(400);
 });

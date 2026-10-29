@@ -1,3 +1,4 @@
+import { MIN_HEADROOM, HEADROOM_EPSILON } from './headroom';
 import { type RaisedArea, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, footprintInsidePolygon, type Footprint } from './geometry';
 import { pointInPolygon, segmentsIntersect } from './polygon';
@@ -46,7 +47,8 @@ export function validateRaisedAreas(
         areaId: area.id,
       });
     }
-    if (room.ceilingHeight - area.elevation < 1.8) {
+    // Decimal centimetres can subtract to 1.7999999999999998 at the exact limit.
+    if (room.ceilingHeight - area.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
       issues.push({
         code: 'RAISED_HEADROOM',
         message: 'At least 1.80 m of headroom is required above the raised area.',

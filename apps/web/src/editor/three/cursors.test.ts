@@ -15,6 +15,11 @@ describe('cursorFor', () => {
   it.each([
     ['idle, empty space: the platform default, not a hint', {}, 'auto'],
     ['idle, empty space, the flat 2D top-down', { mode: 'TOP_DOWN' as CameraMode }, 'auto'],
+    ['hovering a captured proxy', { hoveredCaptured: true }, 'pointer'],
+    ['hovering a selected movable scan', { hoveredCaptured: true, hoveredCapturedMovable: true }, 'move'],
+    ['dragging a selected scan', { dragging: true, hoveredCapturedMovable: true }, 'grabbing'],
+    ['handle over a selected scan', { hoveredHandle: 'height' as const, hoveredCapturedMovable: true }, 'ns-resize'],
+    ['product hover wins over a captured proxy', { hoveredCaptured: true, hoveredItem: true }, 'move'],
     ['hovering a product', { hoveredItem: true }, 'move'],
     ['hovering the height handle', { hoveredHandle: 'height' as const }, 'ns-resize'],
     ['hovering the sun handle', { hoveredHandle: 'sun' as const }, 'grab'],

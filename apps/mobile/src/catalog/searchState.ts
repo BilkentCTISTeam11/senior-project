@@ -69,7 +69,7 @@ export async function recordRecentlyViewed(card: ProductCard) {
   return next;
 }
 export function cardFromDetail(detail: ProductDetail): ProductCard {
-  return { id: detail.id, slug: detail.slug, name: detail.name, price: detail.price,
+  return { kind: detail.kind, id: detail.id, slug: detail.slug, name: detail.name, price: detail.price,
     currency: detail.currency, category: { id: detail.category.id, slug: detail.category.slug, name: detail.category.name },
     vendor: { id: detail.vendor.id, slug: detail.vendor.slug, companyName: detail.vendor.companyName },
     images: detail.images.map(({ url, width, height }) => ({ url, width, height })),

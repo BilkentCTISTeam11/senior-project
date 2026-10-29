@@ -50,7 +50,34 @@ export interface BundleMember extends Required<BundleMemberInput> {
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null };
 }
 
+export interface SurfaceSpec {
+  targets: ('FLOOR' | 'WALL' | 'CEILING')[];
+  priceUnit: 'M2' | 'LITRE';
+  repeatWidth: number;
+  repeatHeight: number;
+  paintHex?: string | null;
+  paintCode?: string | null;
+  coverageM2PerLitre?: number | null;
+  coats?: number;
+  colorMapUrl?: string | null;
+  normalMapUrl?: string | null;
+  roughnessMapUrl?: string | null;
+}
+export interface OpeningSpec {
+  openingType: 'DOOR' | 'WINDOW';
+  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+}
+export const defaultSurface = (): SurfaceSpec => ({
+  targets: ['FLOOR'],
+  priceUnit: 'M2',
+  repeatWidth: 1,
+  repeatHeight: 1,
+  coats: 2,
+});
 export interface ProductInput {
+  kind?: 'OBJECT' | 'SURFACE';
+  surface?: SurfaceSpec | null;
+  opening?: OpeningSpec | null;
   name: string;
   description?: string;
   categoryId: string;
@@ -119,7 +146,7 @@ export interface VendorProductListItem {
 }
 
 export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
-export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'GENERATED';
+export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'USDZ' | 'GENERATED';
 
 export interface VendorAsset {
   id: string;
@@ -304,4 +331,17 @@ export function useMakeAssetCurrent() {
     onSuccess: (_data, { id }) =>
       void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
   });
+}
+
+export function useUploadSurfaceTexture() {
+  return useProductMutation(({ id, slot, file }: { id: string; slot: string; file: File }) => {
+    const body = new FormData();
+    body.append('file', file);
+    return apiUpload<SurfaceSpec>(`/vendor/products/${id}/surface-textures/${slot}`, body);
+  });
+}
+export function useDeleteSurfaceTexture() {
+  return useProductMutation(({ id, slot }: { id: string; slot: string }) =>
+    api<SurfaceSpec>(`/vendor/products/${id}/surface-textures/${slot}`, { method: 'DELETE' }),
+  );
 }

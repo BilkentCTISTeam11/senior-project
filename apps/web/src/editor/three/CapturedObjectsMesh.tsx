@@ -1,0 +1,192 @@
+import { useThree } from '@react-three/fiber';
+import { CAPTURE_PICK_LAYER } from './capturedPicking';
+import { memo, Suspense, useEffect, useMemo } from 'react';
+import { pickProxyTemplate, capturedYawToGlbFront, type ProxyTemplate } from '@keyif/scene-engine';
+import type { CapturedObject } from '@keyif/scene-schema';
+import { useProxyTemplates } from '../editor.api';
+import { ModelErrorBoundary } from './ModelErrorBoundary';
+import { fitCapturedProxy, prepareCapturedProxy } from './capturedProxyModel';
+import { Edges, useGLTF } from '@react-three/drei';
+import { useEditorStore } from '../editor.store';
+import type { RoomDocument } from '@keyif/scene-schema';
+import { capturedPickAllowed } from './capturedPicking';
+import { capturedObjectBox } from './capturedObjects';
+import { useCapturedDrag } from './useCapturedDrag';
+
+/** Captured GLBs with a named box as their sole picking target. */
+const NO_TEMPLATES: readonly ProxyTemplate[] = [];
+
+function CapturedPickingLayer() {
+  const raycaster = useThree((state) => state.raycaster);
+  useEffect(() => {
+    const previous = raycaster.layers.mask;
+    raycaster.layers.enable(CAPTURE_PICK_LAYER);
+    return () => {
+      raycaster.layers.mask = previous;
+    };
+  }, [raycaster]);
+  return null;
+}
+
+export const CapturedObjectsMesh = memo(function CapturedObjectsMesh({
+  objects,
+  editable = false,
+}: {
+  objects: RoomDocument['capturedObjects'];
+  editable?: boolean;
+}) {
+  const query = useProxyTemplates();
+  const templates = query.isError ? NO_TEMPLATES : (query.data ?? NO_TEMPLATES);
+  return (
+    <group name="captured-objects">
+      <CapturedPickingLayer />
+      {objects
+        .filter((object) => object.visible)
+        .map((object) => (
+          <CapturedObjectTemplate
+            key={object.id}
+            object={object}
+            templates={templates}
+            editable={editable}
+          />
+        ))}
+    </group>
+  );
+});
+
+const CapturedObjectTemplate = memo(function CapturedObjectTemplate({
+  object,
+  templates,
+  editable,
+}: {
+  object: CapturedObject;
+  templates: readonly ProxyTemplate[];
+  editable: boolean;
+}) {
+  // Picking depends on identity, kind/anchor and size, never the dragged pose or colour.
+  const { id, category, rawCategory, anchor, width, depth, height } = object;
+  const template = useMemo(
+    () =>
+      pickProxyTemplate(
+        {
+          id,
+          category,
+          rawCategory,
+          anchor,
+          width,
+          depth,
+          height,
+          position: { x: 0, y: 0, z: 0 },
+          rotationY: 0,
+          visible: true,
+          userCorrected: false,
+        },
+        templates,
+      ),
+    [id, category, rawCategory, anchor, width, depth, height, templates],
+  );
+  return <CapturedObjectProxy object={object} template={template} editable={editable} />;
+});
+
+export const CapturedObjectProxy = memo(CapturedObjectProxyView);
+export function CapturedObjectProxyView({
+  object,
+  template,
+  editable,
+}: {
+  object: CapturedObject;
+  template?: ProxyTemplate;
+  editable: boolean;
+}) {
+  const selected = useEditorStore((s) => s.selectedCapturedId === object.id);
+  const select = useEditorStore((s) => s.selectCaptured);
+  const dragHandlers = useCapturedDrag(object, editable);
+  const box = capturedObjectBox(object);
+  return (
+    <group>
+      <ModelErrorBoundary
+        key={template ? `${template.id}:${template.glbUrl}` : 'box'}
+        fallback={<CapturedBox object={object} />}
+      >
+        <Suspense fallback={<CapturedBox object={object} />}>
+          {template ? (
+            <CapturedProxy object={object} template={template} />
+          ) : (
+            <CapturedBox object={object} />
+          )}
+        </Suspense>
+      </ModelErrorBoundary>
+      <mesh
+        name={`captured-object-${object.id}`}
+        position={box.position}
+        rotation={box.rotation}
+        layers-mask={1 << CAPTURE_PICK_LAYER}
+        {...dragHandlers}
+        onPointerOver={(e) => {
+          const store = useEditorStore.getState();
+          if (
+            capturedPickAllowed(e, {
+              editable,
+              dragging: store.dragging,
+              wallPick: store.wallPick,
+            })
+          )
+            store.setHoveredCaptured(object.id);
+        }}
+        onPointerOut={() => {
+          const store = useEditorStore.getState();
+          if (store.hoveredCapturedId === object.id) store.setHoveredCaptured(null);
+        }}
+        onClick={(e) => {
+          const store = useEditorStore.getState();
+          if (
+            !capturedPickAllowed(e, {
+              editable,
+              dragging: store.dragging,
+              wallPick: store.wallPick,
+            })
+          )
+            return;
+          e.stopPropagation();
+          select(object.id);
+        }}
+      >
+        <boxGeometry args={box.size} />
+        <meshStandardMaterial colorWrite={false} depthWrite={false} />
+        {selected && editable && <Edges color="#c9643a" raycast={() => {}} />}
+      </mesh>
+    </group>
+  );
+}
+
+function CapturedBox({ object }: { object: CapturedObject }) {
+  const box = capturedObjectBox(object);
+  return (
+    <mesh position={box.position} rotation={box.rotation} raycast={() => null}>
+      <boxGeometry args={box.size} />
+      <meshStandardMaterial
+        color={object.colorHex ?? '#808080'}
+        transparent
+        opacity={0.6}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+function CapturedProxy({ object, template }: { object: CapturedObject; template: ProxyTemplate }) {
+  const gltf = useGLTF(template.glbUrl);
+  const prepared = useMemo(
+    () => prepareCapturedProxy(template.id, gltf.scene, object.colorHex),
+    [template.id, gltf.scene, object.colorHex],
+  );
+  useEffect(() => prepared.retain(), [prepared]);
+  const fit = fitCapturedProxy(prepared.bounds, object);
+  return (
+    <group
+      position={[object.position.x, object.position.y, object.position.z]}
+      rotation={[0, capturedYawToGlbFront(object.rotationY), 0]}
+    >
+      <primitive object={prepared.scene} position={fit.position} scale={fit.scale} />
+    </group>
+  );
+}

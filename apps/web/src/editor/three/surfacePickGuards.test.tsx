@@ -138,7 +138,6 @@ describe('surface-pick pointer guards', () => {
           opening,
           wall: wallsOf(room.floorPolygon)[0]!,
           finish: { style: 'PANEL', colorKey: 'white', hex: '#fff' },
-          ceilingHeight: 3,
         });
       else if (kind === 'sun') tree = SunHandle({ room, scene });
       else {

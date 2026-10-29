@@ -1,6 +1,7 @@
 export * from './polygon';
 export * from './offset';
 export * from './geometry';
+export * from './headroom';
 export * from './raisedAreas';
 export * from './ceilingAreas';
 export * from './structures';
@@ -15,6 +16,9 @@ export * from './snap';
 export * from './openingCollision';
 export * from './geometricSize';
 export * from './openings';
+export * from './openingProducts';
+export * from './structureOpenings';
+export * from './curtainRails';
 export * from './elevation';
 
 export * from './anchors';
@@ -29,3 +33,10 @@ export * from './surfaceSupport';
 export * from './surfaceBindings';
 
 export * from './surfacePlacement';
+export * from './surfaces';
+export * from './captureClassify';
+
+export * from './capturedEdits';
+
+export * from './proxyPicker';
+export * from './captureChecks';

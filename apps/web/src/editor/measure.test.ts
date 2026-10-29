@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cm, formatCm, formatDims, parseMeasurementPrefs, spacingLines } from './measure';
+import { closestPointPair, cm, formatCm, formatDims, parseMeasurementPrefs, spacingLines } from './measure';
 
 describe('measurement formatting', () => {
   it('always renders centimetres, rounded to whole numbers', () => {
@@ -70,5 +70,20 @@ describe('parseMeasurementPrefs', () => {
     expect(parseMeasurementPrefs('not json')).toEqual({ room: false, dimensions: false, spacing: false });
     expect(parseMeasurementPrefs('42')).toEqual({ room: false, dimensions: false, spacing: false });
     expect(parseMeasurementPrefs('null')).toEqual({ room: false, dimensions: false, spacing: false });
+  });
+});
+
+describe('closestPointPair (54-D)', () => {
+  it('finds the nearest points between two boxes and between a box and a wall', () => {
+    const box = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+    const other = [[2, 0.2], [3, 0.2], [3, 0.8], [2, 0.8]] as const;
+    const pair = closestPointPair(box, other);
+    expect(pair.distance).toBeCloseTo(1);
+    expect(pair.from[0]).toBeCloseTo(1);
+    expect(pair.to[0]).toBeCloseTo(2);
+    const wall = [[-1, 3], [4, 3]] as const;
+    const toWall = closestPointPair(box, wall);
+    expect(toWall.distance).toBeCloseTo(2);
+    expect(toWall.to[1]).toBeCloseTo(3);
   });
 });

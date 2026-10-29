@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "renoda-train"
+version = "0.1.0"
+description = "Private, ignore-aware YOLOX training and federated evaluation"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "renoda-data",
+  "torch==2.11.0",
+  "torchvision==0.26.0",
+  "numpy>=2,<3",
+  "opencv-python-headless>=4.11",
+  "pillow>=11",
+  "nvidia-ml-py>=12,<14",
+  "loguru>=0.7,<1",
+  "thop>=0.1.1,<1",
+  "tabulate>=0.9,<1",
+  "pycocotools>=2.0.10,<3",
+  "psutil>=5.9,<8",
+]
+
+[project.scripts]
+renoda-train = "renoda_train.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.12"]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+renoda-data = { path = "../detector-data", editable = true }
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu128", marker = "sys_platform == 'linux'" }]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/renoda_train"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests", "../detector-data/src"]
+markers = ["real_yolox: requires the externally installed pinned YOLOX source", "cuda: requires a CUDA GPU"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

@@ -2,7 +2,7 @@
  * CV2-05v-1 — product families (colour/size siblings as ordinary products grouped by a membership table).
  *
  * Pure constants, types and validators only: no database access, no Prisma client import. The tables, CHECKs and
- * triggers live in migration 20261028120000_product_families; these values mirror them so the importer, the API
+ * triggers live in migration 20261029110000_product_families; these values mirror them so the importer, the API
  * services (05v-2) and the tests share one definition. The read contract (visibility predicate, collapse SQL,
  * swatch assembly) and the vendor PATCH 409 preflight arrive with 05v-2 in this same module.
  */

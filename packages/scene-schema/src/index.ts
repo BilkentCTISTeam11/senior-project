@@ -15,6 +15,10 @@ import { z } from 'zod';
 
 export const SCHEMA_VERSION = 1 as const;
 
+/** Shared API / capture review ceiling bounds, metres. */
+export const ROOM_CEILING_MIN = 2;
+export const ROOM_CEILING_MAX = 6;
+
 // ───────────────────────────── primitives ─────────────────────────────
 
 /** A point on the floor plane, metres: [x, z]. */
@@ -82,9 +86,24 @@ export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
  * volume, drawn with a proxy wrapper mesh — never a reconstructed mesh (CON-12).
  * Present in the contract from v1 so Second-Increment capture needs no bump.
  */
+export const CapturedObjectSourceSchema = z.enum(['ROOMPLAN', 'DETECTOR', 'MANUAL']);
+export type CapturedObjectSource = z.infer<typeof CapturedObjectSourceSchema>;
+
+export const ColorHexSchema = z.string().length(7).regex(/^#[0-9a-f]{6}$/);
+export type ColorHex = z.infer<typeof ColorHexSchema>;
+export function isColorHex(value: unknown): value is ColorHex { return ColorHexSchema.safeParse(value).success; }
+export const SurfaceColorsSchema = z.object({
+  floor: ColorHexSchema.optional(),
+  ceiling: ColorHexSchema.optional(),
+  walls: z.array(z.object({ wallIndex: z.number().int().nonnegative(), colorHex: ColorHexSchema })).max(40).optional(),
+});
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
+  rawCategory: z.string().min(1).max(40).optional(),
+  anchor: AnchorTypeSchema.optional(),
+  source: CapturedObjectSourceSchema.optional(),
   width: z.number().positive(),
   depth: z.number().positive(),
   height: z.number().positive(),
@@ -92,6 +111,7 @@ export const CapturedObjectSchema = z.object({
   rotationY: z.number().finite(),
   visible: z.boolean().default(true),
   userCorrected: z.boolean().default(false),
+  colorHex: ColorHexSchema.optional(),
   textureUrl: z.string().url().optional(),
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
@@ -150,6 +170,27 @@ export const RoomStructureSchema = z.object({
 });
 export type RoomStructure = z.infer<typeof RoomStructureSchema>;
 
+/**
+ * Task 50-E: a door/window cut through an interior wall (a `RoomStructure` of kind WALL). Kept apart
+ * from `RoomDocument.openings`, whose `wallIndex` only names the room's outer walls: an older client
+ * reading this document skips the array instead of drawing the door on outer wall `wallIndex`.
+ * `offset` runs along the interior wall's length from its start end, the local −X end of its
+ * footprint (for a wall attached to a room wall, the end that meets that wall), so it does not
+ * change when the wall is rotated. Style, colour and a fitted product live in
+ * `SceneDocument.openings` by `id`, exactly as for outer-wall openings.
+ */
+export const StructureOpeningSchema = z.object({
+  id: z.string().min(1),
+  structureId: z.string().min(1),
+  type: OpeningTypeSchema,
+  width: z.number().positive(),
+  height: z.number().positive(),
+  sillHeight: z.number().nonnegative().default(0),
+  offset: z.number().nonnegative(),
+  swing: SwingDirectionSchema.default('NONE'),
+});
+export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -171,6 +212,18 @@ export const RoomDocumentSchema = z.object({
   ceilingFrame: CeilingFrameSchema.optional(),
   /** Columns and interior walls (task 40). Absent/empty means none, so older documents are unchanged. */
   structures: z.array(RoomStructureSchema).optional(),
+  /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
+  structureOpenings: z.array(StructureOpeningSchema).optional(),
+  surfaceColors: SurfaceColorsSchema.optional(),
+}).superRefine((room, ctx) => {
+  const seen = new Set<number>();
+  room.surfaceColors?.walls?.forEach(({ wallIndex }, index) => {
+    if (seen.has(wallIndex) || wallIndex >= room.floorPolygon.length) ctx.addIssue({
+      code: 'custom', path: ['surfaceColors', 'walls', index, 'wallIndex'],
+      message: 'Wall colour indices must be unique and refer to a polygon edge.',
+    });
+    seen.add(wallIndex);
+  });
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 
@@ -201,6 +254,8 @@ export const PlacedItemSchema = z.object({
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
 export const MaterialRefSchema = z.object({
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
   /** Key into the platform material library (e.g. "floor/oak-light"). */
   key: z.string().min(1),
 });
@@ -211,6 +266,32 @@ export const WallFinishSchema = z.object({
   material: MaterialRefSchema,
 });
 export type WallFinish = z.infer<typeof WallFinishSchema>;
+
+/**
+ * 51-B: the paint or surface product on a column or interior wall (`RoomDocument.structures`, by
+ * id): every face of a column, both faces of an interior wall. It lives in the scene like `walls`,
+ * so each design of a room can have its own. Absent means the room's default wall material, as
+ * before.
+ */
+export const StructureFinishSchema = z.object({
+  structureId: z.string().min(1),
+  material: MaterialRefSchema,
+});
+export type StructureFinish = z.infer<typeof StructureFinishSchema>;
+
+/**
+ * 54-C: a curtain rail (korniş) along a room wall, from `offset` metres after the wall's start for
+ * `length` metres, its rod `height` metres above the floor. A design-level fitting like a wall
+ * finish, so each design of a room has its own. Curtains hang only from a rail.
+ */
+export const CurtainRailSchema = z.object({
+  id: z.string().min(1),
+  wallIndex: z.number().int().nonnegative(),
+  offset: z.number().finite(),
+  length: z.number().positive().max(20),
+  height: z.number().positive().max(10),
+});
+export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
 /**
  * A thin strip along the base of every wall (task 13), cut at floor-level openings (doors) and
@@ -245,6 +326,11 @@ export const FixtureLightSchema = z.object({
   colorTemp: z.number().int().min(2000).max(6500).optional(),
   /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
   angle: z.number().min(10).max(90).optional(),
+  /**
+   * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
+   * its light-emitting face shows. Absent means flush below the ceiling, as before.
+   */
+  recess: z.number().min(0).max(0.3).optional(),
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 
@@ -280,6 +366,8 @@ export type OpeningStyle = z.infer<typeof OpeningStyleSchema>;
 
 /** Per-opening finish chosen in the design (the opening itself lives in the room document). */
 export const OpeningFinishSchema = z.object({
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
   openingId: z.string().min(1),
   style: OpeningStyleSchema.optional(),
   /** Key into the editor's opening colour palette (e.g. 'white', 'oak'). */
@@ -287,10 +375,52 @@ export const OpeningFinishSchema = z.object({
 });
 export type OpeningFinish = z.infer<typeof OpeningFinishSchema>;
 
+/** Per-design deltas from the scanned world pose. Room truth remains unchanged. */
+export const CapturedEditSchema = z.object({
+  capturedId: z.string().min(1),
+  hidden: z.boolean().optional(),
+  colorHex: ColorHexSchema.optional(),
+  move: z
+    .object({
+      dx: z.number().finite(),
+      dz: z.number().finite(),
+      dRotationY: z.number().finite(),
+    })
+    .optional(),
+  replacedByItemId: z.string().min(1).optional(),
+});
+export type CapturedEdit = z.infer<typeof CapturedEditSchema>;
+const CapturedEditsSchema = z
+  .array(CapturedEditSchema)
+  .max(150)
+  .superRefine((edits, ctx) => {
+    const captured = new Set<string>();
+    const replaced = new Set<string>();
+    edits.forEach((edit, index) => {
+      if (captured.has(edit.capturedId))
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'capturedId'],
+          message: 'Captured ids must be unique.',
+        });
+      captured.add(edit.capturedId);
+      if (edit.replacedByItemId) {
+        if (replaced.has(edit.replacedByItemId))
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'replacedByItemId'],
+            message: 'Replacing item ids must be unique.',
+          });
+        replaced.add(edit.replacedByItemId);
+      }
+    });
+  });
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
   items: z.array(PlacedItemSchema).default([]),
+  capturedEdits: CapturedEditsSchema.optional(),
   floor: MaterialRefSchema.default({ key: 'floor/oak-light' }),
   /** Applies to every wall without an explicit entry in `walls`. */
   defaultWall: MaterialRefSchema.default({ key: 'wall/paint-white' }),
@@ -301,6 +431,10 @@ export const SceneDocumentSchema = z.object({
   baseboard: BaseboardSchema.optional(),
   /** Door / window shape + colour overrides; missing entries use the editor defaults. */
   openings: z.array(OpeningFinishSchema).default([]),
+  /** Optional (51-B): column / interior wall materials; absent means `defaultWall` for all. */
+  structureFinishes: z.array(StructureFinishSchema).optional(),
+  /** Optional (54-C): curtain rails on room walls; curtains hang only from these. */
+  curtainRails: z.array(CurtainRailSchema).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -339,3 +473,8 @@ export function rectangularRoomPolygon(width: number, depth: number): Vec2[] {
     [0, depth],
   ];
 }
+
+export * from './taxonomy';
+export * from './taxonomy/catalog';
+
+export * from './retypeCapturedObject';

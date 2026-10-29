@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
-import { RefreshControl, Text, View } from 'react-native';
+import { Platform, RefreshControl, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useUnreadCount } from '../messaging/messaging.api';
 import { vendorTools } from '../panel/tools';
 import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Card, ListGroup, ListRow, Screen, Spinner } from '../ui';
 import { useVendorMe } from './vendor.api';
+import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
+import { canScanVendorProduct } from '../objectCapture/model';
 
 export function VendorOverview() {
   const { t, i18n } = useTranslation();
@@ -30,6 +32,11 @@ export function VendorOverview() {
           {v.memberRole === 'OWNER' && v.status === 'PENDING' && <Button testID="vendor-documents" variant="secondary" onPress={() => panel('/vendor')}>{t('vendorOverview.documents')}</Button>}
           {v.memberRole === 'OWNER' && (v.status === 'REJECTED' || v.status === 'SUSPENDED') && <Button testID="vendor-appeal" variant="secondary" onPress={() => panel('/vendor/appeal')}>{t('vendorOverview.banner.appeal')}</Button>}
         </Card>
+        {canScanVendorProduct(Platform.OS, Platform.OS === 'ios' ? getObjectCaptureSupport() : 'unsupported', v.status) && <Card style={{ gap: spacing[3] }}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.flow.title')}</Text>
+          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('objectCapture.flow.entryHint')}</Text>
+          <Button accessibilityLabel={t('objectCapture.flow.title')} testID="scan-product-entry" onPress={() => router.push('/vendor-scan')}>{t('objectCapture.flow.title')}</Button>
+        </Card>}
         <Card style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('vendorOverview.home.activeListings')}</Text>
           <Text testID="vendor-active-listings" maxFontSizeMultiplier={1.6} style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{v.entitlements.activeListings.used} / {v.entitlements.activeListings.limit ?? '∞'}</Text>

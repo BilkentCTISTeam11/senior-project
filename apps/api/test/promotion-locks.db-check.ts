@@ -181,10 +181,10 @@ beforeAll(async () => {
   observer = new pg.Client({ connectionString: url.href, application_name: `${application}-observer` });
   await observer.connect(); connected = true;
   expect((await observer.query('SELECT current_database() AS db, current_schema() AS schema')).rows).toEqual([{ db: 'keyif_catalog_e2e', schema: 'public' }]);
-  // CV2-03c replaced the closed OBJECT-only gate: the replacement constraints must be in force and validated.
+  // CV2-03r: the integrity constraints of the incremental surface migration must be in force and validated.
   expect((await observer.query(`SELECT conname, convalidated FROM pg_constraint WHERE conrelid='public.products'::regclass
-    AND conname IN ('products_kind_admission','products_kind_shape','products_surface_commercial','products_surface_publication_closed') ORDER BY conname`)).rows)
-    .toEqual([{ conname: 'products_kind_shape', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_publication_closed', convalidated: true }]);
+    AND conname IN ('products_dims_positive_finite','products_surface_commercial','products_surface_not_bundle') ORDER BY conname`)).rows)
+    .toEqual([{ conname: 'products_dims_positive_finite', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_not_bundle', convalidated: true }]);
   expect((await observer.query('SELECT id FROM users WHERE id = $1', [actorId])).rowCount).toBe(0);
   expect((await observer.query('SELECT id FROM admin_audit_logs WHERE actor_id = $1', [actorId])).rowCount).toBe(0);
   const references = (await observer.query('SELECT vendor_id,category_id FROM products ORDER BY id LIMIT 1')).rows[0];
@@ -255,8 +255,8 @@ afterAll(async () => {
       after = await fingerprints(); afterReferences = await referenceFingerprints();
       expect(remaining).toEqual({ products: 0, assets: 0, requests: 0, audits: 0 });
       expect(after).toEqual(baseline); expect(afterReferences).toEqual(beforeReferences);
-      expect((await observer.query(`SELECT conname, convalidated FROM pg_constraint WHERE conrelid='public.products'::regclass AND conname IN ('products_kind_shape','products_surface_commercial','products_surface_publication_closed') ORDER BY conname`)).rows)
-        .toEqual([{ conname: 'products_kind_shape', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_publication_closed', convalidated: true }]);
+      expect((await observer.query(`SELECT conname, convalidated FROM pg_constraint WHERE conrelid='public.products'::regclass AND conname IN ('products_dims_positive_finite','products_surface_commercial','products_surface_not_bundle') ORDER BY conname`)).rows)
+        .toEqual([{ conname: 'products_dims_positive_finite', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_not_bundle', convalidated: true }]);
     }
   } catch (error) { errors.push(error instanceof Error ? error.message : 'cleanup failure'); }
   finally {

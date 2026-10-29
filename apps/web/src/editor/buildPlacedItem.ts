@@ -1,0 +1,104 @@
+import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
+import {
+  ceilingElevationAt,
+  clampFootprintToPolygon,
+  floorElevationAt,
+  geometricSize,
+  isHeightAdjustable,
+  wallsOf,
+} from '@keyif/scene-engine';
+import type { EditorProduct } from './editor.api';
+
+export interface PlacementPose {
+  position: Pick<Vec3, 'x' | 'z'> & Partial<Pick<Vec3, 'y'>>;
+  rotationY: number;
+}
+
+/** Pure placement defaults shared by add and captured replacement; caller supplies identity. */
+export function buildPlacedItem(
+  room: RoomDocument,
+  scene: SceneDocument,
+  product: EditorProduct,
+  pose?: PlacementPose,
+): Omit<PlacedItem, 'id'> {
+  const size = geometricSize(product);
+  const anchor = product.anchorType;
+  const xs = room.floorPolygon.map(([x]) => x),
+    zs = room.floorPolygon.map(([, z]) => z);
+  let cx =
+    pose?.position.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
+  let cz =
+    pose?.position.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+  // Captured rotationY comes from the object local X axis (normalizeCapture); product GLB front is assumed +Z.
+  // Whether scan-box yaw also describes the semantic front is an open phone-QA question; no offset is guessed.
+  let rotationY = pose?.rotationY ?? 0;
+  let wallIndex: number | undefined;
+  if (anchor === 'WALL') {
+    const walls = wallsOf(room.floorPolygon);
+    // Project onto each segment, then choose the nearest one with stable tie-breaking.
+    const candidates = walls.map((wall) => {
+      const along = pose
+        ? Math.max(
+            0,
+            Math.min(
+              wall.length,
+              (cx - wall.start[0]) * wall.dir[0] + (cz - wall.start[1]) * wall.dir[1],
+            ),
+          )
+        : Math.min(wall.length, wall.length / 2 + (scene.items.length % 3) * 0.3);
+      const x = wall.start[0] + wall.dir[0] * along,
+        z = wall.start[1] + wall.dir[1] * along;
+      const angle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+      const angularDistance = Math.abs(
+        Math.atan2(Math.sin(rotationY - angle), Math.cos(rotationY - angle)),
+      );
+      return { wall, along, distance: Math.hypot(cx - x, cz - z), angularDistance };
+    });
+    const chosen = pose
+      ? candidates.reduce((best, next) => {
+          if (next.distance < best.distance - 1e-9) return next;
+          if (
+            Math.abs(next.distance - best.distance) <= 1e-9 &&
+            next.angularDistance < best.angularDistance
+          )
+            return next;
+          return best;
+        })
+      : candidates[0]!;
+    const { wall } = chosen;
+    const along = Math.max(
+      Math.min(size.width / 2, wall.length / 2),
+      Math.min(wall.length - size.width / 2, chosen.along),
+    );
+    wallIndex = wall.index;
+    cx = wall.start[0] + wall.dir[0] * along + (wall.inwardNormal[0] * size.depth) / 2;
+    cz = wall.start[1] + wall.dir[1] * along + (wall.inwardNormal[1] * size.depth) / 2;
+    rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+  } else {
+    const clamped = clampFootprintToPolygon(
+      { cx, cz, width: size.width, depth: size.depth, rotationY },
+      room.floorPolygon,
+    );
+    cx = clamped.cx;
+    cz = clamped.cz;
+  }
+  const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - size.height);
+  const y =
+    anchor === 'CEILING'
+      ? maxY
+      : anchor === 'WALL'
+        ? isHeightAdjustable({ ...product, anchor })
+          ? Math.max(0, Math.min(pose?.position.y ?? 1.4, maxY))
+          : maxY
+        : floorElevationAt(room, cx, cz);
+  return {
+    productId: product.id,
+    variantId: null,
+    assetVersion: product.asset?.version ?? 1,
+    position: { x: cx, y, z: cz },
+    rotationY,
+    anchor,
+    origin: 'MANUAL',
+    ...(wallIndex !== undefined ? { wallIndex } : {}),
+  };
+}

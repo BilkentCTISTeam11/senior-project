@@ -1,10 +1,18 @@
+import { useTranslation } from 'react-i18next';
+import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { type CostSummary, type HeightMap, type ValidationResult } from '@keyif/scene-engine';
-import { api } from '../api/client';
+import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemplate } from '@keyif/scene-engine';
+import { api, isApiError } from '../api/client';
+import { useEditorStore } from './editor.store';
+import { showToast } from '../components/ui/Toast';
+import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
 import { deviceTier } from '../lib/device';
 
 export interface EditorProduct {
+  kind?: 'OBJECT' | 'SURFACE';
+  surface?: SurfaceSpec | null;
+  opening?: OpeningSpec | null;
   id: string;
   slug: string;
   name: string;
@@ -89,6 +97,7 @@ export interface RoomView {
   source: string;
   area: number;
   ceilingHeight: number;
+  designCount: number;
   document: RoomDocument;
   updatedAt: string;
 }
@@ -114,8 +123,9 @@ export const PRODUCTS_BATCH_LIMIT = 100;
 
 export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
+  const unique = [...new Set(ids)];
   const chunks: string[][] = [];
-  for (let i = 0; i < ids.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(ids.slice(i, i + PRODUCTS_BATCH_LIMIT));
+  for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
       api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
@@ -159,6 +169,41 @@ export function useSaveDesign(id: string | undefined) {
     onSuccess: (data) => {
       qc.setQueryData(['design', id], data);
       void qc.invalidateQueries({ queryKey: ['designs'] });
+    },
+  });
+}
+
+export const useProxyTemplates = () => useQuery({
+  queryKey: ['editor', 'proxy-meshes'],
+  queryFn: () => api<ProxyTemplate[]>('/proxy-meshes', { anonymous: true }),
+  staleTime: Infinity,
+});
+
+/** A room mutation deliberately stays outside design undo/redo. */
+export function useRetypeCapturedObject(roomId: string) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const apply = (view: RoomView) => {
+    qc.setQueryData(['room', roomId], view);
+    if (useEditorStore.getState().roomId === roomId)
+      useEditorStore.getState().setRoom(view.document);
+  };
+  return useMutation({
+    mutationFn: ({ objectId, category }: { objectId: string; category: string }) =>
+      api<RoomView>(`/rooms/${roomId}/captured-objects/${objectId}`, {
+        method: 'PATCH',
+        body: { category },
+      }),
+    onSuccess: apply,
+    onError: async (error) => {
+      if (isApiError(error) && error.statusCode === 409) {
+        try {
+          apply(await api<RoomView>(`/rooms/${roomId}`));
+        } catch {
+          // Keep one localized toast for the original conflict, even if reload fails.
+        }
+      }
+      showToast(toErrorText(t, error));
     },
   });
 }
