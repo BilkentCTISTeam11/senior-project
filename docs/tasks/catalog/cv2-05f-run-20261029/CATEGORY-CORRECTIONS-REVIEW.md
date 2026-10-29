@@ -4,9 +4,9 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 
 ## Counts
 
-- **432 of 7,299 items change category** (5.9%). The 267 seed records are untouched, and the **720 siblings of seeded anchors are frozen** (they keep the category of their seeded anchor, no rule fires; only the mount of the seeded kirlent siblings is pinned to the seeded anchor's FLOOR: 17 items). No family is split in any category or mount (asserted by `derive_rows`).
+- **435 of 7,299 items change category** (6.0%). The 267 seed records are untouched, and the **720 siblings of seeded anchors are frozen** (they keep the category of their seeded anchor, no rule fires; only the mount of the seeded kirlent siblings is pinned to the seeded anchor's FLOOR: 17 items). No family is split in any category or mount (asserted by `derive_rows`).
 - **355 items change default mount** (kirlent FLOOR to SURFACE for the 270 non-seeded pillows, plus 25 per-item mount rules and the category moves that carry another default).
-- Re-run scope: 474 items in 28 of 30 shards have a category or per-item mount that enters the S2 contract (see the stage analysis).
+- Re-run scope: 477 items in 28 of 30 shards have a category or per-item mount that enters the S2 contract (see the stage analysis).
 
 ### Category before to after (all 7,299; only changed categories)
 
@@ -19,10 +19,10 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | bitki | 157 | 179 | +22 |
 | calisma-masasi | 162 | 156 | -6 |
 | cocuk-mobilyasi | 8 | 21 | +13 |
-| dolap | 77 | 75 | -2 |
+| dolap | 77 | 73 | -4 |
 | duvar-aplik | 46 | 71 | +25 |
 | duvar-rafi | 77 | 82 | +5 |
-| gardirop | 22 | 26 | +4 |
+| gardirop | 22 | 29 | +7 |
 | kanepe | 703 | 733 | +30 |
 | kirlent | 218 | 287 | +69 |
 | kitaplik | 85 | 77 | -8 |
@@ -35,7 +35,7 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | plafonyer | 22 | 17 | -5 |
 | puf | 460 | 387 | -73 |
 | sandalye | 517 | 446 | -71 |
-| sehpa | 393 | 386 | -7 |
+| sehpa | 393 | 385 | -8 |
 | sifonyer | 58 | 72 | +14 |
 | tablo | 599 | 600 | +1 |
 | tv-unitesi | 26 | 31 | +5 |
@@ -79,6 +79,7 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | konsol-dresuar -> tv-unitesi | 2 |
 | kitaplik -> gardirop | 2 |
 | puf -> sandalye | 2 |
+| dolap -> gardirop | 2 |
 | yatak-basligi -> sifonyer | 1 |
 | bahce-mobilyasi -> plafonyer | 1 |
 | kanepe -> sandalye | 1 |
@@ -86,6 +87,7 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | duvar-rafi -> bitki | 1 |
 | sehpa -> ayakkabilik-portmanto | 1 |
 | yemek-masasi -> koltuk | 1 |
+| sehpa -> gardirop | 1 |
 | vazo-obje -> avize-sarkit | 1 |
 | puf -> tablo | 1 |
 | sandalye -> yatak | 1 |
@@ -119,6 +121,7 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | wardrobe | 4 |
 | override | 4 |
 | tall-lamp | 3 |
+| armario-tall | 3 |
 | wall-shelf-board | 2 |
 | kids-recliner | 2 |
 | shoe-cabinet | 2 |
@@ -228,6 +231,8 @@ A family must never split between the live seed and the bulk run, so the sibling
 | shoe-cabinet | ayakkabilik-portmanto | calisma-masasi, sehpa, dolap, kitaplik, komodin, konsol-dresuar, tv-unitesi | Flag-sheet card B077HZ23BG (3-Door Shoe Cabinet in calisma-masasi: 'cabinet'); Spanish, Italian, French and German shoe-cabinet wording |
 | storage-cabinet-in-ayna | dolap | ayna, tablo, vazo-obje | Flag-sheet card B07K7K4CRV (2-Door 1-Drawer Storage Cabinet in ayna/WALL: 'bu bir cabinet, duvara asili da olmaz'); door/drawer cabinets in a mirror, picture or vase category are dolap (FLOOR) |
 | wall-shelf-board | duvar-rafi | kitaplik | Sibling-smoke card B07B8P1JCT (Rivet Modern Metal Shelf 24in, 60 x 5 x 10 cm in kitaplik/FLOOR: 'bence duvara asiliyodur'): a name saying Shelf, no bookcase/etagere/ladder word, and a board geometry (height up to 25 cm, depth up to 30 cm) is a wall shelf |
+| armario-low | dolap | sehpa, calisma-masasi, kitaplik, komodin, konsol-dresuar, tv-unitesi, ayna | Coordinator decision 2026-10-29: a Spanish 'armario de N puertas' of 150 cm or less is a cabinet (dolap) |
+| armario-tall | gardirop | sehpa, calisma-masasi, kitaplik, komodin, konsol-dresuar, tv-unitesi, ayna, dolap | Coordinator decision 2026-10-29 on Spanish 'armario de N puertas' (B07JGZP16S, B07H8VCM68, B07H8SM6Q4): taller than 150 cm is a wardrobe (gardirop) |
 
 | mount rule | mount | categories | source |
 |---|---|---|---|
@@ -262,7 +267,7 @@ Defaults and every other role row stay as they are. The widened table is derived
 |---|---|---|
 | S0 select | yes (new `candidates-v2.jsonl`) | corrected `slug`, `slugMapped`, `categoryRule`, `mountOverride`, `mountRule`; ids, hashes and shards unchanged (asserted twice: `recategorise` and `rebind`) |
 | S1, S1f | no | the primary and the photos do not depend on the category |
-| S2 contracts | the rationale text and the anchor of the contract row | 474 items; the A-04 anchor value changes for 60 of them (FLOOR to WALL 38, WALL to FLOOR 10, FLOOR to CEILING 6, CEILING to WALL 6) |
+| S2 contracts | the rationale text and the anchor of the contract row | 477 items; the A-04 anchor value changes for 60 of them (FLOOR to WALL 38, WALL to FLOOR 10, FLOOR to CEILING 6, CEILING to WALL 6) |
 | S3 A-04 / S4 A-01 | **output bytes unchanged** (A-04 translates to the bottom-centre origin for every anchor, `normalize-origin.mjs` lines 272-278), but the receipts embed the S2 contract | Option A re-runs them and compares the new primary/mobile sha256 per item with the superseded ones (evidence for "unchanged"); Option B is not recommended (60 old items would carry an anchor different from the manifest mount) |
 | S5 builder / S6 gate | yes | always rerun |
 | inspection facts | only if S2-S4 are re-run (new receipt paths) | descriptors list files, not categories |
@@ -277,7 +282,7 @@ Owner review of the flag sheet (34 cards: 23 ok, 11 problem) and the sibling smo
 - **New category rules**, with English, Spanish, Italian, French and German wording: `floor-lamp-by-name` (lámpara de pie, floor lamp, arc lamp, lampada da pavimento, piantana, lampadaire, lampe sur pied, Stehlampe; masa-lambasi to lambader), `tall-lamp` (a masa-lambasi taller than 1.0 m is a lambader; geometry condition `minHeightM` on `ext`), `wardrobe` (wardrobe, guardaroba, armoire, Kleiderschrank, garde-robe; to gardirop; small "3-Drawer Wardrobe" chests stay), `shoe-cabinet` (shoe cabinet/rack/organizer, scarpiera, zapatero, Schuhschrank, meuble à chaussures; to ayakkabilik-portmanto), `storage-cabinet-in-ayna` (door/drawer cabinets filed under ayna, tablo or vazo-obje to dolap, FLOOR; mirrors, medicine, bathroom, vanity and jewellery cabinets excluded), `wall-shelf-board` (kitaplik to duvar-rafi, WALL, when the name says Shelf without bookcase/etagere/ladder/unit/cube/tier/rack words and the geometry is a board: height up to 25 cm, depth up to 30 cm).
 - **Rule chosen for B07B8P1JCT** (Rivet Modern Metal Shelf, 60 x 5 x 10 cm in kitaplik/FLOOR): the geometry rule `wall-shelf-board` (a board 5 cm high and 10 cm deep, name "Shelf"). It touches **2 free items** (B07B8VJQG1 and B07B8PXSD2, the Modern Wood Shelf 3.5"H). B07B8P1JCT itself, and its siblings in that family, are **siblings of a seeded anchor and therefore frozen** (they stay kitaplik/FLOOR, as the family rule demands); the seeded anchor of that family is one of the 19 items in the R4 list above, so the correction is part of the later live seed correction.
 - **Already covered, now asserted by name in the tests:** Chest of Drawers and Bedroom Dresser to sifonyer (B07B4SC7DG, B075Z8THYY; rule `dresser`), Kids Chairs to cocuk-mobilyasi (B07Y33F9KX; rule `kids-chair`), throw pillows to kirlent/SURFACE (B07JLZJFVL), Desk stays calisma-masasi (B07B7DKRW4), End Table stays sehpa (B07MBFDJWL; "yan sehpa" is a side or end table), the rolling cart / desk extender stays calisma-masasi (B08DW4FPM7, unsure card, no change).
-- Cards moved by the new rules: lambader B073P2MNHW, B075X2XZDD, B07B4Z9PL9, B07K54LSM8 (and 14 more floor lamps in the pool; FLOOR); gardirop B07QTKCH2J, B07QZ77FGN (+2 open wardrobes); ayakkabilik-portmanto B077HZ23BG (+ the Spanish "armario zapatero" B07RMYYSYT); dolap B07K7K4CRV (FLOOR). Left alone on purpose: Spanish "armario de N puertas" (B07JGZP16S, B07H8VCM68, B07H8SM6Q4), because "armario" also means a plain cupboard; say if they should be gardirop.
+- Cards moved by the new rules: lambader B073P2MNHW, B075X2XZDD, B07B4Z9PL9, B07K54LSM8 (and 14 more floor lamps in the pool; FLOOR); gardirop B07QTKCH2J, B07QZ77FGN (+2 open wardrobes); ayakkabilik-portmanto B077HZ23BG (+ the Spanish "armario zapatero" B07RMYYSYT); dolap B07K7K4CRV (FLOOR). Spanish "armario de N puertas" (coordinator decision): taller than 150 cm is gardirop (`armario-tall`: B07JGZP16S, B07H8VCM68, B07H8SM6Q4, all three are 200-237 cm), otherwise dolap (`armario-low`, 0 items today; laundry-hamper and shoe armarios are excluded by name). Both rules carry a height condition on `ext`.
 
 ## What changed in the tools (for the reviewer), revision 2
 

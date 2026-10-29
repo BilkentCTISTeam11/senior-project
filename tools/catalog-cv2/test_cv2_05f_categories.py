@@ -198,6 +198,20 @@ class Rules(unittest.TestCase):
         self.assertEqual(move('sehpa', 'Ravenna Home Traditional Solid Pine End Table, 15.75"W', short)[:2], ('sehpa', None))
         self.assertEqual(move('calisma-masasi', 'AmazonBasics Multipurpose Rolling Cart, Desk Extender - Black', short)[:2], ('calisma-masasi', None))
 
+    def test_spanish_armario_de_n_puertas_is_a_wardrobe_above_150_cm_and_a_cabinet_otherwise(self):
+        def move(slug, name, ext):
+            entry = rules_mod.apply_to_candidate(RULES, dict(id='B000000097', slug=slug, pt='HOME_FURNITURE_AND_DECOR', name=name, ext=ext), WIDENED, DEFAULTS)
+            return entry['slug'], entry['categoryRule']
+        self.assertEqual(move('sehpa', 'Alkove Olney - Armario de 2 puertas de madera maciza, 110 x 200 x 60 cm', [1.1, 2.0, 0.6]), ('gardirop', 'armario-tall'))      # B07JGZP16S
+        self.assertEqual(move('dolap', 'Movian Saale - Armario de 2 puertas correderas con espejo', [2.0, 2.18, 0.66]), ('gardirop', 'armario-tall'))                  # B07H8VCM68
+        self.assertEqual(move('dolap', 'Movian Desna - Armario de 6 puertas, 270 x 236 x 59 cm', [2.7, 2.37, 0.59]), ('gardirop', 'armario-tall'))                      # B07H8SM6Q4
+        self.assertEqual(move('sehpa', 'Armario de 2 puertas, 80 x 70 x 40 cm', [0.8, 0.7, 0.4]), ('dolap', 'armario-low'))
+        self.assertEqual(move('sehpa', 'Armario de 2 puertas, 80 x 150 x 40 cm', [0.8, 1.5, 0.4]), ('gardirop', 'armario-tall'))                                     # 150 cm: the boundary is included in the wardrobe
+        self.assertEqual(move('dolap', 'Armario de 2 puertas, 80 x 70 x 40 cm', [0.8, 0.7, 0.4]), ('dolap', None))                                                 # already dolap
+        self.assertEqual(move('sehpa', 'Armario de 2 puertas, 80 x 70 x 40 cm', None)[0], 'sehpa')                                                                   # no size, no size rule
+        self.assertEqual(move('dolap', 'AmazonBasics - Armario con cesto para colada, 60 x 29.6 x 81,5 cm', [0.6, 0.81, 0.3]), ('dolap', None))                   # B07S24MY81
+        self.assertEqual(move('sehpa', 'AmazonBasics - Armario zapatero, 90 x 25 x 113,5 cm', [0.9, 1.14, 0.26]), ('ayakkabilik-portmanto', 'shoe-cabinet'))       # B07RMYYSYT
+
     def test_the_wall_shelf_rule_needs_a_board_geometry_and_never_takes_bookcases_ladders_or_units(self):
         def move(name, ext):
             entry = rules_mod.apply_to_candidate(RULES, dict(id='B000000098', slug='kitaplik', pt='HOME_FURNITURE_AND_DECOR', name=name, ext=ext), WIDENED, DEFAULTS)

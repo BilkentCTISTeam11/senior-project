@@ -398,6 +398,41 @@
       "maxHeightM": 0.25,
       "maxDepthM": 0.3,
       "source": "Sibling-smoke card B07B8P1JCT (Rivet Modern Metal Shelf 24in, 60 x 5 x 10 cm in kitaplik/FLOOR: 'bence duvara asiliyodur'): a name saying Shelf, no bookcase/etagere/ladder word, and a board geometry (height up to 25 cm, depth up to 30 cm) is a wall shelf"
+    },
+    {
+      "id": "armario-tall",
+      "to": "gardirop",
+      "from": [
+        "sehpa",
+        "calisma-masasi",
+        "kitaplik",
+        "komodin",
+        "konsol-dresuar",
+        "tv-unitesi",
+        "ayna",
+        "dolap"
+      ],
+      "name": "\\barmario\\b.*\\bpuertas?\\b",
+      "notName": "\\b(zapatero|colada|cesto)\\b",
+      "minHeightM": 1.5,
+      "source": "Coordinator decision 2026-10-29 on Spanish 'armario de N puertas' (B07JGZP16S, B07H8VCM68, B07H8SM6Q4): taller than 150 cm is a wardrobe (gardirop)"
+    },
+    {
+      "id": "armario-low",
+      "to": "dolap",
+      "from": [
+        "sehpa",
+        "calisma-masasi",
+        "kitaplik",
+        "komodin",
+        "konsol-dresuar",
+        "tv-unitesi",
+        "ayna"
+      ],
+      "name": "\\barmario\\b.*\\bpuertas?\\b",
+      "notName": "\\b(zapatero|colada|cesto)\\b",
+      "maxHeightM": 1.5,
+      "source": "Coordinator decision 2026-10-29: a Spanish 'armario de N puertas' of 150 cm or less is a cabinet (dolap)"
     }
   ],
   "itemOverrides": {
