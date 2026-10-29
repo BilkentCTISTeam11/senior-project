@@ -44,9 +44,13 @@ const migrations = readdirSync(migrationRoot, { withFileTypes: true })
   .filter((x) => x.isDirectory() && /^\d/.test(x.name))
   .map((x) => x.name)
   .sort();
-const latest = migrations.at(-1);
-if (latest !== '20261028090000_catalog_import_provenance')
-  throw new Error('Unexpected latest migration');
+// The runner proves the 05b-2 migration (the last one it knows) on its scratch DB. Later, strictly additive migrations
+// may exist in the directory; they are never applied to the scratch DB and need only exist (prisma migrate deploy applies
+// whatever is pending to e2e only, as before).
+const latest = '20261028090000_catalog_import_provenance';
+const latestIndex = migrations.indexOf(latest);
+if (latestIndex < 0) throw new Error('05b-2 migration missing');
+const scratchMigrations = migrations.slice(0, latestIndex + 1);
 const sql = (name) => readFileSync(join(migrationRoot, name, 'migration.sql'), 'utf8');
 const digest = (text) => createHash('sha256').update(text).digest('hex');
 async function fingerprint(db) {
@@ -88,10 +92,11 @@ async function fingerprint(db) {
         'SELECT migration_name,checksum,finished_at,rolled_back_at FROM _prisma_migrations',
       )
     ).rows;
-    for (const m of migrations.slice(0, -1)) {
+    for (const m of scratchMigrations) {
       const applied = history.filter(
         (r) => r.migration_name === m && r.finished_at && !r.rolled_back_at,
       );
+      if (m === latest && applied.length === 0) continue; // 05b-2 may still be pending: migrate deploy applies it below
       if (applied.length !== 1 || applied[0].checksum !== digest(sql(m)))
         throw new Error(`Prior migration not ready: ${m}`);
     }
@@ -104,7 +109,7 @@ async function fingerprint(db) {
     scratchUrl.pathname = `/${scratch}`;
     scratchDb = new Client({ connectionString: scratchUrl.href });
     await scratchDb.connect();
-    for (const m of migrations.slice(0, -1)) await scratchDb.query(sql(m));
+    for (const m of scratchMigrations.slice(0, -1)) await scratchDb.query(sql(m));
     await scratchDb.query(
       "CREATE TABLE cv2_preservation_probe(id text PRIMARY KEY,payload jsonb NOT NULL); INSERT INTO cv2_preservation_probe VALUES ('kept','{\"unchanged\":true}')",
     );
@@ -113,7 +118,7 @@ async function fingerprint(db) {
     const after = await fingerprint(scratchDb);
     if (JSON.stringify(before) !== JSON.stringify(after))
       throw new Error('Scratch migration rewrote existing rows');
-    evidence.scratchMigration = { migrations: migrations.length, before, after, preserved: true };
+    evidence.scratchMigration = { migrations: scratchMigrations.length, laterMigrationsIgnored: migrations.length - scratchMigrations.length, before, after, preserved: true };
     // Owner runbook step D.2: the cleanup SQL rehearsed on this scratch database (never on keyif_catalog).
     evidence.cleanupRehearsal = await require('./cleanup-demo-rehearsal.cjs')(scratchDb, scratch);
     await scratchDb.end();

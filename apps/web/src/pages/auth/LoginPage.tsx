@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { isApiError } from '../../api/client';
 import { useLogin } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
-import { BrandMark } from '../../components/ui/BrandMark';
+import { RenodaLogo } from '../../components/brand/RenodaLogo';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { toErrorText } from '../../lib/errorText';
@@ -45,7 +45,7 @@ export function LoginPage() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <BrandMark className="mb-6" />
+      <RenodaLogo size="lg" className="mb-6 text-ink-950" />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('login.title')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('login.subtitle')}</p>

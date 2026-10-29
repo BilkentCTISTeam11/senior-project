@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { isApiError } from '../../api/client';
 import { useForgotPassword, useResetPassword } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
-import { BrandMark } from '../../components/ui/BrandMark';
+import { RenodaLogo } from '../../components/brand/RenodaLogo';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { toErrorText } from '../../lib/errorText';
@@ -26,7 +26,7 @@ export function ForgotPasswordPage() {
   };
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <BrandMark className="mb-6" />
+      <RenodaLogo size="lg" className="mb-6 text-ink-950" />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('forgot.title')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('forgot.body')}</p>
@@ -63,7 +63,7 @@ export function ForgotPasswordSentPage() {
   const forgot = useForgotPassword();
   return (
     <div className="space-y-4">
-      <BrandMark className="mb-6" />
+      <RenodaLogo size="lg" className="mb-6 text-ink-950" />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('forgot.sentTitle')}</h1>
         <p className="mt-1 text-sm text-ink-500">
@@ -119,7 +119,7 @@ export function ResetPasswordPage() {
   if (!token)
     return (
       <div className="space-y-4">
-        <BrandMark className="mb-6" />
+        <RenodaLogo size="lg" className="mb-6 text-ink-950" />
         <Alert tone="danger">{t('reset.missingToken')}</Alert>
         <Link
           to="/forgot-password"
@@ -132,7 +132,7 @@ export function ResetPasswordPage() {
   if (reset.isSuccess)
     return (
       <div className="space-y-4">
-        <BrandMark className="mb-6" />
+        <RenodaLogo size="lg" className="mb-6 text-ink-950" />
         <Alert tone="success">{t('reset.success')}</Alert>
         <Link
           to="/login"
@@ -145,7 +145,7 @@ export function ResetPasswordPage() {
   if (reset.isError && isApiError(reset.error) && reset.error.code === 'TOKEN_INVALID')
     return (
       <div className="space-y-4">
-        <BrandMark className="mb-6" />
+        <RenodaLogo size="lg" className="mb-6 text-ink-950" />
         <Alert tone="danger">{t('reset.expired')}</Alert>
         <Link
           to="/forgot-password"
@@ -157,7 +157,7 @@ export function ResetPasswordPage() {
     );
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <BrandMark className="mb-6" />
+      <RenodaLogo size="lg" className="mb-6 text-ink-950" />
       <h1 className="text-xl font-semibold tracking-tight">{t('reset.title')}</h1>
       {reset.isError && (
         <Alert tone="danger">

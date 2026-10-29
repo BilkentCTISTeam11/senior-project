@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { FIXTURE_EXCLUSIONS } from './fixture-policy';
 
+/** CV2-05f1b: artifact kind of a bulk record's numeric front-screen receipt (never `render_receipt`). */
+export const FRONT_SCREEN_RECEIPT_KIND = 'front_screen_receipt';
+/** CV2-05f1b: the only front basis a record may declare besides A's reviewed render evidence. */
+export const FRONT_SCREEN_BASIS = 'numeric_front_screen_v1';
 export const SourceSchema = z.enum(['abo', 'renoda-fixture', 'renoda-sam3d']);
 export type Source = z.infer<typeof SourceSchema>;
 export const HashSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -86,6 +90,11 @@ export const AttestationSchema = z.strictObject({
   artifactSha256: HashSchema,
   /** CV2-05a5 C3: the A-04 receipt the attestation is bound to (front only). */
   lineageSha256: HashSchema.optional(),
+  /**
+   * CV2-05f1b: how a front attestation was reached when no human looked at it. Absent in every strict
+   * record; only the `bulk-abo-1` gate profile accepts it, and then it is required.
+   */
+  basis: z.literal(FRONT_SCREEN_BASIS).optional(),
 });
 export const ModelProvenanceSchema = z.strictObject({
   licence: LicenceSchema,
@@ -168,6 +177,15 @@ export const RecordInformationSchema = z.discriminatedUnion('code', [
     code: z.literal('selection_difference'),
     aSelected: z.boolean(),
     bSelected: z.boolean(),
+  }),
+  /**
+   * CV2-05f1b: the record was admitted on numeric gates only (no visual review). Only the `bulk-abo-1`
+   * profile accepts it; the policy digest binds it to the pinned bulk policy.
+   */
+  z.strictObject({
+    code: z.literal('numeric_gate_only'),
+    profile: z.literal('bulk-abo-1'),
+    policySha256: HashSchema,
   }),
   /** CV2-05a5 C4: the mobile role is deferred to the worker for A's declared reason. */
   z.strictObject({

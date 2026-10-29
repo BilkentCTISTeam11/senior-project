@@ -6,6 +6,7 @@ import {
   a09ExpectedRefs,
   A09_REVIEWED_PINS,
   ArtifactSchema,
+  createAboRegistry,
   createSelectionRevision3,
   selectionCounts,
   SelectionSchema,
@@ -13,6 +14,7 @@ import {
   stableJson,
   type A09Record,
   type A09ReviewedPins,
+  type BulkReviewedPins,
 } from '@keyif/catalog-manifest';
 import { runCli } from './cli.js';
 import { runA09Mode } from './a09-cli.js';
@@ -43,6 +45,14 @@ import {
   supplementBaseRecords,
   supplementRecords,
 } from '../../../../packages/catalog-manifest/src/testing/a09-synthetic';
+import {
+  additionsBundle,
+  BULK_CANDIDATES_SHA,
+  BULK_POLICY_SHA,
+  bulkRecord,
+  pinsFor,
+  siblingBytes,
+} from '../../../../packages/catalog-manifest/src/testing/bulk-synthetic';
 
 const roots: string[] = [];
 const FINAL = `${ALIASES.catalog}/a09-20261026/final-v1`;
@@ -305,9 +315,9 @@ async function runDry(argv: string[], root: string, opts: DryOpts = {}, pins?: A
       finishFlags: () => {
         if (flags.size) throw new Error('unknown_cli_flags');
       },
-      load: async (argument, kind = 'source_list') => {
+      load: async (argument, kind = 'source_list', readCap = 32 * 1024 * 1024) => {
         const path = normalizedPath(base, argument);
-        const bytes = await readUnderRoot(base, path, { hardReadCap: 32 * 1024 * 1024 });
+        const bytes = await readUnderRoot(base, path, { hardReadCap: readCap });
         return { bytes, artifact: ArtifactSchema.parse({ path, sha256: sha256(bytes), kind }) };
       },
     },
@@ -746,5 +756,383 @@ describe('CV2-05a7b supplement through the CLI', () => {
     await expect(
       runCli([...descriptorArgs(root, bundle), ...supplementArgs(supplementBundle!)]),
     ).rejects.toThrow('hash_mismatch');
+  });
+});
+
+describe('CV2-05f1b bulk additions through the CLI', () => {
+  const ADDITIONS = `${ALIASES.catalog}/cv2-05f-20261028/additions-v1`;
+  const SIBLINGS = `${ALIASES.catalog}/cv2-05f-20261028/control-v1/sibling_of_seeded.json`;
+  const bulkOwn = () =>
+    // B000000002 is the one ABO model of B's synthetic identity inputs that the base bundle lacks.
+    bulkRecord('B000000002', { ext: [0.9, 0.45, 0.6], familyKey: 'sehpa|synthetic coffee table' });
+  /** Base fixture + one bulk record written under its own directory, with merged facts (K5). */
+  async function bulkTree() {
+    const tree = await fixture();
+    const { root } = tree;
+    const additions = [bulkOwn()];
+    const siblings = siblingBytes([]);
+    const bundle = additionsBundle(additions, siblings);
+    for (const ref of a09ExpectedRefs(additions).values())
+      await put(root, `${ALIASES[ref.root]}/${ref.path}`, fileBytes(ref.root, ref.path));
+    for (const [name, bytes] of Object.entries(bundle.files))
+      await put(root, `${ADDITIONS}/${name}`, Buffer.from(bytes));
+    await put(root, `${ADDITIONS}/COMPLETED.json`, Buffer.from(bundle.completed));
+    await put(root, SIBLINGS, siblings);
+    const merged = [...tree.records, ...additions];
+    const ordered = [...merged].sort((a, b) => (a.sourceId < b.sourceId ? -1 : 1));
+    const descriptors = a09Descriptors(ordered, ALIASES);
+    const facts = factsFor(merged);
+    for (const [source, name] of [
+      ['abo', 'facts-abo.json'],
+      ['renoda-fixture', 'facts-fixtures.json'],
+      ['renoda-sam3d', 'facts-sam.json'],
+    ] as const)
+      await put(
+        root,
+        `control/${name}`,
+        JSON.stringify({
+          schemaVersion: 1,
+          inputArtifact: {
+            path: `control/generated/a09-${source}-descriptors.jsonl`,
+            sha256: sha256(descriptorJsonl(descriptors.filter((row) => row.source === source))),
+            kind: 'source_list',
+          },
+          records: facts.filter((f) => f.source === source),
+          descriptorErrors: [],
+        }),
+      );
+    // The admissible revision 3 (basin dropped), as in the strict dry-run test.
+    const base = SelectionSchema.parse(
+      JSON.parse(await readFile(join(root, 'control/selection-r2.json'), 'utf8')),
+    );
+    const r3b = createSelectionRevision3({
+      base,
+      revision: 'r3-synthetic-basin',
+      reason: 'owner 2026-10-26: A-09 final facts',
+      changes: [
+        { source: 'renoda-sam3d', modelId: 'basin-pedestal', change: 'drop', reason: 'A-02 fit' },
+      ],
+      sourceArtifacts: base.sourceArtifacts,
+    });
+    await put(root, 'control/selection-r3b.json', stableJson(r3b));
+    const pins = pinsFor(bundle, 1, siblings);
+    const additionsArgs = [
+      '--additions',
+      ADDITIONS,
+      '--profile',
+      'bulk-abo-1',
+      '--additions-manifest-sha256',
+      bundle.manifestSha256,
+      '--additions-completed-sha256',
+      bundle.completedSha256,
+      '--additions-sibling-of-seeded',
+      SIBLINGS,
+    ];
+    return { ...tree, additions, additionsBundle: bundle, pins, additionsArgs, r3b };
+  }
+  async function runBulkDry(
+    argv: string[],
+    root: string,
+    bulkPins: BulkReviewedPins | undefined,
+    opts: DryOpts = { selection: 'selection-r3b.json' },
+  ) {
+    const flags = new Map<string, string>();
+    for (let i = 1; i < argv.length; i += 2) flags.set(argv[i]!, argv[i + 1]!);
+    const take = (key: string, optional = false): string => {
+      const value = flags.get(key);
+      flags.delete(key);
+      if (!value && !optional) throw new Error('missing_cli_flag');
+      return value ?? '';
+    };
+    const base = resolve(take('--root'));
+    return runA09Mode(
+      'a09-dry-run',
+      {
+        root: base,
+        take,
+        finishFlags: () => {
+          if (flags.size) throw new Error('unknown_cli_flags');
+        },
+        load: async (argument, kind = 'source_list', readCap = 32 * 1024 * 1024) => {
+          const path = normalizedPath(base, argument);
+          const bytes = await readUnderRoot(base, path, { hardReadCap: readCap });
+          return { bytes, artifact: ArtifactSchema.parse({ path, sha256: sha256(bytes), kind }) };
+        },
+      },
+      await reviewedPinsFor(root, opts),
+      bulkPins,
+    );
+  }
+  const SEL = { selection: 'selection-r3b.json' };
+
+  it('parses, describes and gates the additions under the bulk profile; strict records stay strict', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const t = await bulkTree();
+    const { root, bundle } = t;
+    // a09-parse / a09-descriptors go through runCli: the production pins are unset, so they fail closed.
+    await expect(
+      runCli([
+        'a09-parse',
+        '--root',
+        root,
+        '--final',
+        FINAL,
+        '--manifest-sha256',
+        bundle.manifestSha256,
+        '--completed-sha256',
+        bundle.completedSha256,
+        ...t.additionsArgs,
+      ]),
+    ).rejects.toThrow('bulk_pins_unset');
+    await mkdir(join(root, 'bulk'));
+    const args = await dryRunArgs(root, bundle, 'bulk', { ...SEL, extra: t.additionsArgs });
+    expect(await runBulkDry(args, root, t.pins)).toBe(0);
+    const report = JSON.parse(await readFile(join(root, 'bulk/report.json'), 'utf8'));
+    expect(report.adapter.bulk).toMatchObject({
+      profile: 'bulk-abo-1',
+      policySha256: BULK_POLICY_SHA,
+      candidatesSha256: BULK_CANDIDATES_SHA,
+      numericGateOnly: { records: 1, appearance: 'not_reviewed' },
+    });
+    expect(report.gate.evidencePolicy.bulkProfile).toMatchObject({ records: 1 });
+    const gate = (id: string) => report.gate.records.find((r: { id: string }) => r.id === id);
+    expect(gate('abo:B000000002')).toMatchObject({ admitted: true, reasons: [] });
+    expect(gate('abo:B000000001')).toMatchObject({ admitted: true, reasons: [] });
+    expect(gate('renoda-sam3d:basin-pedestal')).toMatchObject({ admitted: false });
+    expect(JSON.parse(String(info.mock.calls.at(-1)![0]))).toMatchObject({
+      profile: 'bulk-abo-1',
+      bulkRecords: 1,
+      seedAdmissible: true,
+    });
+    // The merged descriptors include the additions (the inspector must measure them too).
+    expect(await runBulkDescriptors(root, bundle, t.additionsArgs, t.pins)).toBe(0);
+    const abo = (await readFile(join(root, 'out/a09-abo-descriptors.jsonl'), 'utf8'))
+      .trim()
+      .split('\n');
+    expect(abo).toHaveLength(2);
+  });
+  async function runBulkDescriptors(
+    root: string,
+    pins: Pins,
+    extra: string[],
+    bulkPins: BulkReviewedPins,
+  ) {
+    const argv = [...descriptorArgs(root, pins), ...extra];
+    const flags = new Map<string, string>();
+    for (let i = 1; i < argv.length; i += 2) flags.set(argv[i]!, argv[i + 1]!);
+    const take = (key: string, optional = false): string => {
+      const value = flags.get(key);
+      flags.delete(key);
+      if (!value && !optional) throw new Error('missing_cli_flag');
+      return value ?? '';
+    };
+    const base = resolve(take('--root'));
+    return runA09Mode(
+      'a09-descriptors',
+      {
+        root: base,
+        take,
+        finishFlags: () => {
+          if (flags.size) throw new Error('unknown_cli_flags');
+        },
+        load: async () => {
+          throw new Error('unused');
+        },
+      },
+      A09_REVIEWED_PINS,
+      bulkPins,
+    );
+  }
+  it('requires --profile bulk-abo-1 with --additions and forbids it without', async () => {
+    const t = await bulkTree();
+    const run = async (extra: string[]) => {
+      await rm(join(t.root, 'p'), { recursive: true, force: true });
+      await mkdir(join(t.root, 'p'));
+      return runBulkDry(await dryRunArgs(t.root, t.bundle, 'p', { ...SEL, extra }), t.root, t.pins);
+    };
+    await expect(run(without(t.additionsArgs, '--profile'))).rejects.toThrow('profile_required');
+    const profileIndex = t.additionsArgs.indexOf('--profile') + 1;
+    for (const bad of ['strict', 'bulk', 'Bulk-ABO-1', 'bulk-abo-2']) {
+      const argv = [...t.additionsArgs];
+      argv[profileIndex] = bad;
+      await expect(run(argv), bad).rejects.toThrow('gate_profile_unknown');
+    }
+    await expect(run(['--profile', 'bulk-abo-1'])).rejects.toThrow('profile_requires_additions');
+    await expect(run(['--profile', 'other'])).rejects.toThrow('gate_profile_unknown');
+    for (const flag of [
+      '--additions-manifest-sha256',
+      '--additions-completed-sha256',
+      '--additions-sibling-of-seeded',
+    ])
+      await expect(run(without(t.additionsArgs, flag)), flag).rejects.toThrow('missing_cli_flag');
+  });
+  it('fails closed on unset or wrong pins, a wrong bundle pin and overlapping directories', async () => {
+    const t = await bulkTree();
+    const dry = async (extra: string[], pins: BulkReviewedPins | undefined) => {
+      await rm(join(t.root, 'q'), { recursive: true, force: true });
+      await mkdir(join(t.root, 'q'));
+      return runBulkDry(await dryRunArgs(t.root, t.bundle, 'q', { ...SEL, extra }), t.root, pins);
+    };
+    await expect(dry(t.additionsArgs, undefined)).rejects.toThrow('bulk_pins_unset');
+    await expect(dry(t.additionsArgs, { ...t.pins, policySha256: sha256('x') })).rejects.toThrow(
+      'additions_policy_pin_mismatch',
+    );
+    await expect(dry(t.additionsArgs, { ...t.pins, candidateCount: 2 })).rejects.toThrow(
+      'additions_count_mismatch',
+    );
+    const wrong = [...t.additionsArgs];
+    wrong[wrong.indexOf('--additions-manifest-sha256') + 1] = sha256('not the pin');
+    await expect(dry(wrong, t.pins)).rejects.toThrow('a09_manifest_pin_mismatch');
+    const overlap = [...t.additionsArgs];
+    overlap[1] = FINAL;
+    await expect(dry(overlap, t.pins)).rejects.toThrow('a09_additions_dir_overlap');
+    await writeFile(join(t.root, ADDITIONS, 'SUMMARY.json'), '{}');
+    await expect(dry(t.additionsArgs, t.pins)).rejects.toThrow('hash_mismatch');
+  });
+  it('runs the frozen revision-4 selection and families file (run 2) and refuses mismatches', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const t = await bulkTree();
+    const { root } = t;
+    await mkdir(join(root, 'run1'));
+    expect(
+      await runBulkDry(
+        await dryRunArgs(root, t.bundle, 'run1', { ...SEL, extra: t.additionsArgs }),
+        root,
+        t.pins,
+      ),
+    ).toBe(0);
+    // Run 1's report is padded above the 32 MiB cap of ordinary reads (F1): the real one is about 30 MB
+    // at 7.3k synthetic records and grows with real records, so it must be read with the large cap.
+    const run1Real = JSON.parse(await readFile(join(root, 'run1/report.json'), 'utf8'));
+    const padded = (extra: object = {}) =>
+      Buffer.from(JSON.stringify({ ...run1Real, ...extra, padding: 'x'.repeat(33 * 1024 * 1024) }));
+    const run1Report = padded();
+    await put(root, 'run1/report-large.json', run1Report);
+    expect(run1Report.length).toBeGreaterThan(32 * 1024 * 1024);
+    const r3Sha = await fileSha(root, 'selection-r3b.json');
+    const r4 = {
+      schemaVersion: 1,
+      revision: 'r4-synthetic',
+      sourceArtifacts: [{ path: 'control/selection-r3b.json', sha256: r3Sha, kind: 'selection' }],
+      records: [...t.r3b.records, { source: 'abo', modelId: 'B000000002' }].sort((a, b) =>
+        `${a.source}:${a.modelId}` < `${b.source}:${b.modelId}` ? -1 : 1,
+      ),
+    };
+    const registry = createAboRegistry(ABO_FAMILIES, 'r', { path: 'x', sha256: sha256('x') });
+    const key = (id: string) => registry.families.find((f) => f.members.includes(id))!.familyKey;
+    const families = {
+      schemaVersion: 1,
+      revision: 'r4-families-synthetic',
+      rule: {
+        text: 'anchor = (admitted desc, no front flag/information first, distinct images desc, triangles desc within limits, id asc)',
+      },
+      derivation: { dryRunReportSha256: sha256(run1Report), candidatesSha256: BULK_CANDIDATES_SHA },
+      families: [
+        {
+          productKey: key('B000000001'),
+          anchor: 'abo:model:B000000001',
+          members: ['abo:model:B000000001'],
+        },
+        {
+          productKey: key('B000000002'),
+          anchor: 'abo:model:B000000002',
+          members: ['abo:model:B000000002'],
+        },
+      ].sort((a, b) => (a.productKey < b.productKey ? -1 : 1)),
+      staged: [],
+    };
+    await put(root, 'control/selection-r4-bulk.json', stableJson(r4));
+    await put(root, 'control/selection-r4-families.json', stableJson(families));
+    const pins4: BulkReviewedPins = {
+      ...t.pins,
+      selectionR4BulkSha256: await fileSha(root, 'selection-r4-bulk.json'),
+      selectionR4FamiliesSha256: await fileSha(root, 'selection-r4-families.json'),
+    };
+    const r4Args = [
+      '--selection-r4',
+      'control/selection-r4-bulk.json',
+      '--selection-r4-sha256',
+      pins4.selectionR4BulkSha256!,
+      '--selection-r4-families',
+      'control/selection-r4-families.json',
+      '--selection-r4-families-sha256',
+      pins4.selectionR4FamiliesSha256!,
+      '--dry-run-report',
+      'run1/report-large.json',
+    ];
+    await mkdir(join(root, 'run2'));
+    const args2 = await dryRunArgs(root, t.bundle, 'run2', {
+      ...SEL,
+      extra: [...t.additionsArgs, ...r4Args],
+    });
+    expect(await runBulkDry(args2, root, pins4)).toBe(0);
+    const report2 = JSON.parse(await readFile(join(root, 'run2/report.json'), 'utf8'));
+    expect(report2.gate.selectedCount).toBe(t.r3b.records.length + 1);
+    expect(report2.gate.seedAdmissible).toBe(true);
+    expect(report2.selectionR4).toMatchObject({ families: 2, staged: 0 });
+    // The 267-style strict records are byte-identical between run 1 and run 2.
+    const report1 = run1Real;
+    for (const id of ['abo:B000000001', 'renoda-fixture:panel-radiator-600'])
+      expect(report2.gate.records.find((r: { id: string }) => r.id === id)).toEqual(
+        report1.gate.records.find((r: { id: string }) => r.id === id),
+      );
+    const rerun = async (flags: string[], pins: BulkReviewedPins, out: string) => {
+      await mkdir(join(root, out));
+      return runBulkDry(
+        await dryRunArgs(root, t.bundle, out, { ...SEL, extra: flags }),
+        root,
+        pins,
+      );
+    };
+    // Pins, flags and consistency all fail closed.
+    await expect(rerun([...t.additionsArgs, ...r4Args], t.pins, 'f1')).rejects.toThrow(
+      'selection_r4_pin_mismatch',
+    );
+    await expect(
+      rerun(
+        [...t.additionsArgs, ...r4Args],
+        { ...pins4, selectionR4FamiliesSha256: sha256('x') },
+        'f2',
+      ),
+    ).rejects.toThrow('selection_r4_families_pin_mismatch');
+    await expect(rerun([...t.additionsArgs, ...r4Args.slice(0, 4)], pins4, 'f3')).rejects.toThrow(
+      'selection_r4_flags_invalid',
+    );
+    await expect(rerun(r4Args, pins4, 'f4')).rejects.toThrow('selection_r4_flags_invalid');
+    // A report of another bundle (different additions manifest) is refused by content (F10).
+    await put(
+      root,
+      'run1/report-other.json',
+      padded({
+        adapter: {
+          ...run1Real.adapter,
+          bulk: { ...run1Real.adapter.bulk, manifestSha256: sha256('other') },
+        },
+      }),
+    );
+    const otherReport = [...r4Args];
+    otherReport[otherReport.length - 1] = 'run1/report-other.json';
+    await expect(rerun([...t.additionsArgs, ...otherReport], pins4, 'f6')).rejects.toThrow(
+      'selection_r4_report_mismatch',
+    );
+    const staleReport = [...r4Args];
+    staleReport[staleReport.length - 1] = 'run2/report.json';
+    await expect(rerun([...t.additionsArgs, ...staleReport], pins4, 'f5')).rejects.toThrow(
+      'selection_r4_derivation_mismatch',
+    );
+  });
+  it('checks the pins before reading anything and rejects a partial pin set', async () => {
+    const t = await bulkTree();
+    const missingDir = [...t.additionsArgs];
+    missingDir[1] = `${ALIASES.catalog}/does-not-exist`;
+    await mkdir(join(t.root, 'e'));
+    const args = await dryRunArgs(t.root, t.bundle, 'e', { ...SEL, extra: missingDir });
+    // Unset pins fail before the (missing) bundle directory is even listed.
+    await expect(runBulkDry(args, t.root, undefined)).rejects.toThrow('bulk_pins_unset');
+    await rm(join(t.root, 'e'), { recursive: true });
+    await mkdir(join(t.root, 'e'));
+    await expect(runBulkDry(args, t.root, { ...t.pins, candidateCount: null })).rejects.toThrow(
+      'bulk_pins_invalid',
+    );
   });
 });

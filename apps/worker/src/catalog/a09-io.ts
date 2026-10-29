@@ -17,11 +17,13 @@ import {
   sha256,
   stableJson,
   WORKER_MOBILE_SOURCES,
+  type A09AdditionsInput,
   type A09Aliases,
   type A09FinalBundle,
   type A09FinalFile,
   type A09Record,
   type A09SupplementInput,
+  type BulkReviewedPins,
   type MergedA09Final,
   type ParsedA09Final,
 } from '@keyif/catalog-manifest';
@@ -31,6 +33,13 @@ import { Descriptor, type InspectionDescriptor } from './descriptor.js';
 
 /** A's builder caps every read at 32 MiB; B uses the same bound. */
 export const A09_READ_CAP = 32 * 1024 * 1024;
+/**
+ * CV2-05f1b: the additions bundle holds ~7,300 records of about 5 KB each (≈ 37 MB measured on the
+ * synthetic golden record shape), above A's 32 MiB cap, so its own reads use this larger bound.
+ */
+export const A09_ADDITIONS_READ_CAP = 256 * 1024 * 1024;
+/** Read bound for run-1's report and the inspector facts of the bulk run (both exceed 32 MiB at scale). */
+export const A09_LARGE_READ_CAP = A09_ADDITIONS_READ_CAP;
 const COMPLETED = 'COMPLETED.json';
 
 /** Lists a directory beneath the root without following any symlink component. */
@@ -56,6 +65,17 @@ export interface A09VerifyOptions {
   completedSha256: string;
   /** CV2-05a7b: the supplement bundle and the committed base expectations (root-relative). */
   supplement?: A09SupplementOptions;
+  /** CV2-05f1b: the bulk additions bundle (profile `bulk-abo-1`) and its pinned side file. */
+  additions?: A09AdditionsOptions;
+}
+export interface A09AdditionsOptions {
+  finalDir: string;
+  manifestSha256: string;
+  completedSha256: string;
+  /** Root-relative path of `sibling_of_seeded.json`. */
+  siblingOfSeeded: string;
+  /** Tests inject synthetic pins; the CLI never passes this (defaults to `BULK_REVIEWED_PINS`). */
+  pins?: BulkReviewedPins;
 }
 export interface A09SupplementOptions {
   finalDir: string;
@@ -67,6 +87,7 @@ export interface A09VerifyResult {
   parsed: MergedA09Final;
   bundle: A09FinalBundle;
   supplement?: A09SupplementInput;
+  additions?: A09AdditionsInput;
   verification: Map<string, { sha256: string } | { error: string }>;
   rows: { path: string; expected: string; actual?: string; error?: string }[];
 }
@@ -77,12 +98,12 @@ async function readBundleDir(
   dir: string,
   manifestSha256: string,
   completedSha256: string,
+  readCap: number = A09_READ_CAP,
 ): Promise<A09FinalBundle> {
   const entries = await listUnderRoot(root, dir);
   if (stableJson(entries) !== stableJson([...A09_FINAL_FILES, COMPLETED].sort(byteCompare)))
     throw new Error('a09_unbound_file');
-  const read = (name: string) =>
-    readUnderRoot(root, `${dir}/${name}`, { hardReadCap: A09_READ_CAP });
+  const read = (name: string) => readUnderRoot(root, `${dir}/${name}`, { hardReadCap: readCap });
   const files = {} as Record<A09FinalFile, Uint8Array>;
   for (const name of A09_FINAL_FILES) files[name] = await read(name);
   return { completed: await read(COMPLETED), completedSha256, files, manifestSha256 };
@@ -97,6 +118,7 @@ export async function parseA09FinalDir(options: Omit<A09VerifyOptions, 'aliases'
   parsed: MergedA09Final;
   bundle: A09FinalBundle;
   supplement?: A09SupplementInput;
+  additions?: A09AdditionsInput;
   finalDirs: string[];
 }> {
   const finalDir = normalizedPath(options.root, options.finalDir);
@@ -106,29 +128,55 @@ export async function parseA09FinalDir(options: Omit<A09VerifyOptions, 'aliases'
     options.manifestSha256,
     options.completedSha256,
   );
-  if (!options.supplement)
-    return { parsed: parseA09Bundles(bundle), bundle, finalDirs: [finalDir] };
-  const supplementDir = normalizedPath(options.root, options.supplement.finalDir);
-  if (pathWithin(supplementDir, finalDir) || pathWithin(finalDir, supplementDir))
-    throw new Error('a09_supplement_dir_overlap');
-  const supplement: A09SupplementInput = {
-    bundle: await readBundleDir(
-      options.root,
-      supplementDir,
-      options.supplement.manifestSha256,
-      options.supplement.completedSha256,
-    ),
-    expectations: await readUnderRoot(
-      options.root,
-      normalizedPath(options.root, options.supplement.expectations),
-      { hardReadCap: 1024 * 1024 },
-    ),
-  };
+  const finalDirs = [finalDir];
+  let supplement: A09SupplementInput | undefined;
+  if (options.supplement) {
+    const supplementDir = normalizedPath(options.root, options.supplement.finalDir);
+    if (pathWithin(supplementDir, finalDir) || pathWithin(finalDir, supplementDir))
+      throw new Error('a09_supplement_dir_overlap');
+    supplement = {
+      bundle: await readBundleDir(
+        options.root,
+        supplementDir,
+        options.supplement.manifestSha256,
+        options.supplement.completedSha256,
+      ),
+      expectations: await readUnderRoot(
+        options.root,
+        normalizedPath(options.root, options.supplement.expectations),
+        { hardReadCap: 1024 * 1024 },
+      ),
+    };
+    finalDirs.push(supplementDir);
+  }
+  let additions: A09AdditionsInput | undefined;
+  if (options.additions) {
+    const additionsDir = normalizedPath(options.root, options.additions.finalDir);
+    if (finalDirs.some((dir) => pathWithin(additionsDir, dir) || pathWithin(dir, additionsDir)))
+      throw new Error('a09_additions_dir_overlap');
+    additions = {
+      bundle: await readBundleDir(
+        options.root,
+        additionsDir,
+        options.additions.manifestSha256,
+        options.additions.completedSha256,
+        A09_ADDITIONS_READ_CAP,
+      ),
+      siblingOfSeeded: await readUnderRoot(
+        options.root,
+        normalizedPath(options.root, options.additions.siblingOfSeeded),
+        { hardReadCap: 4 * 1024 * 1024 },
+      ),
+      ...(options.additions.pins ? { pins: options.additions.pins } : {}),
+    };
+    finalDirs.push(additionsDir);
+  }
   return {
-    parsed: parseA09Bundles(bundle, supplement),
+    parsed: parseA09Bundles(bundle, supplement, additions),
     bundle,
-    supplement,
-    finalDirs: [finalDir, supplementDir],
+    ...(supplement ? { supplement } : {}),
+    ...(additions ? { additions } : {}),
+    finalDirs,
   };
 }
 
@@ -138,7 +186,7 @@ export async function parseA09FinalDir(options: Omit<A09VerifyOptions, 'aliases'
  * returned so the adapter blocks only the affected records.
  */
 export async function verifyA09Final(options: A09VerifyOptions): Promise<A09VerifyResult> {
-  const { parsed, bundle, supplement, finalDirs } = await parseA09FinalDir(options);
+  const { parsed, bundle, supplement, additions, finalDirs } = await parseA09FinalDir(options);
   const verification = new Map<string, { sha256: string } | { error: string }>();
   const rows: A09VerifyResult['rows'] = [];
   const refs = [...a09ExpectedRefs(parsed.records)];
@@ -165,7 +213,14 @@ export async function verifyA09Final(options: A09VerifyOptions): Promise<A09Veri
       rows.push({ path: key, expected: ref.sha256, error: code });
     }
   }
-  return { parsed, bundle, ...(supplement ? { supplement } : {}), verification, rows };
+  return {
+    parsed,
+    bundle,
+    ...(supplement ? { supplement } : {}),
+    ...(additions ? { additions } : {}),
+    verification,
+    rows,
+  };
 }
 
 /**
@@ -226,6 +281,15 @@ export function a09Descriptors(records: A09Record[], aliases: A09Aliases): Inspe
   });
 }
 
+const additionsSummary = (info: NonNullable<MergedA09Final['additions']>) => ({
+  manifestSha256: info.manifestSha256,
+  completedSha256: info.completedSha256,
+  policySha256: info.policySha256,
+  candidatesSha256: info.candidatesSha256,
+  count: info.count,
+  statuses: info.statuses,
+  siblingsOfSeeded: info.siblingModelIds.length,
+});
 export const verificationReport = (result: A09VerifyResult) =>
   stableJson({
     schema: 'keyif.a09-verification/1',
@@ -233,6 +297,7 @@ export const verificationReport = (result: A09VerifyResult) =>
     completedSha256: result.parsed.hashes.completed,
     finalFiles: result.parsed.hashes.files,
     supplement: result.parsed.supplement,
+    ...(result.parsed.additions ? { additions: additionsSummary(result.parsed.additions) } : {}),
     references: result.rows,
     failed: result.rows.filter((row) => row.error).map((row) => row.path),
   });

@@ -161,7 +161,7 @@ export class AdminTeamController {
     }
     await this.audit.record({ actorId: admin.id, action: 'admin.export', targetType: 'admin', targetId: 'team', metadata: { rows: members.length } });
     res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', 'attachment; filename="keyif-admin-yetkileri.csv"');
+    res.setHeader('content-disposition', 'attachment; filename="renoda-admin-yetkileri.csv"');
     res.send(CSV_BOM + lines.join(''));
   }
 

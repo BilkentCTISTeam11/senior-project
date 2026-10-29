@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
+import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
 import { ToastViewport } from '../components/ui/Toast';
@@ -40,8 +41,8 @@ export function AppLayout() {
       <header className="sticky top-0 z-20 hidden border-b border-ink-200 bg-ink-50/95 backdrop-blur md:block">
         <div className="mx-auto flex h-[72px] w-full max-w-[1920px] items-center gap-8 px-8">
           <div className="flex flex-1 items-center gap-3">
-            <NavLink to="/" className="shrink-0 text-3xl font-bold tracking-tight text-emerald-500">
-              {t('app.name')}
+            <NavLink to="/" aria-label={t('app.name')} className="shrink-0 text-emerald-600">
+              <RenodaLogo size="lg" />
             </NavLink>
             <LocationPicker />
           </div>
@@ -96,8 +97,8 @@ export function AppLayout() {
       {/* Mobile: compact top bar, logo only — primary nav lives in the bottom tab bar below. */}
       <header className="sticky top-0 z-20 border-b border-ink-200 bg-ink-50/90 backdrop-blur md:hidden">
         <div className="mx-auto flex h-14 w-full items-center px-4">
-          <NavLink to="/" className="text-lg font-bold tracking-tight text-emerald-500">
-            {t('app.name')}
+          <NavLink to="/" aria-label={t('app.name')} className="text-emerald-600">
+            <RenodaLogo size="md" />
           </NavLink>
           <div className="ml-auto flex items-center gap-2">
             <NavLink

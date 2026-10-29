@@ -19,7 +19,7 @@ export interface VendorDocumentsOverview {
   maxDocuments: number;
   /** Uploads and removals are allowed only while the application is pending. */
   editable: boolean;
-  /** Set when the Keyif team asked for (more) documents. */
+  /** Set when the Renoda team asked for (more) documents. */
   request: { at: string; note: string | null } | null;
 }
 

@@ -1870,10 +1870,10 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
       // Rerun is all-NOOP, no mirror traffic needed, no new batch.
       const rerunPlan = last(await cli(['local-seed', ...sa], local, seedDeps));
       expect(rerunPlan.counts).toEqual({ CREATE: 0, NOOP: 3, CONFLICT: 0, BLOCK: 0 });
-      // The embedded (real) metadata is not generated yet: the CLI says so instead of guessing.
-      // (it throws before any connection is opened, so no database is touched).
+      // The embedded (real) metadata is committed since 21c4318 and loads; this e2e environment is then refused for the
+      // local-catalog profile (it names keyif_catalog) before any connection is opened, so no database is touched.
       await expect(run(['local-seed', '--profile', 'local-catalog'], env(local))).rejects.toThrow(
-        'seed_metadata_unavailable',
+        'unexpected_target',
       );
       // --limit seeds a subset of records only.
       await rollback(db, mutation(last(seeded).batchId, sp));
