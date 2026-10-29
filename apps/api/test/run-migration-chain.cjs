@@ -12,11 +12,12 @@
  *  S1 empty -> head with `migrate deploy` (regression for `type "ProductKind" already exists` when two branches
  *     created the same type); `migrate status` is clean.
  *  S2 base -> head, the live path: the migration directories of the BASE ref (git archive) are deployed, fixtures that are
- *     valid on the base schema (test/fixtures/chain-base.sql) are inserted, then head is deployed. The fixture rows must
+ *     valid on the base schema (test/fixtures/chain-base.sql, versioned with the BASE) are inserted, then head is deployed. The fixture rows must
  *     be byte-identical afterwards and `migrate status` clean. The base is a parameter, so this is a standing job.
  *  S2b fail-closed: the same base with a row that PR #25 accepts but the integrity rules refuse (SURFACE stock) must stop
- *     the head deploy at the preflight with nothing applied, and the standalone live precheck must name the row.
- *  S3 row-level contract on the S1 database: every DB guard users can reach is exercised (kind immutability, spec
+ *     the head deploy at the preflight with nothing applied, and the standalone live precheck must name the row. It skips itself
+ *     (retired) when the base already carries `products_surface_commercial`, i.e. once the integrity migration is on the base.
+ *  S3 row-level contract on the S1 database (own head-schema fixture test/fixtures/chain-head.sql): every DB guard users can reach is exercised (kind immutability, spec
  *     consistency at commit, object-only associations, commercial shape, dimensions, targets, paint, delete guard,
  *     content version), including an autocommit SURFACE insert, which must be refused.
  *  S4 drift: `prisma migrate diff --from-migrations ... --to-schema ... --exit-code` through a shadow database
@@ -204,6 +205,10 @@ async function s2b(base) {
     await client.query(readFileSync(join(__dirname, 'fixtures/chain-base.sql'), 'utf8'));
     const hasSpecs = (await client.query("SELECT to_regclass('public.product_surface_specs') AS r")).rows[0].r;
     if (!hasSpecs) { record('S2b fail-closed on a violating base row', 'skip', 'the base has no surface spec table'); return; }
+    // This scenario retires itself: once the base carries the integrity rules (after the migration reached main) the
+    // violating UPDATE below is refused by the base itself, so there is nothing left for the head deploy to prove.
+    const guarded = (await client.query("SELECT count(*)::int AS n FROM pg_constraint WHERE conname = 'products_surface_commercial'")).rows[0].n;
+    if (guarded > 0) { record('S2b fail-closed on a violating base row', 'skip', 'the base already carries the integrity rules (retired scenario)'); return; }
     await client.query("UPDATE products SET stock = 3 WHERE id = 'chain-surf'"); // valid for PR #25, refused by products_surface_commercial
     const precheck = readFileSync(join(apiRoot, 'prisma/preconditions/20261027213000_surface_integrity.precheck.sql'), 'utf8');
     let precheckMessage = '';
@@ -260,7 +265,7 @@ async function s3(name) {
   const refused = async (...args) => { await expectRefused(client, ...args); count++; };
   const accepted = async (...args) => { await expectAccepted(client, ...args); count++; };
   try {
-    await client.query(readFileSync(join(__dirname, 'fixtures/chain-base.sql'), 'utf8'));
+    await client.query(readFileSync(join(__dirname, 'fixtures/chain-head.sql'), 'utf8'));
     // identity
     await refused('kind SURFACE -> OBJECT', ["UPDATE products SET kind = 'OBJECT' WHERE id = 'chain-surf'"], 'products_kind_immutable');
     await refused('kind OBJECT -> SURFACE', ["UPDATE products SET kind = 'SURFACE' WHERE id = 'chain-obj'"], 'products_kind_immutable');

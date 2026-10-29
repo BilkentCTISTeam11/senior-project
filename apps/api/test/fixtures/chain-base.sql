@@ -2,7 +2,7 @@
 -- This file is versioned with the BASE schema: it must run on the schema of the PR base (the live schema), and only uses
 -- columns that exist there. It never names a head-only object. Tables the base may not have yet (the surface and opening
 -- spec tables of PR #25) are used only when they exist, so the same file serves an older base as well.
--- The scenario applies the head migrations afterwards and proves that every row below survives untouched.
+-- Do not reuse this file for the head schema (S3 has chain-head.sql). The scenario applies the head migrations afterwards and proves that every row below survives untouched.
 DO $$
 DECLARE
   has_specs boolean := to_regclass('public.product_surface_specs') IS NOT NULL AND to_regclass('public.product_opening_specs') IS NOT NULL;
