@@ -65,8 +65,11 @@ export async function snapshot(
     `SELECT id FROM plan_definitions WHERE code='vendor_free' ${locked ? 'FOR SHARE' : ''}`,
   );
   const products = await client.query('SELECT product_key,product_id FROM catalog_source_products');
+  // Anchor models only (CV2-05v-6a): a model whose own product is its source product's product. The models of
+  // attached family siblings (`m.product_id <> p.product_id`) belong to the attach snapshot; the seed/bulk planner
+  // would otherwise report every anchor as `family_has_unseen_child` the moment a sibling exists.
   const models = await client.query(
-    'SELECT m.model_key,m.record_sha256,p.product_key FROM catalog_source_models m JOIN catalog_source_products p ON p.id=m.source_product_id',
+    'SELECT m.model_key,m.record_sha256,p.product_key FROM catalog_source_models m JOIN catalog_source_products p ON p.id=m.source_product_id WHERE m.product_id=p.product_id',
   );
   const existing = await client.query(
     'SELECT id,slug FROM products WHERE id=ANY($1::text[]) OR slug=ANY($2::text[])',

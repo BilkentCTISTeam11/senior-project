@@ -55,7 +55,11 @@ const sql = (name) => readFileSync(join(migrationRoot, name, 'migration.sql'), '
 const digest = (text) => createHash('sha256').update(text).digest('hex');
 const allMigrations = readMigrationDirectories(migrationRoot).map((d) => d.name).sort();
 if (!allMigrations.includes(MIGRATION)) throw new Error('Migration directory missing');
-const prior = allMigrations.filter((m) => m !== MIGRATION);
+// Migrations that sort after the one under test (CV2-05v-6a onwards) are never applied to the scratch database (some of them
+// depend on the family tables), are not part of "prior", and a pending one is not a problem of this runner; the e2e
+// `prisma migrate deploy` of phase 3 still applies whatever is pending, as before.
+const prior = allMigrations.filter((m) => m < MIGRATION);
+const later = allMigrations.filter((m) => m > MIGRATION);
 
 // Operator reset / rollback script (transactional, refuses to destroy family data, keeps _prisma_migrations consistent).
 // Run only before any family data exists; DROP TRIGGER on products needs a short ACCESS-level lock, so run it with the importer idle.
@@ -135,8 +139,10 @@ function snapshotDiff(a, b) {
 }
 
 async function copyData(from, to) {
+  // Only tables the scratch database has (it is built from the migrations before this one; e2e may carry later tables too).
+  const scratchTables = new Set((await to.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map((r) => r.tablename));
   const tables = (await from.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations' ORDER BY tablename")).rows.map((r) => r.tablename)
-    .filter((t) => !NEW_TABLES.includes(t));
+    .filter((t) => !NEW_TABLES.includes(t) && scratchTables.has(t));
   await to.query("SET session_replication_role = 'replica'"); // superuser: FK/trigger-free bulk copy into the scratch DB only
   // Migrations seed reference rows (categories, plans, ...); e2e is the authoritative copy, so start from empty tables.
   await to.query(`TRUNCATE ${tables.map((t) => `"${t}"`).join(', ')}`);
@@ -165,7 +171,9 @@ async function historyCheck(client, allowPending) {
   const dirs = readMigrationDirectories(migrationRoot);
   const problems = migrationHistoryProblems(rows, dirs);
   const expected = `pending migration (no successful row): ${MIGRATION}`;
-  return { problems: allowPending ? problems.filter((p) => p !== expected) : problems, newMigrationApplied: !problems.includes(expected) };
+  const laterPending = later.map((m) => `pending migration (no successful row): ${m}`);
+  const ignored = (p) => laterPending.includes(p) || (allowPending && p === expected);
+  return { problems: problems.filter((p) => !ignored(p)), newMigrationApplied: !problems.includes(expected) };
 }
 
 (async () => {
@@ -240,7 +248,10 @@ async function historyCheck(client, allowPending) {
     await scratch.end(); scratch = undefined;
 
     // ---- Phase 3: e2e -----------------------------------------------------------------------------------------------
-    const e2eBefore = await fingerprint(e2e, NEW_TABLES);
+    // `prisma migrate deploy` below also applies later migrations (20261030090000 adds a column to catalog_source_models and a table):
+    // the provenance tables they change are proven by their own runner (run-catalog-family-provenance.cjs), not here.
+    const LATER_TOUCHED = ['catalog_source_models', 'catalog_source_families'];
+    const e2eBefore = await fingerprint(e2e, [...NEW_TABLES, ...LATER_TOUCHED]);
     if (!pre.newMigrationApplied) {
       const env = { PATH: input.PATH, HOME: input.HOME, TMPDIR: input.TMPDIR, DATABASE_URL: e2eUrl, PRISMA_HIDE_UPDATE_MESSAGE: '1', CHECKPOINT_DISABLE: '1' };
       const migrate = spawnSync('pnpm', ['--filter', '@keyif/api', 'exec', 'prisma', 'migrate', 'deploy'], { cwd: repoRoot, env, encoding: 'utf8' });
@@ -248,7 +259,7 @@ async function historyCheck(client, allowPending) {
       evidence.e2eMigrateDeployExit = migrate.status;
       if (migrate.status !== 0) throw new Error(`E2E migration failed (exit ${migrate.status}); see migrate-deploy-e2e.log`);
     } else evidence.e2eMigrateDeployExit = 'skipped (already applied)';
-    const e2eAfter = await fingerprint(e2e, NEW_TABLES);
+    const e2eAfter = await fingerprint(e2e, [...NEW_TABLES, ...LATER_TOUCHED]);
     const e2eBeforeNoNew = Object.fromEntries(Object.entries(e2eBefore).filter(([t]) => !NEW_TABLES.includes(t)));
     evidence.e2eMigration = { tables: Object.keys(e2eAfter).length, existingTablesEqual: JSON.stringify(e2eBeforeNoNew) === JSON.stringify(e2eAfter), perTableBefore: e2eBeforeNoNew };
     if (!evidence.e2eMigration.existingTablesEqual) throw new Error('E2E existing table fingerprints changed around the migration');

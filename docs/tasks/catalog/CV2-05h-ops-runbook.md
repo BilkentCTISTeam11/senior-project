@@ -213,6 +213,16 @@ The 45 legacy Kenney objects are `products/<slug>/<file>`.
 Only with the owner's go, after 1.5 printed `G-D1 GO/NO-GO: GO.`: `infra/deploy.sh origin/main`. It builds the images with `GIT_SHA` baked in, runs `migrate` and restarts the stack. If it fails at a migration, follow
 the failure recovery in `CV2-03c-validation.md` ("If it fails").
 
+**Lock timeout of `20261030090000_catalog_family_provenance` (CV2-05v-6a).** The migration runs in one transaction and starts with `SET LOCAL lock_timeout = '10s'`; the foreign keys it adds take SHARE ROW EXCLUSIVE on `products`, so a long write transaction on `products` makes it fail with `55P03 canceling statement due to lock timeout`. Nothing is applied (no column, no table), the old stack keeps serving (`migrate` has `restart: 'no'` and `api` waits for it), and `deploy.sh` fails visibly. Prisma, however, keeps a started-but-unfinished row in `_prisma_migrations`, and **every later `migrate deploy` is refused** (P3009) until that row is resolved. Recovery, through the migrate container with the production env (no sudo, no manual SQL):
+
+```bash
+c run --rm --no-deps -T migrate npx prisma migrate resolve --rolled-back 20261030090000_catalog_family_provenance
+# then wait for a quiet moment (no long write transactions on products) and redeploy:
+infra/deploy.sh origin/main
+```
+
+Check beforehand with the `long_transactions` query of 1.2 (it must be 0). Do **not** set `PGOPTIONS='-c lock_timeout=...'` for this migration: its own `SET LOCAL lock_timeout = '10s'` runs later and wins, so the variable has no effect on it (it only bounds the 05v-1 migration `20261029110000_product_families`, which sets none, if that one is still pending). The `migrate deploy` rehearsal of 1.5 should also be run once with a second session holding an open write on `products` to see the failure and the recovery, if time allows.
+
 ### 2.1 Bootstrap the fresh live database (after the deploy, before anything else; **untested on the server**)
 
 **Why.** A database that has only had `prisma migrate deploy` has categories, placement rules, placement types and policies (all from migrations) but **no plan definitions**. Registration then answers 500

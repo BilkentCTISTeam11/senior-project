@@ -54,10 +54,15 @@ const MODEL_CREDIT_COLUMNS = Prisma.sql`
   sm.photo_provenance ->> 'sourceUrl' AS photo_source_url,
   sm.photo_provenance ->> 'changes' AS photo_changes`;
 
+/**
+ * A model row names its own product (`sm.product_id`, CV2-05v-6a): the anchor model its anchor, an attached family sibling
+ * its sibling. Joining through the source product instead would show the anchor page every sibling's credit and the
+ * sibling page none (CC BY attribution). `sp` is still the source product (source name, family key).
+ */
 const PUBLIC_PROVENANCE_FROM = Prisma.sql`
   FROM catalog_source_models sm
   JOIN catalog_source_products sp ON sp.id = sm.source_product_id
-  JOIN products p ON p.id = sp.product_id
+  JOIN products p ON p.id = sm.product_id
   JOIN vendor_profiles v ON v.id = p.vendor_id`;
 
 @Injectable()

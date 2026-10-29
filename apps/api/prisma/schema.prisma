@@ -664,6 +664,10 @@ model Product {
   /// The bundles this product is a member of.
   memberOfBundles BundleMember[]     @relation("MemberOfBundles")
   catalogSourceProduct CatalogSourceProduct?
+  /// CV2-05v-6a: the provenance model row of this product (anchor model or attached sibling model); at most one.
+  catalogSourceModel   CatalogSourceModel?
+  /// CV2-05v-6a: set when this product is the anchor of a family created by an importer batch.
+  catalogSourceFamily  CatalogSourceFamily?
   /// CV2-05v-1: membership of a product family (colour/size sibling set); at most one, absent for standalone products.
   familyMember         ProductFamilyMember?
 
@@ -697,6 +701,8 @@ model ProductFamily {
 
   vendor  VendorProfile         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   members ProductFamilyMember[]
+  /// CV2-05v-6a: the importer batch that created this family, when it was imported.
+  source  CatalogSourceFamily?
 
   @@index([vendorId])
   @@map("product_families")
@@ -1682,6 +1688,7 @@ model CatalogImportBatch {
   vendors  CatalogImportVendor[]
   products CatalogSourceProduct[]
   models   CatalogSourceModel[]
+  families CatalogSourceFamily[]
 
   @@map("catalog_import_batches")
 }
@@ -1712,8 +1719,11 @@ model CatalogSourceProduct {
   batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
   product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
   models  CatalogSourceModel[]
+  families CatalogSourceFamily[]
 
   @@unique([source, productKey])
+  /// CV2-05v-6a: backs the composite FK of catalog_source_families (key and anchor name the same source product).
+  @@unique([source, productKey, productId], map: "catalog_source_products_key_product_idx")
   @@index([batchId], map: "catalog_source_products_batch_idx")
   @@map("catalog_source_products")
 }
@@ -1722,6 +1732,9 @@ model CatalogSourceModel {
   id              String  @id
   batchId         String  @map("batch_id")
   sourceProductId String  @map("source_product_id")
+  /// CV2-05v-6a: the product this model belongs to. An anchor model: its source product's product; an attached
+  /// sibling model: the sibling product. Several models may share one source product (the family's anchor).
+  productId       String  @unique @map("product_id")
   modelKey        String  @unique @map("model_key")
   upstreamItemId  String? @map("upstream_item_id")
   assetId         String  @unique @map("asset_id")
@@ -1743,10 +1756,32 @@ model CatalogSourceModel {
   batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
   sourceProduct CatalogSourceProduct @relation(fields: [sourceProductId], references: [id], onDelete: Restrict)
   asset         Asset3D              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  product       Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
   images        CatalogSourceImage[]
 
   @@index([batchId], map: "catalog_source_models_batch_idx")
+  @@index([sourceProductId], map: "catalog_source_models_source_product_idx")
   @@map("catalog_source_models")
+}
+
+/// CV2-05v-6a: which batch created which family (insert-only). The anchor is the source product's product.
+model CatalogSourceFamily {
+  id              String   @id
+  batchId         String   @map("batch_id")
+  source          String
+  productKey      String   @map("product_key")
+  familyId        String   @unique @map("family_id")
+  anchorProductId String   @unique @map("anchor_product_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  family        ProductFamily        @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  anchor        Product              @relation(fields: [anchorProductId], references: [id], onDelete: Restrict)
+  sourceProduct CatalogSourceProduct @relation(fields: [source, productKey, anchorProductId], references: [source, productKey, productId], onDelete: Restrict, map: "catalog_source_families_source_key_anchor_fkey")
+
+  @@unique([source, productKey])
+  @@index([batchId], map: "catalog_source_families_batch_idx")
+  @@map("catalog_source_families")
 }
 
 model CatalogSourceImage {

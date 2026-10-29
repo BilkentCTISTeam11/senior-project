@@ -42,6 +42,8 @@ describe('catalog credits (CV2-05g)', () => {
     takenDown: `taken-${stamp}`,
     unapproved: `unapproved-${stamp}`,
     multi: `multi-${stamp}`,
+    sibling: `multi-sibling-${stamp}`,
+    hiddenSibling: `multi-hidden-sibling-${stamp}`,
   };
   const PRIVATE = [
     'PRIVATE-NAME-MUST-NOT-LEAK',
@@ -76,6 +78,10 @@ describe('catalog credits (CV2-05g)', () => {
       },
     });
 
+  /**
+   * `productId` is the product the model belongs to (`catalog_source_models.product_id`, unique). A family sibling passes
+   * the anchor's source product as `existingSourceProductId`: its model then names the sibling, not the anchor.
+   */
   async function addProvenance(
     productId: string,
     source: string,
@@ -101,9 +107,9 @@ describe('catalog credits (CV2-05g)', () => {
       photoProvenance: photo,
     });
     await t.prisma
-      .$executeRaw`INSERT INTO catalog_source_models (id, batch_id, source_product_id, model_key, asset_id, category_slug, mount,
+      .$executeRaw`INSERT INTO catalog_source_models (id, batch_id, source_product_id, product_id, model_key, asset_id, category_slug, mount,
         record_sha256, private_name, licence, attribution, licence_id, licence_url, author, changes, photo_provenance, scale_evidence, derivation)
-      VALUES (${smId}, ${batchId}, ${spId}, ${`${source}:model:${stamp}-${smId.slice(0, 8)}`}, ${assetId}, 'x', 'floor', ${RECORD_SHA},
+      VALUES (${smId}, ${batchId}, ${spId}, ${productId}, ${`${source}:model:${stamp}-${smId.slice(0, 8)}`}, ${assetId}, 'x', 'floor', ${RECORD_SHA},
         ${'PRIVATE-NAME-MUST-NOT-LEAK'}, ${licence}::jsonb, ${String(model.attribution)}, ${String(model.id)}, ${String(model.termsUrl)},
         ${String(model.author)}, ${String(model.changes)}, ${photo ? JSON.stringify(photo) : null}::jsonb, 'PRIVATE-SCALE-EVIDENCE', '{"receipt":"PRIVATE-RECEIPT"}'::jsonb)`;
     ids.models.push(smId);
@@ -181,8 +187,20 @@ describe('catalog credits (CV2-05g)', () => {
     const takenDown = await makeProduct(ids.vendorOff, slugs.takenDown, 'ACTIVE', new Date());
     const unapproved = await makeProduct(ids.vendorPending, slugs.unapproved);
     const multi = await makeProduct(ids.vendorOn, slugs.multi);
-    ids.productIds = { abo: abo.id, plain: plain.id };
-    ids.products.push(abo.id, sam.id, plain.id, hidden.id, takenDown.id, unapproved.id, multi.id);
+    const sibling = await makeProduct(ids.vendorOn, slugs.sibling);
+    const hiddenSibling = await makeProduct(ids.vendorOn, slugs.hiddenSibling, 'INACTIVE');
+    ids.productIds = { abo: abo.id, plain: plain.id, multi: multi.id, sibling: sibling.id };
+    ids.products.push(
+      abo.id,
+      sam.id,
+      plain.id,
+      hidden.id,
+      takenDown.id,
+      unapproved.id,
+      multi.id,
+      sibling.id,
+      hiddenSibling.id,
+    );
 
     const cc4 = 'https://creativecommons.org/licenses/by/4.0/';
     await addProvenance(
@@ -251,12 +269,31 @@ describe('catalog credits (CV2-05g)', () => {
     };
     for (const hiddenProduct of [hidden, takenDown, unapproved])
       await addProvenance(hiddenProduct.id, 'renoda-fixture', plainModel, null, []);
-    // A family with two models (one source product, two assets): both are credited.
-    const family = await addProvenance(multi.id, 'renoda-fixture', plainModel, null, []);
+    // A family (CV2-05v-6a): the anchor's source product holds the anchor model AND the models of two attached siblings.
+    // Every model names its own product, so each member page shows exactly its own credit (and its own image credits).
+    const image = (author: string) => ({
+      id: 'CC-BY-4.0',
+      author,
+      changes: 'unmodified',
+      termsUrl: cc4,
+      sourceUrl: `https://amazon-berkeley-objects.s3.amazonaws.com/images/original/${author.toLowerCase().replace(/\W/g, '')}.jpg`,
+      attribution: `${author} — CC-BY-4.0`,
+    });
+    const family = await addProvenance(multi.id, 'renoda-fixture', plainModel, null, [
+      image('Anchor Photo'),
+    ]);
     await addProvenance(
-      multi.id,
+      sibling.id,
       'renoda-fixture',
       { ...plainModel, author: 'Renoda Two' },
+      null,
+      [image('Sibling Photo')],
+      family,
+    );
+    await addProvenance(
+      hiddenSibling.id,
+      'renoda-fixture',
+      { ...plainModel, author: 'Renoda Hidden' },
       null,
       [],
       family,
@@ -327,12 +364,21 @@ describe('catalog credits (CV2-05g)', () => {
     for (const secret of PRIVATE) expect(body).not.toContain(secret);
   });
 
-  it('credits every model of a family with two models', async () => {
-    const res = await t.http().get(`/api/v1/products/${slugs.multi}/credits`).expect(200);
-    expect(res.body.models.map((m: { author: string }) => m.author).sort()).toEqual([
-      'Renoda',
-      'Renoda Two',
+  it("shows each family member exactly its own credit, never a sibling's (F1)", async () => {
+    const anchor = await t.http().get(`/api/v1/products/${slugs.multi}/credits`).expect(200);
+    expect(anchor.body.models.map((m: { author: string }) => m.author)).toEqual(['Renoda']);
+    expect(anchor.body.models[0].images.map((i: { sourceUrl: string }) => i.sourceUrl)).toEqual([
+      expect.stringContaining('anchorphoto'),
     ]);
+    const sibling = await t.http().get(`/api/v1/products/${slugs.sibling}/credits`).expect(200);
+    expect(sibling.body.productSlug).toBe(slugs.sibling);
+    expect(sibling.body.models.map((m: { author: string }) => m.author)).toEqual(['Renoda Two']);
+    expect(sibling.body.models[0].images.map((i: { sourceUrl: string }) => i.sourceUrl)).toEqual([
+      expect.stringContaining('siblingphoto'),
+    ]);
+    // A withdrawn sibling is hidden like any other hidden product and credits nobody else.
+    await t.http().get(`/api/v1/products/${slugs.hiddenSibling}/credits`).expect(404);
+    expect(JSON.stringify([anchor.body, sibling.body])).not.toContain('Renoda Hidden');
   });
 
   it('has no credit lines for a product without provenance and 404s for hidden or unknown products', async () => {
@@ -366,12 +412,32 @@ describe('catalog credits (CV2-05g)', () => {
       expect(all.body.items.some((i: { productSlug: string }) => i.productSlug === slug)).toBe(
         false,
       );
-    expect(
-      all.body.items.filter((i: { productSlug: string }) => i.productSlug === slugs.multi),
-    ).toHaveLength(2);
+    // One line per visible member product, from its own model; the withdrawn sibling has none.
+    const lineOf = (slug: string) =>
+      all.body.items.filter((i: { productSlug: string }) => i.productSlug === slug);
+    expect(lineOf(slugs.multi).map((i: { author: string }) => i.author)).toEqual(['Renoda']);
+    expect(lineOf(slugs.sibling).map((i: { author: string }) => i.author)).toEqual(['Renoda Two']);
+    expect(lineOf(slugs.hiddenSibling)).toEqual([]);
+    expect(JSON.stringify(all.body.items)).not.toContain('Renoda Hidden');
     expect(group.attribution).toBe(
       'Generated with fal-ai/sam-3/3d-objects; source photos credited per product',
     );
+    // productCount counts distinct visible products (an anchor and its sibling are two), not model rows or source products.
+    const fixtureGroup = all.body.groups.find(
+      (g: { licenceId: string; source: string }) =>
+        g.licenceId === 'CC0-1.0' && g.source === 'renoda-fixture',
+    );
+    const visibleFixtureProducts = await t.prisma.product.count({
+      where: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        takenDownAt: null,
+        vendor: { status: 'APPROVED' },
+        catalogSourceModel: { licenceId: 'CC0-1.0', sourceProduct: { source: 'renoda-fixture' } },
+      },
+    });
+    expect(visibleFixtureProducts).toBeGreaterThanOrEqual(2);
+    expect(fixtureGroup.productCount).toBe(visibleFixtureProducts);
     expect(all.body.items.some((i: { productSlug: string }) => i.productSlug === slugs.plain)).toBe(
       false,
     );
