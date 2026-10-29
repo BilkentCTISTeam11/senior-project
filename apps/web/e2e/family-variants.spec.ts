@@ -136,6 +136,23 @@ async function savedItems(page: Page, designId: string, auth: Record<string, str
   expect(res.ok()).toBeTruthy();
   return ((await res.json()) as { scene: { items: SavedItem[] } }).scene.items;
 }
+/**
+ * A silent swap (no notice) keeps the variant sheet open on md+ (several options can be tried) and closes it on a phone, where
+ * it covers the viewport. Either way the test ends up with the sheet closed.
+ */
+async function settleSilentSwap(page: Page, project: string, selected: string) {
+  if (project === 'mobile') {
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    return;
+  }
+  const sheet = page.getByRole('dialog', { name: 'Seçenek' });
+  await expect(sheet.getByRole('radio', { name: selected, exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await sheet.getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
 async function productId(page: Page, slug: string) {
   return ((await (await page.request.get(`/api/v1/products/${slug}`)).json()) as { id: string }).id;
 }
@@ -192,7 +209,7 @@ test.describe('editor: swapping a placed item between family siblings (05v-3b)',
     await shot(page, 'editor-swap-sheet', info.project.name);
 
     await sheet.getByRole('radio', { name: 'Deri', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0); // the sheet closes on success
+    await settleSilentSwap(page, info.project.name, 'Deri');
     await page.getByRole('button', { name: 'Kaydet' }).click();
     await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
     let items = await savedItems(page, designId, auth);
@@ -237,7 +254,7 @@ test.describe('editor: swapping a placed item between family siblings (05v-3b)',
     );
     await shot(page, 'editor-remount-sheet', info.project.name);
     await sheet.getByRole('radio', { name: 'Siyah', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await settleSilentSwap(page, info.project.name, 'Siyah');
     await page.getByRole('button', { name: 'Kaydet' }).click();
     await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
     let item = (await savedItems(page, designId, auth))[0]!;

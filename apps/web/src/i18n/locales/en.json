@@ -2412,13 +2412,13 @@
       "size": "Size",
       "options": "Options",
       "more": "+{{count}}",
-      "moreOptions": "{{count}} more options",
       "priceFrom": "from {{price}}",
-      "selected": "Selected",
       "photoOption": "Photo option: {{label}}",
       "openOption": "{{name}}: {{label}} option",
       "notMatching": "does not match the current filters",
-      "unavailableOption": "Not available"
+      "unavailableOption": "Not available",
+      "moreOptions_one": "{{count}} more option",
+      "moreOptions_other": "{{count}} more options"
     }
   },
   "favorites": {
@@ -3156,7 +3156,6 @@
       "unavailable": "This option isn't available right now.",
       "sizeChanged": "Option switched. Its size differs, so check the placement. You can undo.",
       "sizeBlocked": "This option doesn't fit here (overlap or outside the room). Undo, or move the item.",
-      "anchorRefused": "This option doesn't allow the current placement type.",
       "noModel": "This option has no 3D model.",
       "mountSwapUnsupported": "This option can't be reached by changing the placement type (ceiling or surface); add it from the catalogue.",
       "remountWall": "moves to the wall",
@@ -3166,7 +3165,6 @@
       "loading": "Loading options…",
       "loadFailed": "Couldn't load the options.",
       "retry": "Try again",
-      "current": "Currently placed",
       "swapping": "Switching…"
     }
   },

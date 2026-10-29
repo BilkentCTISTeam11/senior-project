@@ -220,3 +220,19 @@ it('keeps the full label (with the mount phrase) as the accessible name of a pho
   expect(chip.querySelector('img')).not.toBeNull();
   expect(chip.textContent).toContain(label);
 });
+
+it('dims only the chip face of a disabled option; the reason stays at full strength', async () => {
+  const { container } = await mount({
+    optionState: (m) =>
+      m.productId === 'm-bej' ? { disabled: true, reason: 'Duvara sığmaz' } : undefined,
+  });
+  const bej = radios(container).find((r) => r.getAttribute('aria-label') === 'Bej')!;
+  expect(bej.className).not.toContain('opacity');
+  const reason = document.getElementById(bej.getAttribute('aria-describedby')!)!;
+  expect(reason.textContent).toContain('Duvara sığmaz');
+  expect(reason.className).not.toContain('opacity');
+  // colour dot ring is the 3:1 ink-500, not the pale ink-300
+  const dot = bej.querySelector<HTMLElement>('span[aria-hidden].rounded-full')!;
+  expect(dot.className).toContain('border-ink-500');
+  expect(dot.className).toContain('opacity-50');
+});

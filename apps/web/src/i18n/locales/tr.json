@@ -2412,13 +2412,13 @@
       "size": "Boyut",
       "options": "Seçenekler",
       "more": "+{{count}}",
-      "moreOptions": "{{count}} seçenek daha",
       "priceFrom": "{{price}}'{{suffix}}",
-      "selected": "Seçili",
       "photoOption": "Fotoğraflı seçenek: {{label}}",
       "openOption": "{{name}}: {{label}} seçeneği",
       "notMatching": "seçili filtrelere uymuyor",
-      "unavailableOption": "Şu an yok"
+      "unavailableOption": "Şu an yok",
+      "moreOptions_one": "{{count}} seçenek daha",
+      "moreOptions_other": "{{count}} seçenek daha"
     }
   },
   "favorites": {
@@ -3154,7 +3154,6 @@
       "unavailable": "Bu seçenek şu an satışta değil.",
       "sizeChanged": "Seçenek değişti; boyutu farklı olduğu için yerleşimi kontrol et. İstersen geri alabilirsin.",
       "sizeBlocked": "Bu seçenek buraya sığmıyor (çakışma ya da oda dışı). Geri alabilir ya da eşyayı taşıyabilirsin.",
-      "anchorRefused": "Bu seçenek mevcut yerleşim türüne uygun değil.",
       "noModel": "Bu seçeneğin 3D modeli yok.",
       "mountSwapUnsupported": "Bu seçeneğe yerleşim türü (tavan ya da yüzey) değiştirilerek geçilemez; katalogdan ekleyin.",
       "remountWall": "duvara taşınır",
@@ -3164,7 +3163,6 @@
       "loading": "Seçenekler yükleniyor…",
       "loadFailed": "Seçenekler yüklenemedi.",
       "retry": "Tekrar dene",
-      "current": "Şu an yerleştirilen",
       "swapping": "Değiştiriliyor…"
     }
   },

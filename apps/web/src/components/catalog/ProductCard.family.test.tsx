@@ -141,3 +141,14 @@ it('uses "from" in English and never offers a non-picker axis', async () => {
   expect(en.querySelector('a.contents')!.textContent).toContain('from ₺58.900');
   expect(en.querySelector('[data-testid="card-swatch-sofa-mount"]')).toBeNull();
 });
+
+it('says "1 more option" in the singular in English', async () => {
+  const el = await mount(card({ family: cardFamily({ memberCount: 6 }) }), 'en');
+  expect(
+    el.querySelector('[data-testid="card-swatches"] li[aria-label]')!.getAttribute('aria-label'),
+  ).toBe('1 more option');
+  const many = await mount(card({ family: cardFamily({ memberCount: 8 }) }), 'en');
+  expect(
+    many.querySelector('[data-testid="card-swatches"] li[aria-label]')!.getAttribute('aria-label'),
+  ).toBe('3 more options');
+});

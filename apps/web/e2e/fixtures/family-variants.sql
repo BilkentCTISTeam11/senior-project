@@ -8,6 +8,14 @@
 -- Family "mirror" (ayna, vendor of kemer-boy-aynasi): colour, colour + floor stand (the one mount-differing member).
 --   The category rule of `ayna` is {WALL}; a floor mirror is therefore outside its siblings' effective anchors
 --   once placed on the floor, which is the FLOOR -> WALL re-mount case of the swap plan.
+-- Refuse anything but a scratch e2e database (CI never runs this file; a dev or live database must never see it).
+DO $$
+BEGIN
+  IF current_database() !~ '_e2e$' THEN
+    RAISE EXCEPTION 'family-variants.sql refuses to run on database "%": its name must end in _e2e', current_database();
+  END IF;
+END $$;
+
 BEGIN;
 
 DELETE FROM product_family_members WHERE product_id IN (SELECT id FROM products WHERE slug LIKE 'e2e-fam-%');

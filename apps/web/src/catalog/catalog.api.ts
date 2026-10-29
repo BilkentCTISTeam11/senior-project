@@ -226,14 +226,22 @@ export const useInfiniteProducts = (query: Omit<ProductQuery, 'page'>) =>
     placeholderData: keepPreviousData,
   });
 
+/** Keeps the shown product only while the requested slug is one of ITS family members; any other slug starts clean. */
+export const siblingPlaceholder =
+  (slug: string | undefined) =>
+  (previous: ProductDetail | undefined): ProductDetail | undefined =>
+    previous && previous.family?.members.some((member) => member.slug === slug)
+      ? previous
+      : undefined;
+
 export const useProduct = (slug: string | undefined) =>
   useQuery({
     queryKey: ['product', slug],
     queryFn: () => api<ProductDetail>(`/products/${slug}`),
     enabled: Boolean(slug),
-    // CV2-05v-3a: picking a family option navigates to the sibling's slug; the page keeps the previous one on screen
-    // (marked busy) instead of flashing a loader.
-    placeholderData: keepPreviousData,
+    // CV2-05v-3a: picking a family option navigates to the sibling's slug; the page keeps the previous product on screen
+    // (marked busy) instead of flashing a loader. Only for a sibling: any other navigation shows the normal loader.
+    placeholderData: siblingPlaceholder(slug),
   });
 
 export const useVendor = (slug: string | undefined) =>

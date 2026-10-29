@@ -104,12 +104,12 @@ export function FamilyOptionsSection({
         />
       )}
       {busy && (
-        <p role="status" className="mt-2 text-xs text-ink-500">
+        <p role="status" className="mt-2 text-xs text-ink-700">
           {t('editor.family.swapping')}
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-xs text-warning-600">
+        <p role="alert" className="mt-2 text-xs text-danger-600">
           {error}
         </p>
       )}

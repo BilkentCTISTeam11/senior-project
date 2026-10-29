@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type PlacedItem,
   type RoomDocument,
@@ -8,6 +8,7 @@ import {
 import { type EditorProduct } from './editor.api';
 import { familySwapPlan, familySwapRefusal, useEditorStore } from './editor.store';
 import { hasFamily } from './variants';
+import * as kit from './recessTestKit';
 
 /** CV2-05v-3b: swapping a placed item between the siblings of a product family. */
 
@@ -523,6 +524,19 @@ describe('familySwapRefusal (fresh data is authoritative)', () => {
     expect(refusal(wide)).toBeNull();
   });
 
+  it('refuses a stale `current`: the item no longer holds the product that was fetched before the await', () => {
+    // the item was replaced (or undone) to `other` while the sheet awaited; `grey` is no longer its product
+    reset([item({ productId: 'other' })], [grey, wide, other]);
+    const scene = state().scene!;
+    expect(familySwapRefusal({ room, scene }, 'item', wide, grey)).toBe('editor.family.swapFailed');
+    untouched(() =>
+      expect(state().swapFamilyMember('item', wide, grey)).toEqual({
+        ok: false,
+        reason: 'editor.family.swapFailed',
+      }),
+    );
+  });
+
   it('refuses a product of another family, no family, itself and a missing item', () => {
     expect(refusal(other)).toBe('editor.family.notSibling');
     expect(refusal(product('x', { familyId: null }))).toBe('editor.family.notSibling');
@@ -580,5 +594,157 @@ describe('swapFamilyMember: saved design reload with withdrawn siblings', () => 
     const scene = state().scene;
     expect(swap(wide)).toBeUndefined();
     expect(state().scene).toBe(scene);
+  });
+});
+
+describe('swapFamilyMember: re-mount host rules (parity with replaceItem)', () => {
+  // A floor worktop family: the member that is placed allows the floor, its sibling is wall-only (a re-mount).
+  const host = (extra: Partial<EditorProduct> = {}) =>
+    kit.counter('host-a', {
+      familyId: 'kf',
+      familyAxis: 'COLOUR',
+      familyMemberCount: 2,
+      allowedAnchors: ['FLOOR'],
+      ...extra,
+    });
+  const wallSibling = (extra: Partial<EditorProduct> = {}) =>
+    kit.counter('host-b', {
+      familyId: 'kf',
+      familyAxis: 'COLOUR',
+      familyMemberCount: 2,
+      anchorType: 'WALL',
+      allowedAnchors: ['WALL'],
+      ...extra,
+    });
+  const baseline = () => ({
+    past: state().past.length,
+    scene: state().scene,
+    products: state().products,
+  });
+  const swapHost = (target: EditorProduct) => state().swapFamilyMember('host', target);
+
+  it('refuses the whole re-mount when a hosted ordinary guest would lose its host (the sibling carries nothing)', () => {
+    kit.loadScene(
+      kit.sceneOf([
+        kit.hostItem('host', 'host-a'),
+        kit.guestItem('t', 'tap', 'host', { x: 3, y: 0.9, z: 3 }),
+      ]),
+      [host(), kit.tap()],
+    );
+    const before = baseline();
+    expect(swapHost(wallSibling({ carriesItems: false }))).toEqual({
+      ok: false,
+      reason: 'editor.surface.replaceRefused',
+    });
+    expect(baseline()).toEqual(before);
+    expect(state().products['host-b']).toBeUndefined(); // the product cache changes only for an accepted swap
+    // the same sibling that does carry items is accepted: guests ride along in one undo step
+    expect(swapHost(wallSibling()).ok).toBe(true);
+    expect(state().scene!.items.find((i) => i.id === 't')!.parentItemId).toBe('host');
+    expect(state().past).toHaveLength(1);
+  });
+
+  it('refuses the whole re-mount when a recessed guest cannot stay on a wall host, atomically', () => {
+    // a kitchen/vanity unit on a wall never keeps a recessed child (the same rule `setItemAnchor` applies)
+    const unit = { categorySlug: 'mutfak-dolabi', depth: 0.35 };
+    kit.loadScene(
+      kit.sceneOf([
+        kit.hostItem('host', 'host-a'),
+        kit.guestItem('s', 'sink', 'host', { x: 3, y: 0.7, z: 3 }),
+      ]),
+      [host(unit), kit.sink()],
+    );
+    const before = baseline();
+    const result = swapHost(wallSibling(unit));
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ reason: expect.stringMatching(/^editor\.recess\./) });
+    expect(baseline()).toEqual(before);
+  });
+
+  it('refuses a recessed guest when the sibling host does not accept recess (host capability, like replaceItem)', () => {
+    kit.loadScene(
+      kit.sceneOf([
+        kit.hostItem('host', 'host-a'),
+        kit.guestItem('s', 'sink', 'host', { x: 3, y: 0.7, z: 3 }),
+      ]),
+      [host(), kit.sink()],
+    );
+    const before = baseline();
+    const result = swapHost(wallSibling({ acceptsRecessed: false }));
+    expect(result.ok).toBe(false);
+    expect(baseline()).toEqual(before);
+  });
+
+  it('drops the room fixture-lighting link of an item whose sibling is not a light fixture, as replaceItem does', () => {
+    const lamp = product('lamp-a', {
+      familyId: 'lf',
+      fixtureType: 'FLOOR_LAMP',
+      allowedAnchors: ['FLOOR'],
+      width: 0.4,
+      depth: 0.4,
+      height: 1.5,
+    });
+    const plain = product('lamp-b', {
+      familyId: 'lf',
+      fixtureType: 'NONE',
+      anchorType: 'WALL',
+      allowedAnchors: ['WALL'],
+      width: 0.4,
+      depth: 0.1,
+      height: 0.5,
+    });
+    reset([item({ productId: 'lamp-a' })], [lamp, plain]);
+    useEditorStore.setState({
+      scene: {
+        ...state().scene!,
+        lighting: {
+          preset: 'DAYLIGHT',
+          fixtureItemId: 'item',
+          fixtures: [{ itemId: 'item', on: true, intensity: 1 }],
+        },
+      },
+    });
+    expect(swap(plain).ok).toBe(true);
+    expect(itemOf()).toMatchObject({ anchor: 'WALL', productId: 'lamp-b' });
+    expect(state().scene!.lighting.fixtureItemId).toBeNull();
+    expect(state().scene!.lighting.fixtures).toEqual([]);
+  });
+});
+
+describe('swapFamilyMember: the variant sheet and the notice', () => {
+  const matchMedia = (wide: boolean) =>
+    vi.stubGlobal('window', { ...globalThis.window, matchMedia: () => ({ matches: wide }) });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('on md+ a silent swap keeps the variant sheet open, a swap with a notice closes it, on a phone it always closes', () => {
+    matchMedia(true);
+    reset([item()], [grey, wide]);
+    useEditorStore.setState({ sheet: 'variant' });
+    swap(wide);
+    expect(state().sheet).toBe('variant');
+    expect(state().placementNotice).toBeNull();
+
+    reset([item({ position: { x: 2, y: 0, z: 1.5 } })], [grey, huge]);
+    useEditorStore.setState({ sheet: 'variant' });
+    swap(huge);
+    expect(state().sheet).toBeNull();
+    expect(state().placementNotice).toBe('editor.family.sizeBlocked');
+
+    matchMedia(false);
+    reset([item()], [grey, wide]);
+    useEditorStore.setState({ sheet: 'variant' });
+    swap(wide);
+    expect(state().sheet).toBeNull();
+  });
+
+  it('bumps the notice sequence on every swap that raises a notice, so a repeat restarts the timer', () => {
+    reset([item({ position: { x: 2, y: 0, z: 1.5 } })], [grey, huge]);
+    const seq = state().placementNoticeSeq;
+    swap(huge);
+    expect(state().placementNoticeSeq).toBe(seq + 1);
+    state().undo();
+    swap(huge);
+    expect(state().placementNoticeSeq).toBe(seq + 2);
+    expect(state().placementNotice).toBe('editor.family.sizeBlocked');
   });
 });

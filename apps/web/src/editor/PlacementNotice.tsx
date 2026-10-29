@@ -32,11 +32,12 @@ export function PlacementNotice() {
   const notice = useEditorStore((s) => s.placementNotice);
   const clear = useEditorStore((s) => s.clearPlacementNotice);
   const undo = useEditorStore((s) => s.undo);
+  const seq = useEditorStore((s) => s.placementNoticeSeq);
   useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(clear, noticeDuration(notice, t(notice)));
     return () => window.clearTimeout(timeout);
-  }, [notice, clear, t]);
+  }, [notice, seq, clear, t]); // `seq` restarts the timer when the same notice is raised again
   return (
     <Alert
       tone="warning"

@@ -47,7 +47,7 @@ function SwatchLink({ swatch, current, name }: { swatch: FamilySwatch; current: 
       className={cn(
         'flex items-center justify-center rounded-full ring-1',
         swatch.chip === 'text' ? 'h-6 max-w-[88px] px-2 text-[11px] font-medium' : 'size-6',
-        current ? 'ring-2 ring-emerald-500' : 'ring-ink-300',
+        current ? 'ring-2 ring-emerald-500' : 'ring-ink-500',
         swatch.chip === 'text' && 'bg-white text-ink-700',
       )}
       style={swatch.chip === 'colour' && swatch.colourHex ? { background: swatch.colourHex } : undefined}

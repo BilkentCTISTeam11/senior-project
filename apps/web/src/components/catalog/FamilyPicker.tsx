@@ -157,12 +157,16 @@ function FamilyOption({
         'relative flex min-h-11 min-w-11 items-center gap-2 rounded-xl bg-white text-left text-sm ring-1 transition-shadow',
         photo ? 'flex-col px-1.5 py-1.5' : 'px-3 py-1.5',
         checked ? 'ring-2 ring-emerald-500' : 'ring-ink-200 hover:ring-ink-300',
-        disabled && 'opacity-50',
         disabled ? 'cursor-not-allowed' : 'cursor-pointer',
       )}
     >
       {photo && (
-        <span className="block size-14 shrink-0 overflow-hidden rounded-lg bg-ink-100">
+        <span
+          className={cn(
+            'block size-14 shrink-0 overflow-hidden rounded-lg bg-ink-100',
+            disabled && 'opacity-50',
+          )}
+        >
           {member.thumbnailUrl && (
             <img
               src={member.thumbnailUrl}
@@ -175,15 +179,21 @@ function FamilyOption({
       )}
       {member.chip === 'colour' && member.colourHex && (
         <span
-          className="size-5 shrink-0 rounded-full border border-ink-300"
+          className={cn(
+            'size-5 shrink-0 rounded-full border border-ink-500',
+            disabled && 'opacity-50',
+          )}
           style={{ background: member.colourHex }}
           aria-hidden
         />
       )}
       <span className="flex min-w-0 flex-col">
-        <span className="font-medium leading-tight">{member.label}</span>
+        <span className={cn('font-medium leading-tight', disabled && 'opacity-50')}>
+          {member.label}
+        </span>
         {details.length > 0 && (
-          <span id={detailsId} className="text-xs text-ink-500">
+          // Never dimmed, also for a disabled option: the reason is the information the user needs.
+          <span id={detailsId} className="text-xs text-ink-700">
             {details.join(' · ')}
           </span>
         )}

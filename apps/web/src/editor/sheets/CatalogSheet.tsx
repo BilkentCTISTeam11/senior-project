@@ -343,7 +343,7 @@ function CatalogSwatches({
             >
               <span
                 className={cn(
-                  'flex items-center justify-center rounded-full ring-1 ring-ink-300',
+                  'flex items-center justify-center rounded-full ring-1 ring-ink-500',
                   swatch.chip === 'text' ? 'h-6 max-w-[88px] bg-white px-2 text-[11px] font-medium' : 'size-6',
                 )}
                 style={swatch.chip === 'colour' && swatch.colourHex ? { background: swatch.colourHex } : undefined}

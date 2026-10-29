@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
 import { testI18n } from '../test-i18n';
 import { noticeDuration, PlacementNotice } from './PlacementNotice';
@@ -75,4 +75,30 @@ it('is announced in English too', async () => {
   await render('en');
   expect(host.textContent).toContain('Option switched');
   expect(host.querySelector('[data-testid="placement-notice-undo"]')!.textContent).toBe('Undo');
+});
+
+it('restarts the display timer when the same swap notice is raised again', async () => {
+  vi.useFakeTimers();
+  try {
+    useEditorStore.setState({
+      placementNotice: 'editor.family.sizeChanged',
+      placementNoticeSeq: 1,
+    });
+    await render();
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(host.textContent).toContain('Seçenek değişti');
+    // a second swap within the 10 s window raises the very same key: the timer starts again
+    await act(async () =>
+      useEditorStore.setState({
+        placementNotice: 'editor.family.sizeChanged',
+        placementNoticeSeq: 2,
+      }),
+    );
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(useEditorStore.getState().placementNotice).toBe('editor.family.sizeChanged');
+    await act(async () => vi.advanceTimersByTime(2500));
+    expect(useEditorStore.getState().placementNotice).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

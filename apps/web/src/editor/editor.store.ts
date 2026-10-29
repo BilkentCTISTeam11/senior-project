@@ -152,6 +152,8 @@ export interface EditorState {
   surfacePick: SurfacePick | null;
   surfaceDragSpots: SurfaceCandidate[];
   placementNotice: string | null;
+  /** Bumped whenever a family swap raises a notice, so a repeat of the same notice restarts its display timer. */
+  placementNoticeSeq: number;
   deleteTarget: string | null;
   clearPlacementNotice: () => void;
   startSurfacePick: (guest: PlacedItem) => boolean;
@@ -818,6 +820,9 @@ export function familySwapRefusal(
   const { room, scene } = state;
   const item = scene.items.find((i) => i.id === itemId);
   if (!item || !current) return 'editor.family.swapFailed';
+  // `current` must still be the product the item holds NOW: it was fetched before an await, and the item may have been
+  // replaced or undone meanwhile (a sibling of its former product could belong to another family).
+  if (current.id !== item.productId) return 'editor.family.swapFailed';
   if (product.id === item.productId || !current.familyId || current.familyId !== product.familyId)
     return 'editor.family.notSibling';
   // An allow-list: a future MOUNT member (CV2-12g) is reached through `setItemAnchor`, never through this swap.
@@ -868,10 +873,39 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
   );
   if (!carried.scene) return { ok: false, reason: carried.failure ?? 'editor.recess.reasons.support' };
   const items = carried.scene.items;
+  // Same host rules as `replaceItem` (siblings share their category, so the capabilities normally match; a data error must
+  // still refuse the whole swap rather than leave a guest on a host that cannot carry it): each guest needs the capability
+  // that fits it, `carriesItems` for an ordinary one and `acceptsRecessed` for a recessed one.
+  const dimsAfter = dimsOf({ ...products, [product.id]: product });
+  for (const guest of items.filter((i) => i.parentItemId === item.id)) {
+    const recessedGuest = isRecessGuest(dimsAfter.get(guest.productId));
+    const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
+    if (!capable)
+      return {
+        ok: false,
+        reason: (recessedGuest ? recessNoticeKey('recess-host-disabled') : null) ?? 'editor.surface.replaceRefused',
+      };
+  }
+  const isFixture = product.fixtureType !== 'NONE';
   store.addProducts([product]);
-  store.commit((s) => ({ ...s, items }));
+  store.commit((s) => ({
+    ...s,
+    items,
+    // As `replaceItem`: a sibling that is not a light fixture no longer drives the room's fixture lighting.
+    lighting: {
+      ...s.lighting,
+      ...(!isFixture && s.lighting.fixtureItemId === item.id ? { fixtureItemId: null } : {}),
+      ...(!isFixture && s.lighting.fixtures
+        ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== item.id) }
+        : {}),
+    },
+  }));
   return { ok: true, value: undefined };
 }
+
+/** md and up in Tailwind terms (the sheet floats beside the viewport there instead of covering it). */
+const isWideViewport = (): boolean =>
+  typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)').matches === true;
 
 /** The signature of an issue for the before/after comparison of a swap. */
 const issueKey = (issue: { code: string; itemIds: string[] }) =>
@@ -1313,6 +1347,7 @@ const state: EditorState = {
   surfacePick: null,
   surfaceDragSpots: [],
   placementNotice: null,
+  placementNoticeSeq: 0,
   deleteTarget: null,
   clearPlacementNotice: () => set({ placementNotice: null }),
   startSurfacePick: (guest) => {
@@ -2219,11 +2254,13 @@ const state: EditorState = {
           : item.variantId !== null
             ? 'editor.family.variantReset'
             : null;
-    // The variant sheet that started the swap closes with it. Closing it through `openSheet(null)` would clear the notice,
-    // so it is closed here, together with raising the notice.
+    // The variant sheet that started the swap closes with it on a phone (it covers the viewport) and whenever a notice is
+    // raised (its undo must be visible). On md+ widths a silent swap keeps the sheet open so several options can be tried.
+    // It is closed here and not through `openSheet(null)`, which would clear the notice.
+    const closeSheet = get().sheet === 'variant' && (notice !== null || !isWideViewport());
     set({
-      ...(get().sheet === 'variant' ? { sheet: null } : {}),
-      ...(notice ? { placementNotice: notice } : {}),
+      ...(closeSheet ? { sheet: null } : {}),
+      ...(notice ? { placementNotice: notice, placementNoticeSeq: get().placementNoticeSeq + 1 } : {}),
     });
     return result;
   },
