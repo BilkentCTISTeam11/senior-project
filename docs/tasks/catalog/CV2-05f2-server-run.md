@@ -141,3 +141,40 @@ Disk after R1b: 176 GiB free (`/` 80% used; other users' activity also moved it 
   S1-S4 do not depend on the policy; a later threshold (for example 4 with a record-level criterion) changes only S5/S6/S7. Needs an architect decision before the driver.
 - Second calibrate attempt succeeded: `calibration-v1.json` sha **`86eeb972b456c1629a3bdec124db2ff892f0651f8ccc47e4486df1874c00e397`**. Shuffled-sign control: 3 of 3 flagged (recall 1.0, passed; only 3 eligible models, so weak evidence). Reference flag rate 0 of 212 (Wilson 95%: 0 to 1.78%, passed).
   Verdict coverage: 46 categories in the table, 6 with a consensus at the calibration `minInformative` of 4, covering 42 of the 212 reference models; the candidate pool decides the rest at S5.
+
+## P: pilot (2026-10-29 08:5x-09:02 UTC, outputs to be discarded)
+
+Setup: pilot base `~/catalog-assets/cv2-05f-20261029-pilot/` (a SIBLING of the main base, not under it: the 05a7 `declared_roots` derive the catalog and seed roots from `base.parent`, so a base nested under `cv2-05f-20261029/`
+fails with `path_outside_roots`; the first drive attempt failed that way after S1 started, the observation log shows `archived_incomplete`, nothing was lost). Tools copied read-only from the main base (`sha256sum -c` OK), same
+calibration (`86eeb972...`) and policy (`4f733eb7...`), concurrency 2, blkio weight on, control.json written only after `worker_identity` passed on the real image (control sha `a9675f465bf0adc0478306bb00652a0d843594cc0fdcdaa9b57a3c7435582b9f`).
+`pilot_prep.py` (not a pinned tool; it only calls functions of the pinned runner) merged the 7,299 candidate rows with 14 Y1 rows and called `write_select(..., pilot=...)`: **114 items = 100 stratified (all 45 non-perde categories, 10 risky, fill by seeded rank) + 14 Y1**, one shard.
+Risky ids (chosen from `ext` only; no candidate results looked at; flip suspects cannot be chosen before S1f exists, so none): scale B07HZ7TKSV, B07HZ48ZXS (221 m kanepe), B075Z9CWQP (hali 4.58 m), B01LYEG73K (sifonyer 4.68 m), B078JJG79V (vazo-obje); geometry B08G1VJ34T (sandalye height 24 mm), B07W5BDJ73 (calisma-masasi depth 25 mm), B073P5Y9LN (puf), B07B4Z2KMN, B075ZF4RXP (yatak).
+
+Go/no-go numbers (`pilot-report`, 90 non-risky, non-Y1 live items; the Y1 and risky ids are excluded from the rate):
+
+| criterion | bound | measured |
+|---|---|---|
+| S1 to S4 numeric pass-through | >= 70% | **100%** (90/90); of all 114 items 113 passed, 1 quarantined (risky hali B075Z9CWQP, S4 `BOUNDS_DRIFT`) |
+| OOM suspects | 0 | **0** |
+| container failures | < 1% | **0** (0 items, no retries) |
+| load pauses | n/a | 0 |
+| projected wall time for 7,299 items | <= 3 days | **5,314 s = 1.5 h (0.06 days)** at concurrency 2 (S1 0.10 s, S1f 0.03 s, S2 0 s, S3 0.25 s, S4 0.35 s per item; whole pilot S1 11 s, S1f 3 s, S2 0, S3 29 s, S4 40 s) |
+| `go` | | **true** |
+
+Resources: peak container memory sampled by `docker stats` every 3 s: 298 MiB (limit 2-3 GiB); peak container CPU 203% (of 2 CPUs); host load 0.2 before, 1.96 right after S4. Samples were coarse because the stages are short, so true peak RSS may be higher; true RSS is not recoverable after `--rm`.
+Disk: pilot base 643 MB for 114 items = 5.6 MB per item, so about 41 GB for 7,299 (inside the 40-55 GB budget). Free disk on `/` after the pilot: 171 GiB.
+S5 builder on the pilot (`build-cv2-05f-manifest.py`, 1 s): 114 records, **105 accepted, 9 quarantined** (3 `scale_outlier`, 2 `bounds_invalid`, 3 `image_set_insufficient`, 1 `mobile_missing`/`mobile_bounds_drift`/`scale_outlier` on B075Z9CWQP); unmapped tool codes none.
+Quarantined ids: scale_outlier B01LYEG73K, B078JJG79V, B07W5BDJ73 (and B075Z9CWQP); bounds_invalid B07HZ48ZXS, B07HZ7TKSV (the two 221 m kanepe); image_set_insufficient B07DBDYYBX, B07L8FHTZ2, B07P9Y6W9P. Image attrition in a sample this small is 3/114 (the full-pool rate remains to be measured at S5).
+Front screen: 0 flagged; the pilot pool is too small to say anything (14 front_screened, 100 front_unscreened, decidable share 12%); the full-pool consensus is recomputed at S5 on the 7,299 candidates.
+Sample renders: 3 cards (not the specified 10; the time per card is already clear) B07J1YW3YT, B073WJ2J8P, B07QDL46GB: **24 s, 20 s, 18 s per card** (decode + Blender, 3 views, 1000 px), all `evidence_only` with three decoded view PNGs. Pilot sheet cards do not scale with the 4 minutes of the 05a7c smoke.
+
+### Y1 byte comparison with final-v1 (05a7/A-06, produced by the old image)
+
+14 named ids that final-v1 holds as accepted ABO records whose category and mount equal the bulk mount table (covering 8 floor, 3 wall, 2 ceiling, 1 surface; both A-04 actions `translate_parent` and `preserve_bytes`): the pilot's S3 output (A-04), S4 primary and S4 mobile compared with the final-v1 record's primary and mobile sha256 (and mobile bytes).
+**13 of 14 are byte-equal in all three** (primary and mobile bytes, triangle counts and texture sizes included): B08B8TV5PR, B07HK8YJ69, B07J1YW3YT, B07YBHC881, B084MXXPK9, B07TZ9BMJG, B07B7J5BC2, B07B4FZHH6, B0842HCSF6, B07QDL46GB, B078JGHZT3, B073WJ2J8P, B07HK6B4D7.
+**MISMATCH (reported as required): B076VG6LF3 (`duvar-saati`, wall), stages S3 and S4.** Pilot A-04 output `c74a4381f7ca...d8f4` vs final-v1 primary `81b1649bd777...bbd7`; pilot mobile `78f8554f69...886f` (243,252 bytes) vs final-v1 `808aae3cbc...8a88` (240,700 bytes); triangles and texture sizes equal (25,000 / 1,024).
+Explanation from the record itself, not from a guess: final-v1's record for this id carries the modification `a05c: verified replacement` (A's hand-made brand-mark texture replacement), and its primary path is `a05c-20261026/inspection-v2/run-01/abo-B076VG6LF3/primary.glb`,
+i.e. the final primary is not an A-04 derivative of the server's original glb. The pipeline therefore cannot reproduce it by construction; it is the expected result of A's manual edit and not evidence of a different environment. (The other four brand-edited records are not in this Y1 set; only two ABO records carry an `a05` modification: B07Y2C57KD, B082MY2MX3.)
+A cleaner Y1 would swap this id for another `duvar-saati` without an a05/a05c modification; it was not rerun. Stopped here as planned: no driver, no full-pool S1-S4, nothing live.
+
+Deviations summary: pilot base is a sibling of the main base (tool constraint); risky set has no flip suspects; 3 instead of 10 sample renders; dHash threshold -1 provisional (see C); `pilot_prep.py`, `pilot.sh`, `y1_compare.py`, `extra.sh` are helper scripts in `~/catalog-assets/cv2-05f-incoming-v1/` (not pinned tools).
