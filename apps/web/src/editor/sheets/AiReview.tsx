@@ -176,7 +176,7 @@ function RowView({ row }: { row: ReviewRow }) {
             {swap && (
               <button
                 type="button"
-                className="min-h-8 text-[11px] font-medium text-emerald-600 underline"
+                className="min-h-11 text-[11px] font-medium text-emerald-600 underline"
                 onClick={() => useAiStore.getState().chooseAlternative(row.id, null)}
               >
                 {t('editor.ai.alternatives.swapped')}
@@ -278,22 +278,48 @@ export function AiReview() {
   if (!proposal) return null;
   if (status === 'loading' || status === 'idle') {
     return (
-      <p className="flex items-center gap-2 text-sm text-ink-700" role="status">
-        <Loader2 className="size-4 animate-spin" aria-hidden /> {t('editor.ai.loadingProducts')}
-      </p>
+      <div className="space-y-3">
+        <p className="flex items-center gap-2 text-sm text-ink-700" role="status">
+          <Loader2 className="size-4 animate-spin" aria-hidden /> {t('editor.ai.loadingProducts')}
+        </p>
+        <ReviewExit />
+      </div>
     );
   }
   if (status === 'error' || !review) {
     return (
       <div className="space-y-3">
         <Alert tone="danger">{t('editor.ai.productsFailed')}</Alert>
-        <Button type="button" className="min-h-11" onClick={() => useAiStore.getState().retryProducts()}>
-          {t('editor.ai.resume.retry')}
-        </Button>
+        <ReviewExit onRetry={() => useAiStore.getState().retryProducts()} />
       </div>
     );
   }
   return <ReviewBody />;
+}
+
+/**
+ * The way out while the product batch loads or failed (the editor is locked in the review): "Vazgeç" drops the proposal,
+ * "Sonra getir" unlocks and keeps the stored request, so a failing batch can never hold the editor.
+ */
+function ReviewExit({ onRetry }: { onRetry?: () => void }) {
+  const { t } = useTranslation();
+  const discard = useAiStore((s) => s.discard);
+  const backToForm = useAiStore((s) => s.backToForm);
+  return (
+    <div className="flex flex-wrap gap-2" data-testid="ai-review-exit">
+      {onRetry && (
+        <Button type="button" className="min-h-11" onClick={onRetry} data-testid="ai-products-retry">
+          {t('editor.ai.resume.retry')}
+        </Button>
+      )}
+      <Button type="button" variant="secondary" className="min-h-11" onClick={discard} data-testid="ai-discard">
+        {t('editor.ai.discard')}
+      </Button>
+      <Button type="button" variant="ghost" className="min-h-11" onClick={backToForm} data-testid="ai-later">
+        {t('editor.ai.resume.later')}
+      </Button>
+    </div>
+  );
 }
 
 function ReviewBody() {
@@ -307,7 +333,7 @@ function ReviewBody() {
   const previewValidation = useAiStore((s) => s.previewValidation);
   const applySelected = useAiStore((s) => s.applySelected);
   const discard = useAiStore((s) => s.discard);
-  const backToForm = useAiStore((s) => s.backToForm);
+  const again = useAiStore((s) => s.again);
   const products = useEditorStore((s) => s.products);
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
@@ -454,7 +480,7 @@ function ReviewBody() {
           <Alert tone="warning">
             <p>{t('editor.ai.confirm.again', { n: allowance.remaining })}</p>
             <div className="mt-2 flex gap-2">
-              <Button type="button" size="sm" className="min-h-11" onClick={backToForm}>
+              <Button type="button" size="sm" className="min-h-11" onClick={again} data-testid="ai-again-confirm">
                 {t('editor.ai.again')}
               </Button>
               <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => setConfirm(null)}>

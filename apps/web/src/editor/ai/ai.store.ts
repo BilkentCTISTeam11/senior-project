@@ -48,6 +48,8 @@ export const BUDGET_WINDOW_MS = 60_000;
 export const AUTO_OFFSETS_MS = [0, 5_000, 20_000, 40_000] as const;
 export const BUSY_WAIT_MS = 15_000;
 export const BUSY_MAX_MS = 120_000;
+/** The product batch of the review gets this long before the review shows its error (with a way out). */
+export const PRODUCTS_TIMEOUT_MS = 20_000;
 /** Server deadline is 60 s plus solve and finalize. */
 export const CLIENT_TIMEOUT_MS = 90_000;
 /** Validation of a phone-sized preview is debounced; desktops validate at once. */
@@ -112,6 +114,10 @@ export interface AiState {
   /** The scene changed after the request was built (a resumed request). */
   drift: boolean;
   resume: ResumeEntry | null;
+  /** Key of the last request whose proposal reached the review in this session; its resume entry is resolved. */
+  resolvedKey: string | null;
+  /** The last submit was refused because an earlier request is still unresolved (fetch it or discard it first). */
+  resumeBlocked: boolean;
   applied: AppliedInfo | null;
   alts: Record<string, AltState>;
   /** "Hepsini yerleştirt" is waiting in the applied view for its confirmation. */
@@ -122,6 +128,10 @@ export interface AiState {
   fetchResume: () => void;
   retrySame: () => void;
   renew: () => void;
+  /** "Yeniden öner": a NEW request (new key, 1 allowance) with the same form. */
+  again: () => void;
+  /** Drops the stored unresolved request on purpose ("Yoksay"). */
+  discardResume: () => void;
   later: () => void;
   backToForm: () => void;
   discard: () => void;
@@ -159,7 +169,8 @@ const editor = () => useEditorStore.getState();
 function initialState(designId: string | null): Pick<
   AiState,
   | 'designId' | 'phase' | 'form' | 'request' | 'pendingNote' | 'pendingSince' | 'error' | 'proposal' | 'replayedNote' | 'productsStatus'
-  | 'review' | 'selection' | 'previewScene' | 'previewValidation' | 'previewError' | 'drift' | 'resume' | 'applied' | 'alts'
+  | 'review' | 'selection' | 'previewScene' | 'previewValidation' | 'previewError' | 'drift' | 'resume' | 'resolvedKey' | 'resumeBlocked'
+  | 'applied' | 'alts'
 > {
   return {
     designId,
@@ -179,6 +190,8 @@ function initialState(designId: string | null): Pick<
     previewError: null,
     drift: false,
     resume: null,
+    resolvedKey: null,
+    resumeBlocked: false,
     applied: null,
     alts: {},
   };
@@ -229,7 +242,8 @@ export const useAiStore = create<AiState>()((set, get) => {
     clearTimers();
     const req = get().request;
     const dropKey = klass.code === 'VERSION_CONFLICT' || klass.code === 'AI_IDEMPOTENCY_CONFLICT';
-    const keepEntry = klass.kind !== 'definitive' || klass.action === 'retry';
+    // `renew` keeps the entry too: the old request may still be running; the next write replaces it.
+    const keepEntry = klass.kind !== 'definitive' || klass.action === 'retry' || klass.action === 'renew';
     if (!keepEntry && req) deleteResume(userId(), req.designId);
     editor().setAiPhase('idle');
     set({
@@ -312,6 +326,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       review: null,
       alts: {},
       applied: null,
+      resolvedKey: req.requestKey,
     });
     void loadProducts();
   };
@@ -319,17 +334,26 @@ export const useAiStore = create<AiState>()((set, get) => {
   const loadProducts = async () => {
     const { proposal } = get();
     const room = editor().room;
-    if (!proposal || !room) return;
+    if (!proposal) return;
     const run = ++productsRun;
+    if (!room) return set({ productsStatus: 'error' });
     const ids = new Set<string>(editorProductIds(proposal.scene, room));
     for (const slot of proposal.slots) if (slot.productId) ids.add(slot.productId);
     for (const d of proposal.band.downgrades) ids.add(d.toProductId);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      const products = await fetchProductsBatch([...ids]);
+      const products = await Promise.race([
+        fetchProductsBatch([...ids]),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('PRODUCTS_TIMEOUT')), PRODUCTS_TIMEOUT_MS);
+        }),
+      ]);
+      clearTimeout(timeout);
       if (run !== productsRun || get().proposal !== proposal) return;
       editor().addProducts(products);
       initReview();
     } catch {
+      clearTimeout(timeout);
       if (run !== productsRun) return;
       set({ productsStatus: 'error' });
     }
@@ -341,7 +365,7 @@ export const useAiStore = create<AiState>()((set, get) => {
   const initReview = () => {
     const { proposal, request } = get();
     const { scene, room, products } = editor();
-    if (!proposal || !scene || !room) return;
+    if (!proposal || !scene || !room) return set({ productsStatus: 'error' });
     const review = buildReview({ proposal, current: scene, room, allowMove: allowMoveOf(request), products });
     const baseline = request?.body.scene ?? null;
     set({
@@ -439,6 +463,37 @@ export const useAiStore = create<AiState>()((set, get) => {
     schedule(Date.now());
   };
 
+  /**
+   * One request per body change. A new key (changed body) is refused while a stored earlier request is still unresolved:
+   * it may be running or finished and charged, and a new entry would overwrite its only way back.
+   */
+  const submitRequest = (supersedeUnresolved: boolean): boolean => {
+    const s = get();
+    const ed = editor();
+    if (s.phase === 'pending' || ed.aiPhase !== 'idle' || ed.readOnly || !ed.scene || !ed.designId) return false;
+    const blockers = submitBlockers(s.form, {
+      itemCount: ed.scene.items.length,
+      hasDrafts: ed.structureDrafts !== null,
+    });
+    if (blockers.length > 0) return false;
+    const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form });
+    // A new key only when the body changed.
+    const reuse = s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
+    const requestKey = reuse ?? newRequestKey();
+    if (!supersedeUnresolved) {
+      const user = userId();
+      const entry = user ? readResume(user, ed.designId) : null;
+      if (entry && entry.requestKey !== requestKey && entry.requestKey !== s.resolvedKey) {
+        set({ resume: entry, resumeBlocked: true });
+        return false;
+      }
+    }
+    const body = reuse && s.request ? s.request.body : deepFreeze({ ...draft, requestKey });
+    set({ resumeBlocked: false });
+    start({ designId: ed.designId, requestKey, body, sentAt: Date.now(), attempts: 0 }, { persist: true });
+    return true;
+  };
+
   return {
     ...initialState(null),
 
@@ -458,31 +513,17 @@ export const useAiStore = create<AiState>()((set, get) => {
     refreshResume: () => {
       const user = userId();
       const designId = editor().designId;
-      set({ resume: user && designId ? readResume(user, designId) : null });
+      const entry = user && designId ? readResume(user, designId) : null;
+      set({ resume: entry, ...(entry ? {} : { resumeBlocked: false }) });
     },
 
-    submit: () => {
-      const s = get();
-      const ed = editor();
-      if (s.phase === 'pending' || ed.aiPhase !== 'idle' || ed.readOnly || !ed.scene || !ed.designId) return false;
-      const blockers = submitBlockers(s.form, {
-        itemCount: ed.scene.items.length,
-        hasDrafts: ed.structureDrafts !== null,
-      });
-      if (blockers.length > 0) return false;
-      const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form });
-      // A new key only when the body changed.
-      const reuse = s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
-      const requestKey = reuse ?? newRequestKey();
-      const body = reuse && s.request ? s.request.body : deepFreeze({ ...draft, requestKey });
-      start({ designId: ed.designId, requestKey, body, sentAt: Date.now(), attempts: 0 }, { persist: true });
-      return true;
-    },
+    submit: () => submitRequest(false),
 
     fetchResume: () => {
       const entry = get().resume;
       const ed = editor();
       if (!entry || !ed.designId || get().phase === 'pending') return;
+      set({ resumeBlocked: false });
       start(
         { designId: ed.designId, requestKey: entry.requestKey, body: deepFreeze(entry.body), sentAt: entry.sentAt, attempts: 0 },
         { persist: false },
@@ -495,9 +536,29 @@ export const useAiStore = create<AiState>()((set, get) => {
       start({ ...req, attempts: 0 }, { persist: false });
     },
 
+    // The old request may still be running (version conflicts are answered before its lease): its entry stays until
+    // the new write replaces it, and this explicit new request is the one case that may skip the unresolved check.
     renew: () => {
       set({ request: null });
-      get().submit();
+      submitRequest(true);
+    },
+
+    // The review was explicitly given up for a new proposal: no request is kept, so the next submit gets a new key
+    // (and is charged); the old entry stays until the new body is written over it.
+    again: () => {
+      get().backToForm();
+      set({ request: null });
+    },
+
+    discardResume: () => {
+      const entry = get().resume;
+      deleteResume(userId(), editor().designId);
+      const req = get().request;
+      set({
+        resume: null,
+        resumeBlocked: false,
+        ...(req && entry && req.requestKey === entry.requestKey ? { request: null } : {}),
+      });
     },
 
     later: () => {
@@ -736,6 +797,11 @@ function wire() {
       const ai = useAiStore.getState();
       if (ai.productsStatus === 'ready') ai.setSelection(ai.selection);
     }
+  });
+  // Logout, a revoked session or another user: nothing of the previous principal's request may keep running or show.
+  // The resume entries stay in storage (user-scoped) so the same user can fetch a paid proposal after signing in again.
+  useAuthStore.subscribe((state, previous) => {
+    if ((state.principal?.id ?? null) !== (previous.principal?.id ?? null)) useAiStore.getState().reset();
   });
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {

@@ -2,7 +2,9 @@ import { Loader2, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuthStore } from '../../auth/auth.store';
 import { bindAiQueryClient, useAiStore } from '../ai/ai.store';
+import { purgeForeignResume } from '../ai/aiResume';
 import { useEditorStore } from '../editor.store';
 import { AiApplied } from './AiApplied';
 import { AiError } from './AiError';
@@ -14,11 +16,16 @@ import { Sheet } from './Sheet';
 /** Binds the react-query client to `ai.store` (it updates the cached allowance) for as long as the editor is mounted. */
 export function AiRuntime() {
   const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.principal?.id ?? null);
   useEffect(() => {
     bindAiQueryClient(queryClient);
-    useAiStore.getState().refreshResume();
     return () => bindAiQueryClient(null);
   }, [queryClient]);
+  useEffect(() => {
+    // Entries of another user go as soon as a principal is known (not while an expired token leaves it null).
+    purgeForeignResume(userId);
+    useAiStore.getState().refreshResume();
+  }, [userId]);
   return null;
 }
 
@@ -43,7 +50,7 @@ export function AiSheet({ onClose }: { onClose: () => void }) {
       {phase === 'idle' && <AiForm />}
       {phase === 'pending' && <AiPending onClose={onClose} />}
       {phase === 'review' && <AiReview />}
-      {phase === 'error' && <AiError />}
+      {phase === 'error' && <AiError onClose={onClose} />}
       {phase === 'applied' && <AiApplied onClose={onClose} />}
     </Sheet>
   );

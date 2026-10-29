@@ -11,7 +11,9 @@ export const fixture = fixtureJson as unknown as {
   room: RoomDocument;
   products: EditorProduct[];
   request: ProposeBody;
-  response: Record<string, unknown>;
+  response: Record<string, unknown> & {
+    slots: { slotId: string; category: string; itemIds: string[]; productId: string | null; unitPrice: number | null }[];
+  };
   responseWithoutTarget: Record<string, unknown>;
 };
 
@@ -64,3 +66,32 @@ export const selectionOf = (patch: SelectionPatch = {}): AiSelection => ({
   removedItems: new Set(patch.removedItems ?? []),
   swaps: patch.swaps ?? {},
 });
+
+// ── handles into the contract fixture ──
+// The fixture is produced by the real server pipeline (`apps/api/src/ai/propose/contract-fixture.ts`), so ids are the
+// pipeline's (`s7`, `ai-0123456789-s7`, ...). Tests name things by category instead of repeating those ids.
+
+const slotOfCategory = (category: string) => {
+  const slot = fixture.response.slots.find((s) => s.category === category);
+  if (!slot) throw new Error(`fixture has no slot for ${category}`);
+  return slot;
+};
+/** The slot id of the proposal's slot for this category, e.g. `slotIdOf('kanepe')` is the sofa slot. */
+export const slotIdOf = (category: string): string => slotOfCategory(category).slotId;
+/** The id of the item the proposal placed for this category. */
+export const itemIdOf = (category: string): string => slotOfCategory(category).itemIds[0]!;
+/** The product the proposal chose for this category (after the band downgrades). */
+export const chosenProductOf = (category: string): string => slotOfCategory(category).productId!;
+export const unitPriceOf = (category: string): number => slotOfCategory(category).unitPrice!;
+/** A catalogue product of a category that the proposal did not choose, cheapest first (an alternative to swap in). */
+export const otherProductOf = (category: string, kind: 'OBJECT' | 'SURFACE' = 'OBJECT'): string => {
+  const chosen = new Set(fixture.response.slots.map((s) => s.productId));
+  const found = fixture.products
+    .filter((p) => (p as { categorySlug?: string }).categorySlug === category && (p as { kind?: string }).kind === kind && !chosen.has(p.id))
+    .sort((a, b) => a.price - b.price)[0];
+  if (!found) throw new Error(`fixture has no other product for ${category}`);
+  return found.id;
+};
+/** The user's own item of the request scene. */
+export const USER_ITEM_ID = fixture.request.scene.items[0]!.id;
+export const USER_PRODUCT_ID = fixture.request.scene.items[0]!.productId;

@@ -12,7 +12,7 @@ import { meQueryKey, type Me } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
 import { resetAiStoreForTests, useAiStore } from '../ai/ai.store';
 import { classifyAiError } from '../ai/aiErrors';
-import { fixture, loadFixture } from '../ai/aiTestKit';
+import { chosenProductOf, fixture, itemIdOf, loadFixture, otherProductOf, slotIdOf, USER_ITEM_ID } from '../ai/aiTestKit';
 import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { AiPreviewBanner, AiSheet } from './AiSheet';
@@ -212,7 +212,7 @@ describe('form', () => {
 });
 
 describe('pending', () => {
-  it('shows progress text; "Paneli kapat" closes the panel only; "Sonra getir" appears from the second send', async () => {
+  it('shows progress text; "Paneli kapat" closes the panel only; "Sonra getir" is there from the first send (S8)', async () => {
     apiMock.mockRejectedValue(new TypeError('offline'));
     ai().setForm({ brief: 'x', max: 1000 });
     const onClose = render();
@@ -221,7 +221,7 @@ describe('pending', () => {
     });
     await flush();
     expect(q('[data-testid="ai-pending"]')!.textContent).toContain('editor.ai.progress.retry');
-    expect(q('[data-testid="ai-later"]')).toBeNull();
+    expect(q('[data-testid="ai-later"]')).toBeTruthy();
     click(byText('editor.ai.progress.closePanel'));
     expect(onClose).toHaveBeenCalled();
     expect(ai().phase).toBe('pending');
@@ -231,6 +231,63 @@ describe('pending', () => {
     });
     expect(q('[data-testid="ai-later"]')).toBeTruthy();
     expect(q('[data-testid="ai-sheet"]')!.querySelector('.sticky')).toBeNull();
+  });
+
+  it('"Sonra getir" on the first send unlocks the editor and the form offers the stored request', async () => {
+    apiMock.mockReturnValue(new Promise(() => {}));
+    ai().setForm({ brief: 'x', max: 1000 });
+    render();
+    act(() => {
+      ai().submit();
+    });
+    await flush();
+    click(q('[data-testid="ai-later"]'));
+    expect(editor().aiPhase).toBe('idle');
+    expect(q('[data-testid="ai-resume"]')).toBeTruthy();
+  });
+});
+
+describe('resume at allowance 0 (M2) and the unresolved-request guard (S1)', () => {
+  const store = () => localStorage.setItem('keyif.ai.pending.v1.u1.design-1', JSON.stringify({ userId: 'u1', requestKey: 'old-key', body: { ...structuredClone(fixture.request), requestKey: 'old-key' }, sentAt: Date.now() }));
+
+  it('shows "Getir" next to the upsell, and fetching works without any allowance', async () => {
+    client.setQueryData(meQueryKey, me(0));
+    store();
+    render();
+    act(() => ai().refreshResume());
+    expect(q('[data-testid="ai-upsell"]')).toBeTruthy();
+    expect(q('[data-testid="ai-resume"]')).toBeTruthy();
+    expect(q('[data-testid="ai-submit"]')).toBeNull();
+    apiMock.mockResolvedValue(proposal());
+    click(q('[data-testid="ai-resume"]'));
+    await flush();
+    expect(ai().phase).toBe('review');
+    expect((apiMock.mock.calls[0]![1] as { body: { requestKey: string } }).body.requestKey).toBe('old-key');
+  });
+
+  it('a plan without AI shows the upsell alone', () => {
+    client.setQueryData(meQueryKey, me(0, false));
+    store();
+    render();
+    act(() => ai().refreshResume());
+    expect(q('[data-testid="ai-resume"]')).toBeNull();
+    expect(text()).toContain('editor.ai.upsell.noPlan');
+  });
+
+  it('"Öner" with a changed body says to fetch or dismiss first, and "Yoksay" lifts the block', async () => {
+    store();
+    render();
+    act(() => ai().refreshResume());
+    fill('Hiç başka bir tarif', '60000');
+    click(q('[data-testid="ai-submit"]'));
+    expect(q('[data-testid="ai-resume-blocked"]')).toBeTruthy();
+    expect(apiMock).not.toHaveBeenCalled();
+    click(q('[data-testid="ai-resume-discard"]'));
+    expect(q('[data-testid="ai-resume"]')).toBeNull();
+    apiMock.mockReturnValue(new Promise(() => {}));
+    click(q('[data-testid="ai-submit"]'));
+    await flush();
+    expect(apiMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -265,23 +322,67 @@ describe('review', () => {
     render();
     await toReview((p) => {
       p.mode = 'PICK_ONLY';
-      p.slots = p.slots.map((s) => (s.slotId === 's8' ? { ...s, status: 'PICKED', itemIds: [] } : s));
-      p.aiItemIds = p.aiItemIds.filter((id) => id !== 'item-ai-table');
-      p.scene.items = p.scene.items.filter((i) => i.id !== 'item-ai-table');
+      p.slots = p.slots.map((s) => (s.slotId === slotIdOf('sehpa') ? { ...s, status: 'PICKED', itemIds: [] } : s));
+      p.aiItemIds = p.aiItemIds.filter((id) => id !== itemIdOf('sehpa'));
+      p.scene.items = p.scene.items.filter((i) => i.id !== itemIdOf('sehpa'));
     });
     expect(q('[data-testid="ai-group-picked"]')).toBeTruthy();
     expect(byText('editor.ai.add')).toBeUndefined();
     click(q('[data-testid="ai-apply"]'));
     expect(ai().phase).toBe('applied');
-    const add = q('[data-testid="ai-add-s8"]');
+    const add = q(`[data-testid="ai-add-${slotIdOf('sehpa')}"]`);
     click(add);
-    const added = editor().scene!.items.find((i) => i.productId === PRODUCT(2));
+    const added = editor().scene!.items.find((i) => i.productId === chosenProductOf('sehpa') && i.id !== USER_ITEM_ID);
     expect(added?.origin).toBe('MANUAL');
     expect(q('[data-testid="ai-place-all"]')).toBeTruthy();
     click(q('[data-testid="ai-place-all"]'));
     expect(text()).toContain('editor.ai.confirm.placeAll');
     click(q('[data-testid="ai-place-all-confirm"]'));
-    expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', pins: [PRODUCT(2)], moveConsent: false });
+    expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', pins: [chosenProductOf('sehpa')], moveConsent: false });
+  });
+
+  it('"Yeniden öner" asks for confirmation and then sends a NEW key with the unchanged form (M3)', async () => {
+    render();
+    await toReview();
+    const first = (apiMock.mock.calls[0]![1] as { body: { requestKey: string } }).body.requestKey;
+    click(byText('editor.ai.again'));
+    expect(text()).toContain('editor.ai.confirm.again');
+    click(q('[data-testid="ai-again-confirm"]'));
+    expect(ai().phase).toBe('idle');
+    expect(editor().aiPhase).toBe('idle');
+    click(q('[data-testid="ai-submit"]'));
+    await flush();
+    const keys = apiMock.mock.calls
+      .filter(([path]) => String(path).endsWith('/ai/propose'))
+      .map(([, options]) => (options as { body: { requestKey: string } }).body.requestKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(first);
+  });
+
+  it('while the products load or failed there is always "Vazgeç" and "Sonra getir" (M1)', async () => {
+    vi.mocked(fetchProductsBatch).mockReturnValue(new Promise(() => {}));
+    render();
+    await toReview();
+    expect(ai().productsStatus).toBe('loading');
+    expect(q('[data-testid="ai-review-exit"]')).toBeTruthy();
+    expect(editor().aiPhase).toBe('review');
+    vi.mocked(fetchProductsBatch).mockRejectedValue(new Error('404'));
+    click(q('[data-testid="ai-discard"]'));
+    expect(editor().aiPhase).toBe('idle');
+    expect(ai().phase).toBe('idle');
+    // the failed batch: retry fails again, "Sonra getir" still unlocks and keeps the request
+    act(() => ai().refreshResume());
+    apiMock.mockImplementation(async () => proposal());
+    click(q('[data-testid="ai-submit"]'));
+    await flush();
+    expect(ai().productsStatus).toBe('error');
+    expect(q('[data-testid="ai-products-retry"]')).toBeTruthy();
+    click(q('[data-testid="ai-products-retry"]'));
+    await flush();
+    expect(ai().productsStatus).toBe('error');
+    click(q('[data-testid="ai-later"]'));
+    expect(editor().aiPhase).toBe('idle');
+    expect(q('[data-testid="ai-resume"]')).toBeTruthy();
   });
 
   it('Uygula applies once and then calls accept with the applied counts', async () => {
@@ -322,12 +423,15 @@ describe('review', () => {
 
   it('"Başka öner" shows trial-swapped cards, a non-fitting card is disabled, choosing one changes the total', async () => {
     render();
+    // a table alternative that fits, and a curtain (wall-anchored) that cannot take the table's place
+    const fits = otherProductOf('sehpa');
+    const wallProduct = chosenProductOf('perde');
     apiMock.mockImplementation(async (path, options) => {
       if (String(path).endsWith('/alternatives')) {
         const slotId = (options as { body: { slotId: string } }).body.slotId;
-        return slotId === 's7'
-          ? { alternatives: [{ productId: PRODUCT(7), unitPrice: 8500 }, { productId: PRODUCT(5), unitPrice: 900 }], more: false }
-          : { alternatives: [{ productId: PRODUCT(14), unitPrice: 380 }], more: false };
+        return slotId === slotIdOf('sehpa')
+          ? { alternatives: [{ productId: fits, unitPrice: 8000 }, { productId: wallProduct, unitPrice: 2800 }], more: false }
+          : { alternatives: [{ productId: otherProductOf('parke', 'SURFACE'), unitPrice: 650 }], more: false };
       }
       return proposal();
     });
@@ -337,15 +441,15 @@ describe('review', () => {
     });
     await flush();
     const before = q('[data-testid="ai-total"]')!.textContent;
-    click(q('[data-testid="ai-alt-btn-s7"]'));
+    click(q(`[data-testid="ai-alt-btn-${slotIdOf('sehpa')}"]`));
     await flush();
-    expect(q(`[data-testid="ai-alt-${PRODUCT(7)}"]`)).toHaveProperty('disabled', false);
-    expect(q(`[data-testid="ai-alt-${PRODUCT(5)}"]`)).toHaveProperty('disabled', true);
+    expect(q(`[data-testid="ai-alt-${fits}"]`)).toHaveProperty('disabled', false);
+    expect(q(`[data-testid="ai-alt-${wallProduct}"]`)).toHaveProperty('disabled', true);
     expect(text()).toContain('editor.ai.alternatives.noFit');
-    click(q(`[data-testid="ai-alt-${PRODUCT(7)}"]`));
+    click(q(`[data-testid="ai-alt-${fits}"]`));
     expect(q('[data-testid="ai-total"]')!.textContent).not.toBe(before);
     expect(text()).toContain('editor.ai.alternatives.swapped');
-    click(q('[data-testid="ai-alt-btn-s1"]'));
+    click(q(`[data-testid="ai-alt-btn-${slotIdOf('parke')}"]`));
     await flush();
     const surface = apiMock.mock.calls.filter(([path]) => String(path).endsWith('/alternatives')).at(-1)!;
     expect('maxUnitPrice' in (surface[1] as { body: object }).body).toBe(false);
@@ -384,10 +488,48 @@ describe('error view', () => {
     expect(q(`[data-testid="${hook}"]`)).toBeTruthy();
   });
 
+  it.each([
+    [err(403, 'QUOTA_EXCEEDED', { action: 'design.place' })],
+    [err(403, 'FEATURE_NOT_IN_PLAN')],
+    [err(409, 'VERSION_CONFLICT', { currentVersion: 3 })],
+    [new TypeError('offline')],
+  ])('always has a way back to the form (S2) for %#', (error) => {
+    show(error);
+    click(q('[data-testid="ai-back"]'));
+    expect(ai().phase).toBe('idle');
+  });
+
+  it('the reload error offers to close the panel', () => {
+    const onClose = vi.fn();
+    const klass = classifyAiError(err(409, 'VERSION_CONFLICT', { currentVersion: 9 }), 3);
+    act(() => useAiStore.setState({ phase: 'error', error: { klass, error: err(409, 'VERSION_CONFLICT', { currentVersion: 9 }) } }));
+    render(onClose);
+    expect(q('[data-testid="ai-back"]')).toBeNull();
+    click(q('[data-testid="ai-close"]'));
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it('an unknown outcome offers "Sonra getir" and the editor is unlocked', () => {
     show(new TypeError('offline'));
     expect(q('[data-testid="ai-later"]')).toBeTruthy();
     expect(editor().aiPhase).toBe('idle');
+  });
+});
+
+describe('landscape phone (S7)', () => {
+  it('uses a full-height side panel on a short viewport and the bottom sheet otherwise', () => {
+    render();
+    expect(q('[data-testid="ai-sheet"]')!.getAttribute('data-layout')).toBeNull();
+    act(() => root.unmount());
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-height'), addEventListener() {}, removeEventListener() {} }));
+    root = createRoot(host);
+    render();
+    const sheet = q('[data-testid="ai-sheet"]')!;
+    expect(sheet.getAttribute('data-layout')).toBe('side');
+    expect(sheet.className).toContain('top-2');
+    expect(sheet.className).toContain('bottom-2');
+    expect(sheet.className).not.toContain('md:top-[104px]');
+    expect(sheet.querySelector('button.absolute.inset-0')).toBeNull();
   });
 });
 

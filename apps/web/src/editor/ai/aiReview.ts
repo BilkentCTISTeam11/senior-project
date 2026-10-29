@@ -304,6 +304,7 @@ export function keptItemCount(row: ReviewRow, selection: AiSelection): number {
 }
 
 export function rowTotal(row: ReviewRow, selection: AiSelection): number | null {
+  if (row.kind === 'moved') return 0; // moving an item costs nothing
   if (row.unitPrice === null) return null;
   const count = row.itemIds.length === 0 ? 1 : keptItemCount(row, selection);
   return row.unitPrice * count;

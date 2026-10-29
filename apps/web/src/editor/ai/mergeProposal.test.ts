@@ -4,7 +4,9 @@ import { validateEditorScene } from '../editor.store';
 import { previousAnchorsOf, previousSurfaceBindingsOf } from '@keyif/scene-engine';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
 import { AiMergeError, mergeAiProposal } from './mergeProposal';
-import { clone, deepFreezeForTest, fixture, productsById, proposalOf, type SelectionPatch, selectionOf } from './aiTestKit';
+import {
+  chosenProductOf, clone, deepFreezeForTest, fixture, itemIdOf, otherProductOf, productsById, proposalOf, type SelectionPatch, selectionOf, slotIdOf,
+} from './aiTestKit';
 
 const room = fixture.room;
 const current = fixture.request.scene;
@@ -15,10 +17,16 @@ const merge = (patch: SelectionPatch = {}, proposal = proposalOf(), extra: { all
 const ids = (scene: SceneDocument) => scene.items.map((i) => i.id);
 
 describe('contract property (S1)', () => {
-  it('merging everything onto the request scene equals the server scene', () => {
+  it('merging everything onto the request scene equals the server scene, except walls', () => {
     const proposal = proposalOf();
-    const merged = merge({}, proposal);
-    expect(merged).toEqual(proposal.scene);
+    const { walls: mergedWalls, ...merged } = merge({}, proposal);
+    const { walls: serverWalls, ...server } = proposal.scene;
+    expect(merged).toEqual(server);
+    // The server paints the default wall and so clears `walls`, leaving only the accent walls it chose. The merge keeps
+    // the user's own wall finishes and upserts the accent walls by index, so the walls are the union and nothing else.
+    expect(serverWalls.map((w) => w.wallIndex)).toEqual([1]);
+    expect(current.walls.map((w) => w.wallIndex)).toEqual([3]);
+    expect([...mergedWalls].sort((a, b) => a.wallIndex - b.wallIndex)).toEqual([...current.walls, ...serverWalls].sort((a, b) => a.wallIndex - b.wallIndex));
   });
 
   it('the merged scene has no BLOCK and parses as a scene document', () => {
@@ -35,7 +43,8 @@ describe('contract property (S1)', () => {
     expect(merged.defaultWall).toEqual(proposal.scene.defaultWall);
     expect(merged.ceiling).toEqual(proposal.scene.ceiling);
     expect(merged.openings).toEqual(proposal.scene.openings);
-    expect(merged.walls).toEqual(proposal.scene.walls);
+    expect(merged.walls.find((w) => w.wallIndex === 1)).toEqual(proposal.scene.walls.find((w) => w.wallIndex === 1));
+    expect(merged.walls.find((w) => w.wallIndex === 3)).toEqual(current.walls[0]);
     const off = merge({ removedSlots: [FINISHES_SLOT_ID] }, proposal, { baseline: current });
     expect(off.floor).toEqual(current.floor);
     expect(off.openings).toEqual(current.openings);
@@ -63,9 +72,10 @@ describe('mergeAiProposal', () => {
   });
 
   it('a removed slot drops its items; a removed item drops only itself', () => {
-    expect(ids(merge({ removedSlots: ['s7'] }))).not.toContain('item-ai-sofa');
-    expect(ids(merge({ removedItems: ['item-ai-table'] }))).not.toContain('item-ai-table');
-    expect(ids(merge({ removedItems: ['item-ai-table'] }))).toContain('item-ai-sofa');
+    const [sofa, table] = [itemIdOf('kanepe'), itemIdOf('sehpa')];
+    expect(ids(merge({ removedSlots: [slotIdOf('kanepe')] }))).not.toContain(sofa);
+    expect(ids(merge({ removedItems: [table] }))).not.toContain(table);
+    expect(ids(merge({ removedItems: [table] }))).toContain(sofa);
   });
 
   it('the new curtain rail stays only while its curtain does; an existing rail is never removed', () => {
@@ -83,8 +93,8 @@ describe('mergeAiProposal', () => {
     const merged = merge();
     expect(merged.walls.find((w) => w.wallIndex === 3)?.material.key).toBe('wall/paint-sage');
     expect(merged.walls.find((w) => w.wallIndex === 1)?.material.productId).toBeDefined();
-    expect(merged.openings.find((o) => o.openingId === 'win-1')).toMatchObject({ style: 'DOUBLE', color: 'white' });
-    const noFloor = merge({ removedSlots: ['s1', 's2', 's3', 's4', 's5', 's6'] });
+    expect(merged.openings.find((o) => o.openingId === 'window-main')).toMatchObject({ style: 'DOUBLE', color: 'white' });
+    const noFloor = merge({ removedSlots: proposalOf().slots.filter((s) => s.status === 'FINISH').map((s) => s.slotId) });
     expect(noFloor.floor).toEqual(current.floor);
     expect(noFloor.defaultWall).toEqual(current.defaultWall);
     expect(noFloor.walls).toEqual(current.walls);
@@ -98,40 +108,45 @@ describe('mergeAiProposal', () => {
   });
 
   it('fixtureItemId is the proposal value only for a kept new AI item, else the current value', () => {
-    expect(merge().lighting.fixtureItemId).toBe('item-ai-pendant');
-    const dropped = merge({ removedSlots: ['s10'] });
+    expect(merge().lighting.fixtureItemId).toBe(itemIdOf('lambader'));
+    const dropped = merge({ removedSlots: [slotIdOf('lambader')] });
     expect(dropped.lighting.fixtureItemId).toBeNull();
     const withLamp = clone(current);
     withLamp.lighting = { ...withLamp.lighting, fixtureItemId: 'item-user-1' };
-    const kept = mergeAiProposal({ current: withLamp, proposal: proposalOf(), selection: selection({ removedSlots: ['s10'] }), room, products });
+    const kept = mergeAiProposal({ current: withLamp, proposal: proposalOf(), selection: selection({ removedSlots: [slotIdOf('lambader')] }), room, products });
     expect(kept.lighting.fixtureItemId).toBe('item-user-1');
   });
 
   it('a swapped floor and a swapped door leave no variantId key and still parse', () => {
     const proposal = proposalOf();
     proposal.scene.floor = { ...proposal.scene.floor, variantId: '00000000-0000-4000-8000-0000000000aa' };
-    proposal.scene.openings = proposal.scene.openings.map((o) => (o.openingId === 'door-1' ? { ...o, variantId: '00000000-0000-4000-8000-0000000000bb' } : o));
-    const swaps = { s1: { productId: '00000000-0000-4000-8000-00000000000e' }, s6: { productId: '00000000-0000-4000-8000-000000000015' } };
+    proposal.scene.openings = proposal.scene.openings.map((o) => (o.openingId === 'door-main' ? { ...o, variantId: '00000000-0000-4000-8000-0000000000bb' } : o));
+    const swaps = {
+      [slotIdOf('parke')]: { productId: otherProductOf('parke', 'SURFACE') },
+      [slotIdOf('kapi')]: { productId: otherProductOf('kapi') },
+    };
     const merged = mergeAiProposal({ current, proposal, selection: selection({ swaps }), room, products });
     expect('variantId' in merged.floor).toBe(false);
-    expect(merged.floor.productId).toBe(swaps.s1.productId);
-    expect('variantId' in merged.openings.find((o) => o.openingId === 'door-1')!).toBe(false);
+    expect(merged.floor.productId).toBe(swaps[slotIdOf('parke')]!.productId);
+    expect(merged.openings.find((o) => o.openingId === 'door-main')?.productId).toBe(swaps[slotIdOf('kapi')]!.productId);
+    expect('variantId' in merged.openings.find((o) => o.openingId === 'door-main')!).toBe(false);
     expect(SceneDocumentSchema.safeParse(merged).success).toBe(true);
   });
 
   it('an object swap goes through computeReplacement (variant reset, id kept); a refused swap throws', () => {
-    const swap = { s7: { productId: '00000000-0000-4000-8000-000000000007' } };
+    const sofaSlot = slotIdOf('kanepe');
+    const swap = { [sofaSlot]: { productId: otherProductOf('kanepe') } };
     const merged = merge({ swaps: swap });
-    const sofa = merged.items.find((i) => i.id === 'item-ai-sofa')!;
-    expect(sofa.productId).toBe(swap.s7.productId);
+    const sofa = merged.items.find((i) => i.id === itemIdOf('kanepe'))!;
+    expect(sofa.productId).toBe(swap[sofaSlot]!.productId);
     expect(sofa.variantId).toBeNull();
     expect(sofa.origin).toBe('AI');
-    expect(() => merge({ swaps: { s7: { productId: '00000000-0000-4000-8000-000000000005' } } })).toThrow(AiMergeError);
+    expect(() => merge({ swaps: { [sofaSlot]: { productId: chosenProductOf('perde') } } })).toThrow(AiMergeError);
   });
 
   it('throws PRODUCT_MISSING for a kept item without a product', () => {
     const slim = { ...products };
-    delete slim['00000000-0000-4000-8000-000000000001'];
+    delete slim[chosenProductOf('kanepe')];
     expect(() => mergeAiProposal({ current, proposal: proposalOf(), selection: ALL_SELECTED, room, products: slim })).toThrow(
       expect.objectContaining({ code: 'PRODUCT_MISSING' }),
     );
@@ -150,14 +165,14 @@ function hosted() {
 describe('hosts, guests and moved items', () => {
   it('dropping a host drops the AI guests on it, to a fixpoint', () => {
     const { proposal } = hosted();
-    const guest = (id: string, parentItemId: string): PlacedItem => ({ ...proposal.scene.items.find((i) => i.id === 'item-ai-lamp')!, id, parentItemId });
-    proposal.scene.items = [...proposal.scene.items, guest('g1', 'item-ai-table'), guest('g2', 'g1')];
+    const guest = (id: string, parentItemId: string): PlacedItem => ({ ...proposal.scene.items.find((i) => i.id === itemIdOf('lambader'))!, id, parentItemId });
+    proposal.scene.items = [...proposal.scene.items, guest('g1', itemIdOf('sehpa')), guest('g2', 'g1')];
     proposal.aiItemIds = [...proposal.aiItemIds, 'g1', 'g2'];
-    proposal.slots = proposal.slots.map((s) => (s.slotId === 's8' ? { ...s, itemIds: [...s.itemIds, 'g1', 'g2'] } : s));
-    const merged = mergeAiProposal({ current, proposal, selection: selection({ removedItems: ['item-ai-table'] }), room, products });
+    proposal.slots = proposal.slots.map((s) => (s.slotId === slotIdOf('sehpa') ? { ...s, itemIds: [...s.itemIds, 'g1', 'g2'] } : s));
+    const merged = mergeAiProposal({ current, proposal, selection: selection({ removedItems: [itemIdOf('sehpa')] }), room, products });
     expect(ids(merged)).not.toContain('g1');
     expect(ids(merged)).not.toContain('g2');
-    expect(ids(merged)).toContain('item-ai-sofa');
+    expect(ids(merged)).toContain(itemIdOf('kanepe'));
   });
 
   it('PLACE_ONLY moved items: kept = new pose and origin AI, reverted = old pose and MANUAL; guests follow', () => {

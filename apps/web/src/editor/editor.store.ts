@@ -1318,9 +1318,9 @@ export const AI_ACTIONS = new Set(['setAiPhase', 'setAiPreview', 'applyAiProposa
 /**
  * Actions that still work while `aiPhase !== 'idle'`: `commit` (every user-facing mutation is itself locked, and
  * `applyAiProposal` needs it), `markSaved` (a save in flight keeps the editor version current), `addProducts` (the
- * review's product batch) and `setHoveredItem`.
+ * review's product batch), `setHoveredItem` and `setName` (the name is not part of the scene a proposal was made for).
  */
-export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'commit']);
+export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit']);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);

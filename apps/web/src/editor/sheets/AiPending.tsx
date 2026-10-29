@@ -15,12 +15,14 @@ export function progressKey(note: 'none' | 'retry' | 'busy', elapsedSeconds: num
   return 'long';
 }
 
-/** Pending: nothing can be cancelled on the first send (a finished proposal is charged either way). */
+/**
+ * Pending: a finished proposal is charged either way, so nothing is "cancelled"; "Sonra getir" (from the first send on)
+ * unlocks the editor and keeps the stored request, which the form offers to fetch for free.
+ */
 export function AiPending({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const note = useAiStore((s) => s.pendingNote);
   const since = useAiStore((s) => s.pendingSince);
-  const attempts = useAiStore((s) => s.request?.attempts ?? 0);
   const later = useAiStore((s) => s.later);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -41,11 +43,9 @@ export function AiPending({ onClose }: { onClose: () => void }) {
         <Button type="button" variant="secondary" className="min-h-11" onClick={onClose}>
           {t('editor.ai.progress.closePanel')}
         </Button>
-        {attempts >= 2 && (
-          <Button type="button" variant="ghost" className="min-h-11" onClick={later} data-testid="ai-later">
-            {t('editor.ai.resume.later')}
-          </Button>
-        )}
+        <Button type="button" variant="ghost" className="min-h-11" onClick={later} data-testid="ai-later">
+          {t('editor.ai.resume.later')}
+        </Button>
       </div>
     </div>
   );

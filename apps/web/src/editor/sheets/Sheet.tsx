@@ -21,15 +21,34 @@ interface Props {
   testId?: string;
 }
 
+/** A phone held sideways: the usual panels would leave 160 to 190 px of height. */
+const SHORT_VIEWPORT = '(max-height: 480px)';
+
+function useShortViewport(): boolean {
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(SHORT_VIEWPORT).matches;
+  const [short, setShort] = useState(read);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(SHORT_VIEWPORT);
+    const update = () => setShort(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return short;
+}
+
 /**
  * Editor panel. From md up it floats to the left of the tool rail (Figma "CatalogPanel" /
  * "CostSummaryPanel": 420 px, 20 px radius) and does not block the viewport; on phones it is a
- * bottom sheet over a dimmed viewport (FR-MOB-06).
+ * bottom sheet over a dimmed viewport (FR-MOB-06). On a short (landscape phone) viewport it is a full-height side panel
+ * on the right instead, so the content keeps a usable height and the viewport stays visible on the left.
  */
 export function Sheet({ title, onClose, children, tabs, modeless, compact, largeClose, keyboardInset, testId }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(false);
+  const short = useShortViewport();
   useEffect(() => {
     const viewport = keyboardInset && typeof window !== 'undefined' ? window.visualViewport : null;
     if (!viewport) return;
@@ -60,12 +79,15 @@ export function Sheet({ title, onClose, children, tabs, modeless, compact, large
       role="dialog"
       aria-label={title}
       data-testid={testId}
+      data-layout={short ? 'side' : undefined}
       className={cn(
-        'absolute inset-0 z-20 flex items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
-        modeless && 'pointer-events-none md:pointer-events-auto',
+        short
+          ? 'absolute bottom-2 right-2 top-2 z-20 flex w-[min(420px,55%)] items-start outline-none md:right-[108px]'
+          : 'absolute inset-0 z-20 flex items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
+        !short && modeless && 'pointer-events-none md:pointer-events-auto',
       )}
     >
-      {!modeless && (
+      {!modeless && !short && (
         <button
           type="button"
           aria-label={t('common.cancel')}
@@ -76,8 +98,10 @@ export function Sheet({ title, onClose, children, tabs, modeless, compact, large
       <div
         style={keyboardInset ? { paddingBottom: 'var(--kb-inset, 0px)' } : undefined}
         className={cn(
-          'pointer-events-auto relative flex w-full flex-col rounded-t-[20px] bg-ink-50 shadow-xl md:max-h-[calc(100vh-200px)] md:rounded-[20px]',
-          compact && !tall ? 'max-h-[46%]' : 'max-h-[78%]',
+          'pointer-events-auto relative flex w-full flex-col bg-ink-50 shadow-xl',
+          short
+            ? 'max-h-full rounded-[20px]'
+            : cn('rounded-t-[20px] md:max-h-[calc(100vh-200px)] md:rounded-[20px]', compact && !tall ? 'max-h-[46%]' : 'max-h-[78%]'),
           FLOAT_SHADOW,
         )}
       >

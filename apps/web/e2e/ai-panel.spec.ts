@@ -9,10 +9,17 @@ import { fileURLToPath } from 'node:url';
  */
 const fixture = JSON.parse(
   readFileSync(fileURLToPath(new URL('../src/editor/ai/__fixtures__/proposal.full-room.json', import.meta.url)), 'utf8'),
-) as { products: unknown[]; response: Record<string, any> };
+) as { products: { id: string; price: number; categorySlug?: string }[]; response: Record<string, any> };
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const SOFA_ALT = '00000000-0000-4000-8000-000000000007';
+// The fixture is what the real server pipeline produced (apps/api/src/ai/propose/contract-fixture.ts): look things up by category.
+const slotOf = (category: string) => fixture.response.slots.find((s: { category: string }) => s.category === category);
+const TABLE_SLOT: string = slotOf('sehpa').slotId;
+const CURTAIN_SLOT: string = slotOf('perde').slotId;
+const OPENING_SLOTS: string[] = ['pencere', 'kapi'].map((c) => slotOf(c).slotId);
+const chosen = new Set(fixture.response.slots.map((s: { productId: string | null }) => s.productId));
+// A second table that fits where the proposed one stands.
+const TABLE_ALT = fixture.products.find((p) => p.categorySlug === 'sehpa' && !chosen.has(p.id))!.id;
 
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'AI-06 runs on the Pixel 7 project only');
@@ -25,10 +32,10 @@ async function setup(page: Page) {
   expect(registration.ok()).toBeTruthy();
   const { accessToken } = (await registration.json()) as { accessToken: string };
   const headers = { Authorization: `Bearer ${accessToken}` };
-  // Same geometry as the fixture room (5 x 4 m, 2.7 m ceiling); the fixture's window and door are left out of the response below.
+  // Same geometry as the fixture room (5.4 x 4.2 m, 2.85 m ceiling); the fixture's window and door are left out of the response below.
   const room = await page.request.post('/api/v1/rooms/rect', {
     headers,
-    data: { name: 'AI room', ceilingHeight: 2.7, width: 5, depth: 4, openings: [] },
+    data: { name: 'AI room', ceilingHeight: 2.85, width: 5.4, depth: 4.2, openings: [] },
   });
   expect(room.ok()).toBeTruthy();
   const { id: roomId } = (await room.json()) as { id: string };
@@ -48,9 +55,10 @@ function proposalFor(designId: string, roomId: string) {
   response.designId = designId;
   response.scene.roomId = roomId;
   // The real room has no window or door: leave out their finishes, the curtain and its rail.
-  response.slots = response.slots.filter((s: { slotId: string }) => !['s5', 's6', 's11'].includes(s.slotId));
-  response.aiItemIds = response.aiItemIds.filter((id: string) => id !== 'item-ai-curtain');
-  response.scene.items = response.scene.items.filter((i: { id: string }) => i.id !== 'item-ai-curtain');
+  const curtainItems: string[] = response.slots.find((s: { slotId: string }) => s.slotId === CURTAIN_SLOT).itemIds;
+  response.slots = response.slots.filter((s: { slotId: string }) => ![...OPENING_SLOTS, CURTAIN_SLOT].includes(s.slotId));
+  response.aiItemIds = response.aiItemIds.filter((id: string) => !curtainItems.includes(id));
+  response.scene.items = response.scene.items.filter((i: { id: string }) => !curtainItems.includes(i.id));
   response.scene.openings = [];
   delete response.scene.curtainRails;
   return response;
@@ -66,7 +74,7 @@ async function mockAi(page: Page, designId: string, roomId: string, options: { d
   });
   await page.route(`**/api/v1/designs/${designId}/ai/alternatives`, async (route) => {
     calls.alternatives += 1;
-    await route.fulfill({ json: { alternatives: [{ productId: SOFA_ALT, unitPrice: 8500 }], more: false } });
+    await route.fulfill({ json: { alternatives: [{ productId: TABLE_ALT, unitPrice: fixture.products.find((p) => p.id === TABLE_ALT)!.price }], more: false } });
   });
   await page.route(`**/api/v1/designs/${designId}/ai/accept`, async (route) => {
     calls.accept.push(route.request().postDataJSON());
@@ -136,7 +144,7 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   await expect(running).not.toHaveText(applied!);
 });
 
-test('"Başka öner" shows a card for the sofa and choosing it changes the total', async ({ page }) => {
+test('"Başka öner" shows a card for the table and choosing it changes the total', async ({ page }) => {
   test.setTimeout(120_000);
   const { designId, roomId } = await setup(page);
   const calls = await mockAi(page, designId, roomId);
@@ -144,10 +152,10 @@ test('"Başka öner" shows a card for the sofa and choosing it changes the total
   await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
   const total = page.getByTestId('ai-total');
   const before = await total.textContent();
-  await page.getByTestId('ai-alt-btn-s7').click();
-  await expect(page.getByTestId(`ai-alt-${SOFA_ALT}`)).toBeVisible();
+  await page.getByTestId(`ai-alt-btn-${TABLE_SLOT}`).click();
+  await expect(page.getByTestId(`ai-alt-${TABLE_ALT}`)).toBeVisible();
   expect(calls.alternatives).toBe(1);
-  await page.getByTestId(`ai-alt-${SOFA_ALT}`).click();
+  await page.getByTestId(`ai-alt-${TABLE_ALT}`).click();
   await expect(total).not.toHaveText(before!);
 });
 

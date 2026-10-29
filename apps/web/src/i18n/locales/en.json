@@ -3376,6 +3376,8 @@
       "resume": {
         "banner": "There is an unfinished proposal. Fetch it (free, no extra charge).",
         "fetch": "Fetch",
+        "discard": "Dismiss",
+        "blocked": "Fetch it or dismiss it before asking for a new proposal.",
         "later": "Fetch later",
         "retry": "Try again",
         "drift": "The scene changed after the proposal",

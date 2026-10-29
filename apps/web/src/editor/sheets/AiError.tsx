@@ -8,7 +8,7 @@ import { useAiStore } from '../ai/ai.store';
 import { AiUpsell, useAiAllowance, usePlansCta } from './AiUpsell';
 
 /** The error state: the text, one primary action and, for unknown outcomes, "Sonra getir". The editor is unlocked here. */
-export function AiError() {
+export function AiError({ onClose }: { onClose?: () => void } = {}) {
   const { t } = useTranslation();
   const failure = useAiStore((s) => s.error);
   const retrySame = useAiStore((s) => s.retrySame);
@@ -65,9 +65,14 @@ export function AiError() {
             {t('editor.ai.error.setBudget', { min: formatPrice(view.minimumTotal) })}
           </Button>
         )}
-        {(action === 'edit' || action === 'none' || action === 'setBudget') && (
+        {action !== 'reload' && (
           <Button type="button" variant="secondary" className="min-h-11" onClick={backToForm} data-testid="ai-back">
             {action === 'edit' ? t('editor.ai.error.edit') : t('editor.ai.error.back')}
+          </Button>
+        )}
+        {action === 'reload' && onClose && (
+          <Button type="button" variant="secondary" className="min-h-11" onClick={onClose} data-testid="ai-close">
+            {t('editor.ai.progress.closePanel')}
           </Button>
         )}
         {keepsEntry && (action === 'retry' || view.kind === 'unknown') && (

@@ -179,7 +179,7 @@ export function ItemMeasurement({
  */
 export function SpacingLines() {
   const { t } = useTranslation();
-  const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging ? s.hoveredItemId : null));
+  const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging && s.aiPreview === null ? s.hoveredItemId : null));
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);

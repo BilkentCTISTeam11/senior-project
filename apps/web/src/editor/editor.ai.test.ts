@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ALL_SELECTED } from './ai/ai.types';
-import { clone, fixture, loadFixture, proposalOf, productsById, selectionOf } from './ai/aiTestKit';
+import {
+  chosenProductOf, clone, fixture, itemIdOf, loadFixture, otherProductOf, proposalOf, productsById, selectionOf, slotIdOf, USER_PRODUCT_ID,
+} from './ai/aiTestKit';
 import { computeReplacement, useEditorStore } from './editor.store';
 
 const store = () => useEditorStore.getState();
@@ -32,8 +34,8 @@ describe('applyAiProposal', () => {
   });
 
   it('is accepted by the merge even when the review is partial', () => {
-    expect(store().applyAiProposal(proposalOf(), sel({ removedSlots: ['s7', 's11'] })).ok).toBe(true);
-    expect(store().scene!.items.map((i) => i.id)).not.toContain('item-ai-sofa');
+    expect(store().applyAiProposal(proposalOf(), sel({ removedSlots: [slotIdOf('kanepe'), slotIdOf('perde')] })).ok).toBe(true);
+    expect(store().scene!.items.map((i) => i.id)).not.toContain(itemIdOf('kanepe'));
     expect(store().past).toHaveLength(1);
   });
 
@@ -54,7 +56,7 @@ describe('applyAiProposal', () => {
     refused('editor.ai.blocked', store().applyAiProposal(proposalOf(), ALL_SELECTED));
     useEditorStore.setState({ readOnly: false });
     const missing = { ...productsById() };
-    delete missing['00000000-0000-4000-8000-000000000001'];
+    delete missing[chosenProductOf('kanepe')];
     useEditorStore.setState({ products: missing });
     refused('editor.ai.productsMissing', store().applyAiProposal(proposalOf(), ALL_SELECTED));
   });
@@ -62,7 +64,7 @@ describe('applyAiProposal', () => {
   it('a new BLOCK is refused with no commit', () => {
     const proposal = proposalOf();
     const user = proposal.scene.items.find((i) => i.id === 'item-user-1')!;
-    proposal.scene.items = proposal.scene.items.map((i) => (i.id === 'item-ai-sofa' ? { ...i, position: { ...user.position } } : i));
+    proposal.scene.items = proposal.scene.items.map((i) => (i.id === itemIdOf('kanepe') ? { ...i, position: { ...user.position } } : i));
     const result = store().applyAiProposal(proposal, ALL_SELECTED);
     expect(result).toEqual({ ok: false, reason: 'editor.ai.blocked' });
     expect(store().past).toHaveLength(0);
@@ -82,7 +84,7 @@ describe('editing lock', () => {
   const lockedFns = () => {
     const before = store().scene;
     const pastLength = store().past.length;
-    const product = store().products['00000000-0000-4000-8000-000000000006']!;
+    const product = store().products[USER_PRODUCT_ID]!;
     store().addItem(product);
     store().moveItem('item-user-1', { x: 1, y: 0, z: 1 });
     store().setFloor('floor/oak-dark');
@@ -125,7 +127,7 @@ describe('editing lock', () => {
     store().setAiPhase('review');
     store().markSaved(9);
     expect(store().version).toBe(9);
-    store().addProducts([{ ...store().products['00000000-0000-4000-8000-000000000006']!, id: 'extra-product' }]);
+    store().addProducts([{ ...store().products[USER_PRODUCT_ID]!, id: 'extra-product' }]);
     expect(store().products['extra-product']).toBeDefined();
     expect(store().applyAiProposal(proposalOf(), ALL_SELECTED).ok).toBe(true);
     expect(store().past).toHaveLength(1);
@@ -162,11 +164,11 @@ describe('editing lock', () => {
 describe('computeReplacement', () => {
   it('swaps a floor item in place and refuses a product that does not allow the anchor', () => {
     const { room, scene, products } = store();
-    const sofaAlt = products['00000000-0000-4000-8000-000000000007']!;
+    const sofaAlt = products[otherProductOf('sehpa')]!;
     const ok = computeReplacement(room!, scene!, products, 'item-user-1', sofaAlt);
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.value.items.find((i) => i.id === 'item-user-1')?.productId).toBe(sofaAlt.id);
-    const curtain = products['00000000-0000-4000-8000-000000000005']!;
+    const curtain = products[chosenProductOf('perde')]!;
     expect(computeReplacement(room!, scene!, products, 'item-user-1', curtain)).toEqual({ ok: false, reason: 'editor.replaceAnchorRefused' });
     expect(computeReplacement(room!, scene!, products, 'nope', sofaAlt).ok).toBe(false);
   });

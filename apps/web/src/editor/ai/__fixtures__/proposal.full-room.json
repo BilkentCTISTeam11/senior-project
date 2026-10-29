@@ -2,7 +2,7 @@
   "designId": "design-1",
   "room": {
     "schemaVersion": 1,
-    "source": "CONFIGURATOR_RECT",
+    "source": "TEMPLATE",
     "originClass": "C",
     "floorPolygon": [
       [
@@ -10,38 +10,38 @@
         0
       ],
       [
-        5,
+        5.4,
         0
       ],
       [
-        5,
-        4
+        5.4,
+        4.2
       ],
       [
         0,
-        4
+        4.2
       ]
     ],
-    "ceilingHeight": 2.7,
+    "ceilingHeight": 2.85,
     "openings": [
       {
-        "id": "win-1",
+        "id": "door-main",
         "wallIndex": 0,
-        "type": "WINDOW",
-        "width": 1.4,
-        "height": 1.3,
-        "sillHeight": 0.9,
-        "offset": 1.5,
-        "swing": "NONE"
-      },
-      {
-        "id": "door-1",
-        "wallIndex": 2,
         "type": "DOOR",
-        "width": 0.9,
+        "width": 1,
         "height": 2.1,
         "sillHeight": 0,
-        "offset": 1,
+        "offset": 0.4,
+        "swing": "INWARD_LEFT"
+      },
+      {
+        "id": "window-main",
+        "wallIndex": 2,
+        "type": "WINDOW",
+        "width": 2.4,
+        "height": 1.35,
+        "sillHeight": 0.9,
+        "offset": 1.5,
         "swing": "NONE"
       }
     ],
@@ -51,238 +51,36 @@
   },
   "products": [
     {
+      "id": "00000000-0000-4000-8000-000000000064",
+      "slug": "00000000-0000-4000-8000-000000000064",
+      "name": "Meşe Parke",
+      "price": 380,
       "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "NONE",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000001",
-      "slug": "sofa",
-      "name": "Bulut kanepe",
-      "price": 12000,
-      "width": 2,
-      "depth": 0.9,
-      "height": 0.8,
-      "anchorType": "FLOOR",
-      "categorySlug": "kanepe"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "NONE",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000002",
-      "slug": "sehpa",
-      "name": "Meşe sehpa",
-      "price": 3000,
-      "width": 1,
-      "depth": 0.6,
-      "height": 0.4,
-      "anchorType": "FLOOR",
-      "categorySlug": "sehpa"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "FLOOR_LAMP",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000003",
-      "slug": "lambader",
-      "name": "Kemer lambader",
-      "price": 1800,
-      "width": 0.4,
-      "depth": 0.4,
-      "height": 1.6,
-      "anchorType": "FLOOR",
-      "categorySlug": "lambader"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "PENDANT",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000004",
-      "slug": "sarkit",
-      "name": "Küre avize",
-      "price": 1500,
-      "width": 0.4,
-      "depth": 0.4,
-      "height": 0.4,
-      "anchorType": "CEILING",
-      "categorySlug": "avize"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "NONE",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000005",
-      "slug": "perde",
-      "name": "Keten perde",
-      "price": 900,
-      "width": 1.6,
-      "depth": 0.1,
-      "height": 2.2,
-      "anchorType": "WALL",
-      "categorySlug": "perde"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "NONE",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000006",
-      "slug": "koltuk",
-      "name": "Yün koltuk",
-      "price": 2500,
-      "width": 0.8,
-      "depth": 0.8,
-      "height": 0.9,
-      "anchorType": "FLOOR",
-      "categorySlug": "koltuk"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": {
-        "id": "a",
-        "version": 1,
-        "tier": "TIER_1",
-        "glbUrl": "https://example.test/m.glb"
-      },
-      "fixtureType": "NONE",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000007",
-      "slug": "sofa-alt",
-      "name": "Sade kanepe",
-      "price": 8500,
-      "width": 1.9,
-      "depth": 0.85,
-      "height": 0.8,
-      "anchorType": "FLOOR",
-      "categorySlug": "kanepe"
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
-      "asset": null,
-      "fixtureType": "NONE",
       "kind": "SURFACE",
-      "id": "00000000-0000-4000-8000-000000000010",
-      "slug": "parke",
-      "name": "Meşe parke",
-      "price": 600,
+      "categorySlug": "parke",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
       "width": 1,
       "depth": 1,
       "height": 0.01,
       "anchorType": "FLOOR",
+      "asset": null,
       "surface": {
-        "productId": "00000000-0000-4000-8000-000000000010",
+        "productId": "00000000-0000-4000-8000-000000000064",
         "targets": [
           "FLOOR"
         ],
         "priceUnit": "M2",
-        "repeatWidth": 1,
-        "repeatHeight": 1,
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
         "colorMapUrl": null,
         "normalMapUrl": null,
         "roughnessMapUrl": null,
@@ -293,7 +91,14 @@
       }
     },
     {
+      "id": "00000000-0000-4000-8000-000000000065",
+      "slug": "00000000-0000-4000-8000-000000000065",
+      "name": "Ceviz Parke",
+      "price": 650,
       "currency": "TRY",
+      "kind": "SURFACE",
+      "categorySlug": "parke",
+      "fixtureType": "NONE",
       "thumbnailUrl": null,
       "available": true,
       "vendor": {
@@ -301,39 +106,120 @@
         "slug": "lal-ev",
         "companyName": "Lâl Ev"
       },
-      "variants": [],
       "assetVersions": [],
-      "asset": null,
-      "fixtureType": "NONE",
-      "kind": "SURFACE",
-      "id": "00000000-0000-4000-8000-000000000011",
-      "slug": "boya",
-      "name": "Krem boya",
-      "price": 250,
+      "variants": [],
       "width": 1,
       "depth": 1,
       "height": 0.01,
       "anchorType": "FLOOR",
+      "asset": null,
       "surface": {
-        "productId": "00000000-0000-4000-8000-000000000011",
+        "productId": "00000000-0000-4000-8000-000000000065",
+        "targets": [
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
+        "colorMapUrl": null,
+        "normalMapUrl": null,
+        "roughnessMapUrl": null,
+        "paintHex": null,
+        "paintCode": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000066",
+      "slug": "00000000-0000-4000-8000-000000000066",
+      "name": "Lüks Parke",
+      "price": 1400,
+      "currency": "TRY",
+      "kind": "SURFACE",
+      "categorySlug": "parke",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchorType": "FLOOR",
+      "asset": null,
+      "surface": {
+        "productId": "00000000-0000-4000-8000-000000000066",
+        "targets": [
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
+        "colorMapUrl": null,
+        "normalMapUrl": null,
+        "roughnessMapUrl": null,
+        "paintHex": null,
+        "paintCode": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000067",
+      "slug": "00000000-0000-4000-8000-000000000067",
+      "name": "Mat Boya Beyaz",
+      "price": 250,
+      "currency": "TRY",
+      "kind": "SURFACE",
+      "categorySlug": "boya",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchorType": "FLOOR",
+      "asset": null,
+      "surface": {
+        "productId": "00000000-0000-4000-8000-000000000067",
         "targets": [
           "WALL",
           "CEILING"
         ],
         "priceUnit": "LITRE",
-        "repeatWidth": 1,
-        "repeatHeight": 1,
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
         "colorMapUrl": null,
         "normalMapUrl": null,
         "roughnessMapUrl": null,
-        "paintHex": "#e8e0d0",
+        "paintHex": "#f4f1ea",
         "paintCode": null,
         "coverageM2PerLitre": 10,
         "coats": 2
       }
     },
     {
+      "id": "00000000-0000-4000-8000-000000000068",
+      "slug": "00000000-0000-4000-8000-000000000068",
+      "name": "Mat Boya Gri",
+      "price": 420,
       "currency": "TRY",
+      "kind": "SURFACE",
+      "categorySlug": "boya",
+      "fixtureType": "NONE",
       "thumbnailUrl": null,
       "available": true,
       "vendor": {
@@ -341,77 +227,40 @@
         "slug": "lal-ev",
         "companyName": "Lâl Ev"
       },
-      "variants": [],
       "assetVersions": [],
-      "asset": null,
-      "fixtureType": "NONE",
-      "kind": "SURFACE",
-      "id": "00000000-0000-4000-8000-000000000012",
-      "slug": "boya-vurgu",
-      "name": "Yeşil boya",
-      "price": 280,
+      "variants": [],
       "width": 1,
       "depth": 1,
       "height": 0.01,
       "anchorType": "FLOOR",
-      "surface": {
-        "productId": "00000000-0000-4000-8000-000000000012",
-        "targets": [
-          "WALL"
-        ],
-        "priceUnit": "LITRE",
-        "repeatWidth": 1,
-        "repeatHeight": 1,
-        "colorMapUrl": null,
-        "normalMapUrl": null,
-        "roughnessMapUrl": null,
-        "paintHex": "#e8e0d0",
-        "paintCode": null,
-        "coverageM2PerLitre": 10,
-        "coats": 2
-      }
-    },
-    {
-      "currency": "TRY",
-      "thumbnailUrl": null,
-      "available": true,
-      "vendor": {
-        "id": "v1",
-        "slug": "lal-ev",
-        "companyName": "Lâl Ev"
-      },
-      "variants": [],
-      "assetVersions": [],
       "asset": null,
-      "fixtureType": "NONE",
-      "kind": "SURFACE",
-      "id": "00000000-0000-4000-8000-000000000013",
-      "slug": "tavan",
-      "name": "Tavan boyası",
-      "price": 220,
-      "width": 1,
-      "depth": 1,
-      "height": 0.01,
-      "anchorType": "FLOOR",
       "surface": {
-        "productId": "00000000-0000-4000-8000-000000000013",
+        "productId": "00000000-0000-4000-8000-000000000068",
         "targets": [
+          "WALL",
           "CEILING"
         ],
         "priceUnit": "LITRE",
-        "repeatWidth": 1,
-        "repeatHeight": 1,
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
         "colorMapUrl": null,
         "normalMapUrl": null,
         "roughnessMapUrl": null,
-        "paintHex": "#e8e0d0",
+        "paintHex": "#a6a6a6",
         "paintCode": null,
         "coverageM2PerLitre": 10,
         "coats": 2
       }
     },
     {
+      "id": "00000000-0000-4000-8000-00000000006b",
+      "slug": "00000000-0000-4000-8000-00000000006b",
+      "name": "Kanepe Basic",
+      "price": 9000,
       "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "kanepe",
+      "fixtureType": "NONE",
       "thumbnailUrl": null,
       "available": true,
       "vendor": {
@@ -419,38 +268,48 @@
         "slug": "lal-ev",
         "companyName": "Lâl Ev"
       },
-      "variants": [],
       "assetVersions": [],
-      "asset": null,
-      "fixtureType": "NONE",
-      "kind": "SURFACE",
-      "id": "00000000-0000-4000-8000-000000000014",
-      "slug": "parke-alt",
-      "name": "Laminat parke",
-      "price": 380,
-      "width": 1,
-      "depth": 1,
-      "height": 0.01,
+      "variants": [
+        {
+          "id": "00000000-0000-4000-8000-000000000069",
+          "name": "Gri",
+          "type": "COLOUR",
+          "value": "Gri",
+          "priceDelta": 0,
+          "available": true
+        },
+        {
+          "id": "00000000-0000-4000-8000-00000000006a",
+          "name": "Lacivert",
+          "type": "COLOUR",
+          "value": "Lacivert",
+          "priceDelta": 600,
+          "available": true
+        }
+      ],
+      "width": 2.1,
+      "depth": 0.9,
+      "height": 0.85,
       "anchorType": "FLOOR",
-      "surface": {
-        "productId": "00000000-0000-4000-8000-000000000014",
-        "targets": [
-          "FLOOR"
-        ],
-        "priceUnit": "M2",
-        "repeatWidth": 1,
-        "repeatHeight": 1,
-        "colorMapUrl": null,
-        "normalMapUrl": null,
-        "roughnessMapUrl": null,
-        "paintHex": null,
-        "paintCode": null,
-        "coverageM2PerLitre": null,
-        "coats": 2
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-00000000006b",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
       }
     },
     {
+      "id": "00000000-0000-4000-8000-00000000006e",
+      "slug": "00000000-0000-4000-8000-00000000006e",
+      "name": "Kanepe Konfor",
+      "price": 17000,
       "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "kanepe",
+      "fixtureType": "NONE",
       "thumbnailUrl": null,
       "available": true,
       "vendor": {
@@ -458,32 +317,511 @@
         "slug": "lal-ev",
         "companyName": "Lâl Ev"
       },
-      "variants": [],
       "assetVersions": [],
+      "variants": [
+        {
+          "id": "00000000-0000-4000-8000-00000000006c",
+          "name": "Gri",
+          "type": "COLOUR",
+          "value": "Gri",
+          "priceDelta": 0,
+          "available": true
+        },
+        {
+          "id": "00000000-0000-4000-8000-00000000006d",
+          "name": "Yeşil",
+          "type": "COLOUR",
+          "value": "Yeşil",
+          "priceDelta": 1200,
+          "available": true
+        }
+      ],
+      "width": 2.2,
+      "depth": 0.95,
+      "height": 0.85,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
       "asset": {
-        "id": "a",
-        "version": 1,
+        "id": "asset-00000000-0000-4000-8000-00000000006e",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-00000000006f",
+      "slug": "00000000-0000-4000-8000-00000000006f",
+      "name": "Kanepe Premium",
+      "price": 38000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "kanepe",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2.3,
+      "depth": 1,
+      "height": 0.85,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-00000000006f",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000070",
+      "slug": "00000000-0000-4000-8000-000000000070",
+      "name": "TV Ünitesi Sade",
+      "price": 4500,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "tv-unitesi",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1.6,
+      "depth": 0.4,
+      "height": 0.5,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000070",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000071",
+      "slug": "00000000-0000-4000-8000-000000000071",
+      "name": "TV Ünitesi Geniş",
+      "price": 9500,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "tv-unitesi",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2,
+      "depth": 0.45,
+      "height": 0.55,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000071",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000072",
+      "slug": "00000000-0000-4000-8000-000000000072",
+      "name": "Halı Düz",
+      "price": 2500,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "hali",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2,
+      "depth": 1.4,
+      "height": 0.02,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000072",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000073",
+      "slug": "00000000-0000-4000-8000-000000000073",
+      "name": "Halı Desenli",
+      "price": 6500,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "hali",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2.4,
+      "depth": 1.7,
+      "height": 0.02,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000073",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000074",
+      "slug": "00000000-0000-4000-8000-000000000074",
+      "name": "Orta Sehpa",
+      "price": 3000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "sehpa",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1,
+      "depth": 0.6,
+      "height": 0.4,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000074",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000075",
+      "slug": "00000000-0000-4000-8000-000000000075",
+      "name": "Sehpa Mermer",
+      "price": 8000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "sehpa",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1.1,
+      "depth": 0.65,
+      "height": 0.42,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000075",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000076",
+      "slug": "00000000-0000-4000-8000-000000000076",
+      "name": "Lambader Düz",
+      "price": 1800,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "lambader",
+      "fixtureType": "FLOOR_LAMP",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 0.4,
+      "depth": 0.4,
+      "height": 1.6,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000076",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000077",
+      "slug": "00000000-0000-4000-8000-000000000077",
+      "name": "Avize Modern",
+      "price": 5200,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "avize-sarkit",
+      "fixtureType": "PENDANT",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 0.6,
+      "depth": 0.6,
+      "height": 0.5,
+      "anchorType": "CEILING",
+      "allowedAnchors": [
+        "CEILING"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000077",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000078",
+      "slug": "00000000-0000-4000-8000-000000000078",
+      "name": "Perde Keten",
+      "price": 2800,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "perde",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2.5,
+      "depth": 0.1,
+      "height": 2.4,
+      "anchorType": "WALL",
+      "allowedAnchors": [
+        "WALL"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000078",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000079",
+      "slug": "00000000-0000-4000-8000-000000000079",
+      "name": "Perde Kadife",
+      "price": 5600,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "perde",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2.5,
+      "depth": 0.1,
+      "height": 2.4,
+      "anchorType": "WALL",
+      "allowedAnchors": [
+        "WALL"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-000000000079",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-00000000007a",
+      "slug": "00000000-0000-4000-8000-00000000007a",
+      "name": "İç Kapı Beyaz",
+      "price": 3500,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "kapi",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 1,
+      "depth": 0.1,
+      "height": 2.1,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-00000000007a",
+        "version": 2,
         "tier": "TIER_1",
         "glbUrl": "https://example.test/m.glb"
       },
-      "fixtureType": "NONE",
+      "opening": {
+        "productId": "00000000-0000-4000-8000-00000000007a",
+        "openingType": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-00000000007b",
+      "slug": "00000000-0000-4000-8000-00000000007b",
+      "name": "İç Kapı Ceviz",
+      "price": 7200,
+      "currency": "TRY",
       "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000020",
-      "slug": "pencere",
-      "name": "PVC pencere",
-      "price": 4200,
+      "categorySlug": "kapi",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
       "width": 1,
       "depth": 0.1,
-      "height": 1.2,
-      "anchorType": "WALL",
+      "height": 2.1,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-00000000007b",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
       "opening": {
-        "productId": "00000000-0000-4000-8000-000000000020",
+        "productId": "00000000-0000-4000-8000-00000000007b",
+        "openingType": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-00000000007c",
+      "slug": "00000000-0000-4000-8000-00000000007c",
+      "name": "PVC Pencere",
+      "price": 6000,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "pencere",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2.4,
+      "depth": 0.1,
+      "height": 1.35,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-00000000007c",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "opening": {
+        "productId": "00000000-0000-4000-8000-00000000007c",
         "openingType": "WINDOW",
         "operation": "SINGLE_LEAF"
       }
     },
     {
+      "id": "00000000-0000-4000-8000-00000000007d",
+      "slug": "00000000-0000-4000-8000-00000000007d",
+      "name": "Alüminyum Pencere",
+      "price": 11000,
       "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "pencere",
+      "fixtureType": "NONE",
       "thumbnailUrl": null,
       "available": true,
       "vendor": {
@@ -491,27 +829,24 @@
         "slug": "lal-ev",
         "companyName": "Lâl Ev"
       },
-      "variants": [],
       "assetVersions": [],
+      "variants": [],
+      "width": 2.4,
+      "depth": 0.1,
+      "height": 1.35,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
       "asset": {
-        "id": "a",
-        "version": 1,
+        "id": "asset-00000000-0000-4000-8000-00000000007d",
+        "version": 2,
         "tier": "TIER_1",
         "glbUrl": "https://example.test/m.glb"
       },
-      "fixtureType": "NONE",
-      "kind": "OBJECT",
-      "id": "00000000-0000-4000-8000-000000000021",
-      "slug": "kapi",
-      "name": "Oda kapısı",
-      "price": 3100,
-      "width": 1,
-      "depth": 0.1,
-      "height": 1.2,
-      "anchorType": "WALL",
       "opening": {
-        "productId": "00000000-0000-4000-8000-000000000021",
-        "openingType": "DOOR",
+        "productId": "00000000-0000-4000-8000-00000000007d",
+        "openingType": "WINDOW",
         "operation": "SINGLE_LEAF"
       }
     }
@@ -531,15 +866,15 @@
       "items": [
         {
           "id": "item-user-1",
-          "productId": "00000000-0000-4000-8000-000000000006",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 4.2,
+            "x": 4.6,
             "y": 0,
-            "z": 1.2
+            "z": 3.4
           },
-          "rotationY": 1.5708,
+          "rotationY": 0,
           "anchor": "FLOOR",
           "origin": "MANUAL"
         }
@@ -560,7 +895,7 @@
       ],
       "openings": [
         {
-          "openingId": "win-1",
+          "openingId": "window-main",
           "style": "DOUBLE",
           "color": "white"
         }
@@ -572,7 +907,7 @@
     }
   },
   "response": {
-    "proposalId": "00000000-0000-4000-8000-000000000900",
+    "proposalId": "00000000-0000-4000-8000-000000000384",
     "replayed": false,
     "designId": "design-1",
     "baseVersion": 3,
@@ -591,116 +926,110 @@
       "items": [
         {
           "id": "item-user-1",
-          "productId": "00000000-0000-4000-8000-000000000006",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 4.2,
-            "y": 0,
-            "z": 1.2
-          },
-          "rotationY": 1.5708,
-          "anchor": "FLOOR",
-          "origin": "MANUAL"
-        },
-        {
-          "id": "item-ai-sofa",
-          "productId": "00000000-0000-4000-8000-000000000001",
-          "variantId": null,
-          "assetVersion": 1,
-          "position": {
-            "x": 2.5,
-            "y": 0,
-            "z": 2.9
-          },
-          "rotationY": 0,
-          "anchor": "FLOOR",
-          "origin": "AI"
-        },
-        {
-          "id": "item-ai-table",
-          "productId": "00000000-0000-4000-8000-000000000002",
-          "variantId": null,
-          "assetVersion": 1,
-          "position": {
-            "x": 2.5,
-            "y": 0,
-            "z": 1.7
-          },
-          "rotationY": 0,
-          "anchor": "FLOOR",
-          "origin": "AI"
-        },
-        {
-          "id": "item-ai-lamp",
-          "productId": "00000000-0000-4000-8000-000000000003",
-          "variantId": null,
-          "assetVersion": 1,
-          "position": {
-            "x": 0.5,
+            "x": 4.6,
             "y": 0,
             "z": 3.4
           },
           "rotationY": 0,
           "anchor": "FLOOR",
+          "origin": "MANUAL"
+        },
+        {
+          "id": "ai-0123456789-s7",
+          "productId": "00000000-0000-4000-8000-00000000006b",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.9495000000000005,
+            "y": 0,
+            "z": 1.9000000000000001
+          },
+          "rotationY": -1.5707963267948966,
+          "anchor": "FLOOR",
           "origin": "AI"
         },
         {
-          "id": "item-ai-pendant",
-          "productId": "00000000-0000-4000-8000-000000000004",
+          "id": "ai-0123456789-s8",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 2.5,
-            "y": 2.3,
-            "z": 2
+            "x": 2.7,
+            "y": 0,
+            "z": 2.1
           },
           "rotationY": 0,
-          "anchor": "CEILING",
+          "anchor": "FLOOR",
           "origin": "AI"
         },
         {
-          "id": "item-ai-curtain",
-          "productId": "00000000-0000-4000-8000-000000000005",
+          "id": "ai-0123456789-s11",
+          "productId": "00000000-0000-4000-8000-000000000078",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 2.2,
-            "y": 0.1499999999999999,
-            "z": 0.22000000000000003
+            "x": 2.7,
+            "y": 0,
+            "z": 3.98
           },
           "rotationY": 0,
           "anchor": "WALL",
-          "wallIndex": 0,
+          "wallIndex": 2,
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s9",
+          "productId": "00000000-0000-4000-8000-000000000076",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 2.625,
+            "y": 0,
+            "z": 2.625
+          },
+          "rotationY": 0,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s12",
+          "productId": "00000000-0000-4000-8000-000000000072",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.625,
+            "y": 0,
+            "z": 2.125
+          },
+          "rotationY": 1.5707963267948966,
+          "anchor": "FLOOR",
           "origin": "AI"
         }
       ],
       "floor": {
-        "productId": "00000000-0000-4000-8000-000000000010",
+        "productId": "00000000-0000-4000-8000-000000000065",
         "key": "floor/oak-light"
       },
       "defaultWall": {
-        "productId": "00000000-0000-4000-8000-000000000011",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "key": "wall/paint-white"
       },
       "walls": [
         {
-          "wallIndex": 3,
-          "material": {
-            "key": "wall/paint-sage"
-          }
-        },
-        {
           "wallIndex": 1,
           "material": {
-            "productId": "00000000-0000-4000-8000-000000000012",
+            "productId": "00000000-0000-4000-8000-000000000067",
             "key": "wall/paint-white"
           }
         }
       ],
       "ceiling": {
-        "productId": "00000000-0000-4000-8000-000000000013",
-        "key": "ceiling/paint-warm-white"
+        "productId": "00000000-0000-4000-8000-000000000067",
+        "key": "ceiling/white"
       },
       "baseboard": {
         "key": "wall/paint-white",
@@ -708,36 +1037,36 @@
       },
       "openings": [
         {
-          "productId": "00000000-0000-4000-8000-000000000020",
-          "openingId": "win-1",
+          "productId": "00000000-0000-4000-8000-00000000007c",
+          "openingId": "window-main",
           "style": "DOUBLE",
           "color": "white"
         },
         {
-          "productId": "00000000-0000-4000-8000-000000000021",
-          "openingId": "door-1"
+          "productId": "00000000-0000-4000-8000-00000000007a",
+          "openingId": "door-main"
         }
       ],
       "curtainRails": [
         {
-          "id": "rail-1",
-          "wallIndex": 0,
+          "id": "layout-rail:window-main:ai-0123456789-s11",
+          "wallIndex": 2,
           "offset": 1.35,
-          "length": 1.6999999999999997,
-          "height": 2.35
+          "length": 2.6999999999999997,
+          "height": 2.4
         }
       ],
       "lighting": {
         "preset": "WARM_EVENING",
-        "fixtureItemId": "item-ai-pendant"
+        "fixtureItemId": "ai-0123456789-s9"
       }
     },
     "aiItemIds": [
-      "item-ai-sofa",
-      "item-ai-table",
-      "item-ai-lamp",
-      "item-ai-pendant",
-      "item-ai-curtain"
+      "ai-0123456789-s7",
+      "ai-0123456789-s8",
+      "ai-0123456789-s11",
+      "ai-0123456789-s9",
+      "ai-0123456789-s12"
     ],
     "cost": {
       "currency": "TRY",
@@ -745,161 +1074,185 @@
         {
           "target": "FLOOR",
           "wallIndexes": [],
-          "productId": "00000000-0000-4000-8000-000000000010",
-          "name": "Meşe parke",
+          "productId": "00000000-0000-4000-8000-000000000065",
+          "name": "Ceviz Parke",
           "variantName": null,
-          "area": 20,
-          "quantity": 20,
+          "area": 22.680000000000003,
+          "quantity": 22.68,
           "unit": "M2",
-          "unitPrice": 600,
-          "total": 12000,
+          "unitPrice": 650,
+          "total": 14742,
           "vendorId": "v1"
         },
         {
           "target": "CEILING",
           "wallIndexes": [],
-          "productId": "00000000-0000-4000-8000-000000000013",
-          "name": "Tavan boyası",
+          "productId": "00000000-0000-4000-8000-000000000067",
+          "name": "Mat Boya Beyaz",
           "variantName": null,
-          "area": 20,
-          "quantity": 4,
+          "area": 22.680000000000003,
+          "quantity": 4.6,
           "unit": "LITRE",
-          "unitPrice": 220,
-          "total": 880,
+          "unitPrice": 250,
+          "total": 1150,
           "vendorId": "v1"
         },
         {
           "target": "WALL",
           "wallIndexes": [
             0,
-            2
+            1,
+            2,
+            3
           ],
-          "productId": "00000000-0000-4000-8000-000000000011",
-          "name": "Krem boya",
+          "productId": "00000000-0000-4000-8000-000000000067",
+          "name": "Mat Boya Beyaz",
           "variantName": null,
-          "area": 23.29,
-          "quantity": 4.7,
+          "area": 49.38000000000001,
+          "quantity": 9.9,
           "unit": "LITRE",
           "unitPrice": 250,
-          "total": 1175,
-          "vendorId": "v1"
-        },
-        {
-          "target": "WALL",
-          "wallIndexes": [
-            1
-          ],
-          "productId": "00000000-0000-4000-8000-000000000012",
-          "name": "Yeşil boya",
-          "variantName": null,
-          "area": 10.8,
-          "quantity": 2.2,
-          "unit": "LITRE",
-          "unitPrice": 280,
-          "total": 616,
+          "total": 2475,
           "vendorId": "v1"
         }
       ],
       "lines": [
         {
           "itemId": "item-user-1",
-          "productId": "00000000-0000-4000-8000-000000000006",
-          "name": "Yün koltuk",
-          "variantName": null,
-          "unitPrice": 2500,
-          "vendorId": "v1"
-        },
-        {
-          "itemId": "item-ai-sofa",
-          "productId": "00000000-0000-4000-8000-000000000001",
-          "name": "Bulut kanepe",
-          "variantName": null,
-          "unitPrice": 12000,
-          "vendorId": "v1"
-        },
-        {
-          "itemId": "item-ai-table",
-          "productId": "00000000-0000-4000-8000-000000000002",
-          "name": "Meşe sehpa",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Orta Sehpa",
           "variantName": null,
           "unitPrice": 3000,
           "vendorId": "v1"
         },
         {
-          "itemId": "item-ai-lamp",
-          "productId": "00000000-0000-4000-8000-000000000003",
-          "name": "Kemer lambader",
+          "itemId": "ai-0123456789-s7",
+          "productId": "00000000-0000-4000-8000-00000000006b",
+          "name": "Kanepe Basic",
+          "variantName": null,
+          "unitPrice": 9000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s8",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Orta Sehpa",
+          "variantName": null,
+          "unitPrice": 3000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s11",
+          "productId": "00000000-0000-4000-8000-000000000078",
+          "name": "Perde Keten",
+          "variantName": null,
+          "unitPrice": 2800,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s9",
+          "productId": "00000000-0000-4000-8000-000000000076",
+          "name": "Lambader Düz",
           "variantName": null,
           "unitPrice": 1800,
           "vendorId": "v1"
         },
         {
-          "itemId": "item-ai-pendant",
-          "productId": "00000000-0000-4000-8000-000000000004",
-          "name": "Küre avize",
+          "itemId": "ai-0123456789-s12",
+          "productId": "00000000-0000-4000-8000-000000000072",
+          "name": "Halı Düz",
           "variantName": null,
-          "unitPrice": 1500,
+          "unitPrice": 2500,
           "vendorId": "v1"
         },
         {
-          "itemId": "item-ai-curtain",
-          "productId": "00000000-0000-4000-8000-000000000005",
-          "name": "Keten perde",
+          "itemId": "opening:window-main",
+          "productId": "00000000-0000-4000-8000-00000000007c",
+          "name": "PVC Pencere",
           "variantName": null,
-          "unitPrice": 900,
+          "unitPrice": 6000,
           "vendorId": "v1"
         },
         {
-          "itemId": "opening:win-1",
-          "productId": "00000000-0000-4000-8000-000000000020",
-          "name": "PVC pencere",
+          "itemId": "opening:door-main",
+          "productId": "00000000-0000-4000-8000-00000000007a",
+          "name": "İç Kapı Beyaz",
           "variantName": null,
-          "unitPrice": 4200,
-          "vendorId": "v1"
-        },
-        {
-          "itemId": "opening:door-1",
-          "productId": "00000000-0000-4000-8000-000000000021",
-          "name": "Oda kapısı",
-          "variantName": null,
-          "unitPrice": 3100,
+          "unitPrice": 3500,
           "vendorId": "v1"
         }
       ],
       "vendors": [
         {
           "vendorId": "v1",
-          "vendorSlug": "lal-ev",
-          "companyName": "Lâl Ev",
+          "vendorSlug": "v1",
+          "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 43671
+          "subtotal": 49967
         }
       ],
-      "total": 43671,
+      "total": 49967,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
       "max": 60000,
-      "proposalTotal": 41171,
+      "proposalTotal": 46967,
       "withinMax": true,
       "belowMin": false,
-      "downgrades": []
+      "downgrades": [
+        {
+          "slotId": "s6-o1",
+          "fromProductId": "00000000-0000-4000-8000-00000000007b",
+          "toProductId": "00000000-0000-4000-8000-00000000007a",
+          "savedTry": 3700
+        },
+        {
+          "slotId": "s3",
+          "fromProductId": "00000000-0000-4000-8000-000000000068",
+          "toProductId": "00000000-0000-4000-8000-000000000067",
+          "savedTry": 408
+        },
+        {
+          "slotId": "s4",
+          "fromProductId": "00000000-0000-4000-8000-000000000068",
+          "toProductId": "00000000-0000-4000-8000-000000000067",
+          "savedTry": 782
+        },
+        {
+          "slotId": "s8",
+          "fromProductId": "00000000-0000-4000-8000-000000000075",
+          "toProductId": "00000000-0000-4000-8000-000000000074",
+          "savedTry": 5000
+        },
+        {
+          "slotId": "s2",
+          "fromProductId": "00000000-0000-4000-8000-000000000068",
+          "toProductId": "00000000-0000-4000-8000-000000000067",
+          "savedTry": 1683
+        },
+        {
+          "slotId": "s1",
+          "fromProductId": "00000000-0000-4000-8000-000000000066",
+          "toProductId": "00000000-0000-4000-8000-000000000065",
+          "savedTry": 17010
+        }
+      ]
     },
     "slots": [
       {
         "slotId": "s1",
         "layer": "FLOOR",
-        "category": "zemin-kaplama",
+        "category": "parke",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000010",
+        "productId": "00000000-0000-4000-8000-000000000065",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 600,
+        "unitPrice": 650,
         "rationale": {
-          "reason": "MATERIAL",
-          "note": "Sıcak, doğal bir zemin."
+          "reason": "STYLE_MATCH",
+          "note": null
         },
         "target": {
           "surfaceTarget": "FLOOR"
@@ -908,14 +1261,14 @@
       {
         "slotId": "s2",
         "layer": "WALL",
-        "category": "duvar-kaplama",
+        "category": "boya",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000011",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "variantId": null,
         "itemIds": [],
         "unitPrice": 250,
         "rationale": {
-          "reason": "COLOUR_MATCH",
+          "reason": "STYLE_MATCH",
           "note": null
         },
         "target": {
@@ -925,12 +1278,12 @@
       {
         "slotId": "s3",
         "layer": "WALL",
-        "category": "duvar-kaplama",
+        "category": "boya",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000012",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 280,
+        "unitPrice": 250,
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null
@@ -943,14 +1296,14 @@
       {
         "slotId": "s4",
         "layer": "CEILING",
-        "category": "tavan-kaplama",
+        "category": "boya",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000013",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 220,
+        "unitPrice": 250,
         "rationale": {
-          "reason": "PRICE_FIT",
+          "reason": "STYLE_MATCH",
           "note": null
         },
         "target": {
@@ -958,37 +1311,37 @@
         }
       },
       {
-        "slotId": "s5",
+        "slotId": "s5-o1",
         "layer": "WINDOW",
         "category": "pencere",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000020",
+        "productId": "00000000-0000-4000-8000-00000000007c",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 4200,
+        "unitPrice": 6000,
         "rationale": {
-          "reason": "OTHER",
+          "reason": "STYLE_MATCH",
           "note": null
         },
         "target": {
-          "openingId": "win-1"
+          "openingId": "window-main"
         }
       },
       {
-        "slotId": "s6",
+        "slotId": "s6-o1",
         "layer": "DOOR",
         "category": "kapi",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000021",
+        "productId": "00000000-0000-4000-8000-00000000007a",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 3100,
+        "unitPrice": 3500,
         "rationale": {
-          "reason": "OTHER",
+          "reason": "STYLE_MATCH",
           "note": null
         },
         "target": {
-          "openingId": "door-1"
+          "openingId": "door-main"
         }
       },
       {
@@ -996,15 +1349,15 @@
         "layer": "FURNITURE",
         "category": "kanepe",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000001",
+        "productId": "00000000-0000-4000-8000-00000000006b",
         "variantId": null,
         "itemIds": [
-          "item-ai-sofa"
+          "ai-0123456789-s7"
         ],
-        "unitPrice": 12000,
+        "unitPrice": 9000,
         "rationale": {
-          "reason": "SIZE_FIT",
-          "note": "Duvar boyuna oturuyor."
+          "reason": "STYLE_MATCH",
+          "note": null
         }
       },
       {
@@ -1012,14 +1365,14 @@
         "layer": "FURNITURE",
         "category": "sehpa",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000002",
+        "productId": "00000000-0000-4000-8000-000000000074",
         "variantId": null,
         "itemIds": [
-          "item-ai-table"
+          "ai-0123456789-s8"
         ],
         "unitPrice": 3000,
         "rationale": {
-          "reason": "COMPLEMENTS",
+          "reason": "STYLE_MATCH",
           "note": null
         }
       },
@@ -1028,10 +1381,10 @@
         "layer": "LIGHTING",
         "category": "lambader",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000003",
+        "productId": "00000000-0000-4000-8000-000000000076",
         "variantId": null,
         "itemIds": [
-          "item-ai-lamp"
+          "ai-0123456789-s9"
         ],
         "unitPrice": 1800,
         "rationale": {
@@ -1042,64 +1395,104 @@
       {
         "slotId": "s10",
         "layer": "LIGHTING",
-        "category": "avize",
-        "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000004",
+        "category": "avize-sarkit",
+        "status": "UNPLACED",
+        "productId": null,
         "variantId": null,
-        "itemIds": [
-          "item-ai-pendant"
-        ],
-        "unitPrice": 1500,
-        "rationale": {
-          "reason": "PRICE_FIT",
-          "note": null
-        }
+        "itemIds": [],
+        "unitPrice": null,
+        "rationale": null
       },
       {
         "slotId": "s11",
         "layer": "TEXTILE",
         "category": "perde",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000005",
+        "productId": "00000000-0000-4000-8000-000000000078",
         "variantId": null,
         "itemIds": [
-          "item-ai-curtain"
+          "ai-0123456789-s11"
         ],
-        "unitPrice": 900,
+        "unitPrice": 2800,
         "rationale": {
-          "reason": "COLOUR_MATCH",
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      },
+      {
+        "slotId": "s12",
+        "layer": "TEXTILE",
+        "category": "hali",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-000000000072",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s12"
+        ],
+        "unitPrice": 2500,
+        "rationale": {
+          "reason": "STYLE_MATCH",
           "note": null
         }
       }
     ],
     "unplaced": [
       {
-        "slotId": "s12",
+        "slotId": "s10",
         "itemId": null,
-        "category": "bitki",
-        "reason": "NO_FIT",
+        "category": "avize-sarkit",
+        "reason": "NO_MATCH",
         "issueCodes": []
       }
     ],
-    "warnings": [],
+    "warnings": [
+      {
+        "code": "WALL_ITEM_DETACHED",
+        "itemIds": [
+          "ai-0123456789-s11"
+        ]
+      }
+    ],
     "unlitFixtureItemIds": [],
     "usage": {
       "replayed": false,
       "calls": 3,
-      "inputTokens": 5200,
-      "outputTokens": 1400,
+      "inputTokens": 9000,
+      "outputTokens": 2400,
       "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
-      "costMicroUsd": "4200",
-      "durationMs": 21000,
-      "stages": []
+      "costMicroUsd": "2100",
+      "durationMs": 15,
+      "stages": [
+        {
+          "feature": "brief",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "selection",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "relations",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        }
+      ]
     },
     "allowance": {
       "remaining": 2
     }
   },
   "responseWithoutTarget": {
-    "proposalId": "00000000-0000-4000-8000-000000000900",
+    "proposalId": "00000000-0000-4000-8000-000000000384",
     "replayed": false,
     "designId": "design-1",
     "baseVersion": 3,
@@ -1118,116 +1511,110 @@
       "items": [
         {
           "id": "item-user-1",
-          "productId": "00000000-0000-4000-8000-000000000006",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 4.2,
-            "y": 0,
-            "z": 1.2
-          },
-          "rotationY": 1.5708,
-          "anchor": "FLOOR",
-          "origin": "MANUAL"
-        },
-        {
-          "id": "item-ai-sofa",
-          "productId": "00000000-0000-4000-8000-000000000001",
-          "variantId": null,
-          "assetVersion": 1,
-          "position": {
-            "x": 2.5,
-            "y": 0,
-            "z": 2.9
-          },
-          "rotationY": 0,
-          "anchor": "FLOOR",
-          "origin": "AI"
-        },
-        {
-          "id": "item-ai-table",
-          "productId": "00000000-0000-4000-8000-000000000002",
-          "variantId": null,
-          "assetVersion": 1,
-          "position": {
-            "x": 2.5,
-            "y": 0,
-            "z": 1.7
-          },
-          "rotationY": 0,
-          "anchor": "FLOOR",
-          "origin": "AI"
-        },
-        {
-          "id": "item-ai-lamp",
-          "productId": "00000000-0000-4000-8000-000000000003",
-          "variantId": null,
-          "assetVersion": 1,
-          "position": {
-            "x": 0.5,
+            "x": 4.6,
             "y": 0,
             "z": 3.4
           },
           "rotationY": 0,
           "anchor": "FLOOR",
+          "origin": "MANUAL"
+        },
+        {
+          "id": "ai-0123456789-s7",
+          "productId": "00000000-0000-4000-8000-00000000006b",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.9495000000000005,
+            "y": 0,
+            "z": 1.9000000000000001
+          },
+          "rotationY": -1.5707963267948966,
+          "anchor": "FLOOR",
           "origin": "AI"
         },
         {
-          "id": "item-ai-pendant",
-          "productId": "00000000-0000-4000-8000-000000000004",
+          "id": "ai-0123456789-s8",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 2.5,
-            "y": 2.3,
-            "z": 2
+            "x": 2.7,
+            "y": 0,
+            "z": 2.1
           },
           "rotationY": 0,
-          "anchor": "CEILING",
+          "anchor": "FLOOR",
           "origin": "AI"
         },
         {
-          "id": "item-ai-curtain",
-          "productId": "00000000-0000-4000-8000-000000000005",
+          "id": "ai-0123456789-s11",
+          "productId": "00000000-0000-4000-8000-000000000078",
           "variantId": null,
-          "assetVersion": 1,
+          "assetVersion": 2,
           "position": {
-            "x": 2.2,
-            "y": 0.1499999999999999,
-            "z": 0.22000000000000003
+            "x": 2.7,
+            "y": 0,
+            "z": 3.98
           },
           "rotationY": 0,
           "anchor": "WALL",
-          "wallIndex": 0,
+          "wallIndex": 2,
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s9",
+          "productId": "00000000-0000-4000-8000-000000000076",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 2.625,
+            "y": 0,
+            "z": 2.625
+          },
+          "rotationY": 0,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s12",
+          "productId": "00000000-0000-4000-8000-000000000072",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.625,
+            "y": 0,
+            "z": 2.125
+          },
+          "rotationY": 1.5707963267948966,
+          "anchor": "FLOOR",
           "origin": "AI"
         }
       ],
       "floor": {
-        "productId": "00000000-0000-4000-8000-000000000010",
+        "productId": "00000000-0000-4000-8000-000000000065",
         "key": "floor/oak-light"
       },
       "defaultWall": {
-        "productId": "00000000-0000-4000-8000-000000000011",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "key": "wall/paint-white"
       },
       "walls": [
         {
-          "wallIndex": 3,
-          "material": {
-            "key": "wall/paint-sage"
-          }
-        },
-        {
           "wallIndex": 1,
           "material": {
-            "productId": "00000000-0000-4000-8000-000000000012",
+            "productId": "00000000-0000-4000-8000-000000000067",
             "key": "wall/paint-white"
           }
         }
       ],
       "ceiling": {
-        "productId": "00000000-0000-4000-8000-000000000013",
-        "key": "ceiling/paint-warm-white"
+        "productId": "00000000-0000-4000-8000-000000000067",
+        "key": "ceiling/white"
       },
       "baseboard": {
         "key": "wall/paint-white",
@@ -1235,36 +1622,36 @@
       },
       "openings": [
         {
-          "productId": "00000000-0000-4000-8000-000000000020",
-          "openingId": "win-1",
+          "productId": "00000000-0000-4000-8000-00000000007c",
+          "openingId": "window-main",
           "style": "DOUBLE",
           "color": "white"
         },
         {
-          "productId": "00000000-0000-4000-8000-000000000021",
-          "openingId": "door-1"
+          "productId": "00000000-0000-4000-8000-00000000007a",
+          "openingId": "door-main"
         }
       ],
       "curtainRails": [
         {
-          "id": "rail-1",
-          "wallIndex": 0,
+          "id": "layout-rail:window-main:ai-0123456789-s11",
+          "wallIndex": 2,
           "offset": 1.35,
-          "length": 1.6999999999999997,
-          "height": 2.35
+          "length": 2.6999999999999997,
+          "height": 2.4
         }
       ],
       "lighting": {
         "preset": "WARM_EVENING",
-        "fixtureItemId": "item-ai-pendant"
+        "fixtureItemId": "ai-0123456789-s9"
       }
     },
     "aiItemIds": [
-      "item-ai-sofa",
-      "item-ai-table",
-      "item-ai-lamp",
-      "item-ai-pendant",
-      "item-ai-curtain"
+      "ai-0123456789-s7",
+      "ai-0123456789-s8",
+      "ai-0123456789-s11",
+      "ai-0123456789-s9",
+      "ai-0123456789-s12"
     ],
     "cost": {
       "currency": "TRY",
@@ -1272,186 +1659,210 @@
         {
           "target": "FLOOR",
           "wallIndexes": [],
-          "productId": "00000000-0000-4000-8000-000000000010",
-          "name": "Meşe parke",
+          "productId": "00000000-0000-4000-8000-000000000065",
+          "name": "Ceviz Parke",
           "variantName": null,
-          "area": 20,
-          "quantity": 20,
+          "area": 22.680000000000003,
+          "quantity": 22.68,
           "unit": "M2",
-          "unitPrice": 600,
-          "total": 12000,
+          "unitPrice": 650,
+          "total": 14742,
           "vendorId": "v1"
         },
         {
           "target": "CEILING",
           "wallIndexes": [],
-          "productId": "00000000-0000-4000-8000-000000000013",
-          "name": "Tavan boyası",
+          "productId": "00000000-0000-4000-8000-000000000067",
+          "name": "Mat Boya Beyaz",
           "variantName": null,
-          "area": 20,
-          "quantity": 4,
+          "area": 22.680000000000003,
+          "quantity": 4.6,
           "unit": "LITRE",
-          "unitPrice": 220,
-          "total": 880,
+          "unitPrice": 250,
+          "total": 1150,
           "vendorId": "v1"
         },
         {
           "target": "WALL",
           "wallIndexes": [
             0,
-            2
+            1,
+            2,
+            3
           ],
-          "productId": "00000000-0000-4000-8000-000000000011",
-          "name": "Krem boya",
+          "productId": "00000000-0000-4000-8000-000000000067",
+          "name": "Mat Boya Beyaz",
           "variantName": null,
-          "area": 23.29,
-          "quantity": 4.7,
+          "area": 49.38000000000001,
+          "quantity": 9.9,
           "unit": "LITRE",
           "unitPrice": 250,
-          "total": 1175,
-          "vendorId": "v1"
-        },
-        {
-          "target": "WALL",
-          "wallIndexes": [
-            1
-          ],
-          "productId": "00000000-0000-4000-8000-000000000012",
-          "name": "Yeşil boya",
-          "variantName": null,
-          "area": 10.8,
-          "quantity": 2.2,
-          "unit": "LITRE",
-          "unitPrice": 280,
-          "total": 616,
+          "total": 2475,
           "vendorId": "v1"
         }
       ],
       "lines": [
         {
           "itemId": "item-user-1",
-          "productId": "00000000-0000-4000-8000-000000000006",
-          "name": "Yün koltuk",
-          "variantName": null,
-          "unitPrice": 2500,
-          "vendorId": "v1"
-        },
-        {
-          "itemId": "item-ai-sofa",
-          "productId": "00000000-0000-4000-8000-000000000001",
-          "name": "Bulut kanepe",
-          "variantName": null,
-          "unitPrice": 12000,
-          "vendorId": "v1"
-        },
-        {
-          "itemId": "item-ai-table",
-          "productId": "00000000-0000-4000-8000-000000000002",
-          "name": "Meşe sehpa",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Orta Sehpa",
           "variantName": null,
           "unitPrice": 3000,
           "vendorId": "v1"
         },
         {
-          "itemId": "item-ai-lamp",
-          "productId": "00000000-0000-4000-8000-000000000003",
-          "name": "Kemer lambader",
+          "itemId": "ai-0123456789-s7",
+          "productId": "00000000-0000-4000-8000-00000000006b",
+          "name": "Kanepe Basic",
+          "variantName": null,
+          "unitPrice": 9000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s8",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Orta Sehpa",
+          "variantName": null,
+          "unitPrice": 3000,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s11",
+          "productId": "00000000-0000-4000-8000-000000000078",
+          "name": "Perde Keten",
+          "variantName": null,
+          "unitPrice": 2800,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s9",
+          "productId": "00000000-0000-4000-8000-000000000076",
+          "name": "Lambader Düz",
           "variantName": null,
           "unitPrice": 1800,
           "vendorId": "v1"
         },
         {
-          "itemId": "item-ai-pendant",
-          "productId": "00000000-0000-4000-8000-000000000004",
-          "name": "Küre avize",
+          "itemId": "ai-0123456789-s12",
+          "productId": "00000000-0000-4000-8000-000000000072",
+          "name": "Halı Düz",
           "variantName": null,
-          "unitPrice": 1500,
+          "unitPrice": 2500,
           "vendorId": "v1"
         },
         {
-          "itemId": "item-ai-curtain",
-          "productId": "00000000-0000-4000-8000-000000000005",
-          "name": "Keten perde",
+          "itemId": "opening:window-main",
+          "productId": "00000000-0000-4000-8000-00000000007c",
+          "name": "PVC Pencere",
           "variantName": null,
-          "unitPrice": 900,
+          "unitPrice": 6000,
           "vendorId": "v1"
         },
         {
-          "itemId": "opening:win-1",
-          "productId": "00000000-0000-4000-8000-000000000020",
-          "name": "PVC pencere",
+          "itemId": "opening:door-main",
+          "productId": "00000000-0000-4000-8000-00000000007a",
+          "name": "İç Kapı Beyaz",
           "variantName": null,
-          "unitPrice": 4200,
-          "vendorId": "v1"
-        },
-        {
-          "itemId": "opening:door-1",
-          "productId": "00000000-0000-4000-8000-000000000021",
-          "name": "Oda kapısı",
-          "variantName": null,
-          "unitPrice": 3100,
+          "unitPrice": 3500,
           "vendorId": "v1"
         }
       ],
       "vendors": [
         {
           "vendorId": "v1",
-          "vendorSlug": "lal-ev",
-          "companyName": "Lâl Ev",
+          "vendorSlug": "v1",
+          "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 43671
+          "subtotal": 49967
         }
       ],
-      "total": 43671,
+      "total": 49967,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
       "max": 60000,
-      "proposalTotal": 41171,
+      "proposalTotal": 46967,
       "withinMax": true,
       "belowMin": false,
-      "downgrades": []
+      "downgrades": [
+        {
+          "slotId": "s6-o1",
+          "fromProductId": "00000000-0000-4000-8000-00000000007b",
+          "toProductId": "00000000-0000-4000-8000-00000000007a",
+          "savedTry": 3700
+        },
+        {
+          "slotId": "s3",
+          "fromProductId": "00000000-0000-4000-8000-000000000068",
+          "toProductId": "00000000-0000-4000-8000-000000000067",
+          "savedTry": 408
+        },
+        {
+          "slotId": "s4",
+          "fromProductId": "00000000-0000-4000-8000-000000000068",
+          "toProductId": "00000000-0000-4000-8000-000000000067",
+          "savedTry": 782
+        },
+        {
+          "slotId": "s8",
+          "fromProductId": "00000000-0000-4000-8000-000000000075",
+          "toProductId": "00000000-0000-4000-8000-000000000074",
+          "savedTry": 5000
+        },
+        {
+          "slotId": "s2",
+          "fromProductId": "00000000-0000-4000-8000-000000000068",
+          "toProductId": "00000000-0000-4000-8000-000000000067",
+          "savedTry": 1683
+        },
+        {
+          "slotId": "s1",
+          "fromProductId": "00000000-0000-4000-8000-000000000066",
+          "toProductId": "00000000-0000-4000-8000-000000000065",
+          "savedTry": 17010
+        }
+      ]
     },
     "slots": [
       {
         "slotId": "s1",
         "layer": "FLOOR",
-        "category": "zemin-kaplama",
+        "category": "parke",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000010",
+        "productId": "00000000-0000-4000-8000-000000000065",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 600,
+        "unitPrice": 650,
         "rationale": {
-          "reason": "MATERIAL",
-          "note": "Sıcak, doğal bir zemin."
+          "reason": "STYLE_MATCH",
+          "note": null
         }
       },
       {
         "slotId": "s2",
         "layer": "WALL",
-        "category": "duvar-kaplama",
+        "category": "boya",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000011",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "variantId": null,
         "itemIds": [],
         "unitPrice": 250,
         "rationale": {
-          "reason": "COLOUR_MATCH",
+          "reason": "STYLE_MATCH",
           "note": null
         }
       },
       {
         "slotId": "s3",
         "layer": "WALL",
-        "category": "duvar-kaplama",
+        "category": "boya",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000012",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 280,
+        "unitPrice": 250,
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null
@@ -1460,42 +1871,42 @@
       {
         "slotId": "s4",
         "layer": "CEILING",
-        "category": "tavan-kaplama",
+        "category": "boya",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000013",
+        "productId": "00000000-0000-4000-8000-000000000067",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 220,
+        "unitPrice": 250,
         "rationale": {
-          "reason": "PRICE_FIT",
+          "reason": "STYLE_MATCH",
           "note": null
         }
       },
       {
-        "slotId": "s5",
+        "slotId": "s5-o1",
         "layer": "WINDOW",
         "category": "pencere",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000020",
+        "productId": "00000000-0000-4000-8000-00000000007c",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 4200,
+        "unitPrice": 6000,
         "rationale": {
-          "reason": "OTHER",
+          "reason": "STYLE_MATCH",
           "note": null
         }
       },
       {
-        "slotId": "s6",
+        "slotId": "s6-o1",
         "layer": "DOOR",
         "category": "kapi",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-000000000021",
+        "productId": "00000000-0000-4000-8000-00000000007a",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 3100,
+        "unitPrice": 3500,
         "rationale": {
-          "reason": "OTHER",
+          "reason": "STYLE_MATCH",
           "note": null
         }
       },
@@ -1504,15 +1915,15 @@
         "layer": "FURNITURE",
         "category": "kanepe",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000001",
+        "productId": "00000000-0000-4000-8000-00000000006b",
         "variantId": null,
         "itemIds": [
-          "item-ai-sofa"
+          "ai-0123456789-s7"
         ],
-        "unitPrice": 12000,
+        "unitPrice": 9000,
         "rationale": {
-          "reason": "SIZE_FIT",
-          "note": "Duvar boyuna oturuyor."
+          "reason": "STYLE_MATCH",
+          "note": null
         }
       },
       {
@@ -1520,14 +1931,14 @@
         "layer": "FURNITURE",
         "category": "sehpa",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000002",
+        "productId": "00000000-0000-4000-8000-000000000074",
         "variantId": null,
         "itemIds": [
-          "item-ai-table"
+          "ai-0123456789-s8"
         ],
         "unitPrice": 3000,
         "rationale": {
-          "reason": "COMPLEMENTS",
+          "reason": "STYLE_MATCH",
           "note": null
         }
       },
@@ -1536,10 +1947,10 @@
         "layer": "LIGHTING",
         "category": "lambader",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000003",
+        "productId": "00000000-0000-4000-8000-000000000076",
         "variantId": null,
         "itemIds": [
-          "item-ai-lamp"
+          "ai-0123456789-s9"
         ],
         "unitPrice": 1800,
         "rationale": {
@@ -1550,57 +1961,97 @@
       {
         "slotId": "s10",
         "layer": "LIGHTING",
-        "category": "avize",
-        "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000004",
+        "category": "avize-sarkit",
+        "status": "UNPLACED",
+        "productId": null,
         "variantId": null,
-        "itemIds": [
-          "item-ai-pendant"
-        ],
-        "unitPrice": 1500,
-        "rationale": {
-          "reason": "PRICE_FIT",
-          "note": null
-        }
+        "itemIds": [],
+        "unitPrice": null,
+        "rationale": null
       },
       {
         "slotId": "s11",
         "layer": "TEXTILE",
         "category": "perde",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000005",
+        "productId": "00000000-0000-4000-8000-000000000078",
         "variantId": null,
         "itemIds": [
-          "item-ai-curtain"
+          "ai-0123456789-s11"
         ],
-        "unitPrice": 900,
+        "unitPrice": 2800,
         "rationale": {
-          "reason": "COLOUR_MATCH",
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      },
+      {
+        "slotId": "s12",
+        "layer": "TEXTILE",
+        "category": "hali",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-000000000072",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s12"
+        ],
+        "unitPrice": 2500,
+        "rationale": {
+          "reason": "STYLE_MATCH",
           "note": null
         }
       }
     ],
     "unplaced": [
       {
-        "slotId": "s12",
+        "slotId": "s10",
         "itemId": null,
-        "category": "bitki",
-        "reason": "NO_FIT",
+        "category": "avize-sarkit",
+        "reason": "NO_MATCH",
         "issueCodes": []
       }
     ],
-    "warnings": [],
+    "warnings": [
+      {
+        "code": "WALL_ITEM_DETACHED",
+        "itemIds": [
+          "ai-0123456789-s11"
+        ]
+      }
+    ],
     "unlitFixtureItemIds": [],
     "usage": {
       "replayed": false,
       "calls": 3,
-      "inputTokens": 5200,
-      "outputTokens": 1400,
+      "inputTokens": 9000,
+      "outputTokens": 2400,
       "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
-      "costMicroUsd": "4200",
-      "durationMs": 21000,
-      "stages": []
+      "costMicroUsd": "2100",
+      "durationMs": 15,
+      "stages": [
+        {
+          "feature": "brief",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "selection",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "relations",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        }
+      ]
     },
     "allowance": {
       "remaining": 2

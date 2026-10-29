@@ -35,6 +35,8 @@ export function AiForm() {
   const resume = useAiStore((s) => s.resume);
   const submit = useAiStore((s) => s.submit);
   const fetchResume = useAiStore((s) => s.fetchResume);
+  const discardResume = useAiStore((s) => s.discardResume);
+  const resumeBlocked = useAiStore((s) => s.resumeBlocked);
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const hasDrafts = useEditorStore((s) => s.structureDrafts !== null);
   const cost = useCostSummary();
@@ -48,7 +50,31 @@ export function AiForm() {
   const showResume = resume !== null && (allowance.userId === undefined || allowance.userId === resume.userId);
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'tr';
 
-  if (!allowance.enabled || allowance.exhausted) return <AiUpsell kind={allowance.enabled ? 'empty' : 'noPlan'} />;
+  // A stored request is a paid proposal: fetching it is a free replay, so the banner works at allowance 0 too and the
+  // upsell sits beside it. A plan without AI never has a receipt.
+  const resumeAlert = showResume && (
+    <Alert tone={resumeBlocked ? 'warning' : 'info'}>
+      <p>{t('editor.ai.resume.banner')}</p>
+      {resumeBlocked && <p className="mt-1 font-medium" data-testid="ai-resume-blocked">{t('editor.ai.resume.blocked')}</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button type="button" size="sm" className="min-h-11" onClick={fetchResume} data-testid="ai-resume">
+          {t('editor.ai.resume.fetch')}
+        </Button>
+        <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={discardResume} data-testid="ai-resume-discard">
+          {t('editor.ai.resume.discard')}
+        </Button>
+      </div>
+    </Alert>
+  );
+  if (!allowance.enabled) return <AiUpsell kind="noPlan" />;
+  if (allowance.exhausted) {
+    return (
+      <div className="space-y-4">
+        {resumeAlert}
+        <AiUpsell kind="empty" />
+      </div>
+    );
+  }
 
   const examples = [0, 1, 2].map((i) => t(`editor.ai.examples.${i}`));
   const placeOnly = form.mode === 'PLACE_ONLY';
@@ -73,14 +99,7 @@ export function AiForm() {
         </p>
       </div>
 
-      {showResume && (
-        <Alert tone="info">
-          <p>{t('editor.ai.resume.banner')}</p>
-          <Button type="button" size="sm" className="mt-2" onClick={fetchResume} data-testid="ai-resume">
-            {t('editor.ai.resume.fetch')}
-          </Button>
-        </Alert>
-      )}
+      {resumeAlert}
 
       <div>
         <TextArea

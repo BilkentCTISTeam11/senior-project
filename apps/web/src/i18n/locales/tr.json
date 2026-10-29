@@ -3374,6 +3374,8 @@
       "resume": {
         "banner": "Yarım kalan bir öneri var. Getir (ücretsiz, hakkın tekrar harcanmaz).",
         "fetch": "Getir",
+        "discard": "Yoksay",
+        "blocked": "Yeni bir öneri istemeden önce bunu getir ya da yoksay.",
         "later": "Sonra getir",
         "retry": "Tekrar dene",
         "drift": "Sahne öneriden sonra değişti",

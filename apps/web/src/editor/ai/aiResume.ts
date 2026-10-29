@@ -107,3 +107,25 @@ export function purgeAllResume(): void {
     /* ignore */
   }
 }
+
+/**
+ * App start / sign-in: entries of another user are removed (a shared device, a switched account). Never called without a
+ * known principal: after an expired token the principal is null for a moment and the same user's entries must survive
+ * until the session is refreshed.
+ */
+export function purgeForeignResume(currentUserId: string | null | undefined): void {
+  if (!currentUserId) return;
+  const store = storage();
+  if (!store) return;
+  try {
+    const own = `${RESUME_PREFIX}${currentUserId}.`;
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(RESUME_PREFIX) && !key.startsWith(own)) keys.push(key);
+    }
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}

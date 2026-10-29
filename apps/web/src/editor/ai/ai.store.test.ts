@@ -10,10 +10,10 @@ import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { ALL_SELECTED } from './ai.types';
 import {
-  AUTO_OFFSETS_MS, bindAiQueryClient, budgetFreeAt, resetAiStoreForTests, SEND_BUDGET, useAiStore,
+  AUTO_OFFSETS_MS, bindAiQueryClient, budgetFreeAt, PRODUCTS_TIMEOUT_MS, resetAiStoreForTests, SEND_BUDGET, useAiStore,
 } from './ai.store';
-import { purgeAllResume, readResume, resumeStorageKey, RESUME_PREFIX, RESUME_TTL_MS, writeResume } from './aiResume';
-import { fixture, loadFixture } from './aiTestKit';
+import { purgeAllResume, purgeForeignResume, readResume, resumeStorageKey, RESUME_PREFIX, RESUME_TTL_MS, writeResume } from './aiResume';
+import { fixture, itemIdOf, loadFixture, otherProductOf, slotIdOf, unitPriceOf } from './aiTestKit';
 
 vi.mock('../../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: vi.fn() }));
 vi.mock('../editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApiModule>()), fetchProductsBatch: vi.fn() }));
@@ -356,13 +356,18 @@ describe('resume entry', () => {
 });
 
 describe('alternatives', () => {
+  const tableSlot = slotIdOf('sehpa');
+  const floorSlot = slotIdOf('parke');
+  const tableAlt = otherProductOf('sehpa');
+  const floorAlt = otherProductOf('parke', 'SURFACE');
+  const altPrice = (id: string) => fixture.products.find((p) => p.id === id)!.price;
   async function review() {
     apiMock.mockImplementation(async (path, options) => {
       if (String(path).endsWith('/alternatives')) {
         const request = (options as { body: { slotId: string } }).body;
-        return request.slotId === 's7'
-          ? { alternatives: [{ productId: '00000000-0000-4000-8000-000000000007', unitPrice: 8500 }], more: false }
-          : { alternatives: [{ productId: '00000000-0000-4000-8000-00000000000e', unitPrice: 380 }], more: true };
+        return request.slotId === tableSlot
+          ? { alternatives: [{ productId: tableAlt, unitPrice: altPrice(tableAlt) }], more: false }
+          : { alternatives: [{ productId: floorAlt, unitPrice: altPrice(floorAlt) }], more: true };
       }
       return proposalJson();
     });
@@ -373,35 +378,227 @@ describe('alternatives', () => {
 
   it('an object slot sends maxUnitPrice, a surface slot does not; cards are trial-swapped', async () => {
     await review();
-    await ai().loadAlternatives('s7');
+    await ai().loadAlternatives(tableSlot);
     const call = apiMock.mock.calls.find(([path]) => String(path).endsWith('/alternatives'))!;
-    expect((call[1] as { body: Record<string, unknown> }).body).toMatchObject({ slotId: 's7', limit: 3, requestKey: proposeBodies()[0]!.requestKey });
+    expect((call[1] as { body: Record<string, unknown> }).body).toMatchObject({ slotId: tableSlot, limit: 3, requestKey: proposeBodies()[0]!.requestKey });
     expect((call[1] as { body: Record<string, unknown> }).body.maxUnitPrice).toBeGreaterThan(0);
-    const card = ai().alts.s7!.cards[0]!;
+    const card = ai().alts[tableSlot]!.cards[0]!;
     expect(card.fits).toBe(true);
-    expect(card.deltaTry).toBe(-3500);
-    await ai().loadAlternatives('s1');
+    // the swapped table carries no variant, so the cost change is the price difference to the proposed unit price
+    expect(card.deltaTry).toBe(altPrice(tableAlt) - unitPriceOf('sehpa'));
+    await ai().loadAlternatives(floorSlot);
     const surface = apiMock.mock.calls.filter(([path]) => String(path).endsWith('/alternatives')).at(-1)!;
     expect('maxUnitPrice' in (surface[1] as { body: object }).body).toBe(false);
-    expect(ai().alts.s1!.more).toBe(true);
+    expect(ai().alts[floorSlot]!.more).toBe(true);
   });
 
   it('choosing a card swaps in place and moves the preview; undoing the swap restores it', async () => {
     await review();
-    await ai().loadAlternatives('s7');
-    ai().chooseAlternative('s7', '00000000-0000-4000-8000-000000000007');
-    expect(ai().selection.swaps.s7).toEqual({ productId: '00000000-0000-4000-8000-000000000007' });
-    expect(editor().aiPreview!.items.find((i) => i.id === 'item-ai-sofa')!.productId).toBe('00000000-0000-4000-8000-000000000007');
-    ai().chooseAlternative('s7', null);
+    await ai().loadAlternatives(tableSlot);
+    ai().chooseAlternative(tableSlot, tableAlt);
+    expect(ai().selection.swaps[tableSlot]).toEqual({ productId: tableAlt });
+    expect(editor().aiPreview!.items.find((i) => i.id === itemIdOf('sehpa'))!.productId).toBe(tableAlt);
+    ai().chooseAlternative(tableSlot, null);
     expect(ai().selection.swaps).toEqual({});
   });
 
   it('a NO_TARGET answer keeps the item and says so; the error never changes the selection', async () => {
     await review();
     apiMock.mockRejectedValueOnce(err(400, 'VALIDATION_FAILED', { rule: 'NO_TARGET' }));
-    await ai().loadAlternatives('s1');
-    expect(ai().alts.s1).toMatchObject({ status: 'error', noTarget: true });
+    await ai().loadAlternatives(floorSlot);
+    expect(ai().alts[floorSlot]).toMatchObject({ status: 'error', noTarget: true });
     expect(ai().selection.swaps).toEqual({});
     expect(ALL_SELECTED.swaps).toEqual({});
+  });
+});
+
+describe('"Yeniden öner" is a new, charged request (M3, O5)', () => {
+  it('uses a NEW key with an unchanged form, while resume, retry and the unknown-outcome resend keep the key', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    fillForm();
+    ai().submit();
+    await settle();
+    expect(ai().phase).toBe('review');
+    ai().again();
+    expect(ai().phase).toBe('idle');
+    expect(editor().aiPhase).toBe('idle');
+    // the stored first request is a resolved one (its proposal was seen): the new one may replace it
+    expect(ai().submit()).toBe(true);
+    await settle();
+    const keys = proposeBodies().map((b) => b.requestKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(readResume('u1', 'design-1')?.requestKey).toBe(keys[1]);
+    // the key of the running request is reused by resume, "Tekrar dene" and the automatic resend
+    ai().backToForm();
+    ai().fetchResume();
+    await settle();
+    ai().retrySame();
+    await settle();
+    expect(new Set(proposeBodies().slice(1).map((b) => b.requestKey)).size).toBe(1);
+  });
+
+  it('a network failure still resends the same key after "again" produced it', async () => {
+    apiMock.mockResolvedValueOnce(proposalJson());
+    fillForm();
+    ai().submit();
+    await settle();
+    ai().again();
+    apiMock.mockRejectedValue(new TypeError('offline'));
+    ai().submit();
+    await settle();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const keys = proposeBodies().map((b) => b.requestKey);
+    expect(keys.length).toBeGreaterThanOrEqual(3);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
+  });
+});
+
+describe('an unresolved earlier request is never overwritten (S1, S4)', () => {
+  it('"Sonra getir" on the first send, then a changed body is refused until it is fetched or dismissed', async () => {
+    apiMock.mockReturnValue(new Promise(() => {}));
+    fillForm();
+    ai().submit();
+    await settle();
+    ai().later(); // available on the first send too
+    expect(ai().phase).toBe('idle');
+    const first = readResume('u1', 'design-1')!;
+    // unchanged body: the same key is allowed
+    expect(ai().submit()).toBe(true);
+    await settle();
+    expect(proposeBodies().at(-1)!.requestKey).toBe(first.requestKey);
+    ai().later();
+    // changed body: refused, the entry survives, no call goes out
+    const calls = proposeCalls().length;
+    fillForm({ brief: 'Başka bir tarif' });
+    expect(ai().submit()).toBe(false);
+    expect(ai().resumeBlocked).toBe(true);
+    expect(proposeCalls()).toHaveLength(calls);
+    expect(readResume('u1', 'design-1')?.requestKey).toBe(first.requestKey);
+    // after an explicit dismissal the new body goes out with a new key
+    ai().discardResume();
+    expect(readResume('u1', 'design-1')).toBeNull();
+    expect(ai().submit()).toBe(true);
+    await settle();
+    expect(proposeBodies().at(-1)!.requestKey).not.toBe(first.requestKey);
+  });
+
+  it('fetching the stored request resolves it; the changed body is then free to go', async () => {
+    const body = { ...structuredClone(fixture.request), requestKey: 'old-key' };
+    writeResume('u1', 'design-1', { userId: 'u1', requestKey: 'old-key', body, sentAt: Date.now() });
+    ai().refreshResume();
+    fillForm({ brief: 'Yepyeni' });
+    expect(ai().submit()).toBe(false);
+    apiMock.mockResolvedValue(proposalJson());
+    ai().fetchResume();
+    await settle();
+    expect(ai().phase).toBe('review');
+    expect(proposeBodies()[0]!.requestKey).toBe('old-key');
+    ai().again();
+    expect(ai().submit()).toBe(true);
+  });
+
+  it('a definitive error leaves nothing that blocks; a stored entry of another design does not block', async () => {
+    apiMock.mockRejectedValue(err(400, 'VALIDATION_FAILED', { rule: 'PRICE_BAND' }));
+    fillForm();
+    ai().submit();
+    await settle();
+    ai().backToForm();
+    fillForm({ max: 70_000 });
+    expect(ai().submit()).toBe(true);
+    writeResume('u1', 'other-design', { userId: 'u1', requestKey: 'x', body: structuredClone(fixture.request), sentAt: Date.now() });
+    await settle();
+    ai().backToForm();
+    fillForm({ max: 80_000 });
+    expect(ai().submit()).toBe(true);
+  });
+
+  it('VERSION_CONFLICT keeps the entry of the old request until the renewed request replaces it', async () => {
+    apiMock.mockRejectedValueOnce(err(409, 'VERSION_CONFLICT', { currentVersion: 3 }));
+    fillForm();
+    ai().submit();
+    await settle();
+    const first = readResume('u1', 'design-1');
+    expect(first).not.toBeNull();
+    expect(ai().error?.klass.action).toBe('renew');
+    // back out instead of renewing: the entry is still fetchable, a changed body is refused
+    ai().backToForm();
+    expect(ai().resume?.requestKey).toBe(first!.requestKey);
+    fillForm({ brief: 'Başka' });
+    expect(ai().submit()).toBe(false);
+    // renewing is the explicit supersede
+    apiMock.mockResolvedValue(proposalJson());
+    ai().renew();
+    await settle();
+    expect(proposeBodies()[1]!.requestKey).not.toBe(first!.requestKey);
+    expect(readResume('u1', 'design-1')?.requestKey).toBe(proposeBodies()[1]!.requestKey);
+  });
+});
+
+describe('review product batch (M1)', () => {
+  it('a failing batch leaves "Sonra getir" and "Vazgeç": both unlock the editor', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    vi.mocked(fetchProductsBatch).mockRejectedValue(new Error('404'));
+    fillForm();
+    ai().submit();
+    await settle();
+    expect(ai().productsStatus).toBe('error');
+    expect(editor().aiPhase).toBe('review');
+    ai().backToForm();
+    expect(editor().aiPhase).toBe('idle');
+    expect(ai().resume).not.toBeNull();
+    // retry still fails the same way; discard drops the stored entry as well
+    ai().fetchResume();
+    await settle();
+    expect(ai().productsStatus).toBe('error');
+    ai().discard();
+    expect(editor().aiPhase).toBe('idle');
+    expect(ai().phase).toBe('idle');
+    expect(readResume('u1', 'design-1')).toBeNull();
+  });
+
+  it('a hanging batch times out into the error state', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    vi.mocked(fetchProductsBatch).mockReturnValue(new Promise(() => {}));
+    fillForm();
+    ai().submit();
+    await settle();
+    expect(ai().productsStatus).toBe('loading');
+    await vi.advanceTimersByTimeAsync(PRODUCTS_TIMEOUT_MS + 1);
+    expect(ai().productsStatus).toBe('error');
+    ai().discard();
+    expect(editor().aiPhase).toBe('idle');
+  });
+});
+
+describe('session end (S5, S6)', () => {
+  it('signing out drops the pending request, its timers and its lock, but keeps the user-scoped entry', async () => {
+    apiMock.mockRejectedValue(new TypeError('offline'));
+    fillForm();
+    ai().submit();
+    await settle();
+    expect(ai().phase).toBe('pending');
+    const sends = proposeCalls().length;
+    useAuthStore.getState().clear();
+    expect(ai().phase).toBe('idle');
+    expect(ai().request).toBeNull();
+    expect(ai().form.brief).toBe('');
+    expect(editor().aiPhase).toBe('idle');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(proposeCalls()).toHaveLength(sends);
+    // signing in again as the same user brings the stored request back
+    useAuthStore.setState({ principal: { id: 'u1', email: 'u@x.test', role: 'END_USER' } });
+    expect(ai().resume).not.toBeNull();
+  });
+
+  it('purgeForeignResume removes other users\' entries and does nothing without a principal', () => {
+    const body = structuredClone(fixture.request);
+    writeResume('u1', 'd1', { userId: 'u1', requestKey: 'a', body, sentAt: Date.now() });
+    writeResume('u2', 'd1', { userId: 'u2', requestKey: 'b', body, sentAt: Date.now() });
+    purgeForeignResume(null); // an expired token leaves the principal null: the same user's entry must survive
+    expect(Object.keys(localStorage).filter((k) => k.startsWith(RESUME_PREFIX))).toHaveLength(2);
+    purgeForeignResume('u1');
+    expect(Object.keys(localStorage).filter((k) => k.startsWith(RESUME_PREFIX))).toEqual([resumeStorageKey('u1', 'd1')]);
   });
 });
