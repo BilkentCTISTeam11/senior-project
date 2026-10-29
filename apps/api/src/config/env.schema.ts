@@ -40,6 +40,13 @@ export const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
+  AI_MODEL: z.string().min(1).default('claude-haiku-5-5'),
+  ANTHROPIC_API_KEY: z.string().optional().default(''),
+  /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */
+  AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional().default(''),
+  /** Ceiling for the whole AI feature per UTC month, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks all calls. */
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
+  AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(1),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(1),

@@ -50,7 +50,11 @@ describe('plan definitions', () => {
       roomQuota: 1,
       designQuota: 1,
       placementQuota: 15,
+      aiEnabled: true,
+      aiAllowance: 3,
     });
+    expect(plans.find((p) => p.code === 'user_premium_monthly')).toMatchObject({ aiEnabled: true, aiAllowance: 50 });
+    expect(plans.find((p) => p.code === 'user_premium_annual')).toMatchObject({ aiEnabled: true, aiAllowance: 600 });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({
       listingQuota: 10,
       modelQuota: 1,

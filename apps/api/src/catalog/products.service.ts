@@ -55,8 +55,12 @@ export class ProductsService {
     private readonly config: AppConfigService,
   ) {}
 
-  /** Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration. */
-  async list(q: ProductQueryDto): Promise<ProductPage> {
+  /**
+   * Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration.
+   * `internal` is for server-side callers that page through a result and do not use the aggregates (AI-02): a skipped
+   * count answers `total: 0` and skipped facets answer empty arrays. HTTP callers never pass it.
+   */
+  async list(q: ProductQueryDto, internal: { skipCount?: boolean; skipFacets?: boolean } = {}): Promise<ProductPage> {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 24;
     const conditions: Prisma.Sql[] = [PUBLIC_WHERE];
@@ -137,9 +141,13 @@ export class ProductsService {
       this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
         SELECT p.id FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
         WHERE ${where} ORDER BY ${orderBy} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
-      this.prisma.$queryRaw<{ count: bigint }[]>(Prisma.sql`
+      internal.skipCount
+        ? Promise.resolve([] as { count: bigint }[])
+        : this.prisma.$queryRaw<{ count: bigint }[]>(Prisma.sql`
         SELECT count(*)::bigint AS count FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id WHERE ${where}`),
-      this.prisma.$queryRaw<
+      internal.skipFacets
+        ? Promise.resolve([] as { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[])
+        : this.prisma.$queryRaw<
         { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]
       >(Prisma.sql`
         SELECT
@@ -203,6 +211,19 @@ export class ProductsService {
         vendor: p.vendor,
         category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
       }));
+  }
+
+  /**
+   * AI-02: tag hydration for a bounded id set the public listing already returned (at most 60). It is not a
+   * search: it only reads the three tag arrays a ProductCard omits, under the same public visibility rules,
+   * and an id that has since become hidden is simply absent from the result.
+   */
+  async aiCandidateTagsByIds(ids: string[]): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[] }[]> {
+    if (ids.length === 0) return [];
+    return this.prisma.product.findMany({
+      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      select: { id: true, materials: true, colours: true, styleTags: true },
+    });
   }
 
   /** The common shape `editorBatch` needs from a product row — shared by the top-level products

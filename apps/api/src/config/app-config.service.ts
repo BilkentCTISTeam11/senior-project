@@ -15,6 +15,16 @@ export class AppConfigService {
     return this.get('NODE_ENV') === 'production';
   }
 
+  get ai(): { model: string; key: string; baseUrl: string; monthlyBudgetMicroUsd: bigint; leaseTtlSeconds: number } {
+    return {
+      model: this.get('AI_MODEL'),
+      key: this.get('ANTHROPIC_API_KEY'),
+      baseUrl: this.get('AI_BASE_URL') || 'https://api.anthropic.com',
+      monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_MONTHLY_BUDGET_USD') * 1_000_000)),
+      leaseTtlSeconds: this.get('AI_LEASE_TTL_SECONDS'),
+    };
+  }
+
   get isTest(): boolean {
     return this.get('NODE_ENV') === 'test';
   }

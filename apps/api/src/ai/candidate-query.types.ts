@@ -1,0 +1,74 @@
+import type { RoomDocument } from '@keyif/scene-schema';
+import type { AnchorType, RoomType } from '../generated/prisma/client';
+
+/** AI-02: one catalogue slot to fill. All fields are validated by CandidateQueryService before any query. */
+export type CandidateSlot = {
+  slotId: string;
+  /** One exact category slug; descendants follow the GET /products semantics. */
+  category: string;
+  kind: 'OBJECT' | 'SURFACE';
+  surfaceTarget?: 'FLOOR' | 'WALL' | 'CEILING';
+  anchorType?: AnchorType;
+  roomType?: RoomType;
+  style: string[];
+  colour: string[];
+  material: string[];
+  /** TRY base price ceiling; for a SURFACE the price per M2 / LITRE. */
+  priceMax: number;
+  /** Metres. */
+  maxDims?: { width: number; depth: number; height: number };
+};
+
+export type CandidateContext = {
+  room: RoomDocument;
+  /** Required for a door/window slot. */
+  openingId?: string;
+  openingKind?: 'DOOR' | 'WINDOW';
+  /** Default 10, integer 1..20. */
+  limit?: number;
+};
+
+export type CompactCommon = {
+  id: string;
+  name: string;
+  price: number;
+  currency: 'TRY';
+  style: string[];
+  colour: string[];
+  material: string[];
+  /** `price` is the TOTAL (base + delta), never the delta. */
+  variants: { id: string; name: string; price: number }[];
+  variantsTruncated: boolean;
+};
+
+export type CompactCandidate = CompactCommon &
+  (
+    | {
+        kind: 'OBJECT';
+        /** width, depth, height in metres. */
+        dimsM: [number, number, number];
+        anchorType: AnchorType;
+        allowedAnchors: AnchorType[];
+        assetVersion: number;
+        opening?: { type: 'DOOR' | 'WINDOW'; frameSizeM: [number, number] };
+      }
+    | {
+        kind: 'SURFACE';
+        target: 'FLOOR' | 'WALL' | 'CEILING';
+        priceUnit: 'M2' | 'LITRE';
+        coverageM2PerLitre: number | null;
+        coats: number;
+        repeatM: [number, number];
+        paintHex: string | null;
+      }
+  );
+
+export type CandidateResult = {
+  slotId: string;
+  candidates: CompactCandidate[];
+  /** List rows examined (at most 300). */
+  scanned: number;
+  /** Unexamined list results remain; a bounded search, not a claim that the catalogue has no more. */
+  truncated: boolean;
+  emptyReason?: 'NO_MATCH' | 'NO_USABLE_ASSET' | 'NO_FIT';
+};

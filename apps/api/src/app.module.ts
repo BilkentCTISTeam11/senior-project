@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
@@ -57,6 +58,7 @@ import { VendorModule } from './vendor/vendor.module';
     GeoModule,
     StorageModule,
     EntitlementsModule,
+    AiModule,
     // Guard order: Throttler (here) → JwtAuth → Roles (AuthModule) → Tenant (TenancyModule).
     AuthModule,
     TenancyModule,

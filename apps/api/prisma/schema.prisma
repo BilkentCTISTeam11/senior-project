@@ -48,6 +48,8 @@ model User {
   usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
   vendorProfile VendorProfile?
   subscriptions UserSubscription[]
+  aiCalls       AiCall[]
+  aiProposalReceipts AiProposalReceipt[]
   consents      UserConsent[]
   tokens        UserToken[]
   refreshTokens RefreshToken[]
@@ -237,12 +239,63 @@ model UserSubscription {
   startedAt            DateTime           @default(now()) @map("started_at")
   expiresAt            DateTime?          @map("expires_at")
   aiAllowanceRemaining Int                @default(0) @map("ai_allowance_remaining")
+  aiAllowancePeriodStart DateTime?        @map("ai_allowance_period_start")
 
   user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan PlanDefinition @relation(fields: [planId], references: [id])
+  aiProposalReceipts AiProposalReceipt[]
 
   @@index([userId, status])
   @@map("user_subscriptions")
+}
+
+/// Provider accounting only: no prompts, responses or credentials.
+model AiCall {
+  id               String   @id @default(uuid(7))
+  operationId      String   @map("operation_id")
+  userId           String?  @map("user_id")
+  vendorId         String?  @map("vendor_id")
+  feature          String
+  model            String
+  inputTokens      Int?     @map("input_tokens")
+  outputTokens     Int?     @map("output_tokens")
+  cacheReadTokens  Int?     @map("cache_read_tokens")
+  cacheWriteTokens Int?     @map("cache_write_tokens")
+  costMicroUsd     BigInt?  @map("cost_micro_usd")
+  stopReason       String?  @map("stop_reason")
+  outcome          String
+  durationMs       Int      @map("duration_ms")
+  pricingVersion   String   @map("pricing_version")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user   User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  vendor VendorProfile? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([operationId, feature])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([vendorId, createdAt])
+  @@index([feature, createdAt])
+  @@map("ai_calls")
+}
+
+/// A successful proposal and its one-time allowance charge, replayable only by its owner.
+model AiProposalReceipt {
+  id                   String   @id @default(uuid(7))
+  userId               String   @map("user_id")
+  requestKey           String   @map("request_key")
+  inputHash            String   @map("input_hash")
+  subscriptionId       String?  @map("subscription_id")
+  allowancePeriodStart DateTime @map("allowance_period_start")
+  proposalJson         Json     @map("proposal_json")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt])
+  @@map("ai_proposal_receipts")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────
@@ -302,6 +355,7 @@ model VendorProfile {
   campaigns    Campaign[]
   appeals      VendorAppeal[]
   aiUsage      VendorAiUsage[]
+  aiCalls      AiCall[]
   documents    VendorDocument[]
 
   catalogImportVendor CatalogImportVendor?

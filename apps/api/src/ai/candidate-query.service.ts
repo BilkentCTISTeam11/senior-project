@@ -1,0 +1,242 @@
+import { productDimsOf, roomOpenings } from '@keyif/scene-engine';
+import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { ProductSort, type ProductQueryDto } from '../catalog/dto/product-query.dto';
+import { surfaceSpecProblem } from '../catalog/surface-spec';
+import { ProductsService } from '../catalog/products.service';
+import { RoomType } from '../generated/prisma/client';
+import { fitsRoomAndMax, openingFits } from './candidate-fit';
+import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from './candidate-query.types';
+import { AiError } from './ai.errors';
+
+export const CANDIDATE_PAGE_SIZE = 60;
+export const CANDIDATE_MAX_PAGES = 5;
+export const CANDIDATE_DEFAULT_LIMIT = 10;
+export const CANDIDATE_MAX_LIMIT = 20;
+export const CANDIDATE_MAX_VARIANTS = 8;
+const NAME_MAX = 120;
+const TAG_MAX = 40;
+const TAGS_MAX = 8;
+
+/** The only catalogue categories whose products are door/window frames; neither has descendants in the seed tree. */
+export const OPENING_CATEGORY_KIND: Readonly<Record<string, 'DOOR' | 'WINDOW'>> = { kapi: 'DOOR', pencere: 'WINDOW' };
+
+const size = z.number().finite().positive();
+const tags = z.array(z.string().min(1).max(TAG_MAX)).max(TAGS_MAX);
+const slotSchema = z.object({
+  slotId: z.string().min(1).max(80),
+  category: z.string().min(1).max(80).refine((c) => !c.includes(',') && c.trim() === c, 'one slug'),
+  kind: z.enum(['OBJECT', 'SURFACE']),
+  surfaceTarget: z.enum(['FLOOR', 'WALL', 'CEILING']).optional(),
+  anchorType: z.enum(['FLOOR', 'WALL', 'CEILING', 'SURFACE']).optional(),
+  roomType: z.enum(Object.values(RoomType) as [RoomType, ...RoomType[]]).optional(),
+  style: tags,
+  colour: tags,
+  material: tags,
+  priceMax: z.number().finite().nonnegative(),
+  maxDims: z.object({ width: size, depth: size, height: size }).strict().optional(),
+}).strict();
+const contextSchema = z.object({
+  openingId: z.string().min(1).max(200).optional(),
+  openingKind: z.enum(['DOOR', 'WINDOW']).optional(),
+  limit: z.number().int().min(1).max(CANDIDATE_MAX_LIMIT).optional(),
+});
+
+const invalid = (): never => {
+  throw new AiError('AI_SLOT_INVALID');
+};
+
+type EditorProduct = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
+type Tags = { materials: string[]; colours: string[]; styleTags: string[] };
+type Verdict = { candidate: CompactCandidate } | { reject: 'unusable' | 'fit' };
+
+/**
+ * Vendor-authored text that will sit in a model prompt. NFKC folds look-alike forms, format characters (zero-width,
+ * bidi overrides, soft hyphen, BOM, Unicode "tag" characters) and unpaired surrogates are dropped, control characters
+ * and newlines become spaces, whitespace is collapsed, and the cut is by code point so a pair is never split.
+ */
+export function displayText(value: string, max: number): string {
+  const clean = value.normalize('NFKC')
+    .replace(/[\p{Cf}\p{Cs}]/gu, '')
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const points = Array.from(clean);
+  return points.length > max ? points.slice(0, max).join('').trimEnd() : clean;
+}
+const clampTags = (values: readonly string[]): string[] =>
+  values.map((v) => displayText(v, TAG_MAX)).filter((v) => v !== '').slice(0, TAGS_MAX);
+const money = (v: number): number => Math.round(v * 100) / 100;
+const mm = (v: number): number => Math.round(v * 1000) / 1000;
+
+@Injectable()
+export class CandidateQueryService {
+  constructor(private readonly products: ProductsService) {}
+
+  /** Bounded, public, usable catalogue choices for one slot. Never relaxes a filter when nothing matches. */
+  async candidatesFor(slotInput: CandidateSlot, ctxInput: CandidateContext): Promise<CandidateResult> {
+    const { slot, room, limit, opening } = this.validate(slotInput, ctxInput);
+    const base: ProductQueryDto = {
+      kind: slot.kind,
+      category: slot.category,
+      priceMax: slot.priceMax,
+      sort: ProductSort.PRICE_ASC,
+      pageSize: CANDIDATE_PAGE_SIZE,
+      ...(slot.kind === 'OBJECT' ? { has3d: true } : {}),
+      ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
+      ...(slot.roomType ? { roomType: slot.roomType } : {}),
+      ...(slot.anchorType ? { anchorType: slot.anchorType } : {}),
+      ...(slot.style.length ? { style: slot.style } : {}),
+      ...(slot.colour.length ? { colour: slot.colour } : {}),
+      ...(slot.material.length ? { material: slot.material } : {}),
+    };
+
+    const candidates: CompactCandidate[] = [];
+    const seen = new Set<string>();
+    let examined = 0;
+    let total = 0;
+    let unusable = 0;
+    let fit = 0;
+
+    for (let page = 1; page <= CANDIDATE_MAX_PAGES && candidates.length < limit; page++) {
+      // S-8: facets are never used here, and the total is only needed once; later pages skip both aggregate queries.
+      const listed = await this.products.list({ ...base, page }, { skipFacets: true, skipCount: page > 1 });
+      if (page === 1) total = listed.total;
+      if (listed.items.length === 0) break;
+      const ids = [...new Set(listed.items.map((i) => i.id))].filter((id) => !seen.has(id));
+      const [rows, tagRows] = ids.length
+        ? await Promise.all([this.products.editorBatch(ids), this.products.aiCandidateTagsByIds(ids)])
+        : [[], []];
+      const rowById = new Map(rows.map((r) => [r.id, r]));
+      const tagById = new Map(tagRows.map((t) => [t.id, t]));
+
+      for (const item of listed.items) {
+        if (candidates.length >= limit) break;
+        examined++;
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        const row = rowById.get(item.id);
+        const tagRow = tagById.get(item.id);
+        const verdict: Verdict = row && tagRow ? this.evaluate(row, tagRow, slot, room, opening) : { reject: 'unusable' };
+        if ('candidate' in verdict) candidates.push(verdict.candidate);
+        else if (verdict.reject === 'fit') fit++;
+        else unusable++;
+      }
+      if (listed.items.length < CANDIDATE_PAGE_SIZE) break;
+    }
+
+    const result: CandidateResult = { slotId: slot.slotId, candidates, scanned: examined, truncated: examined < total };
+    if (candidates.length === 0) {
+      result.emptyReason = examined === 0 ? 'NO_MATCH' : fit > 0 ? 'NO_FIT' : unusable > 0 ? 'NO_USABLE_ASSET' : 'NO_MATCH';
+    }
+    return result;
+  }
+
+  private validate(slotInput: CandidateSlot, ctxInput: CandidateContext) {
+    const slotParsed = slotSchema.safeParse(slotInput);
+    const ctxParsed = contextSchema.safeParse(ctxInput ?? {});
+    const roomParsed = RoomDocumentSchema.safeParse(ctxInput?.room);
+    if (!slotParsed.success || !ctxParsed.success || !roomParsed.success) return invalid();
+    const slot = slotParsed.data;
+    const ctx = ctxParsed.data;
+    const room: RoomDocument = roomParsed.data;
+
+    if (slot.kind === 'SURFACE') {
+      if (!slot.surfaceTarget || slot.anchorType || slot.maxDims || ctx.openingId || ctx.openingKind) return invalid();
+    } else if (slot.surfaceTarget) return invalid();
+
+    const categoryKind = OPENING_CATEGORY_KIND[slot.category];
+    if ((ctx.openingId === undefined) !== (ctx.openingKind === undefined)) return invalid();
+    if (categoryKind && (ctx.openingKind !== categoryKind)) return invalid();
+    let opening: { kind: 'DOOR' | 'WINDOW'; width: number; height: number } | undefined;
+    if (ctx.openingId !== undefined && ctx.openingKind !== undefined) {
+      if (slot.kind !== 'OBJECT') return invalid();
+      const found = roomOpenings(room).find((o) => o.id === ctx.openingId);
+      if (!found || found.type !== ctx.openingKind) return invalid();
+      opening = { kind: ctx.openingKind, width: found.width, height: found.height };
+    }
+    return { slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT };
+  }
+
+  private evaluate(
+    p: EditorProduct,
+    tagRow: Tags,
+    slot: z.infer<typeof slotSchema>,
+    room: RoomDocument,
+    opening: { kind: 'DOOR' | 'WINDOW'; width: number; height: number } | undefined,
+  ): Verdict {
+    const unusable: Verdict = { reject: 'unusable' };
+    if (!p.available || p.kind !== slot.kind || p.currency !== 'TRY' || p.isBundle) return unusable;
+    if (!Number.isFinite(p.price) || p.price < 0 || p.price > slot.priceMax) return unusable;
+
+    const name = displayText(p.name, NAME_MAX);
+    if (name === '') return unusable;
+    const variants = this.variantsOf(p, slot.priceMax);
+    if (!variants) return unusable;
+    const common = {
+      id: p.id,
+      name,
+      price: money(p.price),
+      currency: 'TRY' as const,
+      style: clampTags(tagRow.styleTags),
+      colour: clampTags(tagRow.colours),
+      material: clampTags(tagRow.materials),
+      variants: variants.emitted,
+      variantsTruncated: variants.truncated,
+    };
+
+    if (slot.kind === 'SURFACE') {
+      const surface = p.surface;
+      const target = slot.surfaceTarget;
+      if (!surface || !target || !surface.targets.includes(target) || surfaceSpecProblem(surface, true) !== null) return unusable;
+      return {
+        candidate: {
+          ...common,
+          kind: 'SURFACE',
+          target,
+          priceUnit: surface.priceUnit,
+          coverageM2PerLitre: surface.coverageM2PerLitre ?? null,
+          coats: surface.coats,
+          repeatM: [mm(surface.repeatWidth), mm(surface.repeatHeight)],
+          paintHex: surface.paintHex ?? null,
+        },
+      };
+    }
+
+    const current = p.currentValidatedAsset;
+    if (!current || typeof current.glbUrl !== 'string' || current.glbUrl.trim() === '') return unusable;
+    // A door/window product only ever answers a slot that names its opening, and vice versa.
+    if ((p.opening !== null) !== (opening !== undefined)) return unusable;
+
+    const dims = productDimsOf({ ...p, asset: current, currentValidatedAsset: current });
+    if (!fitsRoomAndMax(dims, room, slot.maxDims)) return { reject: 'fit' };
+    if (opening && p.opening) {
+      if (p.opening.openingType !== opening.kind) return { reject: 'fit' };
+      if (!openingFits({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
+    }
+    return {
+      candidate: {
+        ...common,
+        kind: 'OBJECT',
+        dimsM: [mm(dims.width), mm(dims.depth), mm(dims.height)],
+        anchorType: dims.anchorType,
+        allowedAnchors: dims.allowedAnchors ?? [dims.anchorType],
+        assetVersion: current.version,
+        ...(opening && p.opening ? { opening: { type: opening.kind, frameSizeM: [mm(p.width), mm(p.height)] as [number, number] } } : {}),
+      },
+    };
+  }
+
+  /** null = the product defines variants but none is choosable within the ceiling (omit it). */
+  private variantsOf(p: EditorProduct, priceMax: number) {
+    if (p.variants.length === 0) return { emitted: [], truncated: false };
+    const usable = p.variants
+      .filter((v) => v.available)
+      .map((v) => ({ id: v.id, name: displayText(v.name, NAME_MAX), price: money(p.price + v.priceDelta) }))
+      .filter((v) => v.name !== '' && Number.isFinite(v.price) && v.price >= 0 && v.price <= priceMax + 1e-9)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (usable.length === 0) return null;
+    return { emitted: usable.slice(0, CANDIDATE_MAX_VARIANTS), truncated: usable.length > CANDIDATE_MAX_VARIANTS };
+  }
+}
