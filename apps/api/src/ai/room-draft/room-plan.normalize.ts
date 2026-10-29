@@ -1,14 +1,13 @@
 import {
   DEFAULT_COLUMN_SIZE, DEFAULT_INTERIOR_WALL_LENGTH, DEFAULT_INTERIOR_WALL_THICKNESS, MAX_STRUCTURES, OPENING_END_MARGIN,
-  STRUCTURE_LIMITS, ensureCounterClockwise, findFreeOffsetOnWall, interiorWallFromAttachment, openingsOverlap, polygonArea,
+  STRUCTURE_LIMITS, convexPolygonsOverlap, doorSwingPolygon, ensureCounterClockwise, findFreeOffsetOnWall, interiorWallFromAttachment, openingsOverlap, polygonArea,
   signedArea, validatePolygon, validateStructures, wallsOf, type WallSegment,
 } from '@keyif/scene-engine';
 import {
   ROOM_CEILING_MAX, ROOM_CEILING_MIN, RoomDocumentSchema, rectangularRoomPolygon,
   type RoomDocument, type RoomOpening, type RoomStructure, type Vec2,
 } from '@keyif/scene-schema';
-import { safeNote } from '../propose/sanitize';
-import { displayText } from '../candidate-query.service';
+import { promptText, safeNote } from '../propose/sanitize';
 import type { PlanOpening, PlanStructure, RoomPlan } from './room-plan.schema';
 
 /**
@@ -22,7 +21,7 @@ export type NoticeParams = Record<string, number | string>;
 export interface Notice { code: string; params?: NoticeParams }
 
 export type PlanErrorCode =
-  | 'RECT_DIMS' | 'POLYGON_INVALID' | 'WALL_REF' | 'STRUCTURE_OUTSIDE' | 'STRUCTURE_BLOCKS_OPENING' | 'STRUCTURE_DOOR_SWING';
+  | 'RECT_DIMS' | 'UNIT_RANGE' | 'POLYGON_INVALID' | 'WALL_REF' | 'STRUCTURE_OUTSIDE' | 'STRUCTURE_BLOCKS_OPENING' | 'STRUCTURE_DOOR_SWING';
 /** `message` is a fixed server template over numbers only (it goes back to the model on the retry): never model or user text. */
 export interface PlanError { code: PlanErrorCode; params?: NoticeParams; message: string }
 
@@ -46,6 +45,30 @@ export const MAX_OPENINGS = 20;
 const GRID_SNAP_AXIS = 0.03;
 const NEAR_CORNER = 0.25;
 const LINTEL = 0.1;
+
+/**
+ * Largest value, in metres, that a real measurement of that kind can have (the create DTO's own bounds or wider). Above it the
+ * model almost surely forgot to convert centimetres, so it is an error for the one retry to fix, never a clamp: clamping 90 to
+ * 6 would silently build a wrong room. Values between the clamp range (RULES, STRUCTURE_LIMITS, ceiling 2-6) and these limits are
+ * ordinary small overshoots and stay clamped with an assumption.
+ */
+const METRE_LIMIT = {
+  ceiling: 10, openingWidth: 6, openingHeight: 6, sill: 3, along: 30, columnSize: 6, inset: 10, wallLength: 30, thickness: 1,
+} as const;
+
+/** Pushes one `UNIT_RANGE` error (fixed template over numbers; `units` only picks the hint) and answers true when the value is impossible in metres. */
+function makeUnitCheck(units: NormalizeContext['units'], errors: PlanError[]) {
+  const hint = units === 'cm' ? 'the text is in centimetres, divide by 100' : 'give metres';
+  return (subject: string, params: NoticeParams, field: string, value: number, limit: number): boolean => {
+    if (!(value > limit)) return false;
+    errors.push({
+      code: 'UNIT_RANGE', params: { ...params, field, value: r2(value) },
+      message: `UNIT_RANGE: ${subject}${subject ? ' ' : ''}${field} ${num(value)} looks like centimetres, ${hint}`,
+    });
+    return true;
+  };
+}
+type UnitCheck = ReturnType<typeof makeUnitCheck>;
 
 const r2 = (v: number): number => Math.round(v * 100) / 100;
 const floor2 = (v: number): number => Math.floor(v * 100 + 1e-9) / 100;
@@ -78,8 +101,10 @@ interface Shape {
   polygon: Vec2[];
   width: number;
   depth: number;
-  /** Model edge index -> final wall index, or null when it does not exist. */
+  /** Model edge index -> final wall index, or null when it does not exist (or is a zero-length edge, see `isDegenerateEdge`). */
   modelEdgeToWall: (edge: number) => number | null;
+  /** True for a model edge that exists but has no length: a repeated closing vertex or a consecutive duplicate. */
+  isDegenerateEdge: (edge: number) => boolean;
   /** True when the wall runs the other way from the model's edge (the list was reversed). */
   edgeFlip: boolean;
   edgeCount: number;
@@ -120,7 +145,7 @@ function resolveShape(plan: RoomPlan, assumptions: Notice[], errors: PlanError[]
       }
     }
     if (bad) return null;
-    return { kind: 'RECT', polygon: rectangularRoomPolygon(width, depth), width, depth, modelEdgeToWall: (e) => (e >= 0 && e < 4 ? e : null), edgeFlip: false, edgeCount: 4 };
+    return { kind: 'RECT', polygon: rectangularRoomPolygon(width, depth), width, depth, modelEdgeToWall: (e) => (e >= 0 && e < 4 ? e : null), isDegenerateEdge: () => false, edgeFlip: false, edgeCount: 4 };
   }
 
   const invalid = (issue: string, extra: NoticeParams = {}, text = ''): null => {
@@ -171,8 +196,9 @@ function resolveShape(plan: RoomPlan, assumptions: Notice[], errors: PlanError[]
   }
 
   const modelCount = plan.vertices.length;
+  const isDegenerateEdge = (edge: number): boolean => edge >= 0 && edge < modelCount && map[edge] === map[(edge + 1) % modelCount];
   const toWall = (edge: number): number | null => {
-    if (edge < 0 || edge >= modelCount) return null;
+    if (edge < 0 || edge >= modelCount || isDegenerateEdge(edge)) return null;
     const e = map[edge]!;
     return reversed ? (((n - 2 - e) % n) + n) % n : e;
   };
@@ -201,11 +227,11 @@ function resolveShape(plan: RoomPlan, assumptions: Notice[], errors: PlanError[]
     });
     return {
       kind: 'RECT', polygon: canonical, width, depth,
-      modelEdgeToWall: (edge) => { const w = toWall(edge); return w === null ? null : canonOf[w]!; },
+      modelEdgeToWall: (edge) => { const w = toWall(edge); return w === null ? null : canonOf[w]!; }, isDegenerateEdge,
       edgeFlip: reversed, edgeCount: 4,
     };
   }
-  return { kind: 'POLYGON', polygon, width, depth, modelEdgeToWall: toWall, edgeFlip: reversed, edgeCount: n };
+  return { kind: 'POLYGON', polygon, width, depth, modelEdgeToWall: toWall, isDegenerateEdge, edgeFlip: reversed, edgeCount: n };
 }
 
 // ───────────────────────────── wall references ─────────────────────────────
@@ -233,6 +259,7 @@ function makeWallResolver(shape: Shape, walls: WallSegment[], assumptions: Notic
     const hasEdge = ref.edge >= 0;
     if (hasCompass === hasEdge) return fail('must name exactly one of compass or edge');
     if (hasEdge) {
+      if (shape.isDegenerateEdge(ref.edge)) return fail(`names edge ${ref.edge}, which has no length (a repeated corner); use the neighbouring edge`);
       const wall = shape.modelEdgeToWall(ref.edge);
       if (wall === null) return fail(`names edge ${ref.edge} but the room has ${shape.edgeCount} edges`);
       return { wall, flip: shape.edgeFlip };
@@ -259,17 +286,28 @@ interface OpeningWork {
 }
 
 const EXPLICIT = new Set<PlanOpening['placement']>(['FROM_START', 'FROM_END', 'NEAR_START', 'NEAR_END']);
+/** The placements that read `distance`. */
+const EXPLICIT_FROM = new Set<PlanOpening['placement']>(['FROM_START', 'FROM_END']);
 
 function buildOpenings(
-  plan: RoomPlan, walls: WallSegment[], ceiling: number, resolve: ReturnType<typeof makeWallResolver>,
+  plan: RoomPlan, walls: WallSegment[], ceiling: number, resolve: ReturnType<typeof makeWallResolver>, unit: UnitCheck,
   assumptions: Notice[], warnings: Notice[],
 ): OpeningWork[] {
   const items: OpeningWork[] = [];
   const source = plan.openings;
   if (source.length > MAX_OPENINGS) addNotice(warnings, 'OPENINGS_CAPPED');
   source.slice(0, MAX_OPENINGS).forEach((o, order) => {
+    // Impossible in metres (a door 90 wide, a sill 120 high): an error for the retry, not a clamp. All checks run so one report lists every field.
+    const where = { target: 'opening', index: order + 1 };
+    const subject = `opening ${order + 1}`;
+    const unitBad = [
+      unit(subject, where, 'width', o.width, METRE_LIMIT.openingWidth),
+      unit(subject, where, 'height', o.height, METRE_LIMIT.openingHeight),
+      unit(subject, where, 'sillHeight', o.sillHeight, METRE_LIMIT.sill),
+      EXPLICIT_FROM.has(o.placement) && unit(subject, where, 'distance', o.distance, METRE_LIMIT.along),
+    ].some(Boolean);
     const ref = resolve(o, 'opening', order);
-    if (!ref) return;
+    if (!ref || unitBad) return;
     const rule = RULES[o.type];
     const wall = walls[ref.wall]!;
     const drop = (reason: string) => addNotice(warnings, 'OPENING_DROPPED', { type: o.type, wall: ref.wall, reason });
@@ -403,7 +441,7 @@ function rayLimit(polygon: readonly Vec2[], wallIndex: number, base: Vec2, dir: 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);
 
 function buildStructures(
-  plan: RoomPlan, shape: Shape, walls: WallSegment[], resolve: ReturnType<typeof makeWallResolver>,
+  plan: RoomPlan, shape: Shape, walls: WallSegment[], resolve: ReturnType<typeof makeWallResolver>, unit: UnitCheck,
   assumptions: Notice[], warnings: Notice[],
 ): { structure: RoomStructure; index: number }[] {
   const out: { structure: RoomStructure; index: number }[] = [];
@@ -411,6 +449,14 @@ function buildStructures(
   const [bboxW, bboxD] = [shape.width, shape.depth];
   plan.structures.slice(0, MAX_STRUCTURES).forEach((s: PlanStructure, index) => {
     const id = `ai-structure-${index + 1}`;
+    // Only the fields that matter for the kind are checked (the others are documented as "leave at 0").
+    const where = { target: 'structure', index: index + 1 };
+    const subject = `structure ${index + 1}`;
+    const along = EXPLICIT_FROM.has(s.placement) && unit(subject, where, 'distance', s.distance, METRE_LIMIT.along);
+    const unitBad = s.kind === 'COLUMN'
+      ? [unit(subject, where, 'size', s.size, METRE_LIMIT.columnSize), unit(subject, where, 'inset', s.inset, METRE_LIMIT.inset), along]
+      : [unit(subject, where, 'length', s.length, METRE_LIMIT.wallLength), unit(subject, where, 'thickness', s.thickness, METRE_LIMIT.thickness), along];
+    if (unitBad.some(Boolean)) return;
     if (s.kind === 'COLUMN') {
       let size = s.size > 0 ? r2(s.size) : DEFAULT_COLUMN_SIZE;
       if (!(s.size > 0)) addNotice(assumptions, 'STRUCTURE_DEFAULT_SIZE', { kind: 'COLUMN' });
@@ -517,7 +563,7 @@ const STRUCTURE_ERROR: Record<string, PlanErrorCode | undefined> = {
   STRUCTURE_OUTSIDE: 'STRUCTURE_OUTSIDE', STRUCTURE_BLOCKS_OPENING: 'STRUCTURE_BLOCKS_OPENING', STRUCTURE_DOOR_SWING: 'STRUCTURE_DOOR_SWING',
 };
 const STRUCTURE_ERROR_TEXT: Record<PlanErrorCode, string> = {
-  RECT_DIMS: '', POLYGON_INVALID: '', WALL_REF: '',
+  RECT_DIMS: '', UNIT_RANGE: '', POLYGON_INVALID: '', WALL_REF: '',
   STRUCTURE_OUTSIDE: 'does not lie completely inside the room; move it or make it smaller',
   STRUCTURE_BLOCKS_OPENING: 'covers a door or window; move it along its wall',
   STRUCTURE_DOOR_SWING: 'stands in the swing area of a door; move it along its wall or to another wall',
@@ -529,14 +575,15 @@ export function normalizeRoomPlan(plan: RoomPlan, ctx: NormalizeContext): Normal
   const errors: PlanError[] = [];
 
   // 1. strings
-  let name = displayText(plan.name, 80);
+  // The name goes through the same contact-stripping sanitiser as the notes (it is shown and saved as the room name).
+  let name = promptText(plan.name, 80);
   if (name === '') { name = DEFAULT_NAME[ctx.locale]; addNotice(assumptions, 'NAME_DEFAULT'); }
   const notes: string[] = [];
   for (const raw of plan.notes.slice(0, 5)) {
     const note = safeNote(raw, 160);
     if (note === null) continue;
     notes.push(note);
-    if (PARTITION_DOOR.test(note)) addNotice(warnings, 'UNSUPPORTED', { text: note });
+    if (PARTITION_DOOR.test(note)) addNotice(warnings, 'UNSUPPORTED'); // the note itself is already in `notes`
   }
 
   // 2-5. shape, winding, wall map
@@ -544,20 +591,27 @@ export function normalizeRoomPlan(plan: RoomPlan, ctx: NormalizeContext): Normal
   if (!shape) return { ok: false, errors };
   const walls = wallsOf(shape.polygon);
 
-  // 6. ceiling
+  // 6. ceiling (more than 10 m is a missed cm conversion: error; 6-10 m is clamped with a chip)
+  const unit = makeUnitCheck(ctx.units, errors);
   let ceiling: number;
-  if (!(plan.ceilingHeight > 0)) { ceiling = DEFAULT_CEILING; addNotice(assumptions, 'CEILING_DEFAULT', { value: DEFAULT_CEILING }); }
-  else {
+  if (!(plan.ceilingHeight > 0) || unit('', { target: 'ceiling' }, 'ceilingHeight', plan.ceilingHeight, METRE_LIMIT.ceiling)) {
+    ceiling = DEFAULT_CEILING;
+    if (!(plan.ceilingHeight > 0)) addNotice(assumptions, 'CEILING_DEFAULT', { value: DEFAULT_CEILING });
+  } else {
     const given = r2(plan.ceilingHeight);
     ceiling = clamp(given, ROOM_CEILING_MIN, ROOM_CEILING_MAX);
     if (ceiling !== given) addNotice(assumptions, 'CEILING_CLAMPED', { from: given, to: ceiling });
   }
-  if (shape.kind === 'RECT' && shape.width !== shape.depth) addNotice(assumptions, 'DIM_ORDER', { width: shape.width, depth: shape.depth });
+  // The server never swaps width and depth itself; the notice is only for a model that gave both vertices and a width/depth pair
+  // whose order the room's real geometry reversed.
+  if (shape.kind === 'RECT' && shape.width !== shape.depth && plan.width > 0 && plan.depth > 0 && r2(plan.width) === shape.depth && r2(plan.depth) === shape.width) {
+    addNotice(assumptions, 'DIM_ORDER', { width: shape.width, depth: shape.depth });
+  }
 
   // 7-10. wall references, openings, structures
   const resolve = makeWallResolver(shape, walls, assumptions, errors);
-  const work = buildOpenings(plan, walls, ceiling, resolve, assumptions, warnings);
-  let structures = buildStructures(plan, shape, walls, resolve, assumptions, warnings);
+  const work = buildOpenings(plan, walls, ceiling, resolve, unit, assumptions, warnings);
+  let structures = buildStructures(plan, shape, walls, resolve, unit, assumptions, warnings);
   if (errors.length > 0) return { ok: false, errors };
 
   const openings: DraftOpening[] = work.map((o) => ({
@@ -570,6 +624,14 @@ export function normalizeRoomPlan(plan: RoomPlan, ctx: NormalizeContext): Normal
       openings.splice(i, 1);
     }
   }
+
+  // Doors whose swing areas overlap each other are legal (create accepts them) but unusable: say so.
+  const arcs = openings
+    .map((o, i) => ({ number: i + 1, arc: o.type === 'DOOR' ? doorSwingPolygon(shape.polygon, o) : null }))
+    .filter((d): d is { number: number; arc: Vec2[] } => d.arc !== null);
+  arcs.forEach((a, i) => arcs.slice(i + 1).forEach((b) => {
+    if (convexPolygonsOverlap(a.arc, b.arc)) addNotice(warnings, 'DOOR_SWING_OVERLAP', { first: a.number, second: b.number });
+  }));
 
   // 11. assemble and validate exactly as create will
   const assemble = (list: { structure: RoomStructure; index: number }[]) => RoomDocumentSchema.safeParse({

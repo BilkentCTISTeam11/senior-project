@@ -1,5 +1,5 @@
 import { validateStructures } from '@keyif/scene-engine';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { AiClient } from '../../src/ai/ai.client';
 import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
@@ -83,11 +83,14 @@ const CASES: Case[] = [
 
 describeLive('live Haiku: five Turkish room drafts', () => {
   const rows: Record<string, string | number>[] = [];
-  const { usage, service } = rig();
+  // Built at run time, not while the suite body is collected: a skipped run (no RUN_AI_LIVE, no env) must not touch the config.
+  let live!: ReturnType<typeof rig>;
+  beforeAll(() => { live = rig(); });
   let validated = 0;
 
   it.each(CASES)('prompt $n produces a valid draft the create endpoints accept', async ({ n, text, units, check }) => {
     liveAi();
+    const { usage, service } = live;
     const out = await service.draft('live-user', { text, locale: 'tr', ...(units ? { units } : {}) }, new AbortController().signal);
     const ledger = await usage.operationUsage(out.operationId);
     const tokens = ledger.rows.at(-1)!;
@@ -106,6 +109,7 @@ describeLive('live Haiku: five Turkish room drafts', () => {
   });
 
   it('prints the usage and cost table', () => {
+    const { usage } = live;
     rows.sort((a, b) => Number(a.prompt) - Number(b.prompt));
     printTable('room draft usage (per prompt; text and output are never printed)', rows);
     const total = usage.rows.reduce((n, r) => n + Number(r.costMicroUsd ?? 0n), 0) / 1_000_000;

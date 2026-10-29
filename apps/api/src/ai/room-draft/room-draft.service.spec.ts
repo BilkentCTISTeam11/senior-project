@@ -160,6 +160,43 @@ describe('RoomDraftService.draft: the one retry', () => {
     expect(shape.ai.generate).toHaveBeenCalledTimes(1);
   });
 
+  it('over-length model output is not a shape failure: long name and notes are trimmed, extra openings and structures are capped, in one call', async () => {
+    const long = emptyPlan({
+      name: `Salon ${'x'.repeat(300)}`, width: 4, depth: 5,
+      openings: Array.from({ length: 25 }, () => openingOf({ type: 'WINDOW', compass: 'N', width: 0.4 })),
+      structures: Array.from({ length: 25 }, () => structureOf({ kind: 'COLUMN', compass: 'W', size: 0.1 })),
+      notes: ['n'.repeat(400), 'b', 'c', 'd', 'e', 'f', 'g'],
+    });
+    const r = rig([long]);
+    const out = await r.service.draft('u1', dto(), signal());
+    expect(r.ai.generate).toHaveBeenCalledTimes(1);
+    expect(Array.from(out.draft.body.name).length).toBeLessThanOrEqual(80);
+    expect(out.notes.length).toBeLessThanOrEqual(5);
+    for (const note of out.notes) expect(Array.from(note).length).toBeLessThanOrEqual(160);
+    expect(out.warnings.some((w) => w.code === 'OPENINGS_CAPPED')).toBe(true);
+    expect(out.warnings.some((w) => w.code === 'STRUCTURES_CAPPED')).toBe(true);
+  });
+
+  it('a 41-vertex answer goes to the one retry (a coded error), not to an un-retried AI_INVALID_OUTPUT', async () => {
+    const many = emptyPlan({ shapeKind: 'POLYGON', vertices: Array.from({ length: 41 }, (_, i) => ({ x: 5 + Math.cos((i / 41) * 6.283) * 5, z: 5 + Math.sin((i / 41) * 6.283) * 5 })) });
+    const r = rig([many, salon]);
+    const out = await r.service.draft('u1', dto(), signal());
+    expect(r.ai.generate).toHaveBeenCalledTimes(2);
+    expect((r.requests[1]!.messages[2]!.content[0] as { text: string }).text).toContain('POLYGON_INVALID: 41 corners, at most 40 are allowed');
+    expect(out.draft.kind).toBe('RECT');
+  });
+
+  it('a centimetre answer (ceiling 250, door 90 x 210) is retried with the fixed template and then accepted', async () => {
+    const cm = emptyPlan({ width: 4, depth: 5, ceilingHeight: 250, openings: [openingOf({ type: 'DOOR', compass: 'N', width: 90, height: 210 })] });
+    const r = rig([cm, salon]);
+    await r.service.draft('u1', dto({ units: 'cm' }), signal());
+    expect(r.ai.generate).toHaveBeenCalledTimes(2);
+    const report = (r.requests[1]!.messages[2]!.content[0] as { text: string }).text;
+    expect(report).toContain('- UNIT_RANGE: ceilingHeight 250 looks like centimetres, the text is in centimetres, divide by 100');
+    expect(report).toContain('- UNIT_RANGE: opening 1 width 90 looks like centimetres');
+    expect(report).toContain('- UNIT_RANGE: opening 1 height 210 looks like centimetres');
+  });
+
   it('a concurrent second request answers AI_BUSY and spends nothing', async () => {
     const r = rig([salon], { busy: true });
     const error = await failure(r.service.draft('u1', dto(), signal()));
@@ -302,6 +339,12 @@ describe('RoomDraftDto', () => {
     expect(await errors({ text: 'a'.repeat(800) })).toEqual([]);
     expect(await errors({ text: '4x5\nsalon', locale: 'en', units: 'cm' })).toEqual([]);
     expect(plainToInstance(RoomDraftDto, { text: '  salon  ' }).text).toBe('salon');
+  });
+
+  it('accepts CR, CRLF and tab from other clients and turns them into newline/space', async () => {
+    expect(await errors({ text: '4x5\r\nsalon\tkuzeyde kapı\rpencere' })).toEqual([]);
+    expect(plainToInstance(RoomDraftDto, { text: '4x5\r\nsalon\tkapı\rpencere' }).text).toBe('4x5\nsalon kapı pencere');
+    expect((await errors({ text: 'sa\u000blon' })).length).toBeGreaterThan(0); // other control characters stay rejected
   });
 
   it('rejects 2 characters, 801 characters, control characters, extra properties and unknown units', async () => {

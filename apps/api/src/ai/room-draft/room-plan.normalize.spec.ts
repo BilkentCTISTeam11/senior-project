@@ -55,7 +55,7 @@ describe('normalizeRoomPlan: the reference rectangle', () => {
     expect(has(r.assumptions, 'OPENING_DISTRIBUTED', { wall: 2, count: 2 })).toBe(true);
     expect(has(r.assumptions, 'OPENING_DEFAULT_SIZE', { type: 'WINDOW' })).toBe(true);
     expect(count(r.assumptions, 'OPENING_DEFAULT_SIZE')).toBe(2); // DOOR and WINDOW, each once
-    expect(has(r.assumptions, 'DIM_ORDER', { width: 4, depth: 5 })).toBe(true);
+    expect(has(r.assumptions, 'DIM_ORDER')).toBe(false); // the server never swapped anything: no chip
     expect(r.warnings).toEqual([]);
     expect(r.document.openings.map((o) => o.id)).toEqual(['draft-open-1', 'draft-open-2', 'draft-open-3']);
     expect(Object.keys(r.draft.body)).not.toContain('originClass');
@@ -215,12 +215,12 @@ describe('normalizeRoomPlan: openings', () => {
     expect(bad(normalizeRoomPlan(rect(100, 100, []), ctx)).every((e) => e.code === 'RECT_DIMS')).toBe(true);
     const e420 = bad(normalizeRoomPlan(rect(420, 3, []), ctx));
     expect(e420[0]!.message).toBe('RECT_DIMS: width 420 is outside 1-30 metres, give metres');
-    const high = ok(normalizeRoomPlan(rect(4, 4, [], { ceilingHeight: 12 }), ctx));
+    const high = ok(normalizeRoomPlan(rect(4, 4, [], { ceilingHeight: 7 }), ctx));
     expect(high.draft.body.ceilingHeight).toBe(6);
-    expect(has(high.assumptions, 'CEILING_CLAMPED', { from: 12, to: 6 })).toBe(true);
+    expect(has(high.assumptions, 'CEILING_CLAMPED', { from: 7, to: 6 })).toBe(true);
     expect(ok(normalizeRoomPlan(rect(4, 4, [], { ceilingHeight: 1.2 }), ctx)).draft.body.ceilingHeight).toBe(2);
     expect(ok(normalizeRoomPlan(rect(4, 4, [], { ceilingHeight: 0 }), ctx)).draft.body.ceilingHeight).toBe(2.7);
-    const win = ok(normalizeRoomPlan(rect(8, 4, [openingOf({ type: 'WINDOW', compass: 'N', width: 9, height: 1, sillHeight: 4 })]), ctx));
+    const win = ok(normalizeRoomPlan(rect(8, 4, [openingOf({ type: 'WINDOW', compass: 'N', width: 5, height: 1, sillHeight: 2.5 })]), ctx));
     expect(win.draft.body.openings[0]).toMatchObject({ width: 4, sillHeight: 1.5 });
     expect(has(win.assumptions, 'OPENING_CLAMPED', { type: 'WINDOW', field: 'width' })).toBe(true);
     expect(has(win.assumptions, 'OPENING_CLAMPED', { type: 'WINDOW', field: 'sillHeight' })).toBe(true);
@@ -253,6 +253,80 @@ describe('normalizeRoomPlan: openings', () => {
   });
 });
 
+describe('normalizeRoomPlan: values that are impossible in metres', () => {
+  const rect = (openings: RoomPlan['openings'], extra: Partial<RoomPlan> = {}) => emptyPlan({ width: 6, depth: 5, openings, ...extra });
+  const unit = (plan: RoomPlan, units?: 'm' | 'cm') => bad(normalizeRoomPlan(plan, { locale: 'tr', ...(units ? { units } : {}) }));
+
+  it('a ceiling of 250 is an error with a fixed template, not a clamp to 6', () => {
+    const errors = unit(rect([], { ceilingHeight: 250 }));
+    expect(errors).toEqual([{
+      code: 'UNIT_RANGE', params: { target: 'ceiling', field: 'ceilingHeight', value: 250 },
+      message: 'UNIT_RANGE: ceilingHeight 250 looks like centimetres, give metres',
+    }]);
+  });
+
+  it('a door of 90 x 210 and a window sill of 90 name every bad field of every opening', () => {
+    const errors = unit(rect([
+      openingOf({ type: 'DOOR', compass: 'N', width: 90, height: 210 }),
+      openingOf({ type: 'WINDOW', compass: 'S', width: 1.2, height: 1.2, sillHeight: 90 }),
+    ]));
+    expect(errors.map((e) => e.message)).toEqual([
+      'UNIT_RANGE: opening 1 width 90 looks like centimetres, give metres',
+      'UNIT_RANGE: opening 1 height 210 looks like centimetres, give metres',
+      'UNIT_RANGE: opening 2 sillHeight 90 looks like centimetres, give metres',
+    ]);
+    expect(errors.every((e) => e.code === 'UNIT_RANGE')).toBe(true);
+  });
+
+  it('an opening distance and the structure sizes (wall 400, column 40, thickness 10, inset 50) are errors too', () => {
+    expect(unit(rect([openingOf({ type: 'WINDOW', compass: 'N', placement: 'FROM_START', distance: 150 })])).map((e) => e.message))
+      .toEqual(['UNIT_RANGE: opening 1 distance 150 looks like centimetres, give metres']);
+    const errors = unit(rect([], { structures: [
+      structureOf({ kind: 'WALL', compass: 'N', length: 400, thickness: 10 }),
+      structureOf({ kind: 'COLUMN', compass: 'W', size: 40, inset: 50 }),
+      structureOf({ kind: 'COLUMN', compass: 'E', placement: 'FROM_START', distance: 100 }),
+    ] }));
+    expect(errors.map((e) => e.message)).toEqual([
+      'UNIT_RANGE: structure 1 length 400 looks like centimetres, give metres',
+      'UNIT_RANGE: structure 1 thickness 10 looks like centimetres, give metres',
+      'UNIT_RANGE: structure 2 size 40 looks like centimetres, give metres',
+      'UNIT_RANGE: structure 2 inset 50 looks like centimetres, give metres',
+      'UNIT_RANGE: structure 3 distance 100 looks like centimetres, give metres',
+    ]);
+  });
+
+  it('only the fields of the kind count: a column\'s leftover length or a wall\'s leftover size is ignored; unused distance too', () => {
+    const r = ok(normalizeRoomPlan(rect([openingOf({ type: 'DOOR', compass: 'N', distance: 500 })], { structures: [
+      structureOf({ kind: 'COLUMN', compass: 'W', size: 0.4, length: 400, thickness: 10 }),
+      structureOf({ kind: 'WALL', compass: 'E', length: 1.5, size: 90, inset: 90 }),
+    ] }), ctx));
+    expect(r.draft.body.structures).toHaveLength(2);
+  });
+
+  it('with units cm the hint says the text is in centimetres; the code and params are the same', () => {
+    const errors = unit(rect([], { ceilingHeight: 250 }), 'cm');
+    expect(errors[0]!.code).toBe('UNIT_RANGE');
+    expect(errors[0]!.message).toBe('UNIT_RANGE: ceilingHeight 250 looks like centimetres, the text is in centimetres, divide by 100');
+  });
+
+  it('keeps genuine small overshoots clamped with a chip: ceiling 6.5, door 2.8 wide, sill 2, window 4.5 wide', () => {
+    const r = ok(normalizeRoomPlan(rect([
+      openingOf({ type: 'DOOR', compass: 'N', width: 2.8 }),
+      openingOf({ type: 'WINDOW', compass: 'S', width: 4.5, height: 1.2, sillHeight: 2 }),
+    ], { ceilingHeight: 6.5 }), ctx));
+    expect(r.draft.body.ceilingHeight).toBe(6);
+    expect(has(r.assumptions, 'CEILING_CLAMPED', { from: 6.5, to: 6 })).toBe(true);
+    expect(r.draft.body.openings[0]!.width).toBe(2.4);
+    expect(r.draft.body.openings[1]).toMatchObject({ width: 4, sillHeight: 1.5 });
+    expect(has(r.assumptions, 'OPENING_CLAMPED', { type: 'DOOR', field: 'width' })).toBe(true);
+    expect(has(r.assumptions, 'OPENING_CLAMPED', { type: 'WINDOW', field: 'sillHeight' })).toBe(true);
+  });
+
+  it('the values stay errors on the final attempt too (nothing is silently clamped into a wrong room)', () => {
+    expect(bad(normalizeRoomPlan(rect([], { ceilingHeight: 250 }), { locale: 'tr', finalAttempt: true }))[0]!.code).toBe('UNIT_RANGE');
+  });
+});
+
 describe('normalizeRoomPlan: wall reference errors', () => {
   const wallRef = (plan: RoomPlan) => bad(normalizeRoomPlan(plan, ctx));
   it('compass without a matching wall', () => {
@@ -270,6 +344,15 @@ describe('normalizeRoomPlan: wall reference errors', () => {
       'WALL_REF: opening 2 names edge 9 but the room has 6 edges',
     ]);
     expect(wallRef(emptyPlan({ width: 4, depth: 4, openings: [openingOf({ type: 'DOOR', edge: 7 })] }))[0]!.message).toBe('WALL_REF: opening 1 names edge 7 but the room has 4 edges');
+  });
+  it('an edge with no length (repeated closing vertex or consecutive duplicate) is an error, not a silent remap', () => {
+    const closing = poly([[0, 0], [4, 0], [4, 3], [0, 3], [0, 0]], { openings: [openingOf({ type: 'DOOR', edge: 4 })] });
+    expect(wallRef(closing)[0]!.message).toBe('WALL_REF: opening 1 names edge 4, which has no length (a repeated corner); use the neighbouring edge');
+    const twice = poly([[0, 0], [4, 0], [4, 0], [4, 3], [0, 3]], { openings: [openingOf({ type: 'DOOR', edge: 1 })] });
+    expect(wallRef(twice)[0]).toMatchObject({ code: 'WALL_REF', params: { target: 'opening', index: 1 } });
+    // its neighbours still resolve
+    const fine = poly([[0, 0], [4, 0], [4, 0], [4, 3], [0, 3]], { openings: [openingOf({ type: 'DOOR', edge: 2 })] });
+    expect(ok(normalizeRoomPlan(fine, ctx)).draft.body.openings[0]!.wallIndex).toBe(1);
   });
 });
 
@@ -350,11 +433,51 @@ describe('normalizeRoomPlan: structures', () => {
   });
 });
 
+describe('normalizeRoomPlan: assumptions and warnings', () => {
+  it('DIM_ORDER fires only when the model\'s width/depth order was reversed by the room\'s geometry', () => {
+    const swapped = poly([[0, 0], [4, 0], [4, 5], [0, 5]], { width: 5, depth: 4 });
+    expect(has(ok(normalizeRoomPlan(swapped, ctx)).assumptions, 'DIM_ORDER', { width: 4, depth: 5 })).toBe(true);
+    const same = poly([[0, 0], [4, 0], [4, 5], [0, 5]], { width: 4, depth: 5 });
+    expect(has(ok(normalizeRoomPlan(same, ctx)).assumptions, 'DIM_ORDER')).toBe(false);
+    expect(has(ok(normalizeRoomPlan(emptyPlan({ width: 5, depth: 4 }), ctx)).assumptions, 'DIM_ORDER')).toBe(false);
+  });
+
+  it('never emits UNITS_INFERRED (the server cannot know which unit the model read)', () => {
+    const r = ok(normalizeRoomPlan(emptyPlan({ width: 4, depth: 3 }), { locale: 'tr', units: 'cm' }));
+    expect(JSON.stringify(r)).not.toContain('UNITS_INFERRED');
+  });
+
+  it('warns when two door swings overlap and not for doors that clear each other', () => {
+    // a 2 m wide room: the two default 0.9 m inward leaves on opposite walls meet; both doors are centred
+    const crowded = ok(normalizeRoomPlan(emptyPlan({ width: 1.6, depth: 1.6, openings: [
+      openingOf({ type: 'DOOR', compass: 'N', placement: 'NEAR_START' }), openingOf({ type: 'DOOR', compass: 'W', placement: 'NEAR_START' }),
+    ] }), ctx));
+    expect(crowded.warnings.filter((w) => w.code === 'DOOR_SWING_OVERLAP')).toEqual([{ code: 'DOOR_SWING_OVERLAP', params: { first: 1, second: 2 } }]);
+    const roomy = ok(normalizeRoomPlan(emptyPlan({ width: 6, depth: 5, openings: [
+      openingOf({ type: 'DOOR', compass: 'N' }), openingOf({ type: 'DOOR', compass: 'S' }), openingOf({ type: 'WINDOW', compass: 'E' }),
+    ] }), ctx));
+    expect(roomy.warnings).toEqual([]);
+  });
+});
+
 describe('normalizeRoomPlan: notes and unsupported features', () => {
+  it('filters the room name like a note: phone numbers, URLs and e-mail addresses are stripped; an emptied name falls back to the default', () => {
+    const name = (raw: string) => ok(normalizeRoomPlan(emptyPlan({ name: raw, width: 4, depth: 4 }), ctx));
+    expect(name('Ara 0532 123 45 67 Salon').draft.body.name).not.toMatch(/0532|123 45/);
+    expect(name('Salon www.evil.com').draft.body.name).not.toContain('evil');
+    expect(name('Salon https://evil.com/x').draft.body.name).not.toContain('evil');
+    expect(name('Salon info@example.com').draft.body.name).not.toContain('example');
+    const only = name('info@example.com');
+    expect(only.draft.body.name).toBe('Yeni oda');
+    expect(has(only.assumptions, 'NAME_DEFAULT')).toBe(true);
+    expect(only.summary).not.toContain('example');
+    expect(name('Salon').draft.body.name).toBe('Salon');
+  });
+
   it('reports a door in an interior wall as UNSUPPORTED and never emits structureOpenings', () => {
     const r = ok(normalizeRoomPlan(emptyPlan({ width: 4, depth: 4, notes: ['Bölme duvarına kapı eklenemedi.', 'Balkon çizilemedi.'] }), ctx));
     expect(r.notes).toEqual(['Bölme duvarına kapı eklenemedi.', 'Balkon çizilemedi.']);
-    expect(r.warnings).toEqual([{ code: 'UNSUPPORTED', params: { text: 'Bölme duvarına kapı eklenemedi.' } }]);
+    expect(r.warnings).toEqual([{ code: 'UNSUPPORTED' }]); // no repeated note text: the note is already in `notes`
     expect(JSON.stringify(r)).not.toContain('structureOpenings');
   });
 
@@ -411,8 +534,8 @@ function randomPlan(next: () => number): RoomPlan {
     vertices: useRect ? [] : vertices.map(([x, z]) => ({ x, z })),
     ceilingHeight: next() < 0.3 ? 0 : between(1.5, 7),
     openings: Array.from({ length: Math.floor(between(0, 8)) }, () => ({
-      type: pick(['DOOR', 'OPENING', 'WINDOW'] as const), ...wallRef(), width: sized(0.3, 7), height: sized(0.3, 3.5),
-      sillHeight: next() < 0.4 ? -1 : between(0, 4), placement: placement(), distance: between(0, 4),
+      type: pick(['DOOR', 'OPENING', 'WINDOW'] as const), ...wallRef(), width: sized(0.3, 6), height: sized(0.3, 3.5),
+      sillHeight: next() < 0.4 ? -1 : between(0, 3), placement: placement(), distance: between(0, 4),
     })),
     structures: Array.from({ length: Math.floor(between(0, 5)) }, () => ({
       kind: pick(['COLUMN', 'WALL'] as const), shape: pick(['RECT', 'ROUND'] as const), ...wallRef(), placement: placement(), distance: between(0, 4),

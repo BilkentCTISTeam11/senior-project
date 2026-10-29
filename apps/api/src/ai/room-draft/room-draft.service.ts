@@ -13,7 +13,7 @@ import type { RoomDraftDto } from './room-draft.dto';
 import { DRAFT_TEXT_MAX, DRAFT_TEXT_MIN } from './room-draft.dto';
 import { ROOM_DRAFT_PREFIX, draftMessages, errorReport } from './room-draft.prompt';
 import { normalizeRoomPlan, type Notice, type PlanError, type RoomDraft } from './room-plan.normalize';
-import { RoomPlanSchema, roomPlanProvider, type RoomPlan } from './room-plan.schema';
+import { RoomPlanParseSchema, roomPlanProvider, type RoomPlan } from './room-plan.schema';
 import type { RoomDocument } from '@keyif/scene-schema';
 
 /** Worst-case reserve of one draft (two calls) against the per-user monthly sub-cap, micro-USD. */
@@ -79,8 +79,9 @@ export class RoomDraftService {
       const call = async (messages: readonly AiInputMessage[]): Promise<RoomPlan> => (await this.ai.generate({
         feature: 'room', userId, operationId, lease, systemPrefix: ROOM_DRAFT_PREFIX,
         schema: roomPlanProvider.schema as Record<string, unknown>, messages, effort: 'low', maxTokens: DRAFT_MAX_TOKENS,
-        // Shape only: a failure here is AI_INVALID_OUTPUT (never retried). Semantic checks run after, so their errors can be fed back.
-        parse: (json) => RoomPlanSchema.parse(json), ...(signal ? { signal } : {}),
+        // Shape only (no length or count bounds): a failure here is AI_INVALID_OUTPUT (never retried). Everything semantic, over-length
+        // and over-count included, is the normaliser's, so its errors can be fed back to the one retry.
+        parse: (json) => RoomPlanParseSchema.parse(json), ...(signal ? { signal } : {}),
       })).data;
 
       const plan1 = await call(first);

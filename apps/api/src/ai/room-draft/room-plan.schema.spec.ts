@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS } from '../provider-schema';
-import { EXAMPLES, ROOM_DRAFT_PREFIX, draftMessages, emptyPlan } from './room-draft.prompt';
+import { EXAMPLES, ROOM_DRAFT_PREFIX, draftMessages, emptyPlan, openingOf } from './room-draft.prompt';
 import { normalizeRoomPlan } from './room-plan.normalize';
-import { RoomPlanSchema, roomPlanProvider } from './room-plan.schema';
+import { RoomPlanParseSchema, RoomPlanSchema, roomPlanProvider } from './room-plan.schema';
 
 const ALLOWED = new Set(['type', 'enum', 'const', 'properties', 'required', 'additionalProperties', 'items', 'anyOf', 'maxLength']);
 type Node = Record<string, unknown>;
@@ -51,6 +51,19 @@ describe('room plan provider schema', () => {
     expect(RoomPlanSchema.safeParse({ ...emptyPlan(), shapeKind: 'CIRCLE' }).success).toBe(false);
   });
 
+  it('the parse schema keeps the shape strict but has no length or count bounds (the normaliser enforces them)', () => {
+    expect(RoomPlanParseSchema.safeParse(emptyPlan()).success).toBe(true);
+    expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), extra: 1 }).success).toBe(false);
+    expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), shapeKind: 'CIRCLE' }).success).toBe(false);
+    expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), width: '4' }).success).toBe(false);
+    expect(RoomPlanParseSchema.safeParse(emptyPlan({ vertices: Array.from({ length: 41 }, () => ({ x: 0, z: 0 })) })).success).toBe(true);
+    expect(RoomPlanParseSchema.safeParse(emptyPlan({ notes: ['a', 'b', 'c', 'd', 'e', 'f'] })).success).toBe(true);
+    expect(RoomPlanParseSchema.safeParse(emptyPlan({ name: 'x'.repeat(500), notes: ['y'.repeat(500)] })).success).toBe(true);
+    expect(RoomPlanParseSchema.safeParse(emptyPlan({ openings: Array.from({ length: 21 }, () => openingOf({ type: 'DOOR' })) })).success).toBe(true);
+    // the provider schema is built from the strict one, so its measured limits are unchanged by the loose parse
+    expect(JSON.stringify(roomPlanProvider.schema)).toContain('"maxLength":80');
+  });
+
   it('the room feature cap is the call cap', () => {
     expect(AI_TOKEN_CAPS.room).toBe(4096);
   });
@@ -60,7 +73,7 @@ describe('room draft prompt', () => {
   it('the cache key does not drift by accident: prefix and schema hash to a golden value', () => {
     const hash = createHash('sha256').update(ROOM_DRAFT_PREFIX).update('\u0000').update(JSON.stringify(roomPlanProvider.schema)).digest('hex');
     // An intentional prompt or schema change updates this value; an accidental one fails CI (it would evict the provider cache).
-    expect(hash).toBe('00313c65f4148ae36f22e4c5f53b0e7d97bf7e851285cc77f0260b63b6e306ed');
+    expect(hash).toBe('294b216f3e895c7f7838968895173dcbfb0da240607227df88d8503082d73ebb');
   });
 
   it('holds no date, no per-user data and never mentions winding', () => {

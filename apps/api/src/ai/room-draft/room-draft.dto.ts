@@ -7,11 +7,11 @@ export const DRAFT_TEXT_MAX = 800;
 
 /** `POST /rooms/ai/draft` body (AI-05). */
 export class RoomDraftDto {
-  @ApiProperty({ description: '3-800 characters (trimmed), Turkish or English; no control characters except space and newline.' })
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiProperty({ description: '3-800 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space.' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').replace(/[\r\t]/g, ' ').trim() : value))
   @IsString()
   @Length(DRAFT_TEXT_MIN, DRAFT_TEXT_MAX)
-  // eslint-disable-next-line no-control-regex -- control characters are exactly what this rule rejects (newline stays allowed)
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what this rule rejects (newline stays allowed; CR and tab were turned into newline/space by the transform above)
   @Matches(/^[^\u0000-\u0009\u000b-\u001f\u007f-\u009f]*$/, { message: 'text must not contain control characters' })
   text!: string;
 
