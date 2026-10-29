@@ -85,6 +85,7 @@ describe('placement product responses and SQL filters', () => {
         findFirst: vi.fn().mockResolvedValue(tv),
         update: vi.fn().mockResolvedValue(tv),
       },
+      productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]),
     };
     return { prisma, service: new ProductsService(prisma as unknown as PrismaService, recessOff) };
   };
@@ -103,7 +104,6 @@ describe('placement product responses and SQL filters', () => {
       },
     });
     expect(batch[0]).toMatchObject(fields);
-    prisma.product.findMany.mockResolvedValueOnce([]);
     const detail = await service.detailBySlug('tv');
     expect(detail).toMatchObject(fields);
     expect(prisma.product.findFirst.mock.calls[0]?.[0]).toMatchObject({
@@ -132,7 +132,6 @@ describe('placement product responses and SQL filters', () => {
     prisma.product.findFirst.mockResolvedValue(product as never);
     expect((await service.cardsByIds(['tv']))[0]?.carriesItems).toBe(false);
     expect((await service.editorBatch(['tv']))[0]?.carriesItems).toBe(false);
-    prisma.product.findMany.mockResolvedValueOnce([]);
     expect((await service.detailBySlug('tv')).carriesItems).toBe(false);
   });
 
@@ -143,7 +142,7 @@ describe('placement product responses and SQL filters', () => {
       const prisma = {
         $queryRaw: vi.fn(async (sql: Prisma.Sql) => {
           queries.push(sql);
-          if (sql.text.includes('count(*)')) return [{ count: 0n }];
+          if (sql.text.includes('count(DISTINCT')) return [{ count: 0n }];
           return [];
         }),
       };

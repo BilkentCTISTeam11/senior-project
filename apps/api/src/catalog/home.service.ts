@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { CampaignStatus, CampaignType, type HomeModule, HomeModuleStatus, HomeModuleType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { newestGroupIds } from './product-families.query';
 import { type ProductCard, ProductsService } from './products.service';
 
 export interface HeroConfig {
@@ -164,13 +165,10 @@ export class HomeService {
       case HomeModuleType.NEW_ARRIVALS: {
         const days = Number(config.days ?? 14);
         const limit = Number(config.limit ?? 12);
-        const rows = await this.prisma.product.findMany({
-          where: { ...PUBLIC_PRODUCT, createdAt: { gte: new Date(now.getTime() - days * 86_400_000) } },
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: limit,
-          select: { id: true },
-        });
-        return { kind: 'products', products: await this.products.cardsByIds(rows.map((r) => r.id)) };
+        // CV2-05v-2b: one card per family, windowed and ordered by the FAMILY's age (attaching fresh siblings to an old
+        // anchor never makes the family new); the card is the default member.
+        const ids = await newestGroupIds(this.prisma, { since: new Date(now.getTime() - days * 86_400_000), limit });
+        return { kind: 'products', products: await this.products.cardsByIds(ids) };
       }
       case HomeModuleType.BY_ROOM:
         return { kind: 'rooms', rooms: (config.rooms as RoomsConfig['rooms']) ?? [] };
