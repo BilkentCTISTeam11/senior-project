@@ -49,13 +49,13 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     await expect(cards.filter({ hasText: '3D' })).toHaveCount(expected.items.length);
   });
 
-  test('product detail shows price, dimensions, vendor block and the no-sale note (FR-CAT-03, NFR-LEG-05)', async ({ page }) => {
+  test('product detail shows price, dimensions, vendor block (FR-CAT-03)', async ({ page }) => {
     await page.goto('/p/kubbe-uclu-avize');
     await expect(page.getByRole('heading', { level: 1, name: 'Kubbe Üçlü Avize' })).toBeVisible();
     await expect(page.getByText(/₺|TL/).first()).toBeVisible();
     await expect(page.getByText(/G \d+ · D \d+ · Y \d+ cm/)).toBeVisible();
     await expect(page.getByText(/Yerleşim: tavan/)).toBeVisible();
-    await expect(page.getByText(/Keyif ürün satmaz/)).toBeVisible();
+    await expect(page.getByText(/Renoda ürün satmaz/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Odama yerleştir' })).toBeVisible();
     const vendorLink = page.locator('a[href^="/v/"]').first();
     const vendorName = await vendorLink.textContent();

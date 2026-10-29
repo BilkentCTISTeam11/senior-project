@@ -38,6 +38,12 @@
   --radius-card: 0.875rem;
 }
 
+/* Phone width the editor's right-hand tool rail occupies (48 px buttons at right-3 plus a gap): banners that span the
+   screen stop this far from the right edge so they never cover it (CV2-12c; rail: editor/chrome/ToolRail.tsx). */
+:root {
+  --tool-rail-clearance: 68px;
+}
+
 html,
 body,
 #root {

@@ -13,6 +13,7 @@ import { PointerCaptureSafetyNet } from './Viewport';
 
 const mocks = vi.hoisted(() => ({ three: {} as Record<string, unknown> }));
 vi.mock('@react-three/fiber', () => ({
+  useFrame: () => undefined,
   useThree: (selector?: (state: typeof mocks.three) => unknown) =>
     selector ? selector(mocks.three) : mocks.three,
 }));
@@ -94,6 +95,7 @@ function Harness() {
     warned: false,
     editable: true,
     touch: true,
+    cutouts: [],
     children: null,
   });
   const scan = CapturedObjectProxyView({ object: room.capturedObjects[0]!, editable: true });
@@ -246,7 +248,7 @@ it.each([false, true])(
 );
 
 it.each([false, true])(
-  'CEILING drag follows the floor ray, with local ceiling pinning only for fixed fixtures (fixed=%s)',
+  'CEILING drag follows the ray through its own height, with local ceiling pinning only for fixed fixtures (fixed=%s)',
   (fixed) => {
     const dims: EditorProduct = {
       ...product,
@@ -259,11 +261,13 @@ it.each([false, true])(
       dims,
     );
     fire(itemHandlers, 'onPointerDown', eventAt(new Vector3(2.1, fixed ? 2.9 : 1.9, 2)));
-    fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(4, 0, 3)));
-    expect(currentItem().position.x).toBe(4);
-    expect(currentItem().position.z).toBe(3);
+    // The drag plane is the item's own height (where it was grabbed), not the floor; the 0.1 m grab offset on x
+    // is kept, so the item ends 0.1 m short of the target, which is inside the dropped ceiling area.
+    fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(4, fixed ? 2.9 : 1.9, 3)));
+    expect(currentItem().position.x).toBeCloseTo(3.9);
+    expect(currentItem().position.z).toBeCloseTo(3);
     expect(currentItem().position.y).toBeCloseTo(fixed ? 2.3 : 1.8);
-    fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(4, 0, 3)));
+    fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(4, fixed ? 2.9 : 1.9, 3)));
     expect(useEditorStore.getState().past).toHaveLength(1);
   },
 );

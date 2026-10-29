@@ -14,6 +14,9 @@ export interface ProductCard {
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
+  /** CV2-07a: may go on a wall as well as on the floor or a surface (a TV, a wall cabinet). */
+  mountable: boolean;
+  carriesItems: boolean;
   /** task 19: a set of other products placed together with one click in the editor. */
   isBundle: boolean;
   bundleItemCount: number;
@@ -32,6 +35,8 @@ export interface ProductPage {
 }
 
 export interface ProductQuery {
+  kind?: 'OBJECT' | 'SURFACE';
+  surfaceTarget?: 'FLOOR' | 'WALL' | 'CEILING';
   q?: string;
   category?: string;
   priceMin?: number;
@@ -43,6 +48,10 @@ export interface ProductQuery {
   city?: string;
   has3d?: boolean;
   anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** CV2-07a: only products whose effective anchors include this one. */
+  allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** CV2-07a: only wall-mountable products ("Montelenebilir"). */
+  mountable?: boolean;
   sort?: 'relevance' | 'price_asc' | 'price_desc' | 'newest';
   page?: number;
   pageSize?: number;
@@ -70,6 +79,7 @@ export interface ProductDetail {
   height: number;
   anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   fixtureType: string;
+  carriesItems: boolean;
   materials: string[];
   colours: string[];
   styleTags: string[];
@@ -102,6 +112,8 @@ export interface ProductDetail {
     websiteUrl: string | null;
     averageRating: number;
     ratingCount: number;
+    /** F15: `inquiry: false` hides the "ask the vendor" action. */
+    contactPrefs?: { inquiry?: boolean; directions?: boolean; website?: boolean };
     locations: StoreLocation[];
   };
   category: {
@@ -180,6 +192,8 @@ export function fromSearchParams(p: URLSearchParams): ProductQuery {
     city: p.get('city') ?? undefined,
     has3d: p.get('has3d') === 'true' ? true : undefined,
     anchorType: (p.get('anchorType') as ProductQuery['anchorType']) ?? undefined,
+    allowsAnchor: (p.get('allowsAnchor') as ProductQuery['allowsAnchor']) ?? undefined,
+    mountable: p.get('mountable') === 'true' ? true : undefined,
     sort: (p.get('sort') as ProductQuery['sort']) ?? undefined,
     page: num('page'),
   };

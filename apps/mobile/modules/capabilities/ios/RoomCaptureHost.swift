@@ -391,6 +391,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       undoTimer?.invalidate(); undoTimer = nil; undoButton.isHidden = true
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
+      UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
       #if DEBUG
       if detector != nil {
         frameTap.whenIdle { [weak self] in

@@ -20,6 +20,7 @@ describe('rooms and designs', () => {
       where: { status: 'ACTIVE', anchorType: 'FLOOR', isBundle: false, vendor: { status: 'APPROVED' }, depth: { lte: 1.2 } },
       orderBy: { width: 'desc' },
     });
+    if (s.width === null || s.depth === null) throw new Error('A FLOOR object always has dimensions (products_dims_positive_finite).');
     sofa = { id: s.id, width: s.width, depth: s.depth };
     lamp = await t.prisma.product.findFirst({ where: { status: 'ACTIVE', anchorType: 'CEILING' } });
   });

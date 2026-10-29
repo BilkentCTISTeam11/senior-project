@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
 vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'local', WORKER_TMP_DIR: '/tmp', BLENDER_DOCKER_IMAGE: 'keyif-blender:test' } }));
 import { config } from './config.js';
-import { ConversionError, glbToUsdz, usdzObjectKey } from './convert.js';
+import { ConversionError, fullGlbObjectKey, glbToUsdz, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
 
 let python: string;
 beforeEach(() => {
@@ -68,4 +68,13 @@ describe('GLB to USDZ Blender invocation', () => {
 it('versions USDZ keys with the first twelve SHA256 hex characters', () => {
   expect(usdzObjectKey('asset', 'product', Buffer.from('abc'))).toBe('products/product/assets/asset.ba7816bf8f01.usdz');
   expect(usdzObjectKey('asset', 'product', Buffer.from('changed'))).not.toBe(usdzObjectKey('asset', 'product', Buffer.from('abc')));
+});
+
+it('versions full GLB keys by content, separately from mobile derivatives', () => {
+  const buffer = Buffer.from('abc');
+  const key = fullGlbObjectKey('asset', 'product', buffer);
+  expect(key).toBe('products/product/assets/asset.ba7816bf8f01.glb');
+  expect(fullGlbObjectKey('asset', 'product', Buffer.from('abc'))).toBe(key);
+  expect(fullGlbObjectKey('asset', 'product', Buffer.from('changed'))).not.toBe(key);
+  expect(mobileGlbObjectKey('asset', 'product', buffer)).not.toBe(key);
 });

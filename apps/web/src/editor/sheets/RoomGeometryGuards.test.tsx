@@ -46,6 +46,16 @@ const room = RoomDocumentSchema.parse({
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 let qc: QueryClient;
+/** The openings tab also lists door/window products on mount; only the room calls follow the scripted queue. */
+const roomCalls = () => vi.mocked(api).mock.calls.filter(([path]) => String(path).startsWith('/rooms/'));
+function scriptRoomApi(...queue: (unknown | Error)[]) {
+  vi.mocked(api).mockImplementation(async (path: string) => {
+    if (!String(path).startsWith('/rooms/')) return { items: [], page: 1, pageSize: 40, total: 0 };
+    const next = queue.shift();
+    if (next instanceof Error) throw next;
+    return next as never;
+  });
+}
 const flush = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -87,12 +97,11 @@ it.each(['openings', 'structures'] as const)(
   '%s sends the cached revision and keeps typed values on conflict for retry',
   async (tab) => {
     const fresh = { id: 'r', document: { ...room, ceilingHeight: 2.8 }, updatedAt: 'new' };
-    vi.mocked(api)
-      .mockRejectedValueOnce(
-        new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'raw English conflict' }),
-      )
-      .mockResolvedValueOnce(fresh)
-      .mockResolvedValueOnce(fresh);
+    scriptRoomApi(
+      new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'raw English conflict' }),
+      fresh,
+      fresh,
+    );
     act(() =>
       root.render(
         <QueryClientProvider client={qc}>
@@ -114,15 +123,15 @@ it.each(['openings', 'structures'] as const)(
       );
     submit();
     await flush();
-    expect(vi.mocked(api).mock.calls[0]![1]?.body).toMatchObject({ baseUpdatedAt: 'old' });
-    expect(vi.mocked(api).mock.calls[1]![0]).toBe('/rooms/r');
+    expect(roomCalls()[0]![1]?.body).toMatchObject({ baseUpdatedAt: 'old' });
+    expect(roomCalls()[1]![0]).toBe('/rooms/r');
     expect(host.textContent).toContain('apiErrors.ROOM_CHANGED');
     expect(host.textContent).not.toContain('raw English conflict');
     expect(input.value).toBe(value);
     expect(useEditorStore.getState().room!.ceilingHeight).toBe(2.8);
     submit();
     await flush();
-    expect(vi.mocked(api).mock.calls[2]![1]?.body).toMatchObject({ baseUpdatedAt: 'new' });
+    expect(roomCalls()[2]![1]?.body).toMatchObject({ baseUpdatedAt: 'new' });
   },
 );
 
@@ -139,8 +148,7 @@ it.each(['kept', 'shrunk', 'overlap', 'removed'] as const)('draft Confirm 409: %
   const freshDocument = result === 'removed' ? { ...room, floorPolygon: [[0, 0], [5, 0], [0, 5]] as [number, number][] }
     : result === 'shrunk' ? { ...room, floorPolygon: [[0, 0], [1, 0], [1, 5], [0, 5]] as [number, number][] }
     : result === 'overlap' ? { ...room, openings: [...room.openings, { ...draft, id: 'other' }] } : room;
-  vi.mocked(api).mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' }))
-    .mockResolvedValueOnce({ id: 'r', document: freshDocument, updatedAt: 'new' });
+  scriptRoomApi(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' }), { id: 'r', document: freshDocument, updatedAt: 'new' });
   act(() => root.render(<QueryClientProvider client={qc}><RoomSheet tab="openings" onClose={() => {}} /></QueryClientProvider>));
   act(() => [...host.querySelectorAll('button')].find((button) => button.textContent === 'editor.openingDraftConfirm')!.click());
   await flush();
@@ -155,7 +163,7 @@ it.each(['kept', 'shrunk', 'overlap', 'removed'] as const)('draft Confirm 409: %
 });
 
 it.each(['openings', 'structures'] as const)('%s reload hint on refresh failure preserves entered values', async (tab) => {
-  vi.mocked(api).mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' })).mockRejectedValueOnce(Error('offline'));
+  scriptRoomApi(new ApiError({ statusCode: 409, code: 'ROOM_CHANGED', message: 'changed' }), Error('offline'));
   act(() => root.render(<QueryClientProvider client={qc}><RoomSheet tab={tab} onClose={() => {}} /></QueryClientProvider>));
   const input = host.querySelector<HTMLInputElement>('input[type="number"]')!;
   const value = tab === 'openings' ? '110' : '30';

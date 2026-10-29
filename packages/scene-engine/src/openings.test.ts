@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { findFreeOffsetOnWall, openingsOverlap, validateOpeningResize } from './openings';
+import {
+  clampOpeningOffset,
+  findFreeOffsetOnWall,
+  offsetAtPoint,
+  openingsOverlap,
+  validateOpeningResize,
+} from './openings';
 
 describe('openingsOverlap', () => {
   it('detects a real overlap but lets openings touch edge-to-edge', () => {
@@ -94,5 +100,35 @@ describe('validateOpeningResize', () => {
     expect(validateOpeningResize({ ...base, offset: 1, width: 1.5, siblings })).toBe('OVERLAP');
     // Growing just short of the sibling is fine.
     expect(validateOpeningResize({ ...base, offset: 1, width: 1, siblings })).toBeNull();
+  });
+});
+
+describe('clampOpeningOffset (task 50-C)', () => {
+  it('centres the opening on the pointer inside the wall', () => {
+    expect(clampOpeningOffset(3, 8, 1)).toBeCloseTo(2.5);
+  });
+
+  it('reaches both ends of a long wall, keeping the end margin', () => {
+    expect(clampOpeningOffset(-2, 12, 0.9)).toBeCloseTo(0.05);
+    expect(clampOpeningOffset(20, 12, 0.9)).toBeCloseTo(12 - 0.9 - 0.05);
+  });
+
+  it('centres an opening that only just fits instead of pushing it past the wall', () => {
+    expect(clampOpeningOffset(0, 1, 0.98)).toBeCloseTo(0.01);
+    expect(clampOpeningOffset(5, 1, 0.98)).toBeCloseTo(0.01);
+  });
+});
+
+describe('offsetAtPoint (task 50-B)', () => {
+  it('places a new opening where the wall was clicked', () => {
+    expect(offsetAtPoint([], 6, 0.9, 4.45)).toBeCloseTo(4);
+  });
+
+  it('refuses a clicked spot that overlaps an existing opening', () => {
+    expect(offsetAtPoint([{ offset: 3.8, width: 1.2 }], 6, 0.9, 4.45)).toBeNull();
+  });
+
+  it('refuses an opening wider than the wall', () => {
+    expect(offsetAtPoint([], 0.5, 0.9, 0.25)).toBeNull();
   });
 });

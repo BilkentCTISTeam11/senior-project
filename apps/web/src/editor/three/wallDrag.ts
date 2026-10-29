@@ -44,6 +44,27 @@ export function wallUnderRay(
   return best ? { wall: best.wall, along: best.along } : null;
 }
 
+/**
+ * Where a pointer ray meets one wall's plane, in metres along it from its start, with no bounds:
+ * past either end, above the ceiling, or from behind. A door/window being dragged stays on its
+ * own wall, so the caller clamps this to the wall (task 50-C). Stopping whenever the pointer
+ * leaves the wall face would freeze the drag partway along a long wall. Null only when the ray
+ * runs parallel to the wall.
+ */
+export function alongWallPlane(ray: Ray, wall: WallSegment, frontOffset: number): number | null {
+  const facing = ray.direction.x * wall.inwardNormal[0] + ray.direction.z * wall.inwardNormal[1];
+  if (Math.abs(facing) < MIN_FACING) return null;
+  scratchNormal.set(wall.inwardNormal[0], 0, wall.inwardNormal[1]);
+  scratchPoint.set(
+    wall.start[0] + wall.inwardNormal[0] * frontOffset,
+    0,
+    wall.start[1] + wall.inwardNormal[1] * frontOffset,
+  );
+  scratchPlane.setFromNormalAndCoplanarPoint(scratchNormal, scratchPoint);
+  if (!ray.intersectPlane(scratchPlane, scratchHit)) return null;
+  return (scratchHit.x - wall.start[0]) * wall.dir[0] + (scratchHit.z - wall.start[1]) * wall.dir[1];
+}
+
 function meet(
   ray: Ray,
   wall: WallSegment,

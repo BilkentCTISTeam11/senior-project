@@ -72,8 +72,9 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           receiveShadow={false}
           renderOrder={22}
           onPointerDown={(event) => {
+            if (useEditorStore.getState().surfacePick) return;
             event.stopPropagation();
-            if (event.button !== 0) return;
+            if (useEditorStore.getState().readOnly || event.button !== 0) return;
             const last = anglesAt(event);
             drag.current = { pointerId: event.pointerId, last };
             (event.target as Element).setPointerCapture?.(event.pointerId);

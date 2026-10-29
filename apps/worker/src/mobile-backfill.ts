@@ -35,13 +35,15 @@ export function planMobileBackfill(args: string[] = []): MobileBackfillPlan {
   if (confirm && !all) throw new Error('--confirm requires --all');
   const mode = all ? 'all' : force ? 'force' : 'missing';
   const eligibility = mode === 'missing'
-    ? "status = 'VALIDATED' AND mobile_glb_url IS NULL"
-    : "status IN ('VALIDATED', 'ADMIN_REVIEW')";
+    ? "a.status = 'VALIDATED' AND a.mobile_glb_url IS NULL"
+    : "a.status IN ('VALIDATED', 'ADMIN_REVIEW')";
   return {
     mode, planOnly: all && !confirm, assetIds,
-    selectSql: `SELECT id, product_id, status, glb_object_key, updated_at::text AS updated_at FROM assets_3d
-      WHERE ${eligibility} AND glb_object_key IS NOT NULL${force ? ' AND id = ANY($1::text[])' : ''}
-      ORDER BY created_at, id`,
+    // Only OBJECT products have an object model; surface/opening products are skipped (main, catalogue v2 #25).
+    selectSql: `SELECT a.id, a.product_id, a.status, a.glb_object_key, a.updated_at::text AS updated_at FROM assets_3d a
+      JOIN products p ON p.id = a.product_id
+      WHERE p.kind = 'OBJECT' AND ${eligibility} AND a.glb_object_key IS NOT NULL${force ? ' AND a.id = ANY($1::text[])' : ''}
+      ORDER BY a.created_at, a.id`,
     selectParams: force ? [assetIds] : [],
     updateSql: `UPDATE assets_3d SET mobile_glb_url = $2, updated_at = now()
       WHERE id = $1 AND status = $3 AND glb_object_key = $4 AND updated_at = $5${mode === 'missing' ? ' AND mobile_glb_url IS NULL' : ''}`,

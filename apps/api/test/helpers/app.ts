@@ -14,7 +14,7 @@ import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './e2e-admin';
 loadEnv({ path: [resolve(__dirname, '../../.env'), resolve(__dirname, '../../../../.env')], quiet: true });
 process.env.NODE_ENV = 'test';
 process.env.MAIL_PROVIDER = 'noop';
-process.env.LOG_LEVEL = 'silent';
+process.env.LOG_LEVEL = 'error';
 
 export interface TestApp {
   app: INestApplication;

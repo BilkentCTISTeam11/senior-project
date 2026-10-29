@@ -1,0 +1,2125 @@
+[
+  {
+    "slug": "oturma-grubu",
+    "name": "Oturma",
+    "nameEn": "Seating",
+    "parentSlug": null,
+    "sortOrder": 0,
+    "roomTypes": [],
+    "previousParents": [
+      "mobilya"
+    ],
+    "previousNames": [
+      "Oturma Grubu"
+    ],
+    "previousNamesEn": [
+      "Seating"
+    ]
+  },
+  {
+    "slug": "kanepe",
+    "name": "Kanepe",
+    "nameEn": "Sofas",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "oturma-grubu"
+    ],
+    "previousNames": [
+      "Kanepe"
+    ],
+    "previousNamesEn": [
+      "Sofas"
+    ]
+  },
+  {
+    "slug": "koltuk",
+    "name": "Koltuk",
+    "nameEn": "Armchairs",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "oturma-grubu"
+    ],
+    "previousNames": [
+      "Koltuk"
+    ],
+    "previousNamesEn": [
+      "Armchairs"
+    ]
+  },
+  {
+    "slug": "berjer",
+    "name": "Berjer",
+    "nameEn": "Lounge Chairs",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 2,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "oturma-grubu"
+    ],
+    "previousNames": [
+      "Berjer"
+    ],
+    "previousNamesEn": [
+      "Lounge Chairs"
+    ]
+  },
+  {
+    "slug": "puf",
+    "name": "Puf ve Bench",
+    "nameEn": "Poufs & Benches",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 3,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "HALLWAY"
+    ],
+    "previousParents": [
+      "oturma-grubu"
+    ],
+    "previousNames": [
+      "Puf"
+    ],
+    "previousNamesEn": [
+      "Poufs"
+    ]
+  },
+  {
+    "slug": "moduler-kanepe",
+    "name": "Modüler Kanepe",
+    "nameEn": "Modular Sofas",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 4,
+    "roomTypes": [
+      "LIVING",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "armut-koltuk",
+    "name": "Armut Koltuk",
+    "nameEn": "Bean Bags",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 5,
+    "roomTypes": [
+      "LIVING",
+      "KIDS"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "set",
+    "name": "Oturma Takımı",
+    "nameEn": "Seating Sets",
+    "parentSlug": "oturma-grubu",
+    "sortOrder": 6,
+    "roomTypes": [
+      "LIVING"
+    ],
+    "previousParents": [
+      "mobilya"
+    ],
+    "previousNames": [
+      "Set"
+    ],
+    "previousNamesEn": [
+      "Sets"
+    ]
+  },
+  {
+    "slug": "masalar",
+    "name": "Masa",
+    "nameEn": "Tables",
+    "parentSlug": null,
+    "sortOrder": 1,
+    "roomTypes": [],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "yemek-masasi",
+    "name": "Yemek Masası",
+    "nameEn": "Dining Tables",
+    "parentSlug": "masalar",
+    "sortOrder": 0,
+    "roomTypes": [
+      "DINING",
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "masa-sandalye"
+    ],
+    "previousNames": [
+      "Yemek Masası"
+    ],
+    "previousNamesEn": [
+      "Dining Tables"
+    ]
+  },
+  {
+    "slug": "sehpa",
+    "name": "Orta Sehpa",
+    "nameEn": "Coffee Tables",
+    "parentSlug": "masalar",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "masa-sandalye"
+    ],
+    "previousNames": [
+      "Sehpa"
+    ],
+    "previousNamesEn": [
+      "Coffee Tables"
+    ]
+  },
+  {
+    "slug": "yan-sehpa",
+    "name": "Yan Sehpa",
+    "nameEn": "Side Tables",
+    "parentSlug": "masalar",
+    "sortOrder": 2,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "calisma-masasi",
+    "name": "Çalışma Masası",
+    "nameEn": "Desks",
+    "parentSlug": "masalar",
+    "sortOrder": 3,
+    "roomTypes": [
+      "KIDS",
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "calisma-odasi"
+    ],
+    "previousNames": [
+      "Çalışma Masası"
+    ],
+    "previousNamesEn": [
+      "Desks"
+    ]
+  },
+  {
+    "slug": "toplanti-masasi",
+    "name": "Toplantı Masası",
+    "nameEn": "Meeting Tables",
+    "parentSlug": "masalar",
+    "sortOrder": 4,
+    "roomTypes": [
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "bar-arabasi",
+    "name": "Bar Arabası",
+    "nameEn": "Bar Carts",
+    "parentSlug": "masalar",
+    "sortOrder": 5,
+    "roomTypes": [
+      "LIVING",
+      "DINING"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "sandalyeler",
+    "name": "Sandalye",
+    "nameEn": "Chairs",
+    "parentSlug": null,
+    "sortOrder": 2,
+    "roomTypes": [],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "sandalye",
+    "name": "Yemek Sandalyesi",
+    "nameEn": "Dining Chairs",
+    "parentSlug": "sandalyeler",
+    "sortOrder": 0,
+    "roomTypes": [
+      "DINING",
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "masa-sandalye"
+    ],
+    "previousNames": [
+      "Sandalye"
+    ],
+    "previousNamesEn": [
+      "Chairs"
+    ]
+  },
+  {
+    "slug": "calisma-koltugu",
+    "name": "Çalışma Koltuğu",
+    "nameEn": "Office Chairs",
+    "parentSlug": "sandalyeler",
+    "sortOrder": 1,
+    "roomTypes": [
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "calisma-odasi"
+    ],
+    "previousNames": [
+      "Çalışma Koltuğu"
+    ],
+    "previousNamesEn": [
+      "Office Chairs"
+    ]
+  },
+  {
+    "slug": "misafir-sandalyesi",
+    "name": "Misafir Sandalyesi",
+    "nameEn": "Guest Chairs",
+    "parentSlug": "sandalyeler",
+    "sortOrder": 2,
+    "roomTypes": [
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "tabure",
+    "name": "Tabure ve Bar Taburesi",
+    "nameEn": "Stools & Bar Stools",
+    "parentSlug": "sandalyeler",
+    "sortOrder": 3,
+    "roomTypes": [
+      "DINING",
+      "KITCHEN",
+      "KIDS",
+      "BATHROOM"
+    ],
+    "previousParents": [
+      "oturma-grubu"
+    ],
+    "previousNames": [
+      "Tabure ve Bar Taburesi"
+    ],
+    "previousNamesEn": [
+      "Stools & Bar Stools"
+    ]
+  },
+  {
+    "slug": "yatak-odasi",
+    "name": "Yatak Odası",
+    "nameEn": "Bedroom",
+    "parentSlug": null,
+    "sortOrder": 3,
+    "roomTypes": [],
+    "previousParents": [
+      "mobilya"
+    ],
+    "previousNames": [
+      "Yatak Odası"
+    ],
+    "previousNamesEn": [
+      "Bedroom"
+    ]
+  },
+  {
+    "slug": "yatak",
+    "name": "Yatak",
+    "nameEn": "Beds",
+    "parentSlug": "yatak-odasi",
+    "sortOrder": 0,
+    "roomTypes": [
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "yatak-odasi"
+    ],
+    "previousNames": [
+      "Yatak"
+    ],
+    "previousNamesEn": [
+      "Beds"
+    ]
+  },
+  {
+    "slug": "komodin",
+    "name": "Komodin",
+    "nameEn": "Nightstands",
+    "parentSlug": "yatak-odasi",
+    "sortOrder": 1,
+    "roomTypes": [
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "yatak-odasi"
+    ],
+    "previousNames": [
+      "Komodin"
+    ],
+    "previousNamesEn": [
+      "Nightstands"
+    ]
+  },
+  {
+    "slug": "gardirop",
+    "name": "Gardırop",
+    "nameEn": "Wardrobes",
+    "parentSlug": "yatak-odasi",
+    "sortOrder": 2,
+    "roomTypes": [
+      "BEDROOM",
+      "KIDS",
+      "HALLWAY"
+    ],
+    "previousParents": [
+      "yatak-odasi"
+    ],
+    "previousNames": [
+      "Gardırop"
+    ],
+    "previousNamesEn": [
+      "Wardrobes"
+    ]
+  },
+  {
+    "slug": "sifonyer",
+    "name": "Şifonyer",
+    "nameEn": "Dressers",
+    "parentSlug": "yatak-odasi",
+    "sortOrder": 3,
+    "roomTypes": [
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "depolama"
+    ],
+    "previousNames": [
+      "Şifonyer"
+    ],
+    "previousNamesEn": [
+      "Chests of Drawers"
+    ]
+  },
+  {
+    "slug": "makyaj-masasi",
+    "name": "Makyaj Masası",
+    "nameEn": "Dressing Tables",
+    "parentSlug": "yatak-odasi",
+    "sortOrder": 4,
+    "roomTypes": [
+      "BEDROOM"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "yatak-basligi",
+    "name": "Yatak Başlığı",
+    "nameEn": "Headboards",
+    "parentSlug": "yatak-odasi",
+    "sortOrder": 5,
+    "roomTypes": [
+      "BEDROOM"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "depolama",
+    "name": "Depolama",
+    "nameEn": "Storage",
+    "parentSlug": null,
+    "sortOrder": 4,
+    "roomTypes": [],
+    "previousParents": [
+      "mobilya"
+    ],
+    "previousNames": [
+      "Depolama"
+    ],
+    "previousNamesEn": [
+      "Storage"
+    ]
+  },
+  {
+    "slug": "kitaplik",
+    "name": "Kitaplık",
+    "nameEn": "Bookcases",
+    "parentSlug": "depolama",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "KIDS",
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "depolama"
+    ],
+    "previousNames": [
+      "Kitaplık"
+    ],
+    "previousNamesEn": [
+      "Bookcases"
+    ]
+  },
+  {
+    "slug": "duvar-rafi",
+    "name": "Duvar Rafı",
+    "nameEn": "Wall Shelves",
+    "parentSlug": "depolama",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "KITCHEN",
+      "BATHROOM",
+      "STUDY"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "tv-unitesi",
+    "name": "TV Ünitesi",
+    "nameEn": "TV Units",
+    "parentSlug": "depolama",
+    "sortOrder": 2,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "depolama"
+    ],
+    "previousNames": [
+      "TV Ünitesi"
+    ],
+    "previousNamesEn": [
+      "TV Units"
+    ]
+  },
+  {
+    "slug": "vitrin",
+    "name": "Vitrin",
+    "nameEn": "Display Cabinets",
+    "parentSlug": "depolama",
+    "sortOrder": 3,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "depolama"
+    ],
+    "previousNames": [
+      "Vitrin"
+    ],
+    "previousNamesEn": [
+      "Display Cabinets"
+    ]
+  },
+  {
+    "slug": "ayakkabilik-portmanto",
+    "name": "Ayakkabılık ve Portmanto",
+    "nameEn": "Shoe Cabinets & Coat Racks",
+    "parentSlug": "depolama",
+    "sortOrder": 4,
+    "roomTypes": [
+      "HALLWAY"
+    ],
+    "previousParents": [
+      "depolama"
+    ],
+    "previousNames": [
+      "Ayakkabılık ve Portmanto"
+    ],
+    "previousNamesEn": [
+      "Shoe Cabinets & Coat Racks"
+    ]
+  },
+  {
+    "slug": "konsol-dresuar",
+    "name": "Konsol ve Dresuar",
+    "nameEn": "Sideboards & Consoles",
+    "parentSlug": "depolama",
+    "sortOrder": 5,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "HALLWAY"
+    ],
+    "previousParents": [
+      "depolama"
+    ],
+    "previousNames": [
+      "Konsol ve Dresuar"
+    ],
+    "previousNamesEn": [
+      "Sideboards & Consoles"
+    ]
+  },
+  {
+    "slug": "dolap",
+    "name": "Çok Amaçlı Dolap",
+    "nameEn": "Storage Cabinets",
+    "parentSlug": "depolama",
+    "sortOrder": 6,
+    "roomTypes": [
+      "KITCHEN",
+      "STUDY",
+      "LAUNDRY",
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "aydinlatma",
+    "name": "Aydınlatma",
+    "nameEn": "Lighting",
+    "parentSlug": null,
+    "sortOrder": 5,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "Aydınlatma"
+    ],
+    "previousNamesEn": [
+      "Lighting"
+    ]
+  },
+  {
+    "slug": "avize-sarkit",
+    "name": "Avize ve Sarkıt",
+    "nameEn": "Chandeliers & Pendants",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Avize ve Sarkıt"
+    ],
+    "previousNamesEn": [
+      "Chandeliers & Pendants"
+    ]
+  },
+  {
+    "slug": "plafonyer",
+    "name": "Plafonyer",
+    "nameEn": "Flush Ceiling Lights",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Plafonyer"
+    ],
+    "previousNamesEn": [
+      "Ceiling Lights"
+    ]
+  },
+  {
+    "slug": "spot",
+    "name": "Spot",
+    "nameEn": "Spotlights",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 2,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Spot"
+    ],
+    "previousNamesEn": [
+      "Spotlights"
+    ]
+  },
+  {
+    "slug": "ray-spot",
+    "name": "Ray Spot",
+    "nameEn": "Track Lights",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 3,
+    "roomTypes": [
+      "LIVING",
+      "KITCHEN",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Ray Spot"
+    ],
+    "previousNamesEn": [
+      "Track Lights"
+    ]
+  },
+  {
+    "slug": "panel-armatur",
+    "name": "Panel Armatür",
+    "nameEn": "Panel Lights",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 4,
+    "roomTypes": [
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "lambader",
+    "name": "Lambader",
+    "nameEn": "Floor Lamps",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 5,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "STUDY"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Lambader"
+    ],
+    "previousNamesEn": [
+      "Floor Lamps"
+    ]
+  },
+  {
+    "slug": "masa-lambasi",
+    "name": "Masa Lambası",
+    "nameEn": "Table Lamps",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 6,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Masa Lambası"
+    ],
+    "previousNamesEn": [
+      "Table Lamps"
+    ]
+  },
+  {
+    "slug": "duvar-aplik",
+    "name": "Duvar Apliği",
+    "nameEn": "Wall Lights",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 7,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "BATHROOM",
+      "HALLWAY",
+      "OUTDOOR"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "Duvar Apliği"
+    ],
+    "previousNamesEn": [
+      "Wall Lights"
+    ]
+  },
+  {
+    "slug": "led-serit",
+    "name": "LED Şerit",
+    "nameEn": "LED Strips",
+    "parentSlug": "aydinlatma",
+    "sortOrder": 8,
+    "roomTypes": [
+      "LIVING",
+      "KITCHEN",
+      "BEDROOM"
+    ],
+    "previousParents": [
+      "aydinlatma"
+    ],
+    "previousNames": [
+      "LED Şerit"
+    ],
+    "previousNamesEn": [
+      "LED Strips"
+    ]
+  },
+  {
+    "slug": "dekorasyon",
+    "name": "Tekstil ve Dekor",
+    "nameEn": "Textiles & Decor",
+    "parentSlug": null,
+    "sortOrder": 6,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "Dekorasyon"
+    ],
+    "previousNamesEn": [
+      "Decoration"
+    ]
+  },
+  {
+    "slug": "hali",
+    "name": "Halı",
+    "nameEn": "Rugs",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "KIDS",
+      "HALLWAY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "dekorasyon"
+    ],
+    "previousNames": [
+      "Halı"
+    ],
+    "previousNamesEn": [
+      "Rugs"
+    ]
+  },
+  {
+    "slug": "perde",
+    "name": "Perde",
+    "nameEn": "Curtains",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "KIDS",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "yapi-elemanlari"
+    ],
+    "previousNames": [
+      "Perde"
+    ],
+    "previousNamesEn": [
+      "Curtains"
+    ]
+  },
+  {
+    "slug": "stor",
+    "name": "Stor ve Jaluzi",
+    "nameEn": "Blinds",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 2,
+    "roomTypes": [
+      "LIVING",
+      "KITCHEN",
+      "BEDROOM",
+      "BATHROOM",
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "yapi-elemanlari"
+    ],
+    "previousNames": [
+      "Stor"
+    ],
+    "previousNamesEn": [
+      "Blinds"
+    ]
+  },
+  {
+    "slug": "ayna",
+    "name": "Ayna",
+    "nameEn": "Mirrors",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 3,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "BATHROOM",
+      "HALLWAY"
+    ],
+    "previousParents": [
+      "dekorasyon"
+    ],
+    "previousNames": [
+      "Ayna"
+    ],
+    "previousNamesEn": [
+      "Mirrors"
+    ]
+  },
+  {
+    "slug": "tablo",
+    "name": "Tablo",
+    "nameEn": "Wall Art",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 4,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "HALLWAY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "dekorasyon"
+    ],
+    "previousNames": [
+      "Tablo"
+    ],
+    "previousNamesEn": [
+      "Wall Art"
+    ]
+  },
+  {
+    "slug": "bitki",
+    "name": "Bitki ve Saksı",
+    "nameEn": "Plants & Planters",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 5,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OUTDOOR",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "dekorasyon"
+    ],
+    "previousNames": [
+      "Bitki"
+    ],
+    "previousNamesEn": [
+      "Plants"
+    ]
+  },
+  {
+    "slug": "vazo-obje",
+    "name": "Vazo ve Obje",
+    "nameEn": "Vases & Objects",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 6,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "duvar-saati",
+    "name": "Duvar Saati",
+    "nameEn": "Wall Clocks",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 7,
+    "roomTypes": [
+      "LIVING",
+      "KITCHEN",
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "kutu-sepet",
+    "name": "Kutu, Sepet ve Çöp Kutusu",
+    "nameEn": "Boxes, Baskets & Bins",
+    "parentSlug": "dekorasyon",
+    "sortOrder": 8,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "beyaz-esya",
+    "name": "Beyaz Eşya ve Ev Aletleri",
+    "nameEn": "Appliances",
+    "parentSlug": null,
+    "sortOrder": 7,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "Beyaz Eşya"
+    ],
+    "previousNamesEn": [
+      "Home Appliances"
+    ]
+  },
+  {
+    "slug": "buzdolabi",
+    "name": "Buzdolabı",
+    "nameEn": "Refrigerators",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 0,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Buzdolabı"
+    ],
+    "previousNamesEn": [
+      "Refrigerators"
+    ]
+  },
+  {
+    "slug": "firin",
+    "name": "Fırın",
+    "nameEn": "Ovens",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 1,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Fırın"
+    ],
+    "previousNamesEn": [
+      "Ovens"
+    ]
+  },
+  {
+    "slug": "ocak",
+    "name": "Ocak",
+    "nameEn": "Hobs",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 2,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Ocak"
+    ],
+    "previousNamesEn": [
+      "Hobs"
+    ]
+  },
+  {
+    "slug": "davlumbaz",
+    "name": "Davlumbaz",
+    "nameEn": "Range Hoods",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 3,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Davlumbaz"
+    ],
+    "previousNamesEn": [
+      "Range Hoods"
+    ]
+  },
+  {
+    "slug": "bulasik-makinesi",
+    "name": "Bulaşık Makinesi",
+    "nameEn": "Dishwashers",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 4,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Bulaşık Makinesi"
+    ],
+    "previousNamesEn": [
+      "Dishwashers"
+    ]
+  },
+  {
+    "slug": "mikrodalga",
+    "name": "Mikrodalga Fırın",
+    "nameEn": "Microwaves",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 5,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Mikrodalga Fırın"
+    ],
+    "previousNamesEn": [
+      "Microwaves"
+    ]
+  },
+  {
+    "slug": "camasir-makinesi",
+    "name": "Çamaşır Makinesi",
+    "nameEn": "Washing Machines",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 6,
+    "roomTypes": [
+      "KITCHEN",
+      "BATHROOM",
+      "LAUNDRY"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Çamaşır Makinesi"
+    ],
+    "previousNamesEn": [
+      "Washing Machines"
+    ]
+  },
+  {
+    "slug": "kurutma-makinesi",
+    "name": "Kurutma Makinesi",
+    "nameEn": "Tumble Dryers",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 7,
+    "roomTypes": [
+      "KITCHEN",
+      "BATHROOM",
+      "LAUNDRY"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Kurutma Makinesi"
+    ],
+    "previousNamesEn": [
+      "Tumble Dryers"
+    ]
+  },
+  {
+    "slug": "su-sebili",
+    "name": "Su Sebili",
+    "nameEn": "Water Dispensers",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 8,
+    "roomTypes": [
+      "KITCHEN",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "beyaz-esya"
+    ],
+    "previousNames": [
+      "Su Sebili"
+    ],
+    "previousNamesEn": [
+      "Water Dispensers"
+    ]
+  },
+  {
+    "slug": "kucuk-ev-aleti",
+    "name": "Küçük Ev Aleti",
+    "nameEn": "Small Appliances",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 9,
+    "roomTypes": [
+      "KITCHEN"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "supurge",
+    "name": "Süpürge",
+    "nameEn": "Vacuum Cleaners",
+    "parentSlug": "beyaz-esya",
+    "sortOrder": 10,
+    "roomTypes": [
+      "LIVING",
+      "HALLWAY",
+      "LAUNDRY"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "elektronik",
+    "name": "Elektronik",
+    "nameEn": "Electronics",
+    "parentSlug": null,
+    "sortOrder": 8,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "Elektronik"
+    ],
+    "previousNamesEn": [
+      "Electronics"
+    ]
+  },
+  {
+    "slug": "televizyon",
+    "name": "Televizyon",
+    "nameEn": "TVs",
+    "parentSlug": "elektronik",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "elektronik"
+    ],
+    "previousNames": [
+      "Televizyon"
+    ],
+    "previousNamesEn": [
+      "Televisions"
+    ]
+  },
+  {
+    "slug": "monitor",
+    "name": "Monitör",
+    "nameEn": "Monitors",
+    "parentSlug": "elektronik",
+    "sortOrder": 1,
+    "roomTypes": [
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "bilgisayar-yazici",
+    "name": "Bilgisayar ve Yazıcı",
+    "nameEn": "Computers & Printers",
+    "parentSlug": "elektronik",
+    "sortOrder": 2,
+    "roomTypes": [
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "ses-sistemi",
+    "name": "Ses Sistemi",
+    "nameEn": "Audio",
+    "parentSlug": "elektronik",
+    "sortOrder": 3,
+    "roomTypes": [
+      "LIVING"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "guvenlik-dedektor",
+    "name": "Güvenlik ve Dedektör",
+    "nameEn": "Security & Detectors",
+    "parentSlug": "elektronik",
+    "sortOrder": 4,
+    "roomTypes": [
+      "KITCHEN",
+      "HALLWAY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "iklimlendirme",
+    "name": "İklimlendirme",
+    "nameEn": "Climate",
+    "parentSlug": null,
+    "sortOrder": 9,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "İklimlendirme"
+    ],
+    "previousNamesEn": [
+      "Heating & Cooling"
+    ]
+  },
+  {
+    "slug": "klima",
+    "name": "Klima",
+    "nameEn": "Air Conditioners",
+    "parentSlug": "iklimlendirme",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "iklimlendirme"
+    ],
+    "previousNames": [
+      "Klima"
+    ],
+    "previousNamesEn": [
+      "Air Conditioners"
+    ]
+  },
+  {
+    "slug": "petek",
+    "name": "Petek",
+    "nameEn": "Radiators",
+    "parentSlug": "iklimlendirme",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "iklimlendirme"
+    ],
+    "previousNames": [
+      "Petek"
+    ],
+    "previousNamesEn": [
+      "Radiators"
+    ]
+  },
+  {
+    "slug": "kombi",
+    "name": "Kombi",
+    "nameEn": "Combi Boilers",
+    "parentSlug": "iklimlendirme",
+    "sortOrder": 2,
+    "roomTypes": [
+      "KITCHEN",
+      "BATHROOM",
+      "LAUNDRY"
+    ],
+    "previousParents": [
+      "iklimlendirme"
+    ],
+    "previousNames": [
+      "Kombi"
+    ],
+    "previousNamesEn": [
+      "Combi Boilers"
+    ]
+  },
+  {
+    "slug": "termosifon",
+    "name": "Termosifon",
+    "nameEn": "Water Heaters",
+    "parentSlug": "iklimlendirme",
+    "sortOrder": 3,
+    "roomTypes": [
+      "KITCHEN",
+      "BATHROOM",
+      "LAUNDRY"
+    ],
+    "previousParents": [
+      "iklimlendirme"
+    ],
+    "previousNames": [
+      "Termosifon"
+    ],
+    "previousNamesEn": [
+      "Water Heaters"
+    ]
+  },
+  {
+    "slug": "tavan-vantilatoru",
+    "name": "Tavan Vantilatörü",
+    "nameEn": "Ceiling Fans",
+    "parentSlug": "iklimlendirme",
+    "sortOrder": 4,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "OUTDOOR"
+    ],
+    "previousParents": [
+      "iklimlendirme"
+    ],
+    "previousNames": [
+      "Tavan Vantilatörü"
+    ],
+    "previousNamesEn": [
+      "Ceiling Fans"
+    ]
+  },
+  {
+    "slug": "vantilator",
+    "name": "Vantilatör",
+    "nameEn": "Fans",
+    "parentSlug": "iklimlendirme",
+    "sortOrder": 5,
+    "roomTypes": [
+      "LIVING",
+      "BEDROOM",
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "banyo",
+    "name": "Banyo",
+    "nameEn": "Bathroom",
+    "parentSlug": null,
+    "sortOrder": 10,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "Banyo"
+    ],
+    "previousNamesEn": [
+      "Bathroom"
+    ]
+  },
+  {
+    "slug": "lavabo-dolabi",
+    "name": "Lavabo Dolabı",
+    "nameEn": "Vanity Units",
+    "parentSlug": "banyo",
+    "sortOrder": 0,
+    "roomTypes": [
+      "BATHROOM",
+      "WC"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Lavabo Dolabı"
+    ],
+    "previousNamesEn": [
+      "Vanity Units"
+    ]
+  },
+  {
+    "slug": "aynali-dolap",
+    "name": "Aynalı Dolap",
+    "nameEn": "Mirror Cabinets",
+    "parentSlug": "banyo",
+    "sortOrder": 1,
+    "roomTypes": [
+      "BATHROOM",
+      "WC"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Aynalı Dolap"
+    ],
+    "previousNamesEn": [
+      "Mirror Cabinets"
+    ]
+  },
+  {
+    "slug": "klozet",
+    "name": "Klozet",
+    "nameEn": "Toilets",
+    "parentSlug": "banyo",
+    "sortOrder": 2,
+    "roomTypes": [
+      "BATHROOM",
+      "WC"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Klozet"
+    ],
+    "previousNamesEn": [
+      "Toilets"
+    ]
+  },
+  {
+    "slug": "dusakabin",
+    "name": "Duşakabin",
+    "nameEn": "Shower Enclosures",
+    "parentSlug": "banyo",
+    "sortOrder": 3,
+    "roomTypes": [
+      "BATHROOM"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Duşakabin"
+    ],
+    "previousNamesEn": [
+      "Shower Enclosures"
+    ]
+  },
+  {
+    "slug": "kuvet",
+    "name": "Küvet",
+    "nameEn": "Bathtubs",
+    "parentSlug": "banyo",
+    "sortOrder": 4,
+    "roomTypes": [
+      "BATHROOM"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Küvet"
+    ],
+    "previousNamesEn": [
+      "Bathtubs"
+    ]
+  },
+  {
+    "slug": "havlupan",
+    "name": "Havlupan",
+    "nameEn": "Towel Radiators",
+    "parentSlug": "banyo",
+    "sortOrder": 5,
+    "roomTypes": [
+      "BATHROOM"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Havlupan"
+    ],
+    "previousNamesEn": [
+      "Towel Radiators"
+    ]
+  },
+  {
+    "slug": "batarya",
+    "name": "Batarya",
+    "nameEn": "Faucets",
+    "parentSlug": "banyo",
+    "sortOrder": 6,
+    "roomTypes": [
+      "BATHROOM",
+      "WC"
+    ],
+    "previousParents": [
+      "banyo"
+    ],
+    "previousNames": [
+      "Batarya"
+    ],
+    "previousNamesEn": [
+      "Faucets"
+    ]
+  },
+  {
+    "slug": "lavabo",
+    "name": "Lavabo",
+    "nameEn": "Basins",
+    "parentSlug": "banyo",
+    "sortOrder": 7,
+    "roomTypes": [
+      "BATHROOM",
+      "WC"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "mutfak",
+    "name": "Mutfak",
+    "nameEn": "Kitchen",
+    "parentSlug": null,
+    "sortOrder": 11,
+    "roomTypes": [],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "mutfak-dolabi",
+    "name": "Mutfak Dolabı",
+    "nameEn": "Kitchen Units",
+    "parentSlug": "mutfak",
+    "sortOrder": 0,
+    "roomTypes": [
+      "KITCHEN",
+      "LAUNDRY"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "tezgah",
+    "name": "Tezgah",
+    "nameEn": "Worktops",
+    "parentSlug": "mutfak",
+    "sortOrder": 1,
+    "roomTypes": [
+      "KITCHEN",
+      "BATHROOM"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "evye",
+    "name": "Evye",
+    "nameEn": "Kitchen Sinks",
+    "parentSlug": "mutfak",
+    "sortOrder": 2,
+    "roomTypes": [
+      "KITCHEN",
+      "LAUNDRY"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "ofis",
+    "name": "Ofis",
+    "nameEn": "Office",
+    "parentSlug": null,
+    "sortOrder": 12,
+    "roomTypes": [],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "yazi-tahtasi",
+    "name": "Yazı ve Pano Tahtası",
+    "nameEn": "Whiteboards",
+    "parentSlug": "ofis",
+    "sortOrder": 0,
+    "roomTypes": [
+      "KIDS",
+      "STUDY",
+      "OFFICE"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "bolme-paneli",
+    "name": "Bölme Paneli",
+    "nameEn": "Partitions",
+    "parentSlug": "ofis",
+    "sortOrder": 1,
+    "roomTypes": [
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "bahce-balkon",
+    "name": "Bahçe ve Balkon",
+    "nameEn": "Outdoor",
+    "parentSlug": null,
+    "sortOrder": 13,
+    "roomTypes": [],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "bahce-mobilyasi",
+    "name": "Bahçe Mobilyası",
+    "nameEn": "Outdoor Furniture",
+    "parentSlug": "bahce-balkon",
+    "sortOrder": 0,
+    "roomTypes": [
+      "OUTDOOR"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "semsiye-tente",
+    "name": "Şemsiye ve Tente",
+    "nameEn": "Parasols & Awnings",
+    "parentSlug": "bahce-balkon",
+    "sortOrder": 1,
+    "roomTypes": [
+      "OUTDOOR"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "cocuk-odasi",
+    "name": "Çocuk ve Oyun",
+    "nameEn": "Kids & Play",
+    "parentSlug": null,
+    "sortOrder": 14,
+    "roomTypes": [],
+    "previousParents": [
+      "mobilya"
+    ],
+    "previousNames": [
+      "Çocuk Odası"
+    ],
+    "previousNamesEn": [
+      "Kids' Room"
+    ]
+  },
+  {
+    "slug": "cocuk-karyolasi",
+    "name": "Çocuk Karyolası",
+    "nameEn": "Kids' Beds",
+    "parentSlug": "cocuk-odasi",
+    "sortOrder": 0,
+    "roomTypes": [
+      "BEDROOM",
+      "KIDS"
+    ],
+    "previousParents": [
+      "cocuk-odasi"
+    ],
+    "previousNames": [
+      "Çocuk Karyolası"
+    ],
+    "previousNamesEn": [
+      "Kids' Beds"
+    ]
+  },
+  {
+    "slug": "ranza",
+    "name": "Ranza",
+    "nameEn": "Bunk Beds",
+    "parentSlug": "cocuk-odasi",
+    "sortOrder": 1,
+    "roomTypes": [
+      "BEDROOM",
+      "KIDS"
+    ],
+    "previousParents": [
+      "cocuk-odasi"
+    ],
+    "previousNames": [
+      "Ranza"
+    ],
+    "previousNamesEn": [
+      "Bunk Beds"
+    ]
+  },
+  {
+    "slug": "besik",
+    "name": "Beşik",
+    "nameEn": "Cribs",
+    "parentSlug": "cocuk-odasi",
+    "sortOrder": 2,
+    "roomTypes": [
+      "BEDROOM",
+      "KIDS"
+    ],
+    "previousParents": [
+      "cocuk-odasi"
+    ],
+    "previousNames": [
+      "Beşik"
+    ],
+    "previousNamesEn": [
+      "Cribs"
+    ]
+  },
+  {
+    "slug": "cocuk-mobilyasi",
+    "name": "Çocuk Mobilyası ve Oyun",
+    "nameEn": "Kids' Furniture & Play",
+    "parentSlug": "cocuk-odasi",
+    "sortOrder": 3,
+    "roomTypes": [
+      "KIDS"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "yapi-elemanlari",
+    "name": "Yapı Elemanları",
+    "nameEn": "Building Elements",
+    "parentSlug": null,
+    "sortOrder": 15,
+    "roomTypes": [],
+    "previousParents": [
+      null
+    ],
+    "previousNames": [
+      "Yapı Elemanları"
+    ],
+    "previousNamesEn": [
+      "Building Elements"
+    ]
+  },
+  {
+    "slug": "kapi",
+    "name": "Kapı",
+    "nameEn": "Doors",
+    "parentSlug": "yapi-elemanlari",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OUTDOOR",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "yapi-elemanlari"
+    ],
+    "previousNames": [
+      "Kapı"
+    ],
+    "previousNamesEn": [
+      "Doors"
+    ]
+  },
+  {
+    "slug": "pencere",
+    "name": "Pencere",
+    "nameEn": "Windows",
+    "parentSlug": "yapi-elemanlari",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OUTDOOR",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [
+      "yapi-elemanlari"
+    ],
+    "previousNames": [
+      "Pencere"
+    ],
+    "previousNamesEn": [
+      "Windows"
+    ]
+  },
+  {
+    "slug": "kornis",
+    "name": "Korniş ve Perde Rayı",
+    "nameEn": "Curtain Rods & Tracks",
+    "parentSlug": "yapi-elemanlari",
+    "sortOrder": 2,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "KIDS",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "yapi-elemanlari"
+    ],
+    "previousNames": [
+      "Korniş"
+    ],
+    "previousNamesEn": [
+      "Curtain Rods"
+    ]
+  },
+  {
+    "slug": "yuzey-malzemeleri",
+    "name": "Yüzey Malzemeleri",
+    "nameEn": "Surface Finishes",
+    "parentSlug": null,
+    "sortOrder": 16,
+    "roomTypes": [],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "boya",
+    "name": "Boya",
+    "nameEn": "Paint",
+    "parentSlug": "yuzey-malzemeleri",
+    "sortOrder": 0,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "KITCHEN",
+      "BEDROOM",
+      "KIDS",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "STUDY",
+      "LAUNDRY",
+      "OUTDOOR",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "parke",
+    "name": "Parke ve Laminat",
+    "nameEn": "Wood & Laminate Flooring",
+    "parentSlug": "yuzey-malzemeleri",
+    "sortOrder": 1,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "KIDS",
+      "HALLWAY",
+      "STUDY",
+      "OFFICE",
+      "RETAIL"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "fayans",
+    "name": "Fayans ve Seramik",
+    "nameEn": "Tiles",
+    "parentSlug": "yuzey-malzemeleri",
+    "sortOrder": 2,
+    "roomTypes": [
+      "KITCHEN",
+      "BATHROOM",
+      "WC",
+      "HALLWAY",
+      "LAUNDRY",
+      "OUTDOOR"
+    ],
+    "previousParents": [],
+    "previousNames": [],
+    "previousNamesEn": []
+  },
+  {
+    "slug": "duvar-kagidi",
+    "name": "Duvar Kağıdı",
+    "nameEn": "Wallpaper",
+    "parentSlug": "yuzey-malzemeleri",
+    "sortOrder": 3,
+    "roomTypes": [
+      "LIVING",
+      "DINING",
+      "BEDROOM",
+      "KIDS",
+      "HALLWAY",
+      "OFFICE"
+    ],
+    "previousParents": [
+      "yapi-elemanlari"
+    ],
+    "previousNames": [
+      "Duvar Kağıdı"
+    ],
+    "previousNamesEn": [
+      "Wallpaper"
+    ]
+  }
+]

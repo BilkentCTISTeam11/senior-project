@@ -1,0 +1,76 @@
+# Demo server behind a Cloudflare Tunnel (docs/ops/deploy-ai-server.md). Layered on top of the
+# production composition; nothing is published to the internet directly:
+#   docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml \
+#     --env-file infra/.env.production up -d
+# Use infra/deploy.sh rather than typing this by hand.
+#
+# Differences from the VPS setup:
+#  - images are built on the host from the checked-out commit (no GHCR, no Deploy workflow);
+#  - Caddy listens on plain :80 inside the Docker network; Cloudflare terminates TLS and the
+#    tunnel carries the traffic, so no ports are opened on the host or the router;
+#  - Postgres is reachable from the host only (127.0.0.1) so the demo data can be seeded;
+#  - Blender is off: FBX uploads are rejected with a clear message, GLB/GLTF/OBJ work.
+
+services:
+  postgres:
+    image: renoda/postgres:local
+    pull_policy: build
+    ports:
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432'
+
+  migrate:
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
+  importer:
+    # CV2-05h: the image deploy.sh built (never pulled); started only by infra/catalog-import.sh.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
+  api:
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+      args:
+        # Baked into the image (ENV GIT_SHA and the revision label): the importer's `tool_commit`.
+        GIT_SHA: ${IMAGE_TAG:-local}
+
+  worker:
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+    environment:
+      # The api image has no Docker CLI, so the sibling Blender container cannot be started
+      # from here (see "Known limitations" in docs/ops/deploy-ai-server.md).
+      BLENDER_MODE: 'off'
+    volumes: !override
+      - worker-tmp:/work
+
+  web:
+    image: renoda/web:${IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
+    environment:
+      MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
+    ports: !reset []
+    volumes:
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+
+  backup:
+    image: renoda/postgres:local
+    pull_policy: never
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.9.3
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      web:
+        condition: service_started
+    restart: unless-stopped

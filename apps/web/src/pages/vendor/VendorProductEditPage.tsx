@@ -1,3 +1,6 @@
+import { SurfaceSpecFields } from '../../vendor/SurfaceSpecFields';
+import { OpeningSpecFields } from '../../vendor/OpeningSpecFields';
+import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import {
   ArrowDown,
   ArrowLeft,
@@ -15,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api/client';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
+import { categoryLevels, categoryTreeForKind, nodeAtPath } from './categorySelection';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card, SectionLabel } from '../../components/ui/Card';
@@ -59,6 +63,9 @@ interface BundleMemberFormInput {
 }
 
 interface ProductFormState {
+  kind: 'OBJECT' | 'SURFACE';
+  surface: SurfaceSpec;
+  opening?: OpeningSpec;
   name: string;
   description: string;
   categoryId: string;
@@ -116,6 +123,8 @@ function formatFileSize(bytes: number | null): string {
 }
 
 const emptyForm = (): ProductFormState => ({
+  kind: 'OBJECT',
+  surface: defaultSurface(),
   name: '',
   description: '',
   categoryId: '',
@@ -151,24 +160,27 @@ function findCategoryPath(
   return null;
 }
 
-function nodeAtPath(tree: CategoryNode[], path: string[], level: number): CategoryNode | undefined {
-  let options = tree;
-  let node: CategoryNode | undefined;
-  for (let index = 0; index <= level; index += 1) {
-    node = options.find((option) => option.id === path[index]);
-    if (!node) return undefined;
-    options = node.children;
-  }
-  return node;
-}
-
-function categoryOptions(tree: CategoryNode[], path: string[], level: number): CategoryNode[] {
-  if (level === 0) return tree;
-  return nodeAtPath(tree, path, level - 1)?.children ?? [];
-}
-
 function inputFromForm(form: ProductFormState): ProductInput {
   return {
+    kind: form.kind,
+    surface:
+      form.kind === 'SURFACE'
+        ? {
+            targets: form.surface.targets,
+            priceUnit: form.surface.priceUnit,
+            repeatWidth: form.surface.repeatWidth,
+            repeatHeight: form.surface.repeatHeight,
+            ...(form.surface.priceUnit === 'LITRE'
+              ? {
+                  paintHex: form.surface.paintHex,
+                  paintCode: form.surface.paintCode,
+                  coverageM2PerLitre: form.surface.coverageM2PerLitre,
+                  coats: form.surface.coats,
+                }
+              : {}),
+          }
+        : undefined,
+    opening: form.kind === 'OBJECT' ? (form.opening ?? null) : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,
@@ -250,6 +262,9 @@ export function VendorProductEditPage() {
     if (!id || !product.data || !categories.data || hydratedId.current === id) return;
     const value = product.data;
     setForm({
+      kind: value.kind ?? 'OBJECT',
+      surface: value.surface ?? defaultSurface(),
+      opening: value.opening ?? undefined,
       name: value.name,
       description: value.description ?? '',
       categoryId: value.categoryId,
@@ -293,6 +308,9 @@ export function VendorProductEditPage() {
     rootCategory?.slug === 'aydinlatma' ||
     form.anchorType === 'CEILING' ||
     form.anchorType === 'WALL';
+  // A surface finish is picked from the Yüzey Malzemeleri subtree only (kind-aware picker).
+  const categoryTree = categoryTreeForKind(categories.data ?? [], form.kind);
+  const visibleCategoryLevels = categoryLevels(categoryTree, form.categoryPath);
   const busy = create.isPending || update.isPending || activate.isPending;
 
   const validate = (): boolean => {
@@ -429,11 +447,17 @@ export function VendorProductEditPage() {
   const selectCategory = (level: number, categoryId: string) => {
     const nextPath = [...form.categoryPath.slice(0, level), categoryId].filter(Boolean);
     const selected =
-      categoryId && categories.data ? nodeAtPath(categories.data, nextPath, level) : undefined;
+      categoryId && categoryTree.length > 0 ? nodeAtPath(categoryTree, nextPath, level) : undefined;
     setForm((current) => ({
       ...current,
       categoryPath: nextPath,
       categoryId: selected && selected.children.length === 0 ? selected.id : '',
+      opening:
+        selected?.slug === 'kapi' || selected?.slug === 'pencere'
+          ? { openingType: selected.slug === 'kapi' ? 'DOOR' : 'WINDOW', operation: 'SINGLE_LEAF' }
+          : undefined,
+      anchorType:
+        selected?.slug === 'kapi' || selected?.slug === 'pencere' ? 'WALL' : current.anchorType,
     }));
     setErrors((current) => ({ ...current, categoryId: undefined }));
   };
@@ -696,6 +720,50 @@ export function VendorProductEditPage() {
           </Alert>
         )}
 
+        <FormSection tab="basic" title={t('surfaceProducts.kind')}>
+          <fieldset>
+            <legend>{t('surfaceProducts.kind')}</legend>
+            {(['OBJECT', 'SURFACE'] as const).map((kind) => (
+              <label key={kind} className="mr-4 inline-flex gap-2">
+                <input
+                  type="radio"
+                  name="productKind"
+                  checked={form.kind === kind}
+                  // The kind is fixed at creation (D6, products_kind_immutable): only a new product may choose it.
+                  disabled={Boolean(id)}
+                  title={id ? t('surfaceProducts.kindLocked') : undefined}
+                  onChange={() =>
+                    setForm((current) =>
+                      current.kind === kind
+                        ? current
+                        : {
+                            ...current,
+                            kind,
+                            isBundle: false,
+                            // The two kinds pick from different category subtrees, so the choice starts over.
+                            categoryId: '',
+                            categoryPath: [],
+                            opening: undefined,
+                          },
+                    )
+                  }
+                />
+                {t(`surfaceProducts.${kind}`)}
+              </label>
+            ))}
+          </fieldset>
+          {form.kind === 'SURFACE' && (
+            <SurfaceSpecFields
+              value={form.surface}
+              onChange={(v) => setField('surface', v)}
+              productId={id}
+              textures={product.data?.surface}
+            />
+          )}
+          {form.kind === 'OBJECT' && form.opening && (
+            <OpeningSpecFields value={form.opening} onChange={(v) => setField('opening', v)} />
+          )}
+        </FormSection>
         <FormSection tab="basic" title={t('vendorProducts.form.sections.basics')}>
           <div className="grid gap-4 md:grid-cols-2">
             <Field
@@ -715,7 +783,13 @@ export function VendorProductEditPage() {
               onChange={(event) => setField('description', event.target.value)}
             />
             <SteppedNumberField
-              label={t('vendorProducts.fields.price')}
+              label={
+                form.kind === 'SURFACE'
+                  ? t('surfaceProducts.unitPrice', {
+                      unit: form.surface.priceUnit === 'M2' ? 'm²' : t('surfaceProducts.litre'),
+                    })
+                  : t('vendorProducts.fields.price')
+              }
               min={0}
               max={10000000}
               baseStep={100}
@@ -752,17 +826,14 @@ export function VendorProductEditPage() {
 
         <FormSection tab="basic" title={t('vendorProducts.form.sections.category')}>
           <div className="grid gap-4 md:grid-cols-3">
-            {[0, 1, 2].map((level) => {
-              const options = categories.data
-                ? categoryOptions(categories.data, form.categoryPath, level)
-                : [];
+            {visibleCategoryLevels.map((options, level) => {
               return (
                 <Select
                   key={level}
                   label={t(`vendorProducts.fields.categoryLevel${level + 1}`)}
                   value={form.categoryPath[level] ?? ''}
+                  error={level === visibleCategoryLevels.length - 1 ? errors.categoryId : undefined}
                   disabled={level > 0 && options.length === 0}
-                  error={level === 2 ? errors.categoryId : undefined}
                   onChange={(event) => selectCategory(level, event.target.value)}
                 >
                   <option value="">{t('vendorProducts.placeholders.category')}</option>
@@ -775,9 +846,6 @@ export function VendorProductEditPage() {
               );
             })}
           </div>
-          {errors.categoryId && form.categoryPath.length < 3 && (
-            <p className="mt-2 text-sm text-danger-600">{errors.categoryId}</p>
-          )}
         </FormSection>
 
         <FormSection
@@ -1216,6 +1284,7 @@ export function VendorProductEditPage() {
           )}
         </FormSection>
 
+        {form.kind === 'OBJECT' && (
         <FormSection
           tab="media"
           title={t('vendorProducts.form.sections.asset')}
@@ -1285,6 +1354,7 @@ export function VendorProductEditPage() {
             </Card>
           )}
         </FormSection>
+        )}
 
         {tab === 'ai' && <AiPlaceholder />}
         {tab === 'preview' && (

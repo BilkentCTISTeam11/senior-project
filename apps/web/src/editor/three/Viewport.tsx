@@ -1,5 +1,6 @@
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
 import { capturedPermissions } from '../capturedEdits';
+import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
@@ -8,13 +9,16 @@ import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
 import { cursorFor, ORBIT_CURSOR } from './cursors';
-import { RoomMeasurements } from './MeasurementOverlay';
+import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
+import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
+import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
+import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -44,7 +48,28 @@ export function PointerCaptureSafetyNet() {
   return null;
 }
 
+function CaptureView() {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => registerCapture(() => new Promise<Blob>((resolve, reject) => {
+    // Rendering and copying the drawing buffer happen together; preserveDrawingBuffer stays off.
+    gl.render(scene, camera);
+    const size = captureSize(gl.domElement.width, gl.domElement.height);
+    let canvas = gl.domElement;
+    if (size.width !== canvas.width || size.height !== canvas.height) {
+      const scaled = document.createElement('canvas');
+      scaled.width = size.width; scaled.height = size.height;
+      const context = scaled.getContext('2d');
+      if (!context) { reject(new Error('CAPTURE_FAILED')); return; }
+      context.drawImage(canvas, 0, 0, size.width, size.height);
+      canvas = scaled;
+    }
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('CAPTURE_FAILED')), 'image/png');
+  })), [gl, scene, camera]);
+  return null;
+}
+
 function SceneContents() {
+  const readOnly = useEditorStore((s) => s.readOnly);
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
@@ -73,6 +98,8 @@ function SceneContents() {
       invalidate,
     ],
   );
+  // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
+  const litIds = useLitFixtureIds(room, scene, products);
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
   const shellRoom = useMemo(
     () => (room && structureDrafts ? { ...room, structures: structureDrafts } : room),
@@ -87,7 +114,7 @@ function SceneContents() {
   const warned = new Set(
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
-  const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
+  const editable = !readOnly && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -97,6 +124,8 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SurfacePicker />
+      <CaptureView />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />
@@ -105,10 +134,11 @@ function SceneContents() {
       )}
       <RoomShell room={shellRoom} scene={scene} />
       <CapturedObjectsMesh objects={captured} editable={editable} />
-      {sheet === 'lighting' &&
+      {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
         )}
+      {mode !== 'WALKTHROUGH' && <SpacingLines />}
       {showRoomMeasurements && mode !== 'WALKTHROUGH' && (
         <RoomMeasurements room={room} mode={mode} />
       )}
@@ -124,9 +154,7 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            emitsLight={
-              product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false
-            }
+            {...fixtureProps(product, fixtureOverrides.get(item.id), litIds.has(item.id))}
           />
         );
       })}
@@ -216,6 +244,8 @@ export function Viewport() {
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
+          // WebGLShadowMap filters casters against the view camera's layers.
+          camera.layers.enable(SHADOW_ONLY_LAYER);
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);
@@ -225,7 +255,7 @@ export function Viewport() {
         // selection; R3F only fires this for a click, never for an orbit/pan drag.
         onPointerMissed={(event) => {
           const s = useEditorStore.getState();
-          if ((s.selectedId || s.selectedCapturedId) && clickClearsSelection(event, s))
+          if (!s.readOnly && (s.selectedId || s.selectedCapturedId) && clickClearsSelection(event, s))
             s.select(null);
         }}
       >

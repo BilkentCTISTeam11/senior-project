@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { type SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -53,6 +53,34 @@ export class OpeningInputDto {
   @Max(3)
   sillHeight?: number;
   @ApiProperty({ description: 'distance from the wall start, metres' })
+  @IsNumber()
+  @Min(0)
+  offset!: number;
+  @ApiPropertyOptional({ enum: SwingDirection, default: SwingDirection.NONE })
+  @IsOptional()
+  @IsEnum(SwingDirection)
+  swing?: SwingDirection;
+}
+
+/** Task 50-E: a door/window in an interior wall (`RoomDocument.structureOpenings`). */
+export class StructureOpeningInputDto {
+  @ApiPropertyOptional({
+    description: "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
+  })
+  @IsOptional()
+  @IsString()
+  id?: string;
+  @ApiProperty({ description: 'id of an interior wall in `structures`' }) @IsString() structureId!: string;
+  @ApiProperty({ enum: OpeningType }) @IsEnum(OpeningType) type!: OpeningType;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) height!: number;
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(3)
+  sillHeight?: number;
+  @ApiProperty({ description: "distance from the interior wall's start end (local −X), metres" })
   @IsNumber()
   @Min(0)
   offset!: number;
@@ -267,6 +295,17 @@ export class UpdateRoomDto {
   })
   @Allow()
   structures?: unknown;
+  @ApiPropertyOptional({
+    type: [StructureOpeningInputDto],
+    description:
+      'Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => StructureOpeningInputDto)
+  structureOpenings?: StructureOpeningInputDto[];
 }
 
 
@@ -339,7 +378,13 @@ export class CapturedObjectInputDto {
   @ApiPropertyOptional({ required: false, default: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() userCorrected?: boolean;
 }
 
-/** Only normalized geometry leaves the device. Ids and room provenance are server-owned. */
+/**
+ * A scanned opening is always new: main's `OpeningInputDto.id` (keep the id of an unchanged opening on a room update)
+ * must stay rejected here, because capture ids are server-owned.
+ */
+export class CaptureOpeningInputDto extends OmitType(OpeningInputDto, ['id'] as const) {}
+
+/** Only normalized geometry leaves the device. All ids and provenance are server-owned. */
 export class CaptureRoomDto {
   @ApiPropertyOptional({
     description: 'At most one axis-aligned raised floor rectangle, in metres',
@@ -395,8 +440,8 @@ export class CaptureRoomDto {
   @IsNumber() @Min(ROOM_CEILING_MIN) @Max(ROOM_CEILING_MAX) ceilingHeight!: number;
   @ApiProperty({ type: 'array', minItems: 3, maxItems: 40, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } } })
   @IsArray() @ArrayMinSize(3) @ArrayMaxSize(40) @Validate(FiniteVec2Polygon) floorPolygon!: [number, number][];
-  @ApiProperty({ type: [OpeningInputDto], maxItems: 20 })
-  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => OpeningInputDto) openings!: OpeningInputDto[];
+  @ApiProperty({ type: [CaptureOpeningInputDto], maxItems: 20 })
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CaptureOpeningInputDto) openings!: CaptureOpeningInputDto[];
   @ApiProperty({ type: [CapturedObjectInputDto], maxItems: 150 })
   @IsArray() @ArrayMaxSize(150) @ValidateNested({ each: true }) @Type(() => CapturedObjectInputDto) capturedObjects!: CapturedObjectInputDto[];
   @ApiPropertyOptional({ required: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() consent?: boolean;

@@ -1,10 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CAPTURE_CATEGORY_SLUGS } from '@keyif/scene-schema';
-import { CATEGORY_NAME_EN, seedCategories } from '../../prisma/seed/catalog';
-import { CATEGORY_PLACEMENT_RULES } from '../../prisma/seed/category-placement';
-import type { PrismaClient } from '../generated/prisma/client';
 import {
   EXPECTED_CAPTURE_CATEGORIES,
   EXPECTED_CAPTURE_RULES,
@@ -22,23 +19,17 @@ const migration = readFileSync(
 const sqlString = (s: string) => `'${s.replaceAll("'", "''")}'`;
 
 describe('capture category seed/migration parity', () => {
-  it('includes all mapped slugs, ordered parents, depth <= 2 and English names', () => {
-    const depths = new Map<string, number>();
+  // The canonical seed is the catalogue v2 tree: every capture-mapped slug must exist in it, parents first.
+  it('includes all mapped slugs with ordered parents in the canonical seed', () => {
+    const slugs = new Set<string>();
     for (const c of catalog.categories) {
-      if (c.parentSlug) expect(depths.has(c.parentSlug), c.slug).toBe(true);
-      const depth = c.parentSlug ? depths.get(c.parentSlug)! + 1 : 0;
-      expect(depth, c.slug).toBeLessThanOrEqual(2);
-      depths.set(c.slug, depth);
+      if (c.parentSlug) expect(slugs.has(c.parentSlug), c.slug).toBe(true);
+      slugs.add(c.slug);
     }
-    for (const slug of CAPTURE_CATEGORY_SLUGS) expect(depths.has(slug), slug).toBe(true);
-    for (const { nameEn, ...c } of EXPECTED_CAPTURE_CATEGORIES) {
-      expect(catalog.categories.find((row) => row.slug === c.slug)).toEqual(c);
-      expect(CATEGORY_NAME_EN[c.slug]).toBe(nameEn);
-    }
+    for (const slug of CAPTURE_CATEGORY_SLUGS) expect(slugs.has(slug), slug).toBe(true);
   });
 
-  it('writes exactly the spec category/rule rows in SQL and seed defaults', () => {
-    expect(CATEGORY_PLACEMENT_RULES).toEqual(EXPECTED_CAPTURE_RULES);
+  it('writes exactly the spec category/rule rows in SQL', () => {
     const inserts = migration.split(/;\s*/).filter((s) => s.includes('INSERT INTO "categories"'));
     expect(inserts).toHaveLength(EXPECTED_CAPTURE_CATEGORIES.length);
     for (const c of EXPECTED_CAPTURE_CATEGORIES) {
@@ -79,7 +70,7 @@ describe('capture category seed/migration parity', () => {
     }
   });
 
-  it('fills exactly the spec/seed English names only where null', () => {
+  it('fills exactly the spec English names only where null', () => {
     const update = migration.split(/;\s*/).find((s) => s.includes('UPDATE "categories"'))!;
     const values = update.match(/FROM \(VALUES([\s\S]*?)\) AS v\(slug, name_en\)/)![1]!;
     const entries = [...values.matchAll(/\('((?:''|[^'])*)', '((?:''|[^'])*)'\)/g)].map(
@@ -91,29 +82,6 @@ describe('capture category seed/migration parity', () => {
     expect(entries).toEqual(
       EXPECTED_CAPTURE_CATEGORIES.map(({ slug, nameEn }) => ({ slug, nameEn })),
     );
-    for (const { slug, nameEn } of entries) expect(nameEn).toBe(CATEGORY_NAME_EN[slug]);
     expect(update).toContain('WHERE c.slug = v.slug AND c.name_en IS NULL');
-  });
-
-  it('creates placement defaults without updating existing admin rules', async () => {
-    const upsert = vi.fn().mockResolvedValue({});
-    const prisma = {
-      category: {
-        findUniqueOrThrow: vi.fn(async ({ where }: { where: { slug: string } }) => ({
-          id: where.slug,
-        })),
-        upsert: vi.fn().mockResolvedValue({}),
-      },
-      categoryPlacementRule: { upsert },
-    };
-    await seedCategories(prisma as unknown as PrismaClient, catalog.categories);
-    expect(upsert).toHaveBeenCalledTimes(EXPECTED_CAPTURE_RULES.length);
-    for (const { slug, ...r } of EXPECTED_CAPTURE_RULES) {
-      expect(upsert).toHaveBeenCalledWith({
-        where: { categoryId: slug },
-        create: { categoryId: slug, ...r },
-        update: {},
-      });
-    }
   });
 });

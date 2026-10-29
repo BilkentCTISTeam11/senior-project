@@ -46,22 +46,22 @@ export default function ScanSummary() {
     {room.isPending ? <Spinner /> : room.isError || !document ?
       <EmptyState title={t('common.error')} body={t('scanSummary.loadError')} action={<Button onPress={() => { void room.refetch(); }}>{t('common.retry')}</Button>} /> :
       <View testID="scan-summary" onLayout={(event) => { layout.current.contentY = event.nativeEvent.layout.y; }} style={{ gap: spacing[4] }}>
-        <Text accessibilityRole="header">{room.data?.name}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{room.data?.name}</Text>
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.currentRoom')}</Text>
         <View testID="scan-summary-plan" onLayout={(event) => { layout.current.planY = event.nativeEvent.layout.y; }}>
-          <FloorPlanCanvas document={document} structures={document.structures} ceilingAreas={document.ceilingAreas} raisedAreas={document.raisedAreas} objects={document.capturedObjects.filter((object) => object.visible)} {...captureCheckHighlight(selectedCheck)} />
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} structures={document.structures} ceilingAreas={document.ceilingAreas} raisedAreas={document.raisedAreas} objects={document.capturedObjects.filter((object) => object.visible)} {...captureCheckHighlight(selectedCheck)} /></View>
         </View>
-        <Text testID="scan-summary-counts">{t('capture.counts', { walls: document.floorPolygon.length, openings: document.openings.length, objects: document.capturedObjects.length })}</Text>
-        {((document.structures?.length ?? 0) + document.ceilingAreas.length) > 0 && <Text testID="scan-summary-building-parts-count">{t('capture.structure.count', { count: (document.structures?.length ?? 0) + document.ceilingAreas.length })}</Text>}
-        <Text>{t('capture.ceiling', { height: document.ceilingHeight.toFixed(1) })}</Text>
-        <Text>{t('scanSummary.area', { area: room.data?.area.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) })}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} testID="scan-summary-counts">{t('capture.counts', { walls: document.floorPolygon.length, openings: document.openings.length, objects: document.capturedObjects.length })}</Text>
+        {((document.structures?.length ?? 0) + document.ceilingAreas.length) > 0 && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} testID="scan-summary-building-parts-count">{t('capture.structure.count', { count: (document.structures?.length ?? 0) + document.ceilingAreas.length })}</Text>}
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.ceiling', { height: document.ceilingHeight.toFixed(1) })}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.area', { area: room.data?.area.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) })}</Text>
         <Card style={{ gap: spacing[3] }}>
-          <Text accessibilityRole="header">{t('capture.furniture')}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{t('capture.furniture')}</Text>
           {document.capturedObjects.map((object, index) => {
             const label = captureCategoryName(object.category, summaryObjectAttributes(summary, document.capturedObjects, index), captureLocale(), object.rawCategory);
             return <Text key={object.id} testID={`scan-summary-object-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.object', { category: label ?? object.rawCategory ?? object.category, index: index + 1, visibility: t(object.visible ? 'scanSummary.visible' : 'scanSummary.hidden') })}</Text>;
           })}
-          {!document.capturedObjects.length && <Text>{t('scanSummary.noObjects')}</Text>}
+          {!document.capturedObjects.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.noObjects')}</Text>}
         </Card>
         {room.data && room.data.source === 'CAPTURE' && <RoomCheckCard key={id} room={room.data} document={document} timedOut={timedOut} retry={retry}
           selectedKey={selectedCheck?.key} objectNames={objectNames} onSelect={(item) => {
@@ -69,10 +69,10 @@ export default function ScanSummary() {
             if (captureCheckHighlight(item)) scrollRef.current?.scrollTo({ y: layout.current.contentY + layout.current.planY, animated: true });
           }} />}
         <Card testID="scan-summary-hints" style={{ gap: spacing[3] }}>
-          <Text accessibilityRole="header">{t('scanSummary.hints')}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{t('scanSummary.hints')}</Text>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.originalScan')}</Text>
-          {me.isPending || !purged ? <Spinner /> : !consent ? <Text>{t('scanSummary.consentRequired')}</Text> : local.isPending ? <Spinner /> : !summary ? <Text>{t('scanSummary.onlyThisPhone')}</Text> : <>
-            {!summary.hints.length && !summary.warnings.length && <Text>{t('scanSummary.noHints')}</Text>}
+          {me.isPending || !purged ? <Spinner /> : !consent ? <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.consentRequired')}</Text> : local.isPending ? <Spinner /> : !summary ? <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.onlyThisPhone')}</Text> : <>
+            {!summary.hints.length && !summary.warnings.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.noHints')}</Text>}
             {summary.hints.map((hint, index) => <Text key={`${hint.code}-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{hint.code === 'OPEN_PLAN'
               ? hint.params.labels.length ? t('capture.hints.OPEN_PLAN', { labels: hint.params.labels.map((label) => t(`capture.sections.${label}`)).join(', ') }) : t('capture.hints.OPEN_PLAN_AREA')
               : t(`capture.hints.${hint.code}`, 'params' in hint ? hint.params : undefined)}</Text>)}

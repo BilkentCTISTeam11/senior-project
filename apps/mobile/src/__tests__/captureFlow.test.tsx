@@ -229,7 +229,7 @@ it.each([true, false])(
       await fireEvent.press(screen.getByTestId('capture-consent'));
       await fireEvent.press(screen.getByTestId('capture-start'));
       await waitFor(() =>
-        expect(show).toHaveBeenCalledWith(
+        expect(screen.getByTestId('capture-error').props.children).toBe(
           i18n.t('capture.errors.NO_FLOOR') + (kept ? ` ${i18n.t('capture.rawScanKept')}` : ''),
         ),
       );
@@ -258,7 +258,8 @@ it.each(['CAMERA_DENIED', 'INTERRUPTED', 'BUSY', 'PROCESSING_FAILED'])(
     const screen = await renderScreen(Capture);
     await fireEvent.press(screen.getByTestId('capture-consent'));
     await fireEvent.press(screen.getByTestId('capture-start'));
-    await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(`capture.errors.${code}`)));
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(i18n.t(`capture.errors.${code}`)));
+    expect(show).not.toHaveBeenCalled();
     expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false);
     expect(router.replace).not.toHaveBeenCalled();
     native.mockRestore();
@@ -291,7 +292,8 @@ it.each(['SCENE_TOO_LARGE', 'TOO_HOT', 'TRACKING_LOST'])(
       const screen = await renderScreen(Capture);
       await fireEvent.press(screen.getByTestId('capture-consent'));
       await fireEvent.press(screen.getByTestId('capture-start'));
-      await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(`capture.errors.${code}`)));
+      await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(i18n.t(`capture.errors.${code}`)));
+    expect(show).not.toHaveBeenCalled();
       expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false);
       expect(router.replace).not.toHaveBeenCalled();
     } finally {
@@ -635,7 +637,8 @@ it.each(['NO_FLOOR', 'TOO_COMPLEX', 'INVALID_POLYGON'] as const)(
     const screen = await renderScreen(Capture);
     await fireEvent.press(screen.getByTestId('capture-consent'));
     await fireEvent.press(screen.getByTestId('capture-start'));
-    await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(`capture.errors.${code}`)));
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(i18n.t(`capture.errors.${code}`)));
+    expect(show).not.toHaveBeenCalled();
     native.mockRestore();
     show.mockRestore();
   },
@@ -769,7 +772,7 @@ it.each(['active', 'inactive', 'background'] as const)('retains interruption inl
     change = callback;
     return { remove: jest.fn() };
   });
-  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
   const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code: 'INTERRUPTED' });
   const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
   try {
@@ -779,20 +782,20 @@ it.each(['active', 'inactive', 'background'] as const)('retains interruption inl
     const text = i18n.t('capture.errors.INTERRUPTED');
     await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(text));
     expect(screen.getByTestId('capture-error').props.accessibilityRole).toBe('alert');
-    expect(show).toHaveBeenCalledTimes(state === 'active' ? 1 : 0);
-    if (state === 'active') expect(show).toHaveBeenCalledWith(text);
+    expect(show).not.toHaveBeenCalled();
+    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 1 : 0);
     AppState.currentState = 'active';
     await act(() => change('active'));
-    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 0 : 1);
-    if (state !== 'active') expect(announce).toHaveBeenCalledWith(text);
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(text, { queue: true });
     await act(() => { change('background'); change('active'); });
-    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 0 : 1);
+    expect(announce).toHaveBeenCalledTimes(1);
     expect(screen.getByText(text)).toBeTruthy();
     native.mockRejectedValueOnce({ code: 'CANCELLED' });
     await fireEvent.press(screen.getByTestId('capture-start'));
-    await waitFor(() => expect(screen.queryByTestId('capture-error')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(''));
     await act(() => { change('background'); change('active'); });
-    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 0 : 1);
+    expect(announce).toHaveBeenCalledTimes(1);
   } finally {
     subscription.mockRestore(); announce.mockRestore(); native.mockRestore(); show.mockRestore();
   }
@@ -952,7 +955,7 @@ it('clears a pending announcement when Start is tapped before returning to activ
     change = callback;
     return { remove: jest.fn() };
   });
-  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
   const native = jest.spyOn(captureNative, 'startCapture')
     .mockRejectedValueOnce({ code: 'INTERRUPTED' }).mockRejectedValueOnce({ code: 'CANCELLED' });
   const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
@@ -960,9 +963,9 @@ it('clears a pending announcement when Start is tapped before returning to activ
     const screen = await renderScreen(Capture);
     await fireEvent.press(screen.getByTestId('capture-consent'));
     await fireEvent.press(screen.getByTestId('capture-start'));
-    await waitFor(() => expect(screen.getByTestId('capture-error')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(i18n.t('capture.errors.INTERRUPTED')));
     await fireEvent.press(screen.getByTestId('capture-start'));
-    await waitFor(() => expect(screen.queryByTestId('capture-error')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(''));
     AppState.currentState = 'active';
     await act(() => change('active'));
     expect(announce).not.toHaveBeenCalled();
@@ -1451,7 +1454,7 @@ it.each(['en', 'tr'])('announces the grant date in the consent row and shows the
     (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 4 } } });
     const screen = await renderScreen(Settings);
     const date = i18n.t('capture.consentGiven', { date: new Date(consent.grantedAt).toLocaleDateString(language) });
-    const row = screen.getByRole('button', { name: `${i18n.t('capture.settingsConsent')}. ${date}\n${i18n.t('capture.updateRequired')}` });
+    const row = screen.getByRole('button', { name: `${i18n.t('capture.settingsConsent')}. ${date}\n${i18n.t('capture.updateRequired')}, ${i18n.t('capture.withdraw')}` });
     expect(row.props.accessibilityLabel).toContain(date);
     expect(screen.getByText(i18n.t('capture.updateRequired'))).toBeTruthy();
     expect(screen.queryByText(i18n.t('capture.consentNeedsConfirmation'))).toBeNull();
@@ -1805,4 +1808,51 @@ it('selects a DEBUG detector independently from the probe', async () => {
   expect(screen.getByTestId('capture-detector-ane').props.accessibilityState.checked).toBe(true);
   await fireEvent.press(screen.getByTestId('capture-start'));
   await waitFor(() => expect(native).toHaveBeenCalledWith({ probe: 'off', detector: 'ane' }));
+});
+
+it('keeps an Android capture error in one live region without a toast or explicit speech', async () => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+  const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code: 'INTERRUPTED' });
+  try {
+    const screen = await renderScreen(Capture);
+    expect(screen.getByTestId('capture-start').props.accessibilityHint).toBe(i18n.t('capture.consentHint'));
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    expect(screen.getByTestId('capture-start').props.accessibilityHint).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(i18n.t('capture.errors.INTERRUPTED')));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByTestId('capture-error').props.accessibilityLiveRegion).toBe('assertive');
+    expect(show).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    announce.mockRestore(); show.mockRestore(); native.mockRestore();
+  }
+});
+
+it('adjusts ceiling with screen-reader actions, retaining bounds and save locks', async () => {
+  reviewCapture(sampleScan(), true, 'Room');
+  const screen = await renderScreen(CaptureReview);
+  const adjust = async (actionName: string) => fireEvent(screen.getByRole('adjustable'), 'accessibilityAction', { nativeEvent: { actionName } });
+  expect(screen.getByRole('adjustable').props.accessibilityValue).toEqual({ min: 2, max: 6, now: 2.7, text: '2.7 m' });
+  await adjust('increment');
+  expect(screen.getByRole('adjustable').props.accessibilityValue.now).toBe(2.8);
+  await adjust('decrement');
+  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2.7);
+  await act(() => useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 6 } }));
+  await adjust('increment');
+  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(6);
+  await act(() => useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 2 } }));
+  await adjust('decrement');
+  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2);
+  await act(() => useCaptureStore.setState({ saving: true }));
+  expect(screen.getByRole('adjustable').props.accessibilityState.disabled).toBe(true);
+  await adjust('increment');
+  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2);
+  await act(() => useCaptureStore.setState({ saving: false, roomId: 'saved-room' }));
+  await adjust('increment');
+  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2);
 });

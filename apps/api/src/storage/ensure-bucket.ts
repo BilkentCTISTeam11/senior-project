@@ -18,26 +18,37 @@ export async function ensureBucket(client: Pick<S3Client, 'send'>, bucket: strin
       throw error;
     await client.send(new CreateBucketCommand({ Bucket: bucket }));
   }
-  await client.send(
-    new PutBucketPolicyCommand({
-      Bucket: bucket,
-      Policy: JSON.stringify({
-        Version: '2012-10-17',
-        Statement: [
-          {
-            Sid: 'SeedAssetsPublicRead',
-            Effect: 'Allow',
-            Principal: '*',
-            Action: ['s3:GetObject'],
-            Resource: [
-              `arn:aws:s3:::${bucket}/products/*`,
-              `arn:aws:s3:::${bucket}/proxy-meshes/*`,
-            ],
-          },
-        ],
+  // R2 has no bucket policies; public reads come from the bucket's custom domain instead
+  // (docs/ops/deploy-ai-server.md).
+  try {
+    await client.send(
+      new PutBucketPolicyCommand({
+        Bucket: bucket,
+        Policy: JSON.stringify({
+          Version: '2012-10-17',
+          Statement: [
+            {
+              Sid: 'SeedAssetsPublicRead',
+              Effect: 'Allow',
+              Principal: '*',
+              Action: ['s3:GetObject'],
+              Resource: [
+                `arn:aws:s3:::${bucket}/products/*`,
+                `arn:aws:s3:::${bucket}/proxy-meshes/*`,
+              ],
+            },
+          ],
+        }),
       }),
-    }),
-  );
+    );
+  } catch (error) {
+    const unsupported = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+    if (unsupported.$metadata?.httpStatusCode !== 501 && unsupported.name !== 'NotImplemented')
+      throw error;
+    console.log(
+      `storage: bucket policies unsupported, ${bucket} must be made public by the provider`,
+    );
+  }
 }
 
 /** R2 and existing production policies are owner-managed. Only an explicit dev flag may mutate them. */

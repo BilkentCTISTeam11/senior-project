@@ -47,6 +47,21 @@ The iframe URL comes from `EXPO_PUBLIC_WEB_URL` (`WEB_URL` in `src/config.ts`). 
 
 Production web builds accept iframe parents only from the comma-separated `VITE_EMBED_PARENT_ORIGINS` build variable. The local Expo origins on port 8081 are added only in Vite development mode.
 
+## Against the demo server
+
+To run the app against the demo instead of a local stack, point both URLs at the mobile hostname in
+`apps/mobile/.env.local` and restart Metro with `--clear`:
+
+```
+EXPO_PUBLIC_API_URL=https://m.renoda.app/api/v1
+EXPO_PUBLIC_WEB_URL=https://m.renoda.app
+```
+
+Not `renoda.app`: that hostname is behind Cloudflare Access, which the app cannot sign in to. The
+editor WebView loads from `m.renoda.app` as a top-level page, so `VITE_EMBED_PARENT_ORIGINS` is
+not needed. Sign-up is closed on that hostname; create accounts on `renoda.app`
+(docs/ops/deploy-ai-server.md).
+
 ## iOS device builds (Xcode 27)
 
 Apps built with the iOS 27 SDK must adopt the UIKit scene lifecycle, otherwise they stop at launch with

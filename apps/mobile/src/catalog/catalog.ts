@@ -21,6 +21,17 @@ export const productsKey = (filters: ProductFilters) => ['products', filters] as
 export const nextProductPage = (page: ProductPage) =>
   page.page * page.pageSize < page.total ? page.page + 1 : undefined;
 
+/**
+ * Every loaded page as one list, one entry per product. Offset pages can overlap when rows move
+ * between requests, and FlatList keys must be unique ("two children with the same key").
+ */
+export function flattenProductPages(pages: readonly Pick<ProductPage, 'items'>[] | undefined) {
+  const seen = new Set<string>();
+  return (pages ?? [])
+    .flatMap((page) => page.items)
+    .filter((item) => !seen.has(item.id) && !!seen.add(item.id));
+}
+
 export function useCategories() {
   return useQuery({
     queryKey: ['categories'],

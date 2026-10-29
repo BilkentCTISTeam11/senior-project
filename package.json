@@ -23,6 +23,7 @@
     "db:generate": "pnpm --filter @keyif/api prisma:generate",
     "db:studio": "pnpm --filter @keyif/api prisma:studio",
     "seed": "pnpm --filter @keyif/api seed",
+    "seed:v2": "pnpm --filter @keyif/worker exec node --env-file=../../.env --import tsx src/catalog-import/cli.ts local-seed --profile local-catalog",
     "prepare": "husky"
   },
   "devDependencies": {

@@ -1,0 +1,647 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-14-defaults-2",
+  "note": "Indicative defaults for the CV2-05b seed import (owner Q1 2026-10-27: no approval needed). priceTry is min/max per leaf in TRY, multiples of 50; price = round(min + (max-min)*h, to 50) with h = first 32 bits of sha256(productKey) / 2^32. fixtureType follows mountRules.ts. CV2-14 14a (owner answers 2026-10-28): plafonyer and tavan-vantilatoru are PENDANT (they emit light; ceiling pinning stays category-keyed, CV2-05b F13), spot and ray-spot are SPOT, led-serit is LED_STRIP. categoryRemap (CV2-12a, F1) moves the five whole beds from yatak-basligi to yatak in the derived metadata only; recordSha256 keeps hashing the unmodified manifest record, and the price follows the yatak band.",
+  "priceRoundingTry": 50,
+  "leaves": {
+    "armut-koltuk": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 5000,
+        "max": 16000
+      }
+    },
+    "avize-sarkit": {
+      "fixtureType": "CHANDELIER",
+      "priceTry": {
+        "min": 1500,
+        "max": 12000
+      }
+    },
+    "ayakkabilik-portmanto": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2000,
+        "max": 9000
+      }
+    },
+    "ayna": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1200,
+        "max": 9000
+      }
+    },
+    "aynali-dolap": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 12000
+      }
+    },
+    "bahce-mobilyasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 4000,
+        "max": 35000
+      }
+    },
+    "bar-arabasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 6500
+      }
+    },
+    "batarya": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 900,
+        "max": 6000
+      }
+    },
+    "berjer": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 5000,
+        "max": 18000
+      }
+    },
+    "besik": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 12000
+      }
+    },
+    "bilgisayar-yazici": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 30000
+      }
+    },
+    "bitki": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 300,
+        "max": 3500
+      }
+    },
+    "bolme-paneli": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 14000
+      }
+    },
+    "bulasik-makinesi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 15000,
+        "max": 40000
+      }
+    },
+    "buzdolabi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 20000,
+        "max": 75000
+      }
+    },
+    "calisma-koltugu": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 15000
+      }
+    },
+    "calisma-masasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 14000
+      }
+    },
+    "camasir-makinesi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 15000,
+        "max": 40000
+      }
+    },
+    "cocuk-karyolasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 5000,
+        "max": 18000
+      }
+    },
+    "cocuk-mobilyasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 12000
+      }
+    },
+    "davlumbaz": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 4000,
+        "max": 18000
+      }
+    },
+    "dolap": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 14000
+      }
+    },
+    "dusakabin": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 7000,
+        "max": 30000
+      }
+    },
+    "duvar-aplik": {
+      "fixtureType": "SCONCE",
+      "priceTry": {
+        "min": 500,
+        "max": 3500
+      }
+    },
+    "duvar-rafi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 300,
+        "max": 2500
+      }
+    },
+    "duvar-saati": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 400,
+        "max": 3500
+      }
+    },
+    "evye": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 12000
+      }
+    },
+    "firin": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 10000,
+        "max": 35000
+      }
+    },
+    "gardirop": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 8000,
+        "max": 35000
+      }
+    },
+    "guvenlik-dedektor": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 300,
+        "max": 3500
+      }
+    },
+    "hali": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 25000
+      }
+    },
+    "havlupan": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 7000
+      }
+    },
+    "kanepe": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 12000,
+        "max": 45000
+      }
+    },
+    "kirlent": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 150,
+        "max": 1200
+      }
+    },
+    "kitaplik": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 12000
+      }
+    },
+    "klima": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 15000,
+        "max": 45000
+      }
+    },
+    "klozet": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3500,
+        "max": 15000
+      }
+    },
+    "koltuk": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 9000,
+        "max": 35000
+      }
+    },
+    "kombi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 15000,
+        "max": 40000
+      }
+    },
+    "komodin": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 6500
+      }
+    },
+    "konsol-dresuar": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3500,
+        "max": 16000
+      }
+    },
+    "kucuk-ev-aleti": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 700,
+        "max": 9000
+      }
+    },
+    "kurutma-makinesi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 18000,
+        "max": 45000
+      }
+    },
+    "kutu-sepet": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 150,
+        "max": 1800
+      }
+    },
+    "kuvet": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 8000,
+        "max": 35000
+      }
+    },
+    "lambader": {
+      "fixtureType": "FLOOR_LAMP",
+      "priceTry": {
+        "min": 1000,
+        "max": 6000
+      }
+    },
+    "lavabo": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 8000
+      }
+    },
+    "lavabo-dolabi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 4000,
+        "max": 20000
+      }
+    },
+    "led-serit": {
+      "fixtureType": "LED_STRIP",
+      "priceTry": {
+        "min": 150,
+        "max": 1200
+      }
+    },
+    "makyaj-masasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 12000
+      }
+    },
+    "masa-lambasi": {
+      "fixtureType": "TABLE_LAMP",
+      "priceTry": {
+        "min": 400,
+        "max": 3000
+      }
+    },
+    "mikrodalga": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3500,
+        "max": 12000
+      }
+    },
+    "misafir-sandalyesi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 6000
+      }
+    },
+    "moduler-kanepe": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 20000,
+        "max": 70000
+      }
+    },
+    "monitor": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3500,
+        "max": 20000
+      }
+    },
+    "mutfak-dolabi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 18000
+      }
+    },
+    "ocak": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 6000,
+        "max": 25000
+      }
+    },
+    "panel-armatur": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 400,
+        "max": 2500
+      }
+    },
+    "petek": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 10000
+      }
+    },
+    "plafonyer": {
+      "fixtureType": "PENDANT",
+      "priceTry": {
+        "min": 600,
+        "max": 3500
+      }
+    },
+    "puf": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 6000
+      }
+    },
+    "ranza": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 8000,
+        "max": 30000
+      }
+    },
+    "ray-spot": {
+      "fixtureType": "SPOT",
+      "priceTry": {
+        "min": 500,
+        "max": 3500
+      }
+    },
+    "sandalye": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1000,
+        "max": 5000
+      }
+    },
+    "sehpa": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 9000
+      }
+    },
+    "semsiye-tente": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2000,
+        "max": 12000
+      }
+    },
+    "ses-sistemi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 20000
+      }
+    },
+    "set": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 25000,
+        "max": 90000
+      }
+    },
+    "sifonyer": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 5000,
+        "max": 20000
+      }
+    },
+    "spot": {
+      "fixtureType": "SPOT",
+      "priceTry": {
+        "min": 100,
+        "max": 800
+      }
+    },
+    "su-sebili": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 9000
+      }
+    },
+    "supurge": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1500,
+        "max": 15000
+      }
+    },
+    "tablo": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 500,
+        "max": 6000
+      }
+    },
+    "tabure": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 700,
+        "max": 3500
+      }
+    },
+    "tavan-vantilatoru": {
+      "fixtureType": "PENDANT",
+      "priceTry": {
+        "min": 2500,
+        "max": 9000
+      }
+    },
+    "televizyon": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 8000,
+        "max": 60000
+      }
+    },
+    "termosifon": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3000,
+        "max": 10000
+      }
+    },
+    "tezgah": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 4000,
+        "max": 20000
+      }
+    },
+    "toplanti-masasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 10000,
+        "max": 40000
+      }
+    },
+    "tv-unitesi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 3500,
+        "max": 16000
+      }
+    },
+    "vantilator": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 1000,
+        "max": 6000
+      }
+    },
+    "vazo-obje": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 250,
+        "max": 3000
+      }
+    },
+    "vitrin": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 6000,
+        "max": 25000
+      }
+    },
+    "yan-sehpa": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 800,
+        "max": 4500
+      }
+    },
+    "yatak": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 10000,
+        "max": 45000
+      }
+    },
+    "yatak-basligi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 2500,
+        "max": 12000
+      }
+    },
+    "yazi-tahtasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 600,
+        "max": 5000
+      }
+    },
+    "yemek-masasi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "min": 8000,
+        "max": 35000
+      }
+    }
+  },
+  "categoryRemap": {
+    "abo:family:580aee19d463c879ae034b5306aaa0d0": "yatak",
+    "abo:family:63cc1b19a8bfc0c0463a4af78ae148cd": "yatak",
+    "abo:family:6eb92cca2e482a5fa50be08ddcc0dd8a": "yatak",
+    "abo:family:7189806c69ca247b60b568fdf92cca62": "yatak",
+    "abo:family:c2c47d47be3258a93aef133f1047d802": "yatak"
+  },
+  "vendors": [
+    {
+      "slug": "renoda-acik-katalog",
+      "name": "Renoda Açık Katalog",
+      "email": "renoda-acik-katalog@renoda.invalid",
+      "sources": ["abo"],
+      "description": "Model ve fotoğraflar: Amazon.com — Amazon Berkeley Objects, CC BY 4.0, düzenlendi"
+    },
+    {
+      "slug": "renoda-studyo",
+      "name": "Renoda Stüdyo",
+      "email": "renoda-studyo@renoda.invalid",
+      "sources": ["renoda-fixture", "renoda-sam3d"],
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri."
+    }
+  ]
+}

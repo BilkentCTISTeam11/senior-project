@@ -14,3 +14,6 @@ export function rating(score: number, count: number, locale: string) {
 
 export const variantPrice = (base: number, delta?: number) => base + (delta ?? 0);
 export const productShareUrl = (slug: string) => `${WEB_URL.replace(/\/$/, '')}/p/${encodeURIComponent(slug)}`;
+
+/** F15: only an explicit `false` hides the contact action. */
+export const canInquire = (product: { vendor: { contactPrefs?: { inquiry?: boolean } | null } }) => product.vendor.contactPrefs?.inquiry !== false;

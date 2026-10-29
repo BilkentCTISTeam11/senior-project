@@ -18,14 +18,18 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed": "tsx prisma/seed.ts",
+    "seed:bootstrap": "tsx prisma/seed-bootstrap.ts",
     "generate:fixture-models": "tsx prisma/seed/generateFixtureModels.ts",
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts",
+    "test:promotion-locks:reviewed": "vitest run --config vitest.promotion-locks.config.ts",
+    "test:migration-chain": "node test/run-migration-chain.cjs",
     "proxy-meshes:import": "tsx prisma/scripts/importProxyMeshes.ts",
     "proxy-meshes:convert": "tsx prisma/seed/convertProxyMeshes.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1129.0",
     "@aws-sdk/s3-request-presigner": "3.1129.0",
+    "@keyif/catalog-manifest": "workspace:*",
     "@keyif/jobs": "workspace:*",
     "@keyif/scene-engine": "workspace:*",
     "@keyif/scene-schema": "workspace:*",

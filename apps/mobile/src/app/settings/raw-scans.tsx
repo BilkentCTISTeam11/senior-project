@@ -12,6 +12,8 @@ import {
   roomScanFileURL,
   usePurgeWithdrawnRoomScans,
 } from '../../capture/rawScans';
+import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { ErrorText } from '../../ui/ErrorText';
 import { spacing } from '../../theme';
 import { AppBar, Button, Card, Screen, Spinner, toast } from '../../ui';
 
@@ -79,11 +81,11 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
     <Screen scroll>
       <AppBar title={t('rawScans.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
+        <ErrorText testID="raw-scans-error">{enabled && query.isError ? t('common.error') : null}</ErrorText>
         {ownerKey && (me.isPending || !purgeSettled || query.isPending) ? (
           <Spinner />
         ) : query.isError ? (
           <>
-            <Text accessibilityRole="alert">{t('common.error')}</Text>
             <Button
               onPress={() => {
                 void refetch();
@@ -93,21 +95,21 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
             </Button>
           </>
         ) : scans.length === 0 ? (
-          <Text>{t('rawScans.empty')}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('rawScans.empty')}</Text>
         ) : (
           scans.map((scan) => {
             const date = new Date(scan.createdAt).toLocaleString(i18n.language);
             return (
               <Card key={scan.id} testID={`raw-scan-${scan.id}`} style={{ gap: spacing[3] }}>
-                <Text accessibilityRole="header">{date}</Text>
-                <Text>
+                <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{date}</Text>
+                <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>
                   {t('rawScans.size', {
                     size: (scan.bytes / 1024).toLocaleString(i18n.language, {
                       maximumFractionDigits: 1,
                     }),
                   })}
                 </Text>
-                {scan.summary && <Text>{t('capture.counts', scan.summary)}</Text>}
+                {scan.summary && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.counts', scan.summary)}</Text>}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] }}>
                   <Button
                     variant="secondary"
@@ -144,7 +146,7 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
             {t('rawScans.deleteAll')}
           </Button>
         )}
-        <Text>{t('rawScans.retention')}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('rawScans.retention')}</Text>
       </View>
       <Modal
         visible={confirm !== null}
@@ -164,7 +166,7 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
           }}
         >
           <Card style={{ gap: spacing[4] }}>
-            <Text>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>
               {t(confirm === 'all' ? 'rawScans.deleteAllConfirm' : 'rawScans.deleteConfirm')}
             </Text>
             <Button

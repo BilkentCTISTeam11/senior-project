@@ -40,7 +40,7 @@ export function ARButton({ product, inset = false }: { product: ARProduct; inset
   };
   return <Button testID="view-in-ar" block variant="secondary" loading={busy}
     style={inset ? { margin: spacing[3] } : undefined}
-    accessibilityLabel={t('ar.accessibilityLabel')} onPress={() => { void open(); }}>
+    accessibilityLabel={t(busy ? 'ar.opening' : 'ar.accessibilityLabel')} onPress={() => { void open(); }}>
     {t(busy ? 'ar.opening' : 'ar.viewInRoom')}
   </Button>;
 }

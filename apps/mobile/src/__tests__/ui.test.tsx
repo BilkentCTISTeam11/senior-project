@@ -1,6 +1,6 @@
 import '../i18n';
 import { fireEvent, render } from '@testing-library/react-native';
-import { Button, Checkbox, Field, useToastStore } from '../ui';
+import { Button, Checkbox, Field, ListRow, useToastStore } from '../ui';
 
 it('renders button variants and handles presses', async () => {
   const onPress = jest.fn();
@@ -11,6 +11,23 @@ it('renders button variants and handles presses', async () => {
     await screen.unmount();
   }
   expect(onPress).toHaveBeenCalledTimes(4);
+});
+
+it('includes ListRow meta in its accessible name, starting with the visible title', async () => {
+  const screen = await render(<ListRow title="Room scan consent" meta="Withdraw" onPress={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Room scan consent, Withdraw' })).toBeTruthy();
+  await screen.rerender(<ListRow title="Account information" onPress={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Account information' })).toBeTruthy();
+});
+
+it('exposes a decorative language checkmark through selection state instead of its name', async () => {
+  const screen = await render(<ListRow title="English" meta="✓" metaIsDecorative accessibilityState={{ selected: true }} onPress={jest.fn()} />);
+  const row = screen.getByRole('button', { name: 'English' });
+  expect(row.props.accessibilityState).toEqual({ selected: true });
+  expect(screen.queryByRole('button', { name: /✓/ })).toBeNull();
+  const mark = screen.getByText('✓', { includeHiddenElements: true });
+  expect(mark.props.accessibilityElementsHidden).toBe(true);
+  expect(mark.props.style.color).toBe('#4f4840');
 });
 
 it('blocks disabled and loading buttons', async () => {

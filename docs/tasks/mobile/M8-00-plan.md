@@ -52,6 +52,78 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
     - Detection still depends on G3.
     - Skirting maps onto `feature/editor`'s `baseboard` (height and thickness) after G1. Cornice has no editor model
       yet (team).
+16. **After the M8-01a spike (2026-10-12, [results](M8-01a-results.md)):** no licence-clean candidate passes.
+    - The best clean recipe (SigLIP 2 on Apple Vision proposals) reaches 8.7 % macro AP50 and finds 0/35 objects.
+      The Objects365-trained D-FINE reaches 34.8 % and 20/35, but stays measurement-only.
+    - The bottleneck is localisation: clean proposals cover 16 % of objects, against 69 % for D-FINE proposals.
+    - Owner decisions:
+      1. Chandeliers, spots, curtains and glass doors start as **manual "my items"** (elle yerleştirme) in the first
+         release.
+      2. **M8-01b becomes research:** proposals from RoomPlan surfaces + ARKit gravity, classified by SigLIP 2, on
+         the phone, after the M7 phone tests.
+      3. **Plan a licence-clean detector of our own** (option C).
+      4. **Legal review of Objects365 weights is deferred**; product features come first.
+      5. **Other homes are recorded when needed**, with consent, for evaluation and testing. The first step is a
+         data and licence audit: [M8-18a](M8-18a-clean-detector-audit.md).
+17. **Unrecognised items, three paths, all in the app (2026-10-12).** RoomPlan's 16 categories cannot be extended,
+    so the owner wants all three:
+    - **A, manual mark during the scan (M8-19, in M8):** an "Add item" button; the user picks a taxonomy key and
+      taps the item on screen. The tap ray hits RoomPlan's live wall, ceiling or floor surface and the item is
+      saved with a 3D position and anchor (`source` = manual). No model is needed. This implements decision 16.1
+      (chandeliers, spots, curtains and glass doors as manual items) inside the capture flow. Post-scan "my items"
+      (P3-14) stays for later.
+    - **B, rules on RoomPlan boxes:** the M8-05b context classifier; new rules are added as the field data grows.
+    - **C, our own detector (option C, M8-18):** detections are placed with the same ray and anchor code as A.
+      Later, A only covers what the model misses.
+    - **Training data (changes decision 8 for training only):**
+      - Consented home and store videos and frames may be kept for training. They are stored only on the owner's
+        RTX 4070 Ti PC, on an encrypted disk. They never go to the cloud, the repo or Claude, and iCloud Photos is
+        off while collecting.
+      - Each home is either training or test, never both. Stores are training only.
+      - Written consent covers the use: training, test or both. A home's data is deleted on request.
+      - No people, family photos or documents are filmed.
+      - Field guide: capture-guide artifact https://claude.ai/artifact/WcUWtPatwo6yCmqq9aCKJK.
+    - **Data supply:** the owner has 3 stores (2 furniture), 5–10 homes and is looking for more. That is enough for
+      a pilot model and active-learning loops, not yet for the G3 go/no-go (≥ 20 instances, ≥ 3 homes per class).
+      Appliance, lighting, rug and curtain stores are the priority for the classes with no public clean data.
+18. **Teacher pre-labels and public data (2026-10-12).**
+    - **Teacher pre-labels:** the grey-licence spike teachers (Grounding DINO / OWLv2 / Florence-2, Objects365
+      D-FINE) may pre-label training frames, and the owner corrects them.
+      - Every box records its provenance (teacher, corrected, or owner-drawn) in a ledger.
+      - If the deferred legal review says no, models are retrained without teacher-originated boxes.
+      - Teachers never ship in the app.
+    - **Public data:** the commercial-OK public pool from M8-18a is downloaded to `ai-server:~/renoda/data/public`.
+      It contains 120,416 images: Open Images CC BY 2.0, plus LVIS/COCO licence IDs 4/5/7. Each image keeps its
+      licence and attribution in a manifest. Selection and balancing happen in M8-18c.
+    - Setup: [M8-18b-training-box.md](M8-18b-training-box.md).
+19. **Training and gate decisions (2026-10-13).**
+    - **First label scope approved:** 8 broad keys (sofa, chair, table, bed, shelf, cabinet, mirror, television).
+    - **Synthetic arm approved:** renders of catalogue models whose licence allows it (0–7,500 images, tracked as
+      origin `synthetic` so they can be excluded).
+    - **CC BY-SA images allowed** in training, with attribution kept in the manifest and ATTRIBUTION.csv.
+    - **Camera permission text and consent v3 (colour sampling):** the owner agreed in principle. The final wording
+      is shown to the owner before commit.
+    - **G1 and G2 open:** `feature/editor` merged to main as PR #19 on 2026-10-13 and brings `structures` (columns,
+      interior walls), `ceilingAreas` and `raisedAreas`. The owner approved Arda's PR and tracks its known issues as
+      a ClickUp task. The deferred editor items (M8-10/11/12/13/15) can be re-specced against main.
+20. **Editor edits, catalog categories, M9 (2026-10-13).**
+    - **Per-design edits approved:** editor edits of captured objects (hide, colour, move, replaced by a product)
+      live per design in `SceneDocument.capturedEdits`, are undoable and do not change the room's other designs.
+      Type corrections that state the room's truth stay in the room document.
+    - **M8-12 and M8-13** are specced and built in the M8 dev window (`renoda:m8-dev`), not here.
+    - **Catalog categories for every replaceable captured type:** main already has `spot`, `perde`, `duvar-aplik`,
+      `kapi` and `pencere` (PR #19). White goods and the air conditioner are missing and are added (proposed M8-20,
+      M8 dev). Further taxonomy keys without a category are proposed to the owner first.
+    - **M9 "faithful look"** gets its own plan: [M9-00-plan.md](M9-00-plan.md).
+21. **G5 = A + B, B weighted (2026-10-13; extends decision 11).**
+    - **Items:** the closest catalog product is tried first. Below a similarity threshold, the item's keyframes go to
+      the server (option B), which builds a textured model of the item.
+    - **Surfaces:** the server bake (B) is the primary path. The on-device bake (A) stays as the fallback for users who
+      do not consent to B.
+    - **Before B ships:** legal review (KVKK; production already runs on Hetzner + R2, so every M9 upload is
+      cross-border), a production GPU host (never `ai-server`), separate consent scopes, encrypted keyframes deleted at
+      validation or TTL, and a verified purge.
+    - Details: [M9-00-plan.md](M9-00-plan.md) §2.
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 16. **After the M8-01a spike (2026-10-12, [results](M8-01a-results.md)):** no licence-clean candidate passes.

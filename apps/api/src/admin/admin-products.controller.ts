@@ -160,6 +160,8 @@ export class AdminProductsController {
     const product = await this.prisma.product.findFirst({
       where: { id, deletedAt: null },
       include: {
+        surface: true,
+        opening: true,
         category: { select: { id: true, name: true, slug: true, depth: true, placementRule: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, width: true, height: true } },
         assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbObjectKey: true, version: true } },
@@ -191,7 +193,7 @@ export class AdminProductsController {
       price: Number(product.price),
       averageScore: Number(product.averageScore),
       model,
-      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, hasModel: checks.hasModel } : null,
+      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, productKind: checks.productKind, hasModel: checks.hasModel } : null,
       inQueue: Boolean(
         !product.takenDownAt && product.status === 'ACTIVE' && (product.moderatedVersion === null || product.moderatedVersion < product.contentVersion),
       ),

@@ -3,11 +3,13 @@ import { usePreventRemove } from 'expo-router/react-navigation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Platform, Text, View } from 'react-native';
+import { AccessibilityInfo, findNodeHandle, Modal, Platform, Text, View } from 'react-native';
 import { useSession } from '../auth/session';
 import { queryClient } from '../api/queryClient';
 import { viewInAR, cancelARQuickLook, arErrorKey } from '../product/ar';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { colors, spacing, typography } from '../theme';
+import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
 import {
@@ -49,6 +51,12 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
   const [leaving, setLeaving] = useState<{ action: () => void } | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const titleRef = useRef<Text>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+    const handle = findNodeHandle(titleRef.current);
+    if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+  }, [flow.step]);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -259,18 +267,18 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
   const shown = [...new Map(products.data?.pages.flatMap((page) => page.items).map((product) => [product.id, product])).values()]
     .filter((product) => product.name.toLocaleLowerCase(i18n.language).includes(search.trim().toLocaleLowerCase(i18n.language)));
   const title = t(`objectCapture.flow.titles.${flow.step}`);
-  const copy = (value: string) => <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{value}</Text>;
+  const copy = (value: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{value}</Text>;
   return <Screen scroll padded={false}>
-    <AppBar title={title} back={flow.step !== 'capturing' && flow.step !== 'accepted'} onBack={back} safeArea={false} />
+    <AppBar title={title} titleRef={titleRef} back={flow.step !== 'capturing' && flow.step !== 'accepted'} onBack={back} safeArea={false} />
     <View style={{ padding: spacing.gutter, gap: spacing[4] }} testID="object-capture-flow">
-      {!!flow.meta && <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{flow.meta.productName}</Text>}
-      {!!error && <Text accessibilityRole="alert" maxFontSizeMultiplier={1.6} style={{ color: colors.danger }}>{error}</Text>}
+      {!!flow.meta && <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{flow.meta.productName}</Text>}
+      <ErrorText testID="object-capture-error" style={{ color: colors.danger }}>{error}</ErrorText>
       {['loading', 'capturing', 'reviewLoading', 'accepted'].includes(flow.step) && <Spinner />}
       {flow.step === 'loadError' && <Button accessibilityLabel={t('common.retry')} onPress={loadSaved}>{t('common.retry')}</Button>}
       {flow.step === 'resume' && <>
         {copy(t('objectCapture.flow.resumeIntro'))}
         {saved.map((capture) => <Card key={capture.captureId} style={{ gap: spacing[3] }}>
-          <Text maxFontSizeMultiplier={1.6}>{canResumeCapture(capture, vendorId) ? capture.meta.productName : t('objectCapture.flow.otherAccount')}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{canResumeCapture(capture, vendorId) ? capture.meta.productName : t('objectCapture.flow.otherAccount')}</Text>
           {receipts[capture.captureId] ? copy(t('objectCapture.flow.alreadyUploaded')) : copy(capture.hasModel ? t('objectCapture.flow.modelReady') : t('objectCapture.flow.photos', { count: capture.imageCount }))}
           {canResumeCapture(capture, vendorId) && !receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.continueCapture', { name: capture.meta.productName })} onPress={() => resume(capture)}>{t('objectCapture.flow.continue')}</Button>}
           {canResumeCapture(capture, vendorId) && receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.viewStatus')} onPress={() => viewReceipt(capture)}>{t('objectCapture.flow.viewStatus')}</Button>}
@@ -280,7 +288,7 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
         <Button accessibilityLabel={t('objectCapture.flow.pickAnother')} onPress={() => { if (!scope.current.busy) { setError(null); setFlow({ step: 'picker' }); } }}>{t('objectCapture.flow.pickAnother')}</Button>
       </>}
       {flow.step === 'picker' && <>
-        <Field maxFontSizeMultiplier={1.6} label={t('objectCapture.flow.search')} value={search} onChangeText={setSearch} />
+        <Field maxFontSizeMultiplier={MAX_FONT_SCALE} label={t('objectCapture.flow.search')} value={search} onChangeText={setSearch} />
         {copy(t('objectCapture.flow.loadedSearch'))}
         {products.isPending && <Spinner />}
         {products.isError && <Button accessibilityLabel={t('common.retry')} onPress={() => { void products.refetch(); }}>{t('common.retry')}</Button>}
@@ -289,7 +297,7 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
             {product.thumbnailUrl && <Image testID={`product-thumbnail-${product.id}`} source={{ uri: product.thumbnailUrl }} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 64, height: 64, borderRadius: 8 }} contentFit="cover" />}
             <View style={{ flex: 1, gap: spacing[1] }}>
-              <Text maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{product.name}</Text>
+              <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{product.name}</Text>
               {copy(t('objectCapture.flow.currentModel', { state: t(`objectCapture.flow.modelStates.${currentModelState(product.asset)}`) }))}
             </View>
           </View>
@@ -298,7 +306,7 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
         {products.hasNextPage && <Button accessibilityLabel={t('objectCapture.flow.loadMore')} variant="secondary" loading={products.isFetchingNextPage} onPress={() => { void products.fetchNextPage(); }}>{t('objectCapture.flow.loadMore')}</Button>}
       </>}
       {flow.step === 'tips' && <>
-        <Card style={{ gap: spacing[3] }}>{['lighting', 'surface', 'walk', 'flip'].map((key) => <Text key={key} maxFontSizeMultiplier={1.6}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
+        <Card style={{ gap: spacing[3] }}><Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.flow.tips.title')}</Text>{['lighting', 'surface', 'walk', 'flip'].map((key) => <Text key={key} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
         <Button accessibilityLabel={t('objectCapture.flow.start')} onPress={() => { void start(); }}>{t('objectCapture.flow.start')}</Button>
       </>}
       {flow.step === 'reconstructing' && <>
@@ -322,7 +330,7 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
       </>}
     </View>
     <Modal visible={!!confirm} transparent animationType="fade" onRequestClose={() => setConfirm(null)}>
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: '#0008', padding: spacing.gutter }}><Card style={{ gap: spacing[4] }}>
+      <View accessibilityViewIsModal style={{ flex: 1, justifyContent: 'center', backgroundColor: '#0008', padding: spacing.gutter }}><Card style={{ gap: spacing[4] }}>
         {copy(t('objectCapture.flow.leaveNotice'))}
         <Button accessibilityLabel={t('objectCapture.flow.keepWorking')} variant="secondary" onPress={() => setConfirm(null)}>{t('objectCapture.flow.keepWorking')}</Button>
         <Button accessibilityLabel={t('objectCapture.flow.leave')} onPress={() => { const next = confirm; setConfirm(null); setLeaving(next); }}>{t('objectCapture.flow.leave')}</Button>

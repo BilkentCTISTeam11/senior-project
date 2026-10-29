@@ -23,6 +23,7 @@ export function FloorPlanView() {
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
+  const readOnly = useEditorStore((s) => s.readOnly);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectCaptured = useEditorStore((s) => s.selectCaptured);
@@ -258,7 +259,7 @@ export function FloorPlanView() {
             (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
           );
           return (
-            <g key={item.id} onClick={() => select(item.id)} className="cursor-pointer">
+            <g key={item.id} onClick={readOnly ? undefined : () => select(item.id)} className={readOnly ? undefined : "cursor-pointer"}>
               <polygon
                 points={pts.map((q) => q.join(',')).join(' ')}
                 fill={sel ? 'rgba(201,100,58,0.35)' : 'rgba(31,27,22,0.12)'}

@@ -18,7 +18,12 @@ export function PageHeader({ title, back, actions }: Props) {
       {back && (
         <button
           type="button"
-          onClick={() => (typeof back === 'string' ? navigate(back) : navigate(-1))}
+          onClick={() => {
+            // A fresh tab or deep link has no previous entry in the app (react-router sets idx 0): navigate(-1) would do nothing.
+            const idx = (window.history.state as { idx?: number } | null)?.idx;
+            if (typeof idx === 'number' && idx > 0) navigate(-1);
+            else navigate(typeof back === 'string' ? back : '/', { replace: true });
+          }}
           aria-label={t('common.back')}
           className="-ml-2 flex size-10 items-center justify-center rounded-full hover:bg-ink-100"
         >

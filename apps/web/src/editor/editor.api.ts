@@ -6,9 +6,13 @@ import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemp
 import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
+import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
 import { deviceTier } from '../lib/device';
 
 export interface EditorProduct {
+  kind?: 'OBJECT' | 'SURFACE';
+  surface?: SurfaceSpec | null;
+  opening?: OpeningSpec | null;
   id: string;
   slug: string;
   name: string;
@@ -18,6 +22,15 @@ export interface EditorProduct {
   depth: number;
   height: number;
   anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  allowedAnchors?: EditorProduct['anchorType'][];
+  mountable?: boolean;
+  carriesItems?: boolean;
+  /** CV2-09a1: the category may host recessed guests. Inert until 09a2/09b1 read it. */
+  acceptsRecessed?: boolean;
+  /** CV2-09a1: server-derived, 0/false/null while the API gate is off. Never client authority. */
+  resolvedRecessDepth?: number;
+  recessEligible?: boolean;
+  recessPlacementReason?: 'recess-depth' | 'recess-shape' | null;
   fixtureType: string;
   categorySlug?: string;
   thumbnailUrl: string | null;
@@ -41,7 +54,13 @@ export interface EditorProduct {
     boundsWidth?: number | null;
     boundsDepth?: number | null;
     boundsHeight?: number | null;
+    /** Null on a non-current fallback `asset` (the API masks it), so null here does NOT mean "inherit":
+     *  recess consumers read `currentValidatedAsset` and the resolved fields, never these two on `asset`. */
+    recessDepth?: number | null;
+    recessShape?: string | null;
   } | null;
+  /** CV2-09a1: the strict isCurrent && VALIDATED asset (never the legacy fallback above); null when none. */
+  currentValidatedAsset?: NonNullable<EditorProduct['asset']> | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
   /** task 19: a set of other products placed together with one click (`addBundle`), each a fully
    *  independent `PlacedItem` afterwards — this product itself is never placed. */
@@ -99,24 +118,43 @@ export const useRoom = (id: string | undefined) =>
     staleTime: Infinity,
   });
 
+/** The batch endpoint answers at most this many ids per request (products.controller `batch`). */
+export const PRODUCTS_BATCH_LIMIT = 100;
+
 export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
-  const products = await api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, {
-    anonymous: true,
-  });
-  return mapMobileAssetUrls(products, deviceTier());
+  const unique = [...new Set(ids)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
+  const pages = await Promise.all(
+    chunks.map((chunk) =>
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
+    ),
+  );
+  return mapMobileAssetUrls(pages.flat(), deviceTier());
 }
 
+/**
+ * Touch gets the lighter mobile derivative for ordinary items. CV2-09b1: `currentValidatedAsset.glbUrl` (the primary
+ * model recess participants use) is never replaced by `mobileGlbUrl`, because derivative geometry equivalence is not
+ * established; a positive-depth recessed guest also keeps its primary url in `asset`/`assetVersions`, so it never falls
+ * back to a legacy or pinned derivative. Roots and every ordinary product keep today's mapping. The gate-aware guest
+ * signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ */
 export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'desktop'): EditorProduct[] {
   if (tier === 'desktop') return products;
-  return products.map((product) => ({
-    ...product,
-    asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
-    assetVersions: product.assetVersions.map((asset) => ({
-      ...asset,
-      glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
-    })),
-  }));
+  return products.map((product) =>
+    (product.resolvedRecessDepth ?? 0) > 0
+      ? product
+      : {
+          ...product,
+          asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+          assetVersions: product.assetVersions.map((asset) => ({
+            ...asset,
+            glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+          })),
+        },
+  );
 }
 
 export function useSaveDesign(id: string | undefined) {

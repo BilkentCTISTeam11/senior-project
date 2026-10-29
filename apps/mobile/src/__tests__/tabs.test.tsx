@@ -13,6 +13,7 @@ jest.mock('../rooms/rooms.api', () => ({ useRooms: () => ({ data: [], isError: f
 
 jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false }) }));
 jest.mock('../catalog/catalog', () => ({
+  ...jest.requireActual('../catalog/catalog'),
   useCategories: () => ({ data: [], isError: false }),
   useProductsInfinite: () => ({ data: { pages: [{ items: [] }] }, isPending: false, isError: false, isRefetching: false, isFetchingNextPage: false }),
 }));

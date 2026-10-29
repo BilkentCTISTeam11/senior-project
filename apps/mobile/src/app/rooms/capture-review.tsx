@@ -115,13 +115,13 @@ export default function CaptureReview() {
       <AppBar title={t('capture.review')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
-        <FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
           structures={derived.structures} ceilingAreas={derived.ceilingAreas}
           raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={level.level?.wallIndex}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
-          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} />
+          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} /></View>
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
           selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} />
@@ -176,7 +176,13 @@ export default function CaptureReview() {
           editable={!roomId && !saving}
           onChangeText={(value) => useCaptureStore.setState({ name: value })}
         />
-        <Text>{t('capture.ceiling', { height: input.ceilingHeight.toFixed(1) })}</Text>
+        <Text testID="capture-ceiling" accessible accessibilityRole="adjustable" maxFontSizeMultiplier={MAX_FONT_SCALE}
+          accessibilityLabel={t('capture.ceilingLabel')}
+          accessibilityState={{ disabled: !!roomId || saving }}
+          accessibilityValue={{ min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX, now: input.ceilingHeight, text: t('capture.ceilingValue', { height: input.ceilingHeight.toFixed(1) }) }}
+          accessibilityActions={[{ name: 'increment', label: t('capture.raiseCeiling') }, { name: 'decrement', label: t('capture.lowerCeiling') }]}
+          onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'increment') ceiling(0.1); else if (nativeEvent.actionName === 'decrement') ceiling(-0.1); }}
+        >{t('capture.ceiling', { height: input.ceilingHeight.toFixed(1) })}</Text>
         <View style={{ flexDirection: 'row', gap: spacing[3] }}>
           <Button
             style={{ flex: 1 }}

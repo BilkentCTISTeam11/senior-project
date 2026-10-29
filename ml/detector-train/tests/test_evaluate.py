@@ -1,0 +1,354 @@
+"""Synthetic boxes/images only; never accesses the server or an actual export."""
+
+import copy
+import json
+import tempfile
+
+import numpy as np
+import pytest
+
+from renoda_train.evaluate import evaluate_dataset, evaluate_predictions, wilson
+
+
+def coco(images=1, categories=2):
+    return dict(categories=[dict(id=i + 1, name=f'class_{i + 1}') for i in range(categories)],
+                images=[dict(id=i + 1, source='openimages', exhaustive_category_ids=list(range(1, categories + 1)),
+                             width=100, height=100, ignore_regions=[], file_name='/private/not-output.jpg')
+                        for i in range(images)], annotations=[])
+
+
+def gt(data, image=1, category=1, bbox=(0, 0, 10, 10)):
+    data['annotations'].append(dict(id=len(data['annotations']) + 1, image_id=image,
+                                    category_id=category, bbox=list(bbox)))
+
+
+def prediction(image=1, category=1, bbox=(0, 0, 10, 10), score=.9, **kwargs):
+    return dict(image_id=image, category_id=category, bbox=list(bbox), score=score, **kwargs)
+
+
+def class_result(data, predictions, category=1, domain='public-val', **kwargs):
+    result = evaluate_predictions(data, predictions, bootstrap=kwargs.pop('bootstrap', 0), **kwargs)
+    return result['splits'][domain]['classes'][category - 1]
+
+
+def test_hand_computed_ap_101_points():
+    data = coco(images=2)
+    gt(data, 1)
+    gt(data, 2)
+    # FP, TP, TP -> interpolated precision 2/3 at every recall threshold.
+    predictions = [prediction(score=.99, bbox=(40, 40, 10, 10)),
+                   prediction(1, score=.9), prediction(2, score=.8)]
+    result = class_result(data, predictions)
+    assert result['ap50'] == pytest.approx(2 / 3)
+    assert result['fixed']['precision'] == pytest.approx(2 / 3)
+    assert result['fixed']['recall'] == 1
+    assert result['boxes'] == result['images'] == 2
+
+
+def test_partial_recall_101_point_boundary():
+    data = coco(images=2)
+    gt(data, 1)
+    gt(data, 2)
+    result = class_result(data, [prediction()])
+    assert result['ap50'] == pytest.approx(51 / 101)
+    assert result['fixed']['recall'] == .5
+
+
+def test_federated_filter_drops_detections_and_gt_on_nonexhaustive_images():
+    data = coco(images=2)
+    data['images'][1]['exhaustive_category_ids'] = [2]
+    gt(data, 1)
+    gt(data, 2)
+    result = class_result(data, [prediction(2, score=.99, bbox=(40, 40, 10, 10)), prediction(1)])
+    assert result['ap50'] == 1
+    assert result['boxes'] == result['images'] == 1
+    assert result['fixed']['false_positives'] == 0
+
+
+def test_no_eval_versus_zero_ap_and_empty_gt():
+    data = coco(categories=3)
+    data['images'][0]['exhaustive_category_ids'] = [1, 2]
+    gt(data)
+    results = evaluate_predictions(data, [], bootstrap=0)['splits']['public-val']['classes']
+    assert results[0]['ap50'] == 0
+    assert results[0]['status'] == 'insufficient'
+    assert results[1]['ap50'] is None
+    assert results[1]['status'] == 'insufficient'
+    assert results[2]['status'] == 'no-eval'
+    assert results[2]['ap50'] is None
+
+
+@pytest.mark.parametrize('ignore_category,ignored', [(None, True), (1, True), (2, False)])
+def test_ignore_area_boundary_and_category(ignore_category, ignored):
+    data = coco()
+    # Ignore xyxy, detection xywh: exactly half the detection area.
+    data['images'][0]['ignore_regions'] = [dict(bbox=[5, 0, 20, 10], category_id=ignore_category)]
+    result = class_result(data, [prediction()])
+    assert result['ignored_detections'] == int(ignored)
+    assert result['fixed']['false_positives'] == int(not ignored)
+
+
+def test_ignore_does_not_hide_gt_match():
+    data = coco()
+    gt(data)
+    data['images'][0]['ignore_regions'] = [dict(bbox=[0, 0, 100, 100], category_id=None)]
+    result = class_result(data, [prediction()])
+    assert result['ap50'] == 1
+    assert result['ignored_detections'] == 0
+
+
+def test_ignore_uses_detection_area_not_iou():
+    data = coco()
+    data['images'][0]['ignore_regions'] = [dict(bbox=[0, 0, 100, 100], category_id=None)]
+    result = class_result(data, [prediction(bbox=(1, 1, 2, 2))])
+    assert result['ignored_detections'] == 1
+
+
+def test_duplicate_gt_assignment_is_false_positive():
+    data = coco()
+    gt(data, bbox=(0, 0, 20, 10))
+    # These overlap the GT by .5 each but do not overlap each other.
+    result = class_result(data, [prediction(bbox=(0, 0, 10, 10)),
+                                 prediction(bbox=(10, 0, 10, 10), score=.8)])
+    assert result['fixed']['true_positives'] == 1
+    assert result['fixed']['false_positives'] == 1
+
+
+def test_class_aware_nms_confidence_and_maximum():
+    data = coco()
+    gt(data)
+    gt(data, category=2)
+    predictions = [prediction(), prediction(score=.8), prediction(category=2),
+                   prediction(bbox=(50, 50, 10, 10), score=.009)]
+    result = evaluate_predictions(data, predictions, bootstrap=0)['splits']['public-val']['classes']
+    assert all(c['fixed']['true_positives'] == 1 and c['fixed']['false_positives'] == 0 for c in result)
+    result = evaluate_predictions(data, predictions, bootstrap=0, max_detections=1)
+    assert result['splits']['public-val']['classes'][1]['fixed']['true_positives'] == 0
+
+
+def test_objectness_and_class_score_definitions():
+    data = coco()
+    gt(data)
+    pred = prediction(objectness=.2, class_score=.9)
+    assert class_result(data, [pred], score_definition='obj_cls')['fixed']['true_positives'] == 0
+    assert class_result(data, [pred], score_definition='cls')['fixed']['true_positives'] == 1
+
+
+def test_fixed_threshold_best_f1_is_diagnostic_only():
+    data = coco()
+    gt(data)
+    result = class_result(data, [prediction(score=.25)])
+    assert result['fixed']['threshold'] == .3
+    assert result['fixed']['true_positives'] == 0
+    assert result['best_f1_diagnostic']['threshold'] == .25
+    assert result['best_f1_diagnostic']['f1'] == 1
+    assert result['best_f1_diagnostic']['diagnostic_only'] is True
+
+
+def test_best_f1_groups_tied_scores():
+    data = coco()
+    gt(data)
+    result = class_result(data, [prediction(score=.5), prediction(score=.5, bbox=(40, 40, 10, 10))])
+    assert result['best_f1_diagnostic']['f1'] == pytest.approx(2 / 3)
+    assert result['best_f1_diagnostic']['false_positives'] == 1
+
+
+def test_wilson_known_values():
+    assert wilson(0, 0) is None
+    assert wilson(5, 10) == pytest.approx([.2365930905, .7634069095])
+    assert wilson(0, 10)[0] == 0
+    assert wilson(10, 10)[1] == pytest.approx(1)
+
+
+def test_bootstrap_images_is_deterministic_and_not_box_bootstrap():
+    data = coco(images=3)
+    for image in range(1, 4):
+        gt(data, image)
+    predictions = [prediction(1), prediction(2, bbox=(40, 40, 10, 10))]
+    first = class_result(data, predictions, bootstrap=100, seed=7)
+    second = class_result(data, predictions, bootstrap=100, seed=7)
+    assert first == second
+    assert first['bootstrap_unit'] == 'image'
+    assert first['bootstrap_samples'] == 100
+    assert first['ap50_ci95'][0] < first['ap50_ci95'][1]
+
+
+def test_home_site_minimum_and_site_bootstrap():
+    data = coco(images=3)
+    for index, image in enumerate(data['images']):
+        image.update(source='owner', role='test', site_id=f'synthetic-{index}')
+        gt(data, image['id'])
+    predictions = [prediction(i) for i in range(1, 4)]
+    result = class_result(data, predictions, domain='test', bootstrap=30)
+    assert result['sites'] == 3
+    assert result['bootstrap_unit'] == 'site'
+    assert result['bootstrap_samples'] == 30
+    assert result['ap50_ci95'] == [1, 1]
+    assert result['insufficient_sites'] is False
+    data['images'][2]['site_id'] = data['images'][0]['site_id']
+    result = class_result(data, predictions, domain='test', bootstrap=30)
+    assert result['insufficient_sites'] is True
+    assert result['ap50_ci95'] is None
+    assert result['bootstrap_samples'] == 0
+
+
+def test_split_separation_counts_only_and_no_public_quality_gate():
+    data = coco(images=2)
+    data['images'][1].update(source='owner', role='calibration', site_id='never-output', code='M777', token='secret')
+    gt(data, 1)
+    gt(data, 2)
+    result = evaluate_predictions(data, [prediction(1), prediction(2)], bootstrap=0)
+    assert set(result['splits']) == {'public-val', 'calibration'}
+    assert all(not value['gate_judged'] for value in result['splits'].values())
+    serialized = json.dumps(result)
+    assert all(value not in serialized for value in ('not-output', 'never-output', 'M777', 'secret'))
+
+
+@pytest.mark.parametrize('changes', [dict(score=float('nan')), dict(score=2),
+                                    dict(category_id=999), dict(image_id=999),
+                                    dict(bbox=[0, 0, -1, 1]),
+                                    dict(class_score=-.8, objectness=-.8)])
+def test_invalid_predictions_fail_closed(changes):
+    pred = prediction()
+    pred.update(changes)
+    with pytest.raises(ValueError):
+        evaluate_predictions(coco(), [pred])
+
+
+@pytest.fixture
+def private(monkeypatch):
+    from renoda_data.privacy import PrivateRoot, real_temp_base
+
+    monkeypatch.setenv('RENODA_TEST_UNENCRYPTED_ROOT', '1')
+    with tempfile.TemporaryDirectory(dir=real_temp_base()) as temp:
+        root = PrivateRoot(temp)
+        # Startup's process-global protections are covered by the data package.
+        monkeypatch.setattr(root, 'startup', lambda: None)
+        yield root
+
+
+def synthetic_export(private):
+    import cv2
+
+    frame = private.path('synthetic.png')
+    assert cv2.imwrite(str(frame), np.zeros((7, 13, 3), dtype=np.uint8))
+    data = coco(categories=1)
+    data['images'][0].update(source='owner', role='test', width=13, height=7, file_name=str(frame))
+    gt(data, bbox=(0, 0, 13, 7))
+    directory = private.mkdir('exports', 'synthetic')
+    annotation = directory / 'val.json'
+    private.write_json(annotation, data)
+    return annotation, data
+
+
+def test_inference_adapter_inverse_integer_letterbox_private_output_and_model_mode(private):
+    import torch
+
+    class Model(torch.nn.Module):
+        def forward(self, images):
+            assert images.shape == (1, 3, 10, 10)
+            assert images[0, :, -1, -1].tolist() == [114, 114, 114]
+            # Actual resized shape is 5 x 10, not nominal ratio * 7 x 13.
+            return torch.tensor([[[5., 2.5, 10., 5., .9, .9]]])
+
+    annotation, _ = synthetic_export(private)
+    model = Model()
+    result = evaluate_dataset(private, model, annotation, private.path('runs', 'synthetic'),
+                              input_size=(10, 10), bootstrap=0)
+    assert model.training is True
+    assert result['chosen_score'] is None  # Never select on home test data.
+    for score in ('obj_cls', 'cls'):
+        row = result['scores'][score]['splits']['test']['classes'][0]
+        assert row['ap50'] == 1
+    assert private.read_json('runs/synthetic/metrics.json') == result
+    contents = private.path('runs/synthetic/metrics.md').read_text()
+    assert '| obj_cls | test | class_1 |' in contents
+    assert str(private.root) not in json.dumps(result) + contents
+
+
+def test_inference_locks_score_selection_and_rejects_output_outside_runs(private):
+    import torch
+
+    class Model(torch.nn.Module):
+        def forward(self, images):
+            return torch.zeros((1, 0, 6))
+
+    annotation, _ = synthetic_export(private)
+    result = evaluate_dataset(private, Model(), annotation, private.path('runs/synthetic'),
+                              bootstrap=0, chosen_score='cls')
+    assert result['chosen_score'] == 'cls'
+    assert 'locked' in result['score_selection']
+    with pytest.raises(ValueError, match='EvaluationOutputOutsideRuns'):
+        evaluate_dataset(private, Model(), annotation, private.path('exports/bad'))
+
+
+def test_inference_failures_restore_training_mode(private):
+    import torch
+
+    class Model(torch.nn.Module):
+        def forward(self, images):
+            raise ValueError('SyntheticFailure')
+
+    annotation, _ = synthetic_export(private)
+    model = Model()
+    with pytest.raises(ValueError, match='SyntheticFailure'):
+        evaluate_dataset(private, model, annotation, private.path('runs/synthetic'), bootstrap=0)
+    assert model.training
+
+
+def test_eval_exports_require_explicit_permission(private):
+    import torch
+
+    annotation, data = synthetic_export(private)
+    target = private.mkdir('eval', 'synthetic') / 'test.json'
+    private.write_json(target, copy.deepcopy(data))
+    with pytest.raises(ValueError, match='EvaluationForbidden'):
+        evaluate_dataset(private, torch.nn.Identity(), target, private.path('runs/synthetic'), bootstrap=0)
+
+
+def test_evaluate_guard_blocks_network(private, monkeypatch):
+    import socket
+
+    import torch
+
+    class Model(torch.nn.Module):
+        def forward(self, images):
+            socket.create_connection(('127.0.0.1', 1))
+
+    annotation, _ = synthetic_export(private)
+    with pytest.raises(ValueError, match='NetworkDisabled'):
+        evaluate_dataset(private, Model(), annotation, private.path('runs/synthetic'), bootstrap=0)
+
+
+def test_inference_retains_only_capped_nms_results_and_eval_directory_is_test(private, monkeypatch):
+    import torch
+
+    import renoda_train.evaluate as module
+
+    class Model(torch.nn.Module):
+        def forward(self, images):
+            return torch.tensor([[[5., 2.5, 10., 5., .9, .9]]]).repeat(images.shape[0], 500, 1)
+
+    _, data = synthetic_export(private)
+    data['images'][0].pop('role')  # eval/<arbitrary-name> itself determines the test split.
+    data['images'].append(dict(data['images'][0], id=2))
+    gt(data, image=2, bbox=(0, 0, 13, 7))
+    annotation = private.mkdir('eval', 'arbitrary-name') / 'test.json'
+    private.write_json(annotation, data)
+    evaluate = module.evaluate_predictions
+    calls = []
+
+    def check(coco, predictions, **kwargs):
+        assert predictions == []
+        assert set(kwargs['_prepared']) == {1, 2}
+        # 500 overlapping raw detections are reduced independently per image.
+        assert all(len(value) == 1 for value in kwargs['_prepared'].values())
+        calls.append(True)
+        return evaluate(coco, predictions, **kwargs)
+
+    monkeypatch.setattr(module, 'evaluate_predictions', check)
+    result = evaluate_dataset(private, Model(), annotation, private.path('runs/synthetic'),
+                              input_size=(10, 10), allow_eval=True, bootstrap=0)
+    assert len(calls) == 2
+    assert set(result['scores']['cls']['splits']) == {'test'}
+    assert result['scores']['cls']['splits']['test']['classes'][0]['ap50'] == 1

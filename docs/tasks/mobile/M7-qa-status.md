@@ -1,6 +1,6 @@
 # M7 — QA status, remaining tests and changes
 
-Status as of 2026-10-10. Keep this file up to date: tick tests when the owner reports results, and list every new change.
+Status as of 2026-10-13. The remaining tests are listed in checklist version 3. Keep this file up to date: tick tests when the owner reports results, and list every new change.
 
 - Branch: `feature/mobile-m7`.
 - Local commits are ahead of `origin/feature/mobile-m7`. Do not push or open the PR until the phone tests below are
@@ -8,6 +8,7 @@ Status as of 2026-10-10. Keep this file up to date: tick tests when the owner re
 - Phone test checklist (artifact): https://claude.ai/artifact/S6qa5gfTEDp2jq3awvkyqD.
   - Its step ids (A1…E5) are used here.
   - It replaces the older M7-01a and M7-01b checklists.
+- Dev client rebuilt 2026-10-13 with the bundle id override `PRODUCT_BUNDLE_IDENTIFIER=com.ulascete.renoda.dev` (personal team C47AB9ULR5). Reason: `com.keyif.app` can no longer be registered to that team. The repo still uses `com.keyif.app`.
 - Devices: iPhone 17 Pro (LiDAR) with the dev client built 2026-10-09; it includes RoomPlan, AR Quick Look and Object
   Capture. Galaxy S24 (Android).
 
@@ -75,8 +76,9 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
       (`<name>-1a.jpg` / `<name>-1b.jpg`);
     - rerun `/tmp/keyif-vs-eval/eval.mjs` (it is recreated from the appendix if `/tmp` was cleaned);
     - write the M7-04b spec with SigLIP 2 B/16 (768-d), pending the owner's go-ahead.
-- **Camera permission text.** Proposed in [M7-03b-verification.md](M7-03b-verification.md), so that it also covers
-  object capture. It needs the owner's OK and a new dev-client build.
+- **Camera permission text.** The owner approved the text from [M7-03b-verification.md](M7-03b-verification.md) on
+  2026-10-13. It is applied in `apps/mobile/locales/{tr,en}.json` and covers object capture. It ships with the next
+  dev-client build.
 - **Follow-up: USDZ size.** Textured USDZ files grew to 1–14 MB after the M7-02 PNG conversion. Use JPEG for textures
   without alpha.
 - **M7-05 gate:** accessibility, evidence, Reality Checker.
@@ -93,6 +95,35 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
 | 2321e7a | M7-03b part 1: iOS object capture and on-device reconstruction in the module | [spec](M7-03b-object-capture-module.md), [fixes](M7-03b-part1-review-fixes.md) |
 | c7a67b3 | M7-03b part 2: vendor "Scan a product in 3D" flow, XHR upload, status polling, resume, no duplicate uploads | [fixes](M7-03b-part2-review-fixes.md), [verification](M7-03b-verification.md) |
 | 87c62aa, 1faae04, 39d6b97 | M7-04: visual search options, decisions, measurement | see above |
+
+| 445b93e | M7-06a: RoomPlan CaptureResult v2 (sections, attributes, confidence, curves, scan instructions), specific scan error codes | [spec](M7-06a-capture-result-v2.md), [verification](M7-06a-verification.md) |
+| 92f9af0 | M7-06b: raw scan library on the device, Settings → Raw scans, `.json` sharing, consent line | [spec](M7-06b-raw-scan-library.md), [verification](M7-06b-verification.md) |
+| 153c517 | M7-06d (web): room name in the editor menu, DimensionsTab stale-name fix, host-back closes the menu | [spec](M7-06d-room-name-in-editor.md), [verification](M7-06d-verification.md) |
+| bcfd92f | M7-06c: pre-scan tips, post-scan hints, Turkish category names, error messages | [spec](M7-06c-scan-guidance-hints.md), [verification](M7-06c-verification.md) |
+| 7ab3acb | M7-06e: inline interruption message, object capture not blocked in low light, scan summary in My Rooms | [spec](M7-06e-phone-test-fixes.md), [verification](M7-06e-verification.md) |
+| 8c6c251 | M7-06f (worker): mobile GLB default scene + smooth normals, content-hashed keys, guarded backfill | [spec](M7-06f-scene-viewer-glb.md), [verification](M7-06f-verification.md) |
+| d306d7e | M7-06g (worker): index non-indexed geometry in mobile GLBs (Scene Viewer) | [spec](M7-06g-indexed-geometry.md) |
+| (06i) | M7-06i: the owner's two real v2 scans as hint and contract regression fixtures; full GLBs get content-hashed keys and indexed geometry | [spec](M7-06i-field-fixtures-and-glb-followups.md), [verification](M7-06i-verification.md) |
+| 9cc1a55 | M7-06h: Scene Viewer without depth occlusion | [spec](M7-06h-scene-viewer-occlusion.md), [verification](M7-06h-verification.md) |
+
+**Gate M7-05 (2026-10-11):**
+- **Accessibility audit:** two blockers (iOS VoiceOver did not hear errors; label-in-name mismatches) and several
+  should-fix items, in [M7-05-gate-fixes.md](M7-05-gate-fixes.md). **Fixed** after a re-audit
+  ([fixes](M7-05-review-fixes.md), [verification](M7-05-verification.md)). The owner's VoiceOver / TalkBack checks
+  are pending (new dev client).
+- **Reality Checker: NEEDS WORK.** It is mainly device evidence that is missing:
+  - D3–D8 and E1–E5;
+  - the 06e retests (B5, scan summary);
+  - C5 in the app over HTTPS, and whether the Google-app link honours `disable_occlusion`;
+  - real goldens (2–3 measured single rooms).
+- **Before the PR:**
+  - merge `origin/main` (4 commits behind, PR #17), regenerate the api-client and rerun every test suite;
+  - write a deploy runbook: migration, a Blender-capable worker, both backfills with `--confirm`, storage cleanup;
+  - move nightly DB backups out of the public asset bucket into a private, encrypted bucket with a retention
+    lifecycle (found 2026-10-13, `infra/docker-compose.prod.yml:92-104`; no live users yet, so not urgent);
+  - announce the web, API and worker changes;
+  - agree the merge order with PR #18. Collisions: `rooms.service.ts`, `room.dto.ts`, `Viewport.tsx`, worker
+    `glb.ts` / `pipeline.ts`, the api-client, `scene-schema`, `schema.prisma` (#18 also edits an old migration).
 
 **Dev data changes:**
 - 27 seed assets have USDZ derivatives with versioned keys; the old objects remain.

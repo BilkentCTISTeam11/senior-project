@@ -12,6 +12,19 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
+import { type PreviousAnchors } from './anchors';
+import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
+import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
+import {
+  isRecessGuest,
+  isRecessWallHost,
+  recessFootprintsOverlap,
+  recessGeometry,
+  withRootGeometry,
+  RECESS_MAX_CUTOUTS,
+  type RecessRootGeometryMap,
+} from './recessPlacement';
+import type { RecessPlacementReason } from './recessMetadata';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -20,6 +33,8 @@ import {
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
+  openingFrameFootprint,
+  swingArc,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
@@ -31,7 +46,10 @@ import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
+import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
+import { CEILING_EDGE_THICKNESS } from './extrude';
+import { railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
@@ -53,9 +71,24 @@ export interface ProductDims {
   depth: number;
   height: number;
   anchorType: AnchorType;
+  allowedAnchors?: AnchorType[];
+  /** Category support capability; guest validation is introduced in CV2-08a2. */
+  carriesItems?: boolean;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   heightMap?: HeightMap | null;
+  /**
+   * CV2-09a2 recess inputs, all server-derived from catalogue data (CV2-09a1) and never client authority.
+   * Missing means ordinary: false / 0 / null. Built for server and web by the shared `productDimsOf`.
+   */
+  acceptsRecessed?: boolean;
+  /** Effective depth (m) of a positive-depth SURFACE guest; always 0 while `RECESS_ENABLED` is off. */
+  resolvedRecessDepth?: number;
+  recessShape?: string | null;
+  recessPlacementReason?: RecessPlacementReason | null;
+  recessEligible?: boolean;
+  recessAssetId?: string | null;
+  recessAssetVersion?: number | null;
 }
 
 /**
@@ -72,13 +105,15 @@ const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masa
 const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
 /** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
  *  purely decorative curtain elsewhere is a legitimate choice. */
-const CURTAIN_CATEGORIES = new Set(['perde']);
+export const CURTAIN_CATEGORIES = new Set(['perde']);
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
+/** Metres: a wall item wider than its wall by more than this is `WALL_TOO_SHORT`. */
+export const WALL_LENGTH_EPSILON = 1e-6;
 
-export function productKind(dims: ProductDims): ProductKind {
+export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
-  if (RUG_CATEGORIES.has(slug) || (dims.anchorType === 'FLOOR' && dims.height <= RUG_MAX_HEIGHT))
+  if (anchor === 'FLOOR' && (RUG_CATEGORIES.has(slug) || dims.height <= RUG_MAX_HEIGHT))
     return 'rug';
   if (TABLE_CATEGORIES.has(slug)) return 'table';
   if (CHAIR_CATEGORIES.has(slug)) return 'chair';
@@ -92,6 +127,8 @@ export type IssueCode =
   | 'VERTICAL_BOUNDARY'
   | 'STEP_STRADDLE'
   | 'ANCHOR_SURFACE'
+  | 'ANCHOR_NO_LONGER_ALLOWED'
+  | 'SURFACE_HOST_NO_LONGER_ALLOWED'
   | 'DOOR_SWING'
   | 'DOOR_CLEARANCE'
   | 'WALKWAY_CLEARANCE'
@@ -101,6 +138,9 @@ export type IssueCode =
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
+  | 'WALL_ITEM_DETACHED'
+  | 'WALL_TOO_SHORT'
+  | 'CURTAIN_NOT_ON_RAIL'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -129,15 +169,24 @@ export interface ValidationResult {
 }
 
 export interface ValidationOptions {
+  previousAnchors?: PreviousAnchors;
+  previousSurfaceBindings?: PreviousSurfaceBindings;
   /** FR-DSN-26 walkway width; SRS placeholder 0.60 m (OI-30). */
   walkwayWidth?: number;
   /** Tolerance for wall-anchored items sinking into the wall (metres). */
   wallTolerance?: number;
   /** Skip the walkway search (expensive) — e.g. while dragging; run it on drop/save. */
   skipWalkway?: boolean;
+  /**
+   * CV2-09a2: strict-current geometry of recess roots, keyed by productId, used only in the recess
+   * path (never merged into the shared dims). The server's dims are already strict-current.
+   */
+  recessRootGeometry?: RecessRootGeometryMap;
 }
 
-const DEFAULTS: Required<ValidationOptions> = {
+const DEFAULTS: Required<
+  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry'>
+> = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
   skipWalkway: false,
@@ -148,7 +197,7 @@ const DEFAULTS: Required<ValidationOptions> = {
  *  enough to catch a corner item that is anchored to the *next* wall but physically spills over. */
 const OPENING_PROXIMITY_MARGIN = 0.15;
 
-function footprintOf(
+export function footprintOf(
   item: SceneDocument['items'][number],
   dims: ProductDims,
   polygon: readonly Vec2[],
@@ -173,6 +222,9 @@ export function validateScene(
   const walls = wallsOf(polygon);
   const issues: PlacementIssue[] = [];
   const clearances: ItemClearance[] = [];
+
+  const surfaceIndex = surfaceItemIndex(scene);
+  const surfaceHosts = new Map<string, string>();
 
   // Resolve footprints once.
   const placed: {
@@ -249,42 +301,125 @@ export function validateScene(
         : null;
     })
     .filter((f): f is OpeningFrame => f !== null);
+  // Task 50-E: a door/window in an interior wall has a frame on both faces, and a door keeps the
+  // walkway-wide strip in front of it clear on both sides.
+  const structureFaces = new Map(
+    (room.structures ?? [])
+      .filter((s) => s.kind === 'WALL')
+      .map((s, k) => [s.id, interiorWallFaces(s, k)] as const),
+  );
+  for (const o of room.structureOpenings ?? []) {
+    const faces = structureFaces.get(o.structureId);
+    if (!faces) continue;
+    for (const face of faces) {
+      openingFrames.push({ wall: face, volumes: openingCollisionVolumes(face, o), type: o.type, offset: o.offset, width: o.width });
+      if (o.type === 'DOOR')
+        doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
+    }
+    // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
+    if (o.type === 'DOOR' && o.swing !== 'NONE') {
+      const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
+      doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
+    }
+  }
 
+  const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
+  const seenItemIds = new Set<string>();
   for (const p of placed) {
-    // Anchor surface (FR-DSN-04): the stored anchor must match the product's anchor type; SURFACE needs a host.
-    if (p.anchor !== p.dims.anchorType) {
+    // Anchor surface (FR-DSN-04, CV2-07a): the stored anchor must be one of the product's effective
+    // anchors; SURFACE also needs a host. An item saved earlier with the same product and anchor
+    // keeps loading and saving when its category rule was narrowed since (C1): a WARNING only.
+    const allowed = p.dims.allowedAnchors ?? [p.dims.anchorType];
+    const previous = opt.previousAnchors?.get(p.id);
+    const admitted = allowed.includes(p.anchor);
+    const firstOccurrence = !seenItemIds.has(p.id);
+    seenItemIds.add(p.id);
+    const unchanged =
+      firstOccurrence && previous?.productId === p.item.productId && previous.anchor === p.anchor;
+    if (!admitted && !unchanged) {
       issues.push({
         code: 'ANCHOR_SURFACE',
         severity: 'BLOCK',
         itemIds: [p.id],
-        message: `This item must be placed on a ${label(p.dims.anchorType)}.`,
+        message: `This item must be placed on a ${allowed.map(label).join(' or a ')}.`,
       });
-    } else if (p.anchor === 'SURFACE') {
-      const host = p.item.parentItemId
-        ? placed.find((h) => h.id === p.item.parentItemId)
-        : undefined;
+    } else if (!admitted) {
+      issues.push({
+        code: 'ANCHOR_NO_LONGER_ALLOWED',
+        severity: 'WARNING',
+        itemIds: [p.id],
+        message: `This item's ${label(p.anchor)} placement is no longer offered for its category.`,
+      });
+    }
+    if (p.anchor === 'SURFACE') {
+      const rawHost = surfaceHostOf(p.item, surfaceIndex);
+      const host = rawHost ? placed.find((h) => h.item === rawHost) : undefined;
+      const block = (reason: string) => issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: host ? [p.id, host.id] : [p.id],
+        message: 'This item needs a valid supporting surface.', details: { reason },
+      });
       if (!host) {
-        issues.push({
-          code: 'ANCHOR_SURFACE',
-          severity: 'BLOCK',
-          itemIds: [p.id],
-          message: 'This item needs a surface (e.g. a table) to sit on.',
-        });
-      } else if (!convexPolygonsOverlap(p.corners, host.corners)) {
-        issues.push({
-          code: 'ANCHOR_SURFACE',
-          severity: 'BLOCK',
-          itemIds: [p.id, host.id],
-          message: 'This item is not on top of its supporting surface.',
-        });
+        const reason = surfaceIndex.get(p.id) === null ? 'ambiguous-guest'
+          : !p.item.parentItemId ? 'missing-host'
+          : p.item.parentItemId === p.id ? 'self-host'
+          : surfaceIndex.get(p.item.parentItemId) === null ? 'ambiguous-host'
+          : !surfaceIndex.has(p.item.parentItemId) ? 'missing-host'
+          : rawHost ? 'unknown-host' : 'invalid-host';
+        block(reason);
+      } else {
+        surfaceHosts.set(p.id, host.id);
+        const saved = opt.previousSurfaceBindings?.get(p.id);
+        const sameBinding = saved?.productId === p.item.productId &&
+          saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
+        if (isRecessGuest(p.dims)) {
+          // CV2-09a2: a positive-depth guest needs a root that accepts recess (carriesItems is
+          // independent), a wall kitchen/vanity unit never does, and the stored y is the derived base.
+          recessed.push({ id: p.id, hostId: host.id, corners: p.corners });
+          if (isRecessWallHost(host.item, host.dims)) block('recess-wall-host');
+          else if (host.dims.acceptsRecessed !== true) {
+            if (sameBinding) issues.push({
+              code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+              message: 'The saved supporting surface no longer accepts recessed items.',
+              details: { kind: 'recess' },
+            });
+            else block('recess-host-disabled');
+          }
+          const geometry = recessGeometry(
+            host.item, withRootGeometry(host.dims, opt.recessRootGeometry), p.item, p.dims, polygon,
+          );
+          if (!geometry.supported) block(geometry.reason);
+          else if (!Number.isFinite(p.item.position.y) ||
+            Math.abs(p.item.position.y - geometry.baseY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
+            block('base-height');
+        } else {
+          // A request that cannot be honoured (invalid depth/shape/no current asset) never degrades silently.
+          if (p.dims.recessPlacementReason) block(p.dims.recessPlacementReason);
+          if (host.dims.carriesItems !== true) {
+            if (sameBinding) issues.push({
+              code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+              message: 'The saved supporting surface no longer accepts new items.',
+            });
+            else block('host-disabled');
+          }
+          const support = surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
+          if (!support.supported) block(support.reason);
+          else if (!Number.isFinite(p.item.position.y) ||
+            Math.abs(p.item.position.y - support.topY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
+            block('base-height');
+        }
       }
     }
+
+    // A wall item wider than its wall (CV2-12b) is kept centred on it and only warned about: its ends
+    // then reach past the wall, so the boundary check softens for exactly that item.
+    const itemWall = p.anchor === 'WALL' && p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
+    const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
 
     // Room boundary.
     if (!footprintInsidePolygon(p.corners, polygon)) {
       issues.push({
         code: 'ROOM_BOUNDARY',
-        severity: 'BLOCK',
+        severity: wallTooShort ? 'WARNING' : 'BLOCK',
         itemIds: [p.id],
         message: 'Part of this item is outside the room.',
       });
@@ -302,9 +437,17 @@ export function validateScene(
       ceilingElevationAt(room, p.fp.cx, p.fp.cz),
       ...p.corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
     );
+    // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
+    const recess =
+      p.anchor === 'CEILING'
+        ? Math.min(
+            CEILING_EDGE_THICKNESS,
+            Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === p.id)?.recess ?? 0),
+          )
+        : 0;
     if (
       p.item.position.y < localFloor - 1e-6 ||
-      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + 1e-6
+      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6
     ) {
       issues.push({
         code: 'VERTICAL_BOUNDARY',
@@ -314,7 +457,7 @@ export function validateScene(
       });
     }
     if (
-      (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') &&
+      p.anchor === 'FLOOR' &&
       footprintTouchesBothLevels(room, p.fp)
     ) {
       issues.push({
@@ -351,6 +494,24 @@ export function validateScene(
             itemIds: [p.id],
             message: 'This item goes through the wall.',
           });
+        } else if (d > expected + opt.wallTolerance) {
+          // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
+          issues.push({
+            code: 'WALL_ITEM_DETACHED',
+            severity: 'WARNING',
+            itemIds: [p.id],
+            message: 'This wall item is not on its wall.',
+            details: { gap: Math.round((d - expected) * 100) / 100 },
+          });
+        }
+        if (wallTooShort) {
+          issues.push({
+            code: 'WALL_TOO_SHORT',
+            severity: 'WARNING',
+            itemIds: [p.id],
+            message: 'This item is wider than its wall.',
+            details: { width: Math.round(p.dims.width * 100) / 100, length: Math.round(wall.length * 100) / 100 },
+          });
         }
 
         // Curtain placement (task 18, WARNING only): the item's along-wall span must overlap a
@@ -371,6 +532,15 @@ export function validateScene(
               severity: 'WARNING',
               itemIds: [p.id],
               message: 'This curtain is not on a wall with a window.',
+            });
+          }
+          // 54-C: a curtain hangs only from a curtain rail (korniş) on its wall.
+          if (!railAt(scene.curtainRails, p.item.wallIndex, along)) {
+            issues.push({
+              code: 'CURTAIN_NOT_ON_RAIL',
+              severity: 'BLOCK',
+              itemIds: [p.id],
+              message: 'A curtain can only hang from a curtain rail. Add one over the window first.',
             });
           }
         }
@@ -424,7 +594,7 @@ export function validateScene(
     // Column / interior wall (BLOCK, task 40): they reach from the floor to the ceiling, so nothing —
     // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
     // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
-    if (productKind(p.dims) !== 'rug') {
+    if (productKind(p.dims, p.anchor) !== 'rug') {
       const hit = structures.find((s) => convexPolygonsOverlap(p.corners, s.corners));
       if (hit) {
         issues.push({
@@ -437,7 +607,7 @@ export function validateScene(
     }
 
     // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.
-    if (p.anchor === 'FLOOR' && productKind(p.dims) !== 'rug') {
+    if (p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug') {
       let inArc = false;
       for (const arc of doorArcs) {
         if (convexPolygonsOverlap(p.corners, arc.poly)) {
@@ -469,14 +639,49 @@ export function validateScene(
     }
   }
 
+  // More than four positive-depth guests on one root: one host-level BLOCK marking the host and all of
+  // them (ascending id, whatever the item order); the saved scene never demotes a single sink by id.
+  const recessedHosts = new Map<string, string[]>();
+  const overflowHosts = new Set<string>();
+  for (const r of recessed) recessedHosts.set(r.hostId, [...(recessedHosts.get(r.hostId) ?? []), r.id]);
+  for (const [hostId, ids] of recessedHosts)
+    if (ids.length > RECESS_MAX_CUTOUTS) {
+      overflowHosts.add(hostId);
+      issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [hostId, ...[...ids].sort()],
+        message: 'This supporting surface has more recessed items than it can show.',
+        details: { reason: 'cutout-limit' },
+      });
+    }
+  const recessedById = new Map(recessed.map((r) => [r.id, r]));
+
+  // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
+  // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
+  // recessed guest keeps this single warning.
+  const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
+  for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
+    const a = guests[i]!, b = guests[j]!;
+    if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
+    const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
+    if (ra && rb) {
+      // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
+      // the output (quadratic) without adding information.
+      if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
+        issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
+          message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
+    } else if (convexPolygonsOverlap(a.corners, b.corners))
+      issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
+        message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
+  }
+
   // Pairwise overlaps (WARNING) — floor-anchored items only (a chandelier above a table is not an overlap).
   const floorItems = placed.filter((p) => p.anchor === 'FLOOR');
   for (let i = 0; i < floorItems.length; i++) {
     for (let j = i + 1; j < floorItems.length; j++) {
       const a = floorItems[i]!,
         b = floorItems[j]!;
-      const ka = productKind(a.dims);
-      const kb = productKind(b.dims);
+      const ka = productKind(a.dims, a.anchor);
+      const kb = productKind(b.dims, b.anchor);
       // Rugs lie under everything.
       if (ka === 'rug' || kb === 'rug') continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
@@ -501,7 +706,7 @@ export function validateScene(
         message: 'Two items overlap.',
       });
     }
-    if (productKind(floorItems[i]!.dims) === 'rug') continue;
+    if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {
         issues.push({
@@ -544,7 +749,7 @@ export function validateScene(
   // Walkway (WARNING): a continuous path ≥ walkwayWidth from the entrance door to every other opening.
   if (!opt.skipWalkway) {
     const obstacles = [
-      ...floorItems.filter((p) => productKind(p.dims) !== 'rug').map((p) => p.corners),
+      ...floorItems.filter((p) => productKind(p.dims, p.anchor) !== 'rug').map((p) => p.corners),
       ...captured.map((c) => c.corners),
       ...structures.map((s) => s.corners),
     ];

@@ -20,10 +20,7 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
-    "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
-    "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
-    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
-    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı.",
+    "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
     "VENDOR_MEMBERSHIP_ENDED": "Artık bu satıcının ekibinde değilsin; oturumun kapatıldı.",
     "NOT_FOUND": "Bulunamadı. Silinmiş olabilir ya da görme yetkin yok.",
     "FORBIDDEN": "Bu işlem için yetkin yok.",
@@ -36,6 +33,10 @@
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
+    "ASSET_NOT_EDITABLE": "Bu sürümün gömme derinliği artık düzenlenemez.",
+    "ASSET_REVISION_STALE": "Bu sürüm sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
+    "RECESS_INVALID": "Gömme derinliği bu modele uymuyor (dikdörtgen kenar ve ölçülen yükseklik gerekir).",
+    "RULE_REVISION_STALE": "Bu kategori kuralı sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
     "ASSET_FORMAT": "Model dosyası GLB, glTF, OBJ, FBX veya USDZ olmalı.",
     "IMAGE_REQUIRED": "Yayınlamak için en az bir fotoğraf ekle.",
     "IMAGE_INVALID": "Dosya geçerli bir görsel değil.",
@@ -79,7 +80,11 @@
     "PASSWORD_UNCHANGED": "Yeni şifre eskisiyle aynı olamaz.",
     "TEMPLATE_UNKNOWN": "Oda şablonu bulunamadı.",
     "PLACEMENT_BLOCKED": "Bazı ürünler duvara, kapıya veya başka bir ürüne çakışıyor.",
-    "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile."
+    "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile.",
+    "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
+    "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
+    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
   },
   "planNames": {
     "user_free": "Ücretsiz",
@@ -107,8 +112,7 @@
   },
   "app": {
     "name": "Renoda",
-    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
-    "notASeller": "Renoda ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör."
   },
   "nav": {
     "discover": "Keşfet",
@@ -116,7 +120,9 @@
     "rooms": "Odalarım",
     "favorites": "Favorilerim",
     "messages": "Mesajlar",
-    "profile": "Profil"
+    "profile": "Profil",
+    "vendorPortal": "Satıcı Paneli",
+    "admin": "Yönetim"
   },
   "location": {
     "choose": "Konum seç",
@@ -222,7 +228,8 @@
     "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
-    "privacyShort": "Gizlilik"
+    "privacyShort": "Gizlilik",
+    "credits": "Lisanslar ve katkılar"
   },
   "plans": {
     "title": "Planını seç",
@@ -687,7 +694,13 @@
       "activity": {
         "active": "Aktif",
         "idle": "Pasif"
-      }
+      },
+      "title": "Satıcı başvuruları",
+      "reason": "Gerekçe (başvurana iletilir)",
+      "approve": "Onayla",
+      "reject": "Reddet",
+      "suspend": "Askıya al",
+      "reasonRequired": "Önce gerekçe yaz."
     },
     "vendorReview": {
       "loadingTitle": "Vendor",
@@ -878,13 +891,18 @@
         "all": "Tümü",
         "product": "Ürün yorumları",
         "store": "Mağaza yorumları",
+        "customer": "Müşteri şikayetleri",
         "ai": "AI çıktıları",
         "high": "Yüksek öncelik ({{hours}} sa+)"
       },
       "listTitle": "İnceleme Bekleyenler",
       "oldestFirst": "En eski raporlar önce",
       "empty": "Açık rapor yok",
-      "emptyHint": "Vendorların raporladığı yorumlar burada görünür.",
+      "emptyHint": "Mağazaların ve müşterilerin raporladığı yorumlar burada görünür.",
+      "reporter": {
+        "VENDOR": "Mağaza",
+        "USER": "Müşteri"
+      },
       "aiEmpty": "AI çıktısı moderasyonu yok",
       "aiEmptyHint": "AI asistanı (V10/V11) henüz devrede olmadığı için raporlanacak AI çıktısı oluşmuyor.",
       "hideModal": {
@@ -896,6 +914,7 @@
         "inquired": "Mağazaya soru sordu"
       },
       "hidden": "Gizli",
+      "removed": "Kaldırıldı",
       "replyStatus": {
         "PENDING": "onay bekliyor",
         "PUBLISHED": "yayında",
@@ -915,6 +934,8 @@
         "reportCount_other": "{{count}} rapor",
         "reply": "{{vendor}} cevabı",
         "reasons": "Rapor nedenleri",
+        "reportedByUser": "Raporlayan müşteri: {{name}}",
+        "reportedByStore": "Raporlayan mağaza: {{vendor}}",
         "decision": "İnceleme kararı",
         "logged": "Her işlem admin kimliği, tarih ve gerekçeyle kaydedilir.",
         "decided": "Bu rapor karara bağlandı: {{status}}.",
@@ -924,7 +945,8 @@
           "uphold": "Raporu kabul et ve gizle",
           "dismiss": "Raporu reddet, yorum kalsın",
           "hide": "Yorumu gizle",
-          "restore": "Yorumu geri aç"
+          "restore": "Yorumu geri aç",
+          "remove": "Yorumu kalıcı olarak kaldır"
         },
         "rulePlaceholder": "Topluluk kuralı seçin",
         "notePlaceholder": "İç not ekleyin",
@@ -933,7 +955,8 @@
           "uphold": "Yorum gizlenir, puana dahil edilmez; gizleme geri alınabilir.",
           "dismiss": "Yorum yayında kalır.",
           "hide": "Yorum gizlenir, puana dahil edilmez; geri alınabilir.",
-          "restore": "Yorum yeniden yayına alınır ve puana dahil edilir."
+          "restore": "Yorum yeniden yayına alınır ve puana dahil edilir.",
+          "remove": "Yorum kalıcı olarak kaldırılır: kimse göremez, puana dahil edilmez ve geri alınamaz. Açık raporlar kabul edilmiş sayılır."
         }
       }
     },
@@ -1013,6 +1036,7 @@
         "product_restore": "Yeniden yayında",
         "asset_approve": "3D model onaylandı",
         "asset_reject": "3D model reddedildi",
+        "asset_recess_update": "Gömme derinliği güncellendi",
         "model_request_in_progress": "Model talebi başladı",
         "model_request_rejected": "Model talebi reddedildi",
         "model_request_deliver": "Model yüklendi",
@@ -1132,7 +1156,11 @@
         "dimensions": "Ürün ölçüleri",
         "materials": "Materyal bilgisi",
         "category": "Kategori eşleşmesi",
-        "placement": "Yerleşim uyumu"
+        "placement": "Yerleşim uyumu",
+        "surface": {
+          "images": "Görsel (en az 1)",
+          "dimensions": "Fiyat ve döşeme ölçüsü"
+        }
       },
       "detail": {
         "loading": "Ürün İncelemesi",
@@ -1183,7 +1211,10 @@
           "take-down": "{{name}} tüm herkese açık yüzeylerden kaldırılır; vendor e-posta ile bilgilendirilir.",
           "restore": "{{name}} yeniden görünür olur (vendor’ın kendi durumu aktifse).",
           "takeDownWarning": "Ürün arama, mağaza sayfası, editör ve kampanyalardan anında kaybolur."
-        }
+        },
+        "surfaceKind": "Yüzey malzemesi",
+        "surfaceSummary": "{{targets}} · {{price}} ₺ / {{unit}} · tekrar {{w}} × {{h}} cm",
+        "surfaceChecksNote": "Yüzey malzemesinde ölçü, malzeme ve yerleşim kontrolleri yoktur (3D model yok); fiyat, döşeme ölçüsü ve kategori (Yüzey Malzemeleri altında) kontrol edilir."
       }
     },
     "placement": {
@@ -1228,6 +1259,11 @@
       "impactValue": "{{products}} ürün · {{meshes}} proxy mesh",
       "codeNote": "Türler kodda tanımlıdır (editör ve sahne motoru kullanır); burada yeni tür eklenmez ve arşivlenmez.",
       "saved": "Kaydedildi.",
+      "carriesItems": "Bu kategorideki ürünler üst yüzeylerinde eşya taşıyabilir.",
+      "acceptsRecessed": "Bu kategorideki ürünler gömülü ürün (evye, ocak gibi) barındırabilir.",
+      "defaultRecessDepth": "Varsayılan gömme derinliği (m)",
+      "defaultRecessDepthHint": "Boş = yok. Yalnızca dikdörtgen kenarı doğrulanmış modellere uygulanır; 0,005 – 1,5 m arası.",
+      "defaultRecessInvalid": "Derinlik 0,005 ile 1,5 m arasında olmalı (ondalık için nokta veya virgül).",
       "rulesHint": "Kurala uymayan ürünler ürün incelemesinde işaretlenir.",
       "noRules": "Henüz kategori kuralı yok",
       "ruleEditor": "Kategori kuralı",
@@ -1478,7 +1514,9 @@
         "MULTI_SELECT": "Çoklu seçim",
         "NUMBER_UNIT": "Sayı + birim",
         "TEXT": "Metin"
-      }
+      },
+      "roomTypes": "Oda türleri",
+      "roomTypeCount": "{{count}} oda türü"
     },
     "showcase": {
       "title": "Vitrin Kürasyonu",
@@ -2275,6 +2313,7 @@
     }
   },
   "common": {
+    "delete": "Sil",
     "loading": "Yükleniyor…",
     "error": "Bir şeyler ters gitti.",
     "retry": "Tekrar dene",
@@ -2285,6 +2324,34 @@
     "close": "Kapat",
     "previous": "Önceki",
     "nextItem": "Sonraki"
+  },
+  "credits": {
+    "title": "Lisanslar ve katkılar",
+    "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",
+    "productTitle": "Katkılar ve lisanslar",
+    "model": "3B model",
+    "photos": "Fotoğraflar",
+    "sourcePhoto": "Kaynak fotoğraf",
+    "generatedWith": "{{name}} ile üretildi",
+    "generatorTerms": "Üretici şartları",
+    "changed": "Değiştirildi",
+    "unmodified": "Değiştirilmedi",
+    "source": "Kaynak",
+    "newTab": "yeni sekmede açılır",
+    "allCredits": "Tüm lisanslar ve katkılar",
+    "summary": "Kullanılan lisanslar",
+    "products_one": "{{count}} ürün",
+    "products_other": "{{count}} ürün",
+    "listTitle": "Ürünlere göre katkılar",
+    "filterAll": "Tüm kaynaklar",
+    "empty": "Gösterilecek kayıt yok.",
+    "error": "Katkılar yüklenemedi.",
+    "pageOf": "Sayfa {{page}} / {{pages}}",
+    "sources": {
+      "abo": "Amazon Berkeley Objects",
+      "renoda-fixture": "Renoda hazır modeller",
+      "renoda-sam3d": "Renoda Stüdyo (üretilmiş 3B)"
+    }
   },
   "health": {
     "title": "Sistem durumu",
@@ -2310,6 +2377,9 @@
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
+    "mountable": "Montelenebilir",
+    "mountableBadge": "Duvara monte",
+    "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "anchor": "Yerleşim",
     "anchors": {
@@ -2332,7 +2402,8 @@
     "openMedia": "Fotoğrafı büyüt",
     "mediaViewer": "Medya görüntüleyici",
     "addToFavorites": "Favorilere ekle",
-    "removeFromFavorites": "Favorilerden çıkar"
+    "removeFromFavorites": "Favorilerden çıkar",
+    "surfaceBadge": "Yüzey üstü"
   },
   "favorites": {
     "title": "Favorilerim",
@@ -2520,9 +2591,7 @@
     "captureSoon": "LiDAR ile oda taraması telefonda yakında."
   },
   "editor": {
-    "roomFieldsReset": "Oda değişti; alanlar yenilendi.",
-    "conflictReloadHint": "Güncel odayı görmek için sayfayı yenile.",
-    "draftOpeningCancelled": "Duvar kaldırıldığı için kaydedilmemiş kapı veya pencere iptal edildi.",
+    "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
     "addProduct": "Ürün ekle",
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",
@@ -2576,6 +2645,14 @@
     "addLamp": "Katalogdan bir lamba ekleyin.",
     "lightOnOff": "{{name}} ışığı aç/kapat",
     "toggleLight": "Işığı aç/kapat",
+    "glowOnly": "sadece parlıyor",
+    "allLamps": "Tüm lambalar",
+    "allLampsOnOff": "Tüm lambaları aç/kapat",
+    "lampPriorityHint": "{{total}} açık lambadan yalnızca {{slots}} tanesi gerçekten ışık verir. Sıra: önce “Öncelikli gölge kaynağı” olarak seçtiğiniz lamba, sonra avize, sarkıt ve tavan lambası, spot, lambader, masa lambası, aplik ve LED şerit; aynı türde odanın merkezine en yakın olan önce gelir. Diğerleri yalnızca parlar.",
+    "lightState": {
+      "lit": "ışık veriyor",
+      "off": "kapalı"
+    },
     "on": "Açık",
     "off": "Kapalı",
     "brightness": "Parlaklık",
@@ -2618,6 +2695,19 @@
     "dragToolbar": "Araç çubuğunu sürükle",
     "replace": "Değiştir",
     "replaceProduct": "Ürünü değiştir",
+    "mount": {
+      "label": "Yerleşim",
+      "floor": "Zemine koy",
+      "wall": "Duvara monte et",
+      "floorShort": "Zemin",
+      "wallShort": "Duvar",
+      "noWall": "Odada bu ürün için yeterince uzun bir duvar yok.",
+      "notOffered": "Artık önerilmiyor",
+      "lowerToFloor": "Zemine indir",
+      "tooDeep": "Bu ürün duvara monte edilemeyecek kadar derin; zeminde durmalı.",
+      "tooTall": "Bu ürün duvara monte edilemeyecek kadar yüksek; tavanla arasında en az 60 cm boşluk kalmalı.",
+      "needsVariant": "Bu ürünün duvara monte edilebilen (ayaksız) bir sürümü henüz yok; şimdilik yalnızca üstüne koyabilirsiniz."
+    },
     "delete": "Kaldır",
     "resetView": "Görünümü sıfırla",
     "undo": "Geri al",
@@ -2627,9 +2717,16 @@
       "enter": "Odada gez",
       "exit": "Turdan çık",
       "hintTitle": "Odada gezinti",
-      "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Q/E dön · R başa dön · Esc çık · Ekran kontrolleri de çalışır",
-      "touchHint": "Yürümek için joystick'i kullan, bakmak için odayı sürükle · Dönüş düğmelerini kullan · Esc ile çık",
+      "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Z/C dön · R başa dön · Esc duraklat · Q çık · Ekran kontrolleri de çalışır",
+      "touchHint": "Yürümek için joystick'i kullan, bakmak için odayı sürükle · Dönüş düğmelerini kullan · Çıkmak için Turdan çık",
       "clickToLook": "Bakmak için tıkla",
+      "dragToLook": "Bakmak için sürükle",
+      "keysLocked": "Esc: duraklat · Q: çık",
+      "keysFree": "Esc: çık · Q: çık",
+      "pauseTitle": "Yürüyüş duraklatıldı",
+      "pauseBody": "Fare imleci yeniden serbest. Bakmaya devam edebilir ya da yürüyüşten çıkabilirsin.",
+      "resume": "Devam et",
+      "leave": "Yürüyüşten çık",
       "joystick": "Hareket joystick'i",
       "keyboardNote": "WASD ve ok tuşlarıyla da hareket edebilirsin",
       "turnLeft": "Sola dön",
@@ -2639,7 +2736,7 @@
     "openings": "Kapı & pencere",
     "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
     "addOpening": "+ Ekle",
-    "addOpeningPickWall": "Hangi duvara eklensin?",
+    "addOpeningPickWall": "Türünü seçin, sonra odada eklenecek duvara tıklayın.",
     "addOpeningConfirm": "Ekle",
     "addOpeningCancel": "Vazgeç",
     "addOpeningNoRoom": "Bu duvarda yer yok.",
@@ -2763,7 +2860,6 @@
     "measurementsDimensions": "Ürün boyutları",
     "measurementsSpacing": "Ürün aralıkları",
     "catalog": "Katalog",
-    "decor": "Dekorasyon",
     "backToRooms": "Odalarım'a dön",
     "tools": "Araçlar",
     "dimensions": "Ölçüler",
@@ -2773,6 +2869,7 @@
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
+    "roomNameSaved": "Kaydedildi",
     "roomNameInvalid": "Oda adı 1–80 karakter olmalıdır.",
     "raisedArea": {
       "title": "Yükseltilmiş alan",
@@ -2876,13 +2973,17 @@
         "STRUCTURE_BLOCKS_OPENING": "Bir kapıyı veya pencereyi kapatıyor.",
         "STRUCTURE_DOOR_SWING": "Bir kapının açılma alanında kalıyor.",
         "STRUCTURE_SCHEMA": "Ölçüler geçersiz."
-      }
+      },
+      "material": "Renk / malzeme",
+      "materialReset": "Varsayılana dön"
     },
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
       "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
       "STEP_STRADDLE": "Bu eşya iki zemin seviyesinin üzerine taşıyor.",
       "ANCHOR_SURFACE": "Bu eşya uygun bir yüzeye yerleştirilmeli.",
+      "SURFACE_HOST_NO_LONGER_ALLOWED": "Bu kayıtlı yüzey artık yeni eşya taşımaya uygun değil; mevcut ilişki korunabilir.",
+      "ANCHOR_NO_LONGER_ALLOWED": "Bu eşyanın kayıtlı yerleşimi artık kategorisinde sunulmuyor; kalabilir ama yeni eşyalar böyle yerleştirilemez.",
       "DOOR_SWING": "Bu eşya kapının açılmasını engelliyor.",
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",
       "WALKWAY_CLEARANCE": "Girişten {{count}} açıklığa giden yol {{width}} m'den dar.",
@@ -2893,8 +2994,97 @@
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
       "CURTAIN_NOT_ON_WINDOW": "Bu perde, penceresi olan bir duvarda değil.",
-      "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
+      "WALL_ITEM_DETACHED": "Bu duvar eşyası duvardan {{gap}} m uzakta duruyor; duvara yeniden monte edin.",
+      "WALL_TOO_SHORT": "Bu eşya ({{width}} m) bulunduğu duvardan ({{length}} m) geniş. Eşya silinmedi; duvarı uzatın veya eşyayı başka bir duvara taşıyın.",
+      "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
+      "CURTAIN_NOT_ON_RAIL": "Perde yalnızca kornişe takılabilir. Önce pencerenin kartından korniş ekleyin."
     },
+    "addLightingProduct": "Aydınlatma ürünü ekle",
+    "surface": {
+      "hoverHost": "Vurgulanan bir yüzey seçin",
+      "noHost": "Bu ürünü koyabileceğiniz bir yüzey yok — önce masa, sehpa veya dolap ekleyin",
+      "prompt": "Ürünün üstüne konacağı mobilyayı seçin: üstüne veya gövdesine tıklayın. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
+      "mount": "Yüzeye koy",
+      "short": "Yüzey",
+      "repick": "Yüzeye yeniden yerleştir",
+      "footprint": "Eşya yüzeye sığmıyor",
+      "hole": "Bu noktada boşluk var",
+      "uneven": "Yüzey düz değil",
+      "geometry": "Bu yüzey bu ürünü taşıyamaz",
+      "no-support": "Bu noktada destek yok",
+      "bundleRefused": "Setteki bazı eşyalar yerleştirilemediği için set eklenemedi",
+      "replaceRefused": "Yeni ürün bu yüzeye sığmıyor",
+      "rotationRefused": "Bu açıda ürün yüzeyden taşar",
+      "nested": "Üzerinde eşya taşıyan ürün başka bir yüzeye konamaz",
+      "deleteTitle": "Ürünü sil",
+      "deleteGuests": "Üzerindeki {{count}} eşya da silinecek",
+      "place": "Yerleştir",
+      "previous": "Önceki yüzey",
+      "next": "Sonraki yüzey",
+      "tapHost": "Bir mobilyanın üstüne veya gövdesine dokunun",
+      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın."
+    },
+    "recess": {
+      "noHost": "Bu gömme ürünü alabilecek bir tezgâh yok. Önce gömme ürün kabul eden bir tezgâh veya mutfak/lavabo dolabı ekleyin.",
+      "noSpot": "Bu tezgâhlarda ürün için boş yer yok: ürün her kenardan en az 3 cm içeride ve diğer gömme ürünlerden ayrı durmalı. Yer açın veya başka bir tezgâh ekleyin.",
+      "renderUnsupported": "Bu gömme ürünün bir kısmı gösterilemedi, bu yüzden yerine yer tutucu kutu çiziliyor. Tasarımın kendisi değişmedi.",
+      "overflowLimit": "Bu yüzeyde en fazla 4 açıklık gösterilebilir; diğerleri tasarımda durur ama çizilmez.",
+      "reasons": {
+        "depth": "Bu ürünün gömme derinliği eksik veya geçersiz, bu yüzden gömülemiyor. Başka bir ürün seçin.",
+        "shape": "Bu ürünün kenarı dikdörtgen olmadığı için gömülemiyor.",
+        "margin": "Tezgâhın kenarından en az 3 cm içeri alın.",
+        "clearance": "Tezgâh bu ürünün bu kadar gömülmesi için çok ince. Daha kalın bir tezgâh veya başka bir ürün seçin.",
+        "hostDisabled": "Bu yüzey gömme ürün kabul etmiyor. Bir tezgâh veya mutfak/lavabo dolabı seçin.",
+        "wallHost": "Duvara monte dolaba gömme ürün konamaz. Zeminde duran bir tezgâh seçin.",
+        "overlap": "Gömme ürünler üst üste biniyor. Açıklıkları birbirine değmeyecek şekilde birini kaydırın.",
+        "size": "Bu ürünün açıklığı çok küçük kalacağı için gömülemiyor. Başka bir ürün seçin.",
+        "limit": "Bir tezgâhta en fazla 4 açıklık gösterilebilir. Birini kaldırın veya başka bir yüzey seçin.",
+        "height": "Ürünün yüksekliği artık tezgâhına uymuyor. Taşıyın veya tasarımı yeniden yükleyerek hizalayın.",
+        "support": "Burada yeterli düz tezgâh yok. Başka bir noktaya taşıyın.",
+        "host": "Bu ürün geçerli bir tezgâha bağlı değil. Ona yeniden bir yüzey seçin."
+      }
+    },
+    "pickWallForOpeningPrompt": "Kapının/pencerenin ekleneceği duvara tıklayın",
+    "surfaceProducts": {
+      "source": "Malzeme kaynağı",
+      "library": "Kütüphane",
+      "catalog": "Katalog",
+      "returnToLibrary": "Kütüphaneye dön",
+      "unavailable": "Ürün artık satışta değil",
+      "search": "Yüzey malzemesi ara",
+      "variants": "Ürün seçenekleri",
+      "empty": "Bu yüzey için ürün bulunamadı.",
+      "costGroup": "Zemin, duvar ve tavan",
+      "structureCount_one": "{{count}} kolon/iç duvar",
+      "structureCount_other": "{{count}} kolon/iç duvar"
+    },
+    "openingProducts": {
+      "replace": "Ürünle değiştir",
+      "remove": "Ürünü kaldır",
+      "current": "Ürün",
+      "noneFit": "Bu ölçüye uyan ürün yok. Aşağıdan birini seçerseniz açıklık o ürünün ölçüsüne getirilir.",
+      "othersResize": "Ölçüsü farklı olanlar: seçerseniz açıklık ürünün ölçüsüne getirilir.",
+      "empty": "Katalogda bu türde ürün yok."
+    },
+    "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
+    "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
+    "spotRecess": "Tavana gömme (cm)",
+    "curtainRail": {
+      "add": "Korniş ekle",
+      "remove": "Kornişi kaldır",
+      "length": "Korniş uzunluğu (cm)",
+      "has": "Bu pencerenin kornişi var."
+    },
+    "doorSwing": {
+      "title": "Açılış yönü",
+      "none": "Yok",
+      "open": "Kapıyı aç",
+      "close": "Kapıyı kapat"
+    },
+    "share": "Paylaş",
+    "roomFieldsReset": "Oda değişti; alanlar yenilendi.",
+    "conflictReloadHint": "Güncel odayı görmek için sayfayı yenile.",
+    "draftOpeningCancelled": "Duvar kaldırıldığı için kaydedilmemiş kapı veya pencere iptal edildi.",
     "scanned": "Taranan",
     "selectedScanned": "Seçildi: {{name}}, taranan",
     "hideCaptured": "Gizle",
@@ -2943,6 +3133,7 @@
     }
   },
   "messages": {
+    "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
     "emptyVendor": "Henüz soru gelmedi.",
     "you": "Sen",
@@ -2991,7 +3182,8 @@
     "resend": "Gelmedi mi? Tekrar gönder",
     "resent": "Yeni bir bağlantı gönderdik. Gelen kutunu kontrol et.",
     "sentBodyGeneric": "Bu e-posta ile bir hesap varsa sıfırlama bağlantısı gönderildi.",
-    "requestNew": "Yeni bağlantı iste"
+    "requestNew": "Yeni bağlantı iste",
+    "notAvailable": "Şifre sıfırlama henüz aktif değil; ekibimiz e-posta ile yardımcı olur."
   },
   "reset": {
     "title": "Yeni şifre belirle",
@@ -3232,6 +3424,7 @@
     "issues": {
       "E_SKU_REQUIRED": "SKU boş",
       "E_SKU_DUPLICATE": "SKU dosyada tekrar ediyor",
+      "E_PRODUCT_KIND_UNSUPPORTED": "Bu CSV aktarımı yüzey ürünlerini desteklemiyor.",
       "E_STOCK_INVALID": "Stok 0 veya daha büyük bir tam sayı olmalı",
       "E_MIN_STOCK_INVALID": "Minimum stok geçersiz",
       "E_LEAD_TIME_INVALID": "Hazırlık süresi 0–365 gün olmalı",
@@ -3248,6 +3441,30 @@
       "E_DIMENSION_INVALID": "Ölçü 1–2000 cm olmalı",
       "W_VARIANT_STOCK_ONLY": "Bu SKU bir varyanta ait; yalnızca stok bilgisi uygulanır",
       "W_PRICE_CHANGE_LARGE": "Fiyat %50’den fazla değişiyor"
+    }
+  },
+  "assetRecess": {
+    "title": "Gömme derinliği",
+    "hint": "Modelin tabanından (alt-orta) gömülü kenarın altına, metre cinsinden.",
+    "current": "Kayıtlı: {{value}}",
+    "inherit": "Kategori varsayılanını devral",
+    "ordinary": "Sıradan ürün (0, gömülmez)",
+    "recessed": "Gömülü",
+    "depth": "Derinlik (m)",
+    "rectangle": "Modelin kenarı dikdörtgen (flanş); doğruladım",
+    "rectangleHint": "Yuvarlak veya oval ürünler bu onay olmadan gömülmez.",
+    "boundsHint": "Ölçülen model yüksekliği {{height}} m; derinlik bundan küçük olmalı.",
+    "noBounds": "Ölçülen yükseklik yok; gömme derinliği kaydedilemez.",
+    "invalidDepth": "Derinlik 0,005 ile 1,5 m arasında ve model yüksekliğinden küçük olmalı (ondalık için nokta veya virgül).",
+    "needsRectangle": "Gömmek için dikdörtgen kenarı onaylamalısın.",
+    "reset": "Geri al",
+    "saved": "Kaydedildi.",
+    "adminOnly": "Bu sürümün gömme derinliğini yalnızca admin değiştirir.",
+    "noPermission": "Hesabın şu anda model düzenleyemiyor.",
+    "summary": {
+      "inherit": "devralınır",
+      "ordinary": "sıradan (0)",
+      "recessed": "{{depth}} m, dikdörtgen"
     }
   },
   "vendorModel": {
@@ -3986,6 +4203,8 @@
     "name": "Mağaza adı",
     "imageHint": "JPG, PNG veya WebP · 8 MB'a kadar",
     "contact": "İletişim bilgileri",
+    "inquiry": "Mesaj alma (Satıcıya sor)",
+    "inquiryOff": "Müşteriler size yeni mesaj gönderemez.",
     "email": "Destek e-postası",
     "phone": "Telefon",
     "website": "Web sitesi",
@@ -4187,5 +4406,163 @@
     "loading": "3D model yükleniyor…",
     "error": "3D önizleme yüklenemedi.",
     "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
+  },
+  "roomType": {
+    "LIVING": "Oturma odası",
+    "DINING": "Yemek odası",
+    "KITCHEN": "Mutfak",
+    "BEDROOM": "Yatak odası",
+    "KIDS": "Çocuk/oyun odası",
+    "BATHROOM": "Banyo",
+    "WC": "WC",
+    "HALLWAY": "Antre/hol",
+    "STUDY": "Çalışma odası",
+    "LAUNDRY": "Çamaşır odası",
+    "OUTDOOR": "Balkon/bahçe",
+    "OFFICE": "Ofis",
+    "RETAIL": "Mağaza"
+  },
+  "reviews": {
+    "title": {
+      "product": "Yorumlar",
+      "store": "Mağaza değerlendirmeleri"
+    },
+    "count_one": "{{count}} yorum",
+    "count_other": "{{count}} yorum",
+    "stars_one": "{{count}} yıldız",
+    "stars_other": "{{count}} yıldız",
+    "empty": {
+      "product": "Bu ürün için henüz yorum yok.",
+      "store": "Bu mağaza için henüz değerlendirme yok."
+    },
+    "signIn": "Yorum yazmak için giriş yap",
+    "edited": "düzenlendi",
+    "reply": "Mağazanın cevabı",
+    "form": {
+      "write": {
+        "product": "Yorum yaz",
+        "store": "Mağazayı değerlendir"
+      },
+      "rating": "Puanın",
+      "body": {
+        "product": "Ürün hakkındaki yorumun",
+        "store": "Mağaza hakkındaki yorumun"
+      },
+      "save": "Kaydet",
+      "created": "Yorumun yayınlandı.",
+      "updated": "Yorumun güncellendi."
+    },
+    "mine": {
+      "title": "Senin yorumun",
+      "edit": "Düzenle",
+      "delete": "Sil",
+      "confirmDelete": "Yorumun kalıcı olarak silinsin mi?",
+      "deleted": "Yorumun silindi.",
+      "hidden": "Bu yorum bir moderatör tarafından gizlendi; başkaları göremiyor ve düzenlenemiyor. İstersen silebilirsin.",
+      "removed": "Bu yorum topluluk kurallarına aykırı bulunduğu için kaldırıldı."
+    },
+    "report": {
+      "open": "Şikayet et",
+      "reason": "Şikayet nedeni",
+      "hint": "Moderatörler yorumu inceleyip karar verir. En az 5 karakter.",
+      "send": "Şikayeti gönder",
+      "sent": "Şikayetin moderatörlere iletildi."
+    },
+    "errors": {
+      "REVIEW_NOT_ELIGIBLE": "Yorum yazabilmek için ürünü bir tasarıma yerleştirmiş ya da mağazaya soru sormuş olmalısın.",
+      "REVIEW_EXISTS": "Bunu zaten değerlendirdin; mevcut yorumunu düzenleyebilirsin.",
+      "REVIEW_MODERATED": "Bu yorum moderatör kararıyla gizlendi ya da kaldırıldı, düzenlenemez.",
+      "REPORT_EXISTS": "Bu yorumu zaten şikayet ettin; karar bekleniyor.",
+      "REPORT_OWN_REVIEW": "Kendi yorumunu şikayet edemezsin."
+    }
+  },
+  "surfaceProducts": {
+    "kind": "Ürün türü",
+    "OBJECT": "Eşya",
+    "SURFACE": "Yüzey malzemesi",
+    "targets": "Uygulanacak yüzeyler",
+    "FLOOR": "Zemin",
+    "WALL": "Duvar",
+    "CEILING": "Tavan",
+    "priceUnit": "Fiyat birimi",
+    "litre": "litre",
+    "unitPrice": "Fiyat (₺ / {{unit}})",
+    "repeatWidth": "Tekrar genişliği (cm)",
+    "repeatHeight": "Tekrar yüksekliği (cm)",
+    "paintHex": "Boya rengi",
+    "paintCode": "Marka renk kodu",
+    "coverage": "Kaplama (m²/litre)",
+    "coats": "Kat sayısı",
+    "color": "Renk haritası",
+    "normal": "Normal haritası",
+    "roughness": "Pürüzlülük haritası",
+    "remove": "Kaldır",
+    "saveFirst": "Dokuları yüklemek için önce taslağı kaydedin.",
+    "uploadError": "Doku değiştirilemedi. Etkin ürünün renk haritası kaldırılamaz.",
+    "operation": "Açılış türü",
+    "frameNote": "Genişlik × yükseklik, çerçeve dahil ölçüdür. Derinlik çerçeve derinliğidir.",
+    "SINGLE_LEAF": "Tek kanat",
+    "DOUBLE_LEAF": "Çift kanat",
+    "SLIDING": "Sürgülü",
+    "FIXED": "Sabit",
+    "TILT_TURN": "Çift açılım",
+    "kindLocked": "Ürün türü, ürün oluşturulduktan sonra değiştirilemez."
+  },
+  "share": {
+    "tabs": {
+      "link": "Bağlantı",
+      "invite": "Hesaba kopya",
+      "image": "Görüntü"
+    },
+    "expiry": "Geçerlilik",
+    "forever": "Süresiz",
+    "days_one": "{{count}} gün",
+    "days_other": "{{count}} gün",
+    "createLink": "Bağlantı oluştur",
+    "createInvite": "Davet oluştur",
+    "oneTime": "Bağlantı yalnızca oluşturulduğunda gösterilir. Şimdi kopyalayın.",
+    "inviteInfo": "Davet 7 gün geçerlidir ve yalnızca bir kez kullanılabilir.",
+    "unsaved": "Bu bağlantı ve davet son kaydedilen sürümü paylaşır. Kaydedilmemiş değişiklikler dahil değildir.",
+    "url": "Paylaşım bağlantısı",
+    "copy": "Kopyala",
+    "copied": "Bağlantı kopyalandı",
+    "existing": "Mevcut paylaşımlar",
+    "expires": "Son kullanım: {{date}}",
+    "status": {
+      "active": "Aktif",
+      "expired": "Süresi doldu",
+      "revoked": "Kaldırıldı",
+      "used": "Kullanıldı"
+    },
+    "revoke": "Kaldır",
+    "cancelInvite": "İptal",
+    "linkLimit": "Bu tasarımda en fazla 20 aktif bağlantı olabilir. Önce bir bağlantıyı kaldırın.",
+    "inviteLimit": "Bu tasarımda en fazla 20 aktif davet olabilir. Önce bir daveti iptal edin.",
+    "error": "Paylaşım yüklenemedi. Lütfen tekrar deneyin.",
+    "retry": "Tekrar dene",
+    "invalid": "Bu bağlantı geçersiz ya da kaldırılmış",
+    "home": "Ana sayfaya dön",
+    "readOnly": "Salt okunur",
+    "designYourRoom": "Kendi odanı tasarla",
+    "myRooms": "Odalarım",
+    "productLink": "Ürüne git",
+    "imageInfo": "Görüntü, geçerli 3D görünümünü ve kaydedilmemiş değişiklikleri içerir.",
+    "image3dOnly": "Görüntü paylaşımı yalnızca 3D görünümlerde çalışır.",
+    "shareImage": "Görüntü olarak paylaş"
+  },
+  "invite": {
+    "title": "Tasarımı hesabınıza kopyalayın",
+    "room": "Oda: {{name}}",
+    "items_one": "{{count}} ürün",
+    "items_other": "{{count}} ürün",
+    "accept": "Hesabıma kopyala",
+    "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
+    "ownDesign": "Bu tasarım zaten sizin",
+    "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
+    "rooms": "oda",
+    "designs": "tasarım",
+    "placements": "yerleştirilmiş ürün",
+    "plans": "Planları karşılaştır",
+    "accepted": "Tasarım hesabınıza kopyalandı"
   }
 }

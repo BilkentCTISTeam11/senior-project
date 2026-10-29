@@ -1,6 +1,7 @@
 import {
   Bell,
   CreditCard,
+  FileText,
   LifeBuoy,
   LogOut,
   MessageSquare,
@@ -57,6 +58,12 @@ export function ProfilePage() {
           className="mt-4 inline-block text-sm text-ink-700 underline-offset-2 hover:underline"
         >
           {t('profile.help')}
+        </Link>
+        <Link
+          to="/credits"
+          className="mt-2 block text-sm text-ink-700 underline-offset-2 hover:underline"
+        >
+          {t('profile.credits')}
         </Link>
       </div>
     );
@@ -127,6 +134,11 @@ export function ProfilePage() {
 
       <ListGroup>
         <ListRow icon={<LifeBuoy className="size-4" />} title={t('profile.help')} to="/support" />
+        <ListRow
+          icon={<FileText className="size-4" />}
+          title={t('profile.credits')}
+          to="/credits"
+        />
       </ListGroup>
 
       <Button
@@ -140,7 +152,6 @@ export function ProfilePage() {
         <LogOut className="size-4" aria-hidden />
         {t('auth.signOut')}
       </Button>
-      <p className="text-center text-xs text-ink-500">{t('app.notASeller')}</p>
     </div>
   );
 }

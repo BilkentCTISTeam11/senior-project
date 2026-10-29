@@ -1,6 +1,7 @@
 # Production composition for the single VPS (CON-10, NFR-MNT-05).
 #   docker compose -f infra/docker-compose.prod.yml --env-file .env.production up -d
-# Images are built by CI and pushed to GHCR; the deploy workflow pulls them and restarts.
+# The images are meant to come from GHCR, but no workflow publishes them yet (docs/ops/deploy.md).
+# The demo on the ai-server layers docker-compose.tunnel.yml on top and builds them on the host.
 
 name: keyif-prod
 
@@ -33,6 +34,43 @@ services:
     env_file: ${ENV_FILE:-.env.production}
     working_dir: /app/api
     command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  importer:
+    # CV2-05h: one-off catalogue importer (seed import, docs/tasks/catalog/CV2-05h-ops-runbook.md). Profile `ops`, so
+    # `up` never starts it; run it only through infra/catalog-import.sh (never with this file alone: its image tag falls back to an
+    # unpinned `latest` without the revision label), which derives IMAGE_TAG from the checkout, checks the
+    # image revision, mounts the bundle read-only and runs as the operator's uid. It gets exactly the settings the `live`
+    # profile reads (not the JWT, mail or tunnel secrets that env_file would add) and no writable filesystem.
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    profiles: ['ops']
+    entrypoint: ['node', '/app/worker/dist/catalog-import/cli.js']
+    command: ['verify', '--self-check']
+    working_dir: /app/worker
+    environment:
+      NODE_ENV: production
+      HOME: /tmp
+      DATABASE_URL: ${DATABASE_URL:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      ASSET_PUBLIC_URL: ${ASSET_PUBLIC_URL:-}
+      # The `live` profile also demands this explicit switch; the wrapper sets it, a plain `up` never does.
+      CATALOG_IMPORT_LIVE: ${CATALOG_IMPORT_LIVE:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -90,19 +128,41 @@ services:
     restart: unless-stopped
 
   backup:
-    # NFR-REL-05: nightly pg_dump to the S3 bucket (R2). Restore: see docs/ops/restore.md
+    # NFR-REL-05: daily pg_dump to a separate private bucket (R2). The asset bucket is public through
+    # its custom domain, so backups never go there. The backup token lives in .env.backup, which only
+    # this service loads. Restore: docs/ops/deploy.md, "Backups and restore".
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/postgres:latest
-    env_file: ${ENV_FILE:-.env.production}
+    env_file:
+      - ${ENV_FILE:-.env.production}
+      - path: ${BACKUP_ENV_FILE:-.env.backup}
+        required: false
+    init: true
     entrypoint: ['/bin/sh', '-c']
     command:
       - |
-        apt-get update -qq && apt-get install -y -qq curl unzip >/dev/null && \
-        curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/aws.zip && unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install >/dev/null; \
-        while true; do \
-          f=/tmp/keyif-$(date +%Y%m%d-%H%M).sql.gz; \
-          pg_dump "$$DATABASE_URL" | gzip > "$$f" && \
-          AWS_ACCESS_KEY_ID=$$S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$$S3_SECRET_ACCESS_KEY aws --endpoint-url "$$S3_ENDPOINT" s3 cp "$$f" "s3://$$S3_BUCKET/backups/$$(basename $$f)" && rm -f "$$f"; \
-          sleep 86400; \
+        umask 077
+        fail() { echo "backup: $$*" >&2; sleep 3600; exit 1; }
+        [ -n "$${BACKUP_S3_BUCKET:-}" ] || fail "BACKUP_S3_BUCKET is not set (infra/.env.backup), no backups are taken"
+        [ "$$BACKUP_S3_BUCKET" != "$${S3_BUCKET:-}" ] || fail "BACKUP_S3_BUCKET must not be the public asset bucket"
+        [ -n "$${BACKUP_S3_ACCESS_KEY_ID:-}" ] && [ -n "$${BACKUP_S3_SECRET_ACCESS_KEY:-}" ] || fail "BACKUP_S3_ACCESS_KEY_ID/BACKUP_S3_SECRET_ACCESS_KEY are not set"
+        [ "$$BACKUP_S3_ACCESS_KEY_ID" != "$${S3_ACCESS_KEY_ID:-}" ] || fail "the backup bucket needs its own token, not the asset token"
+        # Debian's signed awscli package (2.9), not an unverified download.
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates awscli >/dev/null || fail "apt-get failed"
+        export AWS_ACCESS_KEY_ID="$$BACKUP_S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$$BACKUP_S3_SECRET_ACCESS_KEY"
+        export AWS_DEFAULT_REGION="$${S3_REGION:-auto}"
+        endpoint="$${BACKUP_S3_ENDPOINT:-$$S3_ENDPOINT}"
+        # pg_dump rejects Prisma's ?schema=public, so the query string is dropped.
+        db_url="$${DATABASE_URL%%[?]*}"
+        while true; do
+          f=/tmp/keyif-$$(date -u +%Y%m%d-%H%M).sql.gz
+          if pg_dump --no-owner -Z 6 -d "$$db_url" -f "$$f" && \
+            aws --endpoint-url "$$endpoint" s3 cp --only-show-errors "$$f" "s3://$$BACKUP_S3_BUCKET/backups/$$(basename "$$f")"; then
+            echo "backup: uploaded backups/$$(basename "$$f")"
+          else
+            echo "backup: FAILED, retrying in 24 h" >&2
+          fi
+          rm -f "$$f"
+          sleep 86400
         done
     depends_on:
       postgres:

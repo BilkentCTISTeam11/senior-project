@@ -1,13 +1,32 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as conversion from './convert.js';
 
-const { updateAsset, putObject, query, usdz, getObject, importUsdz } = vi.hoisted(() => ({ updateAsset: vi.fn(), putObject: vi.fn(), query: vi.fn(), usdz: vi.fn(), getObject: vi.fn(), importUsdz: vi.fn() }));
+const { updateAsset, putObject, query, usdz, getObject, importUsdz, promoteAsset, assertObjectAssetTarget } = vi.hoisted(() => ({
+  updateAsset: vi.fn(), putObject: vi.fn(), query: vi.fn(), usdz: vi.fn(), getObject: vi.fn(), importUsdz: vi.fn(),
+  promoteAsset: vi.fn(), assertObjectAssetTarget: vi.fn(),
+}));
 vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), glbToUsdz: usdz, usdzToGlb: importUsdz }));
-vi.mock('./db.js', () => ({ updateAsset, promoteAsset: vi.fn(), pool: { query } }));
+vi.mock('./db.js', () => ({ updateAsset, promoteAsset, assertObjectAssetTarget, pool: { query } }));
 vi.mock('./storage.js', () => ({ putObject, getObject }));
 
+import type { AssetJob } from '@keyif/jobs';
+import * as glb from './glb.js';
+import * as convert from './convert.js';
 import { buildParametricBox } from './glb.js';
 import { handleJob, tryBuildMobileDerivative, tryBuildUsdzDerivative } from './pipeline.js';
+import { ConversionError, fullGlbObjectKey, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  assertObjectAssetTarget.mockResolvedValue(undefined);
+  updateAsset.mockResolvedValue(undefined);
+  promoteAsset.mockResolvedValue(undefined);
+  putObject.mockResolvedValue('http://example.test/generated.glb');
+  // Blender is off unless a test enables the converter.
+  usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const logger = () => ({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() });
 
 describe('mobile derivative failure', () => {
   it('logs a warning without changing a validated asset', async () => {
@@ -19,9 +38,28 @@ describe('mobile derivative failure', () => {
   });
 });
 
-import { ConversionError, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
-beforeEach(() => { vi.clearAllMocks(); });
-const logger = () => ({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() });
+describe('immutable full GLB pipeline writes', () => {
+  it.each(['process-asset', 'generate-parametric'] as const)('stores and persists the full content key for %s', async (type) => {
+    const declared = { width: 1, depth: 1, height: 1 };
+    getObject.mockResolvedValue(await buildParametricBox(declared));
+    usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
+    putObject.mockImplementation(async (key: string) => `https://cdn/${key}`);
+    const job = type === 'process-asset'
+      ? { type, assetId: 'asset', productId: 'product', declared, sourceFormat: 'GLB' as const, rawObjectKey: 'raw.glb' }
+      : { type, assetId: 'asset', productId: 'product', declared };
+    const result = await handleJob(job, logger() as never);
+    const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
+    expect(full).toBeDefined();
+    const [key, buffer, mime] = full;
+    expect(key).toBe(fullGlbObjectKey('asset', 'product', buffer));
+    expect(mime).toBe('model/gltf-binary');
+    expect(result).toMatchObject({ glbObjectKey: key, status: type === 'process-asset' ? 'ADMIN_REVIEW' : 'VALIDATED' });
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ glbObjectKey: key, glbUrl: `https://cdn/${key}` }));
+    expect(usdz).toHaveBeenCalledWith(buffer);
+    expect(query).not.toHaveBeenCalled();
+  });
+});
+
 describe('USDZ derivatives preserve the source', () => {
   it('logs conversion failure without changing asset status or any field', async () => {
     usdz.mockRejectedValue(new ConversionError('bad USDZ', 'USDZ_CONVERSION'));
@@ -51,7 +89,7 @@ describe('USDZ derivatives preserve the source', () => {
     const result = await handleJob({ type: 'process-asset', assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', sourceFormat: 'GLB', declared: { width: 1, height: 1, depth: 1 } }, logger() as never);
     expect(result.status).toBe('ADMIN_REVIEW');
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', mobileGlbUrl: null, usdzUrl: null }));
-    const uploadedFull = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
+    const uploadedFull = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect(usdz).toHaveBeenCalledWith(uploadedFull[1]);
   });
   it('still completes a validated pipeline job when USDZ fails and uses the full GLB after clearing its stale USDZ URL', async () => {
@@ -60,7 +98,7 @@ describe('USDZ derivatives preserve the source', () => {
     const result = await handleJob({ type: 'generate-parametric', assetId: 'asset', productId: 'product', declared: { width: 1, depth: 1, height: 1 } }, logger() as never);
     expect(result.status).toBe('VALIDATED');
     expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATED', 'VALIDATED']);
-    const full = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
+    const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     const mobile = putObject.mock.calls.find((call) => /\.mobile\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect(usdz).toHaveBeenCalledWith(full[1]);
     expect(usdz.mock.calls[0]![0]).not.toBe(mobile[1]);
@@ -118,9 +156,78 @@ describe('Scene Viewer mobile derivatives', () => {
     const result = await handleJob({ type: 'process-asset', assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', sourceFormat: 'GLB' }, log as never);
     expect(result.status).toBe('ADMIN_REVIEW');
     expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ hasDefaultScene: false, primitivesWithoutNormals: 1 }), expect.any(String));
-    const full = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
-    expect((await readGlb(full[1])).getRoot().getDefaultScene()).toBeTruthy();
+    const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
+    const fullDoc = await readGlb(full[1]);
+    expect(fullDoc.getRoot().getDefaultScene()).toBeTruthy();
+    expect(fullDoc.getRoot().listMeshes()[0]!.listPrimitives()[0]!.getAttribute('NORMAL')).toBeNull();
     const mobile = putObject.mock.calls.find((call) => /\.mobile\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect((await readGlb(mobile[1])).getRoot().listMeshes()[0]!.listPrimitives()[0]!.getAttribute('NORMAL')).toBeTruthy();
+  });
+});
+
+const dimensions = { width: 1, depth: 0.5, height: 0.5 };
+const jobs: AssetJob[] = [
+  { type: 'process-asset', assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', sourceFormat: 'GLB', declared: dimensions },
+  { type: 'generate-parametric', assetId: 'asset', productId: 'product', anchorType: 'FLOOR', declared: dimensions, photoUrl: 'http://example.test/photo.jpg' },
+];
+
+describe.each(jobs)('handleJob $type identity boundary', job => {
+  it.each(['missing asset/product', 'mismatched product', 'unsupported kind', 'lookup failure'])(
+    'rejects %s before status/storage/fetch/geometry/promotion', async reason => {
+      const error = new Error(reason);
+      assertObjectAssetTarget.mockRejectedValue(error);
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      const geometry = [
+        vi.spyOn(glb, 'readGlb'), vi.spyOn(glb, 'buildParametricBox'), vi.spyOn(glb, 'normalizeGlb'),
+        vi.spyOn(glb, 'writeGlb'), vi.spyOn(glb, 'inspectGlb'), vi.spyOn(glb, 'computeHeightMap'),
+        vi.spyOn(glb, 'buildMobileDerivative'), vi.spyOn(convert, 'objToGlb'),
+        vi.spyOn(convert, 'fbxToGlb'), vi.spyOn(convert, 'gltfJsonToGlb'),
+      ];
+      await expect(handleJob(job, logger() as never)).rejects.toBe(error);
+      expect(assertObjectAssetTarget).toHaveBeenCalledWith(job.assetId, job.productId);
+      for (const sideEffect of [updateAsset, getObject, putObject, promoteAsset, fetch, ...geometry]) {
+        expect(sideEffect).not.toHaveBeenCalled();
+      }
+    },
+  );
+});
+
+describe.each(jobs)('valid target $type branch failure', job => {
+  it('retains FAILED status and rethrows an actual processing failure after preflight', async () => {
+    const failure = new Error('controlled processing failure');
+    if (job.type === 'process-asset') getObject.mockRejectedValueOnce(failure);
+    else vi.spyOn(glb, 'buildParametricBox').mockRejectedValueOnce(failure);
+    // Avoid external photo access while testing the ordinary generated branch failure.
+    const input = job.type === 'generate-parametric' ? { ...job, photoUrl: undefined } : job;
+    await expect(handleJob(input, logger() as never)).rejects.toBe(failure);
+    expect(assertObjectAssetTarget).toHaveBeenCalledWith('asset', 'product');
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'CONVERTING' }));
+    expect(updateAsset).toHaveBeenLastCalledWith('asset', expect.objectContaining({ status: 'FAILED' }));
+    expect(putObject).not.toHaveBeenCalled();
+    expect(promoteAsset).not.toHaveBeenCalled();
+  });
+});
+
+describe('valid OBJECT dispatch preserves ordinary processing', () => {
+  it('processes a valid GLB into ADMIN_REVIEW with the existing mobile derivative', async () => {
+    getObject.mockResolvedValue(await glb.buildParametricBox(dimensions));
+    const result = await handleJob(jobs[0]!, logger() as never);
+    expect(result).toMatchObject({ assetId: 'asset', status: 'ADMIN_REVIEW', triangleCount: 12 });
+    expect(assertObjectAssetTarget).toHaveBeenCalledWith('asset', 'product');
+    expect(assertObjectAssetTarget.mock.invocationCallOrder[0]).toBeLessThan(updateAsset.mock.invocationCallOrder[0]!);
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', mobileGlbUrl: expect.any(String) }));
+    expect(getObject).toHaveBeenCalledWith('raw.glb');
+    expect(putObject).toHaveBeenCalledTimes(2);
+    expect(promoteAsset).not.toHaveBeenCalled();
+  });
+
+  it('generates and promotes an ordinary placeholder with the existing result shape', async () => {
+    const job: AssetJob = { type: 'generate-parametric', assetId: 'asset', productId: 'product', anchorType: 'FLOOR', declared: dimensions };
+    const result = await handleJob(job, logger() as never);
+    expect(result).toMatchObject({ assetId: 'asset', status: 'VALIDATED', triangleCount: 12 });
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'VALIDATED' }));
+    expect(promoteAsset).toHaveBeenCalledWith('asset', 'product');
+    expect(putObject).toHaveBeenCalledTimes(2);
   });
 });

@@ -462,13 +462,11 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
               className={adminControl}
             >
               <option value="">{t('admin.proxy.noCategory')}</option>
-              {(placement.data?.categories ?? [])
-                .filter((c) => !placement.data?.categories.some((child) => child.parentId === c.id))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
+              {(placement.data?.categories ?? []).filter((c) => c.isLeaf).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
             </select>
           </label>
           <label className="space-y-1 text-xs font-semibold text-ink-700">

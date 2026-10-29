@@ -27,10 +27,10 @@ describe('catalog: vendor listings and public discovery', () => {
     otherVendorToken = await loginAs(t, b.email, b.password);
 
     // Category tree for this run.
-    const root = await t.prisma.category.create({ data: { name: `Mobilya ${stamp}`, slug: `mobilya-${stamp}`, depth: 0 } });
+    const root = await t.prisma.category.create({ data: { name: `Mobilya ${stamp}`, slug: `mobilya-${stamp}`, depth: 0, roomTypes: ['OFFICE'] } });
     rootSlug = root.slug;
     const mid = await t.prisma.category.create({ data: { name: 'Oturma', slug: `oturma-${stamp}`, depth: 1, parentId: root.id } });
-    const leaf = await t.prisma.category.create({ data: { name: 'Koltuk', slug: `koltuk-${stamp}`, depth: 2, parentId: mid.id } });
+    const leaf = await t.prisma.category.create({ data: { name: 'Koltuk', slug: `koltuk-${stamp}`, depth: 2, roomTypes: ['LIVING'], parentId: mid.id } });
     leafId = leaf.id;
   });
 
@@ -141,6 +141,57 @@ describe('catalog: vendor listings and public discovery', () => {
     const root = tree.body.find((c: { slug: string }) => c.slug === rootSlug);
     expect(root.productCount).toBe(1);
     expect(root.children[0].children[0].productCount).toBe(1);
+  });
+
+  it('combines room types with category and inherits ancestor tags without sibling leakage', async () => {
+    const sibling = await t.prisma.category.create({ data: { name: 'Kitchen sibling', slug: `room-sibling-${stamp}`, parentId: (await t.prisma.category.findUniqueOrThrow({ where: { slug: rootSlug } })).id, depth: 1, roomTypes: ['KITCHEN'] } });
+    try {
+      for (const roomType of ['LIVING', 'OFFICE']) {
+        const result = await t.http().get('/api/v1/products').query({ category: rootSlug, roomType }).expect(200);
+        expect(result.body.total).toBe(1);
+      }
+      const excluded = await t.http().get('/api/v1/products').query({ category: rootSlug, roomType: 'KITCHEN' }).expect(200);
+      expect(excluded.body.total).toBe(0);
+      await t.http().get('/api/v1/products').query({ roomType: 'unknown' }).expect(400);
+      await t.http().get('/api/v1/products').query({ roomType: ['LIVING', 'KITCHEN'] }).expect(400);
+      const tree = await t.http().get('/api/v1/categories').expect(200);
+      const root = tree.body.find((c: { slug: string }) => c.slug === rootSlug);
+      expect(root.roomTypes).toEqual(['LIVING', 'KITCHEN', 'OFFICE']);
+      const middle = root.children.find((node: { slug: string }) => node.slug === `oturma-${stamp}`);
+      expect(middle.children.find((node: { id: string }) => node.id === leafId).roomTypes).toEqual(['LIVING', 'OFFICE']);
+      // Canonical roots are present even while this suite also creates its own fixtures.
+      expect(tree.body.filter((c: { slug: string }) => ['oturma-grubu', 'masalar', 'sandalyeler', 'yatak-odasi', 'depolama', 'aydinlatma', 'dekorasyon', 'beyaz-esya', 'elektronik', 'iklimlendirme', 'banyo', 'mutfak', 'ofis', 'bahce-balkon', 'cocuk-odasi', 'yapi-elemanlari', 'yuzey-malzemeleri'].includes(c.slug))).toHaveLength(17);
+    } finally {
+      await t.prisma.category.delete({ where: { id: sibling.id } });
+    }
+  });
+
+  it('matches a product on a non-leaf category when only a descendant has the room tag', async () => {
+    const root = await t.prisma.category.findUniqueOrThrow({ where: { slug: rootSlug } });
+    const leafProduct = await t.prisma.product.findFirstOrThrow({ where: { categoryId: leafId, status: 'ACTIVE' } });
+    // Legacy listings can remain on a parent after the tree grows; bypass vendor leaf validation.
+    const parentProduct = await t.prisma.product.create({
+      data: {
+        vendorId: leafProduct.vendorId,
+        categoryId: root.id,
+        name: `Legacy parent listing ${stamp}`,
+        slug: `legacy-parent-${stamp}`,
+        price: 10,
+        width: 1,
+        height: 1,
+        depth: 1,
+        status: 'ACTIVE',
+      },
+    });
+    try {
+      expect(root.roomTypes).not.toContain('LIVING');
+      const result = await t.http().get('/api/v1/products').query({ category: rootSlug, roomType: 'LIVING' }).expect(200);
+      expect(result.body.items.map((product: { id: string }) => product.id)).toContain(parentProduct.id);
+      const excluded = await t.http().get('/api/v1/products').query({ category: rootSlug, roomType: 'LAUNDRY' }).expect(200);
+      expect(excluded.body.items.map((product: { id: string }) => product.id)).not.toContain(parentProduct.id);
+    } finally {
+      await t.prisma.product.delete({ where: { id: parentProduct.id } });
+    }
   });
 
   it('another vendor cannot read or edit the listing (404) and an end user cannot reach vendor routes (403)', async () => {

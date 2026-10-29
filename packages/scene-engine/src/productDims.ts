@@ -1,0 +1,99 @@
+/**
+ * CV2-09a2 — the one mapper from a catalogue product (API row or editor product) to the engine's
+ * `ProductDims`. The server (`DesignsService.catalogFor`) and the web editor (`dimsOf`) both call it, so
+ * the recess columns of the S-02 parity matrix cannot drift apart.
+ */
+import type { AnchorType } from '@keyif/scene-schema';
+import { geometricSize, type ProductWithBounds } from './geometricSize';
+import type { HeightMap } from './openingCollision';
+import type { RecessPlacementReason } from './recessMetadata';
+import type { RecessRootGeometry } from './recessPlacement';
+import type { ProductDims } from './validation';
+
+/** The strict `isCurrent && VALIDATED` asset (09a1 `pickCurrentValidated`); null when there is none. */
+export interface CurrentValidatedSource {
+  id: string;
+  version: number;
+  recessShape?: string | null;
+  glbUrl?: string | null;
+  boundsWidth?: number | null;
+  boundsDepth?: number | null;
+  boundsHeight?: number | null;
+  heightMap?: unknown;
+}
+
+export interface ProductDimsSource extends ProductWithBounds {
+  id: string;
+  anchorType: AnchorType;
+  allowedAnchors?: AnchorType[];
+  carriesItems?: boolean;
+  categorySlug?: string;
+  /** Geometry and support map for ordinary use: the server's strict-current row, the editor's displayed model. */
+  asset?: (NonNullable<ProductWithBounds['asset']> & { heightMap?: unknown }) | null;
+  /** Server-derived and gate-aware (0 / false / null while recess is off); never read from a raw asset. */
+  acceptsRecessed?: boolean;
+  resolvedRecessDepth?: number;
+  recessEligible?: boolean;
+  recessPlacementReason?: RecessPlacementReason | null;
+  currentValidatedAsset?: CurrentValidatedSource | null;
+}
+
+/**
+ * Shared dims. Geometry stays today's (`asset`); the recess fields come from the resolved fields and
+ * `currentValidatedAsset` only, so a non-current asset's raw recess metadata can never reach the engine.
+ */
+export function productDimsOf(source: ProductDimsSource): ProductDims {
+  const current = source.currentValidatedAsset ?? null;
+  // The engine is the trust boundary on server and browser: a positive depth is only ever usable with an
+  // authored RECTANGLE on the strict-current asset. Anything else is a loud `recess-shape` BLOCK request
+  // (never a silent downgrade to an ordinary sink), decided once here so both sides agree.
+  const unusable = (source.resolvedRecessDepth ?? 0) > 0 && current?.recessShape !== 'RECTANGLE';
+  const resolved = unusable
+    ? { resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-shape' as RecessPlacementReason }
+    : {
+        resolvedRecessDepth: source.resolvedRecessDepth ?? 0,
+        recessEligible: source.recessEligible ?? false,
+        recessPlacementReason: source.recessPlacementReason ?? null,
+      };
+  return {
+    productId: source.id,
+    ...geometricSize(source),
+    anchorType: source.anchorType,
+    allowedAnchors: source.allowedAnchors,
+    carriesItems: source.carriesItems ?? false,
+    categorySlug: source.categorySlug,
+    heightMap: source.asset?.heightMap as ProductDims['heightMap'] | undefined,
+    acceptsRecessed: source.acceptsRecessed ?? false,
+    ...resolved,
+    recessShape: current?.recessShape ?? null,
+    recessAssetId: current?.id ?? null,
+    recessAssetVersion: current?.version ?? null,
+  };
+}
+
+/**
+ * A root's strict-current geometry for the recess path: the current validated model's bounds and map,
+ * or the listing size when the product has no current asset (same as the server today). It differs
+ * from `productDimsOf(...)` only for a root without a current asset whose displayed model is a
+ * historical one, and is passed per query, never merged into the shared dims map.
+ */
+export function recessRootGeometryOf(source: ProductDimsSource): RecessRootGeometry {
+  const current = source.currentValidatedAsset ?? null;
+  return {
+    ...geometricSize({ width: source.width, depth: source.depth, height: source.height, asset: current }),
+    heightMap: current?.heightMap as HeightMap | null | undefined,
+  };
+}
+
+/** The recess slice of dims, as the API's per-product `recess` map exposes it (09a1). */
+export function recessFieldsOf(dims: ProductDims) {
+  return {
+    resolvedRecessDepth: dims.resolvedRecessDepth ?? 0,
+    recessEligible: dims.recessEligible ?? false,
+    recessPlacementReason: dims.recessPlacementReason ?? null,
+    acceptsRecessed: dims.acceptsRecessed ?? false,
+    recessShape: dims.recessShape ?? null,
+    recessAssetId: dims.recessAssetId ?? null,
+    recessAssetVersion: dims.recessAssetVersion ?? null,
+  };
+}

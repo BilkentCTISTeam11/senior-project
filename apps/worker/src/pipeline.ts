@@ -8,8 +8,8 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { ConversionError, fbxToGlb, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
-import { pool, promoteAsset, updateAsset } from './db.js';
+import { ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
+import { assertObjectAssetTarget, pool, promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
 import { issueReason } from './reason.js';
@@ -69,6 +69,8 @@ export async function tryBuildUsdzDerivative(assetId: string, productId: string,
 }
 
 export async function handleJob(job: AssetJob, log: pino.Logger): Promise<AssetJobResult> {
+  // Outside branch failure catches: an invalid queued tuple must not mark another asset FAILED.
+  await assertObjectAssetTarget(job.assetId, job.productId);
   switch (job.type) {
     case 'process-asset':
       return processAsset(job, log);
@@ -138,7 +140,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
     }
 
-    const key = `products/${job.productId}/assets/${job.assetId}.glb`;
+    const key = fullGlbObjectKey(job.assetId, job.productId, out);
     const url = await putObject(key, out, 'model/gltf-binary');
     await updateAsset(job.assetId, {
       status: 'ADMIN_REVIEW',
@@ -189,7 +191,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
     const glb = await buildParametricBox(job.declared, photo);
     const doc = await readGlb(glb);
     const report = await inspectGlb(doc);
-    const key = `products/${job.productId}/assets/${job.assetId}.glb`;
+    const key = fullGlbObjectKey(job.assetId, job.productId, glb);
     const url = await putObject(key, glb, 'model/gltf-binary');
     await updateAsset(job.assetId, {
       status: 'VALIDATED',

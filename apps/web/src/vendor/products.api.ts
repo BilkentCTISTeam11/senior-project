@@ -50,7 +50,34 @@ export interface BundleMember extends Required<BundleMemberInput> {
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null };
 }
 
+export interface SurfaceSpec {
+  targets: ('FLOOR' | 'WALL' | 'CEILING')[];
+  priceUnit: 'M2' | 'LITRE';
+  repeatWidth: number;
+  repeatHeight: number;
+  paintHex?: string | null;
+  paintCode?: string | null;
+  coverageM2PerLitre?: number | null;
+  coats?: number;
+  colorMapUrl?: string | null;
+  normalMapUrl?: string | null;
+  roughnessMapUrl?: string | null;
+}
+export interface OpeningSpec {
+  openingType: 'DOOR' | 'WINDOW';
+  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+}
+export const defaultSurface = (): SurfaceSpec => ({
+  targets: ['FLOOR'],
+  priceUnit: 'M2',
+  repeatWidth: 1,
+  repeatHeight: 1,
+  coats: 2,
+});
 export interface ProductInput {
+  kind?: 'OBJECT' | 'SURFACE';
+  surface?: SurfaceSpec | null;
+  opening?: OpeningSpec | null;
   name: string;
   description?: string;
   categoryId: string;
@@ -135,6 +162,10 @@ export interface VendorAsset {
   boundsDepth: number | null;
   boundsHeight: number | null;
   reviewedAt: string | null;
+  /** CV2-09a1: revision for the recess edit and the raw moderated fields. */
+  updatedAt: string;
+  recessDepth: number | null;
+  recessShape: string | null;
   version: number;
   status: AssetStatus;
   rejectionReason: string | null;
@@ -264,7 +295,7 @@ export function useDeleteImage() {
   );
 }
 
-const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
+export const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
 
 export function useVendorAssets(productId: string | undefined) {
   return useQuery({
@@ -300,4 +331,17 @@ export function useMakeAssetCurrent() {
     onSuccess: (_data, { id }) =>
       void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
   });
+}
+
+export function useUploadSurfaceTexture() {
+  return useProductMutation(({ id, slot, file }: { id: string; slot: string; file: File }) => {
+    const body = new FormData();
+    body.append('file', file);
+    return apiUpload<SurfaceSpec>(`/vendor/products/${id}/surface-textures/${slot}`, body);
+  });
+}
+export function useDeleteSurfaceTexture() {
+  return useProductMutation(({ id, slot }: { id: string; slot: string }) =>
+    api<SurfaceSpec>(`/vendor/products/${id}/surface-textures/${slot}`, { method: 'DELETE' }),
+  );
 }

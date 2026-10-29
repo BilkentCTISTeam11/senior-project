@@ -290,37 +290,37 @@ it('Delete/Backspace hide captured selection and leave placed items untouched; R
   });
   expect(useEditorStore.getState().past).toHaveLength(0);
 });
-it('locks a non-root category, exposes children, sends the anchor to server and excludes bundles', () => {
+it('starts at a non-root branch, exposes children, sends the anchor to server and excludes bundles', () => {
   render(
     <CatalogSheet
       onClose={vi.fn()}
-      category="buzdolabi"
+      branch="buzdolabi"
       mode="replace"
       replaceTarget={{ kind: 'captured', id: 'scan' }}
-      anchorType="FLOOR"
+      allowsAnchor="FLOOR"
     />,
   );
   expect(mocks.products).toHaveBeenLastCalledWith(
-    expect.objectContaining({ category: 'buzdolabi', anchorType: 'FLOOR', pageSize: 40 }),
+    expect.objectContaining({ category: 'buzdolabi', allowsAnchor: 'FLOOR', pageSize: 40 }),
   );
   expect(container.textContent).toContain('Small fridges');
   expect(container.textContent).toContain('editor.capturedSurfaceNote');
   click('Small fridges');
   expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'small' }));
 });
-it('missing category falls back to no category, retains anchor; captured quota disables picking but item replacement does not', () => {
+it('an unknown start branch keeps its query scope, retains anchor; captured quota disables picking but item replacement does not', () => {
   mocks.me.mockReturnValue({ data: { entitlements: { placementsPerDesign: { limit: 0 } } } });
   render(
     <CatalogSheet
       onClose={vi.fn()}
-      category="renamed"
+      branch="renamed"
       mode="replace"
       replaceTarget={{ kind: 'captured', id: 'scan' }}
-      anchorType="WALL"
+      allowsAnchor="WALL"
     />,
   );
   expect(mocks.products).toHaveBeenLastCalledWith(
-    expect.objectContaining({ category: undefined, anchorType: 'WALL' }),
+    expect.objectContaining({ category: 'renamed', allowsAnchor: 'WALL' }),
   );
   const productButton = () =>
     Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
@@ -333,7 +333,7 @@ it('missing category falls back to no category, retains anchor; captured quota d
       onClose={vi.fn()}
       mode="replace"
       replaceTarget={{ kind: 'item', id: 'item' }}
-      anchorType="WALL"
+      allowsAnchor="WALL"
     />,
   );
   expect(productButton().disabled).toBe(false);
@@ -365,10 +365,10 @@ it('does not client-filter SURFACE cards returned by server; bundles alone are e
       onClose={vi.fn()}
       mode="replace"
       replaceTarget={{ kind: 'captured', id: 'scan' }}
-      anchorType="FLOOR"
+      allowsAnchor="FLOOR"
     />,
   );
-  expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ anchorType: 'FLOOR' }));
+  expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ allowsAnchor: 'FLOOR' }));
   expect(container.textContent).toContain('Surface result');
   expect(container.textContent).not.toContain('Bundle');
 });
@@ -418,12 +418,12 @@ it('shows applied swatch rings and accessible colour names, and closes the palet
   expect(container.querySelector('fieldset')).toBeNull();
 });
 it.each(['loading', 'error', 'missing'])(
-  'keeps the fixed category during %s and clears only a successfully loaded missing slug',
+  'keeps the start branch scope during %s, also when the loaded tree lacks the slug',
   (status) => {
     mocks.categories.mockReturnValue({ isSuccess: status === 'missing', data: undefined });
-    render(<CatalogSheet onClose={vi.fn()} category="dekorasyon" />);
+    render(<CatalogSheet onClose={vi.fn()} branch="dekorasyon" />);
     expect(mocks.products).toHaveBeenLastCalledWith(
-      expect.objectContaining({ category: status === 'missing' ? undefined : 'dekorasyon' }),
+      expect.objectContaining({ category: 'dekorasyon' }),
     );
   },
 );
@@ -481,7 +481,7 @@ it.each(['success', 'anchor', 'quota', 'gone'])(
           onClose={onClose}
           mode="replace"
           replaceTarget={{ kind: 'captured', id: 'scan' }}
-          anchorType="FLOOR"
+          allowsAnchor="FLOOR"
         />
       </>,
     );

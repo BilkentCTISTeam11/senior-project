@@ -4,10 +4,10 @@ import {
   clampFootprintToPolygon,
   floorElevationAt,
   geometricSize,
+  isHeightAdjustable,
   wallsOf,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
-import { isHeightAdjustable } from './heightRules';
 
 export interface PlacementPose {
   position: Pick<Vec3, 'x' | 'z'> & Partial<Pick<Vec3, 'y'>>;
@@ -87,7 +87,7 @@ export function buildPlacedItem(
     anchor === 'CEILING'
       ? maxY
       : anchor === 'WALL'
-        ? isHeightAdjustable(product)
+        ? isHeightAdjustable({ ...product, anchor })
           ? Math.max(0, Math.min(pose?.position.y ?? 1.4, maxY))
           : maxY
         : floorElevationAt(room, cx, cz);

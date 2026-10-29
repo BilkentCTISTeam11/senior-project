@@ -19,6 +19,15 @@ it('sends sequentially, reports partial failures and retries only failed vendors
   expect(open).toHaveBeenCalledTimes(3);
   expect(retried).toEqual([{ vendorId: 'a', threadId: 'one' }, { vendorId: 'b', threadId: 'two' }]);
 });
+it('marks a vendor skipped on a mid-loop 409 INQUIRY_DISABLED, never retries it, and continues with the rest (F15)', async () => {
+  const refused = new ApiError(409, 'INQUIRY_DISABLED', 'off');
+  const open = jest.fn().mockResolvedValueOnce({ thread: { id: 'one' } }).mockRejectedValueOnce(refused).mockResolvedValueOnce({ thread: { id: 'three' } });
+  const results = await sendDesignInquiries(['a', 'b', 'c'], 'Question', 'design', [], open, jest.fn());
+  expect(results).toEqual([{ vendorId: 'a', threadId: 'one' }, { vendorId: 'b', skipped: true, permanent: true }, { vendorId: 'c', threadId: 'three' }]);
+  const again = await sendDesignInquiries(['a', 'b', 'c'], 'Question', 'design', results, open, jest.fn());
+  expect(open).toHaveBeenCalledTimes(3);
+  expect(again).toEqual(results);
+});
 it('waits for each vendor before starting the next', async () => {
   let resolve!: (detail: ThreadDetail) => void;
   const open = jest.fn().mockImplementationOnce(() => new Promise<ThreadDetail>((done) => { resolve = done; })).mockResolvedValue({ thread: { id: 'two' } });

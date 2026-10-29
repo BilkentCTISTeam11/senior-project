@@ -1,7 +1,7 @@
 import { focusEditorMenu } from '../capturedAccessibility';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft } from 'lucide-react';
+import { BrickWall, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -14,13 +14,14 @@ interface Props {
   onClose: () => void;
   /** Panel title; defaults to "Katalog" (Figma screen 11). */
   title?: string;
-  /** Lock the panel to any category (the rail's "Dekorasyon" tool). */
-  category?: string;
-  /** 'replace' swaps a placed item or replaces a captured object. */
+  /** Start at this branch; Tümü and Geri can navigate back to the whole tree. */
+  branch?: string;
+  /** 'replace' swaps a placed item's product in place, or replaces a captured object. */
   mode?: 'add' | 'replace';
   replaceTarget?: { kind: 'item' | 'captured'; id: string };
-  /** Replace mode only: restrict results to this anchorType so the swap stays placeable. */
-  anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** Replace mode only: restrict results to products that allow this anchor (the item's current
+   * one), so the swap stays placeable where the item is (CV2-07b D8). */
+  allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 }
 
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
@@ -28,29 +29,42 @@ interface Props {
 export function CatalogSheet({
   onClose,
   title,
-  category: fixedCategory,
+  branch,
   mode = 'add',
   replaceTarget,
-  anchorType,
+  allowsAnchor,
 }: Props) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  // Nodes picked below the panel's root (the tree root, or `fixedCategory`'s own node when the
-  // panel is locked to it) — one entry per level descended, so chips can reach a leaf category.
-  const [path, setPath] = useState<CategoryNode[]>([]);
+  // Keep only navigation identity; tree refreshes/localisation supply current display nodes. The
+  // "Montelenebilir" filter (CV2-07b D11) is part of it, so a new rail branch starts without it.
+  const [navigation, setNavigation] = useState({ branch, slug: branch, mountableOnly: false });
+  if (navigation.branch !== branch) setNavigation({ branch, slug: branch, mountableOnly: false });
+  const current = navigation.branch === branch;
+  const category = current ? navigation.slug : branch;
+  // Adding only; a replacement is already filtered by its anchor.
+  const mountableOnly = current && navigation.mountableOnly;
+  const mountable = mode === 'add' && mountableOnly;
   const categories = useCategoryTree();
-  const lockedRoot = fixedCategory
-    ? findCategoryNode(categories.data ?? [], fixedCategory)
-    : undefined;
-  const chipNodes = path.length
-    ? path[path.length - 1]!.children
-    : (lockedRoot?.children ?? categories.data ?? []);
-  const category = path.length ? path[path.length - 1]!.slug : (lockedRoot?.slug ?? (categories.isSuccess ? undefined : fixedCategory));
+  const findPath = (nodes: CategoryNode[]): CategoryNode[] | undefined => {
+    for (const node of nodes) {
+      if (node.slug === category) return [node];
+      const childPath = findPath(node.children);
+      if (childPath) return [node, ...childPath];
+    }
+  };
+  const path = category ? (findPath(categories.data ?? []) ?? []) : [];
+  // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
+  const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
+    .filter((node) => node.productCount !== 0 || node.slug === branch);
+  const navigate = (slug?: string) => setNavigation({ branch, slug, mountableOnly });
   const products = useInfiniteProducts({
     q: q || undefined,
     category,
+    kind: 'OBJECT', // the object sheet lists placeable objects; surface finishes have their own material panels
     has3d: true, // only products with a 3D model can be placed in the editor
-    anchorType: mode === 'replace' ? anchorType : undefined,
+    allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
+    mountable: mountable || undefined,
     pageSize: 40,
   });
   const addItem = useEditorStore((s) => s.addItem);
@@ -62,12 +76,12 @@ export function CatalogSheet({
       ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
       : undefined,
   );
-  const allItems = products.data?.pages.flatMap((page) => page.items) ?? [];
+  const allItems = products.isPlaceholderData
+    ? []
+    : (products.data?.pages.flatMap((page) => page.items) ?? []);
   // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
   // never appears while replacing one.
-  const items = allItems.filter(
-    (p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle),
-  );
+  const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
@@ -84,25 +98,26 @@ export function CatalogSheet({
     try {
       const [full] = await fetchProductsBatch([card.id]);
       // Re-check after fetching: another placement may have happened while the request was pending.
-      const current = useEditorStore.getState();
-      if (replaceTarget?.kind === 'captured' && !current.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
+      const latest = useEditorStore.getState();
+      if (replaceTarget?.kind === 'captured' && !latest.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
         onClose(); focusEditorMenu(); return;
       }
       if (
         (mode === 'add' || replaceTarget?.kind === 'captured') &&
         limit !== null &&
-        (current.scene?.items.length ?? 0) >= limit
+        (latest.scene?.items.length ?? 0) >= limit
       ) {
         setNotice(t('editor.placementLimit'));
         return;
       }
-      if (mode === 'replace' && full?.isBundle) { setNotice(t('common.error')); return; }
+      if (mode === 'replace' && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
       if (full?.isBundle) {
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
         } else {
-          addBundle(full);
-          onClose();
+          const result = addBundle(full);
+          if (result.ok) onClose();
+          else setNotice(t(result.reason));
         }
       } else if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
@@ -111,12 +126,14 @@ export function CatalogSheet({
           if (replaceCaptured(replaceTarget.id, full, limit)) { onClose(); focusEditorMenu(); }
           else setNotice(t('common.error'));
         } else {
-          replaceItem(replaceTarget.id, full);
-          onClose();
+          const result = replaceItem(replaceTarget.id, full);
+          if (result.ok) onClose();
+          else setNotice(t(result.reason));
         }
       } else if (full) {
-        addItem(full);
-        onClose();
+        const result = addItem(full);
+        if (result.ok) onClose();
+        else setNotice(t(result.reason));
       } else if (replaceTarget?.kind === 'captured') setNotice(t('common.error'));
     } catch {
       setNotice(t('common.error'));
@@ -126,10 +143,7 @@ export function CatalogSheet({
   };
 
   return (
-    <Sheet
-      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
-      onClose={onClose}
-    >
+    <Sheet title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))} onClose={onClose}>
       <input
         type="search"
         value={q}
@@ -142,21 +156,32 @@ export function CatalogSheet({
         <p className="mb-2 truncate text-xs text-ink-500">{path.map((n) => n.name).join(' › ')}</p>
       )}
       <ChipRow className="mb-3 -mx-5 px-5">
-        <Chip active={path.length === 0} onClick={() => setPath([])}>
+        <Chip active={!category} onClick={() => navigate()}>
           {t('catalog.all')}
         </Chip>
-        {path.length > 0 && (
-          <Chip onClick={() => setPath(path.slice(0, -1))}>
+        {category && (
+          <Chip onClick={() => navigate(path.at(-2)?.slug)}>
             <ChevronLeft className="-ml-1 size-4" aria-hidden />
             {t('catalog.back')}
           </Chip>
         )}
         {chipNodes.map((c) => (
-          <Chip key={c.id} onClick={() => setPath([...path, c])}>
+          <Chip key={c.id} onClick={() => navigate(c.slug)}>
             {c.name}
           </Chip>
         ))}
       </ChipRow>
+      {mode === 'add' && (
+        <div className="mb-3 flex">
+          <Chip
+            active={mountableOnly}
+            onClick={() => setNavigation({ branch, slug: category, mountableOnly: !mountableOnly })}
+          >
+            <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
+            {t('catalog.mountable')}
+          </Chip>
+        </div>
+      )}
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
           ? t('editor.placements', { count: itemCount })
@@ -171,7 +196,9 @@ export function CatalogSheet({
           {notice}
         </p>
       )}
-      {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
+      {(products.isPending || products.isPlaceholderData) && (
+        <p className="text-ink-500">{t('common.loading')}</p>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {items.map((p) => (
           <button
@@ -190,11 +217,24 @@ export function CatalogSheet({
                   loading="lazy"
                 />
               )}
-              {p.has3d && (
-                <span className="absolute right-1.5 top-1.5 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                  3D
-                </span>
-              )}
+              <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+                {p.has3d && (
+                  <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                    3D
+                  </span>
+                )}
+                {p.anchorType === 'SURFACE' && (
+                  <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                    {t('catalog.surfaceBadge')}
+                  </span>
+                )}
+                {p.mountable && (
+                  <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                    <BrickWall className="size-3" aria-hidden />
+                    {t('catalog.mountableBadge')}
+                  </span>
+                )}
+              </div>
               {p.bundleItemCount > 0 && (
                 <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   {t('catalog.bundleBadge', { count: p.bundleItemCount })}
@@ -213,10 +253,12 @@ export function CatalogSheet({
           </button>
         ))}
       </div>
-      {products.data && items.length === 0 && (
-        <p className="text-ink-500">{t('catalog.emptyNo3d')}</p>
+      {products.data && !products.isPlaceholderData && items.length === 0 && (
+        <p className="text-ink-500">
+          {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+        </p>
       )}
-      {products.hasNextPage && (
+      {products.hasNextPage && !products.isPlaceholderData && (
         <button
           type="button"
           onClick={() => void products.fetchNextPage()}
@@ -228,13 +270,4 @@ export function CatalogSheet({
       )}
     </Sheet>
   );
-}
-
-export function findCategoryNode(nodes: CategoryNode[], slug: string): CategoryNode | undefined {
-  for (const node of nodes) {
-    if (node.slug === slug) return node;
-    const child = findCategoryNode(node.children, slug);
-    if (child) return child;
-  }
-  return undefined;
 }

@@ -5,6 +5,17 @@ import { type ReasonCode } from './api';
 export type ProductCheck = 'images' | 'description' | 'dimensions' | 'materials' | 'category' | 'placement';
 export const PRODUCT_CHECKS: ProductCheck[] = ['images', 'description', 'dimensions', 'materials', 'category', 'placement'];
 export type Risk = 'LOW' | 'MEDIUM' | 'HIGH';
+export type ProductKind = 'OBJECT' | 'SURFACE';
+
+/**
+ * The checks a moderator sees for a product (CV2-03r). A surface finish has placeholder dimensions and no materials,
+ * placement rule or 3D model, so those checks are hidden for it and `dimensions` is shown as the tile size and price.
+ */
+export const checksFor = (kind: ProductKind | undefined): ProductCheck[] =>
+  kind === 'SURFACE' ? PRODUCT_CHECKS.filter((check) => check !== 'materials' && check !== 'placement') : PRODUCT_CHECKS;
+/** i18n key of a check's label, which differs for a surface (size, image count). */
+export const checkLabelKey = (check: ProductCheck, kind: ProductKind | undefined): string =>
+  kind === 'SURFACE' && (check === 'dimensions' || check === 'images') ? `admin.products.checks.surface.${check}` : `admin.products.checks.${check}`;
 export type Anchor = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export const ANCHORS: Anchor[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
 export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
@@ -17,6 +28,7 @@ export interface ProductQueueRow {
   vendor: { id: string; companyName: string };
   category: { id: string; name: string };
   kind: 'NEW' | 'UPDATE';
+  productKind?: ProductKind;
   risk: Risk;
   failedChecks: ProductCheck[];
   hasModel: boolean;
@@ -26,6 +38,8 @@ export interface ProductQueueRow {
 }
 
 export interface ProductDetail {
+  kind?: ProductKind;
+  surface?: { targets: ('FLOOR' | 'WALL' | 'CEILING')[]; priceUnit: 'M2' | 'LITRE'; repeatWidth: number; repeatHeight: number } | null;
   id: string;
   name: string;
   slug: string;
@@ -49,7 +63,7 @@ export interface ProductDetail {
   images: { id: string; url: string }[];
   vendor: { id: string; companyName: string; slug: string; status: string };
   model: { id: string; status: string; tier: string; glbUrl: string | null; version: number } | null;
-  checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; hasModel: boolean } | null;
+  checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; productKind?: ProductKind; hasModel: boolean } | null;
   inQueue: boolean;
   vendorSummary: { activeProducts: number; previousTakedowns: number; rejectedAssets: number };
 }
@@ -66,6 +80,9 @@ export interface AssetRow {
 }
 
 export interface AssetDetail extends Omit<AssetRow, 'product'> {
+  updatedAt: string;
+  recessDepth: number | null;
+  recessShape: string | null;
   glbUrl: string | null;
   boundsWidth: number | null;
   boundsDepth: number | null;
@@ -109,14 +126,18 @@ export interface PlacementOverview {
   fixtures: PlacementType[];
   rules: {
     categoryId: string;
+    updatedAt: string;
     defaultAnchor: Anchor;
     defaultFixture: Fixture;
     allowedAnchors: Anchor[];
+    carriesItems: boolean;
+    acceptsRecessed: boolean;
+    defaultRecessDepth: number | null;
     products: number;
     mismatched: number;
     category: { id: string; name: string; depth: number };
   }[];
-  categories: { id: string; name: string; depth: number; parentId: string | null }[];
+  categories: { id: string; name: string; depth: number; isLeaf: boolean; parentId: string | null }[];
 }
 
 export interface ProxyMesh {
@@ -145,6 +166,7 @@ export interface ProxyMesh {
 }
 
 const key = ['admin', 'catalog'] as const;
+const placementKey = [...key, 'placement'] as const;
 
 export const useProductCounts = () =>
   useQuery({
@@ -158,7 +180,7 @@ export const useProductDetail = (id: string | undefined) =>
 export const useAssetDetail = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'asset', id], queryFn: () => api<AssetDetail>(`/admin/assets/${id}`), enabled: Boolean(id) });
 
-export const usePlacement = () => useQuery({ queryKey: [...key, 'placement'], queryFn: () => api<PlacementOverview>('/admin/placement') });
+export const usePlacement = () => useQuery({ queryKey: placementKey, queryFn: ({ signal }) => api<PlacementOverview>('/admin/placement', { signal }) });
 
 function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>) {
   const qc = useQueryClient();
@@ -185,8 +207,9 @@ export const fetchNextProduct = (after?: string) =>
   api<{ id: string | null }>(`/admin/products/moderation/next${after ? `?after=${after}` : ''}`);
 
 export const useAssetDecision = () =>
-  useCatalogMutation(({ id, action, reason, reasonCode }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode }) =>
-    api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : undefined }),
+  useCatalogMutation(({ id, action, reason, reasonCode, expectedUpdatedAt }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode; expectedUpdatedAt?: string }) =>
+    // CV2-09a1 F-01: an approval is bound to the revision the admin reviewed, so a vendor edit in between is a 409.
+    api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : expectedUpdatedAt ? { expectedUpdatedAt } : undefined }),
   );
 
 export const useModelRequestStatus = () =>
@@ -207,12 +230,40 @@ export const useUpdatePlacementType = () =>
   );
 
 export const useSetPlacementRule = () =>
-  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[] }) =>
+  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean; acceptsRecessed?: boolean; defaultRecessDepth?: number | null; expectedUpdatedAt?: string }) =>
     api(`/admin/placement/rules/${categoryId}`, { method: 'PUT', body }),
   );
 
-export const useDeletePlacementRule = () =>
-  useCatalogMutation((categoryId: string) => api(`/admin/placement/rules/${categoryId}`, { method: 'DELETE' }));
+export interface AssetRecessEdit {
+  recessDepth: number | null;
+  recessShape: 'RECTANGLE' | null;
+  expectedUpdatedAt: string;
+}
+
+/** CV2-09a1: audited admin edit of a version's recess depth/shape (ADMIN_REVIEW or VALIDATED). */
+export const useSetAssetRecess = () =>
+  useCatalogMutation(({ id, ...body }: AssetRecessEdit & { id: string }) =>
+    api<{ id: string; version: number; updatedAt: string; recessDepth: number | null; recessShape: string | null }>(`/admin/assets/${id}/placement`, { method: 'PATCH', body }),
+  );
+
+export const useDeletePlacementRule = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (categoryId: string) => api(`/admin/placement/rules/${categoryId}`, { method: 'DELETE' }),
+    onSuccess: async (_data, categoryId) => {
+      // A pre-delete GET must not restore this rule after its DELETE succeeded.
+      await qc.cancelQueries({ queryKey: placementKey, exact: true });
+      qc.setQueryData<PlacementOverview>(placementKey, (current) => current && ({
+        ...current, rules: current.rules.filter((rule) => rule.categoryId !== categoryId),
+      }));
+      // Keep both mutations disabled until observers have completed their authoritative refresh.
+      await qc.invalidateQueries({ queryKey: key });
+    },
+    onError: (error) => {
+      if (isApiError(error) && error.statusCode === 409) void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+};
 
 export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'captureKeys' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
   categoryId: string | null;

@@ -1,0 +1,90 @@
+{
+  "schema": "keyif.cv2-05a7-g2-decisions/1",
+  "room_summary_sha256": "de192e01d05160affa5a01c10cb61ebb326086371232feaee4eed9a07e7326fb",
+  "rows": [
+    {
+      "source_id": "basin-countertop-rect",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "basin-pedestal",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "bin-steel-50l",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "coffee-machine-espresso",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "coffee-maker-drip",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "fan-tower",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "faucet-basin",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "fixture-hob-ceramic-60",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "fixture-hob-gas-60",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "hob-ceramic-77",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "hob-induction-portable",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "split-ac-indoor",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "tv-40-stand",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi')."
+    },
+    {
+      "source_id": "water-heater-instant-3l",
+      "decision": "pass",
+      "decided_at": "2026-10-27",
+      "note": "Owner passed the final look on the G2 contact sheet (chat: 'harika ... Diğer hepsi çok iyi'). Owner asked to verify the size; orchestrator confirmed it is a point-of-use tankless heater (Stiebel Eltron DHC-E 8/10, 181x105x360 mm), not a combi boiler; final 183x111x338 mm."
+    }
+  ]
+}

@@ -1,6 +1,8 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Put } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { ArrayMinSize, IsBoolean, IsISO8601, ValidateIf, IsArray, IsEnum, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { RECESS_MAX_DEPTH, RECESS_MIN_DEPTH } from '@keyif/scene-engine';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
@@ -27,7 +29,7 @@ class UpdateTypeDto {
   compatibleAnchors?: AnchorType[];
 }
 
-class RuleDto {
+export class RuleDto {
   @ApiProperty({ enum: AnchorType })
   @IsEnum(AnchorType)
   defaultAnchor!: AnchorType;
@@ -42,6 +44,33 @@ class RuleDto {
   @ArrayMinSize(1)
   @IsEnum(AnchorType, { each: true })
   allowedAnchors!: AnchorType[];
+
+  @ApiPropertyOptional({ type: Boolean })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  carriesItems?: boolean;
+
+  @ApiPropertyOptional({ type: Boolean, description: 'CV2-09a1: the category may host recessed guests. Omitted preserves.' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  acceptsRecessed?: boolean;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, maximum: RECESS_MAX_DEPTH, description: 'CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(RECESS_MIN_DEPTH)
+  @Max(RECESS_MAX_DEPTH)
+  defaultRecessDepth?: number | null;
+
+  @ApiPropertyOptional({ description: 'CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
 }
 
 /**
@@ -63,7 +92,7 @@ export class AdminPlacementController {
   @Get()
   @ApiOperation({ summary: 'Types with their listing and template counts, category rules with mismatches, categories' })
   async overview() {
-    const live = { deletedAt: null };
+    const live = { kind: 'OBJECT' as const, deletedAt: null };
     const [types, byAnchor, byFixture, meshAnchor, meshFixture, rules, categories, mismatches] = await Promise.all([
       this.prisma.placementType.findMany({ orderBy: [{ kind: 'asc' }, { code: 'asc' }] }),
       this.prisma.product.groupBy({ by: ['anchorType'], where: live, _count: { _all: true } }),
@@ -71,17 +100,19 @@ export class AdminPlacementController {
       this.prisma.proxyMeshTemplate.groupBy({ by: ['anchorType'], where: { status: { not: 'ARCHIVED' } }, _count: { _all: true } }),
       this.prisma.proxyMeshTemplate.groupBy({ by: ['fixtureType'], where: { status: { not: 'ARCHIVED' } }, _count: { _all: true } }),
       this.prisma.categoryPlacementRule.findMany({ include: { category: { select: { id: true, name: true, slug: true, depth: true } } } }),
-      this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, depth: true, parentId: true } }),
+      this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, depth: true, parentId: true, status: true } }),
       this.prisma.$queryRaw<{ category_id: string; products: number; mismatched: number }[]>`
         SELECT r.category_id, count(p.id)::int AS products,
                count(p.id) FILTER (WHERE NOT (p.anchor_type = ANY (r.allowed_anchors)))::int AS mismatched
           FROM category_placement_rules r
-          LEFT JOIN products p ON p.category_id = r.category_id AND p.deleted_at IS NULL
+          LEFT JOIN products p ON p.category_id = r.category_id AND p.kind = 'OBJECT' AND p.deleted_at IS NULL
          GROUP BY r.category_id`,
     ]);
-    const count = <K extends string>(rows: ({ _count: { _all: number } } & Record<K, string>)[], key: K, code: string) =>
+    // Product rows are OBJECT only (`live`), whose dimensions are required positive finite by products_dims_positive_finite; the anchor and fixture columns are NOT NULL.
+    const count = <K extends string>(rows: ({ _count: { _all: number } } & Record<K, string | null>)[], key: K, code: string) =>
       rows.find((r) => r[key] === code)?._count._all ?? 0;
     const stats = new Map(mismatches.map((m) => [m.category_id, m]));
+    const parents = new Set(categories.map((c) => c.parentId));
     return {
       anchors: types
         .filter((t) => t.kind === 'anchor')
@@ -90,7 +121,7 @@ export class AdminPlacementController {
         .filter((t) => t.kind === 'fixture')
         .map((t) => ({ ...t, products: count(byFixture, 'fixtureType', t.code), proxyMeshes: count(meshFixture, 'fixtureType', t.code) })),
       rules: rules.map((r) => ({ ...r, products: stats.get(r.categoryId)?.products ?? 0, mismatched: stats.get(r.categoryId)?.mismatched ?? 0 })),
-      categories,
+      categories: categories.map((c) => ({ ...c, isLeaf: c.status === 'ACTIVE' && !parents.has(c.id) })),
     };
   }
 
@@ -130,9 +161,23 @@ export class AdminPlacementController {
     const category = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { name: true } });
     if (!category) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Category not found.' });
     return this.prisma.$transaction(async (tx) => {
-      const data = { defaultAnchor: dto.defaultAnchor, defaultFixture: dto.defaultFixture ?? FixtureType.NONE, allowedAnchors: allowed };
+      if (dto.expectedUpdatedAt !== undefined) {
+        const current = await tx.categoryPlacementRule.findUnique({ where: { categoryId }, select: { updatedAt: true } });
+        if (current && current.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)) {
+          throw new ConflictException({ code: 'RULE_REVISION_STALE', message: 'This rule changed since it was loaded. Reload and try again.', details: { currentUpdatedAt: current.updatedAt.toISOString() } });
+        }
+      }
+      // Only the new recess fields preserve on omission; the old anchor/fixture semantics are unchanged.
+      const data = {
+        defaultAnchor: dto.defaultAnchor,
+        defaultFixture: dto.defaultFixture ?? FixtureType.NONE,
+        allowedAnchors: allowed,
+        ...(dto.carriesItems !== undefined ? { carriesItems: dto.carriesItems } : {}),
+        ...(dto.acceptsRecessed !== undefined ? { acceptsRecessed: dto.acceptsRecessed } : {}),
+        ...(dto.defaultRecessDepth !== undefined ? { defaultRecessDepth: dto.defaultRecessDepth } : {}),
+      };
       const rule = await tx.categoryPlacementRule.upsert({ where: { categoryId }, create: { categoryId, ...data }, update: data });
-      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data, carriesItems: rule.carriesItems, acceptsRecessed: rule.acceptsRecessed, defaultRecessDepth: rule.defaultRecessDepth } }, tx);
       return rule;
     });
   }

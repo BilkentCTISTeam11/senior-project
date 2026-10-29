@@ -210,6 +210,8 @@ final class ObjectCaptureModel: ObservableObject {
 struct ObjectCaptureScreen: View {
   @ObservedObject var model: ObjectCaptureModel
   let productName: String
+  @State private var lastAnnouncement = ""
+  private var announcement: String { ([model.text(model.phase)] + model.hints).joined(separator: ". ") }
   @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 17
   var body: some View {
     GeometryReader { geometry in
@@ -218,7 +220,7 @@ struct ObjectCaptureScreen: View {
         if let session = model.session { ObjectCaptureView(session: session).ignoresSafeArea() }
         VStack(spacing: 12) {
           HStack {
-            Text(productName).lineLimit(2)
+            Text(productName).lineLimit(2).accessibilityAddTraits(.isHeader)
             Spacer()
             if model.phase != "finishing" { control("cancel", action: { model.cancel() }) }
           }
@@ -235,6 +237,14 @@ struct ObjectCaptureScreen: View {
     }
     .font(.system(size: min(fontSize, 17 * 1.6)))
     .foregroundStyle(.white)
+    .task(id: announcement) {
+      let message = announcement
+      do { try await Task.sleep(for: .seconds(1)) }
+      catch { return }
+      guard !Task.isCancelled, message == announcement, message != lastAnnouncement else { return }
+      lastAnnouncement = message
+      UIAccessibility.post(notification: .announcement, argument: message)
+    }
   }
   private var controls: some View {
     VStack(spacing: 8) {

@@ -10,7 +10,7 @@ import {
   validateStructures,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type RoomStructure } from '@keyif/scene-schema';
+import { type MaterialRef, type RoomStructure } from '@keyif/scene-schema';
 import { toErrorText } from '../../lib/errorText';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
@@ -20,6 +20,7 @@ import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useEditorStore } from '../editor.store';
+import { structureSurfaceRef } from '../surfaceProducts';
 import {
   draftChanged,
   draftOf,
@@ -48,8 +49,20 @@ function issueKey(issue: StructureIssue, kind: RoomStructure['kind']): string {
  * card edits a local draft that is drawn live in 3D and on the plan (`structureDrafts`); its own
  * save button PATCHes the room with just that card's change, like the door/window cards.
  */
-export function StructuresTab() {
+/**
+ * 51-B: the same library + catalog picker the wall panel uses, handed in by the panel host
+ * (StyleSheets), so the two stay one component without importing each other.
+ */
+export type StructureMaterialPicker = (
+  current: MaterialRef,
+  onPick: (material: string | MaterialRef) => void,
+) => React.ReactNode;
+
+export function StructuresTab({ materialPicker }: { materialPicker?: StructureMaterialPicker }) {
   const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const setStructureMaterial = useEditorStore((s) => s.setStructureMaterial);
+  const [paintingId, setPaintingId] = useState<string | null>(null);
   const qc = useQueryClient();
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
@@ -423,6 +436,34 @@ export function StructuresTab() {
                 )}
               </div>
             </form>
+            {/* 51-B: colour/material, where the structure is made. Saved ones only, so the scene
+                never references a structure the room does not have. */}
+            {!isNew && scene && materialPicker && (
+              <div className="mt-3 border-t border-ink-200 pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-expanded={paintingId === id}
+                    onClick={() => setPaintingId((current) => (current === id ? null : id))}
+                  >
+                    {t('editor.structures.material')}
+                  </Button>
+                  {scene.structureFinishes?.some((f) => f.structureId === id) && (
+                    <Button size="sm" variant="ghost" onClick={() => setStructureMaterial(id, null)}>
+                      {t('editor.structures.materialReset')}
+                    </Button>
+                  )}
+                </div>
+                {paintingId === id && (
+                  <div className="mt-3">
+                    {materialPicker(structureSurfaceRef(scene, id), (material) =>
+                      setStructureMaterial(id, material),
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         );
       })}
