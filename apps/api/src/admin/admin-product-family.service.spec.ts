@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException, ValidationPi
 import { describe, expect, it, vi } from 'vitest';
 import { FAMILY_PICKER_AXES } from '../catalog/product-families';
 import { UpdateFamilyMemberDto } from './admin-product-family.dto';
-import { AdminProductFamilyService, cleanFamilyLabel, mapFamilyMemberDbError } from './admin-product-family.service';
+import { AdminProductFamilyService, cleanFamilyLabel, mapFamilyMemberDbError, sameFamilyLabel } from './admin-product-family.service';
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } });
 const validate = (body: unknown) => pipe.transform(body, { type: 'body', metatype: UpdateFamilyMemberDto });
@@ -47,6 +47,24 @@ describe('UpdateFamilyMemberDto (the request pipe)', () => {
   });
 });
 
+describe('sameFamilyLabel (Turkish and default case folds)', () => {
+  it.each([
+    ['Koyu Gri', 'koyu gri'],
+    ['KOYU GRİ', 'Koyu Gri'],
+    ['KOYU GRI', 'Koyu Gri'],
+    ['KOYU GRI', 'koyu gri'],
+    ['SILVER', 'Silver'],
+    ['Işık', 'ışık'],
+  ])('%s equals %s', (a, b) => {
+    expect(sameFamilyLabel(a, b)).toBe(true);
+    expect(sameFamilyLabel(b, a)).toBe(true);
+  });
+  it('keeps different labels apart', () => {
+    expect(sameFamilyLabel('Gri', 'Bej')).toBe(false);
+    expect(sameFamilyLabel('Gri', 'Gri 2')).toBe(false);
+  });
+});
+
 describe('cleanFamilyLabel', () => {
   it('removes surrounding spaces only and normalises to NFC', () => {
     expect(cleanFamilyLabel('  Koyu Gri  ')).toBe('Koyu Gri');
@@ -85,9 +103,9 @@ describe('mapFamilyMemberDbError', () => {
 });
 
 /** A fake transaction client over one family; records the order of writes. */
-function fake(initial: { productId: string; label: string; axis?: string; colourHex?: string | null; isDefault?: boolean; sortOrder?: number; deleted?: boolean }[]) {
+function fake(initial: { productId: string; label: string; axis?: string; colourHex?: string | null; isDefault?: boolean; sortOrder?: number; deleted?: boolean; status?: string; takenDown?: boolean }[]) {
   const log: string[] = [];
-  const rows = initial.map((r) => ({ axis: 'COLOUR', colourHex: null as string | null, isDefault: false, sortOrder: 0, deleted: false, ...r }));
+  const rows = initial.map((r) => ({ axis: 'COLOUR', colourHex: null as string | null, isDefault: false, sortOrder: 0, deleted: false, status: 'ACTIVE', takenDown: false, ...r }));
   const recordOf = (r: (typeof rows)[number]) => ({
     familyId: 'fam',
     productId: r.productId,
@@ -96,7 +114,7 @@ function fake(initial: { productId: string; label: string; axis?: string; colour
     colourHex: r.colourHex,
     isDefault: r.isDefault,
     sortOrder: r.sortOrder,
-    product: { slug: `s-${r.productId}`, name: `Koltuk, ${r.label}`, status: 'ACTIVE', deletedAt: r.deleted ? new Date() : null, takenDownAt: null, images: [], vendorId: 'v1' },
+    product: { slug: `s-${r.productId}`, name: `Koltuk, ${r.label}`, status: r.status, deletedAt: r.deleted ? new Date() : null, takenDownAt: r.takenDown ? new Date() : null, images: [], vendorId: 'v1' },
   });
   const tx = {
     $queryRaw: vi.fn(async () => {
@@ -121,6 +139,9 @@ function fake(initial: { productId: string; label: string; axis?: string; colour
       }),
     },
   };
+  (tx as Record<string, unknown>).product = {
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (rows.some((x) => x.productId === where.id) ? { name: `Koltuk, ${rows.find((x) => x.productId === where.id)!.label}`, vendorId: 'v1' } : null)),
+  };
   const prisma = { $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
   const audit = { record: vi.fn(async (entry: unknown, db: unknown) => void log.push(`audit ${db === tx ? 'in-tx' : 'OUTSIDE'} ${(entry as { action: string }).action}`)) };
   const service = new AdminProductFamilyService(prisma as never, audit as never);
@@ -131,8 +152,9 @@ describe('AdminProductFamilyService.updateMember', () => {
   const base = () => [
     { productId: 'a', label: 'Gri', isDefault: true, colourHex: '#8e8e8e', sortOrder: 0 },
     { productId: 'b', label: 'Bej', colourHex: '#d8c8a8', sortOrder: 1 },
-    { productId: 'c', label: 'Deri', axis: 'MATERIAL', sortOrder: 2 },
+    { productId: 'c', label: 'Deri', axis: 'MATERIAL', sortOrder: 2, status: 'INACTIVE' },
     { productId: 'gone', label: 'Silinmiş', deleted: true, sortOrder: 3 },
+    { productId: 'td', label: 'Kaldırıldı', takenDown: true, sortOrder: 4 },
   ];
   const dto = (o: Record<string, unknown>) => o as UpdateFamilyMemberDto;
   const reason = async (p: Promise<unknown>) => {
@@ -156,6 +178,14 @@ describe('AdminProductFamilyService.updateMember', () => {
     await service.updateMember('b', dto({ isDefault: true }), 'admin');
     expect(log.filter((l) => l.startsWith('update'))).toEqual(['update a {"isDefault":false}', 'update b {"isDefault":true}']);
     expect(audit.record.mock.calls[0]![0]).toMatchObject({ metadata: { familyId: 'fam', vendorId: 'v1', previousDefaultProductId: 'a', changes: { isDefault: { from: false, to: true } } } });
+    // the cleared default has its own row, in the same transaction
+    expect(audit.record).toHaveBeenCalledTimes(2);
+    expect(audit.record.mock.calls[1]![0]).toMatchObject({
+      action: 'product.family_member_update',
+      targetId: 'a',
+      targetLabel: 'Koltuk, Gri',
+      metadata: { familyId: 'fam', vendorId: 'v1', changes: { isDefault: { from: true, to: false } }, newDefaultProductId: 'b' },
+    });
   });
 
   it('writes nothing and no audit row when nothing changes (also for the same label in other spacing)', async () => {
@@ -174,6 +204,9 @@ describe('AdminProductFamilyService.updateMember', () => {
     ['unsetting the default', 'a', { isDefault: false }, 400, 'FAMILY_DEFAULT_REQUIRED'],
     ['a MOUNT axis that got past the pipe', 'a', { axis: 'MOUNT' }, 400, 'FAMILY_AXIS_INVALID'],
     ['a duplicate label (case-insensitive, Turkish)', 'b', { label: 'GRİ' }, 409, 'FAMILY_LABEL_TAKEN'],
+    ['a duplicate label with a plain I', 'b', { label: 'GRI' }, 409, 'FAMILY_LABEL_TAKEN'],
+    ['a default that customers cannot see (inactive)', 'c', { isDefault: true }, 400, 'FAMILY_DEFAULT_NOT_VISIBLE'],
+    ['a default that is taken down', 'td', { isDefault: true }, 400, 'FAMILY_DEFAULT_NOT_VISIBLE'],
     ['a deleted member', 'gone', { label: 'X' }, 404, 'FAMILY_MEMBER_NOT_FOUND'],
     ['a non-member', 'zzz', { label: 'X' }, 404, 'FAMILY_MEMBER_NOT_FOUND'],
   ])('refuses %s with %s %s and writes nothing', async (_name, id, body, status, code) => {

@@ -55,6 +55,7 @@ describe('admin.family coverage', () => {
       'FAMILY_COLOUR_INVALID',
       'FAMILY_COLOUR_AXIS',
       'FAMILY_DEFAULT_REQUIRED',
+      'FAMILY_DEFAULT_NOT_VISIBLE',
       'FAMILY_DEFAULT_CONFLICT',
       'FAMILY_MEMBER_NOT_FOUND',
       'FAMILY_UPDATE_EMPTY',

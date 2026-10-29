@@ -222,11 +222,37 @@ it.each([
   expect(alert.getAttribute('role')).toBe('alert');
   expect(alert.textContent).toContain(text);
   expect(form()).not.toBeNull();
+  // the focus lands on the alert, since the disabled form lost it while saving
+  expect(document.activeElement).toBe(alert);
 });
 
-it('a read-only role (analyst) sees the family but its edit buttons are disabled', async () => {
+it('cannot make a member that customers do not see the default, and says why', async () => {
+  await mount();
+  await click(row('deri').querySelector('button')!);
+  const box = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  expect(box.disabled).toBe(true);
+  expect(box.checked).toBe(false);
+  expect(host.textContent).toContain('müşterilere görünmüyor');
+});
+
+it('keeps the save announcement in a live region that exists before the text', async () => {
+  mocks.mutate.mockImplementation((_vars, options: { onSuccess: () => void }) => options.onSuccess());
+  await mount();
+  const region = host.querySelector('[role="status"]')!;
+  expect(region.textContent).toBe('');
+  await click(row('bej').querySelector('button')!);
+  await type(field('Seçenek etiketi'), 'Açık Bej');
+  await click(buttonIn(form()!, 'Kaydet'));
+  expect(host.querySelector('[role="status"]')).toBe(region);
+  expect(region.textContent).toBe('“Açık Bej” kaydedildi.');
+});
+
+it('a read-only role (analyst) sees the family and why it cannot edit, as text rather than a hover hint', async () => {
   mocks.readOnly = true;
   await mount();
+  expect(host.textContent).toContain('Analist rolü değişiklik yapamaz.');
+  await mount(family(), 'en');
+  expect(host.textContent).toContain('The analyst role cannot change anything.');
   expect(row('bej').querySelector('fieldset')?.disabled).toBe(true);
   expect(row('bej').querySelector('button')?.closest('fieldset')?.disabled).toBe(true);
 });

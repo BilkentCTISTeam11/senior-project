@@ -28,6 +28,7 @@ export const ADMIN_FAMILY_ERROR_CODES = {
   axisInvalid: 'FAMILY_AXIS_INVALID',
   defaultRequired: 'FAMILY_DEFAULT_REQUIRED',
   defaultConflict: 'FAMILY_DEFAULT_CONFLICT',
+  defaultNotVisible: 'FAMILY_DEFAULT_NOT_VISIBLE',
 } as const;
 
 /** The audit action of an admin family-member edit. */
@@ -109,8 +110,13 @@ export function mapFamilyMemberDbError(error: unknown): unknown {
   }
 }
 
-/** The label comparison key: case-insensitive in Turkish (İ/ı), so "Gri" and "gri" cannot be two options. */
-const labelKey = (label: string): string => label.toLocaleLowerCase('tr-TR');
+/**
+ * Two labels are the same option when either the Turkish fold (İ/ı) or the default fold agrees, so "KOYU GRİ", "KOYU GRI" and
+ * "Koyu Gri" cannot be three chips ("I" folds to "ı" in Turkish and to "i" in the default fold).
+ */
+export function sameFamilyLabel(a: string, b: string): boolean {
+  return a.toLocaleLowerCase('tr-TR') === b.toLocaleLowerCase('tr-TR') || a.toLowerCase() === b.toLowerCase();
+}
 
 const toMember = (record: MemberRecord): AdminFamilyMemberResponse => {
   const p = record.product;
@@ -234,6 +240,12 @@ export class AdminProductFamilyService {
           throw new BadRequestException({ code: ADMIN_FAMILY_ERROR_CODES.defaultRequired, message: 'A family keeps its default until another option is made the default.' });
         }
 
+        // A default that customers cannot see has no effect (the public read falls back to the first visible option).
+        const visible = current.product.status === 'ACTIVE' && current.product.takenDownAt === null;
+        if (dto.isDefault === true && !current.isDefault && !visible) {
+          throw new BadRequestException({ code: ADMIN_FAMILY_ERROR_CODES.defaultNotVisible, message: 'Only an option customers can see can be made the default.' });
+        }
+
         const changes: Record<string, { from: unknown; to: unknown }> = {};
         if (next.label !== current.label) changes.label = { from: current.label, to: next.label };
         if (next.axis !== current.axis) changes.axis = { from: current.axis, to: next.axis };
@@ -244,7 +256,7 @@ export class AdminProductFamilyService {
 
         if (changes.label) {
           const siblings = await tx.productFamilyMember.findMany({ where: { familyId: first.familyId, productId: { not: productId } }, select: { label: true } });
-          if (siblings.some((s) => labelKey(s.label) === labelKey(next.label))) {
+          if (siblings.some((s) => sameFamilyLabel(s.label, next.label))) {
             throw new ConflictException({ code: ADMIN_FAMILY_ERROR_CODES.labelTaken, message: 'Another option of this family already has this label.' });
           }
         }
@@ -282,6 +294,27 @@ export class AdminProductFamilyService {
           },
           tx,
         );
+        // The cleared default gets its own row, so a search of the log by that product finds the change.
+        if (previousDefault) {
+          const old = await tx.product.findUnique({ where: { id: previousDefault }, select: { name: true, vendorId: true } });
+          await this.audit.record(
+            {
+              actorId,
+              action: FAMILY_MEMBER_UPDATE_ACTION,
+              targetType: 'product',
+              targetId: previousDefault,
+              targetLabel: old?.name ?? null,
+              metadata: {
+                familyId: first.familyId,
+                vendorId: old?.vendorId ?? current.product.vendorId,
+                changes: { isDefault: { from: true, to: false } },
+                newDefaultProductId: productId,
+                nameUnchanged: true,
+              },
+            },
+            tx,
+          );
+        }
         return adminFamilyOf(tx, first.familyId);
       });
     } catch (error) {

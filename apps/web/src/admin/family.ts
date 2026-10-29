@@ -57,8 +57,12 @@ export function normaliseHex(raw: string): string | null {
 export function nameDiverges(name: string, label: string): boolean {
   const at = name.lastIndexOf(', ');
   if (at < 0) return false;
-  return name.slice(at + 2).trim().toLocaleLowerCase('tr-TR') !== label.toLocaleLowerCase('tr-TR');
+  return !sameLabel(name.slice(at + 2).trim(), label);
 }
+
+/** Equal under the Turkish or the default case fold (the server's rule: "KOYU GRI", "KOYU GRİ" and "Koyu Gri" are one label). */
+export const sameLabel = (a: string, b: string): boolean =>
+  a.toLocaleLowerCase('tr-TR') === b.toLocaleLowerCase('tr-TR') || a.toLowerCase() === b.toLowerCase();
 
 /** The form's draft of one member. */
 export interface MemberDraft {

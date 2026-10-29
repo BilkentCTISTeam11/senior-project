@@ -8,6 +8,7 @@ import {
   draftOf,
   labelProblem,
   nameDiverges,
+  sameLabel,
   normaliseHex,
 } from './family';
 
@@ -71,6 +72,12 @@ describe('name and label divergence', () => {
     expect(nameDiverges('Koltuk, GRİ', 'gri')).toBe(false);
     expect(nameDiverges('Koltuk, Gri', 'Koyu Gri')).toBe(true);
     expect(nameDiverges('Üç Kişilik Koltuk, Gri', 'Antrasit')).toBe(true);
+  });
+  it('treats the Turkish and the default case fold alike (KOYU GRI = Koyu Gri = KOYU GRİ)', () => {
+    expect(nameDiverges('Koltuk, Koyu Gri', 'KOYU GRI')).toBe(false);
+    expect(nameDiverges('Koltuk, Koyu Gri', 'KOYU GRİ')).toBe(false);
+    expect(sameLabel('SILVER', 'Silver')).toBe(true);
+    expect(sameLabel('Gri', 'Bej')).toBe(false);
   });
   it('does not flag an anchor name without a ", " tail', () => {
     expect(nameDiverges('Mercan İkili Kanepe', 'Gri')).toBe(false);

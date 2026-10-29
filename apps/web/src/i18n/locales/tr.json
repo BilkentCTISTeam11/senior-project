@@ -2371,7 +2371,8 @@
         "save": "Kaydet",
         "cancel": "Vazgeç",
         "saved": "“{{label}}” kaydedildi.",
-        "audited": "Her değişiklik İşlem Geçmişi’ne kaydedilir. Burada seçenek eklenemez, silinemez veya başka aileye taşınamaz."
+        "audited": "Her değişiklik İşlem Geçmişi’ne kaydedilir. Burada seçenek eklenemez, silinemez veya başka aileye taşınamaz.",
+        "defaultHidden": "Bu seçenek müşterilere görünmüyor (taslak, pasif veya yayından kaldırılmış); henüz varsayılan olamaz."
       },
       "validation": {
         "label": {
@@ -2392,7 +2393,8 @@
         "FAMILY_MEMBER_NOT_FOUND": "Bu ürün artık bir ürün ailesinin üyesi değil; sayfayı yenileyin.",
         "FAMILY_UPDATE_EMPTY": "Değiştirilecek bir alan yok.",
         "VALIDATION_FAILED": "Girilen değerler geçersiz; alanları kontrol edin.",
-        "CONFLICT": "Aile başka biri tarafından değiştirilmiş olabilir; sayfayı yenileyip tekrar deneyin."
+        "CONFLICT": "Aile başka biri tarafından değiştirilmiş olabilir; sayfayı yenileyip tekrar deneyin.",
+        "FAMILY_DEFAULT_NOT_VISIBLE": "Yalnızca müşterilerin görebildiği bir seçenek varsayılan yapılabilir."
       }
     }
   },

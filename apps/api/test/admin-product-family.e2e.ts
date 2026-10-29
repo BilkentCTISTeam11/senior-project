@@ -40,6 +40,7 @@ describe('admin family block, audited family-member PATCH and vendor family line
   let analystToken = '';
   let editorToken = '';
   let opsToken = '';
+  let moderatorToken = '';
   let categoryId = '';
   let vendorId = '';
   const familyId = randomUUID();
@@ -68,7 +69,7 @@ describe('admin family block, audited family-member PATCH and vendor family line
     slugs[key] = slug;
     return row;
   };
-  const staff = async (role: 'ANALYST' | 'CONTENT_EDITOR' | 'VENDOR_OPS') => {
+  const staff = async (role: 'ANALYST' | 'CONTENT_EDITOR' | 'VENDOR_OPS' | 'MODERATOR') => {
     const user = await registerUser(t);
     emails.push(user.email);
     const promoted = await t.prisma.user.update({ where: { email: user.email }, data: { role: 'ADMIN' } });
@@ -92,6 +93,7 @@ describe('admin family block, audited family-member PATCH and vendor family line
     analystToken = await staff('ANALYST');
     editorToken = await staff('CONTENT_EDITOR');
     opsToken = await staff('VENDOR_OPS');
+    moderatorToken = await staff('MODERATOR');
     categoryId = (await t.prisma.category.create({ data: { name: `Family admin ${stamp}`, slug: `family-admin-${stamp}`, depth: 0 } })).id;
 
     await t.prisma.productFamily.create({ data: { id: familyId, vendorId } });
@@ -165,12 +167,14 @@ describe('admin family block, audited family-member PATCH and vendor family line
       expect(await auditRows()).toHaveLength(0);
     });
 
-    it('lets a catalogue admin (VENDOR_OPS) edit, and the analyst still read the block', async () => {
+    it('lets a catalogue admin (VENDOR_OPS, MODERATOR) edit, and the analyst still read the block', async () => {
       await t.http().get(`/api/v1/admin/products/${ids.gri}`).set(bearer(analystToken)).expect(200);
       await patch('bej', { sortOrder: 7 }, opsToken).expect(200);
       expect((await member('bej')).sortOrder).toBe(7);
       await patch('bej', { sortOrder: 1 }, opsToken).expect(200);
-      expect(await auditRows()).toHaveLength(2);
+      await patch('bej', { sortOrder: 8 }, moderatorToken).expect(200);
+      await patch('bej', { sortOrder: 1 }, moderatorToken).expect(200);
+      expect(await auditRows()).toHaveLength(4);
     });
   });
 
@@ -209,7 +213,7 @@ describe('admin family block, audited family-member PATCH and vendor family line
       expect(res.body.code).toBe(code);
       expect(JSON.stringify(res.body)).not.toMatch(/product_family|23514|constraint|prisma/i);
       expect(await snapshot()).toBe(before);
-      expect(await auditRows()).toHaveLength(2); // the two writes of the authorisation test only
+      expect(await auditRows()).toHaveLength(4); // the writes of the authorisation test only
     });
 
     it('answers 404 for a product that is not a family member, a deleted member, an unknown id; 400 for a malformed id', async () => {
@@ -293,7 +297,7 @@ describe('admin family block, audited family-member PATCH and vendor family line
     it('refuses a label another option already has, exactly or by case, with 409 and no write or audit row', async () => {
       const before = await snapshot();
       const rows = (await auditRows()).length;
-      for (const label of ['Koyu Gri', 'koyu gri', 'KOYU GRİ']) {
+      for (const label of ['Koyu Gri', 'koyu gri', 'KOYU GRİ', 'KOYU GRI']) {
         const res = await patch('bej', { label }).expect(409);
         expect(res.body.code).toBe('FAMILY_LABEL_TAKEN');
       }
@@ -311,10 +315,14 @@ describe('admin family block, audited family-member PATCH and vendor family line
       await patch('bej', { isDefault: true }).expect(200);
       const defaults = await t.prisma.productFamilyMember.findMany({ where: { familyId, isDefault: true } });
       expect(defaults.map((d) => d.productId)).toEqual([ids.bej]);
-      const last = (await auditRows()).at(-1)!;
-      expect((await auditRows()).length).toBe(rows + 1);
-      expect(last.targetId).toBe(ids.bej);
+      const audit = await auditRows();
+      expect(audit.length).toBe(rows + 2);
+      const last = audit.filter((r) => r.targetId === ids.bej).at(-1)!;
       expect(last.metadata).toMatchObject({ changes: { isDefault: { from: false, to: true } }, previousDefaultProductId: ids.gri });
+      // the cleared default has its own row, so a search of the log by that product finds it
+      const old = audit.filter((r) => r.targetId === ids.gri).at(-1)!;
+      expect(old.metadata).toMatchObject({ familyId, vendorId, changes: { isDefault: { from: true, to: false } }, newDefaultProductId: ids.bej, nameUnchanged: true });
+      expect(old.actorId).toBe(last.actorId);
       // unsetting the current default is refused; switching back works
       expect((await patch('bej', { isDefault: false }).expect(400)).body.code).toBe('FAMILY_DEFAULT_REQUIRED');
       await patch('gri', { isDefault: true }).expect(200);
@@ -322,7 +330,7 @@ describe('admin family block, audited family-member PATCH and vendor family line
     });
 
     it('serialises concurrent default switches and concurrent label claims (one family, one writer at a time)', async () => {
-      const results = await Promise.all([patch('bej', { isDefault: true }), patch('pasif', { isDefault: true }), patch('gri', { isDefault: true })]);
+      const results = await Promise.all([patch('bej', { isDefault: true }), patch('gri', { isDefault: true }), patch('bej', { isDefault: true })]);
       expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
       expect(await t.prisma.productFamilyMember.count({ where: { familyId, isDefault: true } })).toBe(1);
       const claims = await Promise.all([patch('bej', { label: 'Yarış' }), patch('pasif', { label: 'yarış' })]);
@@ -332,6 +340,19 @@ describe('admin family block, audited family-member PATCH and vendor family line
       await t.prisma.productFamilyMember.update({ where: { productId: ids.pasif! }, data: { label: 'Pasif' } });
       await t.prisma.productFamilyMember.updateMany({ where: { familyId }, data: { isDefault: false } });
       await t.prisma.productFamilyMember.update({ where: { productId: ids.gri! }, data: { isDefault: true } });
+    });
+
+    it('refuses a default that customers cannot see (inactive, draft, taken down) with 400 and writes nothing', async () => {
+      const before = await snapshot();
+      const rows = (await auditRows()).length;
+      for (const key of ['pasif', 'kaldirildi', 'taslak']) {
+        const res = await patch(key, { isDefault: true }).expect(400);
+        expect(res.body.code).toBe('FAMILY_DEFAULT_NOT_VISIBLE');
+      }
+      expect(await snapshot()).toBe(before);
+      expect(await auditRows()).toHaveLength(rows);
+      // other edits of a hidden member are fine
+      await patch('pasif', { sortOrder: 12 }).expect(200);
     });
 
     it('a failed edit rolls back completely: the default switch is undone when the label is then refused', async () => {

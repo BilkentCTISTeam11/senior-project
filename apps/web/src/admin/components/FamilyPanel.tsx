@@ -23,7 +23,7 @@ import { useUpdateFamilyMember } from '../products.api';
 import { adminButton, adminControl } from '../styles';
 import { AdminCard } from './AdminCard';
 import { apiErrorMessage } from './apiErrorMessage';
-import { AdminWrite } from './AdminWrite';
+import { AdminWrite, useAdminReadOnly } from './AdminWrite';
 import { StatusChip } from './StatusChip';
 
 /** A server refusal of the family edit in words: its own text per code, else the console's generic ones. */
@@ -49,6 +49,7 @@ export function FamilyPanel({ currentId, family }: { currentId: string; family: 
   const { t } = useTranslation();
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const readOnly = useAdminReadOnly();
   const triggers = useRef(new Map<string, HTMLButtonElement | null>());
   const returnFocusTo = useRef<string | null>(null);
 
@@ -74,11 +75,11 @@ export function FamilyPanel({ currentId, family }: { currentId: string; family: 
             {t('admin.family.notEffective')}
           </p>
         )}
-        {saved && (
-          <p role="status" className="text-[13px] font-semibold text-success-600">
-            {t('admin.family.form.saved', { label: saved })}
-          </p>
-        )}
+        {readOnly && <p className="text-[13px] text-ink-700">{t('admin.access.readOnlyHint')}</p>}
+        {/* The live region exists before its text does, so screen readers announce the save. */}
+        <p role="status" className="min-h-[1.25rem] text-[13px] font-semibold text-success-600">
+          {saved ? t('admin.family.form.saved', { label: saved }) : ''}
+        </p>
         <ul aria-label={t('admin.family.membersLabel')} className="divide-y divide-ink-200">
           {family.members.map((member) => (
             <MemberRow
@@ -202,6 +203,7 @@ function MemberForm({ member, onClose, onSaved }: { member: AdminFamilyMember; o
   const [draft, setDraft] = useState<MemberDraft>(() => draftOf(member));
   const [touched, setTouched] = useState(false);
   const first = useRef<HTMLInputElement>(null);
+  const errorBox = useRef<HTMLParagraphElement>(null);
   const edit = (patch: Partial<MemberDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   useEffect(() => first.current?.focus(), []);
@@ -212,6 +214,10 @@ function MemberForm({ member, onClose, onSaved }: { member: AdminFamilyMember; o
   const colourError = check.colour ? t('admin.family.validation.colour') : null;
   const orderError = check.sortOrder ? t('admin.family.validation.order') : null;
   const failure = familyErrorMessage(t, save.error);
+  // While saving every field is disabled and loses the focus: after a refusal it goes to the alert (then the person can tab back).
+  useEffect(() => {
+    if (failure && !save.isPending) errorBox.current?.focus();
+  }, [failure, save.isPending]);
   const labelChanged = cleanLabel(draft.label) !== member.label;
 
   const submit = (event: FormEvent) => {
@@ -360,7 +366,7 @@ function MemberForm({ member, onClose, onSaved }: { member: AdminFamilyMember; o
             id={ids.def}
             type="checkbox"
             checked={draft.isDefault}
-            disabled={save.isPending || member.isDefault}
+            disabled={save.isPending || member.isDefault || !member.visible}
             aria-describedby={`${ids.def}-hint`}
             onChange={(event) => edit({ isDefault: event.target.checked })}
             className="size-5"
@@ -368,12 +374,16 @@ function MemberForm({ member, onClose, onSaved }: { member: AdminFamilyMember; o
           {t('admin.family.form.default')}
         </label>
         <p id={`${ids.def}-hint`} className={hint}>
-          {member.isDefault ? t('admin.family.form.defaultLocked') : t('admin.family.form.defaultHint')}
+          {member.isDefault
+            ? t('admin.family.form.defaultLocked')
+            : member.visible
+              ? t('admin.family.form.defaultHint')
+              : t('admin.family.form.defaultHidden')}
         </p>
       </div>
 
       {failure && (
-        <p role="alert" data-testid="family-form-error" className="text-sm text-danger-600">
+        <p ref={errorBox} tabIndex={-1} role="alert" data-testid="family-form-error" className="text-sm text-danger-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-copper-500/40">
           {failure}
         </p>
       )}

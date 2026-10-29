@@ -52,6 +52,20 @@ On scratch resources only: databases `keyif_v3c_api_e2e` (API e2e) and `keyif_v3
 | `admin-family.spec.ts` | 6/6 |
 | migration chain | not run: no migration in this part |
 
+## Review follow-up (`CV2-05v-3c-review.md`, APPROVE)
+
+| finding | change |
+| --- | --- |
+| F1 | Two labels are one option when either the Turkish fold or the default fold matches (`sameFamilyLabel`): "KOYU GRI", "KOYU GRİ", "Koyu Gri" and "SILVER"/"Silver" are duplicates (409). The web divergence chip uses the same rule. Unit and e2e cases added. A mixed pair such as "KOYU GRI" against "KOYU GRİ" is not caught by either single fold; accepted. |
+| F2 | When the default moves, the cleared old default gets its own `product.family_member_update` audit row (same transaction, `changes.isDefault` true -> false, `newDefaultProductId`), so a search of the log by that product finds it. |
+| F3 | After a server refusal the focus moves to the error alert (`tabIndex -1`); the save confirmation is a live region that exists before its text. |
+| F4 | `isDefault: true` on a member customers cannot see (draft, inactive, taken down) is 400 `FAMILY_DEFAULT_NOT_VISIBLE`; the form disables the checkbox with the reason. Other edits of hidden members stay allowed. New tr/en keys and parity test entry. |
+| F7 | MODERATOR positive case added to the role test (editing role). |
+| F8 | The read-only hint is shown as text on the family panel (not hover only). The rest of the console keeps its hover hint (console-wide, not this part). |
+| F5, F6 | Not done: stale-form protection (optimistic concurrency) stays a follow-up; mixed axes inside one family are a product call. |
+
+Re-run on fresh scratch resources (dropped afterwards): lint and typecheck clean; `pnpm test` passes (web 1,064 in 106 files, api 587, other workspaces unchanged); API e2e for `admin-product-family` (now 46 tests), `admin-moderation`, `catalog-bundle`, `product-family`, `-collapse`, `-guards`, `admin-object-products`, `catalog`, `vendor-access`, `admin-foundation`: 147 pass; Playwright `admin-family.spec.ts` 6/6; OpenAPI regeneration shows no diff. Screenshots refreshed. The branch was merged with `origin/main` (still b0ae8a3, nothing to merge).
+
 ## Choices to review
 
 1. Handler area is `catalog` (not the class' `catalog`+`moderation`): a label edit is catalogue work.
@@ -61,4 +75,4 @@ On scratch resources only: databases `keyif_v3c_api_e2e` (API e2e) and `keyif_v3
 5. The divergence chip is a heuristic: a name of the shape "..., Tail" whose tail differs from the label. An anchor name that itself contains ", " is flagged too (harmless, still true: the name does not end with the label).
 6. Vendor `memberCount` counts non-deleted members (drafts and hidden ones included), not the public picker count.
 7. The Playwright file changes one shared family: run it with `--workers=1`.
-8. No independent code/security reviewer sub-agent was run in this session; spec section 2 asks for a code review plus API-security and web reviews of 3c.
+8. The independent review (`CV2-05v-3c-review.md`) approved the part; its findings are in the follow-up section above.

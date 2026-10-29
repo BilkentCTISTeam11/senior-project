@@ -2371,7 +2371,8 @@
         "save": "Save",
         "cancel": "Cancel",
         "saved": "“{{label}}” saved.",
-        "audited": "Every change is written to the audit log. Options cannot be added, removed or moved to another family here."
+        "audited": "Every change is written to the audit log. Options cannot be added, removed or moved to another family here.",
+        "defaultHidden": "This option is not visible to customers (draft, inactive or taken down), so it cannot be the default yet."
       },
       "validation": {
         "label": {
@@ -2392,7 +2393,8 @@
         "FAMILY_MEMBER_NOT_FOUND": "This product is no longer a member of a product family; reload the page.",
         "FAMILY_UPDATE_EMPTY": "There is nothing to change.",
         "VALIDATION_FAILED": "Some values are not valid; check the fields.",
-        "CONFLICT": "The family may have been changed by someone else; reload the page and try again."
+        "CONFLICT": "The family may have been changed by someone else; reload the page and try again.",
+        "FAMILY_DEFAULT_NOT_VISIBLE": "Only an option that customers can see can be made the default."
       }
     }
   },
