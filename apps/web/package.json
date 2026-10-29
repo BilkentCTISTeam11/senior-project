@@ -2,7 +2,7 @@
   "name": "@keyif/web",
   "private": true,
   "version": "0.1.0",
-  "description": "Keyif web client: end-user app, vendor portal and admin console (one deployable, CON-17)",
+  "description": "Renoda web client: end-user app, vendor portal and admin console (one deployable, CON-17)",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -157,7 +157,7 @@ export class AdminVendorsController {
   async export(@Query() query: VendorFilterQuery, @Res() res: Response): Promise<void> {
     const where = this.where(query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="keyif-vendorlar-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="renoda-vendorlar-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.write(CSV_BOM + csvLine(['company', 'status', 'contact_name', 'contact_email', 'tax_id', 'city', 'plan', 'products', 'applied_at', 'decided_at', 'decision_reason']));
     let cursor: string | undefined;
     for (;;) {

@@ -27,7 +27,7 @@ const kb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024)).toLocaleS
 
 /**
  * V30 Hesap Kararı ve İtiraz [FR-ADM-01]: what was decided about the account and why, then an appeal with
- * documents that the Keyif team answers. Available in every account status, to the account owner only.
+ * documents that the Renoda team answers. Available in every account status, to the account owner only.
  */
 export function VendorAppealPage() {
   const { t, i18n } = useTranslation();

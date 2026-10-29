@@ -86,7 +86,7 @@ export class AdminAuditLogController {
   async export(@Query() query: AuditFilterQuery, @Res() res: Response): Promise<void> {
     const where = await this.where(query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="keyif-islem-gecmisi-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="renoda-islem-gecmisi-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.write(CSV_BOM + csvLine(['created_at', 'action', 'target_type', 'target_id', 'target', 'reason_code', 'note', 'admin']));
     let cursor: string | undefined;
     for (;;) {

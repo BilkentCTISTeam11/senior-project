@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAcceptVendorInvite, useVendorInviteInfo } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
-import { BrandMark } from '../../components/ui/BrandMark';
+import { RenodaLogo } from '../../components/brand/RenodaLogo';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { toErrorText } from '../../lib/errorText';
@@ -31,7 +31,7 @@ export function VendorInvitePage() {
   if (!token || info.isError)
     return (
       <div className="space-y-4">
-        <BrandMark className="mb-6" />
+        <RenodaLogo size="lg" className="mb-6 text-ink-950" />
         <Alert tone="danger">{t('vendorInvite.invalid')}</Alert>
         <p className="text-sm text-ink-700">{t('vendorInvite.invalidHint')}</p>
         <Link to="/login" className="text-sm text-ink-700 underline-offset-2 hover:underline">
@@ -44,7 +44,7 @@ export function VendorInvitePage() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <BrandMark className="mb-6" />
+      <RenodaLogo size="lg" className="mb-6 text-ink-950" />
       <h1 className="text-xl font-semibold tracking-tight">
         {t('vendorInvite.title', { company: info.data.companyName })}
       </h1>

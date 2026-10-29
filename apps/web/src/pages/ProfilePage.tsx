@@ -16,7 +16,7 @@ import { Link, useNavigate } from 'react-router';
 import { useLogout, useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
 import { Alert } from '../components/ui/Alert';
-import { BrandMark } from '../components/ui/BrandMark';
+import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
 import { ONBOARDING_DISMISSED_KEY } from '../rooms/RoomsOnboarding';
@@ -35,7 +35,7 @@ export function ProfilePage() {
   if (!principal) {
     return (
       <div className="mx-auto mt-4 w-full max-w-[440px] rounded-[20px] bg-white p-5 ring-1 ring-ink-200 md:mt-16 md:p-8">
-        <BrandMark className="mb-5" />
+        <RenodaLogo size="lg" className="mb-5 text-ink-950" />
         <h1 className="text-xl font-semibold tracking-tight">{t('nav.profile')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('auth.signInHint')}</p>
         <div className="mt-5 space-y-3">

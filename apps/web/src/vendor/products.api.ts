@@ -140,7 +140,7 @@ export interface VendorProductListItem {
   viewCount: number;
   placeCount: number;
   updatedAt: string;
-  /** A11: taken down by the Keyif team; hidden from customers until the team restores it. */
+  /** A11: taken down by the Renoda team; hidden from customers until the team restores it. */
   takenDownAt: string | null;
   takedownReason: string | null;
 }

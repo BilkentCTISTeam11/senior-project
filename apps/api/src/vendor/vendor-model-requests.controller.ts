@@ -59,7 +59,7 @@ function periodStart(now = new Date()): Date {
 }
 
 /**
- * V31 3D Destek ve AR [FR-AST-04]: a vendor asks the Keyif team for a Tier 1 model from 2–10 reference
+ * V31 3D Destek ve AR [FR-AST-04]: a vendor asks the Renoda team for a Tier 1 model from 2–10 reference
  * photos. Requests are limited by the plan's model quota per calendar month; the team works the queue
  * through the admin endpoints.
  */
