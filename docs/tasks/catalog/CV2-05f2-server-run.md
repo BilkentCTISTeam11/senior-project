@@ -309,7 +309,7 @@ Quarantined by manifest reason (a record counts under its primary reason; 519 to
 | image_set_insufficient | 299 |
 | scale_outlier | 43 |
 | front_suspect_flipped | 33 |
-| mobile_missing | 65 (47 BOUNDS_DRIFT + 16 MOBILE_DERIVATIVE_FAILED + 2 other) |
+| mobile_missing | 65 (47 BOUNDS_DRIFT + 16 MOBILE_DERIVATIVE_FAILED + the 2 PRIMARY_CHANGED items B07JL5PT64 and B07JLGCKP6, whose S4 receipt also carries MOBILE_DERIVATIVE_FAILED and whose primary reason the manifest takes from the mobile) |
 | budget_failed | 14 |
 | role_unsupported | 14 |
 | images_near_duplicate | 9 |
@@ -317,7 +317,7 @@ Quarantined by manifest reason (a record counts under its primary reason; 519 to
 | owner_drop_family | 9 |
 | category_cap_exceeded | 8 |
 | a04_lineage_broken | 7 |
-| final_receipt_mismatch (= the 9 PRIMARY_CHANGED items less 2 that carry mobile_missing as primary) | 7 |
+| final_receipt_mismatch (the other 7 PRIMARY_CHANGED items) | 7 |
 | bounds_invalid | 2 |
 
 (The manifest takes the first applicable reason as primary; the report's `perToolCode` lists the tool codes: S3 RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH 7, S4 BOUNDS_DRIFT 47, MOBILE_DERIVATIVE_FAILED 16, PRIMARY_CHANGED 9, plus the 37 pre-quarantined.)
