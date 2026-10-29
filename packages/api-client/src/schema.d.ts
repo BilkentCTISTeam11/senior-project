@@ -10360,6 +10360,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Product id (lowercase or uppercase UUID). */
                 id: string;
             };
             cookie?: never;
@@ -10372,6 +10373,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductFamilyDetailResponse"] | null;
+                };
+            };
+            /** @description The id is not a UUID. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {

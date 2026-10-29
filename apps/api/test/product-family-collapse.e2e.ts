@@ -113,7 +113,9 @@ describe('one card per family (CV2-05v-2b)', () => {
     await join('FC', 'fc3', 'Arka', 2);
 
     const module = await t.prisma.homeModule.create({
-      data: { type: 'NEW_ARRIVALS', title: `Yeni ${stamp}`, status: 'ACTIVE', config: { days: 3, limit: 24 }, sortOrder: -1000, updatedById: adminId },
+      data: { type: 'NEW_ARRIVALS', title: `Yeni ${stamp}`, status: 'ACTIVE', // the limit is far above the demo seed (45 products, all inside the window and possibly newer than the fixtures), so the
+      // assertions below look at this suite's own ids only and do not depend on the seed's age
+      config: { days: 3, limit: 500 }, sortOrder: -1000, updatedById: adminId },
     });
     moduleId = module.id;
   });

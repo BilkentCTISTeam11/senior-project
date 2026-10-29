@@ -142,7 +142,7 @@ describe('placement product responses and SQL filters', () => {
       const prisma = {
         $queryRaw: vi.fn(async (sql: Prisma.Sql) => {
           queries.push(sql);
-          if (sql.text.includes('count(*)')) return [{ count: 0n }];
+          if (sql.text.includes('count(DISTINCT')) return [{ count: 0n }];
           return [];
         }),
       };

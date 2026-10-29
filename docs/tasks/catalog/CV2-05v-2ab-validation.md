@@ -110,3 +110,23 @@ pages with and without `q`; hidden members never a card; favourites not collapse
 7. The lazy route returns JSON `null` through `res.json` (a Nest handler returning `null` sends an empty body); the generated client types it as `ProductFamilyDetailResponse | null`.
 8. Rolling the API image back below this commit while attached siblings are ACTIVE would list them as separate cards (spec 11 rule stands).
 9. Branch was created from `feature/cv2-05v-5` (`3dba2fa`); PR #37 has since merged as `631350b` on `main`, and this branch was rebased onto it.
+
+## Review fixes (CV2-05v-2ab-review.md, L1-L5) and a correction
+
+| finding | fix |
+|---|---|
+| L1 | lazy route: the taken-down branch requires status ACTIVE or INACTIVE, so a DRAFT that was also taken down answers `null` (e2e: member `h5`, DRAFT + taken down) |
+| L2 | `OVERSIZED_FAMILIES` (more than 40 visible picker members) is excluded from the collapse in SQL (`EFFECTIVE_FAMILY`, used by the listing, count, `newest` age, home/vendor page, other-from-vendor, vendor/map counts and the category tree): all 41 members of a 41-member family list as ordinary cards, `total` and the tree count them, `family` stays null. e2e updated (43 cards/count in the category), unit test of the SQL shape. Spec 9.3 note added: `family_too_large` counts members after the attach and the API fallback must not be relied on |
+| L3 | the `NEW_ARRIVALS` e2e module uses `limit: 500`, so the 45 demo-seed products (inside the window, possibly newer than the fixtures) cannot crowd the fixtures out; the assertions look at the suite's own ids. Verified on a database seeded minutes before the run |
+| L4 | `FavoritesService.add` requires `takenDownAt: null` (404 for a taken-down product); e2e added. `GET /favorites/ids` is unchanged (returns saved ids as before) |
+| L5 | lazy route documents the path parameter as `format: uuid` and the 400 (`ApiErrorDto`); openapi.json and schema.d.ts regenerated |
+
+**Correction.** The earlier report said typecheck was clean for all workspaces. It had run against a stale `packages/api-client/dist`; after the client was rebuilt,
+`apps/mobile` failed because `ProductCard.family` is now required (`cardFromDetail` in `src/catalog/searchState.ts` and one fixture in `src/__tests__/product3d.test.tsx`).
+Both now set `family: null` (05v-4 will map the real family). `pnpm typecheck` is clean again after `pnpm --filter @keyif/api-client build`.
+
+Re-run on fresh scratch resources (dropped afterwards): `pnpm lint` 0 problems, `pnpm typecheck` clean, api unit tests 533 passed (50 files),
+e2e `product-family`, `product-family-collapse`, `product-family-guards`, `catalog`, `catalog-placement`, `catalog-surfaces`, `catalog-bundle`: 7 files, 78 tests passed.
+Latency after the L2 change (same 7,705 products, 1,340 families): list p50 32.1 / p95 **59.2** / max 70.5 ms, tree p95 24.3 ms, other surfaces p95 44.9 ms.
+The oversized-family sub-select costs about 25-30 ms p95 on the list (it scans the member table once per use); still well inside the 150/100 ms budgets. The earlier numbers above are those of the first commit.
+The zero-family byte-equality snapshot was not re-run for this change; with no family rows `EFFECTIVE_FAMILY` is NULL for every row, i.e. the same grouping as before.

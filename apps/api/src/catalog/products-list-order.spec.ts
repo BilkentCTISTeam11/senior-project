@@ -54,7 +54,7 @@ describe('ProductsService.list collapses to one representative per family (CV2-0
       expect(ids).toMatch(/DISTINCT ON \(gid\)/);
       expect(ids).toMatch(/LEFT JOIN product_family_members m ON m\.product_id = p\.id/);
       expect(ids).toMatch(/m\.product_id IS NULL OR m\.axis::text = ANY\(/);
-      expect(count).toMatch(/count\(DISTINCT coalesce\(m\.family_id, p\.id\)\)/);
+      expect(count).toMatch(/count\(DISTINCT coalesce\(\(CASE WHEN m\.family_id IN [^]*, p\.id\)\)/);
     },
   );
 
@@ -66,6 +66,11 @@ describe('ProductsService.list collapses to one representative per family (CV2-0
   it('ranks the representative by relevance only with a query, then prefers the default member', async () => {
     expect((await capture({ q: 'sofa' }))[0]).toMatch(/ORDER BY gid, rank DESC, is_default DESC, member_order ASC, id ASC/);
     expect((await capture({}))[0]).toMatch(/ORDER BY gid, is_default DESC, member_order ASC, id ASC/);
+  });
+
+  it('treats a family above 40 visible picker members as no family (its members stay ordinary cards)', async () => {
+    const [ids, count] = await capture({ sort: ProductSort.NEWEST });
+    for (const sql of [ids, count]) expect(sql).toMatch(/CASE WHEN m\.family_id IN \(\s*SELECT m3\.family_id[^]*HAVING count\(\*\) > \?\)/);
   });
 
   it('never mentions the MOUNT literal', async () => {

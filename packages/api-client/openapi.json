@@ -14937,10 +14937,12 @@
         "operationId": "ProductsController_family_v1",
         "parameters": [
           {
+            "description": "Product id (lowercase or uppercase UUID).",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "type": "string"
             }
           }
@@ -14962,6 +14964,16 @@
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "The id is not a UUID."
           },
           "default": {
             "content": {

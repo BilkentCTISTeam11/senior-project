@@ -1,5 +1,5 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
-import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags, getSchemaPath } from '@nestjs/swagger';
+import { ApiDefaultResponse, ApiOkResponse, ApiBadRequestResponse, ApiOperation, ApiParam, ApiQuery, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
@@ -61,7 +61,9 @@ export class ProductsController {
       'Returns null for a product without an effective family (fewer than two visible members). The requested product may be inactive or taken down ' +
       '(returned as available:false); a draft, deleted or unknown product yields null and never its public siblings.',
   })
+  @ApiParam({ name: 'id', type: String, format: 'uuid', description: 'Product id (lowercase or uppercase UUID).' })
   @ApiOkResponse({ schema: { nullable: true, allOf: [{ $ref: getSchemaPath(ProductFamilyDetailResponse) }] } })
+  @ApiBadRequestResponse({ type: ApiErrorDto, description: 'The id is not a UUID.' })
   async family(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response): Promise<void> {
     // `res.json` so that "no family" is the JSON body `null` (returning null from a Nest handler sends an empty body).
     res.json(await this.products.familyById(id));

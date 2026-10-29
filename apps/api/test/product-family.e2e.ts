@@ -69,6 +69,7 @@ describe('product family read contract (CV2-05v-2a)', () => {
     await product('h2', { price: 99999, takenDownAt: new Date(), takedownReason: 'test' });
     await product('h3', { price: 2, status: 'DRAFT' });
     await product('h4', { price: 3, deletedAt: new Date() });
+    await product('h5', { price: 4, status: 'DRAFT', takenDownAt: new Date(), takedownReason: 'test' });
     await Promise.all(['a1', 'a2', 'a4', 'a5', 'a6', 'a7', 'a8', 'h1'].map((k, i) => asset(ids[k]!, i)));
     await t.prisma.productImage.createMany({
       data: ['a1', 'a5'].map((k) => ({ productId: ids[k]!, objectKey: `${stamp}/${k}.jpg`, url: `http://localhost/${stamp}/${k}.jpg`, sortOrder: 0 })),
@@ -85,6 +86,7 @@ describe('product family read contract (CV2-05v-2a)', () => {
     await member('h2', 'Kaldırıldı', 'COLOUR', 9, { colourHex: '#222222' });
     await member('h3', 'Taslak', 'COLOUR', 10, { colourHex: '#333333' });
     await member('h4', 'Silinmiş', 'COLOUR', 11, { colourHex: '#444444' });
+    await member('h5', 'Taslak kaldırıldı', 'COLOUR', 12, { colourHex: '#555555' });
 
     // An ineffective family (one visible + one INACTIVE), a standalone product and a bundle.
     await product('s1');
@@ -185,15 +187,26 @@ describe('product family read contract (CV2-05v-2a)', () => {
       expect((await card('', 's1')).family).toBeNull();
     });
 
-    it('fails closed for a family above 40 members and accepts exactly 40', async () => {
+    it('accepts exactly 40 members as a family; above 40 it is no family and every member lists as an ordinary card', async () => {
       const items: Json[] = [];
-      for (let page = 1; page <= 3; page++) items.push(...((await get(`/products?category=${bigSlug}&pageSize=60&page=${page}&sort=newest`).expect(200)).body.items as Json[]));
+      let total = 0;
+      for (let page = 1; page <= 3; page++) {
+        const body = (await get(`/products?category=${bigSlug}&pageSize=60&page=${page}&sort=newest`).expect(200)).body;
+        items.push(...(body.items as Json[]));
+        total = body.total;
+      }
       const in40 = items.filter((c) => (c.slug as string).includes('-f40-'));
+      const in40b = items.filter((c) => (c.slug as string).includes('-f40b-'));
       const in41 = items.filter((c) => (c.slug as string).includes('-f41-'));
-      expect(in40.length).toBeGreaterThan(0);
-      expect(in41.length).toBeGreaterThan(0);
+      // 40 members: one card each family; 41 members: no family, so all 41 products are listed and counted (nothing is hidden)
+      expect(in40).toHaveLength(1);
+      expect(in40b).toHaveLength(1);
+      expect(in41).toHaveLength(41);
+      expect(total).toBe(43);
       for (const c of in40) expect(c.family).toMatchObject({ id: f40, memberCount: 40 });
       for (const c of in41) expect(c.family).toBeNull();
+      const tree = ((await get('/categories').expect(200)).body as Json[]).find((n) => n.slug === bigSlug)!;
+      expect(tree.productCount).toBe(43);
     });
 
     it('omits a taken-down product from the favourites cards (cardsByIds regression)', async () => {
@@ -205,6 +218,13 @@ describe('product family read contract (CV2-05v-2a)', () => {
       const favourite = (res.body as Json[]).map((c) => c.id);
       expect(favourite).toEqual([ids.a1]);
       expect((res.body as Json[])[0]!.family.memberCount).toBe(8);
+    });
+
+    it('refuses to save a taken-down product (consistent with the list) and still saves a visible one', async () => {
+      const user = await registerUser(t);
+      emails.push(user.email);
+      await t.http().post(`/api/v1/favorites/${ids.h2}`).set(bearer(user.accessToken)).expect(404);
+      await t.http().post(`/api/v1/favorites/${ids.a1}`).set(bearer(user.accessToken)).expect(201);
     });
   });
 
@@ -253,8 +273,8 @@ describe('product family read contract (CV2-05v-2a)', () => {
       }
     });
 
-    it('answers null for a DRAFT or deleted requested product, an unknown id, a standalone product and an ineffective family', async () => {
-      for (const id of [ids.h3, ids.h4, randomUUID(), ids.solo, ids.s1, ids.s2]) {
+    it('answers null for a DRAFT (also a taken-down DRAFT) or deleted requested product, an unknown id, a standalone product and an ineffective family', async () => {
+      for (const id of [ids.h3, ids.h4, ids.h5, randomUUID(), ids.solo, ids.s1, ids.s2]) {
         const res = await get(`/products/${id}/family`).expect(200);
         expect(res.body).toBeNull();
         expect(res.headers['content-type']).toMatch(/json/);

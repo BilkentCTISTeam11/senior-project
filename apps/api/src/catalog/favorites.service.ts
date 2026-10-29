@@ -27,7 +27,7 @@ export class FavoritesService {
 
   async add(userId: string, productId: string): Promise<{ favorited: true }> {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
       select: { id: true },
     });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });

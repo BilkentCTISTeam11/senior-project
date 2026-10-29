@@ -89,7 +89,7 @@ export const FAMILY_SWATCH_LIMIT = 6;
 const logger = new Logger('ProductFamilies');
 
 /** `<column>::text = ANY(<allow-list>)`: the picker allow-list in SQL (never `<> 'MOUNT'`, see `isPickerMember`). */
-export function pickerAxisSql(column: 'm.axis' | 'm2.axis'): Prisma.Sql {
+export function pickerAxisSql(column: 'm.axis' | 'm2.axis' | 'm3.axis'): Prisma.Sql {
   return Prisma.sql`${Prisma.raw(column)}::text = ANY(${[...FAMILY_PICKER_AXES]}::text[])`;
 }
 
@@ -319,7 +319,7 @@ async function familyDetailById(db: FamilyReadDb, familyId: string, selectedProd
 
 /**
  * `GET /products/:id/family`. The requested product itself may be INACTIVE or taken down (the by-id exception shared with
- * `editorBatch`: it is returned as `available: false` in the already-public shape); a DRAFT, deleted or unknown product
+ * `editorBatch`: it is returned as `available: false` in the already-public shape); a DRAFT (also a taken-down one), deleted or unknown product
  * yields null and never the family of its public siblings.
  */
 export async function familyForProductId(db: FamilyReadDb, productId: string): Promise<ProductFamilyDetail | null> {
@@ -328,7 +328,8 @@ export async function familyForProductId(db: FamilyReadDb, productId: string): P
   const row = toMemberRow(record);
   if (!row) return null;
   const p = record.product;
-  const withdrawnOnly = row.visible ? false : p.deletedAt === null && (p.status === 'INACTIVE' || p.takenDownAt !== null);
+  // Only a product the vendor had published (ACTIVE or INACTIVE) can be "withdrawn"; a DRAFT stays null even when it was also taken down.
+  const withdrawnOnly = row.visible ? false : p.deletedAt === null && (p.status === 'ACTIVE' || p.status === 'INACTIVE') && (p.status === 'INACTIVE' || p.takenDownAt !== null);
   if (!row.visible && !withdrawnOnly) return null;
   return familyDetailById(db, record.familyId, productId, row.visible ? null : row);
 }
@@ -363,8 +364,22 @@ export async function editorFamilyInfo(db: FamilyReadDb, ids: readonly string[])
 /** `m.product_id IS NULL OR picker(m.axis)`: a standalone product or a picker member; a non-picker member is never a card. */
 const CARD_MEMBER_FILTER = Prisma.sql`(m.product_id IS NULL OR ${pickerAxisSql('m.axis')})`;
 
-/** Grouping id of a product row: its family, else the product itself. */
-const GID = Prisma.sql`coalesce(m.family_id, p.id)`;
+/**
+ * Families with more than `FAMILY_MAX_MEMBERS` visible picker members (corrupt data: the importer and the planner refuse them). The cards
+ * treat such a family as "no family" (`effectiveFamilies`), so the collapse must too: every member then lists as an ordinary card
+ * instead of 40+ products vanishing behind one card without a picker.
+ */
+const OVERSIZED_FAMILIES = Prisma.sql`(
+  SELECT m3.family_id FROM product_family_members m3
+    JOIN products p3 ON p3.id = m3.product_id JOIN vendor_profiles v3 ON v3.id = p3.vendor_id
+   WHERE ${publicWhere('p3', 'v3')} AND ${pickerAxisSql('m3.axis')}
+   GROUP BY m3.family_id HAVING count(*) > ${FAMILY_MAX_MEMBERS})`;
+
+/** The family a joined member row groups by: its family, or NULL for a standalone product and for a member of an oversized family. */
+const EFFECTIVE_FAMILY = Prisma.sql`(CASE WHEN m.family_id IN ${OVERSIZED_FAMILIES} THEN NULL ELSE m.family_id END)`;
+
+/** Grouping id of a product row: its (effective) family, else the product itself. */
+const GID = Prisma.sql`coalesce(${EFFECTIVE_FAMILY}, p.id)`;
 
 export interface CollapseOptions {
   /** The finished list predicate over `p` and `v` (PUBLIC_WHERE included). */
@@ -391,7 +406,7 @@ export function collapsedIdsSql(o: CollapseOptions): Prisma.Sql {
     ? Prisma.sql`LEFT JOIN (
         SELECT m2.family_id, min(p2.created_at) AS family_created_at
           FROM product_family_members m2 JOIN products p2 ON p2.id = m2.product_id JOIN vendor_profiles v2 ON v2.id = p2.vendor_id
-         WHERE ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} GROUP BY m2.family_id) fa ON fa.family_id = m.family_id`
+         WHERE ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} GROUP BY m2.family_id) fa ON fa.family_id = ${EFFECTIVE_FAMILY}`
     : Prisma.empty;
   const defaultFirst = Prisma.sql`is_default DESC, member_order ASC, id ASC`;
   const repOrder =
@@ -460,9 +475,9 @@ export function newestGroupsSql(o: FamilyAgeOptions): Prisma.Sql {
           FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
           LEFT JOIN product_family_members m ON m.product_id = p.id
          WHERE ${PUBLIC_WHERE} AND ${extra} AND p.created_at >= ${since}::timestamp AND ${CARD_MEMBER_FILTER}
-           AND (m.family_id IS NULL OR NOT EXISTS (
+           AND (${EFFECTIVE_FAMILY} IS NULL OR NOT EXISTS (
                  SELECT 1 FROM product_family_members m2 JOIN products p2 ON p2.id = m2.product_id JOIN vendor_profiles v2 ON v2.id = p2.vendor_id
-                  WHERE m2.family_id = m.family_id AND ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} AND p2.created_at < ${since}::timestamp))
+                  WHERE m2.family_id = ${EFFECTIVE_FAMILY} AND ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} AND p2.created_at < ${since}::timestamp))
       ), aged AS (
         SELECT gid, min(created_at) AS family_created_at FROM recent GROUP BY gid
       ), reps AS (
@@ -493,7 +508,7 @@ export async function newestGroupIds(db: FamilyReadDb, o: FamilyAgeOptions): Pro
 /** "Other from vendor": the vendor's most placed groups, one representative each, excluding the given product's own family. */
 export async function otherFromVendorIds(db: FamilyReadDb, vendorId: string, productId: string, limit: number): Promise<string[]> {
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
-    WITH own AS (SELECT coalesce((SELECT family_id FROM product_family_members WHERE product_id = ${productId}), ${productId}) AS gid),
+    WITH own AS (SELECT coalesce((SELECT m.family_id FROM product_family_members m WHERE m.product_id = ${productId} AND m.family_id NOT IN ${OVERSIZED_FAMILIES}), ${productId}) AS gid),
     visible AS (
       SELECT p.id, ${GID} AS gid, p.place_count, coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order
         FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
@@ -532,12 +547,13 @@ export async function categoryGroupCounts(db: FamilyReadDb): Promise<{ singles: 
       SELECT p.category_id AS "categoryId", count(*)::bigint AS count
         FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
         LEFT JOIN product_family_members m ON m.product_id = p.id
-       WHERE ${PUBLIC_WHERE} AND m.product_id IS NULL GROUP BY p.category_id`),
+       WHERE ${PUBLIC_WHERE} AND (m.product_id IS NULL OR (${pickerAxisSql('m.axis')} AND m.family_id IN ${OVERSIZED_FAMILIES}))
+       GROUP BY p.category_id`),
     db.$queryRaw<{ categoryId: string; familyId: string }[]>(Prisma.sql`
       SELECT DISTINCT p.category_id AS "categoryId", m.family_id AS "familyId"
         FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
         JOIN product_family_members m ON m.product_id = p.id
-       WHERE ${PUBLIC_WHERE} AND ${pickerAxisSql('m.axis')}`),
+       WHERE ${PUBLIC_WHERE} AND ${pickerAxisSql('m.axis')} AND m.family_id NOT IN ${OVERSIZED_FAMILIES}`),
   ]);
   const singles = new Map(singleRows.map((r) => [r.categoryId, Number(r.count)]));
   const families = new Map<string, string[]>();
