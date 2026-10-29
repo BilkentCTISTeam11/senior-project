@@ -110,6 +110,8 @@ export interface FamilyOption {
   photoChip: boolean;
   /** Not attachable now: even its first photo equals an earlier member's (`label_indistinguishable`). */
   held: boolean;
+  /** The mount phrase of a member whose mount differs from the anchor's; kept for a photo chip too (its label stays `Seçenek n`). */
+  mountPhrase: string | null;
   notes: string[];
   /** Listing values no dictionary word matched (private report only). */
   unmapped: { colour: string[]; material: string[] };
@@ -169,6 +171,7 @@ COLOUR_ENTRIES.forEach((entry, index) => {
   for (const word of entry.words) COLOUR_PHRASES.set(word, index);
   for (const word of entry.listingOnlyWords ?? []) COLOUR_LISTING_PHRASES.set(word, index);
 });
+const COLOUR_ENTRY_BY_LABEL = new Map(COLOUR_ENTRIES.map((entry, index) => [entry.tr, index]));
 const MATERIAL_BY_KEY = new Map(MATERIAL_DICTIONARY.entries.map((entry) => [entry.key, entry]));
 
 /** Turkish label of a material key (`lang` tr, default) or the English one. */
@@ -249,12 +252,17 @@ function mixHex(base: string, other: string, amount: number): string {
 }
 function colourPartOf(entry: ColourEntry, index: number, modifier: string | null): ColourPart {
   if (modifier === null) {
-    return { key: String(index), label: entry.tr, hex: entry.hex, facet: entry.facet };
+    return { key: entry.tr, label: entry.tr, hex: entry.hex, facet: entry.facet };
   }
   const m = MODIFIERS[modifier]!;
+  const label = `${m.tr} ${lowerFirstTr(entry.tr)}`;
+  // "dark medium grey" reads like the explicit "Koyu gri": the explicit entry wins, so one label is one colour
+  const explicit = COLOUR_ENTRY_BY_LABEL.get(label);
+  if (explicit !== undefined) return colourPartOf(COLOUR_ENTRIES[explicit]!, explicit, null);
   return {
-    key: `${m.tr}:${index}`,
-    label: `${m.tr} ${lowerFirstTr(entry.tr)}`,
+    // the label is the identity of a colour: two spellings that read the same are the same colour
+    key: label,
+    label,
     hex: mixHex(entry.hex, m.mixWith, m.amount),
     facet: entry.facet,
   };
@@ -262,7 +270,7 @@ function colourPartOf(entry: ColourEntry, index: number, modifier: string | null
 
 /**
  * Colour words of a text. Longest phrase first (up to three words); a `dark|deep|light|pale` word in front of a colour word
- * that has no explicit phrase becomes `Koyu|Açık <colour>`. At most two distinct colours are kept (`Siyah / Beyaz`).
+ * that has no explicit phrase becomes `Koyu|Açık <colour>`. At most three distinct colours are kept (`Siyah / Beyaz`).
  * `listing` also enables the listing-only words (`wood`, `multi`, ...).
  */
 export function matchColours(text: string, listing: boolean): ColourMatchResult {
@@ -411,7 +419,8 @@ export interface SizePart {
   short: string;
 }
 const CM_PER = { cm: 1, mm: 0.1, in: 2.54, ft: 30.48 } as const;
-const UNIT = String.raw`(cm|mm|inches|inch|in|ft|feet|foot|"|”|″|''|')`;
+// letter units end at a word boundary, so "2 Ink Blue", "3 Individual" and "5 inside" are not sizes
+const UNIT = String.raw`((?:cm|mm|inches|inch|in|ft|feet|foot)(?![a-z])|"|”|″|''|')`;
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
 const DIM_CHAIN = new RegExp(
   String.raw`(?<![\d.])${NUM}\s*${UNIT}?\s*(?:[whdl](?![a-z]))?(?:\s*(?:x|×|by)\s*${NUM}\s*${UNIT}?\s*(?:[whdl](?![a-z]))?){0,2}`,
@@ -698,7 +707,9 @@ export function deriveFamilyOptionSet(
       parts.push(short ? materialShortLabel(f.materialKeys) : materialLongLabel(f.materialKeys));
     if (varying.size && f.size) parts.push(short ? f.size.short : f.size.label);
     if (f.mountPhrase) parts.push(f.mountPhrase);
-    return parts.join(PART_SEPARATOR).normalize('NFC');
+    // a word that is both a colour and a material (wood) is said once
+    const unique = parts.filter((part, i) => parts.indexOf(part) === i);
+    return unique.join(PART_SEPARATOR).normalize('NFC');
   };
   const word = facts.map((f) => {
     const long = labelOf(f, false);
@@ -758,6 +769,7 @@ export function deriveFamilyOptionSet(
       materialKeys: f.materialKeys,
       photoChip: isChip,
       held: held[i]!,
+      mountPhrase: f.mountPhrase,
       notes,
       unmapped: f.unmapped,
     });
@@ -781,8 +793,8 @@ export interface FamilyPriceOptions {
   memberMount: VariantMount;
   /** The defaults' `priceRoundingTry` (50). */
   step?: number;
-  /** The category price band; the result is clamped to it. */
-  band?: { min: number; max: number };
+  /** The category price band (required; the result is clamped to it and is never below one step). */
+  band: { min: number; max: number };
 }
 export const PRICE_SCALE_MIN = 0.5;
 export const PRICE_SCALE_MAX = 2.5;
@@ -813,9 +825,19 @@ export function deriveFamilyPrice(
       faceArea(member.dims, options.memberMount) / faceArea(anchor.dims, options.anchorMount);
     if (!Number.isFinite(ratio) || ratio <= 0) throw new Error('price_area_invalid');
     const scale = Math.min(PRICE_SCALE_MAX, Math.max(PRICE_SCALE_MIN, ratio));
-    price = Math.round((anchor.importPrice * scale) / step) * step;
+    price = Math.max(step, Math.round((anchor.importPrice * scale) / step) * step);
   }
-  if (options.band) price = Math.min(options.band.max, Math.max(options.band.min, price));
+  const { band } = options;
+  if (
+    !band ||
+    !Number.isFinite(band.min) ||
+    !Number.isFinite(band.max) ||
+    band.min < 1 ||
+    band.min > band.max
+  )
+    throw new Error('price_band_invalid');
+  price = Math.min(band.max, Math.max(band.min, price));
+  if (!Number.isFinite(price) || price < 1) throw new Error('price_result_invalid');
   return price;
 }
 
@@ -840,6 +862,10 @@ export function deriveSiblingName(anchorName: string, label: string): string {
   }
   return `${anchorPart.join('')}, ${label}`;
 }
-/** The sibling slug: the seed slug function applied to the sibling name and its model key (suffix = sha256(modelKey)[:8]). */
+/**
+ * The sibling slug: the seed slug function applied to the sibling name and its model key (suffix = sha256(modelKey)[:8]). The Turkish
+ * dotless ı (which NFKD does not decompose, so `seedSlug` would drop it: `k-rm-z`) becomes i here and only here; `seedSlug`
+ * itself is unchanged because the 267 seeded slugs are pinned.
+ */
 export const deriveSiblingSlug = (name: string, modelKey: string): string =>
-  seedSlug(name, modelKey);
+  seedSlug(name.replace(/ı/gu, 'i').replace(/İ/gu, 'I'), modelKey);

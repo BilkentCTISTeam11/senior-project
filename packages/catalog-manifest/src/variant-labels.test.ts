@@ -39,6 +39,8 @@ import {
   familyAxisFlags,
   familyAxisFromFlags,
   FAMILY_AXES,
+  FAMILY_PICKER_AXES,
+  isAcceptableFamilyLabel,
   isOrdinalLabel,
 } from '../../../apps/api/src/catalog/product-families';
 import { MAX_FAMILY_MEMBERS } from './selection-r4';
@@ -127,6 +129,85 @@ describe('dictionaries', () => {
       ceiling: 'Tavana monte',
       surface: 'Yüzey üstü',
     });
+  });
+});
+
+describe('every Turkish label is unique', () => {
+  it('colour labels, material labels and mount phrases never repeat', () => {
+    const colours = COLOUR_DICTIONARY.entries.map((e) => e.tr);
+    expect(new Set(colours).size, 'colour labels').toBe(colours.length);
+    const materials = MATERIAL_DICTIONARY.entries.map((e) => e.tr);
+    expect(new Set(materials).size, 'material labels').toBe(materials.length);
+    const english = MATERIAL_DICTIONARY.entries.map((e) => e.en);
+    expect(new Set(english).size, 'material English labels').toBe(english.length);
+    expect(new Set(Object.values(MOUNT_PHRASE_TR)).size).toBe(4);
+  });
+
+  it('a dark/light word in front of any colour word never reads like a different colour', () => {
+    // identity is the label: whatever route reaches a label, the same label is the same hex and facet
+    const seen = new Map<string, string>();
+    for (const entry of COLOUR_DICTIONARY.entries)
+      for (const word of [...entry.words, ...(entry.listingOnlyWords ?? [])])
+        for (const text of [word, `dark ${word}`, `light ${word}`]) {
+          const part = matchColours(text, true).parts[0];
+          if (!part) continue;
+          const sig = `${part.hex}|${part.facet}`;
+          expect(seen.get(part.label) ?? sig, `${text} -> ${part.label}`).toBe(sig);
+          seen.set(part.label, sig);
+        }
+  });
+
+  it('dark brown and slate brown are two colours with two labels', () => {
+    expect(matchColours('Dark Brown', false).parts[0]!.label).toBe('Koyu kahverengi');
+    expect(matchColours('Slate Brown', false).parts[0]!.label).toBe('Kahve-gri');
+    const set = deriveFamilyOptionSet(
+      [
+        named('a', 'Indigo'),
+        named('b', 'Ivory'),
+        named('c', 'Dark Brown'),
+        named('d', 'Slate Brown'),
+      ],
+      'a',
+    );
+    expect([...set.options.values()].map((o) => o.label)).toEqual([
+      'Lacivert',
+      'Fildişi',
+      'Koyu kahverengi',
+      'Kahve-gri',
+    ]);
+  });
+
+  it('every dictionary label and mount phrase is a valid label for the API rule and the database CHECK', () => {
+    const labels = [
+      ...COLOUR_DICTIONARY.entries.map((e) => e.tr),
+      ...COLOUR_DICTIONARY.entries.flatMap((e) =>
+        ['Koyu', 'Açık'].map(
+          (m) => `${m} ${e.tr.charAt(0).toLocaleLowerCase('tr-TR')}${e.tr.slice(1)}`,
+        ),
+      ),
+      ...MATERIAL_DICTIONARY.entries.map((e) => e.tr),
+      ...Object.values(MOUNT_PHRASE_TR),
+    ];
+    for (const label of labels) {
+      expect(isValidOptionLabel(label), label).toBe(isAcceptableFamilyLabel(label));
+      expect(isAcceptableFamilyLabel(label), label).toBe(true);
+    }
+  });
+});
+
+describe('Turkish casing', () => {
+  it('lower-cases the first letter by Turkish rules (İnci -> Açık inci, Iş -> Koyu ış)', () => {
+    expect(matchColours('light pearl', false).parts[0]!.label).toBe('Açık inci');
+    expect(matchColours('dark pearl', false).parts[0]!.label).toBe('Koyu inci');
+    expect(matchColours('pearl', false).parts[0]!.label).toBe('İnci');
+    // no combining dot above (U+0307) from a locale-free lower-case
+    expect(matchColours('light pearl', false).parts[0]!.label).not.toMatch(/\u0307/u);
+    expect('İ'.toLocaleLowerCase('tr-TR')).toBe('i');
+  });
+
+  it('matches upper-case and accented input words', () => {
+    expect(matchColours('GREY', false).parts[0]!.label).toBe('Gri');
+    expect(matchColours('Crème', false).parts[0]!.label).toBe('Krem');
   });
 });
 
@@ -280,6 +361,24 @@ describe('size parsing', () => {
     expect(label('X-Large')).toBe('Çok büyük');
     expect(label('Large')).toBe('Büyük');
     expect(label('Twin')).toBe('Tek kişilik');
+  });
+
+  it('does not read a unit inside a word: "Set 2 Ink Blue", "Cushion 3 Individual", "Rug 5 inside"', () => {
+    for (const text of [
+      'Set 2 Ink Blue',
+      'Cushion 3 Individual',
+      'Rug 5 inside',
+      '4 Indigo',
+      '2 mmm',
+      '3 feeling',
+      '7 cmx',
+    ])
+      expect(parseSizeText(text), text).toBeNull();
+    expect(label('Rug 5 in')).toBe('13 cm');
+    expect(label('5 in, Blue')).toBe('13 cm');
+    expect(label('Rug 5 inches wide')).toBe('13 cm');
+    expect(label('10 cm.')).toBe('10 cm');
+    expect(label('2 ft')).toBe('61 cm');
   });
 
   it('returns null for text without a size, and for numbers without a unit', () => {
@@ -551,6 +650,29 @@ describe('mount phrase (owner Q9)', () => {
     expect(set.options.get('b')!.axis).toBe('COLOUR');
   });
 
+  it('a photo chip keeps its mount phrase as a field while its label stays "Seçenek n"', () => {
+    const set = deriveFamilyOptionSet(
+      [
+        named('a', 'Black'),
+        named('b', 'Black', { mount: 'wall' }),
+        named('c', 'Black', { mount: 'wall' }),
+      ],
+      'a',
+    );
+    expect(set.options.get('b')).toMatchObject({
+      photoChip: true,
+      label: 'Seçenek 1',
+      mountPhrase: 'Duvara monte',
+    });
+    expect(set.options.get('c')).toMatchObject({
+      photoChip: true,
+      label: 'Seçenek 2',
+      mountPhrase: 'Duvara monte',
+    });
+    expect(set.options.get('a')!.mountPhrase).toBeNull();
+    expect(isOrdinalOptionLabel(set.options.get('b')!.label)).toBe(true);
+  });
+
   it('works for every mount pair', () => {
     const mounts: VariantMount[] = ['floor', 'wall', 'ceiling', 'surface'];
     for (const anchorMount of mounts)
@@ -563,6 +685,20 @@ describe('mount phrase (owner Q9)', () => {
         if (anchorMount === other) expect(b.photoChip).toBe(true);
         else expect(b.label).toBe(MOUNT_PHRASE_TR[other]);
       }
+  });
+});
+
+describe('a word that is both colour and material is said once', () => {
+  it('prints "Ahşap" once', () => {
+    const set = deriveFamilyOptionSet(
+      [
+        named('a', '', { listing: { color: 'Wood', material: 'Wood' } }),
+        named('b', '', { listing: { color: 'Black', material: 'Metal' } }),
+      ],
+      'a',
+    );
+    expect(set.options.get('a')!.label).toBe('Ahşap');
+    expect(set.options.get('b')!.label).toBe('Siyah · Metal');
   });
 });
 
@@ -862,12 +998,13 @@ describe('golden labels (ten real ABO families)', () => {
 
 describe('price rule', () => {
   const anchor = { importPrice: 10000, dims: { width: 1, depth: 0.5, height: 0.8 } };
+  const BAND = { min: 50, max: 1_000_000 };
   const price = (
     dims: VariantDims,
     anchorMount: VariantMount,
     memberMount: VariantMount,
     extra = {},
-  ) => deriveFamilyPrice(anchor, { dims }, { anchorMount, memberMount, ...extra });
+  ) => deriveFamilyPrice(anchor, { dims }, { anchorMount, memberMount, band: BAND, ...extra });
 
   it('gives the anchor price to the same size (all extents within 5%)', () => {
     expect(price({ width: 1.04, depth: 0.52, height: 0.78 }, 'floor', 'floor')).toBe(10000);
@@ -886,7 +1023,7 @@ describe('price rule', () => {
       deriveFamilyPrice(
         { importPrice: 1234, dims: anchor.dims },
         { dims: { width: 1.1, depth: 0.55, height: 0.8 } },
-        { anchorMount: 'floor', memberMount: 'floor' },
+        { anchorMount: 'floor', memberMount: 'floor', band: BAND },
       ),
     ).toBe(1500);
   });
@@ -946,7 +1083,7 @@ describe('price rule', () => {
         deriveFamilyPrice(
           { importPrice: 1, dims: { width: bad, depth: 1, height: 1 } },
           { dims: anchor.dims },
-          { anchorMount: 'floor', memberMount: 'floor' },
+          { anchorMount: 'floor', memberMount: 'floor', band: BAND },
         ),
       ).toThrow('price_area_invalid');
     }
@@ -957,10 +1094,60 @@ describe('price rule', () => {
       deriveFamilyPrice(
         { importPrice: 0, dims: anchor.dims },
         { dims: anchor.dims },
-        { anchorMount: 'floor', memberMount: 'floor' },
+        { anchorMount: 'floor', memberMount: 'floor', band: BAND },
       ),
     ).toThrow('price_base_invalid');
     expect(() => price(anchor.dims, 'floor', 'floor', { step: 0 })).toThrow('price_step_invalid');
+  });
+
+  it('never returns less than one step: a low price rounds up to the step, and a band is required', () => {
+    const cheap = { importPrice: 40, dims: anchor.dims };
+    const half = { width: 0.5, depth: 0.5, height: 0.8 }; // ratio 0.5 -> 20 -> rounds to 0 without the floor
+    expect(
+      deriveFamilyPrice(
+        cheap,
+        { dims: half },
+        { anchorMount: 'floor', memberMount: 'floor', band: { min: 1, max: 1000 } },
+      ),
+    ).toBe(50);
+    expect(
+      deriveFamilyPrice(
+        cheap,
+        { dims: half },
+        { anchorMount: 'floor', memberMount: 'floor', band: { min: 100, max: 1000 } },
+      ),
+    ).toBe(100);
+    const options = { anchorMount: 'floor', memberMount: 'floor' } as const;
+    // @ts-expect-error band is required
+    expect(() => deriveFamilyPrice(anchor, { dims: anchor.dims }, options)).toThrow(
+      'price_band_invalid',
+    );
+    for (const band of [
+      { min: 0, max: 100 },
+      { min: 200, max: 100 },
+      { min: NaN, max: 100 },
+    ])
+      expect(() => deriveFamilyPrice(anchor, { dims: anchor.dims }, { ...options, band })).toThrow(
+        'price_band_invalid',
+      );
+  });
+
+  it('rounds a height-only difference to the step (the anchor itself keeps its unrounded import price)', () => {
+    const odd = { importPrice: 1299, dims: anchor.dims };
+    expect(
+      deriveFamilyPrice(
+        odd,
+        { dims: anchor.dims },
+        { anchorMount: 'floor', memberMount: 'floor', band: BAND },
+      ),
+    ).toBe(1299);
+    expect(
+      deriveFamilyPrice(
+        odd,
+        { dims: { ...anchor.dims, height: 1 } },
+        { anchorMount: 'floor', memberMount: 'floor', band: BAND },
+      ),
+    ).toBe(1300);
   });
 });
 
@@ -989,6 +1176,24 @@ describe('sibling names and slugs', () => {
     expect(() => deriveSiblingName('Sofa', 'x'.repeat(41))).toThrow('sibling_name_label_invalid');
   });
 
+  it('keeps the Turkish dotless i in sibling slugs (seedSlug itself is unchanged)', () => {
+    expect(deriveSiblingSlug('Modern Sofa, Kırmızı', 'k')).toMatch(
+      /^modern-sofa-kirmizi-[0-9a-f]{8}$/,
+    );
+    expect(deriveSiblingSlug('Modern Sofa, Açık gri', 'k')).toMatch(
+      /^modern-sofa-acik-gri-[0-9a-f]{8}$/,
+    );
+    expect(deriveSiblingSlug('Modern Sofa, Kırık beyaz · Yün', 'k')).toMatch(
+      /^modern-sofa-kirik-beyaz-yun-[0-9a-f]{8}$/,
+    );
+    expect(deriveSiblingSlug('Modern Sofa, İnci / Çok renkli', 'k')).toMatch(
+      /^modern-sofa-inci-cok-renkli-[0-9a-f]{8}$/,
+    );
+    expect(deriveSiblingSlug('IŞIK ılık', 'k')).toMatch(/^isik-ilik-[0-9a-f]{8}$/);
+    // the seed slug function stays as it was (the 267 seeded slugs are pinned)
+    expect(seedSlug('Kırmızı', 'k')).toMatch(/^k-rm-z-[0-9a-f]{8}$/);
+  });
+
   it('builds the slug with the seed slug function (suffix = sha256(modelKey)[:8])', () => {
     const slug = deriveSiblingSlug('Modern Sofa, Gri', 'abo:model:1');
     expect(slug).toBe(seedSlug('Modern Sofa, Gri', 'abo:model:1'));
@@ -1000,7 +1205,8 @@ describe('sibling names and slugs', () => {
 
 describe('parity with the API axis helpers (apps/api/src/catalog/product-families.ts)', () => {
   it('agrees on the axis values, the flags of every axis, the colour rule and the ordinal label', () => {
-    expect([...FAMILY_AXES].sort()).toEqual([...VARIANT_AXES].sort());
+    // the picker allow-list, not FAMILY_AXES: CV2-12g adds a MOUNT axis that is not a picker axis
+    expect([...FAMILY_PICKER_AXES].sort()).toEqual([...VARIANT_AXES].sort());
     for (const axis of FAMILY_AXES) {
       expect(familyAxisFlags(axis), axis).toEqual(variantAxisFlags(axis));
       expect(familyAxisFromFlags(familyAxisFlags(axis))).toBe(

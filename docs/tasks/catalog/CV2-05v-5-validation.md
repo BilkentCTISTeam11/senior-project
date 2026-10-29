@@ -28,7 +28,7 @@ All in `packages/catalog-manifest`, pure, no I/O, its own package entry `@keyif/
 Decisions recorded where the spec left room:
 
 - **Colour source order.** Owner instruction "listing colour fields first": candidates are the listing `color` field, the name tail, and the nearest dictionary colour of
-  `color_code`; the source that separates the members best wins, ties go to the earlier one in that order (`COLOUR_SOURCE_ORDER`); a member without a colour in the chosen source falls back to the others. (Spec 8 text says "prefer the name tail"; the order is one constant.)
+  `color_code`; the source that separates the members best wins, ties go to the earlier one in that order (`COLOUR_SOURCE_ORDER`); a member without a colour in the chosen source falls back to the others. This was the coordinator's instruction, based on the Q1 data analysis (the listing colour separated the most families); the spec text of section 8 was amended accordingly (rev 3a).
 - Colour lists are split into items (`,` `;` `/` `&` `+` `and` `with`), a phrase never spans two items, up to three colours are kept (the short form keeps two).
 - A bare listing `material` of "stone" is ignored: 689 of the 695 listings with exactly that value are Stone & Beam products (a colour name, on rugs and sofas).
 - `Linen` is a colour in listing colour fields (`Keten rengi`) and a material (`Keten`) everywhere else; wood species and finishes are colours only.
@@ -81,19 +81,19 @@ node tools/catalog-cv2/report-variant-labels.mjs --assets docs/tasks/catalog/ass
 | families | 4,779 (3,437 single, **1,342 with more than one model**, 4,078 models, 2,736 siblings) |
 | family axis of the word-label members | COLOUR 450, COLOUR_SIZE 246, SIZE 240, COLOUR_MATERIAL 175, COLOUR_MATERIAL_SIZE 171, MATERIAL_SIZE 51, OTHER 9 (nothing varies) |
 | dimension varies in family | colour 1,042, material 397, size 708 |
-| **families that still need a photo chip** | **67 of 1,342 (5.0%)**; 1,275 families have none, 35 have 1 chip, 19 have 2, 13 have 3 or more |
-| photo-chip siblings | **131 of 2,736 (4.8%)** |
-| by sub-wave | seeded-anchor families 16 of 188 (49 of 730 siblings); other families 51 of 1,154 (82 of 2,006 siblings) |
-| reasons (members) | label collision 95, label too long even in short form 24, no distinguishing part 12 |
+| **families that still need a photo chip** | **67 of 1,342 (5.0%)**; 1,275 families have none, 36 have 1 chip, 18 have 2, 13 have 3 or more |
+| photo-chip siblings | **130 of 2,736 (4.75%)** |
+| by sub-wave | seeded-anchor families 16 of 188 (49 of 730 siblings); other families 51 of 1,154 (81 of 2,006 siblings) |
+| reasons (members) | label collision 95, label too long even in short form 23, no distinguishing part 12 |
 | by category (families) | hali 13, kanepe 13, moduler-kanepe 11, koltuk 5, bahce-mobilyasi 4, yatak-basligi 4, 12 others 1-2 each |
 | held members (duplicate first photo, all are photo chips) | **9 members in 4 families** (6 in seeded-anchor families, 3 in others) |
 | unmapped listing values | colour 88 distinct / 164 occurrences (8 on photo-chip members); material 88 distinct / 295 occurrences (9 on photo-chip members); mostly DE/FR/NL/ES words (second synonym round); the list itself is private (`unmapped-tokens.json`, not committed) |
-| label length | max 40, 321 labels longer than 30 |
+| label length | max 40, 320 labels longer than 30 |
 | sibling names | 2,736 built, 0 over 120 characters, 83 anchor names cut at a word boundary |
 | price | 2,730 priced (6 without a defaults row): 1,336 same size (anchor price), 702 scaled up, 692 scaled down; 56 clamped to the band minimum, 298 to the maximum |
-| determinism | reversed input gives the same result for all 1,342 families; output digest a19c882c... |
+| determinism | reversed input gives the same result for all 1,342 families; output digest 190bdfc2... |
 
-Compared with the Q1 estimate in the spec (27 families / 61 members that "no word label can tell apart"), the real count is 67 / 131: the estimate counted a member as
+Compared with the Q1 estimate in the spec (27 families / 61 members that "no word label can tell apart"), the real count is 67 / 130: the estimate counted a member as
 ambiguous only when its words were equal, while the label rule also needs every final label to be unique, so members that share the same colour list (three-colour rugs, `Red`
 versus `Red Stripe` cushions, sectional components with identical colour but another model number) become chips. Photos exist for all of them. The held count (9 members) is higher than the spec's "about 1 family" (4 families).
 
@@ -106,3 +106,21 @@ their extents differ; DE/FR/NL/ES/IT colour and material synonyms (round two); a
 - Material labels come from seller data: a wrong listing `material` gives a wrong public word (the "stone" artefact was found; others may exist). Review the sample at G-L.
 - Only 40 of the 84 dictionary colours (29 of the 31 seed tokens) map to a seed facet token, so the colour filter finds only those families until more tokens exist in the catalogue.
 - The committed `run-product-family.cjs` cannot be run on a stand-in database; the proof above used a temporary local substitution of the database names.
+
+## Review round (CV2-05v-5-review.md, CHANGES REQUIRED) and the fixes
+
+| finding | fix | test |
+|---|---|---|
+| F1 size parser read `in`/`cm` inside words (`Set 2 Ink Blue` gave `5 cm`) | letter units need a word boundary: `(?![a-z])` | `Set 2 Ink Blue`, `Cushion 3 Individual`, `Rug 5 inside` (+ `4 Indigo`, `3 feeling`, `7 cmx`) give null; `5 in`, `2 ft`, `10 cm.` still parse |
+| F2 slug dropped the Turkish dotless i (`k-rm-z`) | `deriveSiblingSlug` only maps ı to i and İ to I before `seedSlug`; `seedSlug` is unchanged | Kırmızı, Açık gri, Kırık beyaz · Yün, İnci / Çok renkli, IŞIK ılık; `seedSlug('Kırmızı')` still `k-rm-z` |
+| F3 `slate brown` and `dark brown` shared a label | `slate brown` is `Kahve-gri`; a colour's identity is now its label, and a dark/light word that produces the label of an explicit entry returns that entry (same hex and facet) | all colour, material (TR and EN) labels and mount phrases are unique; every `dark|light <word>` of every dictionary word keeps one hex per label; all labels pass both `isValidOptionLabel` and the API `isAcceptableFamilyLabel` |
+| F4 price could be 0, band optional | `band` is required (`price_band_invalid` when missing, below 1, inverted or not finite); a scaled price is at least one step | 40 TL anchor at half area gives 50 (band 1-1000) or 100 (band 100-1000); missing band throws; a height-only difference rounds 1299 to 1300 while the same size keeps 1299 (documented) |
+| F5 colour source order | code kept (listing colour first, instruction based on the Q1 analysis); spec section 8 amended (rev 3a) with the reason | existing source tests |
+| parity test | compares `FAMILY_PICKER_AXES` (not `FAMILY_AXES`, which 12g extends with `MOUNT`) | parity describe |
+| photo chip and mount | `FamilyOption.mountPhrase` is kept for photo chips too; the chip label stays `Seçenek n` so the API's strict `isOrdinalLabel` keeps recognising it | chip with wall mount |
+| duplicate word | identical parts of a label are printed once (`Ahşap` colour and `Ahşap` material) | `Ahşap` once |
+| Turkish casing | `Açık inci`, `Koyu inci`, `İnci`, no combining dot (U+0307) | Turkish casing describe |
+| doc comment | `matchColours` says three colours | - |
+
+Re-run after the fixes: package build, lint, typecheck clean; `catalog-manifest` 383 passed (4 skipped; 91 are `variant-labels.test.ts`); api 500 passed; worker 407 passed (3 skipped).
+The coverage numbers above are the re-measured ones (the fixes moved one chip member and one too-long member, nothing else).
