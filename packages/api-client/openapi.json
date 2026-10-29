@@ -17269,6 +17269,9 @@
         "responses": {
           "200": {
             "description": ""
+          },
+          "409": {
+            "description": "SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to"
           }
         },
         "security": [

@@ -7,6 +7,12 @@ import {
   Logger,
 } from '@nestjs/common';
 import { type Response } from 'express';
+import {
+  FAMILY_CONSTRAINTS,
+  FAMILY_ERROR_CODES,
+  FAMILY_MEMBER_NOT_BUNDLE_MESSAGE,
+  familyConstraintViolation,
+} from '../catalog/product-families';
 
 /**
  * One error shape for every client (NFR-USE-04: what went wrong + what to do next):
@@ -54,6 +60,20 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code: typeof code === 'string' ? code : codeFor(status),
         message: typeof message === 'string' ? message : String(r.error ?? codeFor(status)),
         ...(extra !== undefined ? { details: extra } : {}),
+      };
+    }
+    // CV2-05v-2c: a refusal of the product-family triggers (also from a failed COMMIT of the deferred ones) is a 409.
+    // Only the five named family constraints are mapped; any other database error keeps the 500 below, and no SQL text,
+    // table or constraint name reaches the body.
+    const family = familyConstraintViolation(exception);
+    if (family === FAMILY_CONSTRAINTS.notBundle) {
+      return { statusCode: HttpStatus.CONFLICT, code: FAMILY_ERROR_CODES.memberNotBundle, message: FAMILY_MEMBER_NOT_BUNDLE_MESSAGE };
+    }
+    if (family) {
+      return {
+        statusCode: HttpStatus.CONFLICT,
+        code: FAMILY_ERROR_CODES.constraint,
+        message: 'This change would break the rules of the product family the product belongs to.',
       };
     }
     return {

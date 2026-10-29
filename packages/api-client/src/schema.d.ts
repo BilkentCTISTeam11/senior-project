@@ -11956,6 +11956,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     VendorProductsController_activate_v1: {

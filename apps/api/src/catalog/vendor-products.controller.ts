@@ -1,4 +1,5 @@
 import { assertKindUnchanged, assertProductSpecs, surfaceUpdateData } from './surface-spec';
+import { assertFamilyMemberNotBundle } from './product-families.query';
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
 import {
   BadRequestException,
@@ -19,7 +20,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
@@ -202,6 +203,8 @@ export class VendorProductsController {
 
   @Patch(':id')
   @ApiOperation({ summary: 'Edit a listing; variants array (when present) replaces the set, matched by id' })
+  @ApiResponse({ status: 200, description: '' })
+  @ApiResponse({ status: 409, description: 'SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to' })
   async update(
     @VendorId() vendorId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -212,6 +215,8 @@ export class VendorProductsController {
     const product = await this.owned(id, vendorId, user, req);
     // D6: before any lookup or write (and before surfaceUpdateData); the kind is fixed at creation.
     assertKindUnchanged(product, dto);
+    // CV2-05v-2c: a family member never becomes a bundle; refused before any other lookup or write.
+    await assertFamilyMemberNotBundle(this.prisma, product.id, dto.isBundle ?? product.isBundle);
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle } = dto;
