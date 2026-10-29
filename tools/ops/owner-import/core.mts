@@ -1,66 +1,54 @@
-/** OPS-01 pure operations. Never logs rows, identifiers or validation issue contents. */
-import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+/**
+ * OPS-01b pure operations (owner import, schema of main f63e42f and later). No IO, no logging of rows,
+ * names, e-mail addresses or validation issue contents. The scene schema is main's own, imported from this checkout.
+ */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const MAIN_WORKTREE =
-  process.env.MAIN_WORKTREE ?? '/Users/ulasctmac/projects/keyif-ops-main';
-const revision = execFileSync('git', ['-C', MAIN_WORKTREE, 'rev-parse', 'HEAD'], {
-  encoding: 'utf8',
-  stdio: ['ignore', 'pipe', 'ignore'],
-}).trim();
-if (revision !== 'e1190a9fed86f106e1cef473878ada9d5be94017')
-  throw new Error('MainRevisionMismatch');
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { RoomDocumentSchema, SceneDocumentSchema } = await import(
-  pathToFileURL(resolve(MAIN_WORKTREE, 'packages/scene-schema/src/index.ts')).href
+  pathToFileURL(resolve(REPO_ROOT, 'packages/scene-schema/src/index.ts')).href
 );
 
 export type Row = Record<string, any>;
+
+/** What `export` reads from the source database. The owner's password hash and e-mail are never part of it. */
 export interface Bundle {
-  user: Row;
-  consents: Row[];
+  /** Id of the owner's row in the SOURCE database, used only for ownership checks. */
+  sourceUserId: string;
   rooms: Row[];
   designs: Row[];
+  openings?: Row[];
   products: { id: string; slug: string }[];
   variants: { id: string; product_slug: string; name: string }[];
-  openings?: Row[];
+}
+
+export interface SnapshotProduct {
+  id: string;
+  slug: string;
+  kind: 'OBJECT' | 'SURFACE';
+  visible: boolean;
+  assetVersion: number | null;
+  hasSurface: boolean;
+  hasOpening: boolean;
+  variants: { id: string; name: string }[];
+}
+export interface SnapshotPlan {
+  id: string;
+  code: string;
+  room_quota: number | null;
+  design_quota: number | null;
+  capture_enabled: boolean;
+  ai_allowance: number;
 }
 export interface CatalogSnapshot {
-  products: {
-    id: string;
-    slug: string;
-    assetVersion: number;
-    variants: { id: string; name: string }[];
-  }[];
-  plan: {
-    id: string;
-    code: string;
-    source: 'default' | 'explicit';
-    room_quota: number | null;
-    design_quota: number | null;
-    ai_allowance: number;
-  };
+  database: string;
+  migrations: string[];
+  plans: SnapshotPlan[];
+  products: SnapshotProduct[];
 }
+
 export const COLUMNS = {
-  users: [
-    'id',
-    'email',
-    'password_hash',
-    'role',
-    'name',
-    'email_verified',
-    'onboarding_seen',
-    'onboarding_seen_mobile',
-    'locale',
-    'status',
-    'suspended_until',
-    'status_reason',
-    'status_changed_at',
-    'created_at',
-    'updated_at',
-    'deleted_at',
-  ],
-  user_consents: ['id', 'user_id', 'type', 'granted_at', 'withdrawn_at'],
   rooms: [
     'id',
     'user_id',
@@ -72,10 +60,11 @@ export const COLUMNS = {
     'floor_polygon',
     'ceiling_height',
     'document',
+    'capture_status',
+    'capture_report',
     'schema_version',
     'created_at',
     'updated_at',
-    'deleted_at',
   ],
   room_openings: [
     'id',
@@ -100,9 +89,15 @@ export const COLUMNS = {
     'thumbnail_url',
     'created_at',
     'updated_at',
-    'deleted_at',
   ],
 } as const;
+/** Timestamp columns are exported as text so no time zone conversion ever touches them. */
+export const TIMESTAMP_COLUMNS = new Set(['created_at', 'updated_at']);
+
+export const CAPTURE_STATUSES = ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'] as const;
+export type CaptureMode = 'keep' | 'pending';
+export type RoomFilter = 'all' | 'capture';
+
 const pick = (row: Row, columns: readonly string[]) =>
   Object.fromEntries(columns.filter((k) => Object.hasOwn(row, k)).map((k) => [k, row[k]]));
 const unique = (rows: Row[], field = 'id') => {
@@ -113,27 +108,51 @@ const unique = (rows: Row[], field = 'id') => {
   )
     throw new Error('DuplicateOrInvalidIdentifier');
 };
-const owner = (row: Row, id: string) => {
-  if (row.user_id !== id) throw new Error('SourceOwnershipMismatch');
-};
 const parseJson = (input: unknown) => (typeof input === 'string' ? JSON.parse(input) : input);
 
-export function transform(input: Bundle): { bundle: Bundle; report: Record<string, number> } {
-  const user = pick(input.user, COLUMNS.users);
-  if (
-    typeof user.id !== 'string' ||
-    !user.id ||
-    user.role !== 'END_USER' ||
-    user.deleted_at != null ||
-    typeof user.email !== 'string'
-  )
+export interface TransformOptions {
+  rooms?: RoomFilter;
+  captureMode?: CaptureMode;
+}
+
+const URL_LIKE = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/\/|data:)/i;
+/** JSON paths (never values) of strings that look like a URL or a storage reference. */
+export function scanStorageRefs(value: unknown, path = '$', out: string[] = []): string[] {
+  if (typeof value === 'string') {
+    if (URL_LIKE.test(value)) out.push(path);
+  } else if (Array.isArray(value)) {
+    value.forEach((v, i) => scanStorageRefs(v, `${path}[${i}]`, out));
+  } else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) scanStorageRefs(v, `${path}.${k}`, out);
+  }
+  return out;
+}
+/** Object key of a local-bucket URL (`http://host/bucket/key` -> `key`); null if it is not a URL. */
+function keyOfUrl(url: string): string | null {
+  try {
+    const parts = new URL(url).pathname.split('/').filter(Boolean);
+    return parts.length > 1 ? parts.slice(1).join('/') : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TransformReport extends Record<string, number> {}
+
+export function transform(
+  input: Bundle,
+  options: TransformOptions = {},
+): { bundle: Bundle; report: TransformReport; cleared: { textureKeys: string[] } } {
+  const filter = options.rooms ?? 'all';
+  const mode = options.captureMode ?? 'keep';
+  if (typeof input.sourceUserId !== 'string' || !input.sourceUserId)
     throw new Error('InvalidOwner');
-  user.email = user.email.toLowerCase();
-  const report = {
+  const report: TransformReport = {
     rooms_input: input.rooms.length,
     rooms_kept: 0,
     rooms_skipped_invalid: 0,
     rooms_skipped_deleted: 0,
+    rooms_skipped_filter: 0,
     designs_input: input.designs.length,
     designs_kept: 0,
     designs_skipped_invalid: 0,
@@ -141,19 +160,28 @@ export function transform(input: Bundle): { bundle: Bundle; report: Record<strin
     designs_skipped_room_mismatch: 0,
     designs_skipped_deleted: 0,
     textures_cleared: 0,
+    thumbnails_cleared: 0,
+    capture_rooms: 0,
+    captured_objects: 0,
+    captured_edits: 0,
+    structures: 0,
+    ceiling_areas: 0,
     openings: 0,
-    consents: input.consents.length,
   };
   const rooms: Row[] = [],
     designs: Row[] = [],
     openings: Row[] = [];
+  const textureKeys: string[] = [];
   unique(input.rooms);
   unique(input.designs);
-  unique(input.consents);
   for (const source of input.rooms) {
-    owner(source, user.id);
+    if (source.user_id !== input.sourceUserId) throw new Error('SourceOwnershipMismatch');
     if (source.deleted_at != null) {
       report.rooms_skipped_deleted++;
+      continue;
+    }
+    if (filter === 'capture' && source.source !== 'CAPTURE') {
+      report.rooms_skipped_filter++;
       continue;
     }
     let parsed;
@@ -170,18 +198,42 @@ export function transform(input: Bundle): { bundle: Bundle; report: Record<strin
     const document = parsed.data;
     for (const captured of document.capturedObjects)
       if (captured.textureUrl !== undefined) {
+        const key = keyOfUrl(captured.textureUrl);
+        if (key) textureKeys.push(key);
         delete captured.textureUrl;
         report.textures_cleared++;
       }
-    const room = {
+    if (source.is_template || source.template_key != null)
+      throw new Error('OwnerTemplateUnexpected');
+    if (source.capture_status != null && !CAPTURE_STATUSES.includes(source.capture_status))
+      throw new Error('InvalidCaptureStatus');
+    let captureStatus = source.capture_status ?? null;
+    let captureReport = source.capture_report == null ? null : parseJson(source.capture_report);
+    if (
+      captureReport !== null &&
+      (typeof captureReport !== 'object' || Array.isArray(captureReport))
+    )
+      throw new Error('InvalidCaptureReport');
+    if (mode === 'pending' && source.source === 'CAPTURE' && captureStatus !== null) {
+      // Let the live worker validate the room under the live rules; the stale report is not carried.
+      captureStatus = 'PENDING';
+      captureReport = null;
+    }
+    const room: Row = {
       ...pick(source, COLUMNS.rooms),
       floor_polygon: document.floorPolygon,
       ceiling_height: document.ceilingHeight,
       document,
+      capture_status: captureStatus,
+      capture_report: captureReport,
       schema_version: document.schemaVersion,
     };
-    if (room.is_template || room.template_key != null) throw new Error('OwnerTemplateUnexpected');
+    delete (room as Row).user_id; // the live user id is resolved inside the SQL
     rooms.push(room);
+    if (room.source === 'CAPTURE') report.capture_rooms++;
+    report.captured_objects += document.capturedObjects.length;
+    report.structures += document.structures?.length ?? 0;
+    report.ceiling_areas += document.ceilingAreas?.length ?? 0;
     for (const o of document.openings)
       openings.push({
         id: o.id,
@@ -198,7 +250,7 @@ export function transform(input: Bundle): { bundle: Bundle; report: Record<strin
   unique(openings);
   const roomIds = new Set(rooms.map((room) => room.id));
   for (const source of input.designs) {
-    owner(source, user.id);
+    if (source.user_id !== input.sourceUserId) throw new Error('SourceOwnershipMismatch');
     if (source.deleted_at != null) {
       report.designs_skipped_deleted++;
       continue;
@@ -223,20 +275,18 @@ export function transform(input: Bundle): { bundle: Bundle; report: Record<strin
       continue;
     }
     unique(parsed.data.items);
-    designs.push({
+    if (source.thumbnail_url != null) report.thumbnails_cleared++;
+    report.captured_edits += parsed.data.capturedEdits?.length ?? 0;
+    const design = {
       ...pick(source, COLUMNS.designs),
       scene: parsed.data,
       item_count: parsed.data.items.length,
       schema_version: parsed.data.schemaVersion,
       thumbnail_url: null,
-    });
+    };
+    delete (design as Row).user_id;
+    designs.push(design);
   }
-  const consents = input.consents.map((row) => {
-    owner(row, user.id);
-    if (!['PRIVACY', 'CAPTURE', 'CAMERA', 'MARKETING'].includes(row.type))
-      throw new Error('InvalidConsentType');
-    return pick(row, COLUMNS.user_consents);
-  });
   Object.assign(report, {
     rooms_kept: rooms.length,
     designs_kept: designs.length,
@@ -244,8 +294,7 @@ export function transform(input: Bundle): { bundle: Bundle; report: Record<strin
   });
   return {
     bundle: {
-      user,
-      consents,
+      sourceUserId: input.sourceUserId,
       rooms,
       designs,
       openings,
@@ -253,51 +302,112 @@ export function transform(input: Bundle): { bundle: Bundle; report: Record<strin
       variants: structuredClone(input.variants),
     },
     report,
+    cleared: { textureKeys },
   };
+}
+
+export interface MapReport extends Record<string, number> {}
+export interface UnmappedProduct {
+  slug: string | null;
+  where: 'item' | 'material' | 'opening';
+  reason: 'missing_source' | 'missing_target' | 'not_usable';
+  count: number;
 }
 
 export function mapCatalog(
   input: Bundle,
   snapshot: CatalogSnapshot,
-): { bundle: Bundle; report: Record<string, number> } {
+  slugMap: Record<string, string> = {},
+): { bundle: Bundle; report: MapReport; unmapped: UnmappedProduct[] } {
   const bundle = structuredClone(input);
   unique(bundle.products);
   unique(bundle.variants);
   unique(snapshot.products);
   unique(snapshot.products, 'slug');
   for (const product of snapshot.products) {
-    if (!Number.isInteger(product.assetVersion) || product.assetVersion < 1)
-      throw new Error('InvalidCatalogAssetVersion');
     unique(product.variants);
     unique(product.variants, 'name');
   }
   const sourceProducts = new Map(bundle.products.map((p) => [p.id, p.slug]));
   const sourceVariants = new Map(bundle.variants.map((v) => [v.id, v]));
   const targets = new Map(snapshot.products.map((p) => [p.slug, p]));
-  const report = {
+  const report: MapReport = {
     items_input: 0,
     items_kept: 0,
-    items_removed_unmapped: 0,
     items_removed_missing_source: 0,
     items_removed_missing_target: 0,
-    items_removed_surface: 0,
+    items_removed_not_usable: 0,
+    items_removed_surface_cascade: 0,
+    material_refs_input: 0,
+    material_refs_kept: 0,
+    material_refs_dropped: 0,
+    opening_refs_input: 0,
+    opening_refs_kept: 0,
+    opening_refs_dropped: 0,
     variants_mapped: 0,
     variants_cleared: 0,
     lighting_references_removed: 0,
+    captured_edits_dropped: 0,
+    designs_with_removed_items: 0,
   };
+  const unmappedCounts = new Map<string, UnmappedProduct>();
+  const note = (
+    slug: string | null,
+    where: UnmappedProduct['where'],
+    reason: UnmappedProduct['reason'],
+  ) => {
+    const key = `${slug}|${where}|${reason}`;
+    const entry = unmappedCounts.get(key) ?? { slug, where, reason, count: 0 };
+    entry.count++;
+    unmappedCounts.set(key, entry);
+  };
+
+  type Need = 'OBJECT' | 'SURFACE' | 'OPENING';
+  const usable = (target: SnapshotProduct, need: Need) =>
+    target.visible &&
+    (need === 'SURFACE'
+      ? target.kind === 'SURFACE' && target.hasSurface
+      : target.kind === 'OBJECT' &&
+        target.assetVersion !== null &&
+        (need !== 'OPENING' || target.hasOpening));
+  const resolve = (
+    productId: string,
+    variantId: string | null | undefined,
+    need: Need,
+  ):
+    | { ok: true; target: SnapshotProduct; variantId: string | null }
+    | { ok: false; reason: UnmappedProduct['reason']; slug: string | null } => {
+    const sourceSlug = sourceProducts.get(productId) ?? null;
+    if (!sourceSlug) return { ok: false, reason: 'missing_source', slug: null };
+    const slug = slugMap[sourceSlug] ?? sourceSlug;
+    const target = targets.get(slug);
+    if (!target) return { ok: false, reason: 'missing_target', slug: sourceSlug };
+    if (!usable(target, need)) return { ok: false, reason: 'not_usable', slug: sourceSlug };
+    let mapped: string | null = null;
+    if (variantId) {
+      const prior = sourceVariants.get(variantId);
+      if (prior?.product_slug === sourceSlug)
+        mapped = target.variants.find((v) => v.name === prior.name)?.id ?? null;
+      if (mapped) report.variants_mapped++;
+      else report.variants_cleared++;
+    }
+    return { ok: true, target, variantId: mapped };
+  };
+
   for (const design of bundle.designs) {
     const scene = SceneDocumentSchema.parse(design.scene);
     report.items_input += scene.items.length;
     const removed = new Set<string>();
+    const resolved = new Map<string, { target: SnapshotProduct; variantId: string | null }>();
     for (const item of scene.items) {
-      const slug = sourceProducts.get(item.productId),
-        target = slug ? targets.get(slug) : undefined;
-      if (!target) {
-        removed.add(item.id);
-        report.items_removed_unmapped++;
-        if (!slug) report.items_removed_missing_source++;
-        else report.items_removed_missing_target++;
+      const r = resolve(item.productId, item.variantId, 'OBJECT');
+      if (r.ok) {
+        resolved.set(item.id, r);
+        continue;
       }
+      removed.add(item.id);
+      report[`items_removed_${r.reason}`]++;
+      note(r.slug, 'item', r.reason);
     }
     // Iterate to a fixed point: a surface may itself host another surface item.
     let changed = true;
@@ -309,49 +419,107 @@ export function mapCatalog(
           item.anchor === 'SURFACE' &&
           (!item.parentItemId ||
             removed.has(item.parentItemId) ||
-            !scene.items.some((parent) => parent.id === item.parentItemId))
+            !scene.items.some((parent: any) => parent.id === item.parentItemId))
         ) {
           removed.add(item.id);
-          report.items_removed_surface++;
+          report.items_removed_surface_cascade++;
           changed = true;
         }
     }
+    if (removed.size) report.designs_with_removed_items++;
     scene.items = scene.items
-      .filter((item) => !removed.has(item.id))
-      .map((item) => {
-        const slug = sourceProducts.get(item.productId)!;
-        const target = targets.get(slug)!;
-        let variantId = null;
-        if (item.variantId) {
-          const prior = sourceVariants.get(item.variantId);
-          if (prior?.product_slug === slug)
-            variantId = target.variants.find((v) => v.name === prior.name)?.id ?? null;
-          if (variantId) report.variants_mapped++;
-          else report.variants_cleared++;
-        }
-        return { ...item, productId: target.id, variantId, assetVersion: target.assetVersion };
+      .filter((item: any) => !removed.has(item.id))
+      .map((item: any) => {
+        const r = resolved.get(item.id)!;
+        return {
+          ...item,
+          productId: r.target.id,
+          variantId: r.variantId,
+          assetVersion: r.target.assetVersion!,
+        };
       });
-    const survivors = new Set(scene.items.map((item) => item.id));
+    const survivors = new Set(scene.items.map((item: any) => item.id));
     if (scene.lighting.fixtureItemId && !survivors.has(scene.lighting.fixtureItemId)) {
       scene.lighting.fixtureItemId = null;
       report.lighting_references_removed++;
     }
     if (scene.lighting.fixtures)
-      scene.lighting.fixtures = scene.lighting.fixtures.filter((fixture) => {
+      scene.lighting.fixtures = scene.lighting.fixtures.filter((fixture: any) => {
         if (survivors.has(fixture.itemId)) return true;
         report.lighting_references_removed++;
         return false;
       });
+    // A captured object replaced by an item that no longer exists comes back as scanned: drop that stale edit.
+    if (scene.capturedEdits) {
+      const before = scene.capturedEdits.length;
+      scene.capturedEdits = scene.capturedEdits.filter(
+        (edit: any) => !edit.replacedByItemId || survivors.has(edit.replacedByItemId),
+      );
+      report.captured_edits_dropped += before - scene.capturedEdits.length;
+    }
+
+    // Material and opening references: an unusable product falls back to the material key / default finish.
+    const materials: any[] = [
+      scene.floor,
+      scene.defaultWall,
+      ...(scene.ceiling ? [scene.ceiling] : []),
+      ...scene.walls.map((w: any) => w.material),
+      ...(scene.structureFinishes ?? []).map((f: any) => f.material),
+    ];
+    for (const material of materials) {
+      if (!material.productId) continue;
+      report.material_refs_input++;
+      const r = resolve(material.productId, material.variantId, 'SURFACE');
+      if (r.ok) {
+        material.productId = r.target.id;
+        if (r.variantId) material.variantId = r.variantId;
+        else delete material.variantId;
+        report.material_refs_kept++;
+      } else {
+        delete material.productId;
+        delete material.variantId;
+        report.material_refs_dropped++;
+        note(r.slug, 'material', r.reason);
+      }
+    }
+    for (const finish of scene.openings) {
+      if (!finish.productId) continue;
+      report.opening_refs_input++;
+      const r = resolve(finish.productId, finish.variantId, 'OPENING');
+      if (r.ok) {
+        finish.productId = r.target.id;
+        if (r.variantId) finish.variantId = r.variantId;
+        else delete finish.variantId;
+        report.opening_refs_kept++;
+      } else {
+        delete finish.productId;
+        delete finish.variantId;
+        report.opening_refs_dropped++;
+        note(r.slug, 'opening', r.reason);
+      }
+    }
     design.scene = SceneDocumentSchema.parse(scene);
     design.item_count = scene.items.length;
     design.thumbnail_url = null;
     report.items_kept += scene.items.length;
   }
-  return { bundle, report };
+  return {
+    bundle,
+    report,
+    unmapped: [...unmappedCounts.values()].sort((a, b) =>
+      `${a.slug}${a.where}`.localeCompare(`${b.slug}${b.where}`),
+    ),
+  };
 }
 
+// ───────────────────────────── SQL generation ─────────────────────────────
+
+class Raw {
+  constructor(readonly sql: string) {}
+}
 function literal(value: unknown): string {
-  if (value === null) return 'NULL';
+  if (value instanceof Raw) return value.sql;
+  if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Error('InvalidSqlValue');
@@ -360,93 +528,223 @@ function literal(value: unknown): string {
   if (typeof value !== 'string' || value.includes('\0')) throw new Error('InvalidSqlValue');
   return `E'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
 }
-const jsonColumns = new Set(['floor_polygon', 'document', 'scene']);
+const jsonColumns = new Set(['floor_polygon', 'document', 'scene', 'capture_report']);
 function insert(table: keyof typeof COLUMNS, rows: Row[]): string {
   return rows
     .map((row) => {
-      const columns = COLUMNS[table].filter((column) => Object.hasOwn(row, column));
+      const withOwner =
+        table === 'rooms' || table === 'designs' ? { ...row, user_id: new Raw('v_user') } : row;
+      const columns = COLUMNS[table].filter((column) => Object.hasOwn(withOwner, column));
       if (
         !columns.includes('id') ||
-        (['users', 'rooms', 'designs'].includes(table) && !columns.includes('updated_at' as never))
+        (table !== 'room_openings' && !columns.includes('updated_at' as never))
       )
         throw new Error('MissingRequiredSqlColumn');
       const values = columns.map((column) =>
-        jsonColumns.has(column)
-          ? literal(JSON.stringify(row[column])) + '::jsonb'
-          : literal(row[column]),
+        jsonColumns.has(column) && withOwner[column] !== null
+          ? literal(JSON.stringify(withOwner[column])) + '::jsonb'
+          : literal(withOwner[column]),
       );
       return `INSERT INTO "${table}" (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${values.join(', ')});`;
     })
     .join('\n');
 }
 
-export function generateSql(bundle: Bundle, snapshot: CatalogSnapshot): string {
+export const ALLOWED_DATABASES = [
+  'keyif',
+  'keyif_owner_rehearsal',
+  'keyif_restore_rehearsal',
+] as const;
+export function parseExpectDb(value?: unknown): string {
+  if (typeof value !== 'string' || !(ALLOWED_DATABASES as readonly string[]).includes(value))
+    throw new Error('ImportExpectDbInvalid');
+  return value;
+}
+export function parsePlanCode(value?: unknown): string {
+  if (value === undefined) return 'user_premium_annual';
+  if (typeof value !== 'string' || !/^[a-z0-9_]{1,64}$/.test(value))
+    throw new Error('ImportPlanCodeInvalid');
+  return value;
+}
+
+export interface SqlOptions {
+  expectDb: string;
+  planCode: string;
+  /** Migration names of this checkout; every one must be finished in the target, and no other. */
+  migrations: string[];
+}
+
+export function generateSql(
+  bundle: Bundle,
+  snapshot: CatalogSnapshot,
+  options: SqlOptions,
+): string {
   if (!bundle.openings) throw new Error('TransformRequired');
-  const transformed = transform(bundle).bundle;
-  if (
-    JSON.stringify(transformed.user) !== JSON.stringify(bundle.user) ||
-    JSON.stringify(transformed.consents) !== JSON.stringify(bundle.consents) ||
-    JSON.stringify(transformed.rooms) !== JSON.stringify(bundle.rooms) ||
-    JSON.stringify(transformed.designs) !== JSON.stringify(bundle.designs) ||
-    JSON.stringify(transformed.openings) !== JSON.stringify(bundle.openings)
-  )
-    throw new Error('CanonicalBundleRequired');
-  const id = literal(bundle.user.id),
-    email = literal(bundle.user.email.toLowerCase()),
-    planId = literal(snapshot.plan.id),
-    planCode = literal(snapshot.plan.code);
-  const counts = {
-    users: 1,
-    user_consents: bundle.consents.length,
-    rooms: bundle.rooms.length,
-    room_openings: bundle.openings.length,
-    designs: bundle.designs.length,
-    user_subscriptions: 1,
-  };
-  let body = `DECLARE v_plan_id text; v_allowance integer;\nBEGIN\n`;
-  body += `IF current_database() <> 'keyif_ops_import' THEN RAISE EXCEPTION 'ImportDatabaseForbidden'; END IF;\n`;
-  body += `IF EXISTS (SELECT 1 FROM users WHERE lower(email) = ${email}) THEN RAISE EXCEPTION 'ImportEmailExists'; END IF;\n`;
-  if (snapshot.plan.source === 'explicit') {
-    body += `SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = ${planId} AND code = ${planCode} AND audience = 'END_USER';\n`;
-  } else {
-    body += `IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'ImportDefaultPlanAmbiguous'; END IF;\n`;
-    body += `SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = ${planId} AND audience = 'END_USER' AND is_default;\n`;
+  parseExpectDb(options.expectDb);
+  const planCode = parsePlanCode(options.planCode);
+  const plan = snapshot.plans.find((p) => p.code === planCode);
+  if (!plan) throw new Error('ImportPlanUnknown');
+  if (options.migrations.length === 0) throw new Error('ImportMigrationsMissing');
+  const rooms = bundle.rooms.length;
+  const openings = bundle.openings.length;
+  const designs = bundle.designs.length;
+  if (plan.room_quota !== null && rooms > plan.room_quota) throw new Error('ImportOverRoomQuota');
+  if (plan.design_quota !== null && designs > plan.design_quota)
+    throw new Error('ImportOverDesignQuota');
+
+  // Every product and variant the mapped scenes use, re-verified inside the transaction.
+  const used = new Map<string, { slug: string; kind: string; av: number | null }>();
+  const usedVariants = new Set<string>();
+  const byId = new Map(snapshot.products.map((p) => [p.id, p]));
+  for (const design of bundle.designs) {
+    const scene = SceneDocumentSchema.parse(design.scene);
+    const refs: { productId?: string; variantId?: string | null; item?: boolean }[] = [
+      ...scene.items.map((i: any) => ({ ...i, item: true })),
+      scene.floor,
+      scene.defaultWall,
+      ...(scene.ceiling ? [scene.ceiling] : []),
+      ...scene.walls.map((w: any) => w.material),
+      ...(scene.structureFinishes ?? []).map((f: any) => f.material),
+      ...scene.openings,
+    ];
+    for (const ref of refs) {
+      if (!ref.productId) continue;
+      const product = byId.get(ref.productId);
+      if (!product) throw new Error('MappedProductNotInSnapshot');
+      used.set(product.id, {
+        slug: product.slug,
+        kind: product.kind,
+        av: product.kind === 'OBJECT' ? product.assetVersion : null,
+      });
+      if (ref.variantId) usedVariants.add(`${ref.variantId}|${product.id}`);
+    }
   }
+
+  const ids = (rows: Row[]) => rows.map((r) => literal(r.id)).join(', ');
+  const q = (s: string) => literal(s);
+  let body = `DECLARE v_email text; v_user text; v_role text; v_status text; v_deleted timestamp;\n`;
+  body += `  v_plan_id text; v_allowance integer; v_room_quota integer; v_design_quota integer;\n`;
+  body += `  b_users bigint; b_rooms bigint; b_openings bigint; b_designs bigint; b_subs bigint;\n`;
+  body += `  o_rooms bigint; o_openings bigint; o_designs bigint; o_active bigint; o_plan text; a_users bigint;\n`;
+  body += `BEGIN\n`;
+  body += `IF current_database() <> ${q(options.expectDb)} THEN RAISE EXCEPTION 'ImportDatabaseForbidden: connected to %, expected ${options.expectDb}', current_database(); END IF;\n`;
+  body += `IF (SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) <> ${options.migrations.length}\n`;
+  body += `   OR (SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL) <> 0\n`;
+  body += `   OR EXISTS (SELECT 1 FROM unnest(ARRAY[${options.migrations.map(q).join(', ')}]) AS m(name) WHERE NOT EXISTS (SELECT 1 FROM _prisma_migrations x WHERE x.migration_name = m.name AND x.finished_at IS NOT NULL AND x.rolled_back_at IS NULL))\n`;
+  body += `THEN RAISE EXCEPTION 'ImportMigrationsMismatch: the target schema is not the one this tool was built for'; END IF;\n`;
+  body += `v_email := current_setting('import.owner_email', true);\n`;
+  body += `IF coalesce(v_email, '') = '' THEN RAISE EXCEPTION 'ImportOwnerEmailMissing: pass -v owner_email=...'; END IF;\n`;
+  body += `SELECT id, role::text, status::text, deleted_at INTO v_user, v_role, v_status, v_deleted FROM users WHERE lower(email) = lower(v_email);\n`;
+  body += `IF v_user IS NULL THEN RAISE EXCEPTION 'ImportOwnerAccountMissing: the owner must register first'; END IF;\n`;
+  body += `IF v_role <> 'END_USER' OR v_status <> 'ACTIVE' OR v_deleted IS NOT NULL THEN RAISE EXCEPTION 'ImportOwnerAccountUnusable'; END IF;\n`;
+  body += `-- Rerun guard: the account must own no room or design yet (also covers soft-deleted rows), and no id may exist.\n`;
+  body += `IF EXISTS (SELECT 1 FROM rooms WHERE user_id = v_user) OR EXISTS (SELECT 1 FROM designs WHERE user_id = v_user) THEN RAISE EXCEPTION 'ImportOwnerNotEmpty: already imported, or the account has content of its own'; END IF;\n`;
+  if (rooms)
+    body += `IF EXISTS (SELECT 1 FROM rooms WHERE id IN (${ids(bundle.rooms)})) THEN RAISE EXCEPTION 'ImportIdCollision: rooms'; END IF;\n`;
+  if (openings)
+    body += `IF EXISTS (SELECT 1 FROM room_openings WHERE id IN (${ids(bundle.openings)})) THEN RAISE EXCEPTION 'ImportIdCollision: room_openings'; END IF;\n`;
+  if (designs)
+    body += `IF EXISTS (SELECT 1 FROM designs WHERE id IN (${ids(bundle.designs)})) THEN RAISE EXCEPTION 'ImportIdCollision: designs'; END IF;\n`;
+  if (used.size) {
+    const values = [...used.entries()]
+      .map(([id, p]) => `(${q(id)}, ${q(p.slug)}, ${q(p.kind)}, ${p.av ?? 'NULL'})`)
+      .join(', ');
+    body += `IF (SELECT count(*) FROM products p JOIN (VALUES ${values}) AS v(id, slug, kind, av) ON v.id = p.id AND v.slug = p.slug AND v.kind = p.kind::text WHERE p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.taken_down_at IS NULL AND (v.av IS NULL OR EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED' AND a.version = v.av::int))) <> ${used.size}\n`;
+    body += `THEN RAISE EXCEPTION 'ImportCatalogDrift: a mapped product changed since the snapshot'; END IF;\n`;
+  }
+  if (usedVariants.size) {
+    const values = [...usedVariants]
+      .map((v) => v.split('|'))
+      .map(([variantId, productId]) => `(${q(variantId!)}, ${q(productId!)})`)
+      .join(', ');
+    body += `IF (SELECT count(*) FROM product_variants pv JOIN (VALUES ${values}) AS v(id, product_id) ON v.id = pv.id AND v.product_id = pv.product_id) <> ${usedVariants.size} THEN RAISE EXCEPTION 'ImportCatalogDrift: a mapped variant changed since the snapshot'; END IF;\n`;
+  }
+  body += `SELECT id, ai_allowance, room_quota, design_quota INTO STRICT v_plan_id, v_allowance, v_room_quota, v_design_quota FROM plan_definitions WHERE id = ${q(plan.id)} AND code = ${q(plan.code)} AND audience = 'END_USER';\n`;
+  body += `IF (v_room_quota IS NOT NULL AND ${rooms} > v_room_quota) OR (v_design_quota IS NOT NULL AND ${designs} > v_design_quota) THEN RAISE EXCEPTION 'ImportOverQuota: the plan does not allow this many rooms or designs'; END IF;\n`;
+  body += `SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM rooms), (SELECT count(*) FROM room_openings), (SELECT count(*) FROM designs), (SELECT count(*) FROM user_subscriptions) INTO b_users, b_rooms, b_openings, b_designs, b_subs;\n`;
+  body += `RAISE NOTICE 'ImportCounts %', json_build_object('phase', 'before', 'users', b_users, 'rooms', b_rooms, 'room_openings', b_openings, 'designs', b_designs, 'user_subscriptions', b_subs, 'owner_rooms', 0, 'owner_designs', 0)::text;\n`;
   body +=
-    insert('users', [bundle.user]) +
-    '\n' +
-    insert('user_consents', bundle.consents) +
-    '\n' +
     insert('rooms', bundle.rooms) +
     '\n' +
     insert('room_openings', bundle.openings) +
     '\n' +
     insert('designs', bundle.designs) +
     '\n';
-  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) VALUES (gen_random_uuid(), ${id}, v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance);\n`;
-  const where = {
-    users: `id = ${id}`,
-    user_consents: `user_id = ${id}`,
-    rooms: `user_id = ${id}`,
-    room_openings: `room_id IN (SELECT id FROM rooms WHERE user_id = ${id})`,
-    designs: `user_id = ${id}`,
-    user_subscriptions: `user_id = ${id}`,
-  };
-  for (const table of Object.keys(counts) as (keyof typeof counts)[])
-    body += `IF (SELECT count(*) FROM "${table}" WHERE ${where[table]}) <> ${counts[table]} THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n`;
+  body += `-- Same state as POST /users/me/plan (EntitlementsService.switchUserPlan): cancel the active subscriptions, create one on the plan.\n`;
+  body += `UPDATE user_subscriptions SET status = 'CANCELLED' WHERE user_id = v_user AND status = 'ACTIVE';\n`;
+  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) VALUES (gen_random_uuid(), v_user, v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance);\n`;
+  body += `SELECT (SELECT count(*) FROM rooms WHERE user_id = v_user AND deleted_at IS NULL), (SELECT count(*) FROM room_openings WHERE room_id IN (SELECT id FROM rooms WHERE user_id = v_user)), (SELECT count(*) FROM designs WHERE user_id = v_user AND deleted_at IS NULL), (SELECT count(*) FROM user_subscriptions WHERE user_id = v_user AND status = 'ACTIVE'), (SELECT p.code FROM user_subscriptions s JOIN plan_definitions p ON p.id = s.plan_id WHERE s.user_id = v_user AND s.status = 'ACTIVE' ORDER BY s.started_at DESC LIMIT 1) INTO o_rooms, o_openings, o_designs, o_active, o_plan;\n`;
+  body += `SELECT (SELECT count(*) FROM users) INTO a_users;\n`;
+  body += `IF o_rooms <> ${rooms} OR o_openings <> ${openings} OR o_designs <> ${designs} OR o_active <> 1 OR o_plan <> ${q(plan.code)} THEN RAISE EXCEPTION 'ImportCountMismatch: owner scope'; END IF;\n`;
+  body += `IF a_users <> b_users OR (SELECT count(*) FROM rooms) <> b_rooms + ${rooms} OR (SELECT count(*) FROM room_openings) <> b_openings + ${openings} OR (SELECT count(*) FROM designs) <> b_designs + ${designs} OR (SELECT count(*) FROM user_subscriptions) <> b_subs + 1 THEN RAISE EXCEPTION 'ImportCountMismatch: global scope'; END IF;\n`;
+  body += `RAISE NOTICE 'ImportCounts %', json_build_object('phase', 'after', 'users', a_users, 'rooms', (SELECT count(*) FROM rooms), 'room_openings', (SELECT count(*) FROM room_openings), 'designs', (SELECT count(*) FROM designs), 'user_subscriptions', (SELECT count(*) FROM user_subscriptions), 'owner_rooms', o_rooms, 'owner_room_openings', o_openings, 'owner_designs', o_designs, 'owner_active_plan', o_plan)::text;\n`;
   body += 'END;';
   let suffix = 0,
     delimiter = '$ops_import$';
   while (body.includes(delimiter)) delimiter = `$ops_import_${++suffix}$`;
-  return `-- OPS-01: apply only with psql -v ON_ERROR_STOP=1 --single-transaction.\nSET LOCAL standard_conforming_strings = on;\nDO ${delimiter}\n${body}\n${delimiter};\n`;
+  return [
+    '-- OPS-01b owner import. Self-contained: psql -X -v owner_email=... -f - < import.sql  (the file sets ON_ERROR_STOP and has its own transaction).',
+    '-- The owner address is NOT in this file; it is read from the psql variable at apply time.',
+    '\\set ON_ERROR_STOP on',
+    'BEGIN;',
+    `SELECT set_config('import.owner_email', :'owner_email', true);`,
+    `DO ${delimiter}`,
+    body,
+    `${delimiter};`,
+    'COMMIT;',
+    '',
+  ].join('\n');
 }
 
-export function parsePlanCode(value?: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || !/^[a-z0-9_]{1,64}$/.test(value)) {
-    throw new Error('ImportPlanCodeInvalid');
+/**
+ * Undo script for an import that was applied and committed: removes exactly the imported rooms (their openings go with
+ * them by cascade) and designs of the owner, then puts the owner back on the default end-user plan. Refuses when the
+ * imported rooms now hold designs that are not part of the import (work done after the import would be lost: restore
+ * the backup instead).
+ */
+export function generateRollbackSql(bundle: Bundle, options: { expectDb: string }): string {
+  parseExpectDb(options.expectDb);
+  if (!bundle.openings) throw new Error('TransformRequired');
+  const q = (s: string) => literal(s);
+  const roomIds = bundle.rooms.map((r) => q(r.id)).join(', ');
+  const designIds = bundle.designs.map((d) => q(d.id)).join(', ');
+  const rooms = bundle.rooms.length;
+  const designs = bundle.designs.length;
+  let body = `DECLARE v_email text; v_user text; n bigint;\nBEGIN\n`;
+  body += `IF current_database() <> ${q(options.expectDb)} THEN RAISE EXCEPTION 'RollbackDatabaseForbidden: connected to %, expected ${options.expectDb}', current_database(); END IF;\n`;
+  body += `v_email := current_setting('import.owner_email', true);\n`;
+  body += `IF coalesce(v_email, '') = '' THEN RAISE EXCEPTION 'RollbackOwnerEmailMissing'; END IF;\n`;
+  body += `SELECT id INTO v_user FROM users WHERE lower(email) = lower(v_email);\n`;
+  body += `IF v_user IS NULL THEN RAISE EXCEPTION 'RollbackOwnerAccountMissing'; END IF;\n`;
+  if (rooms) {
+    body += `SELECT count(*) INTO n FROM rooms WHERE user_id = v_user AND id IN (${roomIds});\n`;
+    body += `IF n <> ${rooms} THEN RAISE EXCEPTION 'RollbackRoomsMismatch: the imported rooms are not all there (found %)', n; END IF;\n`;
+    body += `SELECT count(*) INTO n FROM designs WHERE room_id IN (${roomIds});\n`;
+    body += `IF n <> ${designs} OR (SELECT count(*) FROM designs WHERE user_id = v_user AND id IN (${designIds || "''"})) <> ${designs} THEN RAISE EXCEPTION 'RollbackWouldDeleteNewWork: the imported rooms hold other designs now; restore the backup instead'; END IF;\n`;
+    body += `RAISE NOTICE 'RollbackCounts %', json_build_object('phase', 'before', 'rooms', (SELECT count(*) FROM rooms), 'designs', (SELECT count(*) FROM designs), 'room_openings', (SELECT count(*) FROM room_openings))::text;\n`;
+    if (designs) body += `DELETE FROM designs WHERE user_id = v_user AND id IN (${designIds});\n`;
+    body += `DELETE FROM rooms WHERE user_id = v_user AND id IN (${roomIds});\n`;
+    body += `IF EXISTS (SELECT 1 FROM room_openings WHERE room_id IN (${roomIds})) THEN RAISE EXCEPTION 'RollbackOpeningsLeft'; END IF;\n`;
   }
-  return value;
+  body += `IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'RollbackDefaultPlanAmbiguous'; END IF;\n`;
+  body += `UPDATE user_subscriptions SET status = 'CANCELLED' WHERE user_id = v_user AND status = 'ACTIVE';\n`;
+  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) SELECT gen_random_uuid(), v_user, id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, ai_allowance FROM plan_definitions WHERE audience = 'END_USER' AND is_default;\n`;
+  body += `RAISE NOTICE 'RollbackCounts %', json_build_object('phase', 'after', 'rooms', (SELECT count(*) FROM rooms), 'designs', (SELECT count(*) FROM designs), 'room_openings', (SELECT count(*) FROM room_openings), 'owner_rooms', (SELECT count(*) FROM rooms WHERE user_id = v_user), 'owner_active_subscriptions', (SELECT count(*) FROM user_subscriptions WHERE user_id = v_user AND status = 'ACTIVE'))::text;\n`;
+  body += 'END;';
+  let suffix = 0,
+    delimiter = '$ops_rollback$';
+  while (body.includes(delimiter)) delimiter = `$ops_rollback_${++suffix}$`;
+  return [
+    '-- OPS-01b rollback of an applied owner import. Same contract as import.sql: psql -X -v owner_email=... -f - < rollback.sql',
+    '\\set ON_ERROR_STOP on',
+    'BEGIN;',
+    `SELECT set_config('import.owner_email', :'owner_email', true);`,
+    `DO ${delimiter}`,
+    body,
+    `${delimiter};`,
+    'COMMIT;',
+    '',
+  ].join('\n');
 }
 
 export interface QuotaReport {
@@ -454,29 +752,41 @@ export interface QuotaReport {
   plan_code: string;
   rooms: number;
   room_quota: number | null;
-  rooms_over_quota: number;
   designs: number;
   design_quota: number | null;
-  designs_over_quota: number;
 }
-
 export function computeQuota(
   bundle: Pick<Bundle, 'rooms' | 'designs'>,
-  planOrSnapshot: CatalogSnapshot['plan'] | CatalogSnapshot,
+  plan: Pick<SnapshotPlan, 'code' | 'room_quota' | 'design_quota'>,
 ): QuotaReport {
-  const plan = 'plan' in planOrSnapshot ? planOrSnapshot.plan : planOrSnapshot;
-  const rooms = bundle.rooms.length;
-  const designs = bundle.designs.length;
   return {
     stage: 'quota',
     plan_code: plan.code,
-    rooms,
+    rooms: bundle.rooms.length,
     room_quota: plan.room_quota,
-    rooms_over_quota:
-      plan.room_quota === null ? 0 : Math.max(0, rooms - plan.room_quota),
-    designs,
+    designs: bundle.designs.length,
     design_quota: plan.design_quota,
-    designs_over_quota:
-      plan.design_quota === null ? 0 : Math.max(0, designs - plan.design_quota),
   };
+}
+
+export function validateSnapshot(input: any): CatalogSnapshot {
+  if (
+    !input ||
+    typeof input.database !== 'string' ||
+    !Array.isArray(input.migrations) ||
+    !Array.isArray(input.plans) ||
+    !Array.isArray(input.products)
+  )
+    throw new Error('SnapshotInvalid');
+  for (const p of input.products)
+    if (
+      typeof p.id !== 'string' ||
+      typeof p.slug !== 'string' ||
+      !['OBJECT', 'SURFACE'].includes(p.kind) ||
+      typeof p.visible !== 'boolean' ||
+      !Array.isArray(p.variants) ||
+      (p.assetVersion !== null && !Number.isInteger(p.assetVersion))
+    )
+      throw new Error('SnapshotInvalid');
+  return input as CatalogSnapshot;
 }

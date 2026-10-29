@@ -1,73 +1,49 @@
-# OPS-01 local owner import
+# OPS-01b owner import (schema of main f63e42f and later)
 
-Local-only, reviewed dry-run tooling. The source is `keyif_mobile` with connection-level
-and transaction-level read-only guards. The only writable database is
-`keyif_ops_import`; the SQL itself rejects every other database name. There is no
-live execution mode. No source sessions, subscriptions, interactions or deleted rows
-are copied. Product counters are untouched by this tool.
+Moves one person's own rooms, captured objects, designs and a premium plan from the local dev database
+`keyif_mobile` into a database of the current schema, onto an account that **already exists there**. Spec,
+rehearsal evidence and the live runbook: `docs/tasks/mobile/OPS-01b-owner-import-v2.md`.
 
-Main worktree must be detached at `e1190a9fed86f106e1cef473878ada9d5be94017`:
-`/Users/ulasctmac/projects/keyif-ops-main`. Its lockfile dependencies, built scene
-packages and generated Prisma client must already exist. Schemas are imported by
-absolute main path; verification constructs main's actual `DesignsService` with
-main's Prisma client and invokes `get`, using a read-only target connection. Thus
-verification executes the same parse/evaluate/geometry/cost path as the GET endpoint,
-without starting an API server or creating a login/session.
+- The source is read with a read-only connection and a read-only transaction. Nothing is written to it.
+- No password hash, session, consent, favourite, interaction event or inquiry is copied (counts in `not-moved.json`).
+- The target user is found **by e-mail inside the SQL, at apply time**. The address is never in a file or in the
+  SQL: it comes from `OWNER_EMAIL` (export/apply) and reaches psql as `-v owner_email=...`. No account, no import.
+- `import.sql` is one self-contained transaction (`\set ON_ERROR_STOP on`, `BEGIN` ... `COMMIT`). It carries a
+  database-name guard, a migration-list guard, an "account owns nothing yet" rerun guard, id-collision guards,
+  a catalogue-drift guard, a quota guard, owner-scope and global before/after counts (`RAISE NOTICE ImportCounts`).
+- `rollback.sql` undoes exactly the imported rows (and refuses if the imported rooms hold work made since).
+- Artefacts (they hold personal data) go to `OPS_OUT_DIR`, which must be an absolute path outside this repository
+  (created 0700, files 0600). Output on the terminal is counts, safe codes and a hash only.
 
-```sh
-OPS_MAIN=/Users/ulasctmac/projects/keyif-ops-main
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" --test tools/ops/owner-import/core.test.mts
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts export
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts seed
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts snapshot
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts build
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts apply
-node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts verify
-```
+## Run
 
-Creating the database and running migrations are intentionally outside the tool.
-These must target only the authorised local database. Commands above are sequential;
-artifact files use exclusive creation and fail on an existing file rather than
-overwriting a prior run. Do not blindly re-run stages against completed artifacts.
-
-`seed` uses main's unmodified `pnpm seed` with explicit local database/storage overrides.
-It first requires that bucket `keyif-ops-import` does not exist; only a local HEAD 404
-allows seeding. It creates and uses that bucket only. It captures seed output in a
-protected log, since the upstream seed prints account addresses. Storage is the
-local S3-compatible `keyif-s3-1` service (RustFS on port 9000).
-
-All artifacts are confined to `/private/tmp/keyif-ops-import` (0700); files are 0600.
-Artifacts contain personal data and a password hash: do not print, commit or upload
-them. Runtime output contains counts, numeric reason counters and safe stage/type codes
-only. Never cat the JSON/SQL/log files. `apply` regenerates and compares SQL from the
-protected canonical inputs, then calls local Docker psql with `-X`, `ON_ERROR_STOP=1`
-and `--single-transaction`. PostgreSQL email/plan/count guards abort the whole import.
-`verify` reports every imported table's owner-scoped count and every design's GET-path
-result. Geometric warnings/blocks are reported separately from execution errors.
-Successful verification deletes `import.sql`; no transfer to another machine occurs.
-Protected export/transformed/mapped JSON and logs remain for owner-controlled review.
-
-Pure `core.mts` exports `transform`, `mapCatalog`, `generateSql`, `parsePlanCode`, `computeQuota`. Tests use synthetic
-fixtures only. The dry run and its numeric results are recorded in
-`docs/tasks/mobile/OPS-01-owner-content-import.md`.
-
-
-## Explicit plan code (R2)
-
-By default the `snapshot` stage selects the single `is_default` END_USER plan, as
-before. Set `KEYIF_IMPORT_PLAN_CODE` to override with a specific plan code:
+Needs `pnpm install --frozen-lockfile` (for `pg`, `zod`, `tsx`). The scene schema is read from this checkout, so
+run it from a checkout of the revision that is live.
 
 ```sh
-KEYIF_IMPORT_PLAN_CODE=user_premium_annual \
-  node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts snapshot
+export OPS_OUT_DIR=<absolute dir outside the repo> OWNER_EMAIL=<the owner's address>
+ops() { node --import ./apps/api/node_modules/tsx/dist/loader.mjs tools/ops/owner-import/cli.mts "$@"; }
+
+ops export                                  # keyif_mobile, read only -> export.json, not-moved.json
+ops snapshot keyif_owner_rehearsal          # local rehearsal DB via docker, OR a snapshot file (see below)
+ops build --expect-db keyif_owner_rehearsal [--plan user_premium_annual|user_premium_monthly]
+          [--rooms all|capture] [--capture-status keep|pending] [--slug-map map.json]
+ops apply | rollback | verify-db            # local rehearsal database only (refused for any other)
 ```
 
-The value must match `^[a-z0-9_]{1,64}$`. The plan must exist in `plan_definitions`
-with `audience = 'END_USER'` in the target database; otherwise `ImportPlanUnknown` is
-raised. The generated SQL re-checks the plan by both `id` and `code` inside the
-transaction (no `is_default` predicate for explicit plans). The `verify` stage
-additionally asserts that the imported subscription's plan code matches the snapshot.
+`snapshot <file.json>` takes the output of `snapshot.sql` run on the target (`psql -At -f - < snapshot.sql`);
+`build` refuses a snapshot whose `database` differs from `--expect-db`, or whose migration list differs from
+`apps/api/prisma/migrations` of this checkout. `--expect-db` is one of `keyif`, `keyif_restore_rehearsal`,
+`keyif_owner_rehearsal`.
 
-Owner decision (2026-10-24): the owner's account gets `user_premium_annual` (10 rooms,
-30 designs, capture and AI enabled) because the owner has 9 rooms and 9 designs,
-exceeding the default `user_free` quota (1 room, 1 design).
+`build` writes `import.sql`, `rollback.sql`, `mapped.json`, `transform-report.json`, `map-report.json`,
+`unmapped-products.json` (which catalogue products could not be mapped, by slug and reason),
+`upload-manifest.json` (storage: nothing to upload, see the spec) and `build-options.json`.
+`--slug-map` is a JSON object `{"source-slug": "live-slug"}` for products renamed since the local seed.
+
+`verify-api.mts` (rehearsal only, loopback, refuses the app's dev ports) registers a throw-away account
+(`register`) and later reads everything through HTTP as that account (`check`): plan, quota, every room and design.
+
+```sh
+node --import ./apps/api/node_modules/tsx/dist/loader.mjs --test tools/ops/owner-import/core.test.mts   # 24 synthetic tests
+```

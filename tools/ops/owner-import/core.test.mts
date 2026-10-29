@@ -1,19 +1,24 @@
+// Synthetic fixtures only: no real names, addresses or documents.
+// Run: node --import apps/api/node_modules/tsx/dist/loader.mjs --test tools/ops/owner-import/core.test.mts
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import {
-  COLUMNS,
   computeQuota,
+  generateRollbackSql,
   generateSql,
   mapCatalog,
+  parseExpectDb,
   parsePlanCode,
+  scanStorageRefs,
   transform,
+  validateSnapshot,
   type Bundle,
   type CatalogSnapshot,
 } from './core.mts';
 
-const timestamp = '2026-10-24T00:00:00Z';
-const document = () => ({
+const T = '2026-10-24 10:00:00.123456';
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const document = (extra: Record<string, unknown> = {}) => ({
   schemaVersion: 1,
   source: 'CONFIGURATOR_RECT',
   originClass: 'C',
@@ -27,523 +32,570 @@ const document = () => ({
   openings: [{ id: 'opening-1', wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, offset: 1 }],
   capturedObjects: [],
   unknownM8: 'stripped',
+  ...extra,
 });
-const item = (
-  id = 'item-1',
-  productId = 'source-product',
-  extra: Record<string, unknown> = {},
-) => ({
+const captured = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  category: 'chair',
+  width: 0.5,
+  depth: 0.5,
+  height: 0.9,
+  position: { x: 1, y: 0, z: 1 },
+  rotationY: 0,
+  ...extra,
+});
+const item = (id: string, productId: string, extra: Record<string, unknown> = {}) => ({
   id,
   productId,
-  variantId: 'old-variant',
+  variantId: null,
   assetVersion: 1,
   position: { x: 2, y: 0, z: 2 },
   rotationY: 0,
   anchor: 'FLOOR',
-  unknownM8: true,
   ...extra,
 });
+const room = (id: string, extra: Row = {}): Row => ({
+  id,
+  user_id: 'src-user',
+  name: 'Room',
+  source: 'CONFIGURATOR_RECT',
+  origin_class: 'C',
+  is_template: false,
+  template_key: null,
+  floor_polygon: [],
+  ceiling_height: 1,
+  document: document(),
+  capture_status: null,
+  capture_report: null,
+  schema_version: 1,
+  created_at: T,
+  updated_at: T,
+  deleted_at: null,
+  ...extra,
+});
+const design = (id: string, roomId: string, scene: Row, extra: Row = {}): Row => ({
+  id,
+  user_id: 'src-user',
+  room_id: roomId,
+  name: 'Design',
+  scene,
+  schema_version: 1,
+  version: 3,
+  item_count: 99,
+  thumbnail_url: 'http://localhost:9000/bucket/t.png',
+  created_at: T,
+  updated_at: T,
+  deleted_at: null,
+  ...extra,
+});
+type Row = Record<string, any>;
+const scene = (roomId: string, extra: Row = {}) => ({ schemaVersion: 1, roomId, ...extra });
+
 function fixture(): Bundle {
   return {
-    user: {
-      id: 'user-1',
-      email: 'SYNTHETIC@EXAMPLE.INVALID',
-      password_hash: 'synthetic-only-hash',
-      role: 'END_USER',
-      name: 'Synthetic',
-      email_verified: false,
-      onboarding_seen: true,
-      onboarding_seen_mobile: false,
-      locale: 'tr',
-      status: 'ACTIVE',
-      suspended_until: null,
-      status_reason: null,
-      status_changed_at: null,
-      created_at: timestamp,
-      updated_at: timestamp,
-      deleted_at: null,
-      secretM8: 'stripped',
-    },
-    consents: [
-      {
-        id: 'consent-1',
-        user_id: 'user-1',
-        type: 'PRIVACY',
-        granted_at: timestamp,
-        withdrawn_at: null,
-        text_version: 'stripped',
-      },
-    ],
-    rooms: [
-      {
-        id: 'room-1',
-        user_id: 'user-1',
-        name: 'Synthetic room',
-        source: 'CONFIGURATOR_RECT',
-        origin_class: 'C',
-        is_template: false,
-        template_key: null,
-        floor_polygon: [],
-        ceiling_height: 99,
-        document: document(),
-        schema_version: 99,
-        created_at: timestamp,
-        updated_at: timestamp,
-        deleted_at: null,
-        capture_report: 'stripped',
-      },
-    ],
-    designs: [
-      {
-        id: 'design-1',
-        user_id: 'user-1',
-        room_id: 'room-1',
-        name: 'Synthetic design',
-        scene: { schemaVersion: 1, roomId: 'room-1', items: [item()], unknownM8: true },
-        schema_version: 99,
-        version: 4,
-        item_count: 99,
-        thumbnail_url: 'http://localhost/local.jpg',
-        created_at: timestamp,
-        updated_at: timestamp,
-        deleted_at: null,
-      },
-    ],
-    products: [{ id: 'source-product', slug: 'synthetic-product' }],
-    variants: [{ id: 'old-variant', product_slug: 'synthetic-product', name: 'Synthetic variant' }],
+    sourceUserId: 'src-user',
+    rooms: [room('room-1')],
+    designs: [design('design-1', 'room-1', scene('room-1', { items: [item('i1', 'p-chair')] }))],
+    products: [{ id: 'p-chair', slug: 'chair' }],
+    variants: [],
   };
 }
-const catalog = (): CatalogSnapshot => ({
-  products: [
-    {
-      id: 'target-product',
-      slug: 'synthetic-product',
-      assetVersion: 9,
-      variants: [{ id: 'new-variant', name: 'Synthetic variant' }],
-    },
-  ],
-  plan: { id: 'plan-1', code: 'user_free', source: 'default', room_quota: 1, design_quota: 1, ai_allowance: 0 },
+const product = (id: string, slug: string, extra: Row = {}) => ({
+  id,
+  slug,
+  kind: 'OBJECT' as const,
+  visible: true,
+  assetVersion: 4,
+  hasSurface: false,
+  hasOpening: false,
+  variants: [],
+  ...extra,
 });
+const plan = {
+  id: uuid(900),
+  code: 'user_premium_annual',
+  room_quota: 10,
+  design_quota: 30,
+  capture_enabled: true,
+  ai_allowance: 600,
+};
+const snap = (products = [product(uuid(1), 'chair')]): CatalogSnapshot => ({
+  database: 'keyif_owner_rehearsal',
+  migrations: ['m1', 'm2'],
+  plans: [{ ...plan }, { ...plan, id: uuid(901), code: 'user_premium_monthly', ai_allowance: 50 }],
+  products,
+});
+const sqlOptions = {
+  expectDb: 'keyif_owner_rehearsal',
+  planCode: 'user_premium_annual',
+  migrations: ['m1', 'm2'],
+};
+const build = (b: Bundle, s = snap(), opts = sqlOptions) => {
+  const t = transform(b).bundle;
+  return generateSql(mapCatalog(t, s).bundle, s, opts);
+};
 
-test('transform keeps main parsed values and allowlisted columns', () => {
-  const input = fixture(),
-    before = structuredClone(input);
-  const { bundle, report } = transform(input);
-  assert.deepEqual(input, before);
-  assert.equal(bundle.user.email, 'synthetic@example.invalid');
-  assert.equal(bundle.user.secretM8, undefined);
-  assert.equal(bundle.consents[0].text_version, undefined);
-  assert.equal(bundle.rooms[0].capture_report, undefined);
-  assert.equal(bundle.rooms[0].document.unknownM8, undefined);
-  assert.equal(bundle.designs[0].scene.unknownM8, undefined);
-  assert.equal(bundle.designs[0].scene.items[0].unknownM8, undefined);
-  assert.deepEqual(bundle.rooms[0].floor_polygon, document().floorPolygon);
-  assert.equal(bundle.rooms[0].ceiling_height, 2.6);
-  assert.equal(bundle.rooms[0].schema_version, 1);
-  assert.equal(bundle.designs[0].thumbnail_url, null);
-  assert.equal(bundle.designs[0].item_count, 1);
-  assert.deepEqual(bundle.openings, [
-    {
-      id: 'opening-1',
-      room_id: 'room-1',
-      wall_index: 0,
-      type: 'DOOR',
-      width: 0.8,
-      height: 2,
-      sill_height: 0,
-      offset: 1,
-      swing: 'NONE',
-    },
+// ───────────── transform ─────────────
+
+test("transform: drops the source owner id, keeps ids, parses documents with main's schema and rebuilds openings", () => {
+  const { bundle, report } = transform(fixture());
+  assert.equal(bundle.rooms.length, 1);
+  assert.equal(Object.hasOwn(bundle.rooms[0]!, 'user_id'), false);
+  assert.equal(Object.hasOwn(bundle.designs[0]!, 'user_id'), false);
+  assert.equal(bundle.rooms[0]!.document.unknownM8, undefined);
+  assert.deepEqual(bundle.rooms[0]!.floor_polygon, [
+    [0, 0],
+    [4, 0],
+    [4, 4],
+    [0, 4],
   ]);
+  assert.equal(bundle.rooms[0]!.ceiling_height, 2.6);
+  assert.deepEqual(
+    bundle.openings!.map((o) => [o.id, o.room_id, o.wall_index, o.sill_height, o.swing]),
+    [['opening-1', 'room-1', 0, 0, 'NONE']],
+  );
+  assert.equal(bundle.designs[0]!.item_count, 1);
+  assert.equal(bundle.designs[0]!.thumbnail_url, null);
+  assert.equal(bundle.designs[0]!.version, 3);
+  assert.equal(report.thumbnails_cleared, 1);
   assert.equal(report.rooms_kept, 1);
-  assert.equal(report.designs_kept, 1);
-  assert.ok(Object.values(report).every((v) => typeof v === 'number'));
 });
 
-test('local captured textures are cleared after successful main parse', () => {
-  const input = fixture();
-  input.rooms[0].document.capturedObjects = [
-    {
-      id: 'captured',
-      category: 'chair',
-      width: 1,
-      depth: 1,
-      height: 1,
-      position: { x: 1, y: 0, z: 1 },
-      rotationY: 0,
-      textureUrl: 'http://localhost:9000/private/local.jpg',
-    },
-  ];
-  const { bundle, report } = transform(input);
+test('transform: timestamps stay text, never become Date objects', () => {
+  const { bundle } = transform(fixture());
+  assert.equal(bundle.rooms[0]!.created_at, T);
+  assert.equal(bundle.designs[0]!.updated_at, T);
+});
+
+test('transform: captured objects, structures and ceiling areas ride in the document; textures are cleared and their keys recorded', () => {
+  const b = fixture();
+  b.rooms[0]!.source = 'CAPTURE';
+  b.rooms[0]!.document = document({
+    source: 'CAPTURE',
+    capturedObjects: [
+      captured('c1', { textureUrl: 'http://localhost:9000/keyif-mobile/rooms/a/tex.png' }),
+      captured('c2'),
+    ],
+    ceilingAreas: [{ id: 'ca1', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 }],
+  });
+  const { bundle, report, cleared } = transform(b);
+  assert.equal(report.captured_objects, 2);
   assert.equal(report.textures_cleared, 1);
-  assert.equal(bundle.rooms[0].document.capturedObjects[0].textureUrl, undefined);
+  assert.equal(report.capture_rooms, 1);
+  assert.deepEqual(cleared.textureKeys, ['rooms/a/tex.png']);
+  assert.equal(bundle.rooms[0]!.document.capturedObjects[0].textureUrl, undefined);
+  assert.deepEqual(scanStorageRefs(bundle.rooms[0]!.document), []);
 });
 
-test('invalid room enum skips room and dependent design rather than coercing it', () => {
-  const input = fixture();
-  input.rooms[0].document.originClass = 'NEW_M8_CLASS';
-  const { bundle, report } = transform(input);
-  assert.equal(bundle.rooms.length, 0);
-  assert.equal(bundle.designs.length, 0);
-  assert.equal(bundle.openings?.length, 0);
-  assert.equal(report.rooms_skipped_invalid, 1);
+test('transform: capture status and report are kept; pending mode resets them for a re-check', () => {
+  const b = fixture();
+  b.rooms[0]!.source = 'CAPTURE';
+  b.rooms[0]!.document = document({ source: 'CAPTURE', capturedObjects: [captured('c1')] });
+  b.rooms[0]!.capture_status = 'VALIDATED';
+  b.rooms[0]!.capture_report = { version: 1, rulesVersion: 1, checkedAt: 'x', items: [] };
+  assert.equal(transform(b).bundle.rooms[0]!.capture_status, 'VALIDATED');
+  assert.equal(transform(b).bundle.rooms[0]!.capture_report.rulesVersion, 1);
+  const pending = transform(b, { captureMode: 'pending' }).bundle.rooms[0]!;
+  assert.equal(pending.capture_status, 'PENDING');
+  assert.equal(pending.capture_report, null);
+  b.rooms[0]!.capture_status = null; // pre-M8 scan: stays without status in either mode
+  assert.equal(transform(b, { captureMode: 'pending' }).bundle.rooms[0]!.capture_status, null);
+  b.rooms[0]!.capture_status = 'BOGUS';
+  assert.throws(() => transform(b), /InvalidCaptureStatus/);
+});
+
+test('transform: room filter keeps only scans and drops their dependants consistently', () => {
+  const b = fixture();
+  b.rooms.push(room('room-2', { source: 'CAPTURE', document: document({ source: 'CAPTURE' }) }));
+  b.designs.push(design('design-2', 'room-2', scene('room-2')));
+  const { bundle, report } = transform(b, { rooms: 'capture' });
+  assert.deepEqual(
+    bundle.rooms.map((r) => r.id),
+    ['room-2'],
+  );
+  assert.deepEqual(
+    bundle.designs.map((d) => d.id),
+    ['design-2'],
+  );
+  assert.equal(report.rooms_skipped_filter, 1);
   assert.equal(report.designs_skipped_missing_room, 1);
 });
 
-test('scene parse errors and room mismatch are separately counted', () => {
-  const input = fixture();
-  input.designs[0].scene.roomId = 'different-room';
-  const mismatch = transform(input);
-  assert.equal(mismatch.report.designs_skipped_room_mismatch, 1);
-  assert.equal(mismatch.bundle.designs.length, 0);
-  input.designs[0].scene.roomId = 'room-1';
-  input.designs[0].scene.items[0].anchor = 'M8_ANCHOR';
-  assert.equal(transform(input).report.designs_skipped_invalid, 1);
-  input.rooms[0].document = '{invalid';
-  assert.equal(transform(input).report.rooms_skipped_invalid, 1);
+test('transform: invalid documents, deleted rows, mismatched scenes and foreign owners', () => {
+  const b = fixture();
+  b.rooms.push(room('room-bad', { document: document({ source: 'NOPE' }) }));
+  b.rooms.push(room('room-del', { deleted_at: T }));
+  b.designs.push(design('d-bad', 'room-1', { schemaVersion: 2, roomId: 'room-1' }));
+  b.designs.push(design('d-mismatch', 'room-1', scene('other-room')));
+  b.designs.push(design('d-orphan', 'room-bad', scene('room-bad')));
+  b.designs.push(design('d-del', 'room-1', scene('room-1'), { deleted_at: T }));
+  const { report } = transform(b);
+  assert.equal(report.rooms_skipped_invalid, 1);
+  assert.equal(report.rooms_skipped_deleted, 1);
+  assert.equal(report.designs_skipped_invalid, 1);
+  assert.equal(report.designs_skipped_room_mismatch, 1);
+  assert.equal(report.designs_skipped_missing_room, 1);
+  assert.equal(report.designs_skipped_deleted, 1);
+  assert.equal(report.rooms_kept, 1);
+  const foreign = fixture();
+  foreign.rooms[0]!.user_id = 'someone-else';
+  assert.throws(() => transform(foreign), /SourceOwnershipMismatch/);
+  const tpl = fixture();
+  tpl.rooms[0]!.is_template = true;
+  assert.throws(() => transform(tpl), /OwnerTemplateUnexpected/);
 });
 
-test('deleted and foreign-owned rows are not imported', () => {
-  const input = fixture();
-  input.rooms[0].deleted_at = timestamp;
-  assert.equal(transform(input).report.rooms_skipped_deleted, 1);
-  input.rooms[0].user_id = 'other';
-  assert.throws(() => transform(input), /SourceOwnershipMismatch/);
-  const design = fixture();
-  design.designs[0].user_id = 'other';
-  assert.throws(() => transform(design), /SourceOwnershipMismatch/);
-  const consent = fixture();
-  consent.consents[0].user_id = 'other';
-  assert.throws(() => transform(consent), /SourceOwnershipMismatch/);
-});
-
-test('duplicate opening ids fail closed', () => {
-  const input = fixture();
-  input.rooms[0].document.openings.push(structuredClone(input.rooms[0].document.openings[0]));
-  assert.throws(() => transform(input), /DuplicateOrInvalidIdentifier/);
-});
-
-test('mapping uses slug, variant name and current assetVersion', () => {
-  const input = transform(fixture()).bundle;
-  const { bundle, report } = mapCatalog(input, catalog());
-  assert.equal(input.designs[0].scene.items[0].productId, 'source-product');
-  const mapped = bundle.designs[0].scene.items[0];
-  assert.equal(mapped.productId, 'target-product');
-  assert.equal(mapped.variantId, 'new-variant');
-  assert.equal(mapped.assetVersion, 9);
-  assert.equal(report.variants_mapped, 1);
-});
-
-test('variant mismatch or absent live variant clears id', () => {
-  const input = transform(fixture()).bundle;
-  input.variants[0].product_slug = 'other-product';
-  assert.equal(mapCatalog(input, catalog()).bundle.designs[0].scene.items[0].variantId, null);
-  input.variants[0].product_slug = 'synthetic-product';
-  const target = catalog();
-  target.products[0].variants = [];
-  assert.equal(mapCatalog(input, target).report.variants_cleared, 1);
-});
-
-test('unmapped roots remove transitive SURFACE children and lighting references', () => {
-  const input = fixture();
-  input.designs[0].scene.items = [
-    item('root', 'not-present'),
-    item('child', 'source-product', { anchor: 'SURFACE', parentItemId: 'root' }),
-    item('grandchild', 'source-product', { anchor: 'SURFACE', parentItemId: 'child' }),
-    item('survivor'),
-  ];
-  input.designs[0].scene.lighting = {
-    preset: 'DAYLIGHT',
-    fixtureItemId: 'root',
-    fixtures: [
-      { itemId: 'child' },
-      { itemId: 'grandchild' },
-      { itemId: 'survivor' },
-      { itemId: 'preexisting-dangling' },
+test('transform: duplicate ids fail closed', () => {
+  const b = fixture();
+  b.rooms.push(room('room-1'));
+  assert.throws(() => transform(b), /DuplicateOrInvalidIdentifier/);
+  const dup = fixture();
+  dup.rooms[0]!.document = document({
+    openings: [
+      { id: 'o', wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, offset: 1 },
+      { id: 'o', wallIndex: 1, type: 'WINDOW', width: 0.8, height: 1, offset: 1 },
     ],
-  };
-  const { bundle, report } = mapCatalog(transform(input).bundle, catalog());
-  assert.equal(report.items_removed_unmapped, 1);
-  assert.equal(report.items_removed_surface, 2);
-  assert.equal(report.lighting_references_removed, 4);
-  assert.equal(bundle.designs[0].item_count, 1);
-  assert.equal(bundle.designs[0].scene.lighting.fixtureItemId, null);
+  });
+  assert.throws(() => transform(dup), /DuplicateOrInvalidIdentifier/);
+});
+
+// ───────────── catalogue mapping ─────────────
+
+test('map: items go to the live product by slug with the live asset version', () => {
+  const b = transform(fixture()).bundle;
+  const { bundle, report } = mapCatalog(b, snap());
+  const mapped = bundle.designs[0]!.scene.items[0];
+  assert.equal(mapped.productId, uuid(1));
+  assert.equal(mapped.assetVersion, 4);
+  assert.equal(report.items_kept, 1);
+  assert.equal(bundle.designs[0]!.item_count, 1);
+});
+
+test('map: unknown, wrong-kind, hidden and asset-less products are removed with distinct reasons', () => {
+  const b = fixture();
+  b.products = ['a', 'b', 'c', 'd', 'e'].map((x) => ({ id: `p-${x}`, slug: x }));
+  b.designs[0]!.scene = scene('room-1', {
+    items: [
+      item('i1', 'p-a'),
+      item('i2', 'p-b'),
+      item('i3', 'p-c'),
+      item('i4', 'p-d'),
+      item('i5', 'p-e'),
+      item('i6', 'p-ghost'),
+    ],
+  });
+  const s = snap([
+    product(uuid(1), 'a'),
+    product(uuid(2), 'b', { kind: 'SURFACE', hasSurface: true, assetVersion: null }),
+    product(uuid(3), 'c', { visible: false }),
+    product(uuid(4), 'd', { assetVersion: null }),
+  ]);
+  const { bundle, report, unmapped } = mapCatalog(transform(b).bundle, s);
   assert.deepEqual(
-    bundle.designs[0].scene.lighting.fixtures.map((f: any) => f.itemId),
-    ['survivor'],
+    bundle.designs[0]!.scene.items.map((i: any) => i.id),
+    ['i1'],
+  );
+  assert.equal(report.items_removed_not_usable, 3);
+  assert.equal(report.items_removed_missing_target, 1); // p-e has a source row but no live product
+  assert.equal(report.items_removed_missing_source, 1);
+  assert.equal(report.designs_with_removed_items, 1);
+  assert.equal(unmapped.find((u) => u.slug === 'e')!.reason, 'missing_target');
+});
+
+test('map: an explicit slug map redirects a retired source slug', () => {
+  const b = fixture();
+  b.products = [{ id: 'p-chair', slug: 'old-chair' }];
+  const out = mapCatalog(transform(b).bundle, snap(), { 'old-chair': 'chair' });
+  assert.equal(out.bundle.designs[0]!.scene.items[0].productId, uuid(1));
+});
+
+test('map: variants map by name within the same product, otherwise they are cleared', () => {
+  const b = fixture();
+  b.variants = [
+    { id: 'v-old', product_slug: 'chair', name: 'Oak' },
+    { id: 'v-other', product_slug: 'table', name: 'Oak' },
+  ];
+  b.designs[0]!.scene = scene('room-1', {
+    items: [
+      item('i1', 'p-chair', { variantId: 'v-old' }),
+      item('i2', 'p-chair', { variantId: 'v-other' }),
+      item('i3', 'p-chair', { variantId: 'v-missing' }),
+    ],
+  });
+  const s = snap([product(uuid(1), 'chair', { variants: [{ id: uuid(50), name: 'Oak' }] })]);
+  const { bundle, report } = mapCatalog(transform(b).bundle, s);
+  assert.deepEqual(
+    bundle.designs[0]!.scene.items.map((i: any) => i.variantId),
+    [uuid(50), null, null],
+  );
+  assert.equal(report.variants_mapped, 1);
+  assert.equal(report.variants_cleared, 2);
+});
+
+test('map: removed items take their SURFACE children, lighting references and replacement edits with them', () => {
+  const b = fixture();
+  b.products = [
+    { id: 'p-chair', slug: 'chair' },
+    { id: 'p-lamp', slug: 'lamp' },
+    { id: 'p-gone', slug: 'gone' },
+  ];
+  b.rooms[0]!.source = 'CAPTURE';
+  b.rooms[0]!.document = document({
+    source: 'CAPTURE',
+    capturedObjects: [captured('c1'), captured('c2')],
+  });
+  b.designs[0]!.scene = scene('room-1', {
+    items: [
+      item('table', 'p-gone'),
+      item('vase', 'p-chair', { anchor: 'SURFACE', parentItemId: 'table' }),
+      item('bowl', 'p-chair', { anchor: 'SURFACE', parentItemId: 'vase' }),
+      item('lamp', 'p-lamp'),
+      item('chair', 'p-chair'),
+    ],
+    lighting: {
+      preset: 'DAYLIGHT',
+      fixtureItemId: 'table',
+      fixtures: [{ itemId: 'table' }, { itemId: 'lamp' }],
+    },
+    capturedEdits: [
+      { capturedId: 'c1', replacedByItemId: 'table' },
+      { capturedId: 'c2', replacedByItemId: 'chair' },
+    ],
+  });
+  const s = snap([product(uuid(1), 'chair'), product(uuid(2), 'lamp')]);
+  const { bundle, report } = mapCatalog(transform(b).bundle, s);
+  const out = bundle.designs[0]!.scene;
+  assert.deepEqual(
+    out.items.map((i: any) => i.id),
+    ['lamp', 'chair'],
+  );
+  assert.equal(report.items_removed_surface_cascade, 2);
+  assert.equal(out.lighting.fixtureItemId, null);
+  assert.deepEqual(
+    out.lighting.fixtures.map((f: any) => f.itemId),
+    ['lamp'],
+  );
+  assert.deepEqual(
+    out.capturedEdits.map((e: any) => e.capturedId),
+    ['c2'],
+  );
+  assert.equal(report.captured_edits_dropped, 1);
+});
+
+test('map: material and opening product references are remapped by kind, or dropped back to the material key', () => {
+  const b = fixture();
+  b.products = [
+    { id: 'p-paint', slug: 'paint' },
+    { id: 'p-door', slug: 'door' },
+    { id: 'p-chair', slug: 'chair' },
+    { id: 'p-gone', slug: 'gone' },
+  ];
+  b.designs[0]!.scene = scene('room-1', {
+    floor: { key: 'floor/oak-light', productId: uuid(700) },
+    defaultWall: { key: 'wall/paint-white', productId: uuid(701) },
+    ceiling: { key: 'wall/paint-white', productId: uuid(702) },
+    walls: [{ wallIndex: 0, material: { key: 'wall/paint-white', productId: uuid(703) } }],
+    openings: [
+      { openingId: 'opening-1', productId: uuid(704) },
+      { openingId: 'x', productId: uuid(705) },
+    ],
+  });
+  // Source ids are uuids in material refs.
+  b.products = [
+    { id: uuid(700), slug: 'paint' },
+    { id: uuid(701), slug: 'chair' },
+    { id: uuid(702), slug: 'gone' },
+    { id: uuid(703), slug: 'paint' },
+    { id: uuid(704), slug: 'door' },
+    { id: uuid(705), slug: 'paint' },
+  ];
+  const s = snap([
+    product(uuid(10), 'paint', { kind: 'SURFACE', hasSurface: true, assetVersion: null }),
+    product(uuid(11), 'door', { hasOpening: true }),
+    product(uuid(12), 'chair'),
+  ]);
+  const { bundle, report } = mapCatalog(transform(b).bundle, s);
+  const out = bundle.designs[0]!.scene;
+  assert.equal(out.floor.productId, uuid(10));
+  assert.equal(out.defaultWall.productId, undefined); // an OBJECT is not a surface
+  assert.equal(out.defaultWall.key, 'wall/paint-white');
+  assert.equal(out.ceiling.productId, undefined);
+  assert.equal(out.walls[0].material.productId, uuid(10));
+  assert.equal(out.openings[0].productId, uuid(11));
+  assert.equal(out.openings[1].productId, undefined); // a surface is not an opening product
+  assert.equal(report.material_refs_kept, 2);
+  assert.equal(report.material_refs_dropped, 2);
+  assert.equal(report.opening_refs_kept, 1);
+  assert.equal(report.opening_refs_dropped, 1);
+});
+
+test('map: ambiguous snapshots fail closed', () => {
+  const b = transform(fixture()).bundle;
+  assert.throws(
+    () => mapCatalog(b, snap([product(uuid(1), 'chair'), product(uuid(2), 'chair')])),
+    /DuplicateOrInvalidIdentifier/,
+  );
+  assert.throws(
+    () =>
+      validateSnapshot({
+        database: 'x',
+        migrations: [],
+        plans: [],
+        products: [
+          { id: 'a', slug: 'b', kind: 'WHAT', visible: true, variants: [], assetVersion: null },
+        ],
+      }),
+    /SnapshotInvalid/,
   );
 });
 
-test('missing target products and orphan surfaces are counted separately', () => {
-  const input = fixture();
-  input.products.push({ id: 'unmapped-product', slug: 'not-seeded' });
-  input.designs[0].scene.items.push(
-    item('removed', 'unmapped-product'),
-    item('orphan', 'source-product', { anchor: 'SURFACE', parentItemId: 'absent' }),
+// ───────────── storage references ─────────────
+
+test('scanStorageRefs reports paths only, never values', () => {
+  const found = scanStorageRefs(
+    { a: 'http://x/y', b: [{ c: 's3://bucket/key' }], d: 'plain' },
+    'doc',
   );
-  const { report } = mapCatalog(transform(input).bundle, catalog());
-  assert.equal(report.items_removed_missing_target, 1);
-  assert.equal(report.items_removed_surface, 1);
+  assert.deepEqual(found, ['doc.a', 'doc.b[0].c']);
+  assert.equal(JSON.stringify(found).includes('bucket'), false);
 });
 
-test('ambiguous catalog names/slugs and invalid versions fail closed', () => {
-  const input = transform(fixture()).bundle;
-  const target = catalog();
-  target.products[0].variants.push({ id: 'duplicate', name: 'Synthetic variant' });
-  assert.throws(() => mapCatalog(input, target), /DuplicateOrInvalidIdentifier/);
-  const badVersion = catalog();
-  badVersion.products[0].assetVersion = 0;
-  assert.throws(() => mapCatalog(input, badVersion), /InvalidCatalogAssetVersion/);
+// ───────────── SQL ─────────────
+
+test('SQL: self-contained transaction, no e-mail, no password, owner resolved at apply time', () => {
+  const sql = build(fixture());
+  assert.match(sql, /^-- OPS-01b/);
+  assert.match(
+    sql,
+    /\\set ON_ERROR_STOP on\nBEGIN;\nSELECT set_config\('import\.owner_email', :'owner_email', true\);/,
+  );
+  assert.match(sql, /COMMIT;\n$/);
+  assert.equal(/@/.test(sql.replace(/-- .*\n/g, '')), false);
+  assert.equal(/password/i.test(sql), false);
+  assert.match(sql, /FROM users WHERE lower\(email\) = lower\(v_email\)/);
+  assert.match(sql, /ImportOwnerAccountMissing/);
+  assert.match(sql, /VALUES \([^)]*, v_user, /); // rooms/designs carry the resolved live user
+  assert.equal(/INSERT INTO "users"/.test(sql), false);
+  assert.equal(/INSERT INTO "user_consents"/.test(sql), false);
+  assert.equal(/ON CONFLICT/.test(sql), false);
 });
 
-test('SQL uses plain INSERTs, strict local guards and table count assertions', () => {
-  const bundle = mapCatalog(transform(fixture()).bundle, catalog()).bundle;
-  const sql = generateSql(bundle, catalog());
-  assert.equal(sql.includes('ON CONFLICT'), false);
-  assert.equal(sql.includes('COMMIT;'), false);
-  assert.match(sql, /current_database\(\) <> 'keyif_ops_import'/);
-  assert.match(sql, /ImportEmailExists/);
-  assert.match(sql, /ImportDefaultPlanAmbiguous/);
-  assert.match(sql, /INTO STRICT v_plan_id, v_allowance/);
-  assert.match(sql, /gen_random_uuid\(\)/);
-  assert.match(sql, /CURRENT_TIMESTAMP, NULL, v_allowance/);
-  assert.equal((sql.match(/ImportCountMismatch/g) ?? []).length, 6);
-  for (const table of ['users', 'rooms', 'designs'])
-    assert.match(sql, new RegExp(`INSERT INTO "${table}" \\([^\\n]+"updated_at"`));
-  for (const table of ['user_consents', 'room_openings', 'user_subscriptions'])
-    assert.equal(
-      sql
-        .split('\n')
-        .find(
-          (line) =>
-            line.startsWith(`INSERT INTO "${table}"`) || line.startsWith(`INSERT INTO ${table} `),
-        )
-        ?.includes('updated_at'),
-      false,
-    );
-  assert.equal(sql.includes('secretM8'), false);
-  assert.equal(sql.includes('capture_report'), false);
-  assert.equal(sql.includes('text_version'), false);
+test('SQL: database, migration, rerun, collision and catalogue-drift guards come before the first insert', () => {
+  const sql = build(fixture());
+  const firstInsert = sql.indexOf('INSERT INTO');
+  for (const guard of [
+    "current_database() <> E'keyif_owner_rehearsal'",
+    'ImportMigrationsMismatch',
+    'ImportOwnerNotEmpty',
+    'ImportIdCollision: rooms',
+    'ImportIdCollision: room_openings',
+    'ImportIdCollision: designs',
+    'ImportCatalogDrift: a mapped product',
+    'ImportOverQuota',
+  ])
+    assert.ok(sql.indexOf(guard) > -1 && sql.indexOf(guard) < firstInsert, guard);
+  assert.match(sql, /ImportCounts/);
+  assert.match(sql, /'before'/);
+  assert.match(sql, /'after'/);
 });
 
-test('SQL escapes quotes/backslashes and avoids dollar-delimiter collisions', () => {
-  const input = fixture();
-  input.user.name = "O'Reilly\\name $ops_import$";
-  input.user.password_hash = "synthetic'\\hash";
-  const bundle = mapCatalog(transform(input).bundle, catalog()).bundle;
-  const sql = generateSql(bundle, catalog());
-  assert.ok(sql.includes("E'O''Reilly\\\\name $ops_import$'"));
+test('SQL: premium plan is granted like switchUserPlan: cancel active, insert one active with the plan allowance', () => {
+  const sql = build(fixture());
+  assert.match(
+    sql,
+    /UPDATE user_subscriptions SET status = 'CANCELLED' WHERE user_id = v_user AND status = 'ACTIVE'/,
+  );
+  assert.match(
+    sql,
+    /INSERT INTO user_subscriptions .* VALUES \(gen_random_uuid\(\), v_user, v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance\)/,
+  );
+  assert.match(sql, /AND code = E'user_premium_annual' AND audience = 'END_USER'/);
+  const monthly = build(fixture(), snap(), { ...sqlOptions, planCode: 'user_premium_monthly' });
+  assert.match(monthly, /code = E'user_premium_monthly'/);
+});
+
+test('SQL: refuses unknown databases, plans, over-quota content and empty migration lists', () => {
+  assert.throws(
+    () => build(fixture(), snap(), { ...sqlOptions, expectDb: 'keyif_mobile' }),
+    /ImportExpectDbInvalid/,
+  );
+  assert.throws(
+    () => build(fixture(), snap(), { ...sqlOptions, expectDb: 'keyif_catalog' }),
+    /ImportExpectDbInvalid/,
+  );
+  assert.throws(
+    () => build(fixture(), snap(), { ...sqlOptions, planCode: 'user_free_x' }),
+    /ImportPlanUnknown/,
+  );
+  assert.throws(
+    () => build(fixture(), snap(), { ...sqlOptions, planCode: 'user_free' }),
+    /ImportPlanUnknown/,
+  );
+  assert.throws(
+    () => build(fixture(), snap(), { ...sqlOptions, migrations: [] }),
+    /ImportMigrationsMissing/,
+  );
+  const tight = snap();
+  tight.plans[0]!.room_quota = 0;
+  assert.throws(() => build(fixture(), tight), /ImportOverRoomQuota/);
+  assert.deepEqual(
+    ['keyif', 'keyif_owner_rehearsal', 'keyif_restore_rehearsal'].map(parseExpectDb),
+    ['keyif', 'keyif_owner_rehearsal', 'keyif_restore_rehearsal'],
+  );
+});
+
+test('SQL: quotes, backslashes and dollar delimiters in data cannot break out', () => {
+  const b = fixture();
+  b.rooms[0]!.name = "It's a \\ $ops_import$ room";
+  const sql = build(b);
+  assert.ok(sql.includes("E'It''s a \\\\ $ops_import$ room'"));
   assert.match(sql, /DO \$ops_import_1\$/);
-  assert.ok(sql.includes("E'synthetic''\\\\hash'"));
-  assert.equal((sql.match(/\$ops_import_1\$/g) ?? []).length, 2);
 });
 
-test('SQL rejects missing timestamps and noncanonical documents', () => {
-  const bundle = mapCatalog(transform(fixture()).bundle, catalog()).bundle;
-  delete bundle.user.updated_at;
-  assert.throws(() => generateSql(bundle, catalog()), /MissingRequiredSqlColumn/);
-  const invalid = mapCatalog(transform(fixture()).bundle, catalog()).bundle;
-  invalid.rooms[0].document.unknownM8 = true;
-  assert.throws(() => generateSql(invalid, catalog()), /CanonicalBundleRequired/);
+test('SQL: ids, timestamps and jsonb are written as given; designs keep version and cleared thumbnail', () => {
+  const sql = build(fixture());
+  assert.match(sql, /INSERT INTO "rooms" \("id", "user_id", "name", "source"/);
+  assert.ok(sql.includes(`E'${T}'`));
+  assert.match(sql, /INSERT INTO "designs" .*"version".*, 3, 1, NULL, /s);
+  assert.match(sql, /INSERT INTO "room_openings"/);
 });
 
-test('allowlists exclude sessions and copied subscription rows', () => {
-  assert.equal(Object.keys(COLUMNS).includes('user_subscriptions'), false);
-  assert.equal(Object.keys(COLUMNS).includes('refresh_tokens'), false);
-  const input = fixture();
-  input.user.deleted_at = timestamp;
-  assert.throws(() => transform(input), /InvalidOwner/);
-  const consent = fixture();
-  consent.consents[0].type = 'OTHER';
-  assert.throws(() => transform(consent), /InvalidConsentType/);
+test('SQL: the used products are re-verified with slug, kind and asset version inside the transaction', () => {
+  const sql = build(fixture());
+  assert.ok(sql.includes(`(E'${uuid(1)}', E'chair', E'OBJECT', 4)`));
 });
 
-
-test('explicit plan SQL contains id+code+audience check and no is_default predicate', () => {
-  const snap = catalog();
-  snap.plan = {
-    id: 'plan-premium',
-    code: 'user_premium_annual',
-    source: 'explicit',
-    room_quota: 10,
-    design_quota: 30,
-    ai_allowance: 100,
-  };
-  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
-  const sql = generateSql(bundle, snap);
-  assert.match(sql, /WHERE id = .+plan-premium.+ AND code = .+user_premium_annual.+ AND audience = 'END_USER'/);
-  assert.equal(sql.includes('is_default'), false);
-  assert.equal(sql.includes('ImportDefaultPlanAmbiguous'), false);
-  assert.match(sql, /INTO STRICT v_plan_id, v_allowance/);
-  assert.equal(sql.includes('ON CONFLICT'), false);
-});
-
-const PRE_R2_DEFAULT_SQL =
-  '-- OPS-01: apply only with psql -v ON_ERROR_STOP=1 --single-transaction.\n' +
-  'SET LOCAL standard_conforming_strings = on;\n' +
-  'DO $ops_import$\n' +
-  'DECLARE v_plan_id text; v_allowance integer;\n' +
-  'BEGIN\n' +
-  "IF current_database() <> 'keyif_ops_import' THEN RAISE EXCEPTION 'ImportDatabaseForbidden'; END IF;\n" +
-  "IF EXISTS (SELECT 1 FROM users WHERE lower(email) = E'synthetic@example.invalid') THEN RAISE EXCEPTION 'ImportEmailExists'; END IF;\n" +
-  "IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'ImportDefaultPlanAmbiguous'; END IF;\n" +
-  "SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = E'plan-1' AND audience = 'END_USER' AND is_default;\n" +
-  'INSERT INTO "users" ("id", "email", "password_hash", "role", "name", "email_verified", "onboarding_seen", "onboarding_seen_mobile", "locale", "status", "suspended_until", "status_reason", "status_changed_at", "created_at", "updated_at", "deleted_at") VALUES (E\'user-1\', E\'synthetic@example.invalid\', E\'synthetic-only-hash\', E\'END_USER\', E\'Synthetic\', FALSE, TRUE, FALSE, E\'tr\', E\'ACTIVE\', NULL, NULL, NULL, E\'2026-10-24T00:00:00Z\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
-  'INSERT INTO "user_consents" ("id", "user_id", "type", "granted_at", "withdrawn_at") VALUES (E\'consent-1\', E\'user-1\', E\'PRIVACY\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
-  'INSERT INTO "rooms" ("id", "user_id", "name", "source", "origin_class", "is_template", "template_key", "floor_polygon", "ceiling_height", "document", "schema_version", "created_at", "updated_at", "deleted_at") VALUES (E\'room-1\', E\'user-1\', E\'Synthetic room\', E\'CONFIGURATOR_RECT\', E\'C\', FALSE, NULL, E\'[[0,0],[4,0],[4,4],[0,4]]\'::jsonb, 2.6, E\'{"schemaVersion":1,"source":"CONFIGURATOR_RECT","originClass":"C","floorPolygon":[[0,0],[4,0],[4,4],[0,4]],"ceilingHeight":2.6,"openings":[{"id":"opening-1","wallIndex":0,"type":"DOOR","width":0.8,"height":2,"sillHeight":0,"offset":1,"swing":"NONE"}],"capturedObjects":[],"raisedAreas":[],"ceilingAreas":[]}\'::jsonb, 1, E\'2026-10-24T00:00:00Z\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
-  'INSERT INTO "room_openings" ("id", "room_id", "wall_index", "type", "width", "height", "sill_height", "offset", "swing") VALUES (E\'opening-1\', E\'room-1\', 0, E\'DOOR\', 0.8, 2, 0, 1, E\'NONE\');\n' +
-  'INSERT INTO "designs" ("id", "user_id", "room_id", "name", "scene", "schema_version", "version", "item_count", "thumbnail_url", "created_at", "updated_at", "deleted_at") VALUES (E\'design-1\', E\'user-1\', E\'room-1\', E\'Synthetic design\', E\'{"schemaVersion":1,"roomId":"room-1","items":[{"id":"item-1","productId":"target-product","variantId":"new-variant","assetVersion":9,"position":{"x":2,"y":0,"z":2},"rotationY":0,"anchor":"FLOOR","origin":"MANUAL"}],"floor":{"key":"floor/oak-light"},"defaultWall":{"key":"wall/paint-white"},"walls":[],"openings":[],"lighting":{"preset":"DAYLIGHT","fixtureItemId":null}}\'::jsonb, 1, 4, 1, NULL, E\'2026-10-24T00:00:00Z\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
-  "INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) VALUES (gen_random_uuid(), E'user-1', v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance);\n" +
-  "IF (SELECT count(*) FROM \"users\" WHERE id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
-  "IF (SELECT count(*) FROM \"user_consents\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
-  "IF (SELECT count(*) FROM \"rooms\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
-  "IF (SELECT count(*) FROM \"room_openings\" WHERE room_id IN (SELECT id FROM rooms WHERE user_id = E'user-1')) <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
-  "IF (SELECT count(*) FROM \"designs\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
-  "IF (SELECT count(*) FROM \"user_subscriptions\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
-  'END;\n' +
-  '$ops_import$;\n';
-
-const PRE_R2_DEFAULT_SQL_SHA256 =
-  '74cc4f7cb837e953f8c2e78446fdd122b552d7aa7d223dd1924722a7ddf7bb71';
-
-test('default plan SQL is byte-identical to pre-R2 golden SQL (git 47fc97e)', () => {
-  const snap = catalog();
-  assert.equal(snap.plan.source, 'default');
-  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
-  const sql = generateSql(bundle, snap);
-  assert.equal(sql, PRE_R2_DEFAULT_SQL);
-  assert.equal(
-    createHash('sha256').update(sql).digest('hex'),
-    PRE_R2_DEFAULT_SQL_SHA256,
-  );
-});
-
-test('parsePlanCode validates plan codes or throws ImportPlanCodeInvalid', () => {
-  // undefined returns undefined
-  assert.equal(parsePlanCode(undefined), undefined);
-
-  // valid values return the string
-  assert.equal(parsePlanCode('user_free'), 'user_free');
-  assert.equal(parsePlanCode('user_premium_annual'), 'user_premium_annual');
-  assert.equal(parsePlanCode('a'), 'a');
-  assert.equal(parsePlanCode('plan_123'), 'plan_123');
-  assert.equal(parsePlanCode('a'.repeat(64)), 'a'.repeat(64));
-
-  // empty
-  assert.throws(() => parsePlanCode(''), /ImportPlanCodeInvalid/);
-
-  // quote
-  assert.throws(() => parsePlanCode("user'; DROP TABLE"), /ImportPlanCodeInvalid/);
-  assert.throws(() => parsePlanCode('user"plan'), /ImportPlanCodeInvalid/);
-
-  // semicolon
-  assert.throws(() => parsePlanCode('user;plan'), /ImportPlanCodeInvalid/);
-
-  // uppercase
-  assert.throws(() => parsePlanCode('UPPER_CASE'), /ImportPlanCodeInvalid/);
-  assert.throws(() => parsePlanCode('User_Free'), /ImportPlanCodeInvalid/);
-
-  // 65-character
-  assert.throws(() => parsePlanCode('a'.repeat(65)), /ImportPlanCodeInvalid/);
-
-  // unicode
-  assert.throws(() => parsePlanCode('plan_ü'), /ImportPlanCodeInvalid/);
-  assert.throws(() => parsePlanCode('plan_ö'), /ImportPlanCodeInvalid/);
-  assert.throws(() => parsePlanCode('plan_🚀'), /ImportPlanCodeInvalid/);
-
-  // non-string
-  assert.throws(() => parsePlanCode(123), /ImportPlanCodeInvalid/);
-  assert.throws(() => parsePlanCode(null), /ImportPlanCodeInvalid/);
-});
-
-test('computeQuota computes correctly for explicit plan', () => {
-  const snap = catalog();
-  snap.plan = {
-    id: 'plan-premium',
-    code: 'user_premium_annual',
-    source: 'explicit',
-    room_quota: 10,
-    design_quota: 30,
-    ai_allowance: 100,
-  };
-  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
-  const report = computeQuota(bundle, snap);
-  assert.deepEqual(report, {
+test('plan and quota helpers', () => {
+  assert.equal(parsePlanCode(undefined), 'user_premium_annual');
+  assert.equal(parsePlanCode('user_premium_monthly'), 'user_premium_monthly');
+  for (const bad of ['', "a'b", 'a;b', 'UPPER', 'x'.repeat(65), 'ü'])
+    assert.throws(() => parsePlanCode(bad), /ImportPlanCodeInvalid/);
+  assert.deepEqual(computeQuota({ rooms: [{}, {}] as any, designs: [{}] as any }, plan), {
     stage: 'quota',
     plan_code: 'user_premium_annual',
-    rooms: 1,
+    rooms: 2,
     room_quota: 10,
-    rooms_over_quota: 0,
     designs: 1,
     design_quota: 30,
-    designs_over_quota: 0,
   });
 });
 
-test('computeQuota computes correctly for default plan', () => {
-  const snap = catalog();
-  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
-  const report = computeQuota(bundle, snap);
-  assert.deepEqual(report, {
-    stage: 'quota',
-    plan_code: 'user_free',
-    rooms: 1,
-    room_quota: 1,
-    rooms_over_quota: 0,
-    designs: 1,
-    design_quota: 1,
-    designs_over_quota: 0,
-  });
-});
-
-test('computeQuota treats null quotas as unlimited (0 over quota)', () => {
-  const plan: CatalogSnapshot['plan'] = {
-    id: 'plan-unlimited',
-    code: 'user_unlimited',
-    source: 'explicit',
-    room_quota: null,
-    design_quota: null,
-    ai_allowance: 1000,
-  };
-  const bundle = {
-    rooms: Array.from({ length: 9 }, (_, i) => ({ id: `r-${i}` })),
-    designs: Array.from({ length: 9 }, (_, i) => ({ id: `d-${i}` })),
-  };
-  const report = computeQuota(bundle, plan);
-  assert.deepEqual(report, {
-    stage: 'quota',
-    plan_code: 'user_unlimited',
-    rooms: 9,
-    room_quota: null,
-    rooms_over_quota: 0,
-    designs: 9,
-    design_quota: null,
-    designs_over_quota: 0,
-  });
-});
-
-test('computeQuota computes over_quota counts when limits are exceeded', () => {
-  const plan: CatalogSnapshot['plan'] = {
-    id: 'plan-free',
-    code: 'user_free',
-    source: 'default',
-    room_quota: 1,
-    design_quota: 1,
-    ai_allowance: 0,
-  };
-  const bundle = {
-    rooms: Array.from({ length: 9 }, (_, i) => ({ id: `r-${i}` })),
-    designs: Array.from({ length: 9 }, (_, i) => ({ id: `d-${i}` })),
-  };
-  const report = computeQuota(bundle, plan);
-  assert.deepEqual(report, {
-    stage: 'quota',
-    plan_code: 'user_free',
-    rooms: 9,
-    room_quota: 1,
-    rooms_over_quota: 8,
-    designs: 9,
-    design_quota: 1,
-    designs_over_quota: 8,
-  });
+test('rollback SQL: guarded, deletes only the imported ids, refuses to eat new work, restores the default plan', () => {
+  const b = mapCatalog(transform(fixture()).bundle, snap()).bundle;
+  const sql = generateRollbackSql(b, { expectDb: 'keyif_owner_rehearsal' });
+  assert.match(
+    sql,
+    /\\set ON_ERROR_STOP on\nBEGIN;\nSELECT set_config\('import\.owner_email', :'owner_email', true\);/,
+  );
+  assert.match(sql, /COMMIT;\n$/);
+  assert.match(sql, /RollbackDatabaseForbidden/);
+  assert.match(sql, /RollbackWouldDeleteNewWork/);
+  assert.match(sql, /DELETE FROM designs WHERE user_id = v_user AND id IN \(E'design-1'\)/);
+  assert.match(sql, /DELETE FROM rooms WHERE user_id = v_user AND id IN \(E'room-1'\)/);
+  assert.match(sql, /is_default/);
+  assert.equal(/hotmail|password/i.test(sql), false);
+  assert.throws(
+    () => generateRollbackSql(b, { expectDb: 'keyif_mobile' }),
+    /ImportExpectDbInvalid/,
+  );
 });
