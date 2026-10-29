@@ -148,7 +148,7 @@ export class AdminInsightsController {
       csvLine(['Pasif vendor', o.health.idleVendors]),
     ];
     res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', 'attachment; filename="keyif-admin-ozet.csv"');
+    res.setHeader('content-disposition', 'attachment; filename="renoda-admin-ozet.csv"');
     res.send(CSV_BOM + lines.join(''));
   }
 
@@ -280,7 +280,7 @@ export class AdminInsightsController {
       ...a.categories.map((c) => csvLine([c.name, c.views])),
     ];
     res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', 'attachment; filename="keyif-platform-analitigi.csv"');
+    res.setHeader('content-disposition', 'attachment; filename="renoda-platform-analitigi.csv"');
     res.send(CSV_BOM + lines.join(''));
   }
 

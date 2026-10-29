@@ -28,7 +28,7 @@ const STATE_TONE: Record<ServiceState, ChipTone> = { ok: 'success', configured: 
 
 /**
  * A18 Sistem Ayarları ve Entegrasyonlar [FR-ADM-05]: the settings that change how the console and sign-up behave,
- * and a live view of what the platform depends on. Services Keyif does not have (webhooks, backups, an analytics
+ * and a live view of what the platform depends on. Services Renoda does not have (webhooks, backups, an analytics
  * service) are shown as "not configured" rather than invented.
  */
 export function AdminSettingsPage() {

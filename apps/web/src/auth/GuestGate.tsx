@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
-import { BrandMark } from '../components/ui/BrandMark';
+import { RenodaLogo } from '../components/brand/RenodaLogo';
 
 /** Screen 30 — "Sign in to continue" card (FR-ACC-08). Never onboarding, never an empty list. */
 export function GuestGate({ feature }: { feature: 'rooms' | 'messages' | 'profile' | 'favorites' }) {
@@ -9,7 +9,7 @@ export function GuestGate({ feature }: { feature: 'rooms' | 'messages' | 'profil
   const state = { returnTo: location.pathname + location.search };
   return (
     <div className="mx-auto mt-4 w-full max-w-[440px] rounded-[20px] bg-white p-5 ring-1 ring-ink-200 md:mt-16 md:p-8">
-      <BrandMark className="mb-5" />
+      <RenodaLogo size="lg" className="mb-5 text-ink-950" />
       <h1 className="text-xl font-semibold tracking-tight">{t('gate.title')}</h1>
       <p className="mt-1 text-sm text-ink-500">{t(`gate.${feature}.title`)}</p>
       <p className="mt-3 text-sm text-ink-700">{t('gate.body')}</p>

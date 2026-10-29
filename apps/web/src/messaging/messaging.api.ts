@@ -12,7 +12,7 @@ export interface ThreadSummary {
   unreadCount: number;
   lastMessageAt: string;
   createdAt: string;
-  /** The Keyif team restricted the conversation (A28): readable, nobody can write. */
+  /** The Renoda team restricted the conversation (A28): readable, nobody can write. */
   restricted: boolean;
 }
 
@@ -89,7 +89,7 @@ export function useReply(threadId: string | undefined) {
   });
 }
 
-/** FR-MSG-06: either side reports the conversation to the Keyif team (one open report per person). */
+/** FR-MSG-06: either side reports the conversation to the Renoda team (one open report per person). */
 export function useReportThread(threadId: string | undefined) {
   return useMutation({
     mutationFn: (body: { reason: ReportReason; note?: string }) =>
