@@ -177,6 +177,39 @@ describe('surface products on main model: readiness, immutability and guard pari
     expect(res.body.code).toBe('PLACEMENT_BLOCKED');
   });
 
+  it('judges the category by the whole chain: a hidden ancestor blocks publishing, a non-leaf cannot be picked', async () => {
+    const root = await t.prisma.category.findUniqueOrThrow({ where: { slug: 'yuzey-malzemeleri' } });
+    const mid = await t.prisma.category.create({ data: { slug: `${stamp}-mid`, name: 'mid', depth: root.depth + 1, parentId: root.id, status: 'HIDDEN' } });
+    const deep = await t.prisma.category.create({ data: { slug: `${stamp}-deep`, name: 'deep', depth: mid.depth + 1, parentId: mid.id } });
+    const p = await draft({ categoryId: deep.id });
+    await dress(p.id);
+    expect((await activate(p.id).expect(400)).body.code).toBe('SURFACE_CATEGORY_INVALID');
+    await t.prisma.category.update({ where: { id: mid.id }, data: { status: 'ACTIVE' } });
+    await activate(p.id).expect(201);
+    // A parent category is refused as a pick (CATEGORY_NOT_LEAF), so an ACTIVE finish never ends up on the root itself.
+    const parent = await http().patch(`${api}/vendor/products/${p.id}`).set(bearer(vendor)).send({ categoryId: mid.id }).expect(400);
+    expect(parent.body.code).toBe('CATEGORY_NOT_LEAF');
+    await t.prisma.category.update({ where: { id: mid.id }, data: { status: 'HIDDEN' } });
+    const hidden = await http().patch(`${api}/vendor/products/${p.id}`).set(bearer(vendor)).send({ name: 'Edit under a hidden chain' }).expect(400);
+    expect(hidden.body.code).toBe('SURFACE_CATEGORY_INVALID');
+  });
+
+  it('the admin checks use the surface meaning: category by the chain, price and tile size, one image', async () => {
+    const odd = await draft({ categoryId: outside.id, price: 0 });
+    const detail = await http().get(`${api}/admin/products/${odd.id}`).set(bearer(admin)).expect(200);
+    expect(detail.body.checks.productKind).toBe('SURFACE');
+    expect(detail.body.checks.failed).toEqual(expect.arrayContaining(['category', 'dimensions', 'images']));
+    expect(detail.body.checks.failed).not.toContain('materials');
+    expect(detail.body.checks.failed).not.toContain('placement');
+    await dress(odd.id);
+    await http().patch(`${api}/vendor/products/${odd.id}`).set(bearer(vendor)).send({ categoryId: leaf.id, price: 120, description: 'x'.repeat(130) }).expect(200);
+    await activate(odd.id).expect(201);
+    const ok = await http().get(`${api}/admin/products/${odd.id}`).set(bearer(admin)).expect(200);
+    expect(ok.body.checks.failed).toEqual([]);
+    const queue = await http().get(`${api}/admin/products/moderation`).query({ q: ok.body.name }).set(bearer(admin)).expect(200);
+    expect(queue.body.items.find((i: { id: string }) => i.id === odd.id)).toMatchObject({ productKind: 'SURFACE', failedChecks: [] });
+  });
+
   describe('guard parity: database guards answer 400, never 500', () => {
     it('duplicate targets', async () => {
       const res = await http().post(`${api}/vendor/products`).set(bearer(vendor)).send(body({ surface: { ...spec, targets: ['FLOOR', 'FLOOR'] } })).expect(400);
@@ -223,6 +256,35 @@ describe('surface products on main model: readiness, immutability and guard pari
       expect(res.body.code).toBe('PRODUCT_KIND_UNSUPPORTED');
       const row = await t.prisma.product.findUniqueOrThrow({ where: { id: surface.id } });
       expect(row.stock).toBeNull();
+    });
+
+    it('a CSV import row whose SKU is a surface is reported as an error and changes nothing', async () => {
+      const surface = await draft({ sku: `SRF-${stamp}` });
+      const csv = ['Ürün adı;Ürün kodu (SKU);Fiyat;Stok;Kategori', `Finish;SRF-${stamp};100;9;${stamp}-leaf`].join('\r\n');
+      const up = await http().post(`${api}/vendor/imports`).set(bearer(vendor)).attach('file', Buffer.from(csv, 'utf8'), 'u.csv').expect(201);
+      const v = await http().post(`${api}/vendor/imports/${up.body.id}/validate`).set(bearer(vendor)).send({ mapping: up.body.suggestedMapping }).expect(201);
+      expect(v.body.counts).toMatchObject({ total: 1, error: 1 });
+      expect(v.body.problems[0].issues[0].code).toBe('E_PRODUCT_KIND_UNSUPPORTED');
+      const done = await http().post(`${api}/vendor/imports/${up.body.id}/commit`).set(bearer(vendor));
+      expect(done.status).toBeLessThan(500);
+      const row = await t.prisma.product.findUniqueOrThrow({ where: { id: surface.id } });
+      expect(row.stock).toBeNull();
+    });
+
+    it('the bundle flag or an opening spec on a surface, at create and at update', async () => {
+      const bundle = await http().post(`${api}/vendor/products`).set(bearer(vendor)).send(body({ isBundle: true })).expect(400);
+      expect(bundle.body.code).toBe('SURFACE_SPEC_INVALID');
+      const opening = { openingType: 'DOOR', operation: 'SINGLE_LEAF' };
+      const createOpening = await http().post(`${api}/vendor/products`).set(bearer(vendor)).send(body({ opening })).expect(400);
+      expect(createOpening.body.code).toBe('OPENING_SPEC_INVALID');
+      const surface = await draft();
+      const patchBundle = await http().patch(`${api}/vendor/products/${surface.id}`).set(bearer(vendor)).send({ isBundle: true }).expect(400);
+      expect(patchBundle.body.code).toBe('SURFACE_SPEC_INVALID');
+      const patchOpening = await http().patch(`${api}/vendor/products/${surface.id}`).set(bearer(vendor)).send({ opening }).expect(400);
+      expect(patchOpening.body.code).toBe('OPENING_SPEC_INVALID');
+      const row = await t.prisma.product.findUniqueOrThrow({ where: { id: surface.id }, include: { opening: true } });
+      expect(row.isBundle).toBe(false);
+      expect(row.opening).toBeNull();
     });
 
     it('the database itself still refuses what the API would have caught', async () => {

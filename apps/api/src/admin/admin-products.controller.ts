@@ -193,7 +193,7 @@ export class AdminProductsController {
       price: Number(product.price),
       averageScore: Number(product.averageScore),
       model,
-      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, hasModel: checks.hasModel } : null,
+      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, productKind: checks.productKind, hasModel: checks.hasModel } : null,
       inQueue: Boolean(
         !product.takenDownAt && product.status === 'ACTIVE' && (product.moderatedVersion === null || product.moderatedVersion < product.contentVersion),
       ),

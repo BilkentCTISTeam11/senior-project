@@ -150,7 +150,31 @@ const demoLeaves: {
   },
 ];
 
+/**
+ * The surface categories the curated tree already carries get the same kind of placement rule as the two leaves above, so
+ * every seeded surface category has one (PR #25 seeded one for each). Create-only: an admin's rule is never overwritten.
+ */
+const treeLeafRules: { slug: string; anchors: AnchorType[] }[] = [
+  { slug: 'parke', anchors: [AnchorType.FLOOR] },
+  { slug: 'fayans', anchors: [AnchorType.FLOOR, AnchorType.WALL] },
+  { slug: 'boya', anchors: [AnchorType.WALL, AnchorType.CEILING] },
+  { slug: 'duvar-kagidi', anchors: [AnchorType.WALL] },
+];
+
 async function seedDemoLeaves(prisma: PrismaClient) {
+  for (const { slug, anchors } of treeLeafRules) {
+    const category = await prisma.category.findUniqueOrThrow({ where: { slug } });
+    const rule = {
+      defaultAnchor: anchors[0]!,
+      defaultFixture: FixtureType.NONE,
+      allowedAnchors: anchors,
+    };
+    await prisma.categoryPlacementRule.upsert({
+      where: { categoryId: category.id },
+      create: { categoryId: category.id, ...rule },
+      update: {},
+    });
+  }
   const root = await prisma.category.findUniqueOrThrow({ where: { slug: 'yuzey-malzemeleri' } });
   for (const leaf of demoLeaves) {
     const data = {

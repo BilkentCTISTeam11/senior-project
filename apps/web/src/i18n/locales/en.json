@@ -1150,7 +1150,11 @@
         "dimensions": "Dimensions",
         "materials": "Materials",
         "category": "Category match",
-        "placement": "Placement fit"
+        "placement": "Placement fit",
+        "surface": {
+          "images": "Images (at least 1)",
+          "dimensions": "Price and tile size"
+        }
       },
       "detail": {
         "loading": "Product Review",
@@ -1201,7 +1205,10 @@
           "take-down": "{{name}} is removed from every public surface; the vendor is notified by e-mail.",
           "restore": "{{name}} becomes visible again (if the vendor keeps it active).",
           "takeDownWarning": "The product disappears from search, the store page, the editor and campaigns at once."
-        }
+        },
+        "surfaceKind": "Surface finish",
+        "surfaceSummary": "{{targets}} · {{price}} TRY / {{unit}} · repeat {{w}} × {{h}} cm",
+        "surfaceChecksNote": "A surface finish has no size, material or placement checks (it has no 3D model); its price, tile size and category (under Surface Finishes) are checked."
       }
     },
     "placement": {

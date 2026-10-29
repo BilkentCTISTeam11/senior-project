@@ -1150,7 +1150,11 @@
         "dimensions": "Ürün ölçüleri",
         "materials": "Materyal bilgisi",
         "category": "Kategori eşleşmesi",
-        "placement": "Yerleşim uyumu"
+        "placement": "Yerleşim uyumu",
+        "surface": {
+          "images": "Görsel (en az 1)",
+          "dimensions": "Fiyat ve döşeme ölçüsü"
+        }
       },
       "detail": {
         "loading": "Ürün İncelemesi",
@@ -1201,7 +1205,10 @@
           "take-down": "{{name}} tüm herkese açık yüzeylerden kaldırılır; vendor e-posta ile bilgilendirilir.",
           "restore": "{{name}} yeniden görünür olur (vendor’ın kendi durumu aktifse).",
           "takeDownWarning": "Ürün arama, mağaza sayfası, editör ve kampanyalardan anında kaybolur."
-        }
+        },
+        "surfaceKind": "Yüzey malzemesi",
+        "surfaceSummary": "{{targets}} · {{price}} ₺ / {{unit}} · tekrar {{w}} × {{h}} cm",
+        "surfaceChecksNote": "Yüzey malzemesinde ölçü, malzeme ve yerleşim kontrolleri yoktur (3D model yok); fiyat, döşeme ölçüsü ve kategori (Yüzey Malzemeleri altında) kontrol edilir."
       }
     },
     "placement": {

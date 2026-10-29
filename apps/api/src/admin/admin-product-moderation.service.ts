@@ -33,6 +33,8 @@ export interface QueueRow {
   vendor: { id: string; companyName: string };
   category: { id: string; name: string };
   kind: 'NEW' | 'UPDATE';
+  /** CV2-03r: a SURFACE is checked with its own meaning of the size/material/placement checks (n/a ones always pass). */
+  productKind: 'OBJECT' | 'SURFACE';
   risk: Risk;
   failedChecks: ProductCheck[];
   hasModel: boolean;
@@ -55,6 +57,7 @@ interface RawRow {
   moderated_version: number | null;
   taken_down_at: Date | null;
   takedown_reason: string | null;
+  product_kind: 'OBJECT' | 'SURFACE';
   images_ok: boolean;
   description_ok: boolean;
   dimensions_ok: boolean;
@@ -86,7 +89,7 @@ export class AdminProductModerationService {
     return Prisma.sql`
       WITH checked AS (
         SELECT p.id, p.name, p.slug, p.vendor_id, v.company_name, p.category_id, c.name AS category_name,
-               p.content_updated_at, p.moderated_at, p.moderated_version, p.taken_down_at, p.takedown_reason,
+               p.content_updated_at, p.moderated_at, p.moderated_version, p.taken_down_at, p.takedown_reason, p.kind AS product_kind,
                (SELECT count(*) FROM product_images i WHERE i.product_id = p.id) >= (CASE WHEN p.kind = 'SURFACE' THEN 1 ELSE ${MIN_IMAGES} END) AS images_ok,
                char_length(p.description) >= ${MIN_DESCRIPTION} AS description_ok,
                -- A SURFACE has placeholder dimensions: its "size" is the repeat tile and its price (surface readiness, CV2-03r).
@@ -180,6 +183,7 @@ function toRow(r: RawRow, high: number): QueueRow {
     vendor: { id: r.vendor_id, companyName: r.company_name },
     category: { id: r.category_id, name: r.category_name },
     kind: r.moderated_version === null ? 'NEW' : 'UPDATE',
+    productKind: r.product_kind,
     risk: riskOf(failedChecks.length, high),
     failedChecks,
     hasModel: r.has_model,

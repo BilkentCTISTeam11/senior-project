@@ -225,6 +225,23 @@ describe('design sharing', () => {
     }
   });
 
+  it('drops a taken-down product from an already shared link until it is restored', async () => {
+    const s = await share();
+    const before = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+    expect(before.body.products.map((p: { id: string }) => p.id)).toContain(productId);
+    await t.prisma.product.update({ where: { id: productId }, data: { takenDownAt: new Date(), takedownReason: 'sharing e2e' } });
+    try {
+      const down = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      expect(down.body.products.map((p: { id: string }) => p.id)).not.toContain(productId);
+      expect(down.body.design.scene.items.map((i: { productId: string }) => i.productId)).not.toContain(productId);
+      expect(down.body.design.cost.lines.map((line: { productId: string }) => line.productId)).not.toContain(productId);
+    } finally {
+      await t.prisma.product.update({ where: { id: productId }, data: { takenDownAt: null, takedownReason: null } });
+    }
+    const after = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+    expect(after.body.products.map((p: { id: string }) => p.id)).toContain(productId);
+  });
+
   it('uses the same 404 body for revoked, expired, unknown and deleted-design shares', async () => {
     const s = await share();
     await t.http().delete(`${path}/shares/${s.id}`).set(bearer(a.accessToken)).expect(204);

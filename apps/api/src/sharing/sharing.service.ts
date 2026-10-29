@@ -112,7 +112,8 @@ export class SharingService {
     const scene = SceneDocumentSchema.parse(share.design.scene);
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const published = await this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
+      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
       select: { id: true },
     });
     const publishedIds = new Set(published.map((p) => p.id));

@@ -90,7 +90,7 @@ content-version bump). Draft SQL: `/private/tmp/claude-501/-Users-ulasctmac-proj
 ### 4.5 Consequence of the deferred trigger (review finding 1)
 A SURFACE inserted in autocommit with a separate spec statement now fails at commit. Main's `seedSurfaces` (`product.upsert` then `productSurfaceSpec.upsert`) does exactly that and would break
 `pnpm seed` in CI and locally. Rule: every SURFACE writer uses one transaction or a nested create/upsert. Fixed in Part B: `seed/surfaces.ts` wraps each demo's product, spec, image in `prisma.$transaction`;
-fixtures in `test/helpers/surface-world.ts`, `recess-fixture.ts`, `product-family.db-check.ts` do the same. **Gate: `pnpm seed` twice on a chain-built DB changes nothing.** S3 includes an autocommit SURFACE insert (refused).
+fixtures in `test/helpers/surface-world.ts`, `recess-fixture.ts`, `product-family.db-check.ts` do the same. **Gate: `pnpm seed` twice on a chain-built DB leaves surface content, ids, specs, categories and placement rules unchanged** (it is not literal for the whole database: `updated_at` moves on upserts, and the older OBJECT image replacement raises each seeded OBJECT's `content_version` per run; fixing that is a separate change). S3 includes an autocommit SURFACE insert (refused).
 Perf note for 05b/05e: the ~7,500-row ABO import (all OBJECT) pays one deferred-trigger lookup per row at commit; negligible, but not a surprise.
 
 ## 5. API reconciliation
@@ -145,7 +145,7 @@ Section 9's boundary e2e asserts status 400, never 500, for each row.
 ## 6. Seed and category reconciliation
 - `seed/catalog.json` conflict: keep our tree; drop `zemin-ve-duvar`; `duvar-kagidi`, `parke`, `fayans`, `boya` stay under `yuzey-malzemeleri`. Owner answer 1: add the `hali-kaplama` and `tas` leaves
   under `yuzey-malzemeleri` **in `seed/catalog.json`** (not in a migration; they serve the dev demos, live gets them only if the owner later wants them via the CV2-02 tree lineage) with #25's placement rules in
-  `seed/catalog.ts`. Main's `duvar-paneli` category and its two wallpaper-panel OBJECT products stay. `seed/surfaces.ts`: `laminat -> parke`, `seramik -> fayans`; slugs `surface-demo-*` unchanged.
+  `seed/catalog.ts`. Main's `duvar-paneli` category was **not** adopted (the curated tree and its byte-pinned `seed/catalog.json` have no such leaf): the two wallpaper-panel OBJECT products stay, under `duvar-kagidi`. Every seeded surface category (`parke`, `fayans`, `boya`, `duvar-kagidi` and the two new leaves) gets a create-only placement rule from `seed/surfaces.ts`. `seed/surfaces.ts`: `laminat -> parke`, `seramik -> fayans`; slugs `surface-demo-*` unchanged.
 - Demos stay ACTIVE with dims 1/1/0.01. Seed idempotence plus the transaction rule of 4.5 is a Part B gate.
 - The 05b upload plan and ~266 seed pins are unchanged (OBJECT products, category slugs, manifest hashes).
 
@@ -254,3 +254,12 @@ Live already runs main incl. #28 (the bootstrap and its docs/Dockerfile/`.env` e
 2. Yes: a surface must sit under `yuzey-malzemeleri` when it is published.
 3. Admin takedown and review of surfaces use the existing admin products list.
 4. The local dev API, web and worker may be stopped for the DB cutover at any time.
+
+## Implementation notes (2026-10-29, after the independent review)
+- **Admin moderation of surfaces:** the six check keys are reused with these meanings for a SURFACE: `images` needs one image, `dimensions` is price above zero plus the repeat tile and coats in range, `category` is the surface-root rule, and `materials` and
+  `placement` are not applicable (always pass, and the admin UI hides them; the detail page shows the surface summary instead of the placeholder size and the 3D chip). Not applicable checks never count towards `risk.highFailedChecks`, so a finish
+  is scored on fewer checks than an object; that is intended.
+- **Chain runner:** S2b ("fail-closed on a violating base row") retires itself (skips) as soon as the base already carries `products_surface_commercial`; S3 uses its own head-schema fixture (`chain-head.sql`), S2 the base-versioned `chain-base.sql`.
+- **Preflight and precheck** also refuse an infinite SURFACE price; the standalone precheck prints a NOTICE with the number of ACTIVE surfaces outside `yuzey-malzemeleri` (informational: they stay public, but an edit answers 400 `SURFACE_CATEGORY_INVALID` until moved).
+- **Public share:** an already shared link no longer lists a taken-down product. Product-bound surface and opening finishes are still not part of the shared payload (inherited from main).
+- **Payload note:** public list cards no longer carry the `surface`/`opening` objects at runtime (they were never in the OpenAPI schema); batch and detail still do.
