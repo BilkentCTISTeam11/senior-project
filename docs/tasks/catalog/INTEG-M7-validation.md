@@ -113,4 +113,4 @@ excused as pre-existing flaky.
 - The worker log of the e2e run showed expected job failures from negative asset tests (missing object, asset-target mismatch); they were not compared
   line by line against a run on plain `origin/main`.
 - Format check (`prettier --check`) is not part of CI and was not run.
-- Cleanup of scratch resources is recorded in the hand-off message of the run.
+- Scratch resources (both databases, Redis DB 12, bucket `keyif-integ-m7`, the background worker, the chain_* databases) were removed after the run.
