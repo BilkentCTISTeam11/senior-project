@@ -2,7 +2,11 @@ import type { ObjectCaptureSupport, StoredObjectCapture } from './objectCapture'
 
 export type ScanAssetStatus = 'PENDING' | 'CONVERTING' | 'VALIDATING' | 'ADMIN_REVIEW' | 'VALIDATED' | 'REJECTED' | 'FAILED';
 export type ScanAsset = { id: string; status: ScanAssetStatus; rejectionReason: string | null };
-export type ScanProduct = { id: string; name: string; thumbnailUrl: string | null; asset: ScanAsset | null };
+// `kind`: only OBJECT products take a 3D model (surface finishes are rejected by the vendor upload gate).
+export type ScanProduct = { id: string; name: string; kind?: string; thumbnailUrl: string | null; asset: ScanAsset | null };
+export function isScannableProduct(product: Pick<ScanProduct, 'kind'>): boolean {
+  return product.kind === undefined || product.kind === 'OBJECT';
+}
 export type ScanProductPage = { items: ScanProduct[]; page: number; pageSize: number; total: number };
 
 export function canScanVendorProduct(platform: string, support: ObjectCaptureSupport, status: string | undefined): boolean {

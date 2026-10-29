@@ -1,6 +1,6 @@
 import i18n from '../i18n';
 import { assetReasonText } from '../objectCapture/assetReason';
-import { canResumeCapture, canScanVendorProduct, currentModelState, type ScanAssetStatus } from '../objectCapture/model';
+import { canResumeCapture, canScanVendorProduct, currentModelState, isScannableProduct, type ScanAssetStatus } from '../objectCapture/model';
 import { assetPollLimit, pollScanAsset } from '../objectCapture/polling';
 import type { StoredObjectCapture } from '../objectCapture/objectCapture';
 import en from '../i18n/locales/en.json';
@@ -111,4 +111,10 @@ it('does not retry failed polls after blur', async () => {
   const stop = pollScanAsset({ load, onAsset: jest.fn(), onError, onTimeout: jest.fn() }); await settle();
   stop(); jest.advanceTimersByTime(9000); await settle();
   expect(load).toHaveBeenCalledTimes(1); expect(onError).not.toHaveBeenCalled();
+});
+
+test('the scan picker offers only OBJECT products (surface finishes cannot take a 3D model)', () => {
+  expect(isScannableProduct({ kind: 'OBJECT' })).toBe(true);
+  expect(isScannableProduct({ kind: 'SURFACE' })).toBe(false);
+  expect(isScannableProduct({})).toBe(true);
 });
