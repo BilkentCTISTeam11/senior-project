@@ -7,6 +7,7 @@ import { CONTENT_REASONS } from '../../admin/api';
 import { AdminCard } from '../../admin/components/AdminCard';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { DecisionModal } from '../../admin/components/DecisionModal';
+import { FamilyPanel } from '../../admin/components/FamilyPanel';
 import { ErrorState } from '../../admin/components/StateViews';
 import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
 import { SubNav } from '../../admin/components/SubNav';
@@ -79,6 +80,7 @@ export function AdminProductDetailPage() {
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="space-y-6">
           <Preview product={p} />
+          {p.family && <FamilyPanel currentId={p.id} family={p.family} />}
           <Checklist product={p} />
         </div>
         <div className="space-y-6">

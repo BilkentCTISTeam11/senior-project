@@ -997,6 +997,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/products/{id}/family-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** CV2-05v-3c: edit the label, swatch colour, axis, order or default of a product family member (audited, admin only). The product name is not changed. */
+        patch: operations["AdminProductsController_updateFamilyMember_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/products/{id}/request-changes": {
         parameters: {
             query?: never;
@@ -4239,6 +4256,37 @@ export interface components {
             password: string;
             token: string;
         };
+        AdminFamilyMemberResponse: {
+            /** @enum {string} */
+            axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
+            colourHex: string | null;
+            /** @description The member product id. */
+            id: string;
+            isDefault: boolean;
+            label: string;
+            /** @description The product name (a creation-time snapshot; a label edit does not change it). */
+            name: string;
+            slug: string;
+            sortOrder: number;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            takenDown: boolean;
+            thumbnailUrl: string | null;
+            /** @description Publicly visible: ACTIVE, not deleted, not taken down. */
+            visible: boolean;
+        };
+        AdminFamilyResponse: {
+            /**
+             * @description Union of the axes of the family members.
+             * @enum {string}
+             */
+            axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
+            id: string;
+            /** @description Every member, hidden and deleted ones included. */
+            members: components["schemas"]["AdminFamilyMemberResponse"][];
+            /** @description Members that customers can see; a family needs two to be shown as one. */
+            visibleCount: number;
+        };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnswerDto: {
@@ -6061,6 +6109,20 @@ export interface components {
             rules?: components["schemas"]["RuleDto"][];
             summary?: string;
         };
+        UpdateFamilyMemberDto: {
+            /**
+             * @description Picker axes only; MOUNT and unknown values are refused.
+             * @enum {string}
+             */
+            axis?: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
+            /** @description Swatch colour #rrggbb, only for axes that carry a colour; null clears it. */
+            colourHex?: string | null;
+            /** @description true makes this the family default (the previous default is cleared in the same transaction); false is refused for the current default. */
+            isDefault?: boolean;
+            /** @description Public option label (NFC, no control characters, unique within the family, case-insensitively). */
+            label?: string;
+            sortOrder?: number;
+        };
         UpdateFieldDto: {
             key?: string;
             label?: string;
@@ -7794,6 +7856,38 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_updateFamilyMember_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFamilyMemberDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFamilyResponse"];
+                };
+            };
+            /** @description FAMILY_LABEL_TAKEN or FAMILY_DEFAULT_CONFLICT */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

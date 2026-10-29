@@ -32,6 +32,37 @@ export async function assertFamilyMemberNotBundle(db: ProductFamilyDb, productId
   if (member) throw new ConflictException({ code: FAMILY_ERROR_CODES.memberNotBundle, message: FAMILY_MEMBER_NOT_BUNDLE_MESSAGE });
 }
 
+/** CV2-05v-3c: the read-only family context of a vendor's own listing. */
+export interface VendorFamilyContext {
+  id: string;
+  /** The listing's own option label. */
+  label: string;
+  /** Options of the family that are not deleted (the vendor's drafts and hidden listings count). */
+  memberCount: number;
+}
+
+type VendorFamilyDb = Pick<Prisma.TransactionClient, 'productFamilyMember'>;
+
+/**
+ * The family context of a page of the vendor's own listings: ONE member query plus ONE grouped count, whatever the page size.
+ * Listings without a family are absent from the map. A family belongs to one vendor (database trigger), so the counts never
+ * include another vendor's products.
+ */
+export async function vendorFamilyContexts(db: VendorFamilyDb, productIds: readonly string[]): Promise<Map<string, VendorFamilyContext>> {
+  const out = new Map<string, VendorFamilyContext>();
+  if (productIds.length === 0) return out;
+  const own = await db.productFamilyMember.findMany({ where: { productId: { in: [...productIds] } }, select: { productId: true, familyId: true, label: true } });
+  if (own.length === 0) return out;
+  const counts = await db.productFamilyMember.groupBy({
+    by: ['familyId'],
+    where: { familyId: { in: [...new Set(own.map((m) => m.familyId))] }, product: { deletedAt: null } },
+    _count: { _all: true },
+  });
+  const byFamily = new Map(counts.map((c) => [c.familyId, c._count._all]));
+  for (const m of own) out.set(m.productId, { id: m.familyId, label: m.label, memberCount: byFamily.get(m.familyId) ?? 0 });
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // CV2-05v-2a: the read contract (cards, detail, lazy family route, editor batch)
 // ---------------------------------------------------------------------------------------------------------------------------------
