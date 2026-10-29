@@ -230,7 +230,21 @@
     "openMedia": "Open photo",
     "mediaViewer": "Media viewer",
     "addToFavorites": "Save to favorites",
-    "removeFromFavorites": "Remove from favorites"
+    "removeFromFavorites": "Remove from favorites",
+    "family": {
+      "colour": "Colour",
+      "material": "Material",
+      "size": "Size",
+      "options": "Options",
+      "more": "+{{count}}",
+      "priceFrom": "from {{price}}",
+      "priceFromAny": "from {{price}}",
+      "openOption": "{{name}}: {{label}} option",
+      "notMatching": "does not match the current filters",
+      "unavailableOption": "Not available",
+      "moreOptions_one": "{{count}} more option",
+      "moreOptions_other": "{{count}} more options"
+    }
   },
   "favorites": {
     "title": "Favorites",

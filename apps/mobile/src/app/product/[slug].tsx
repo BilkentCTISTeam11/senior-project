@@ -10,6 +10,8 @@ import { requireAuth } from '../../auth/requireAuth';
 import { formatPrice } from '../../catalog/catalog';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
 import { canInquire, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
+import { FamilyPicker } from '../../catalog/FamilyPicker';
+import { familyIsEffective } from '../../catalog/family';
 import { useFavoriteIds, useToggleFavorite } from '../../catalog/favorites';
 import { useProduct } from '../../catalog/queries';
 import { cardFromDetail, recordRecentlyViewed } from '../../catalog/searchState';
@@ -19,7 +21,7 @@ import { colors, radii, spacing, typography } from '../../theme';
 import { AppBar, Button, Chip, IconButton, Screen } from '../../ui';
 
 export default function ProductScreen() {
-  const { slug } = useLocalSearchParams<{ slug?: string }>();
+  const { slug, swap, name: swapName } = useLocalSearchParams<{ slug?: string; swap?: string; name?: string }>();
   const { t, i18n } = useTranslation();
   const product = useProduct(slug);
   const favorites = useFavoriteIds();
@@ -30,6 +32,12 @@ export default function ProductScreen() {
   const [photoWidth, setPhotoWidth] = useState(0);
   useEffect(() => { if (product.data) void recordRecentlyViewed(cardFromDetail(product.data)); }, [product.data]);
   const p = product.data;
+  // CV2-05v-4: choosing a family option replaces this screen with the sibling's slug, so the per-product view state
+  // (tint choice, gallery position) starts clean whenever the shown product changes.
+  const shownSlug = p?.slug;
+  const [seenSlug, setSeenSlug] = useState(shownSlug);
+  if (shownSlug !== seenSlug) { setSeenSlug(shownSlug); setSelectedVariant(null); setPhotoIndex(0); }
+  const family = p?.family && familyIsEffective(p.family) ? p.family : null;
   const variant = p?.variants.find((item) => item.id === selectedVariant);
   const price = p ? formatPrice(variantPrice(p.price, variant?.priceDelta), p.currency, i18n.language) : '';
   const favorited = !!p && (favorites.data?.includes(p.id) ?? false);
@@ -46,18 +54,22 @@ export default function ProductScreen() {
     <IconButton testID="product-favorite" accessibilityLabel={t(favorited ? 'catalog.removeFromFavorites' : 'catalog.addToFavorites')} accessibilityState={{ selected: favorited }} icon={<Heart size={21} color={colors.copper[600]} fill={favorited ? colors.copper[600] : colors.transparent} />} onPress={onFavorite} />
   </>;
   return <Screen padded={false}>
-    <AppBar title={p?.name ?? t('nav.discover')} back safeArea={false} actions={headerActions} />
+    <AppBar title={p?.name ?? (swap && swapName ? swapName.slice(0, 120) : t('nav.discover'))} back safeArea={false} actions={headerActions} />
     {product.isPending ? <View testID="product-skeleton" style={{ padding: spacing.gutter, gap: spacing[5] }}><View style={{ height: 260, backgroundColor: colors.ink[100] }} /><View style={{ width: '70%', height: 28, backgroundColor: colors.ink[100] }} /><View style={{ width: '35%', height: 20, backgroundColor: colors.ink[100] }} /></View>
       : product.isError || !p ? <View style={{ flex: 1, padding: spacing.gutter, gap: spacing[4] }}><Text>{t('mobile.productUnavailable')}</Text><Button onPress={() => router.back()}>{t('common.back')}</Button></View>
       : <>
         <ScrollView testID="product-detail" contentContainerStyle={{ paddingBottom: spacing[8] }}>
-          <View onLayout={(event) => setPhotoWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.ink[100] }}>
+          <View testID="product-gallery-frame" onLayout={(event) => setPhotoWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.ink[100] }}>
             {hasProduct3d(p) && <Pressable testID="product-3d-badge" accessibilityRole="button" accessibilityLabel={t('productPreview.open')} onPress={() => router.push({ pathname: '/product/[slug]/media', params: { slug: p.slug, mode: '3d', variant: selectedVariant ?? '' } })} style={{ position: 'absolute', zIndex: 2, top: spacing[3], right: spacing[3], minHeight: 44, minWidth: 44, paddingHorizontal: spacing[3], alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, borderRadius: radii.pill }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t('productPreview.mode')}</Text></Pressable>}
-            {p.images.length && photoWidth ? <ScrollView horizontal pagingEnabled style={{ width: photoWidth, height: photoWidth * 3 / 4 }} contentContainerStyle={{ height: photoWidth * 3 / 4 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={onPage} onScroll={onPage} scrollEventThrottle={32}>{p.images.map((item, index) => <Pressable key={item.id} testID={`product-photo-${index}`} accessibilityRole="button" accessibilityLabel={t('mobile.productPhoto', { index: index + 1, count: p.images.length, name: p.name })} onPress={() => router.push({ pathname: '/product/[slug]/media', params: { slug: p.slug, index: String(index), variant: selectedVariant ?? '' } })} style={{ width: photoWidth, height: photoWidth * 3 / 4 }}><Image source={{ uri: item.url }} contentFit="cover" style={{ width: photoWidth, height: photoWidth * 3 / 4 }} /></Pressable>)}</ScrollView> : <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><Text>{t('catalog.noPhoto')}</Text></View>}
-            {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
+            {p.images.length && photoWidth ? <ScrollView testID="product-gallery" key={p.slug} horizontal pagingEnabled style={{ width: photoWidth, height: photoWidth * 3 / 4 }} contentContainerStyle={{ height: photoWidth * 3 / 4 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={onPage} onScroll={onPage} scrollEventThrottle={32}>{p.images.map((item, index) => <Pressable key={item.id} testID={`product-photo-${index}`} accessibilityRole="button" accessibilityLabel={t('mobile.productPhoto', { index: index + 1, count: p.images.length, name: p.name })} onPress={() => router.push({ pathname: '/product/[slug]/media', params: { slug: p.slug, index: String(index), variant: selectedVariant ?? '' } })} style={{ width: photoWidth, height: photoWidth * 3 / 4 }}><Image source={{ uri: item.url }} contentFit="cover" style={{ width: photoWidth, height: photoWidth * 3 / 4 }} /></Pressable>)}</ScrollView> : <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><Text>{t('catalog.noPhoto')}</Text></View>}
+            {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} testID={`product-photo-dot-${index}`} accessibilityState={{ selected: index === photoIndex }} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
             <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}</Text></View>
+            {family && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
+              // `swap` makes the layout fade this replace instead of sliding a new screen in; `name` keeps the app bar title while the sibling loads.
+              router.replace({ pathname: '/product/[slug]', params: { slug: member.slug, swap: '1', name: p.name } });
+            }} />}
             {!!p.variants.length && <View style={{ gap: spacing[2] }}><Text style={{ fontWeight: typography.weights.semibold }}>{t('catalog.variants')}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}><Chip active={!selectedVariant} onPress={() => setSelectedVariant(null)}>{t('catalog.standard')}</Chip>{p.variants.map((item) => <Pressable key={item.id} testID={`variant-${item.id}`} accessibilityRole="button" accessibilityState={{ selected: selectedVariant === item.id }} onPress={() => setSelectedVariant(item.id)} style={{ minHeight: 44, paddingHorizontal: spacing[3], borderWidth: 1, borderColor: selectedVariant === item.id ? colors.emerald[500] : colors.ink[200], borderRadius: radii.pill, flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>{item.type === 'COLOUR' && /^#[0-9a-f]{6}$/i.test(item.value) && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: item.value, borderWidth: 1, borderColor: colors.ink[200] }} />}<Text>{item.name}{item.priceDelta ? ` (${item.priceDelta > 0 ? '+' : ''}${formatPrice(item.priceDelta, p.currency, i18n.language)})` : ''}</Text></Pressable>)}</View><Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('catalog.variantsNote')}</Text></View>}
             <View style={{ borderWidth: 1, borderColor: colors.ink[200], borderRadius: radii.card, padding: spacing[3], gap: spacing[2] }}><Pressable testID="product-vendor" accessibilityRole="button" onPress={() => router.push({ pathname: '/vendor/[slug]', params: { slug: p.vendor.slug } })} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{p.vendor.companyName}</Text><Text style={{ color: colors.ink[500] }}>{[p.vendor.locations[0]?.city, rating(p.vendor.averageRating, p.vendor.ratingCount, i18n.language)].filter(Boolean).join(' · ')}</Text></Pressable><Button testID="product-show-map" variant="secondary" onPress={() => router.push({ pathname: '/map', params: { vendor: p.vendor.slug } })}>{t('map.showOnMap')}</Button></View>
             {!!p.description && <View style={{ gap: spacing[2] }}><Text style={{ fontWeight: typography.weights.semibold }}>{t('catalog.description')}</Text><Text style={{ color: colors.ink[700] }}>{p.description}</Text></View>}

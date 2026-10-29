@@ -227,7 +227,21 @@
     "openMedia": "Fotoğrafı büyüt",
     "mediaViewer": "Medya görüntüleyici",
     "addToFavorites": "Favorilere ekle",
-    "removeFromFavorites": "Favorilerden çıkar"
+    "removeFromFavorites": "Favorilerden çıkar",
+    "family": {
+      "colour": "Renk",
+      "material": "Malzeme",
+      "size": "Boyut",
+      "options": "Seçenekler",
+      "more": "+{{count}}",
+      "priceFrom": "{{price}}'{{suffix}}",
+      "priceFromAny": "En düşük {{price}}",
+      "openOption": "{{name}}: {{label}} seçeneği",
+      "notMatching": "seçili filtrelere uymuyor",
+      "unavailableOption": "Şu an yok",
+      "moreOptions_one": "{{count}} seçenek daha",
+      "moreOptions_other": "{{count}} seçenek daha"
+    }
   },
   "favorites": {
     "title": "Favorilerim",
