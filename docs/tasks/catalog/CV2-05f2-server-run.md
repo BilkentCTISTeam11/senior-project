@@ -254,3 +254,25 @@ Evidence stays metadata only (no visual check). Open for the architect if wanted
 
 `main.sh control` (concurrency 2, blkio weight on, `worker_identity` passed on the real image, `workerIdentity` recorded in control.json): control sha `ef360fc9bdc22a8100ee9cbb721f39b59be86671661fa10ba15c48c444b8db5a`, pins: calibration `eeb32fe4...`, policy `c9737783...`, candidates `0381e2ca...`, shards `d3d1e5fd...`.
 `drive --through s4` runs in the server tmux session `cv2-05f` (log `logs/drive.out`, `logs/drive-stats.log` with load, free disk and container memory every 30 s). Free disk at start 170 GiB, load 0.3.
+
+## Barrier 1: after S4 (driver finished 2026-10-29 10:53 UTC)
+
+`drive --through s4` ran 09:21:33 to 10:53:13 UTC = 91 min 40 s wall in the server tmux session `cv2-05f` (concurrency 2, blkio weight on); 150 of 150 stage steps (30 shards x S1, S1f, S2, S3, S4) done, each chained in `STATE.json`/`observations.jsonl`; 0 load or disk pauses, 0 container failures, 0 archived shards.
+`verify --through s4` (chain verified, sources and images re-hashed) reconcile line: **items 7,299 = passed 7,183 + failed 116**; per reason sums to 116 (14 + 9 + 14 pre-quarantine + 7 + 47 + 16 + 9 = 116). Items = R1b candidates (7,299); pre-quarantine counts equal R1b (`budget_failed` 14, `owner_drop_family` 9, `role_unsupported` 14).
+
+| stage | code | items |
+|---|---|---|
+| s0 (R1b) | `budget_failed` | 14 |
+| s0 | `owner_drop_family` | 9 |
+| s0 | `role_unsupported` | 14 |
+| s1 / s1f / s2 | none | 0 |
+| s3 | `RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH` (A-04 proof) | 7 |
+| s4 | `BOUNDS_DRIFT` (mobile not within the bounds tolerance) | 47 |
+| s4 | `MOBILE_DERIVATIVE_FAILED` | 16 |
+| s4 | `PRIMARY_CHANGED` | 9 |
+
+Live items (not pre-quarantined) 7,262; S1 to S4 pass-through **7,183 / 7,262 = 98.9%**; 79 live failures: 7 at S3, 72 at S4 (63 of them `mobile_missing` in the manifest, 0.87% of the live items; the A-06 base rate was 1%).
+Timing (sum of stage spans, the `pilot-report` projection of the pilot was 5,250 s): S1 721 s, S1f 215 s, S2 11 s, S3 1,773 s, S4 2,646 s = **5,366 s = 89 min**; per item S1 0.099 s, S1f 0.029 s, S2 0.002 s, S3 0.243 s, S4 0.363 s. `go: true` (no OOM suspect, container failure rate 0).
+Resources (170 samples every 30 s): peak container memory sampled 489 MiB (limit 2-3 GiB), peak 1-minute load 4.2 on 16 cores, minimum free disk 126 GiB.
+Disk: `cv2-05f-20261029` 45 GB (budget 40-55 GB; 170 -> 126 GiB free on `/`, now 86% used), pilot bases 0.67 GB + 0.65 GB, attempt1 0.01 GB.
+STOP at barrier 1. Next: B (`build-cv2-05f-manifest.py` per spec) only after the orchestrator reads these numbers.
