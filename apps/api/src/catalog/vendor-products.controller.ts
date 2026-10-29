@@ -1,5 +1,5 @@
 import { assertKindUnchanged, assertProductSpecs, surfaceUpdateData } from './surface-spec';
-import { assertFamilyMemberNotBundle } from './product-families.query';
+import { assertFamilyMemberNotBundle, vendorFamilyContexts } from './product-families.query';
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
 import {
   BadRequestException,
@@ -117,8 +117,11 @@ export class VendorProductsController {
       this.prisma.product.groupBy({ by: ['status'], where: { vendorId, deletedAt: null }, _count: { _all: true } }),
       this.entitlements.forVendor(vendorId),
     ]);
+    // CV2-05v-3c: read-only family context ("Aile: Gri (4 seçenek)"); one batched lookup for the page.
+    const families = await vendorFamilyContexts(this.prisma, items.map((p) => p.id));
     return {
       items: items.map((p) => ({
+        family: families.get(p.id) ?? null,
         kind: p.kind,
         surface: p.surface,
         opening: p.opening,
@@ -198,7 +201,8 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Own listing detail for editing' })
   async detail(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    return this.serialize(this.shapeBundleMembers(product));
+    const family = (await vendorFamilyContexts(this.prisma, [product.id])).get(product.id) ?? null;
+    return { ...this.serialize(this.shapeBundleMembers(product)), family };
   }
 
   @Patch(':id')

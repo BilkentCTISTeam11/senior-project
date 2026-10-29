@@ -18,6 +18,125 @@
         ],
         "type": "object"
       },
+      "AdminFamilyMemberResponse": {
+        "properties": {
+          "axis": {
+            "enum": [
+              "COLOUR",
+              "SIZE",
+              "COLOUR_SIZE",
+              "MATERIAL",
+              "COLOUR_MATERIAL",
+              "MATERIAL_SIZE",
+              "COLOUR_MATERIAL_SIZE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "colourHex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The member product id.",
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The product name (a creation-time snapshot; a label edit does not change it).",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "takenDown": {
+            "type": "boolean"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visible": {
+            "description": "Publicly visible: ACTIVE, not deleted, not taken down.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "label",
+          "axis",
+          "colourHex",
+          "isDefault",
+          "sortOrder",
+          "status",
+          "takenDown",
+          "visible",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "AdminFamilyResponse": {
+        "properties": {
+          "axis": {
+            "description": "Union of the axes of the family members.",
+            "enum": [
+              "COLOUR",
+              "SIZE",
+              "COLOUR_SIZE",
+              "MATERIAL",
+              "COLOUR_MATERIAL",
+              "MATERIAL_SIZE",
+              "COLOUR_MATERIAL_SIZE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "members": {
+            "description": "Every member, hidden and deleted ones included.",
+            "items": {
+              "$ref": "#/components/schemas/AdminFamilyMemberResponse"
+            },
+            "type": "array"
+          },
+          "visibleCount": {
+            "description": "Members that customers can see; a family needs two to be shown as one.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "axis",
+          "visibleCount",
+          "members"
+        ],
+        "type": "object"
+      },
       "AnchorType": {
         "enum": [
           "FLOOR",
@@ -6953,6 +7072,48 @@
         },
         "type": "object"
       },
+      "UpdateFamilyMemberDto": {
+        "properties": {
+          "axis": {
+            "description": "Picker axes only; MOUNT and unknown values are refused.",
+            "enum": [
+              "COLOUR",
+              "SIZE",
+              "COLOUR_SIZE",
+              "MATERIAL",
+              "COLOUR_MATERIAL",
+              "MATERIAL_SIZE",
+              "COLOUR_MATERIAL_SIZE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "colourHex": {
+            "description": "Swatch colour #rrggbb, only for axes that carry a colour; null clears it.",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isDefault": {
+            "description": "true makes this the family default (the previous default is cleared in the same transaction); false is refused for the current default.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "Public option label (NFC, no control characters, unique within the family, case-insensitively).",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sortOrder": {
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "UpdateFieldDto": {
         "properties": {
           "key": {
@@ -10545,6 +10706,55 @@
           }
         ],
         "summary": "A11: the product as customers see it, its checks, its 3D model and the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/family-member": {
+      "patch": {
+        "operationId": "AdminProductsController_updateFamilyMember_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFamilyMemberDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFamilyResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "FAMILY_LABEL_TAKEN or FAMILY_DEFAULT_CONFLICT"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CV2-05v-3c: edit the label, swatch colour, axis, order or default of a product family member (audited, admin only). The product name is not changed.",
         "tags": [
           "admin"
         ]

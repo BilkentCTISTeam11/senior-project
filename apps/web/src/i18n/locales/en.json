@@ -274,7 +274,14 @@
     "inquiries": "Inquiries",
     "locations": "Store locations",
     "notGeocoded": "Not placed on the map yet.",
-    "inbox": "Inbox"
+    "inbox": "Inbox",
+    "family": {
+      "title": "Product family",
+      "line_one": "Family: {{label}} ({{count}} option)",
+      "line_other": "Family: {{label}} ({{count}} options)",
+      "hint": "This listing is a member of a set of options (colour, material or size). The Renoda team manages its label, order and default option; you can only see them here.",
+      "noBundle": "A member of a product family cannot be a bundle."
+    }
   },
   "vendorProducts": {
     "nav": {
@@ -2312,6 +2319,81 @@
       "retry": "Retry",
       "inspect": "Inspect",
       "retried": "The job was queued again."
+    },
+    "family": {
+      "title": "Product family",
+      "subtitle": "This product is a member of a set of options (colour, material, size). Hidden and deleted members are listed too.",
+      "membersLabel": "Family members",
+      "summary": "{{total}} members · {{visible}} visible to customers",
+      "notEffective": "A family is shown to customers as a set of options only when at least two members are visible.",
+      "thisProduct": "This product",
+      "default": "Default",
+      "takenDown": "Taken down",
+      "nameDiffers": "Name and label differ",
+      "productName": "Product name",
+      "order": "Order",
+      "edit": "Edit",
+      "editFor": "Edit the {{label}} option",
+      "status": {
+        "ACTIVE": "Live",
+        "DRAFT": "Draft",
+        "INACTIVE": "Inactive",
+        "DELETED": "Deleted"
+      },
+      "axes": {
+        "COLOUR": "Colour",
+        "MATERIAL": "Material",
+        "SIZE": "Size",
+        "COLOUR_MATERIAL": "Colour · Material",
+        "COLOUR_SIZE": "Colour · Size",
+        "MATERIAL_SIZE": "Material · Size",
+        "COLOUR_MATERIAL_SIZE": "Colour · Material · Size",
+        "OTHER": "Other (text or photo)"
+      },
+      "form": {
+        "title": "Edit the {{label}} option",
+        "label": "Option label",
+        "labelHint": "{{count}}/{{max}} characters. Must be unique in the family (case does not matter).",
+        "renameNote": "Changing the label does not rename the product: its name stays “{{name}}”. Use the normal product tools to rename it.",
+        "axis": "Axis (what does the label describe?)",
+        "colour": "Swatch colour",
+        "colourPicker": "Pick a colour",
+        "colourHex": "Colour code (#rrggbb)",
+        "colourClear": "Remove colour",
+        "colourHint": "Left empty, customers see a text button instead of a colour dot.",
+        "colourNone": "This axis does not carry a swatch colour.",
+        "colourDropped": "This axis does not carry a swatch colour; the stored colour is removed on save.",
+        "order": "Order",
+        "orderHint": "A whole number from 0 to 1000; the smaller number is shown first.",
+        "default": "Make this the default option",
+        "defaultHint": "If another option is the default, it stops being the default.",
+        "defaultLocked": "This option is already the default. Make another option the default to change it.",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saved": "“{{label}}” saved.",
+        "audited": "Every change is written to the audit log. Options cannot be added, removed or moved to another family here."
+      },
+      "validation": {
+        "label": {
+          "required": "The label cannot be empty.",
+          "length": "The label can have at most 40 characters.",
+          "characters": "The label cannot contain line breaks, invisible characters or special spaces."
+        },
+        "colour": "The colour must be written as #rrggbb (for example #8e8e8e).",
+        "order": "The order must be a whole number from 0 to 1000."
+      },
+      "errors": {
+        "FAMILY_LABEL_TAKEN": "Another option of this family already uses this label.",
+        "FAMILY_LABEL_INVALID": "The label was not accepted (1 to 40 characters, no invisible characters).",
+        "FAMILY_COLOUR_INVALID": "The colour must be written as #rrggbb.",
+        "FAMILY_COLOUR_AXIS": "This axis does not carry a swatch colour; remove the colour or pick an axis with colour.",
+        "FAMILY_DEFAULT_REQUIRED": "The default option cannot be removed without making another option the default.",
+        "FAMILY_DEFAULT_CONFLICT": "The default option just changed; reload the page and try again.",
+        "FAMILY_MEMBER_NOT_FOUND": "This product is no longer a member of a product family; reload the page.",
+        "FAMILY_UPDATE_EMPTY": "There is nothing to change.",
+        "VALIDATION_FAILED": "Some values are not valid; check the fields.",
+        "CONFLICT": "The family may have been changed by someone else; reload the page and try again."
+      }
     }
   },
   "common": {

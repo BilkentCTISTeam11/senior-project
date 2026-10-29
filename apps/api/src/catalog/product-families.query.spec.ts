@@ -10,6 +10,7 @@ import {
   FAMILY_SWATCH_LIMIT,
   pickerAxisSql,
   toMemberRow,
+  vendorFamilyContexts,
   type FamilyMemberRow,
   type ProductFamilyDb,
 } from './product-families.query';
@@ -164,5 +165,42 @@ describe('familiesForCards', () => {
     const findMany = vi.fn();
     await familiesForCards({ productFamilyMember: { findMany } } as never, []);
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('vendorFamilyContexts (CV2-05v-3c vendor read-only line)', () => {
+  const client = (own: { productId: string; familyId: string; label: string }[], counts: { familyId: string; _count: { _all: number } }[]) => {
+    const findMany = vi.fn().mockResolvedValue(own);
+    const groupBy = vi.fn().mockResolvedValue(counts);
+    return { db: { productFamilyMember: { findMany, groupBy } } as never, findMany, groupBy };
+  };
+
+  it('does no query for an empty page and omits listings without a family', async () => {
+    const { db: c, findMany, groupBy } = client([], []);
+    expect((await vendorFamilyContexts(c, [])).size).toBe(0);
+    expect(findMany).not.toHaveBeenCalled();
+    expect((await vendorFamilyContexts(c, ['solo'])).size).toBe(0);
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+
+  it('answers a whole page with one member query and one grouped count, counting only non-deleted members', async () => {
+    const own = [
+      { productId: 'a', familyId: 'f1', label: 'Gri' },
+      { productId: 'b', familyId: 'f1', label: 'Bej' },
+      { productId: 'c', familyId: 'f2', label: 'Büyük' },
+    ];
+    const { db: c, findMany, groupBy } = client(own, [
+      { familyId: 'f1', _count: { _all: 4 } },
+      { familyId: 'f2', _count: { _all: 2 } },
+    ]);
+    const out = await vendorFamilyContexts(c, ['a', 'b', 'c', 'solo']);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    expect(groupBy.mock.calls[0]![0]).toMatchObject({ by: ['familyId'], where: { familyId: { in: ['f1', 'f2'] }, product: { deletedAt: null } } });
+    expect([...out]).toEqual([
+      ['a', { id: 'f1', label: 'Gri', memberCount: 4 }],
+      ['b', { id: 'f1', label: 'Bej', memberCount: 4 }],
+      ['c', { id: 'f2', label: 'Büyük', memberCount: 2 }],
+    ]);
   });
 });
