@@ -172,7 +172,7 @@ function keyOfUrl(url: string): string | null {
   }
 }
 
-export interface TransformReport extends Record<string, number> {}
+export type TransformReport = Record<string, number>;
 
 export function transform(
   input: Bundle,
@@ -352,7 +352,7 @@ export function transform(
   };
 }
 
-export interface MapReport extends Record<string, number> {}
+export type MapReport = Record<string, number>;
 export interface UnmappedProduct {
   slug: string | null;
   where: 'item' | 'material' | 'opening';
