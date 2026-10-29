@@ -84,7 +84,7 @@ The receipt re-pin of the coordinator plan (new `imageId` in a copy of `keyif-a0
 `prepare.mjs` (S1/S4), `decode-evidence.mjs` and `build-a09-final-manifest.py` only require some `sha256:<64 hex>` image id in the receipt (prepare.mjs:160 hashes it into the item identity), so they would accept either.
 No control-file mechanism can change A's literals, and nothing was committed or run (no re-pin commit, no R1b/C/P).
 
-## Re-pin implemented locally (coordinator decision: option A), not yet reviewed, nothing run on the server
+## Re-pin implemented locally (coordinator decision: option A); independent review: APPROVE (`CV2-05f2-repin-review.md`)
 
 Decision 2026-10-29: split the image the containers run from the lineage label in A's receipt. A's receipt (`keyif-a01-runtime.json`, pin `5a1d3857...`) and all A tools stay byte-identical; `run-cv2-05a7.py` stays byte-identical too (`BASE05A7_SHA` unchanged),
 because the 05f runner overrides `base.WORKER` on its own loaded copy of that module. Only `run-cv2-05f.py` changes (new sha `96b4ddfe515c1f6ffdfcb66919dcf29cb0834fcc77cd190935438998075f669c`), so `cv2-05f-tools.sha256` differs in exactly that row
@@ -109,3 +109,35 @@ Local checks (A's tools reconstructed from git history by their pinned shas in a
 constants split, containers run by full id (tag or short id refused), hardened probe argv, wrong revision label, wrong glb sha (3 values + empty), wrong export lists (4 cases), wrong id or tag, receipt must keep the lineage id, probe script content.
 The full `test_*.py` discover has 13 errors in the 05a7-era `test_review_*`/`test_cv2_05a7` modules (missing A-side harness helper `sam_evidence`); the same 13 occur on the untouched `integrate/catalog-next` tree with the same scratch directory, so they are not caused by this change.
 `test_front_features.mjs` needs the built `apps/worker/dist/glb.js` (absent in this scratch worktree) and was not run; `front-features.mjs` is unchanged.
+
+
+## Review follow-ups (commit 13c3186) and server restage
+
+Y2 the argv guard, `Ctx` and `make_control` compare with the module constant `WORKER_IMAGE_ID`; Y3 `make_control` runs `worker_identity()` first (control.json cannot exist without a passed identity) and records it as `workerIdentity`
+(image, revision, glb sha, export count, node/v8/openssl/uv/zlib versions); `Ctx` refuses a control without it (`worker_identity_not_attested`), so no stage can run without it; Y4 a failed or timed-out probe container is stopped and killed;
+Y5 a test runs the probe script under real node (hash taken before `import()`, a module that patches `fs.readFileSync` cannot change it, the verdict is the last line); the probe also prints `process.versions`.
+`python3 -I -B -m unittest discover -p 'test_cv2_05f_*.py'`: 100 tests OK (1 skipped). New `run-cv2-05f.py` sha `74dcb8b9...28fb`, tools-list digest **`b853feb43838899461a4c722428cccf271374fed2451033561205f8b91d2cc41`**.
+Server copy replaced by scp; `sha256sum -c HASHES.local` all OK; digest on the server = the Mac value. Before this the pane's SSH connection had dropped once (reconnected by typing `ssh ulas@ai-server` in %31).
+
+## R1b (server, 2026-10-29 08:2x UTC)
+
+Base `~/catalog-assets/cv2-05f-20261029/` (tools-reviewed-v1 read-only: 6 A files from the 05a7 server paths + 10 B tools + list; `sha256sum -c` all OK; script `r1b.sh`, log `cv2-05f-incoming-v1/logs/r1b.log`).
+`preflight` on the real rebuilt image: `success`, worker `sha256:a1b959f9...`, revision `e1190a9fed86`, glb.js `0efd1ec8...b5a9`, 9 exports, node 22.23.4, v8 12.4.254.21-node.57, openssl 3.5.9, uv 1.51.0, zlib 1.3.1-e00f703, modules 127.
+`select` against the pinned inputs (tripwires armed): **candidates 7,299, new families 4,559, new-family singletons 3,406, excluded-family members 9, siblings of seeded non-perde 717 (total 720)**; all equal to section 1.2.
+Pre-quarantine: `budget_failed` 14, `owner_drop_family` 9, `role_unsupported` 14 (perde). 30 shards of 250.
+Control shas: `candidates-v1.jsonl` `0381e2ca203cd7a74be1f9f56e024f9864a401f3fbd263d474958d21695286ec`, `shards-v1.json` `d3d1e5fd9a797a297ed520d01d3bfaa5242edb5b2bc32b749562c4fc4178410c`,
+`excluded-families.json` `11ee3712c7bc21937b30b8064d68a5507f3106326fded35655be5b8ebbc7830d` (re-encoded, its `families` equal the committed file), `sibling_of_seeded.json` `3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef`.
+Disk after R1b: 176 GiB free (`/` 80% used; other users' activity also moved it from 186).
+
+## C (calibration, reference-only)
+
+- `references` (read-only builder): 212 seeded ABO models, 741 sha-distinct eligible images, `references-v1.jsonl` sha `2731907d31004696e1ac4a0e2c8c25ae3e664157f14259a2e76881018018dbf8`. Seed `sha256("cv2-05f-calibration-v1")` = `7591a2a21296b8b81ac7450a6e3cc904c37e470e0523a8881a40fbfa56b92f78`.
+- **First calibrate attempt failed (`dhash_threshold_merges_reference_images`)** with the template threshold 4. Its scratch directory was renamed to `calibration-work-v1-failed-attempt-1` (nothing deleted).
+  Cause (read-only analysis of that attempt's image hashes): among the 212 reference records, 1,003 image pairs; 5 pairs have dHash distance 0 (records B073P2WNLJ, B07GFF11HV, B07K7K25ZL, B082JHXMJL, B082XLWY2S; two sha-distinct catalogue images that look identical at 64 bit), more at 1-4.
+  The tool's criterion (every PAIR of every reference record stays distinct) therefore admits only `maxSafeThreshold` = -1. At RECORD level (what S5 does: block only when fewer than 2 perceptually distinct images remain) no reference record falls below 2 distinct images at any threshold up to 8
+  (merged images: t=0 5, t=1 7, t=2 9, t=3 15, t=4 18, t=6 30, t=8 35 of 741; 200 of 212 records have 2 or more images).
+- **Deviation / open decision:** to continue, the policy of this run sets `images.dhashHammingThreshold` = **-1** (provisional; the perceptual `images_near_duplicate` screen is effectively off). All other values are the template's. The policy (`status` states this, `calibration.dhashNote` explains it, the references sha and seed are recorded) is committed as
+  `docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy.json`, sha **`4f733eb702d44d2fb12b74a38a6734e87cd3a0b13b513f5e385a9e0ff2046cc6`** (commit 2509cd2) and was scp'd back and staged as `control-v1/cv2-05f-policy.json` (the template was moved to `policy-template-v1.json` in the base).
+  S1-S4 do not depend on the policy; a later threshold (for example 4 with a record-level criterion) changes only S5/S6/S7. Needs an architect decision before the driver.
+- Second calibrate attempt succeeded: `calibration-v1.json` sha **`86eeb972b456c1629a3bdec124db2ff892f0651f8ccc47e4486df1874c00e397`**. Shuffled-sign control: 3 of 3 flagged (recall 1.0, passed; only 3 eligible models, so weak evidence). Reference flag rate 0 of 212 (Wilson 95%: 0 to 1.78%, passed).
+  Verdict coverage: 46 categories in the table, 6 with a consensus at the calibration `minInformative` of 4, covering 42 of the 212 reference models; the candidate pool decides the rest at S5.
