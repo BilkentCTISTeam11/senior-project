@@ -10,7 +10,7 @@ The branch was not modified. The generated artefacts were read only to judge the
 - `node --test core.test.mts`: 24/24 pass. `tsc --strict` over core, cli, verify-api and the test file: exit 0.
 - Scratch database `keyif_rev_owner` (docker `keyif-postgres-1`, role keyif), `prisma migrate deploy` of this checkout (42 migrations), `seed:bootstrap`, a fake owner (`rev-owner@example.test`, never the real one) and an unrelated second user. I rebuilt a scans-only `import.sql`/`rollback.sql` from the existing `export.json` (the database name was rewritten in a copy, not in the branch). Dropped afterwards; the scratch files with personal data were deleted. No other database, port or worktree was touched (only a `git fetch`).
 - Executed: missing owner, unusable owner (SUSPENDED), empty `owner_email`, absent `owner_email`, mixed-case address, wrong database, apply, rerun, soft-deleted-room-only account, forced failure at the last statement (trigger on `user_subscriptions`), concurrent write during the transaction (trigger inserting a user), drift (all-rooms SQL against a catalogue without the products), rollback clean, rollback after a design edit and a share.
-- Scanned the committed tree for `ulascete12`, `hotmail`, `/Users/ulasctmac`, password and token strings.
+- Scanned the committed tree for the owner's local part and mail domain, `/Users/ulasctmac`, password and token strings.
 - Diffed the 10 exported room documents and scenes against the mapped ones (key by key, paths only): the only structural change is Zod defaults (`ceilingAreas: []` added to 7 rooms); no key was dropped; item changes are exactly the reported catalogue remaps/removals.
 - Ran main's own semantic validators (`validatePolygon`, `validateRaisedAreas`, `validateCeilingAreas`, `validateStructures`, `validateStructureOpenings`) over the 6 scan documents: 0 issues.
 
@@ -84,7 +84,7 @@ The branch was not modified. The generated artefacts were read only to judge the
 
 ## Privacy of committed files
 
-- `git grep` of the tree: no `ulascete12`, no `hotmail` in any tracked file (only the test asserting the SQL does not contain it). The three scrubbed docs now read `<owner email>`. The scrub of the tree is complete.
+- `git grep` of the tree: neither the owner's local part nor mail domain in any tracked file (only the test asserting the SQL does not contain it). The three scrubbed docs now read `<owner email>`. The scrub of the tree is complete.
 - No `/Users/ulasctmac` path in `tools/ops/owner-import/` or the OPS-01b doc. Other tracked docs (AGENTS.md, task docs, `OPS-01-R2-plan-code-task.md:3`, INTEG reviews) still carry such paths and `ulas@ai-server`; these pre-date the branch and are descriptive, not part of this change.
 - The address is still in the history of origin/main (commits 47fc97e, acf7995, b1a211c, 8bd26d5 touch it) and is the author e-mail of every commit; the tree scrub cannot change that. If the repository is or becomes public, treat the address as already exposed (Info, the owner's decision; a history rewrite is out of scope).
 - No password hash, token or raw scan in committed files. The generated artefacts live outside the repo with 0700/0600 enforced and a symlink/owner check on load (`cli.mts:54-94`); `OutDirInsideRepo` blocks an in-repo output directory. The only personal data in logs is F1.
@@ -99,3 +99,28 @@ The branch was not modified. The generated artefacts were read only to judge the
 Nothing found that corrupts data, leaks across accounts, or bypasses a guard; atomicity, rerun, wrong-database and quoting behaviour were all confirmed by execution. Two items must change before this runs on live because they contradict what the owner is told: F1 (the address lands in the server log while the runbook says it does not) and F2 (rollback does not refuse on edits as documented; either fix it or restate the contract and rely on the dump). F3 to F7 can follow.
 
 **CHANGES REQUIRED** (F1 and F2; then APPROVE on a re-check of those two).
+
+## Verification of the fixes (368a967), 2026-10-29
+
+Reviewer: same AppSec sub-agent. Branch not modified except this section. Scratch databases `keyif_rev_owner2` and `keyif_owner_itrev` (plus the test's own `keyif_owner_it<random>`), all dropped; the scratch copies of the export were deleted. No other database, port or worktree touched. Data: the real export (to build realistic SQL) with a fake owner `rev-owner@example.test`; three fixture products created with the real product slugs, vendor APPROVED.
+
+Automated: `core.test.mts` 27/27 pass; `tsc --strict` over all `tools/ops/owner-import/*.mts` exit 0; `OPS_IT=1 integration.test.mts` 8/8 pass against its own scratch database, which it dropped (confirmed: no `keyif_owner_it*` left).
+
+Own attacks, all with the full 10-room build (16 items mapped to 5 kept, 10 rooms pass the new semantic validators):
+
+| Finding | Attack | Result |
+| --- | --- | --- |
+| F1 address echo | Applied and rolled back with the address as `-v owner_email`, counted occurrences in the complete psql output (`-q`) | 0 occurrences in `apply` and `rollback` output. Header now ends `... AS owner_email_set \gset`. The CLI additionally redacts saved logs. Runbook line 232 ("contains no personal data") is now true. |
+| F2 rollback strictness | After a full import: bumped a design `version`; renamed a design (`updated_at` unchanged); edited a design scene; edited a room document; renamed a room; bumped a room `updated_at`; soft-deleted a room; soft-deleted a design; added a share; added a copy invite; attached an imported design to an inquiry message | Every one refused (`RollbackDesignsChanged`, `RollbackRoomsChanged`, `RollbackDesignReferenced`), exit 3, 10 rooms and 10 designs still there, message attachment intact. After removing the references, an unchanged import rolled back cleanly (rooms 16 to 6, designs 0, openings 12, owner back on an ACTIVE `user_free`). A second apply after the rollback succeeded. |
+| F3 tests | Ran the opt-in integration test | Executes the generated SQL: refusals leave nothing, apply, rerun refused, rollback refusals, clean rollback, drift refused and recovered. Meets the intent. |
+| F4 drift guard | Before apply: vendor set SUSPENDED; asset version bumped; product taken down | Each refused with `ImportCatalogDrift`, no rows written (owner had 0 rooms afterwards). |
+| F5 verify-api target proof | Dev port 3100; `localhost`; `ALLOW_TARGET_DB=keyif` and none; scratch database name but the API behind the port is a fake (tunnel simulation) | Port, host and database name refused (exit 2). In the tunnel case the canary written to the scratch database was not visible through `GET /plans`: `TargetNotRehearsalApi`. The fake server logged one request only, `GET /plans`; no register or login was sent. The plan name was restored. |
+| F6 semantic validators | Build over the real export | All 10 rooms pass, `rooms_semantic_issues` 0; a failing room stops the build with `RoomSemanticInvalid` and writes codes and ids only (covered by test F6). |
+| F7 UTC | Stored `started_at` vs `now() AT TIME ZONE 'UTC'` | Equal to the millisecond (server zone is also UTC, so this does not prove the conversion by itself; the expression is the correct one). |
+
+Remaining observations (none blocking):
+- The rollback also refuses when the live capture worker re-validates an imported scan and rewrites `capture_report` (it compares the report). That fails closed and points to the backup restore; acceptable, worth knowing for the runbook.
+- Rollback refusing a soft-deleted room or design is stricter than needed but safe.
+- Info items from the first review (no row lock, no `email_verified` check, address visible in `ps`, address in origin/main history) are unchanged and accepted as Info.
+
+Verdict: the two Medium findings are fixed and re-attacked without a bypass; F3 to F7 are fixed. **APPROVE**.
