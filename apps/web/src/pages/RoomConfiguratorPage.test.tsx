@@ -1,0 +1,408 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import type * as AuthApi from '../auth/auth.api';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { type RoomStructure } from '@keyif/scene-schema';
+import i18n from '../i18n';
+import { useAuthStore } from '../auth/auth.store';
+import { type AiRoomDraftResponse } from '../rooms/rooms.api';
+import { RoomConfiguratorPage } from './RoomConfiguratorPage';
+
+const me = vi.hoisted(() => ({ aiEnabled: true }));
+vi.mock('../auth/auth.api', async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthApi>()),
+  useMe: () => ({ data: { entitlements: { aiEnabled: me.aiEnabled } } }),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+let qc: QueryClient | undefined;
+let container: HTMLElement;
+let routes: Record<string, (body: unknown) => Response>;
+let fetcher: ReturnType<typeof vi.fn>;
+
+const json = (payload: unknown, status = 200) =>
+  new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+const aiError = (statusCode: number, code: string, details?: unknown) =>
+  json({ statusCode, code, message: 'Provider text that must never be shown', details }, statusCode);
+
+const column: RoomStructure = {
+  id: 'ai-structure-1',
+  kind: 'COLUMN',
+  shape: 'RECT',
+  x: 3,
+  z: 2.5,
+  width: 0.4,
+  depth: 0.4,
+  rotationY: 0,
+};
+const partition: RoomStructure = {
+  id: 'ai-structure-2',
+  kind: 'WALL',
+  shape: 'RECT',
+  x: 0.6,
+  z: 0.05,
+  width: 1.2,
+  depth: 0.1,
+  rotationY: 0,
+};
+
+const rectDraft = (structures: RoomStructure[] = []): AiRoomDraftResponse => ({
+  operationId: 'op-1',
+  draft: {
+    kind: 'RECT',
+    body: {
+      name: 'Salon',
+      ceilingHeight: 2.7,
+      width: 4,
+      depth: 5,
+      openings: [
+        { wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.55, swing: 'INWARD_LEFT' },
+        { wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 0.5, swing: 'NONE' },
+        { wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 2.3, swing: 'NONE' },
+      ],
+      ...(structures.length > 0 ? { structures } : {}),
+    },
+  },
+  document: {} as AiRoomDraftResponse['document'],
+  summary: 'Salon · 4,00 × 5,00 m (20,0 m²) · tavan 2,70 m · 1 kapı, 2 pencere',
+  assumptions: [
+    { code: 'CEILING_DEFAULT', params: { value: 2.7 } },
+    { code: 'OPENING_DISTRIBUTED', params: { wall: 'S', count: 2 } },
+    { code: 'NOT_A_KNOWN_ASSUMPTION' },
+  ],
+  warnings: [
+    { code: 'OPENING_DROPPED', params: { type: 'WINDOW', wall: 1, reason: 'NO_FREE_SPACE' } },
+    { code: 'UNSUPPORTED', params: { text: 'balkon' } },
+    { code: 'NOT_A_KNOWN_WARNING' },
+  ],
+  notes: ['Balkon çizilemedi.'],
+});
+
+const lShape = [
+  [0, 0],
+  [5, 0],
+  [5, 2],
+  [3, 2],
+  [3, 4],
+  [0, 4],
+] as [number, number][];
+const polygonDraft: AiRoomDraftResponse = {
+  ...rectDraft(),
+  draft: {
+    kind: 'POLYGON',
+    body: {
+      name: 'L oda',
+      ceilingHeight: 2.5,
+      floorPolygon: lShape,
+      openings: [
+        { wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 2, swing: 'INWARD_LEFT' },
+      ],
+    },
+  },
+  summary: 'L oda · 16,0 m²',
+  assumptions: [],
+  warnings: [],
+  notes: [],
+};
+
+async function mount(url = '/rooms/new/configurator') {
+  await i18n.changeLanguage('tr');
+  fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).replace('/api/v1', '');
+    const handler = routes[`${init?.method ?? 'GET'} ${path}`];
+    if (!handler) throw new Error(`unexpected request ${init?.method ?? 'GET'} ${path}`);
+    return handler(init?.body ? JSON.parse(String(init.body)) : undefined);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const router = createMemoryRouter(
+    [
+      { path: '/rooms/new/configurator', element: <RoomConfiguratorPage /> },
+      { path: '/editor/:id', element: <p>editor-opened</p> },
+    ],
+    { initialEntries: [url] },
+  );
+  container = document.createElement('div');
+  document.body.append(container);
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  await act(async () => {
+    root = createRoot(container);
+    root.render(
+      <QueryClientProvider client={qc!}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  });
+  return router;
+}
+
+const setValue = async (element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => {
+  const proto = Object.getPrototypeOf(element) as object;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+  await act(async () => {
+    setter.call(element, value);
+    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+  });
+};
+const textbox = () => container.querySelector<HTMLTextAreaElement>('textarea')!;
+const buttonByText = (text: string) =>
+  [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
+const inputByLabel = (label: string) => {
+  const l = [...container.querySelectorAll('label')].find((x) => x.textContent === label)!;
+  return document.getElementById(l.htmlFor) as HTMLInputElement;
+};
+const click = async (element: Element) => {
+  await act(async () => {
+    (element as HTMLElement).click();
+  });
+};
+const flush = async () => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+const askAi = async (text = '4x5 salon, kuzeyde kapı, güneyde iki pencere') => {
+  await setValue(textbox(), text);
+  await click(buttonByText('AI ile doldur'));
+  await flush();
+};
+const calls = (key: string) => fetcher.mock.calls.filter(([url, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${String(url).replace('/api/v1', '')}` === key);
+
+beforeEach(() => {
+  me.aiEnabled = true;
+  routes = {};
+  useAuthStore.setState({ accessToken: 'test.token', principal: null });
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  qc?.clear();
+  document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+  useAuthStore.getState().clear();
+});
+
+it('hides the AI card when the plan has no AI', async () => {
+  me.aiEnabled = false;
+  await mount();
+  expect(container.querySelector('[data-testid="ai-room-draft"]')).toBeNull();
+  expect(container.querySelector('textarea')).toBeNull();
+});
+
+it('focuses the text box for ?ai=1 and only enables the button for 3-800 characters', async () => {
+  await mount('/rooms/new/configurator?ai=1');
+  expect(document.activeElement).toBe(textbox());
+  expect(textbox().maxLength).toBe(800);
+  expect(buttonByText('AI ile doldur').disabled).toBe(true);
+  await setValue(textbox(), 'ab');
+  expect(buttonByText('AI ile doldur').disabled).toBe(true);
+  await setValue(textbox(), 'abc');
+  expect(buttonByText('AI ile doldur').disabled).toBe(false);
+  expect(container.textContent).toContain('3 / 800 karakter');
+});
+
+it('pre-fills the quick mode from a rectangle draft, sends text/locale/units, and saves with structures', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft([column, partition]));
+  routes['POST /rooms/rect'] = () => json({ id: 'room-1', name: 'Salon' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-1' }, 201);
+  const router = await mount();
+  await setValue(container.querySelector('select')!, 'cm');
+  await askAi('  400x500 salon  ');
+
+  expect(calls('POST /rooms/ai/draft')).toHaveLength(1);
+  expect(JSON.parse(String(calls('POST /rooms/ai/draft')[0]![1]!.body))).toEqual({
+    text: '400x500 salon',
+    locale: 'tr',
+    units: 'cm',
+  });
+  expect(inputByLabel('Oda adı').value).toBe('Salon');
+  expect(inputByLabel('Genişlik (cm)').value).toBe('400');
+  expect(inputByLabel('Derinlik (cm)').value).toBe('500');
+  expect(inputByLabel('Tavan yüksekliği (cm)').value).toBe('270');
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Dikdörtgen');
+  // Nothing was saved yet.
+  expect(calls('POST /rooms/rect')).toHaveLength(0);
+
+  const result = container.querySelector('[data-testid="ai-room-draft-result"]')!.textContent!;
+  expect(result).toContain('Salon · 4,00 × 5,00 m');
+  expect(result).toContain('Tavan yüksekliği belirtilmedi; 2,7 m alındı.');
+  expect(result).toContain('güney üzerindeki 2 açıklık');
+  expect(result).not.toContain('NOT_A_KNOWN_ASSUMPTION');
+  expect(result).toContain('Pencere eklenemedi (duvarda boş yer yok).');
+  expect(result).toContain('Desteklenmiyor: balkon');
+  expect(result).toContain('Taslağa eklenemeyenler');
+  expect(result).toContain('İstediklerinden bir kısmı taslağa eklenemedi.');
+  expect(result).toContain('Balkon çizilemedi.');
+  expect(result).toContain('1 kolon');
+  expect(result).toContain('1 bölme duvarı');
+  expect(result).toContain('Oda oluşturulduktan sonra editörde düzenlenir.');
+
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  const body = JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body)) as Record<string, unknown>;
+  expect(body).toMatchObject({ name: 'Salon', ceilingHeight: 2.7, width: 4, depth: 5 });
+  expect(body.structures).toEqual([column, partition]);
+  const openings = body.openings as Record<string, unknown>[];
+  expect(openings).toHaveLength(3);
+  expect(openings.every((opening) => !('id' in opening))).toBe(true);
+  expect(router.state.location.pathname).toBe('/editor/design-1');
+});
+
+it('pre-fills the freeform mode from a polygon draft', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(polygonDraft);
+  routes['POST /rooms/polygon'] = () => json({ id: 'room-2', name: 'L oda' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-2' }, 201);
+  await mount();
+  await askAi();
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Serbest çizim');
+  expect(container.textContent).toContain('Alan: 16,0 m²');
+  expect(inputByLabel('Oda adı').value).toBe('L oda');
+  expect(inputByLabel('Tavan yüksekliği (cm)').value).toBe('250');
+  expect(container.querySelector('[data-testid="ai-room-draft-structures"]')).toBeNull();
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  const body = JSON.parse(String(calls('POST /rooms/polygon')[0]![1]!.body)) as Record<string, unknown>;
+  expect(body.floorPolygon).toEqual(lShape);
+  expect(body).not.toHaveProperty('structures');
+  expect((body.openings as unknown[]).length).toBe(1);
+});
+
+it('carries structures along when the size changes and drops the ones that no longer fit', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft([column, partition]));
+  routes['POST /rooms/rect'] = () => json({ id: 'room-1', name: 'Salon' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-1' }, 201);
+  await mount();
+  await askAi();
+  expect(container.querySelector('[data-testid="ai-room-draft-structures"]')!.textContent).toContain('1 kolon');
+
+  // The column stands at z = 2.5: a 2 m deep room leaves it outside, the partition on the north wall still fits.
+  await setValue(inputByLabel('Derinlik (cm)'), '200');
+  const area = container.querySelector('[data-testid="ai-room-draft-structures"]')!;
+  const chips = [...area.querySelectorAll('li')].map((chip) => chip.textContent);
+  expect(chips).toEqual(['1 bölme duvarı']);
+  expect(area.textContent).toContain('1 kolon veya bölme duvarı odaya sığmadı, kaldırıldı.');
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  const body = JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body)) as { structures: RoomStructure[] };
+  expect(body.structures.map((s) => s.id)).toEqual(['ai-structure-2']);
+});
+
+it('drops every structure that no longer fits and sends none', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft([column]));
+  routes['POST /rooms/rect'] = () => json({ id: 'room-1', name: 'Salon' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-1' }, 201);
+  await mount();
+  await askAi();
+  await setValue(inputByLabel('Derinlik (cm)'), '200');
+  expect(container.querySelector('[data-testid="ai-room-draft-structures"]')!.textContent).toContain(
+    'odaya sığmadı, kaldırıldı',
+  );
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  expect(JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body))).not.toHaveProperty('structures');
+});
+
+it('asks before overwriting edits and does not call the API until confirmed', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  await mount();
+  await setValue(inputByLabel('Oda adı'), 'Benim odam');
+  await askAi();
+  expect(calls('POST /rooms/ai/draft')).toHaveLength(0);
+  expect(container.textContent).toContain('değişikliklerin üzerine yazılacak');
+  await click(buttonByText('Vazgeç'));
+  expect(container.textContent).not.toContain('değişikliklerin üzerine yazılacak');
+  expect(inputByLabel('Oda adı').value).toBe('Benim odam');
+
+  await click(buttonByText('AI ile doldur'));
+  await click(buttonByText('Üzerine yaz'));
+  await flush();
+  expect(calls('POST /rooms/ai/draft')).toHaveLength(1);
+  expect(inputByLabel('Oda adı').value).toBe('Salon');
+
+  // Freshly filled = nothing to lose: the next draft goes straight out.
+  await click(buttonByText('AI ile doldur'));
+  await flush();
+  expect(calls('POST /rooms/ai/draft')).toHaveLength(2);
+});
+
+it.each([
+  { code: 'AI_BUSY', status: 429, text: 'Başka bir yapay zekâ isteğin şu anda çalışıyor', retry: true },
+  { code: 'AI_RATE_LIMITED', status: 429, text: 'Çok sık istek gönderdin', retry: true },
+  { code: 'AI_UNAVAILABLE', status: 503, text: 'Yapay zekâ şu anda yanıt vermiyor', retry: true },
+  { code: 'AI_NOT_CONFIGURED', status: 503, text: 'Yapay zekâ özelliği şu anda kullanılamıyor', retry: false },
+  { code: 'AI_BUDGET_EXCEEDED', status: 503, text: 'bu ay için geçici olarak kapalı', retry: false },
+  { code: 'AI_DAILY_LIMIT', status: 429, text: 'Bugünkü yapay zekâ hakkın doldu', retry: false },
+  { code: 'AI_DRAFT_LIMIT', status: 429, text: 'Bugün için oda taslağı hakkın doldu', retry: false },
+  { code: 'AI_USER_BUDGET_EXCEEDED', status: 429, text: 'Bu ayki yapay zekâ kullanım sınırına ulaştın', retry: false },
+  { code: 'AI_REFUSAL', status: 422, text: 'oda taslağı hazırlanamadı', retry: false },
+  { code: 'AI_OUTPUT_FAILED', status: 502, text: 'geçerli bir yanıt veremedi', retry: true },
+  { code: 'AI_TIMEOUT', status: 504, text: 'Yanıt çok uzun sürdü', retry: true },
+  { code: 'AI_INPUT_TOO_LARGE', status: 422, text: 'Açıklama çok uzun', retry: false },
+  { code: 'QUOTA_EXCEEDED', status: 403, text: 'Oda hakkın dolmuş', retry: false },
+  { code: 'SOMETHING_NEW', status: 500, text: 'Bir şeyler ters gitti', retry: false },
+])('maps the $code error to friendly Turkish (retry offered: $retry)', async ({ code, status, text, retry }) => {
+  routes['POST /rooms/ai/draft'] = () => aiError(status, code);
+  await mount();
+  await askAi();
+  const alert = container.querySelector('[data-testid="ai-room-draft"] [role="alert"]')!;
+  expect(alert.textContent).toContain(text);
+  expect(alert.textContent).not.toContain('Provider text');
+  expect(container.querySelector('[data-testid="ai-room-draft-result"]')).toBeNull();
+  expect(!![...alert.querySelectorAll('button')].find((b) => b.textContent === 'Tekrar dene')).toBe(retry);
+  // The form was not touched.
+  expect(inputByLabel('Genişlik (cm)').value).toBe('420');
+});
+
+it('lists the reasons of an invalid draft and retries a busy request with the same body', async () => {
+  routes['POST /rooms/ai/draft'] = () =>
+    aiError(422, 'ROOM_DRAFT_INVALID', [{ code: 'RECT_DIMS' }, { code: 'WALL_REF' }, { code: 'UNKNOWN_ONE' }]);
+  await mount();
+  await askAi('çok büyük bir salon');
+  let alert = container.querySelector('[data-testid="ai-room-draft"] [role="alert"]')!;
+  expect(alert.textContent).toContain('Bu tarifle geçerli bir oda çıkaramadım');
+  expect(alert.textContent).toContain('Genişlik ve derinlik 1–30 m arasında olmalı.');
+  expect(alert.textContent).toContain('duvar anlaşılamadı');
+  expect(alert.querySelectorAll('li')).toHaveLength(2);
+  expect(alert.querySelector('button')).toBeNull();
+
+  routes['POST /rooms/ai/draft'] = () => aiError(429, 'AI_BUSY');
+  await click(buttonByText('AI ile doldur'));
+  await flush();
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  alert = container.querySelector('[data-testid="ai-room-draft"] [role="alert"]')!;
+  await click([...alert.querySelectorAll('button')].find((b) => b.textContent === 'Tekrar dene')!);
+  await flush();
+  const requests = calls('POST /rooms/ai/draft').map(([, init]) => (init as RequestInit).body);
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toBe(requests[1]);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(inputByLabel('Oda adı').value).toBe('Salon');
+});
+
+it('shows a generic message with retry when the network fails', async () => {
+  await mount();
+  routes['POST /rooms/ai/draft'] = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await askAi();
+  const alert = container.querySelector('[data-testid="ai-room-draft"] [role="alert"]')!;
+  expect(alert.textContent).toContain('Bir şeyler ters gitti');
+  expect(alert.textContent).toContain('Tekrar dene');
+});
+
+it('renders the English strings', async () => {
+  routes['POST /rooms/ai/draft'] = () => aiError(429, 'AI_DRAFT_LIMIT');
+  await mount();
+  await act(async () => {
+    await i18n.changeLanguage('en');
+  });
+  expect(container.textContent).toContain('Describe your room');
+  await setValue(textbox(), 'a 4 by 5 living room');
+  await click(buttonByText('Fill with AI'));
+  await flush();
+  expect(container.querySelector('[role="alert"]')!.textContent).toContain("used today's room drafts");
+  expect(JSON.parse(String(calls('POST /rooms/ai/draft')[0]![1]!.body)).locale).toBe('en');
+});

@@ -18,6 +18,7 @@ import {
 } from '@keyif/scene-schema';
 import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
+import { useMe } from '../auth/auth.api';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
@@ -27,7 +28,10 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { cn } from '../lib/cn';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { toErrorText } from '../lib/errorText';
+import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
+import { currentStructures, type DraftStructures } from '../rooms/aiDraft';
 import {
+  type AiRoomDraftResponse,
   type OpeningInput,
   useCreateDesign,
   useCreatePolygonRoom,
@@ -70,6 +74,8 @@ export function RoomConfiguratorPage() {
   const createRect = useCreateRectRoom();
   const createPolygon = useCreatePolygonRoom();
   const createDesign = useCreateDesign();
+  const me = useMe();
+  const aiEnabled = me.data?.entitlements?.aiEnabled === true;
   const [mode, setMode] = useState<Mode>('quick');
   const [name, setName] = useState(t('rooms.configurator.defaultName'));
   const [ceilingCm, setCeilingCm] = useState('270');
@@ -96,6 +102,22 @@ export function RoomConfiguratorPage() {
   const [serverEdges, setServerEdges] = useState<number[]>([]);
   const [error, setError] = useState<unknown>();
   const [fieldError, setFieldError] = useState('');
+  // AI-05: columns and interior walls of the last draft. They have no editor here; they are carried along
+  // while the geometry changes and sent on save (see `currentStructures`).
+  const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(null);
+  const formSignature = JSON.stringify([
+    mode,
+    name,
+    ceilingCm,
+    widthCm,
+    depthCm,
+    quickOpenings,
+    points,
+    closed,
+    freeformOpenings,
+  ]);
+  // What the form looked like when it was last filled (start, or the last AI draft); any difference is a user edit.
+  const [filledSignature, setFilledSignature] = useState(formSignature);
 
   const width = Number(widthCm) / 100;
   const depth = Number(depthCm) / 100;
@@ -124,12 +146,90 @@ export function RoomConfiguratorPage() {
   const freeformDoc = closed
     ? roomDocument(normalizedPoints, ceiling || 2.7, freeformOpenings)
     : null;
+  const structureState = currentStructures(
+    draftStructures,
+    mode,
+    mode === 'quick' ? quickPolygon : closed ? normalizedPoints : null,
+    mode === 'quick' ? quickOpenings : freeformOpenings,
+  );
   const busy = createRect.isPending || createPolygon.isPending || createDesign.isPending;
 
   const setActiveMode = (next: Mode) => {
     setMode(next);
     setError(undefined);
     setFieldError('');
+  };
+
+  /** Fills the form from a draft. Nothing is saved: the user edits and presses the normal save button. */
+  const applyDraft = ({ draft }: AiRoomDraftResponse) => {
+    const body = draft.body;
+    const openings: RoomOpening[] = body.openings.map((opening, index) => ({
+      ...opening,
+      id: `ai-open-${index + 1}`,
+    }));
+    const next = {
+      name: body.name,
+      ceilingCm: String(Math.round(body.ceilingHeight * 100)),
+      widthCm,
+      depthCm,
+      quickOpenings,
+      points,
+      closed,
+      freeformOpenings,
+    };
+    let nextMode: Mode;
+    if (draft.kind === 'RECT') {
+      nextMode = 'quick';
+      next.widthCm = String(Math.round(draft.body.width * 100));
+      next.depthCm = String(Math.round(draft.body.depth * 100));
+      next.quickOpenings = openings;
+      setDraftStructures({
+        items: body.structures ?? [],
+        mode: 'quick',
+        polygon: [
+          [0, 0],
+          [draft.body.width, 0],
+          [draft.body.width, draft.body.depth],
+          [0, draft.body.depth],
+        ],
+      });
+    } else {
+      nextMode = 'freeform';
+      next.points = draft.body.floorPolygon;
+      next.closed = true;
+      next.freeformOpenings = openings;
+      setDraftStructures({
+        items: body.structures ?? [],
+        mode: 'freeform',
+        polygon: draft.body.floorPolygon,
+      });
+    }
+    setMode(nextMode);
+    setName(next.name);
+    setCeilingCm(next.ceilingCm);
+    setWidthCm(next.widthCm);
+    setDepthCm(next.depthCm);
+    setQuickOpenings(next.quickOpenings);
+    setPoints(next.points);
+    setClosed(next.closed);
+    setFreeformOpenings(next.freeformOpenings);
+    setSelectedEdge(undefined);
+    setServerEdges([]);
+    setError(undefined);
+    setFieldError('');
+    setFilledSignature(
+      JSON.stringify([
+        nextMode,
+        next.name,
+        next.ceilingCm,
+        next.widthCm,
+        next.depthCm,
+        next.quickOpenings,
+        next.points,
+        next.closed,
+        next.freeformOpenings,
+      ]),
+    );
   };
 
   const handleGridClick = (event: MouseEvent<SVGSVGElement>) => {
@@ -280,12 +380,14 @@ export function RoomConfiguratorPage() {
               width,
               depth,
               openings: quickOpenings.map(openingInput),
+              ...(structureState.items.length > 0 ? { structures: structureState.items } : {}),
             })
           : await createPolygon.mutateAsync({
               name: name.trim(),
               ceilingHeight: ceiling,
               floorPolygon: normalizedPoints,
               openings: freeformOpenings.map(openingInput),
+              ...(structureState.items.length > 0 ? { structures: structureState.items } : {}),
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
       navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
@@ -302,6 +404,15 @@ export function RoomConfiguratorPage() {
   return (
     <section className="mx-auto max-w-4xl pb-4">
       <PageHeader title={t('rooms.configurator.title')} back="/rooms/new" />
+      {aiEnabled && (
+        <AiRoomDraftCard
+          autoFocus={search.get('ai') === '1'}
+          dirty={formSignature !== filledSignature}
+          onApply={applyDraft}
+          structures={structureState.items}
+          droppedStructures={structureState.dropped}
+        />
+      )}
       <div
         className="mb-4 flex gap-2"
         role="tablist"
