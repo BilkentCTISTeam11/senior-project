@@ -66,7 +66,8 @@ export function EditorPage() {
 
   const doSave = async (autosave = false) => {
     const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId || save.isPending) return;
+    // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
+    if (s.readOnly || !s.scene || !s.designId || save.isPending || s.aiPhase === 'pending') return;
     setSaveError(null);
     try {
       const result = await save.mutateAsync({
@@ -89,16 +90,17 @@ export function EditorPage() {
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
   const dirty = useEditorStore((s) => s.dirty);
   const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const aiPhase = useEditorStore((s) => s.aiPhase);
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && dirty && lastChangeAt)
+    if (!store.readOnly && dirty && lastChangeAt && aiPhase !== 'pending')
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, lastChangeAt]);
+  }, [dirty, lastChangeAt, aiPhase]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)

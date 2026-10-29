@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
+import { purgeAllResume } from '../editor/ai/aiResume';
 import i18n from '../i18n';
 import { useAuthStore } from './auth.store';
 
@@ -189,6 +190,8 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST', body: {} }),
     onSettled: () => {
+      // AI-06: a stored AI request belongs to the signed-in user and must not outlive the session.
+      purgeAllResume();
       clear();
       qc.clear();
     },

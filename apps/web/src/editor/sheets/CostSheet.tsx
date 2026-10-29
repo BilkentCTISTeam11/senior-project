@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type PricedProduct, summarizeCost } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
+import { costOf } from '../costOf';
 import { useEditorStore } from '../editor.store';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
@@ -17,24 +17,7 @@ export function useCostSummary() {
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;
-    const priced = new Map<string, PricedProduct>();
-    for (const p of Object.values(products)) {
-      priced.set(p.id, {
-        surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
-        opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
-        productId: p.id,
-        name: p.name,
-        price: p.price,
-        currency: p.currency,
-        vendor: p.vendor,
-        variants: p.variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          priceDelta: v.priceDelta,
-        })),
-      });
-    }
-    return summarizeCost(scene, priced, room ?? undefined);
+    return costOf(scene, products, room);
   }, [scene, products, room, publicCost]);
 }
 

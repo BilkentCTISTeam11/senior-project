@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type SceneDocument } from '@keyif/scene-schema';
+import { buildProposeBody, formProblems, EMPTY_FORM, newRequestKey, parseProposal, sameBody, submitBlockers } from './ai.api';
+import { clone, fixture, proposalOf } from './aiTestKit';
+
+const KEY = /^[\x21-\x7e]{1,128}$/;
+const form = { ...EMPTY_FORM, brief: '  Sade   bir oda  ', max: 50_000, min: 10_000 };
+const scene = fixture.request.scene;
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('newRequestKey', () => {
+  it('matches the server pattern with and without crypto.randomUUID', () => {
+    expect(newRequestKey()).toMatch(KEY);
+    vi.stubGlobal('crypto', {});
+    const key = newRequestKey();
+    expect(key).toMatch(KEY);
+    expect(key.startsWith('ai-')).toBe(true);
+  });
+});
+
+describe('buildProposeBody', () => {
+  const build = (patch = {}, s: SceneDocument = scene) =>
+    buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene: s, form: { ...form, ...patch } });
+
+  it('always carries the editor scene and a normalised brief', () => {
+    const body = build();
+    expect(body).toMatchObject({ requestKey: 'k1', baseVersion: 3, brief: 'Sade bir oda', priceBand: { min: 10_000, max: 50_000 }, mode: 'FULL_ROOM' });
+    expect(body.scene).toEqual(scene);
+    expect(Object.isFrozen(body)).toBe(true);
+  });
+
+  it('allowMoveManual only with PLACE_ONLY and consent; pins only when filled (max 12)', () => {
+    expect(build({ mode: 'PLACE_ONLY', moveConsent: true }).allowMoveManual).toBe(true);
+    expect('allowMoveManual' in build({ mode: 'PLACE_ONLY', moveConsent: false })).toBe(false);
+    expect('allowMoveManual' in build({ mode: 'FULL_ROOM', moveConsent: true })).toBe(false);
+    expect('pinnedProductIds' in build()).toBe(false);
+    const pins = Array.from({ length: 15 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    expect(build({ mode: 'PLACE_ONLY', pins }).pinnedProductIds).toHaveLength(12);
+  });
+
+  it('sameBody ignores only the key', () => {
+    expect(sameBody(build(), buildProposeBody({ requestKey: 'k2', baseVersion: 3, scene, form }))).toBe(true);
+    expect(sameBody(build(), build({ brief: 'başka' }))).toBe(false);
+    expect(sameBody(build(), buildProposeBody({ requestKey: 'k1', baseVersion: 4, scene, form }))).toBe(false);
+  });
+
+  it('the largest allowed scene (200 items, 150 captured edits) stays under 90 kB', () => {
+    const item = scene.items[0]!;
+    const big: SceneDocument = {
+      ...scene,
+      items: Array.from({ length: 200 }, (_, i) => ({ ...item, id: `item-${i}-${'x'.repeat(20)}`, productId: '00000000-0000-4000-8000-000000000001' })),
+      capturedEdits: Array.from({ length: 150 }, (_, i) => ({
+        capturedId: `captured-${i}-${'y'.repeat(16)}`, hidden: true, colorHex: '#aabbcc', move: { dx: 0.123456, dz: 0.654321, dRotationY: 0.5 },
+      })),
+    };
+    expect(JSON.stringify(build({}, big)).length).toBeLessThan(90_000);
+  });
+});
+
+describe('form rules', () => {
+  it('flags an empty brief, a missing or zero budget and min above max', () => {
+    expect(formProblems(EMPTY_FORM)).toEqual(['BRIEF', 'BAND_MAX']);
+    expect(formProblems({ ...form, max: 0 })).toContain('BAND_MAX');
+    expect(formProblems({ ...form, max: 5_000, min: 9_000 })).toEqual(['BAND_ORDER']);
+    expect(formProblems(form)).toEqual([]);
+  });
+
+  it('PLACE_ONLY needs consent and 1..64 items; pins lift that; drafts block', () => {
+    const place = { ...form, mode: 'PLACE_ONLY' as const };
+    expect(submitBlockers(place, { itemCount: 3, hasDrafts: false })).toEqual(['CONSENT']);
+    expect(submitBlockers({ ...place, moveConsent: true }, { itemCount: 3, hasDrafts: false })).toEqual([]);
+    expect(submitBlockers({ ...place, moveConsent: true }, { itemCount: 0, hasDrafts: false })).toEqual(['NO_ITEMS']);
+    expect(submitBlockers({ ...place, moveConsent: true }, { itemCount: 65, hasDrafts: false })).toEqual(['TOO_MANY']);
+    expect(submitBlockers({ ...place, pins: ['p'] }, { itemCount: 0, hasDrafts: false })).toEqual([]);
+    expect(submitBlockers(form, { itemCount: 3, hasDrafts: true })).toEqual(['DRAFTS']);
+  });
+});
+
+describe('parseProposal (contract fixture)', () => {
+  it('parses the response with and without slots[].target', () => {
+    const full = proposalOf();
+    expect(full.slots.filter((s) => s.status === 'FINISH').every((s) => s.target !== undefined)).toBe(true);
+    expect(full.slots.find((s) => s.slotId === 's7')?.target).toBeUndefined();
+    const old = proposalOf('withoutTarget');
+    expect(old.slots.every((s) => s.target === undefined)).toBe(true);
+  });
+
+  it('keeps a null unit price and rejects a broken body', () => {
+    const raw = clone(fixture.response) as { slots: { unitPrice: number | null }[] };
+    raw.slots[0]!.unitPrice = null;
+    expect(parseProposal(raw)?.slots[0]?.unitPrice).toBeNull();
+    expect(parseProposal({ ...raw, scene: { nope: true } })).toBeNull();
+    expect(parseProposal(null)).toBeNull();
+  });
+});

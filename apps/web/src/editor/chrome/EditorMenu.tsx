@@ -101,7 +101,7 @@ function RoomNameField({ roomId }: { roomId: string }) {
  * It holds a text field, so it is a disclosure (button + `aria-expanded` + a plain group), not an
  * ARIA menu: everything in it stays in the Tab order and Escape returns focus to the button.
  */
-export function EditorMenu({ onShare }: { onShare?: () => void }) {
+export function EditorMenu({ onShare, shareDisabled = false }: { onShare?: () => void; shareDisabled?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -155,7 +155,7 @@ export function EditorMenu({ onShare }: { onShare?: () => void }) {
             </label>
             {roomId && <RoomNameField key={roomId} roomId={roomId} />}
             <HiddenCapturedList />
-            {onShare && <button type="button" className={itemClass} onClick={() => { setOpen(false); trigger.current?.focus(); onShare(); }}><Share2 className="size-4 text-ink-500" aria-hidden />{t('editor.share')}</button>}
+            {onShare && <button type="button" disabled={shareDisabled} className={`${itemClass} disabled:cursor-not-allowed disabled:opacity-40`} onClick={() => { setOpen(false); trigger.current?.focus(); onShare(); }}><Share2 className="size-4 text-ink-500" aria-hidden />{t('editor.share')}</button>}
             <Link to="/rooms" className={itemClass}>
               <ChevronLeft className="size-4 text-ink-500" aria-hidden />
               {t('editor.backToRooms')}

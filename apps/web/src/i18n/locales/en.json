@@ -3252,6 +3252,244 @@
       "change": "Change",
       "affectsDesigns_one": "This changes the 1 design of this room.",
       "affectsDesigns_other": "This changes all {{count}} designs of this room."
+    },
+    "ai": {
+      "open": "AI assistant",
+      "title": "Design with AI",
+      "waiting": "Waiting for the AI proposal",
+      "allowance": "Proposals left this month: {{n}}",
+      "allowanceOf": "Proposals left this month: {{n}} / {{total}}",
+      "costLine": "Each successful proposal uses 1 credit; nothing is charged on an error.",
+      "promise": "Nothing changes before you apply.",
+      "submit": "Propose",
+      "brief": {
+        "label": "Describe your room",
+        "placeholder": "E.g. a calm, warm-toned living room with a comfy sofa and a reading corner.",
+        "counter": "{{count}} / {{max}}"
+      },
+      "examples": [
+        "A calm and airy living room",
+        "A warm bedroom with a study corner",
+        "A colourful, safe playroom for kids"
+      ],
+      "band": {
+        "title": "Budget for the products to add",
+        "max": "At most (TL)",
+        "min": "At least (TL, optional)",
+        "existing": "Products already in the room ({{amount}}) are not part of this budget"
+      },
+      "form": {
+        "briefRequired": "Describe the room briefly.",
+        "bandRequired": "Enter a budget.",
+        "bandOrder": "The minimum cannot be above the maximum."
+      },
+      "progress": {
+        "read": "Reading your room and request…",
+        "pick": "Choosing products…",
+        "place": "Working out the layout…",
+        "slow": "Taking a little longer, up to 1 minute…",
+        "long": "Still working. The result is kept even if you close the panel.",
+        "retry": "Connection lost, retrying the same request…",
+        "busy": "The first request is still running, waiting…",
+        "elapsed": "Elapsed: about {{s}} s",
+        "closePanel": "Close the panel and keep working in the background"
+      },
+      "groups": {
+        "floor": "Floor",
+        "walls": "Walls",
+        "baseboard": "Baseboard",
+        "ceiling": "Ceiling",
+        "openings": "Doors and windows",
+        "lighting": "Lighting",
+        "furniture": "Furniture",
+        "appliances": "Appliances and devices",
+        "textiles": "Textiles and decor",
+        "curtains": "Curtains",
+        "moved": "Your moved items",
+        "picked": "Chosen, not placed",
+        "unplaced": "Could not be added",
+        "finishes": "Finishes"
+      },
+      "rows": {
+        "baseboard": "Baseboard: {{color}}, {{cm}} cm",
+        "lightPreset": "Light mode: {{preset}}",
+        "opening": "Wall {{wall}} · {{type}}",
+        "items": "{{count}} items"
+      },
+      "lightPreset": {
+        "DAYLIGHT": "Daylight",
+        "WARM_EVENING": "Warm evening",
+        "COOL_WHITE": "Cool white",
+        "DIM": "Dim"
+      },
+      "reason": {
+        "STYLE_MATCH": "Matches the style",
+        "COLOUR_MATCH": "Matches the colour",
+        "SIZE_FIT": "Fits the size",
+        "PRICE_FIT": "Fits the price",
+        "MATERIAL": "Material",
+        "COMPLEMENTS": "Complements"
+      },
+      "pinned": "Your chosen product",
+      "noPrice": "no price",
+      "noPriceNote": "Products without a price are left out of the totals.",
+      "unplaced": {
+        "NO_FIT": "No room for it",
+        "BLOCKED": "Overlaps another item or a door",
+        "WALKWAY_BLOCKED": "Blocks the walkway",
+        "SEARCH_LIMIT": "No suitable spot found",
+        "NO_SUPPORT": "Nothing to put it on",
+        "NO_WINDOW": "The room has no window",
+        "NO_WALL": "No suitable wall",
+        "NO_MATCH": "No suitable product in this budget",
+        "NO_USABLE_ASSET": "No product with a 3D model",
+        "NOT_SELECTED": "The AI found no suitable product",
+        "OVER_BUDGET": "Over budget",
+        "STALE_PRODUCT": "The product changed meanwhile",
+        "QUOTA_ITEMS": "Left out because of the plan's item limit",
+        "generic": "Could not be placed"
+      },
+      "groupOff": "Remove all",
+      "groupOn": "Add all",
+      "mode": {
+        "title": "What should it do?",
+        "fullRoom": "Full room",
+        "fullRoomHint": "Your existing items are not touched.",
+        "placeOnly": "Place only",
+        "placeOnlyHint": "Rearranges existing items (if you allow it).",
+        "pickOnly": "Pick only",
+        "pickOnlyHint": "Finishes are applied, furniture and other products are only listed."
+      },
+      "consent": {
+        "switch": "Rearrange my items too",
+        "text": "The position of {{n}} items in your room may change. Items are not deleted or replaced; you can undo in one step. Items the AI added can always be rearranged.",
+        "yes": "Yes, allow it",
+        "no": "Cancel",
+        "none": "No items to rearrange in your room",
+        "tooMany": "At most 64 items can be rearranged"
+      },
+      "pins": {
+        "count": "{{n}} chosen products will be placed",
+        "limit": "The first 12 products will be placed"
+      },
+      "drafts": "Save or discard your structure edits first",
+      "resume": {
+        "banner": "There is an unfinished proposal. Fetch it (free, no extra charge).",
+        "fetch": "Fetch",
+        "later": "Fetch later",
+        "retry": "Try again",
+        "drift": "The scene changed after the proposal",
+        "replayed": "The previous proposal was fetched; you were not charged again."
+      },
+      "confirm": {
+        "discard": "The proposal will be deleted; the allowance is not refunded.",
+        "again": "A new proposal uses 1 credit ({{n}} left).",
+        "placeAll": "A new proposal uses 1 credit ({{n}} left). The products you chose will be placed."
+      },
+      "upsell": {
+        "empty": "You have used this month's proposals. Premium has {{n}} per month.",
+        "emptyPremium": "Try again when your credits renew.",
+        "noPlan": "The AI assistant is not in your plan.",
+        "cta": "See plans"
+      },
+      "preview": {
+        "banner": "Preview — not applied yet",
+        "planChip": "Plan view (fast)"
+      },
+      "pill": {
+        "pending": "Preparing a proposal…",
+        "review": "Preview · Apply · Cancel"
+      },
+      "loadingProducts": "Loading product details…",
+      "productsFailed": "Product details could not be loaded.",
+      "belowMin": "The proposal stayed below the minimum; you can ask again.",
+      "downgrades": "{{count}} products were swapped for cheaper options to fit the budget: {{names}}",
+      "unlit": "{{count}} lamps are dim because of the lighting budget",
+      "repairSkipped": "Layout improvement was skipped; some products could not be placed.",
+      "quotaItems": "Your plan allows at most {{limit}} items in this design; remove {{n}} items.",
+      "totals": {
+        "proposed": "Proposed: {{added}} · Budget: {{budget}}",
+        "design": "Design total: {{total}}",
+        "footnote": "At current catalogue prices",
+        "over": "Over budget by {{amount}}"
+      },
+      "apply": "Apply",
+      "discard": "Discard",
+      "again": "Propose again",
+      "applied": "Proposal applied: {{items}} items, {{finishes}} finishes.",
+      "undo": "Undo",
+      "add": "Add",
+      "placeAll": "Place them all",
+      "newProposal": "New proposal",
+      "nothingSelected": "Nothing is selected",
+      "productsMissing": "Product information is missing",
+      "swapFailed": "The change could not be applied",
+      "blocked": "This cannot be applied as it is",
+      "alternatives": {
+        "button": "Suggest another",
+        "more": "More",
+        "swapped": "Replaced · undo",
+        "noFit": "Does not fit here",
+        "none": "No other option found.",
+        "delta": "{{amount}}",
+        "overBudget": "Over budget by {{amount}}",
+        "error": "No other suggestion is available right now.",
+        "noTarget": "No alternatives for this proposal."
+      },
+      "error": {
+        "renew": "Request again",
+        "edit": "Edit",
+        "back": "OK",
+        "setBudget": "Set budget to {{min}}"
+      },
+      "errors": {
+        "NETWORK": "Connection lost. Retrying the same request; you are not charged twice.",
+        "UNREADABLE": "The proposal could not be read. Try fetching it again; you are not charged again.",
+        "VALIDATION_FAILED": "Check the budget and the description.",
+        "NOTHING_TO_PLACE": "Nothing to place. Enable \"Rearrange my items too\".",
+        "SCENE_INVALID": "The design could not be read. Reload the page.",
+        "SCENE_ROOM_MISMATCH": "The design could not be read. Reload the page.",
+        "AI_PROPOSAL_INVALID": "Something went wrong. Try again later.",
+        "PAYLOAD_TOO_LARGE": "The request is too large. Remove some items and retry.",
+        "FEATURE_NOT_IN_PLAN": "The AI assistant is not in your plan.",
+        "NOT_FOUND": "Design not found.",
+        "VERSION_CONFLICT": "This design was changed elsewhere.",
+        "VERSION_CONFLICT_REFRESH": "The design changed; request the proposal again with the current design.",
+        "AI_IDEMPOTENCY_CONFLICT": "The request clashed. Try again.",
+        "AI_BUSY": "Another AI request of yours is running. Try again when it finishes.",
+        "AI_DAILY_LIMIT": "You reached today's attempt limit ({{limit}} per day, failed attempts count). Try tomorrow.",
+        "AI_USER_BUDGET_EXCEEDED": "You reached this month's AI usage limit. Try next month.",
+        "AI_RATE_LIMITED": "Too many requests. Wait a moment and retry.",
+        "RATE_LIMITED": "Too many requests. Wait a moment and retry.",
+        "AI_ABORTED": "The request was cut short. Try again.",
+        "AI_REFUSAL": "I could not make a proposal from this description. Rephrase it.",
+        "AI_INPUT_TOO_LARGE": "Too much input. Shorten it and retry.",
+        "AI_OUTPUT_FAILED": "The AI could not give a valid answer. You were not charged.",
+        "AI_TIMEOUT": "The answer took too long. You were not charged; try again.",
+        "AI_UNAVAILABLE": "The AI is not responding. Try again later.",
+        "AI_NOT_CONFIGURED": "The AI is not responding. Try again later.",
+        "AI_BUDGET_EXCEEDED": "The AI assistant is paused for this month.",
+        "AI_INTERNAL": "Something went wrong. Try again later."
+      },
+      "quota": {
+        "ai_propose": "You have used this month's proposals.",
+        "design_place": "This design is at your plan's item limit ({{limit}}). Remove an item or upgrade your plan."
+      },
+      "proposalFailed": {
+        "BASELINE_BLOCKED": "Your design has overlapping items; fix them first (red warnings in the editor).",
+        "PINNED_UNUSABLE": "\"{{name}}\" cannot be used by the AI ({{reason}}).",
+        "PINNED_OVER_BUDGET": "Your chosen products exceed the budget ({{pinnedTotal}}). Raise the budget.",
+        "TOO_MANY_ITEMS": "Too many items to rearrange (max 64).",
+        "BUDGET_TOO_LOW": "This budget cannot cover the essentials. At least {{min}} is needed.",
+        "NO_CANDIDATES": "No suitable products. Raise the budget or change the description.",
+        "NOTHING_PLACED": "Nothing could be placed. The room may be tight or the budget only covered finishes.",
+        "TOO_LARGE": "The proposal could not be prepared. You were not charged; try again.",
+        "SAVE_RULES": "The proposal could not be prepared. You were not charged; try again.",
+        "RETRIES_EXHAUSTED": "The proposal could not be prepared. You were not charged; try again.",
+        "COST_CAP": "The proposal could not be prepared. You were not charged; try again.",
+        "WALL_TIME": "The proposal took too long. You were not charged; try again.",
+        "generic": "The proposal could not be prepared. You were not charged; try again."
+      }
     }
   },
   "messages": {

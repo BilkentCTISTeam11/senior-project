@@ -1,0 +1,183 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * AI-06 editor panel on the phone project only (Pixel 7). No model call and no cost: `propose`, `alternatives`, `accept`
+ * and the product batch are answered by `page.route` with the contract fixture. Canvas drags cannot be driven here
+ * (see curtain.spec.ts), so placement itself is covered by the store tests; this spec drives the DOM.
+ */
+const fixture = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../src/editor/ai/__fixtures__/proposal.full-room.json', import.meta.url)), 'utf8'),
+) as { products: unknown[]; response: Record<string, any> };
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const SOFA_ALT = '00000000-0000-4000-8000-000000000007';
+
+test.beforeEach(({}, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'AI-06 runs on the Pixel 7 project only');
+});
+
+async function setup(page: Page) {
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'AI Panel Test', email: `ai-panel-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = (await registration.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  // Same geometry as the fixture room (5 x 4 m, 2.7 m ceiling); the fixture's window and door are left out of the response below.
+  const room = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: { name: 'AI room', ceilingHeight: 2.7, width: 5, depth: 4, openings: [] },
+  });
+  expect(room.ok()).toBeTruthy();
+  const { id: roomId } = (await room.json()) as { id: string };
+  const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'AI design' } });
+  expect(design.ok()).toBeTruthy();
+  const { id: designId } = (await design.json()) as { id: string };
+  await page.goto('/');
+  await page.evaluate(
+    (token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })),
+    accessToken,
+  );
+  return { designId, roomId };
+}
+
+function proposalFor(designId: string, roomId: string) {
+  const response = structuredClone(fixture.response);
+  response.designId = designId;
+  response.scene.roomId = roomId;
+  // The real room has no window or door: leave out their finishes, the curtain and its rail.
+  response.slots = response.slots.filter((s: { slotId: string }) => !['s5', 's6', 's11'].includes(s.slotId));
+  response.aiItemIds = response.aiItemIds.filter((id: string) => id !== 'item-ai-curtain');
+  response.scene.items = response.scene.items.filter((i: { id: string }) => i.id !== 'item-ai-curtain');
+  response.scene.openings = [];
+  delete response.scene.curtainRails;
+  return response;
+}
+
+async function mockAi(page: Page, designId: string, roomId: string, options: { delayMs?: number } = {}) {
+  const calls = { propose: 0, alternatives: 0, accept: [] as unknown[] };
+  await page.route('**/api/v1/products/batch**', (route: Route) => route.fulfill({ json: fixture.products }));
+  await page.route(`**/api/v1/designs/${designId}/ai/propose`, async (route) => {
+    calls.propose += 1;
+    if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+    await route.fulfill({ json: proposalFor(designId, roomId) });
+  });
+  await page.route(`**/api/v1/designs/${designId}/ai/alternatives`, async (route) => {
+    calls.alternatives += 1;
+    await route.fulfill({ json: { alternatives: [{ productId: SOFA_ALT, unitPrice: 8500 }], more: false } });
+  });
+  await page.route(`**/api/v1/designs/${designId}/ai/accept`, async (route) => {
+    calls.accept.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true } });
+  });
+  return calls;
+}
+
+async function openAndPropose(page: Page, designId: string) {
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByTestId('ai-fab').click();
+  await expect(page.getByTestId('ai-sheet')).toBeVisible();
+  await page.getByLabel(/Odanı anlat/).fill('Sade ve sıcak bir oturma odası');
+  await page.getByLabel(/En çok/).fill('60000');
+  await page.getByTestId('ai-submit').click();
+}
+
+test('the rail button opens the form; the sheet is modal while the form is shown', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { designId, roomId } = await setup(page);
+  await mockAi(page, designId, roomId);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await expect(page.getByTestId('ai-fab')).toBeVisible();
+  await page.getByTestId('ai-fab').click();
+  await expect(page.getByTestId('ai-sheet')).toBeVisible();
+  await expect(page.getByTestId('ai-allowance')).toContainText('Bu ay kalan öneri hakkı');
+  await expect(page.getByTestId('ai-submit')).toBeVisible();
+});
+
+test('pending, review, toggling, preview banner, Uygula (one undo step) and the accept call', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId, roomId } = await setup(page);
+  const calls = await mockAi(page, designId, roomId, { delayMs: 1500 });
+  await openAndPropose(page, designId);
+
+  // Pending: progress text, the save pill stays disabled.
+  await expect(page.getByTestId('ai-pending')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+
+  // Review: groups, the preview banner, a modeless sheet (no dim layer) with the footer inside the viewport.
+  await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
+  for (const slot of ['s1', 's7', 's8']) await expect(page.getByTestId(`ai-review-row-${slot}`)).toBeVisible();
+  await expect(page.getByTestId('ai-preview-banner')).toHaveText('Önizleme — henüz uygulanmadı');
+  await expect(page.getByTestId('ai-sheet').locator('button.absolute.inset-0')).toHaveCount(0);
+  const viewport = page.viewportSize()!;
+  const box = (await page.getByTestId('ai-apply').boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+
+  // Toggling an item changes the proposed total.
+  const total = page.getByTestId('ai-total');
+  const before = await total.textContent();
+  await page.getByTestId('ai-switch-s7').click();
+  await expect(total).not.toHaveText(before!);
+  await page.getByTestId('ai-switch-s7').click();
+  await expect(total).toHaveText(before!);
+
+  // Uygula: the proposal is applied, accept is called once with the counts, one undo restores the scene.
+  await page.getByTestId('ai-apply').click();
+  await expect(page.getByTestId('ai-applied')).toContainText('Öneri uygulandı');
+  await expect.poll(() => calls.accept.length).toBe(1);
+  expect((calls.accept[0] as { applied: { itemCount: number } }).applied.itemCount).toBe(4);
+  const running = page.getByTestId('running-total');
+  const applied = await running.textContent();
+  await page.getByTestId('ai-undo').click();
+  await expect(running).not.toHaveText(applied!);
+});
+
+test('"Başka öner" shows a card for the sofa and choosing it changes the total', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId, roomId } = await setup(page);
+  const calls = await mockAi(page, designId, roomId);
+  await openAndPropose(page, designId);
+  await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
+  const total = page.getByTestId('ai-total');
+  const before = await total.textContent();
+  await page.getByTestId('ai-alt-btn-s7').click();
+  await expect(page.getByTestId(`ai-alt-${SOFA_ALT}`)).toBeVisible();
+  expect(calls.alternatives).toBe(1);
+  await page.getByTestId(`ai-alt-${SOFA_ALT}`).click();
+  await expect(total).not.toHaveText(before!);
+});
+
+test('allowance 0 shows the upsell instead of the button', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { designId, roomId } = await setup(page);
+  await mockAi(page, designId, roomId);
+  await page.route('**/api/v1/users/me', async (route) => {
+    const response = await route.fetch();
+    const me = (await response.json()) as { entitlements: Record<string, unknown> };
+    me.entitlements.aiAllowanceRemaining = 0;
+    await route.fulfill({ response, json: me });
+  });
+  await page.goto(`/editor/${designId}`);
+  await page.getByTestId('ai-fab').click();
+  await expect(page.getByTestId('ai-upsell')).toBeVisible();
+  await expect(page.getByTestId('ai-submit')).toHaveCount(0);
+});
+
+for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
+  test(`the review footer is inside the viewport at ${size.width} x ${size.height}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(size);
+    const { designId, roomId } = await setup(page);
+    await mockAi(page, designId, roomId);
+    await openAndPropose(page, designId);
+    await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
+    const box = (await page.getByTestId('ai-apply').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    await expect(page.getByTestId('ai-sheet').locator('button.absolute.inset-0')).toHaveCount(0);
+  });
+}

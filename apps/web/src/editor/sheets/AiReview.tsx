@@ -1,0 +1,486 @@
+import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { formatPrice } from '../../catalog/catalog.api';
+import { useMe } from '../../auth/auth.api';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { Chip } from '../../components/ui/Chip';
+import { showToast } from '../../components/ui/Toast';
+import { cn } from '../../lib/cn';
+import { isTouchFirst } from '../../lib/device';
+import { costOf } from '../costOf';
+import { type EditorProduct } from '../editor.api';
+import { useEditorStore } from '../editor.store';
+import { issueText } from '../issues';
+import { materialByKey } from '../materials';
+import { useAiStore } from '../ai/ai.store';
+import {
+  type GroupKey,
+  isRowOn,
+  type ReviewRow,
+  rowTotal,
+  setGroupOn,
+  setItemOn,
+  setRowOn,
+} from '../ai/aiReview';
+import { newBlockIssues, newWarningIssues } from '../ai/mergeProposal';
+import { AiAlternatives } from './AiAlternatives';
+import { useAiAllowance } from './AiUpsell';
+
+const NOTE_MAX = 80;
+
+type T = (key: string, options?: Record<string, unknown>) => string;
+
+function productOf(row: ReviewRow, products: Record<string, EditorProduct>, swapped: string | undefined) {
+  return products[swapped ?? row.productId ?? ''];
+}
+
+/** Everything the review needs from the stores, computed once per render. */
+function useReviewFigures() {
+  const proposal = useAiStore((s) => s.proposal)!;
+  const selection = useAiStore((s) => s.selection);
+  const previewScene = useAiStore((s) => s.previewScene);
+  const previewValidation = useAiStore((s) => s.previewValidation);
+  const scene = useEditorStore((s) => s.scene)!;
+  const room = useEditorStore((s) => s.room);
+  const products = useEditorStore((s) => s.products);
+  const validation = useEditorStore((s) => s.validation);
+  const me = usePlacementLimit();
+  return useMemo(() => {
+    const merged = previewScene ?? scene;
+    const current = costOf(scene, products, room);
+    const next = previewScene ? costOf(previewScene, products, room) : current;
+    const added = Math.round(next.total - current.total);
+    const blocks = previewValidation ? newBlockIssues(validation, previewValidation) : [];
+    const warnings = previewValidation ? newWarningIssues(validation, previewValidation) : [];
+    const overQuota = me !== null && merged.items.length > me ? merged.items.length - me : 0;
+    return { merged, current, next, added, blocks, warnings, overQuota, limit: me, bandMax: proposal.band.max, selection };
+  }, [previewScene, previewValidation, scene, room, products, validation, me, proposal, selection]);
+}
+
+function usePlacementLimit(): number | null {
+  const me = useMe();
+  return me.data?.entitlements.placementsPerDesign.limit ?? null;
+}
+
+function rowLabel(
+  t: T,
+  row: ReviewRow,
+  product: EditorProduct | undefined,
+  board: { key: string; height: number } | undefined,
+  preset: string,
+): string {
+  switch (row.kind) {
+    case 'baseboard':
+      return t('editor.ai.rows.baseboard', {
+        color: board ? t(`editor.materials.${materialByKey(board.key).nameKey}`) : '',
+        cm: board ? Math.round(board.height * 100) : 0,
+      });
+    case 'lightPreset':
+      return t('editor.ai.rows.lightPreset', { preset: t(`editor.ai.lightPreset.${preset}`, { defaultValue: preset }) });
+    case 'finishes':
+      return t('editor.ai.groups.finishes');
+    default:
+      return product?.name ?? row.slot?.category ?? '';
+  }
+}
+
+function RowView({ row }: { row: ReviewRow }) {
+  const { t } = useTranslation();
+  const selection = useAiStore((s) => s.selection);
+  const setSelection = useAiStore((s) => s.setSelection);
+  const proposal = useAiStore((s) => s.proposal)!;
+  const alt = useAiStore((s) => s.alts[row.id]);
+  const loadAlternatives = useAiStore((s) => s.loadAlternatives);
+  const products = useEditorStore((s) => s.products);
+  const [open, setOpen] = useState(false);
+  const swap = selection.swaps[row.id]?.productId;
+  const product = productOf(row, products, swap);
+  const on = isRowOn(row, selection);
+  const unavailable = row.kind === 'slot' && product?.available === false;
+  const label = rowLabel(t, row, product, proposal.scene.baseboard, proposal.scene.lighting.preset);
+  const variant = !swap && row.slot?.variantId ? product?.variants.find((v) => v.id === row.slot!.variantId)?.name : undefined;
+  const price = swap && product ? product.price : row.unitPrice;
+  const total = swap && product ? product.price * (row.itemIds.length || 1) : rowTotal(row, selection);
+  const note = row.slot?.rationale?.note?.slice(0, NOTE_MAX);
+  const reason = row.slot?.rationale?.reason;
+  const multi = row.itemIds.length > 1;
+  const subtitle = (() => {
+    if (row.kind !== 'slot' && row.kind !== 'moved') return null;
+    if (row.group === 'walls') return row.wall === 'all' ? t('editor.allWalls') : t('editor.wallN', { n: (row.wall as number) + 1 });
+    if (row.group === 'openings')
+      return t('editor.ai.rows.opening', {
+        wall: row.openingWall !== undefined ? row.openingWall + 1 : '',
+        type: t(`editor.openingTypes.${row.openingType ?? 'OPENING'}`),
+      });
+    return null;
+  })();
+  return (
+    <li data-testid={`ai-review-row-${row.id}`} className="rounded-xl bg-white p-2.5 ring-1 ring-ink-200">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={label}
+          disabled={unavailable}
+          data-testid={`ai-switch-${row.id}`}
+          onClick={() => setSelection(setRowOn(selection, row, !on))}
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center"
+        >
+          <span className={cn('relative block h-7 w-12 rounded-full transition-colors', on ? 'bg-emerald-500' : 'bg-ink-300')}>
+            <span className={cn('absolute top-0.5 size-6 rounded-full bg-white shadow transition-all', on ? 'left-[22px]' : 'left-0.5')} />
+          </span>
+        </button>
+        <span className="size-10 shrink-0 overflow-hidden rounded-md bg-ink-100">
+          {product?.thumbnailUrl && <img src={product.thumbnailUrl} alt="" className="size-full object-cover" />}
+        </span>
+        <div className={cn('min-w-0 flex-1', !on && 'opacity-50')}>
+          <p className={cn('truncate text-sm font-medium text-ink-950', unavailable && 'line-through')}>{label}</p>
+          {(subtitle || variant) && (
+            <p className="truncate text-xs text-ink-500">{[subtitle, variant].filter(Boolean).join(' · ')}</p>
+          )}
+          {row.slot && row.group !== 'walls' && row.group !== 'openings' && (
+            <p className="truncate text-xs text-ink-500">{row.slot.category}</p>
+          )}
+        </div>
+        <div className="shrink-0 text-right text-xs text-ink-700">
+          {row.kind === 'slot' || row.kind === 'moved' ? (
+            price === null ? (
+              <span>{t('editor.ai.noPrice')}</span>
+            ) : (
+              <>
+                <span className="block font-medium">{formatPrice(price)}</span>
+                {row.itemIds.length > 1 && total !== null && (
+                  <span className="block text-ink-500">× {row.itemIds.length}</span>
+                )}
+              </>
+            )
+          ) : null}
+        </div>
+      </div>
+      {(reason && reason !== 'OTHER') || note || row.pinned || swap ? (
+        <div className="mt-1.5 space-y-1 pl-14">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {row.pinned && (
+              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600">
+                {t('editor.ai.pinned')}
+              </span>
+            )}
+            {reason && reason !== 'OTHER' && (
+              <span className="rounded-full bg-ink-100 px-2 py-0.5 text-[11px] font-medium text-ink-700">
+                {t(`editor.ai.reason.${reason}`)}
+              </span>
+            )}
+            {swap && (
+              <button
+                type="button"
+                className="min-h-8 text-[11px] font-medium text-emerald-600 underline"
+                onClick={() => useAiStore.getState().chooseAlternative(row.id, null)}
+              >
+                {t('editor.ai.alternatives.swapped')}
+              </button>
+            )}
+          </div>
+          {note && <p className="text-xs text-ink-500">{note}</p>}
+        </div>
+      ) : null}
+      {multi && (
+        <div className="pl-14">
+          <button
+            type="button"
+            className="flex min-h-11 items-center gap-1 text-xs font-medium text-ink-700"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+            {t('editor.ai.rows.items', { count: row.itemIds.length })}
+          </button>
+          {open && (
+            <ul className="space-y-1">
+              {row.itemIds.map((id, index) => {
+                const itemOn = !selection.removedItems.has(id) && !selection.removedSlots.has(row.id);
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={itemOn}
+                      aria-label={`${label} ${index + 1}`}
+                      onClick={() => setSelection(setItemOn(selection, row, id, !itemOn))}
+                      className="flex min-h-11 w-full items-center gap-3 text-left text-sm"
+                    >
+                      <span className={cn('relative block h-6 w-10 shrink-0 rounded-full', itemOn ? 'bg-emerald-500' : 'bg-ink-300')}>
+                        <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', itemOn ? 'left-[18px]' : 'left-0.5')} />
+                      </span>
+                      {label} · {index + 1}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+      {row.swappable && on && (
+        <div className="pl-14">
+          <button
+            type="button"
+            className="min-h-11 text-sm font-medium text-emerald-600"
+            disabled={alt?.status === 'loading'}
+            data-testid={`ai-alt-btn-${row.id}`}
+            onClick={() => (alt ? useAiStore.getState().closeAlternatives(row.id) : void loadAlternatives(row.id))}
+          >
+            {t('editor.ai.alternatives.button')}
+          </button>
+        </div>
+      )}
+      <AiAlternatives row={row} />
+    </li>
+  );
+}
+
+function GroupView({ groupKey, rows }: { groupKey: GroupKey; rows: ReviewRow[] }) {
+  const { t } = useTranslation();
+  const selection = useAiStore((s) => s.selection);
+  const setSelection = useAiStore((s) => s.setSelection);
+  const allOn = rows.every((row) => isRowOn(row, selection));
+  const subtotal = rows.reduce((sum, row) => sum + (rowTotal(row, selection) ?? 0), 0);
+  return (
+    <section aria-label={t(`editor.ai.groups.${groupKey}`)} data-testid={`ai-group-${groupKey}`}>
+      <div className="mb-1.5 flex min-h-11 items-center gap-2">
+        <h3 className="flex-1 text-sm font-semibold text-ink-950">{t(`editor.ai.groups.${groupKey}`)}</h3>
+        {subtotal > 0 && <span className="text-xs text-ink-500">{formatPrice(subtotal)}</span>}
+        <button
+          type="button"
+          className="min-h-11 px-1 text-xs font-medium text-emerald-600"
+          onClick={() => setSelection(setGroupOn(selection, rows, !allOn))}
+        >
+          {allOn ? t('editor.ai.groupOff') : t('editor.ai.groupOn')}
+        </button>
+      </div>
+      <ul className="space-y-2">
+        {rows.map((row) => (
+          <RowView key={row.id} row={row} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The review: layers, totals, warnings and the sticky footer (review is the only state with a sticky footer). */
+export function AiReview() {
+  const { t } = useTranslation();
+  const status = useAiStore((s) => s.productsStatus);
+  const review = useAiStore((s) => s.review);
+  const proposal = useAiStore((s) => s.proposal);
+  if (!proposal) return null;
+  if (status === 'loading' || status === 'idle') {
+    return (
+      <p className="flex items-center gap-2 text-sm text-ink-700" role="status">
+        <Loader2 className="size-4 animate-spin" aria-hidden /> {t('editor.ai.loadingProducts')}
+      </p>
+    );
+  }
+  if (status === 'error' || !review) {
+    return (
+      <div className="space-y-3">
+        <Alert tone="danger">{t('editor.ai.productsFailed')}</Alert>
+        <Button type="button" className="min-h-11" onClick={() => useAiStore.getState().retryProducts()}>
+          {t('editor.ai.resume.retry')}
+        </Button>
+      </div>
+    );
+  }
+  return <ReviewBody />;
+}
+
+function ReviewBody() {
+  const { t } = useTranslation();
+  const proposal = useAiStore((s) => s.proposal)!;
+  const review = useAiStore((s) => s.review)!;
+  const replayed = useAiStore((s) => s.replayedNote);
+  const drift = useAiStore((s) => s.drift);
+  const previewError = useAiStore((s) => s.previewError);
+  const previewScene = useAiStore((s) => s.previewScene);
+  const previewValidation = useAiStore((s) => s.previewValidation);
+  const applySelected = useAiStore((s) => s.applySelected);
+  const discard = useAiStore((s) => s.discard);
+  const backToForm = useAiStore((s) => s.backToForm);
+  const products = useEditorStore((s) => s.products);
+  const mode = useEditorStore((s) => s.cameraMode);
+  const setCameraMode = useEditorStore((s) => s.setCameraMode);
+  const allowance = useAiAllowance();
+  const figures = useReviewFigures();
+  const [confirm, setConfirm] = useState<'discard' | 'again' | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
+
+  const { added, bandMax, blocks, warnings, overQuota, next } = figures;
+  const overBudget = added > bandMax;
+  const noneSelected = previewScene === null;
+  const pendingValidation = previewScene !== null && previewValidation === null;
+  const canApply = !noneSelected && !previewError && !pendingValidation && blocks.length === 0 && overQuota === 0;
+  const progress = bandMax > 0 ? Math.min(100, Math.max(0, (added / bandMax) * 100)) : 0;
+  const hasUnpriced = proposal.slots.some((s) => s.status !== 'UNPLACED' && s.productId && s.unitPrice === null);
+  const repairSkipped = proposal.warnings.some((w) => w.code === 'REPAIR_SKIPPED') && proposal.unplaced.length > 0;
+  const downgrades = proposal.band.downgrades
+    .map((d) => products[d.toProductId]?.name)
+    .filter((name): name is string => Boolean(name));
+
+  const apply = () => {
+    const result = applySelected();
+    if (!result.ok) {
+      setApplyError(result.reason);
+      return;
+    }
+    const applied = useAiStore.getState().applied;
+    showToast(t('editor.ai.applied', { items: applied?.itemCount ?? 0, finishes: applied?.finishCount ?? 0 }));
+  };
+
+  return (
+    <div className="space-y-4" data-testid="ai-review">
+      <header className="space-y-1.5">
+        <p className="text-[15px] font-semibold text-ink-950">{proposal.summary.title}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {proposal.summary.roomType && (
+            <span className="rounded-full bg-ink-100 px-2.5 py-1 text-xs text-ink-700">
+              {t(`roomType.${proposal.summary.roomType}`, { defaultValue: proposal.summary.roomType })}
+            </span>
+          )}
+          {proposal.summary.style.map((style) => (
+            <span key={style} className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-600">
+              {style}
+            </span>
+          ))}
+        </div>
+        {isTouchFirst() && (
+          <Chip active={mode === 'FLOOR_PLAN'} className="h-11" onClick={() => setCameraMode(mode === 'FLOOR_PLAN' ? 'ORBIT' : 'FLOOR_PLAN')}>
+            {t('editor.ai.preview.planChip')}
+          </Chip>
+        )}
+      </header>
+
+      {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
+      {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
+      {previewError && <Alert tone="danger">{t(previewError === 'products' ? 'editor.ai.productsMissing' : 'editor.ai.swapFailed')}</Alert>}
+      {proposal.band.belowMin && <Alert tone="warning">{t('editor.ai.belowMin')}</Alert>}
+      {downgrades.length > 0 && (
+        <Alert tone="info">{t('editor.ai.downgrades', { count: downgrades.length, names: downgrades.join(', ') })}</Alert>
+      )}
+
+      {review.groups.map((group) => (
+        <GroupView key={group.key} groupKey={group.key} rows={group.rows} />
+      ))}
+      {proposal.unlitFixtureItemIds.length > 0 && (
+        <p className="text-xs text-ink-500">{t('editor.ai.unlit', { count: proposal.unlitFixtureItemIds.length })}</p>
+      )}
+
+      {review.picked.length > 0 && (
+        <section data-testid="ai-group-picked">
+          <h3 className="mb-1.5 text-sm font-semibold text-ink-950">{t('editor.ai.groups.picked')}</h3>
+          <ul className="space-y-1.5">
+            {review.picked.map((row) => (
+              <li key={row.id} className="flex items-center gap-3 rounded-xl bg-white p-2.5 text-sm ring-1 ring-ink-200" data-testid={`ai-review-row-${row.id}`}>
+                <span className="min-w-0 flex-1 truncate">{products[row.productId ?? '']?.name ?? row.slot?.category}</span>
+                <span className="text-xs text-ink-500">{row.unitPrice === null ? t('editor.ai.noPrice') : formatPrice(row.unitPrice)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {review.unplaced.length > 0 && (
+        <section data-testid="ai-group-unplaced">
+          <h3 className="mb-1.5 text-sm font-semibold text-ink-950">{t('editor.ai.groups.unplaced')}</h3>
+          <ul className="space-y-1 text-sm text-ink-700">
+            {review.unplaced.map((entry, index) => (
+              <li key={`${entry.slotId}-${entry.itemId ?? index}`}>
+                {entry.category} · {t(`editor.ai.unplaced.${entry.reason}`, { defaultValue: t('editor.ai.unplaced.generic') })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {repairSkipped && <p className="text-xs text-ink-500">{t('editor.ai.repairSkipped')}</p>}
+
+      {blocks.slice(0, 2).map((issue, index) => (
+        <Alert key={`b${index}`} tone="danger">
+          {issueText(t as never, issue)}
+        </Alert>
+      ))}
+      {warnings.slice(0, 3).map((issue, index) => (
+        <Alert key={`w${index}`} tone="warning">
+          {issueText(t as never, issue)}
+        </Alert>
+      ))}
+      {overQuota > 0 && (
+        <Alert tone="danger">{t('editor.ai.quotaItems', { limit: figures.limit, n: overQuota })}</Alert>
+      )}
+      {applyError && <Alert tone="danger">{t(applyError)}</Alert>}
+      {hasUnpriced && <p className="text-xs text-ink-500">{t('editor.ai.noPriceNote')}</p>}
+
+      <footer className="sticky -bottom-5 -mx-5 space-y-2 border-t border-ink-200 bg-ink-50 px-5 pb-5 pt-3" data-testid="ai-footer">
+        <div className="space-y-1">
+          <p className="text-sm text-ink-950" data-testid="ai-total">
+            {t('editor.ai.totals.proposed', { added: formatPrice(added), budget: formatPrice(bandMax) })}
+          </p>
+          <div className="h-1.5 overflow-hidden rounded-full bg-ink-200" aria-hidden>
+            <div className={cn('h-full', overBudget ? 'bg-warning-600' : 'bg-emerald-500')} style={{ width: `${progress}%` }} />
+          </div>
+          <p className="text-xs text-ink-500">
+            {t('editor.ai.totals.design', { total: formatPrice(next.total, next.currency) })} · {t('editor.ai.totals.footnote')}
+          </p>
+          {overBudget && (
+            <p className="text-xs font-medium text-warning-600" data-testid="ai-over-budget">
+              {t('editor.ai.totals.over', { amount: formatPrice(added - bandMax) })}
+            </p>
+          )}
+        </div>
+        {confirm === 'discard' && (
+          <Alert tone="warning">
+            <p>{t('editor.ai.confirm.discard')}</p>
+            <div className="mt-2 flex gap-2">
+              <Button type="button" size="sm" variant="danger" className="min-h-11" onClick={discard}>
+                {t('editor.ai.discard')}
+              </Button>
+              <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => setConfirm(null)}>
+                {t('editor.ai.consent.no')}
+              </Button>
+            </div>
+          </Alert>
+        )}
+        {confirm === 'again' && (
+          <Alert tone="warning">
+            <p>{t('editor.ai.confirm.again', { n: allowance.remaining })}</p>
+            <div className="mt-2 flex gap-2">
+              <Button type="button" size="sm" className="min-h-11" onClick={backToForm}>
+                {t('editor.ai.again')}
+              </Button>
+              <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => setConfirm(null)}>
+                {t('editor.ai.consent.no')}
+              </Button>
+            </div>
+          </Alert>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" className="min-h-11 flex-1" disabled={!canApply} onClick={apply} data-testid="ai-apply">
+            {t('editor.ai.apply')}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11"
+            data-testid="ai-discard"
+            onClick={() => (noneSelected ? discard() : setConfirm('discard'))}
+          >
+            {t('editor.ai.discard')}
+          </Button>
+          <Button type="button" variant="ghost" className="min-h-11" onClick={() => setConfirm('again')}>
+            {t('editor.ai.again')}
+          </Button>
+        </div>
+      </footer>
+    </div>
+  );
+}

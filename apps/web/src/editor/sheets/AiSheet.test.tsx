@@ -1,0 +1,399 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, ApiError } from '../../api/client';
+import type * as ClientModule from '../../api/client';
+import type * as EditorApiModule from '../editor.api';
+import type * as I18n from 'react-i18next';
+import { meQueryKey, type Me } from '../../auth/auth.api';
+import { useAuthStore } from '../../auth/auth.store';
+import { resetAiStoreForTests, useAiStore } from '../ai/ai.store';
+import { classifyAiError } from '../ai/aiErrors';
+import { fixture, loadFixture } from '../ai/aiTestKit';
+import { fetchProductsBatch } from '../editor.api';
+import { useEditorStore } from '../editor.store';
+import { AiPreviewBanner, AiSheet } from './AiSheet';
+import { AiError } from './AiError';
+
+vi.mock('../../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: vi.fn() }));
+vi.mock('../editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApiModule>()), fetchProductsBatch: vi.fn() }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof I18n>()),
+  useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key), i18n: { resolvedLanguage: 'tr' } }),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const apiMock = vi.mocked(api);
+const ai = () => useAiStore.getState();
+const editor = () => useEditorStore.getState();
+const err = (statusCode: number, code: string, details?: unknown) => new ApiError({ statusCode, code, message: 'x', details });
+const PRODUCT = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+interface RawProposal {
+  mode: string;
+  band: { max: number };
+  slots: { slotId: string; status: string; itemIds: string[]; rationale: { note: string | null } | null }[];
+  aiItemIds: string[];
+  scene: { items: { id: string }[] };
+}
+const proposal = (mutate?: (p: RawProposal) => void) => {
+  const p = structuredClone(fixture.response) as unknown as RawProposal;
+  mutate?.(p);
+  return p;
+};
+
+let root: Root;
+let host: HTMLDivElement;
+let client: QueryClient;
+const me = (remaining: number, aiEnabled = true, limit: number | null = null): Me =>
+  ({ id: 'u1', entitlements: { aiEnabled, aiAllowanceRemaining: remaining, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
+
+function render(onClose = vi.fn()) {
+  act(() => root.render(<QueryClientProvider client={client}><MemoryRouter><AiSheet onClose={onClose} /><AiPreviewBanner /></MemoryRouter></QueryClientProvider>));
+  return onClose;
+}
+const q = (selector: string) => host.querySelector<HTMLElement>(selector);
+const text = () => host.textContent ?? '';
+const byText = (value: string) => [...host.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === value);
+const click = (el: Element | null | undefined) => {
+  expect(el).toBeTruthy();
+  act(() => (el as HTMLElement).click());
+};
+const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+  act(() => {
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+const flush = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+function fill(brief = 'Sade bir oda', max = '60000') {
+  typeInto(host.querySelector('textarea')!, brief);
+  typeInto(host.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')[0]!, max);
+}
+async function toReview(mutate?: (p: RawProposal) => void) {
+  apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposal(mutate)));
+  ai().setForm({ brief: 'Sade bir oda', max: 60_000 });
+  act(() => {
+    ai().submit();
+  });
+  await flush();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  localStorage.clear();
+  apiMock.mockReset();
+  vi.mocked(fetchProductsBatch).mockResolvedValue(structuredClone(fixture.products));
+  useAuthStore.setState({ principal: { id: 'u1', email: 'u@x.test', role: 'END_USER' }, accessToken: 't' });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(meQueryKey, me(3));
+  client.setQueryData(['plans', 'END_USER'], [
+    { code: 'FREE', price: 0, aiEnabled: true, aiAllowance: 3 },
+    { code: 'PREMIUM', price: 99, aiEnabled: true, aiAllowance: 50 },
+  ]);
+  resetAiStoreForTests();
+  loadFixture();
+  ai().reset();
+  useEditorStore.setState({ sheet: 'ai', readOnly: false });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  client.clear();
+  resetAiStoreForTests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('form', () => {
+  it('shows the allowance and validates the brief and the budget', () => {
+    render();
+    expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowanceOf');
+    click(q('[data-testid="ai-submit"]'));
+    expect(text()).toContain('editor.ai.form.briefRequired');
+    expect(text()).toContain('editor.ai.form.bandRequired');
+    expect(apiMock).not.toHaveBeenCalled();
+    fill('Sade bir oda', '0');
+    click(q('[data-testid="ai-submit"]'));
+    expect(text()).toContain('editor.ai.form.bandRequired');
+    typeInto(host.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')[0]!, '5000');
+    typeInto(host.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')[1]!, '9000');
+    click(q('[data-testid="ai-submit"]'));
+    expect(text()).toContain('editor.ai.form.bandOrder');
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  it('"Öner" is in normal flow in the form (not sticky), and the close button is 44 px', () => {
+    render();
+    expect(q('[data-testid="ai-submit"]')!.closest('.sticky')).toBeNull();
+    expect(q('[data-testid="ai-sheet"] button[class*="size-11"]')).toBeTruthy();
+  });
+
+  it('PLACE_ONLY: disabled without a confirmed consent; the consent sets the flag only after "Evet"; no pin picker', () => {
+    render();
+    click(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]);
+    expect(q('[data-testid="ai-submit"]')).toHaveProperty('disabled', true);
+    click(q('[data-testid="ai-consent-switch"]'));
+    expect(text()).toContain('editor.ai.consent.text');
+    expect(ai().form.moveConsent).toBe(false);
+    click(byText('editor.ai.consent.yes'));
+    expect(ai().form.moveConsent).toBe(true);
+    expect(q('[data-testid="ai-submit"]')).toHaveProperty('disabled', false);
+    expect(text()).not.toContain('editor.catalog');
+    // a mode change resets the consent
+    click(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0]);
+    expect(ai().form.moveConsent).toBe(false);
+  });
+
+  it('PLACE_ONLY shows the inline text for 0 items and for more than 64', () => {
+    render();
+    click(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]);
+    const scene = editor().scene!;
+    act(() => useEditorStore.setState({ scene: { ...scene, items: [] } }));
+    expect(text()).toContain('editor.ai.consent.none');
+    act(() => useEditorStore.setState({ scene: { ...scene, items: Array.from({ length: 65 }, (_, i) => ({ ...scene.items[0]!, id: `i${i}` })) } }));
+    expect(text()).toContain('editor.ai.consent.tooMany');
+  });
+
+  it('"Hepsini yerleştirt" pins enable "Öner" without the consent and travel as pinnedProductIds (max 12)', async () => {
+    const pins = Array.from({ length: 14 }, (_, i) => PRODUCT(100 + i));
+    act(() => ai().setForm({ brief: 'Yerleştir', max: 10_000, mode: 'PLACE_ONLY', pins: pins.slice(0, 12) }));
+    render();
+    expect(q('[data-testid="ai-pins"]')).toBeTruthy();
+    expect(q('[data-testid="ai-submit"]')).toHaveProperty('disabled', false);
+    apiMock.mockReturnValue(new Promise(() => {}));
+    click(q('[data-testid="ai-submit"]'));
+    await flush();
+    const body = (apiMock.mock.calls[0]![1] as { body: Record<string, unknown> }).body;
+    expect(body.pinnedProductIds).toHaveLength(12);
+    expect('allowMoveManual' in body).toBe(false);
+  });
+
+  it('"Öner" is disabled while structure drafts exist', () => {
+    render();
+    act(() => useEditorStore.setState({ structureDrafts: [] }));
+    expect(q('[data-testid="ai-submit"]')).toHaveProperty('disabled', true);
+    expect(text()).toContain('editor.ai.drafts');
+  });
+
+  it('allowance 0 shows the upsell instead of the button; no plan shows the plan text', () => {
+    client.setQueryData(meQueryKey, me(0));
+    render();
+    expect(q('[data-testid="ai-upsell"]')).toBeTruthy();
+    expect(q('[data-testid="ai-submit"]')).toBeNull();
+    client.setQueryData(meQueryKey, me(0, false));
+    render();
+    expect(text()).toContain('editor.ai.upsell.noPlan');
+  });
+
+  it('the resume banner shows only for the entry of the signed-in user', () => {
+    const body = structuredClone(fixture.request);
+    localStorage.setItem('keyif.ai.pending.v1.u1.design-1', JSON.stringify({ userId: 'u1', requestKey: 'k', body, sentAt: Date.now() }));
+    localStorage.setItem('keyif.ai.pending.v1.u2.design-1', JSON.stringify({ userId: 'u2', requestKey: 'k2', body, sentAt: Date.now() }));
+    render();
+    act(() => ai().refreshResume());
+    expect(q('[data-testid="ai-resume"]')).toBeTruthy();
+    useAuthStore.setState({ principal: { id: 'u3', email: 'x', role: 'END_USER' } });
+    act(() => ai().refreshResume());
+    expect(q('[data-testid="ai-resume"]')).toBeNull();
+  });
+});
+
+describe('pending', () => {
+  it('shows progress text; "Paneli kapat" closes the panel only; "Sonra getir" appears from the second send', async () => {
+    apiMock.mockRejectedValue(new TypeError('offline'));
+    ai().setForm({ brief: 'x', max: 1000 });
+    const onClose = render();
+    act(() => {
+      ai().submit();
+    });
+    await flush();
+    expect(q('[data-testid="ai-pending"]')!.textContent).toContain('editor.ai.progress.retry');
+    expect(q('[data-testid="ai-later"]')).toBeNull();
+    click(byText('editor.ai.progress.closePanel'));
+    expect(onClose).toHaveBeenCalled();
+    expect(ai().phase).toBe('pending');
+    expect(editor().aiPhase).toBe('pending');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(q('[data-testid="ai-later"]')).toBeTruthy();
+    expect(q('[data-testid="ai-sheet"]')!.querySelector('.sticky')).toBeNull();
+  });
+});
+
+describe('review', () => {
+  it('lists the groups, updates the total per toggle and shows the preview banner with text only', async () => {
+    render();
+    await toReview();
+    expect(q('[data-testid="ai-review"]')).toBeTruthy();
+    for (const slot of ['s1', 's7', 's11', 'baseboard']) expect(q(`[data-testid="ai-review-row-${slot}"]`), slot).toBeTruthy();
+    const before = q('[data-testid="ai-total"]')!.textContent;
+    click(q('[data-testid="ai-switch-s7"]'));
+    expect(q('[data-testid="ai-total"]')!.textContent).not.toBe(before);
+    expect(ai().selection.removedSlots.has('s7')).toBe(true);
+    const banner = q('[data-testid="ai-preview-banner"]')!;
+    expect(banner.textContent).toBe('editor.ai.preview.banner');
+    expect(banner.querySelector('button, a')).toBeNull();
+    expect(q('[data-testid="ai-footer"]')!.className).toContain('sticky');
+    expect(q('[data-testid="ai-sheet"]')!.className).toContain('pointer-events-none');
+    expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeNull(); // no dim layer
+  });
+
+  it('renders a rationale note as plain text', async () => {
+    render();
+    await toReview((p) => {
+      p.slots[6]!.rationale!.note = '<img src=x onerror=alert(1)>';
+    });
+    expect(q('[data-testid="ai-review-row-s7"]')!.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(host.querySelector('img[onerror]')).toBeNull();
+  });
+
+  it('PICKED rows have no "Ekle" during review, but in the applied state "Ekle" adds a MANUAL item', async () => {
+    render();
+    await toReview((p) => {
+      p.mode = 'PICK_ONLY';
+      p.slots = p.slots.map((s) => (s.slotId === 's8' ? { ...s, status: 'PICKED', itemIds: [] } : s));
+      p.aiItemIds = p.aiItemIds.filter((id) => id !== 'item-ai-table');
+      p.scene.items = p.scene.items.filter((i) => i.id !== 'item-ai-table');
+    });
+    expect(q('[data-testid="ai-group-picked"]')).toBeTruthy();
+    expect(byText('editor.ai.add')).toBeUndefined();
+    click(q('[data-testid="ai-apply"]'));
+    expect(ai().phase).toBe('applied');
+    const add = q('[data-testid="ai-add-s8"]');
+    click(add);
+    const added = editor().scene!.items.find((i) => i.productId === PRODUCT(2));
+    expect(added?.origin).toBe('MANUAL');
+    expect(q('[data-testid="ai-place-all"]')).toBeTruthy();
+    click(q('[data-testid="ai-place-all"]'));
+    expect(text()).toContain('editor.ai.confirm.placeAll');
+    click(q('[data-testid="ai-place-all-confirm"]'));
+    expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', pins: [PRODUCT(2)], moveConsent: false });
+  });
+
+  it('Uygula applies once and then calls accept with the applied counts', async () => {
+    render();
+    await toReview();
+    const apply = vi.spyOn(editor(), 'applyAiProposal');
+    expect(q('[data-testid="ai-apply"]')).toHaveProperty('disabled', false);
+    click(q('[data-testid="ai-apply"]'));
+    await flush();
+    expect(editor().past).toHaveLength(1);
+    expect(apply).not.toHaveBeenCalledTimes(2);
+    const accept = apiMock.mock.calls.filter(([path]) => String(path).endsWith('/accept'));
+    expect(accept).toHaveLength(1);
+    expect((accept[0]![1] as { body: { applied: { itemCount: number } } }).body.applied.itemCount).toBe(5);
+    expect(q('[data-testid="ai-applied"]')).toBeTruthy();
+    click(q('[data-testid="ai-undo"]'));
+    expect(editor().scene).toEqual(fixture.request.scene);
+  });
+
+  it('Uygula is disabled on a BLOCK and on the item quota, and a saved design (version bump) does not block it', async () => {
+    client.setQueryData(meQueryKey, me(3, true, 3));
+    render();
+    await toReview();
+    expect(text()).toContain('editor.ai.quotaItems');
+    expect(q('[data-testid="ai-apply"]')).toHaveProperty('disabled', true);
+    client.setQueryData(meQueryKey, me(3, true, null));
+    act(() => editor().markSaved(4, editor().scene!));
+    expect(editor().version).toBe(4);
+    expect(q('[data-testid="ai-apply"]')).toHaveProperty('disabled', false);
+    // a BLOCK in the merged preview
+    act(() => {
+      const sofa = ai().previewScene!.items.find((i) => i.id === 'item-ai-sofa')!;
+      const clash = { ...ai().previewScene!, items: ai().previewScene!.items.map((i) => (i.id === 'item-ai-table' ? { ...i, position: { ...sofa.position } } : i)) };
+      useAiStore.setState({ previewScene: clash, previewValidation: { issues: [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: ['a', 'b'], message: 'overlap' }], clearances: [] } as never });
+    });
+    expect(q('[data-testid="ai-apply"]')).toHaveProperty('disabled', true);
+  });
+
+  it('"Başka öner" shows trial-swapped cards, a non-fitting card is disabled, choosing one changes the total', async () => {
+    render();
+    apiMock.mockImplementation(async (path, options) => {
+      if (String(path).endsWith('/alternatives')) {
+        const slotId = (options as { body: { slotId: string } }).body.slotId;
+        return slotId === 's7'
+          ? { alternatives: [{ productId: PRODUCT(7), unitPrice: 8500 }, { productId: PRODUCT(5), unitPrice: 900 }], more: false }
+          : { alternatives: [{ productId: PRODUCT(14), unitPrice: 380 }], more: false };
+      }
+      return proposal();
+    });
+    ai().setForm({ brief: 'x', max: 60_000 });
+    act(() => {
+      ai().submit();
+    });
+    await flush();
+    const before = q('[data-testid="ai-total"]')!.textContent;
+    click(q('[data-testid="ai-alt-btn-s7"]'));
+    await flush();
+    expect(q(`[data-testid="ai-alt-${PRODUCT(7)}"]`)).toHaveProperty('disabled', false);
+    expect(q(`[data-testid="ai-alt-${PRODUCT(5)}"]`)).toHaveProperty('disabled', true);
+    expect(text()).toContain('editor.ai.alternatives.noFit');
+    click(q(`[data-testid="ai-alt-${PRODUCT(7)}"]`));
+    expect(q('[data-testid="ai-total"]')!.textContent).not.toBe(before);
+    expect(text()).toContain('editor.ai.alternatives.swapped');
+    click(q('[data-testid="ai-alt-btn-s1"]'));
+    await flush();
+    const surface = apiMock.mock.calls.filter(([path]) => String(path).endsWith('/alternatives')).at(-1)!;
+    expect('maxUnitPrice' in (surface[1] as { body: object }).body).toBe(false);
+  });
+
+  it('"Bütçeyi X TL aşıyor" shows whenever the added total is above the band', async () => {
+    render();
+    await toReview((p) => {
+      p.band.max = 1000;
+    });
+    expect(q('[data-testid="ai-over-budget"]')).toBeTruthy();
+    expect(q('[data-testid="ai-apply"]')).toHaveProperty('disabled', false);
+  });
+});
+
+describe('error view', () => {
+  const show = (error: unknown, version = 3) => {
+    const klass = classifyAiError(error, version);
+    act(() => {
+      useAiStore.setState({ phase: 'error', error: { klass, error } });
+    });
+    render();
+    return klass;
+  };
+  it.each([
+    [new TypeError('offline'), 'editor.ai.errors.NETWORK', 'ai-retry'],
+    [err(400, 'VALIDATION_FAILED'), 'editor.ai.errors.VALIDATION_FAILED', 'ai-back'],
+    [err(409, 'VERSION_CONFLICT', { currentVersion: 3 }), 'editor.ai.errors.VERSION_CONFLICT_REFRESH', 'ai-renew'],
+    [err(502, 'AI_OUTPUT_FAILED'), 'editor.ai.errors.AI_OUTPUT_FAILED', 'ai-retry'],
+    [err(429, 'AI_DAILY_LIMIT', { limit: 10 }), 'editor.ai.errors.AI_DAILY_LIMIT', 'ai-back'],
+    [err(403, 'QUOTA_EXCEEDED', { action: 'ai.propose' }), 'editor.ai.quota.ai_propose', 'ai-upsell'],
+    [err(422, 'AI_PROPOSAL_FAILED', { reason: 'BUDGET_TOO_LOW', minimumTotal: 9000 }), 'editor.ai.proposalFailed.BUDGET_TOO_LOW', 'ai-back'],
+  ])('renders the copy and the action for %#', (error, copy, hook) => {
+    show(error);
+    expect(text()).toContain(copy);
+    expect(q(`[data-testid="${hook}"]`)).toBeTruthy();
+  });
+
+  it('an unknown outcome offers "Sonra getir" and the editor is unlocked', () => {
+    show(new TypeError('offline'));
+    expect(q('[data-testid="ai-later"]')).toBeTruthy();
+    expect(editor().aiPhase).toBe('idle');
+  });
+});
+
+describe('AiError', () => {
+  it('renders nothing without a failure', () => {
+    act(() => root.render(<QueryClientProvider client={client}><MemoryRouter><AiError /></MemoryRouter></QueryClientProvider>));
+    expect(q('[data-testid="ai-error"]')).toBeNull();
+  });
+});

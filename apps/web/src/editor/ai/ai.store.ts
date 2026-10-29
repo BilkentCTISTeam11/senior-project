@@ -1,0 +1,760 @@
+import { type QueryClient } from '@tanstack/react-query';
+import { type SceneDocument } from '@keyif/scene-schema';
+import { type ValidationResult } from '@keyif/scene-engine';
+import { create } from 'zustand';
+import { isApiError } from '../../api/client';
+import { type Me, meQueryKey } from '../../auth/auth.api';
+import { useAuthStore } from '../../auth/auth.store';
+import { costOf } from '../costOf';
+import { fetchProductsBatch } from '../editor.api';
+import { useEditorStore, validateEditorScene } from '../editor.store';
+import { editorProductIds } from '../surfaceProducts';
+import {
+  acceptRequest,
+  alternativesRequest,
+  buildProposeBody,
+  deepFreeze,
+  EMPTY_FORM,
+  newRequestKey,
+  parseProposal,
+  PIN_MAX,
+  proposeRequest,
+  type ProposeForm,
+  sameBody,
+  submitBlockers,
+} from './ai.api';
+import {
+  type AiProposal,
+  type AiSelection,
+  type ProposeBody,
+} from './ai.types';
+import { aiErrorView, classifyAiError, type AiErrorClass } from './aiErrors';
+import {
+  buildReview,
+  initialSelection,
+  type ReviewModel,
+  type ReviewRow,
+  setSwap,
+} from './aiReview';
+import { deleteResume, readResume, type ResumeEntry, writeResume } from './aiResume';
+import { AiMergeError, mergeAiProposal, newBlockIssues, sameJson } from './mergeProposal';
+
+export { aiErrorView };
+
+/** At most this many sends in any rolling window; the route throttle is 5 per minute and also counts replays. */
+export const SEND_BUDGET = 4;
+export const BUDGET_WINDOW_MS = 60_000;
+/** Offsets (from the first send of a round) of the automatic resends after an unknown outcome. */
+export const AUTO_OFFSETS_MS = [0, 5_000, 20_000, 40_000] as const;
+export const BUSY_WAIT_MS = 15_000;
+export const BUSY_MAX_MS = 120_000;
+/** Server deadline is 60 s plus solve and finalize. */
+export const CLIENT_TIMEOUT_MS = 90_000;
+/** Validation of a phone-sized preview is debounced; desktops validate at once. */
+export const VALIDATION_DEBOUNCE_MS = 150;
+
+export type AiPanelPhase = 'idle' | 'pending' | 'review' | 'error' | 'applied';
+
+export interface AiRequest {
+  designId: string;
+  requestKey: string;
+  body: ProposeBody;
+  sentAt: number;
+  attempts: number;
+}
+
+export interface AltCard {
+  productId: string;
+  unitPrice: number;
+  /** Cost change of the whole merged preview if this card is chosen. */
+  deltaTry: number | null;
+  fits: boolean;
+  overBudget: boolean;
+}
+export interface AltState {
+  status: 'loading' | 'ready' | 'error';
+  cards: AltCard[];
+  seen: string[];
+  more: boolean;
+  noTarget: boolean;
+}
+
+export interface AppliedInfo {
+  itemCount: number;
+  finishCount: number;
+  itemIds: string[];
+  totalTry: number;
+  /** PICK_ONLY object rows, offered with "Ekle" after the apply. */
+  picked: ReviewRow[];
+  /** The scene right after the apply commit; "Geri al" shows only while it is still the current one. */
+  scene: SceneDocument;
+}
+
+export interface AiState {
+  designId: string | null;
+  phase: AiPanelPhase;
+  form: ProposeForm;
+  request: AiRequest | null;
+  /** `retry` = resending the same request, `busy` = waiting for our own running request. */
+  pendingNote: 'none' | 'retry' | 'busy';
+  /** When the current round started (for the progress text). */
+  pendingSince: number;
+  error: { klass: AiErrorClass; error: unknown } | null;
+  proposal: AiProposal | null;
+  /** The proposal was fetched from a stored receipt (nothing was charged this time). */
+  replayedNote: boolean;
+  productsStatus: 'idle' | 'loading' | 'ready' | 'error';
+  review: ReviewModel | null;
+  selection: AiSelection;
+  previewScene: SceneDocument | null;
+  previewValidation: ValidationResult | null;
+  previewError: 'swap' | 'products' | null;
+  /** The scene changed after the request was built (a resumed request). */
+  drift: boolean;
+  resume: ResumeEntry | null;
+  applied: AppliedInfo | null;
+  alts: Record<string, AltState>;
+  /** "Hepsini yerleştirt" is waiting in the applied view for its confirmation. */
+
+  setForm: (patch: Partial<ProposeForm>) => void;
+  refreshResume: () => void;
+  submit: () => boolean;
+  fetchResume: () => void;
+  retrySame: () => void;
+  renew: () => void;
+  later: () => void;
+  backToForm: () => void;
+  discard: () => void;
+  retryProducts: () => void;
+  setSelection: (next: AiSelection) => void;
+  applySelected: () => { ok: true } | { ok: false; reason: string };
+  loadAlternatives: (rowId: string, more?: boolean) => Promise<void>;
+  chooseAlternative: (rowId: string, productId: string | null) => void;
+  closeAlternatives: (rowId: string) => void;
+  placePicked: () => void;
+  reset: () => void;
+  /** A suspended WebView came back: bring a waiting resend forward (never beyond the send budget). */
+  pokeSchedule: () => void;
+}
+
+// ───────────────────────────── module state (not reactive) ─────────────────────────────
+
+let queryClient: QueryClient | null = null;
+let controller: AbortController | null = null;
+let attemptId = 0;
+let sendTimes: number[] = [];
+let timer: ReturnType<typeof setTimeout> | null = null;
+let scheduledAt: number | null = null;
+let roundStart = 0;
+let validationTimer: ReturnType<typeof setTimeout> | null = null;
+let productsRun = 0;
+
+export const bindAiQueryClient = (qc: QueryClient | null) => {
+  queryClient = qc;
+};
+
+const userId = () => useAuthStore.getState().principal?.id ?? null;
+const editor = () => useEditorStore.getState();
+
+function initialState(designId: string | null): Pick<
+  AiState,
+  | 'designId' | 'phase' | 'form' | 'request' | 'pendingNote' | 'pendingSince' | 'error' | 'proposal' | 'replayedNote' | 'productsStatus'
+  | 'review' | 'selection' | 'previewScene' | 'previewValidation' | 'previewError' | 'drift' | 'resume' | 'applied' | 'alts'
+> {
+  return {
+    designId,
+    phase: 'idle',
+    form: EMPTY_FORM,
+    request: null,
+    pendingNote: 'none',
+    pendingSince: 0,
+    error: null,
+    proposal: null,
+    replayedNote: false,
+    productsStatus: 'idle',
+    review: null,
+    selection: { removedSlots: new Set(), removedItems: new Set(), skipBaseboard: false, skipLightPreset: false, swaps: {} },
+    previewScene: null,
+    previewValidation: null,
+    previewError: null,
+    drift: false,
+    resume: null,
+    applied: null,
+    alts: {},
+  };
+}
+
+function clearTimers() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  scheduledAt = null;
+  if (validationTimer) clearTimeout(validationTimer);
+  validationTimer = null;
+}
+
+/** Aborts the running fetch and makes its settlement a no-op. */
+function supersede() {
+  attemptId += 1;
+  controller?.abort();
+  controller = null;
+}
+
+function isTouch(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: none), (pointer: coarse)').matches
+    : false;
+}
+
+/** When the next send may go out without more than `SEND_BUDGET` in the last rolling minute. */
+export function budgetFreeAt(now: number): number {
+  const recent = sendTimes.filter((t) => t > now - BUDGET_WINDOW_MS);
+  return recent.length < SEND_BUDGET ? now : recent[recent.length - SEND_BUDGET]! + BUDGET_WINDOW_MS;
+}
+
+export const useAiStore = create<AiState>()((set, get) => {
+  // ── sending ──
+
+  const schedule = (at: number) => {
+    if (timer) clearTimeout(timer);
+    const target = Math.max(at, budgetFreeAt(Date.now()));
+    scheduledAt = target;
+    timer = setTimeout(() => {
+      timer = null;
+      scheduledAt = null;
+      void send();
+    }, Math.max(0, target - Date.now()));
+  };
+
+  const showError = (klass: AiErrorClass, error: unknown) => {
+    clearTimers();
+    const req = get().request;
+    const dropKey = klass.code === 'VERSION_CONFLICT' || klass.code === 'AI_IDEMPOTENCY_CONFLICT';
+    const keepEntry = klass.kind !== 'definitive' || klass.action === 'retry';
+    if (!keepEntry && req) deleteResume(userId(), req.designId);
+    editor().setAiPhase('idle');
+    set({
+      phase: 'error',
+      error: { klass, error },
+      pendingNote: 'none',
+      ...(dropKey ? { request: null } : {}),
+    });
+    if (keepEntry) get().refreshResume();
+  };
+
+  const applyAllowance = (remaining: number) => {
+    if (!queryClient) return;
+    queryClient.setQueryData<Me>(meQueryKey, (me) =>
+      me ? { ...me, entitlements: { ...me.entitlements, aiAllowanceRemaining: remaining } } : me,
+    );
+    void queryClient.invalidateQueries({ queryKey: meQueryKey });
+  };
+
+  const onUnknown = (klass: AiErrorClass, error: unknown) => {
+    const req = get().request;
+    if (!req) return;
+    const now = Date.now();
+    const sends = req.attempts;
+    if (klass.code === 'AI_BUSY' && sends >= 2) {
+      // Our own earlier request is still running on the server: wait for it, within the send budget.
+      if (now - roundStart > BUSY_MAX_MS) return showError(klass, error);
+      set({ pendingNote: 'busy' });
+      return schedule(now + BUSY_WAIT_MS);
+    }
+    const offset = AUTO_OFFSETS_MS[sends];
+    if (offset === undefined) return showError(klass, error);
+    set({ pendingNote: 'retry' });
+    schedule(Math.max(now, roundStart + offset));
+  };
+
+  const send = async () => {
+    const req = get().request;
+    if (!req || get().phase !== 'pending') return;
+    controller?.abort();
+    const ctrl = new AbortController();
+    controller = ctrl;
+    const id = ++attemptId;
+    sendTimes = [...sendTimes.filter((t) => t > Date.now() - BUDGET_WINDOW_MS), Date.now()];
+    set({ request: { ...req, attempts: req.attempts + 1 } });
+    const timeout = setTimeout(() => ctrl.abort(), CLIENT_TIMEOUT_MS);
+    let raw: unknown;
+    try {
+      raw = await proposeRequest(req.designId, req.body, ctrl.signal);
+    } catch (error) {
+      clearTimeout(timeout);
+      if (id !== attemptId) return; // superseded: only the latest attempt's settlement counts
+      const klass = classifyAiError(error, editor().version);
+      if (klass.kind === 'unknown') onUnknown(klass, error);
+      else showError(klass, error);
+      return;
+    }
+    clearTimeout(timeout);
+    if (id !== attemptId) return;
+    onSuccess(raw, req);
+  };
+
+  const onSuccess = (raw: unknown, req: AiRequest) => {
+    const proposal = parseProposal(raw);
+    if (!proposal) return showError({ kind: 'display', code: 'UNREADABLE', status: 200, action: 'retry' }, null);
+    if (proposal.designId !== req.designId || editor().designId !== req.designId) {
+      // A result for another design is only ever kept in the resume entry (already written).
+      return get().reset();
+    }
+    clearTimers();
+    applyAllowance(proposal.allowance.remaining);
+    editor().setAiPhase('review');
+    set({
+      phase: 'review',
+      proposal,
+      replayedNote: proposal.replayed,
+      error: null,
+      pendingNote: 'none',
+      productsStatus: 'loading',
+      review: null,
+      alts: {},
+      applied: null,
+    });
+    void loadProducts();
+  };
+
+  const loadProducts = async () => {
+    const { proposal } = get();
+    const room = editor().room;
+    if (!proposal || !room) return;
+    const run = ++productsRun;
+    const ids = new Set<string>(editorProductIds(proposal.scene, room));
+    for (const slot of proposal.slots) if (slot.productId) ids.add(slot.productId);
+    for (const d of proposal.band.downgrades) ids.add(d.toProductId);
+    try {
+      const products = await fetchProductsBatch([...ids]);
+      if (run !== productsRun || get().proposal !== proposal) return;
+      editor().addProducts(products);
+      initReview();
+    } catch {
+      if (run !== productsRun) return;
+      set({ productsStatus: 'error' });
+    }
+  };
+
+  const allowMoveOf = (req: AiRequest | null) =>
+    req?.body.mode === 'PLACE_ONLY' && req.body.allowMoveManual === true;
+
+  const initReview = () => {
+    const { proposal, request } = get();
+    const { scene, room, products } = editor();
+    if (!proposal || !scene || !room) return;
+    const review = buildReview({ proposal, current: scene, room, allowMove: allowMoveOf(request), products });
+    const baseline = request?.body.scene ?? null;
+    set({
+      productsStatus: 'ready',
+      review,
+      selection: initialSelection(review, { current: scene, products, baseline }),
+      drift: baseline ? !sameJson(baseline, scene) : false,
+    });
+    recomputePreview();
+  };
+
+  // ── preview ──
+
+  const mergeWith = (selection: AiSelection): SceneDocument | null => {
+    const { proposal, request } = get();
+    const { scene, room, products } = editor();
+    if (!proposal || !scene || !room) return null;
+    return mergeAiProposal({
+      current: scene,
+      proposal,
+      selection,
+      room,
+      products,
+      allowMove: allowMoveOf(request),
+      baseline: request?.body.scene,
+    });
+  };
+
+  const validate = (merged: SceneDocument): ValidationResult | null => {
+    const { room, products, validationBaseline, surfaceValidationBaseline } = editor();
+    return room ? validateEditorScene(room, merged, products, validationBaseline, surfaceValidationBaseline) : null;
+  };
+
+  const recomputePreview = () => {
+    if (validationTimer) clearTimeout(validationTimer);
+    validationTimer = null;
+    const { phase, selection } = get();
+    if (phase !== 'review') return;
+    let merged: SceneDocument | null;
+    try {
+      merged = mergeWith(selection);
+    } catch (error) {
+      set({ previewScene: null, previewValidation: null, previewError: error instanceof AiMergeError && error.code === 'PRODUCT_MISSING' ? 'products' : 'swap' });
+      editor().setAiPreview(null, null);
+      return;
+    }
+    if (merged === null || merged === editor().scene) {
+      set({ previewScene: null, previewValidation: null, previewError: null });
+      editor().setAiPreview(null, null);
+      return;
+    }
+    const scene: SceneDocument = merged;
+    set({ previewScene: scene, previewError: null });
+    const run = () => {
+      validationTimer = null;
+      if (get().previewScene !== scene) return;
+      const validation = validate(scene);
+      set({ previewValidation: validation });
+      editor().setAiPreview(scene, validation);
+    };
+    // Validation is the heavy part (the walkway check): phones wait for the toggling to settle.
+    if (isTouch()) {
+      set({ previewValidation: null });
+      editor().setAiPreview(scene, null);
+      validationTimer = setTimeout(run, VALIDATION_DEBOUNCE_MS);
+    } else run();
+  };
+
+  // ── a request ──
+
+  const start = (request: AiRequest, options: { persist: boolean }) => {
+    supersede();
+    clearTimers();
+    roundStart = Date.now();
+    editor().setAiPhase('pending');
+    set({
+      phase: 'pending',
+      request,
+      pendingSince: roundStart,
+      error: null,
+      pendingNote: 'none',
+      proposal: null,
+      review: null,
+      previewScene: null,
+      previewValidation: null,
+      previewError: null,
+      productsStatus: 'idle',
+      alts: {},
+      applied: null,
+      replayedNote: false,
+      drift: false,
+    });
+    const user = userId();
+    if (options.persist && user) writeResume(user, request.designId, { userId: user, requestKey: request.requestKey, body: request.body, sentAt: request.sentAt });
+    schedule(Date.now());
+  };
+
+  return {
+    ...initialState(null),
+
+    setForm: (patch) =>
+      set((s) => {
+        const modeChanged = patch.mode !== undefined && patch.mode !== s.form.mode;
+        return {
+          form: {
+            ...s.form,
+            // Consent and the internal pins are per request and per mode.
+            ...(modeChanged ? { moveConsent: false, pins: [] } : {}),
+            ...patch,
+          },
+        };
+      }),
+
+    refreshResume: () => {
+      const user = userId();
+      const designId = editor().designId;
+      set({ resume: user && designId ? readResume(user, designId) : null });
+    },
+
+    submit: () => {
+      const s = get();
+      const ed = editor();
+      if (s.phase === 'pending' || ed.aiPhase !== 'idle' || ed.readOnly || !ed.scene || !ed.designId) return false;
+      const blockers = submitBlockers(s.form, {
+        itemCount: ed.scene.items.length,
+        hasDrafts: ed.structureDrafts !== null,
+      });
+      if (blockers.length > 0) return false;
+      const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form });
+      // A new key only when the body changed.
+      const reuse = s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
+      const requestKey = reuse ?? newRequestKey();
+      const body = reuse && s.request ? s.request.body : deepFreeze({ ...draft, requestKey });
+      start({ designId: ed.designId, requestKey, body, sentAt: Date.now(), attempts: 0 }, { persist: true });
+      return true;
+    },
+
+    fetchResume: () => {
+      const entry = get().resume;
+      const ed = editor();
+      if (!entry || !ed.designId || get().phase === 'pending') return;
+      start(
+        { designId: ed.designId, requestKey: entry.requestKey, body: deepFreeze(entry.body), sentAt: entry.sentAt, attempts: 0 },
+        { persist: false },
+      );
+    },
+
+    retrySame: () => {
+      const req = get().request ?? null;
+      if (!req) return;
+      start({ ...req, attempts: 0 }, { persist: false });
+    },
+
+    renew: () => {
+      set({ request: null });
+      get().submit();
+    },
+
+    later: () => {
+      supersede();
+      clearTimers();
+      editor().setAiPhase('idle');
+      set({ phase: 'idle', pendingNote: 'none', error: null });
+      get().refreshResume();
+    },
+
+    backToForm: () => {
+      productsRun += 1;
+      supersede();
+      clearTimers();
+      editor().setAiPhase('idle');
+      set({
+        phase: 'idle',
+        error: null,
+        proposal: null,
+        review: null,
+        previewScene: null,
+        previewValidation: null,
+        previewError: null,
+        productsStatus: 'idle',
+        alts: {},
+        applied: null,
+        pendingNote: 'none',
+      });
+      get().refreshResume();
+    },
+
+    discard: () => {
+      deleteResume(userId(), get().request?.designId ?? editor().designId);
+      set({ resume: null, request: null });
+      get().backToForm();
+    },
+
+    retryProducts: () => {
+      set({ productsStatus: 'loading' });
+      void loadProducts();
+    },
+
+    setSelection: (selection) => {
+      set({ selection });
+      recomputePreview();
+    },
+
+    applySelected: () => {
+      const { proposal, selection, request, review } = get();
+      const ed = editor();
+      if (!proposal || !ed.scene) return { ok: false, reason: 'editor.ai.blocked' };
+      const before = costOf(ed.scene, ed.products, ed.room).total;
+      const result = ed.applyAiProposal(proposal, selection, {
+        allowMove: allowMoveOf(request),
+        baseline: request?.body.scene,
+      });
+      if (!result.ok) return result;
+      const after = editor();
+      const totalTry = Math.max(0, Math.round(costOf(after.scene!, after.products, after.room).total - before));
+      set({
+        phase: 'applied',
+        productsStatus: 'idle',
+        previewScene: null,
+        previewValidation: null,
+        previewError: null,
+        applied: {
+          itemCount: result.value.itemIds.length,
+          finishCount: result.value.finishCount,
+          itemIds: result.value.itemIds,
+          totalTry,
+          picked: review?.picked ?? [],
+          scene: after.scene!,
+        },
+      });
+      deleteResume(userId(), proposal.designId);
+      set({ resume: null });
+      fireAccept(proposal.designId, { requestKey: request?.requestKey ?? '', applied: { itemCount: Math.min(200, result.value.itemIds.length), totalTry } });
+      return { ok: true };
+    },
+
+    loadAlternatives: async (rowId, more = false) => {
+      const { proposal, request, review, selection, alts } = get();
+      const row = review?.groups.flatMap((g) => g.rows).find((r) => r.id === rowId);
+      if (!proposal || !request || !row?.slot || !row.swappable) return;
+      const previous = more ? alts[rowId] : undefined;
+      const seen = previous?.seen ?? [];
+      set({ alts: { ...alts, [rowId]: { status: 'loading', cards: previous?.cards ?? [], seen, more: false, noTarget: false } } });
+      const ed = editor();
+      const preview = get().previewScene ?? ed.scene!;
+      const currentCost = costOf(preview, ed.products, ed.room).total;
+      const baseCost = costOf(ed.scene!, ed.products, ed.room).total;
+      const added = currentCost - baseCost;
+      const isObject = row.itemIds.length > 0;
+      const isOpening = row.slot.target?.openingId !== undefined;
+      let maxUnitPrice: number | undefined;
+      if (isObject || isOpening) {
+        const kept = isObject ? Math.max(1, row.itemIds.filter((id) => !selection.removedItems.has(id)).length) : 1;
+        const headroom = (proposal.band.max - added) / kept + (row.unitPrice ?? 0);
+        maxUnitPrice = Math.max(1, Math.round(headroom));
+      }
+      try {
+        const response = await alternativesRequest(proposal.designId, {
+          requestKey: request.requestKey,
+          slotId: row.id,
+          exclude: seen.slice(-40),
+          ...(maxUnitPrice !== undefined ? { maxUnitPrice } : {}),
+          limit: 3,
+        });
+        const ids = response.alternatives.map((a) => a.productId);
+        const products = await fetchProductsBatch(ids);
+        editor().addProducts(products);
+        const cards: AltCard[] = [];
+        for (const alt of response.alternatives) {
+          const swapped = setSwap(get().selection, row, alt.productId);
+          let fits = false;
+          let delta: number | null = null;
+          try {
+            const merged = mergeWith(swapped);
+            const now = editor();
+            if (merged && now.room) {
+              const validation = validate(merged);
+              fits = validation !== null && newBlockIssues(now.validation, validation).length === 0 && now.products[alt.productId]?.available !== false;
+              delta = costOf(merged, now.products, now.room).total - currentCost;
+            }
+          } catch {
+            fits = false;
+          }
+          cards.push({
+            productId: alt.productId,
+            unitPrice: alt.unitPrice,
+            deltaTry: delta,
+            fits,
+            overBudget: delta !== null && added + delta > proposal.band.max,
+          });
+        }
+        if (get().proposal !== proposal) return;
+        set({
+          alts: {
+            ...get().alts,
+            [rowId]: {
+              status: 'ready',
+              cards,
+              seen: [...seen, ...ids],
+              more: response.more,
+              noTarget: false,
+            },
+          },
+        });
+      } catch (error) {
+        if (get().proposal !== proposal) return;
+        const noTarget =
+          isApiError(error) &&
+          error.code === 'VALIDATION_FAILED' &&
+          typeof error.details === 'object' &&
+          error.details !== null &&
+          (error.details as { rule?: unknown }).rule === 'NO_TARGET';
+        set({ alts: { ...get().alts, [rowId]: { status: 'error', cards: previous?.cards ?? [], seen, more: false, noTarget } } });
+      }
+    },
+
+    chooseAlternative: (rowId, productId) => {
+      const row = get().review?.groups.flatMap((g) => g.rows).find((r) => r.id === rowId);
+      if (!row) return;
+      const { [rowId]: _closed, ...alts } = get().alts;
+      set({ alts });
+      get().setSelection(setSwap(get().selection, row, productId));
+    },
+
+    closeAlternatives: (rowId) => {
+      const { [rowId]: _closed, ...alts } = get().alts;
+      set({ alts });
+    },
+
+    placePicked: () => {
+      const { applied } = get();
+      const ids = (applied?.picked ?? []).flatMap((row) => (row.productId ? [row.productId] : []));
+      const unique = [...new Set(ids)];
+      set((s) => ({
+        phase: 'idle',
+        applied: null,
+        proposal: null,
+        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, pins: unique.slice(0, PIN_MAX) },
+      }));
+    },
+
+    pokeSchedule: () => {
+      if (timer === null || scheduledAt === null) return;
+      schedule(Date.now());
+    },
+
+    reset: () => {
+      productsRun += 1;
+      supersede();
+      clearTimers();
+      const wasLocked = editor().aiPhase !== 'idle';
+      if (wasLocked) editor().setAiPhase('idle');
+      set({ ...initialState(editor().designId) });
+      get().refreshResume();
+    },
+  };
+});
+
+/** Fire-and-forget `AI_ACCEPT`; one retry after 5 s on a network error or 5xx. A failure never touches the editor. */
+function fireAccept(designId: string, body: { requestKey: string; applied: { itemCount: number; totalTry: number } }) {
+  if (!body.requestKey) return;
+  const attempt = async (retry: boolean) => {
+    try {
+      await acceptRequest(designId, body);
+    } catch (error) {
+      const transient = !isApiError(error) || error.statusCode >= 500;
+      if (retry && transient) setTimeout(() => void attempt(false), 5_000);
+    }
+  };
+  void attempt(true);
+}
+
+// ── editor store wiring (once) ──
+
+let wired = false;
+function wire() {
+  if (wired) return;
+  wired = true;
+  useEditorStore.subscribe((state, previous) => {
+    if (state.designId !== previous.designId) {
+      // The panel state and the in-flight request belong to one design; the resume entry stays for later.
+      useAiStore.getState().reset();
+      return;
+    }
+    if (
+      useAiStore.getState().phase === 'review' &&
+      (state.scene !== previous.scene ||
+        state.validationBaseline !== previous.validationBaseline ||
+        state.products !== previous.products)
+    ) {
+      // The scene or the product cache changed under the review (e.g. a save finished): merge again.
+      const ai = useAiStore.getState();
+      if (ai.productsStatus === 'ready') ai.setSelection(ai.selection);
+    }
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') useAiStore.getState().pokeSchedule();
+    });
+  }
+}
+wire();
+
+/** Test hook: back to a clean slate (timers, send history, state). */
+export function resetAiStoreForTests() {
+  supersede();
+  clearTimers();
+  sendTimes = [];
+  productsRun += 1;
+  queryClient = null;
+  useAiStore.setState({ ...initialState(null) });
+}
+
+/** Aborts nothing: exposes whether a resend is waiting (tests). */
+export const hasScheduledSend = () => scheduledAt !== null;
+

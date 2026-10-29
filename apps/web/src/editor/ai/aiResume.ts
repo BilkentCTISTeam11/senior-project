@@ -1,0 +1,109 @@
+import { type ProposeBody } from './ai.types';
+
+/**
+ * AI-06 section 2: the body and key of a request that may have been charged are kept per user and design, so an editor
+ * reload, a suspended WebView or a killed app can fetch the finished proposal again for free (server replay).
+ * Everything here is a convenience: a blocked or full storage must never break the flow.
+ */
+export const RESUME_PREFIX = 'keyif.ai.pending.v1.';
+/** Receipts never expire server-side, so the entry outlives a short cut-off. */
+export const RESUME_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface ResumeEntry {
+  userId: string;
+  requestKey: string;
+  body: ProposeBody;
+  sentAt: number;
+}
+
+export const resumeStorageKey = (userId: string, designId: string) => `${RESUME_PREFIX}${userId}.${designId}`;
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Drops entries older than the TTL (and unreadable ones). */
+export function pruneResume(now = Date.now()): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (!key?.startsWith(RESUME_PREFIX)) continue;
+      try {
+        const entry = JSON.parse(store.getItem(key) ?? 'null') as Partial<ResumeEntry> | null;
+        if (!entry || typeof entry.sentAt !== 'number' || now - entry.sentAt > RESUME_TTL_MS) stale.push(key);
+      } catch {
+        stale.push(key);
+      }
+    }
+    for (const key of stale) store.removeItem(key);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function writeResume(userId: string, designId: string, entry: ResumeEntry): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    pruneResume(entry.sentAt);
+    store.setItem(resumeStorageKey(userId, designId), JSON.stringify(entry));
+  } catch {
+    /* private window or full storage: only the convenience is lost */
+  }
+}
+
+export function readResume(userId: string, designId: string, now = Date.now()): ResumeEntry | null {
+  const store = storage();
+  if (!store) return null;
+  try {
+    const raw = store.getItem(resumeStorageKey(userId, designId));
+    if (!raw) return null;
+    const entry = JSON.parse(raw) as Partial<ResumeEntry>;
+    if (
+      !entry ||
+      entry.userId !== userId ||
+      typeof entry.requestKey !== 'string' ||
+      typeof entry.sentAt !== 'number' ||
+      !entry.body ||
+      now - entry.sentAt > RESUME_TTL_MS
+    ) {
+      store.removeItem(resumeStorageKey(userId, designId));
+      return null;
+    }
+    return entry as ResumeEntry;
+  } catch {
+    return null;
+  }
+}
+
+export function deleteResume(userId: string | null | undefined, designId: string | null | undefined): void {
+  if (!userId || !designId) return;
+  try {
+    storage()?.removeItem(resumeStorageKey(userId, designId));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Every entry of every design and user: called when the auth store is cleared (logout, revoked session). */
+export function purgeAllResume(): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(RESUME_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
