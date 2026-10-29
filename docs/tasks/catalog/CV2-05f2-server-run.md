@@ -61,3 +61,25 @@ A's runtime receipt on the server (`a03-20261023/tools-reviewed-e3/keyif-a01-run
 Per the coordinator rule (any hash differs: stop and report, do not rebuild) the run stops. No re-pin commit was made, no image was tagged, R1b/C/P did not run.
 Where the old id is pinned if a re-pin is later decided: `front-features.mjs` `PIN.imageId`/`workerSha256` (listed tool), `run-cv2-05a7.py` lines 23 and 26 (`WORKER`, `WORKER_SHA`, listed tool and bytes pinned as `BASE05A7_SHA` in `run-cv2-05f.py`),
 `keyif-a01-runtime.json` (A-owned, server only, listed tool pin `5a1d3857...`, fields `imageId`, `workerSha256`), `fit-explicit-scale.mjs:236`, `stage-cv2-05a7c.py:36` and `test_explicit_scale.mjs:364` (05a7 tools, not in the 05f list), and `cv2-05f-tools.sha256`.
+
+## Rebuild of the pinned worker image from e1190a9 (coordinator decision: option 1)
+
+- `git -C /srv/renoda/app cat-file -t e1190a9` = commit (`e1190a9fed86f106e1cef473878ada9d5be94017`, present in the deployment repo objects). `git archive e1190a9 | tar -x -C ~/catalog-assets/cv2-05f-rebuild-e1190a9/src` (22 MB); no checkout, no worktree, no fetch, `/srv/renoda/app` untouched (its HEAD stays `f63e42f`).
+- Build recipe read from e1190a9: `infra/deploy.sh` runs `docker compose -f docker-compose.prod.yml -f docker-compose.tunnel.yml build`; the `api` service builds `infra/docker/api.Dockerfile` with context = repo root, **no build args**, image `renoda/api:${IMAGE_TAG}`.
+  So the rebuild is `docker build --label org.opencontainers.image.revision=e1190a9fed86 -f infra/docker/api.Dockerfile -t renoda/cv2-05f-runtime:e1190a9-rebuild .` run from `src/` (script `build.sh`, server tmux session `cv2-05f-build`, log `~/catalog-assets/cv2-05f-rebuild-e1190a9/build.log`).
+  Load before the build 0.2; build took about 80 s (base layers were cached), BUILD_EXIT=0.
+- Result: image `renoda/cv2-05f-runtime:e1190a9-rebuild`, id **`sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12`** (the tag also protects it from the deploy's `renoda/api` prune; no `renoda/api:*` tag was used).
+- Throwaway read-only container check: `/app/worker/dist/glb.js` sha256 = `0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9` (EQUAL to the pin) and the export list equals the 9 pinned names. These two are the only module facts any pinned tool checks.
+  Caveat: the original image is gone, so only glb.js and its exports could be compared; the base image `node:22-bookworm-slim` and apt packages may differ in patch level from 2026-10-24.
+
+### STOP 3: A's server-only tools hard-code the old image id, so a receipt with the new id would break S3 and the renders
+
+The receipt re-pin of the coordinator plan (new `imageId` in a copy of `keyif-a01-runtime.json`) cannot work, because these A-owned, hash-pinned files compare the receipt's `imageId` with a literal:
+
+| file (server, read-only for us) | lines | check |
+|---|---|---|
+| `~/catalog-assets/a08b-20261025/tools-reviewed-v1/normalize-origin.mjs` (sha `bbb1d7fb...`, the S3 / A-04 tool) | 135 (`PIN`, `imageId:'sha256:84202a62...'`) and 454 (`pin.imageId!==PIN.imageId` -> `RUNTIME_PIN_MISMATCH`) | every `--runtime-receipt` must carry the old id |
+| `~/catalog-assets/a03-20261023/tools-reviewed-e3/render-evidence.py` (sha `2000ff64...`, S7 and the pilot's 10 renders) | 22 (`WORKER_IMAGE`) and 151 (`bridge['runtime']['imageId'] == WORKER_IMAGE`) | the decode bridge's runtime block must carry the old id |
+
+`prepare.mjs` (S1/S4), `decode-evidence.mjs` and `build-a09-final-manifest.py` only require some `sha256:<64 hex>` image id in the receipt (prepare.mjs:160 hashes it into the item identity), so they would accept either.
+No control-file mechanism can change A's literals, and nothing was committed or run (no re-pin commit, no R1b/C/P).
