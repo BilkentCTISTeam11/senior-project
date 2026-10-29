@@ -31,7 +31,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
-import { availableVariants } from '../variants';
+import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
@@ -335,7 +335,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         isHeightAdjustable({ ...product, anchor: item.anchor }) && (
           <HeightInput item={item} product={product} />
         )}
-      {availableVariants(product).length > 0 && (
+      {(availableVariants(product).length > 0 || hasFamily(product)) && (
         <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
           <Palette className="size-4" />
         </ToolbarButton>

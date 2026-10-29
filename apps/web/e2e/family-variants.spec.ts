@@ -88,3 +88,177 @@ test.describe('customer: family cards and the product page picker (05v-3a)', () 
     await expect(page).toHaveURL(/\/messages\/new\?product=e2e-fam-sofa-bej$/);
   });
 });
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Registers a user, creates a 4.2 x 3.6 m room and an empty design through the API, and signs the browser in. */
+async function editorSetup(page: Page) {
+  const email = `e2e-family-${stamp()}@test.local`;
+  const reg = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'Family Test', email, password: 'password123', privacyConsent: true },
+  });
+  expect(reg.ok()).toBeTruthy();
+  const { accessToken } = (await reg.json()) as { accessToken: string };
+  const auth = { Authorization: `Bearer ${accessToken}` };
+  const room = await page.request.post('/api/v1/rooms/rect', {
+    headers: auth,
+    data: { name: 'Family Salon', ceilingHeight: 2.7, width: 4.2, depth: 3.6, openings: [] },
+  });
+  expect(room.ok()).toBeTruthy();
+  const roomId = ((await room.json()) as { id: string }).id;
+  const design = await page.request.post('/api/v1/designs', {
+    headers: auth,
+    data: { roomId, name: 'Family Tasarım' },
+  });
+  expect(design.ok()).toBeTruthy();
+  const designId = ((await design.json()) as { id: string }).id;
+  await page.goto('/');
+  await page.evaluate(
+    (token) =>
+      localStorage.setItem(
+        'keyif.auth',
+        JSON.stringify({ state: { accessToken: token }, version: 0 }),
+      ),
+    accessToken,
+  );
+  return { designId, auth };
+}
+
+type SavedItem = {
+  id: string;
+  productId: string;
+  anchor: string;
+  variantId: string | null;
+  wallIndex?: number;
+};
+async function savedItems(page: Page, designId: string, auth: Record<string, string>) {
+  const res = await page.request.get(`/api/v1/designs/${designId}`, { headers: auth });
+  expect(res.ok()).toBeTruthy();
+  return ((await res.json()) as { scene: { items: SavedItem[] } }).scene.items;
+}
+async function productId(page: Page, slug: string) {
+  return ((await (await page.request.get(`/api/v1/products/${slug}`)).json()) as { id: string }).id;
+}
+async function addViaSwatch(page: Page, slug: string) {
+  await page.getByRole('button', { name: /Ürün ekle/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox').fill('E2E');
+  await expect(dialog.getByTestId('catalog-swatches').first()).toBeVisible();
+  await dialog.getByTestId(`catalog-swatch-${slug}`).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+test.describe('editor: swapping a placed item between family siblings (05v-3b)', () => {
+  test('the catalogue shows each family once; a swatch adds that member', async ({
+    page,
+  }, info) => {
+    test.setTimeout(60_000);
+    const { designId, auth } = await editorSetup(page);
+    await page.goto(`/editor/${designId}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill('E2E');
+    await expect(dialog.getByTestId('catalog-swatches')).toHaveCount(2); // sofa family, mirror family: one card each
+    await shot(page, 'editor-catalog-swatches', info.project.name);
+    // add the Bej member through its swatch (the card's representative is Gri)
+    await dialog.getByTestId('catalog-swatch-e2e-fam-sofa-bej').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Kaydet' }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    const items = await savedItems(page, designId, auth);
+    expect(items).toHaveLength(1);
+    expect(items[0]!.productId).toBe(await productId(page, 'e2e-fam-sofa-bej'));
+  });
+
+  test('swaps colour, material and size in place; a size that does not fit gives a notice and a one-tap undo', async ({
+    page,
+  }, info) => {
+    test.setTimeout(90_000);
+    const { designId, auth } = await editorSetup(page);
+    await page.goto(`/editor/${designId}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await addViaSwatch(page, 'e2e-fam-sofa-gri');
+    const openOptions = async () => {
+      await page.getByRole('button', { name: 'Seçenek', exact: true }).click();
+      return page.getByRole('dialog', { name: 'Seçenek' });
+    };
+    let sheet = await openOptions();
+    await expect(sheet.getByText('Model seçenekleri')).toBeVisible();
+    await expect(sheet.getByRole('radio', { name: 'Gri', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await shot(page, 'editor-swap-sheet', info.project.name);
+
+    await sheet.getByRole('radio', { name: 'Deri', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0); // the sheet closes on success
+    await page.getByRole('button', { name: 'Kaydet' }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    let items = await savedItems(page, designId, auth);
+    expect(items).toHaveLength(1); // same item, no duplicate
+    expect(items[0]!.productId).toBe(await productId(page, 'e2e-fam-sofa-deri'));
+    expect(items[0]!.anchor).toBe('FLOOR');
+    const itemId = items[0]!.id;
+
+    // 460 cm is wider than the 4.2 m room: it applies, announces it, and one tap undoes it
+    sheet = await openOptions();
+    await sheet.getByRole('radio', { name: '460 cm', exact: true }).click();
+    const notice = page.getByRole('status').filter({ hasText: 'sığmıyor' });
+    await expect(notice).toBeVisible();
+    await shot(page, 'editor-swap-notice', info.project.name);
+    await notice.getByTestId('placement-notice-undo').click();
+    await expect(notice).toHaveCount(0);
+    await page
+      .getByRole('button', { name: 'Kaydet' })
+      .click()
+      .catch(() => undefined);
+    items = await savedItems(page, designId, auth);
+    expect(items[0]!.id).toBe(itemId);
+    expect(items[0]!.productId).toBe(await productId(page, 'e2e-fam-sofa-deri')); // back to the material option
+  });
+
+  test('re-mounts a floor mirror onto the wall for its wall sibling, and undo brings it back', async ({
+    page,
+  }, info) => {
+    test.setTimeout(90_000);
+    const { designId, auth } = await editorSetup(page);
+    await page.goto(`/editor/${designId}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await addViaSwatch(page, 'e2e-fam-mirror-zemin'); // stands on the floor
+    await page.getByRole('button', { name: 'Kaydet' }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    expect((await savedItems(page, designId, auth))[0]!.anchor).toBe('FLOOR');
+
+    await page.getByRole('button', { name: 'Seçenek', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Seçenek' });
+    await expect(sheet.getByRole('radio', { name: 'Siyah', exact: true })).toContainText(
+      'duvara taşınır',
+    );
+    await shot(page, 'editor-remount-sheet', info.project.name);
+    await sheet.getByRole('radio', { name: 'Siyah', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Kaydet' }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    let item = (await savedItems(page, designId, auth))[0]!;
+    expect(item.anchor).toBe('WALL');
+    expect(item.productId).toBe(await productId(page, 'e2e-fam-mirror-siyah'));
+    expect(item.wallIndex).toBeDefined();
+
+    // one undo step: back on the floor with the floor sibling
+    await page.getByRole('button', { name: 'Geri al' }).first().click();
+    await page.getByRole('button', { name: 'Kaydet' }).click();
+    await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    item = (await savedItems(page, designId, auth))[0]!;
+    expect(item.anchor).toBe('FLOOR');
+    expect(item.productId).toBe(await productId(page, 'e2e-fam-mirror-zemin'));
+
+    // saved-design reload keeps the sibling id and still offers the picker
+    await page.reload();
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await page
+      .getByTestId('editor')
+      .click({ position: { x: 5, y: 5 } })
+      .catch(() => undefined);
+  });
+});

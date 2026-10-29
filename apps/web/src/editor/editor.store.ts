@@ -90,6 +90,7 @@ import {
 import { buildPlacedItem } from './buildPlacedItem';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
+import { isPickerMember } from '../catalog/family';
 import { recessNoticeKey } from './recessNotices';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
@@ -326,6 +327,13 @@ export interface EditorState {
    * re-levelled for the new dimensions. A product that does not allow the item's current anchor is
    * ignored (CV2-07b D8). */
   replaceItem: (itemId: string, product: EditorProduct) => PlacementResult;
+  /**
+   * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
+   * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
+   * decision is `familySwapPlan`; a swap whose new size collides or leaves the room still applies, with a notice and a
+   * one-tap undo (no automatic nudge). Resolves to a translation key on refusal, with nothing changed.
+   */
+  swapFamilyMember: (itemId: string, product: EditorProduct, current?: EditorProduct) => PlacementResult;
   /**
    * CV2-07b: moves a mountable item between the floor and a wall in one undo step — onto the nearest
    * wall long enough for it, or off its wall onto the floor in front of it. Returns false (and
@@ -769,6 +777,117 @@ export function capturedReplaceRefusal(
     if (!refusal.ok) return `editor.mount.${refusal.reason}`;
   }
   return null;
+}
+
+/** CV2-05v-3b: how a placed item reaches a family sibling. Pure: the picker shows it for each option, the store applies it. */
+export type FamilySwapPlan =
+  | { kind: 'inPlace' }
+  | { kind: 'remount'; target: 'WALL' | 'FLOOR' }
+  | { kind: 'refused'; reason: string };
+
+/**
+ * Owner Q9 (2026-10-29): siblings whose mount differs are variants. The item keeps its anchor whenever the sibling allows
+ * it; otherwise a FLOOR to WALL or WALL to FLOOR re-mount; anything involving a SURFACE or a CEILING needs the interactive
+ * pick of `setItemAnchor` and is refused (the sibling stays reachable from the catalogue).
+ */
+export function familySwapPlan(
+  item: Pick<PlacedItem, 'anchor'>,
+  candidate: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>,
+): FamilySwapPlan {
+  const allowed = allowedAnchorsOf(candidate);
+  if (allowed.includes(item.anchor)) return { kind: 'inPlace' };
+  const target = candidate.anchorType;
+  if (!allowed.includes(target)) return { kind: 'refused', reason: 'editor.replaceAnchorRefused' };
+  const floorOrWall = (anchor: string) => anchor === 'FLOOR' || anchor === 'WALL';
+  if (floorOrWall(item.anchor) && floorOrWall(target))
+    return { kind: 'remount', target: target as 'WALL' | 'FLOOR' };
+  return { kind: 'refused', reason: 'editor.family.mountSwapUnsupported' };
+}
+
+/**
+ * Why `product` cannot replace the placed item's product right now, as a translation key, or null. Judged on FRESH data
+ * (the picker's flags may be stale) and before any mutation. `replaceItem` itself has no CV2-12a wall guard (spec F4), so
+ * it is applied here for a wall item and for a re-mount onto a wall.
+ */
+export function familySwapRefusal(
+  state: { room: RoomDocument; scene: SceneDocument },
+  itemId: string,
+  product: EditorProduct,
+  current: EditorProduct | undefined,
+): string | null {
+  const { room, scene } = state;
+  const item = scene.items.find((i) => i.id === itemId);
+  if (!item || !current) return 'editor.family.swapFailed';
+  if (product.id === item.productId || !current.familyId || current.familyId !== product.familyId)
+    return 'editor.family.notSibling';
+  // An allow-list: a future MOUNT member (CV2-12g) is reached through `setItemAnchor`, never through this swap.
+  if (!isPickerMember(product.familyAxis)) return 'editor.family.notSibling';
+  if (!product.available) return 'editor.family.unavailable';
+  if (!product.currentValidatedAsset) return 'editor.no3dModel';
+  if (product.isBundle) return 'editor.surface.bundleRefused';
+  const plan = familySwapPlan(item, product);
+  if (plan.kind === 'refused') return plan.reason;
+  const onWall = plan.kind === 'remount' ? plan.target === 'WALL' : item.anchor === 'WALL';
+  if (onWall) {
+    const refusal = wallMountRefusal(
+      product,
+      product.categorySlug,
+      geometricSize(product),
+      ceilingElevationAt(room, item.position.x, item.position.z),
+      { walls: wallsOf(room.floorPolygon) },
+    );
+    if (!refusal.ok) return `editor.mount.${refusal.reason}`;
+  }
+  return null;
+}
+
+/**
+ * The FLOOR to WALL (or WALL to FLOOR) leg of a family swap (`familySwapPlan` kind `remount`): the item takes the sibling's
+ * product, `variantId: null` and the sibling's anchor with the existing `mountOnWall` / `standOnFloor` placement, hosted
+ * guests are carried or the whole swap is refused, and ONE commit makes one undo step. The CV2-12a wall guard has already
+ * run in `familySwapRefusal`. `replaceItem` and `setItemAnchor` are untouched.
+ */
+function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL' | 'FLOOR'): PlacementResult {
+  const store = useEditorStore.getState();
+  const { room, scene, products } = store;
+  if (!room || !scene) return { ok: false, reason: 'editor.family.swapFailed' };
+  const swapped: PlacedItem = {
+    ...item,
+    productId: product.id,
+    assetVersion: product.asset?.version ?? 1,
+    variantId: null,
+  };
+  const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product);
+  if (!next) return { ok: false, reason: 'editor.mount.noWall' };
+  const carried = carryAndRelevel(
+    room,
+    { ...products, [product.id]: product },
+    scene,
+    { ...scene, items: scene.items.map((i) => (i.id === item.id ? next : i)) },
+    true,
+  );
+  if (!carried.scene) return { ok: false, reason: carried.failure ?? 'editor.recess.reasons.support' };
+  const items = carried.scene.items;
+  store.addProducts([product]);
+  store.commit((s) => ({ ...s, items }));
+  return { ok: true, value: undefined };
+}
+
+/** The signature of an issue for the before/after comparison of a swap. */
+const issueKey = (issue: { code: string; itemIds: string[] }) =>
+  `${issue.code}|${[...issue.itemIds].sort().join(',')}`;
+
+/** Issues of `severity` that involve `itemId` and were not there before. */
+function newIssuesFor(
+  before: ValidationResult,
+  after: ValidationResult | null,
+  itemId: string,
+  severity: 'BLOCK' | 'WARNING',
+): number {
+  const known = new Set(before.issues.map(issueKey));
+  return (after?.issues ?? []).filter(
+    (issue) => issue.severity === severity && issue.itemIds.includes(itemId) && !known.has(issueKey(issue)),
+  ).length;
 }
 
 function newId(): string {
@@ -2077,6 +2196,37 @@ const state: EditorState = {
     }));
     return { ok: true, value: undefined };
   },
+  swapFamilyMember: (itemId, product, freshCurrent) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return { ok: false, reason: 'editor.family.swapFailed' };
+    const item = scene.items.find((i) => i.id === itemId);
+    const current = freshCurrent ?? (item ? products[item.productId] : undefined);
+    const refusal = familySwapRefusal({ room, scene }, itemId, product, current);
+    if (refusal || !item) return { ok: false, reason: refusal ?? 'editor.family.swapFailed' };
+    const plan = familySwapPlan(item, product);
+    if (plan.kind === 'refused') return { ok: false, reason: plan.reason };
+    const before = validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline);
+    const result: PlacementResult =
+      plan.kind === 'remount' ? remountForSwap(item, product, plan.target) : get().replaceItem(itemId, product);
+    if (!result.ok) return result;
+    // Same-size swaps are silent; a new collision or boundary BLOCK, or a new WARNING, is announced and one tap undoes it.
+    const after = get().validation;
+    const notice =
+      newIssuesFor(before, after, itemId, 'BLOCK') > 0
+        ? 'editor.family.sizeBlocked'
+        : newIssuesFor(before, after, itemId, 'WARNING') > 0
+          ? 'editor.family.sizeChanged'
+          : item.variantId !== null
+            ? 'editor.family.variantReset'
+            : null;
+    // The variant sheet that started the swap closes with it. Closing it through `openSheet(null)` would clear the notice,
+    // so it is closed here, together with raising the notice.
+    set({
+      ...(get().sheet === 'variant' ? { sheet: null } : {}),
+      ...(notice ? { placementNotice: notice } : {}),
+    });
+    return result;
+  },
   moveItem: (id, position, wallIndex, options) =>
     get().commit(
       (s) => {
@@ -2674,6 +2824,7 @@ const state: EditorState = {
     set({
       scene: prev,
       capturedNotice: null,
+      ...(get().placementNotice?.startsWith('editor.family.') ? { placementNotice: null } : {}),
       selectedId: prev.items.some((item) => item.id === get().selectedId) ? get().selectedId : null,
       selectedCapturedId: effectiveCapturedObjects(room, prev).some(
         (o) => o.id === get().selectedCapturedId && o.visible,
