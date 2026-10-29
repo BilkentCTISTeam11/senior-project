@@ -10,6 +10,19 @@
 #   infra/catalog-import.sh apply    --scratch DIR --plan-sha256 SHA --ack 12HEX --yes
 #   infra/catalog-import.sh report   --scratch DIR [--sample N]
 #
+# Wave 2 (CV2-05v-6c, docs/tasks/catalog/CV2-05h-ops-runbook.md section 8): `--kind attach` attaches the ABO siblings of an imported anchor
+# to its family as variants. It works with plan, upload, apply, report and the kill switch only:
+#
+#   infra/catalog-import.sh plan       --kind attach --scratch DIR
+#   infra/catalog-import.sh upload     --kind attach --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes
+#   infra/catalog-import.sh apply      --kind attach --scratch DIR --plan-sha256 SHA --ack 12HEX --yes [--max-chunks 1 | --after-canary BATCHID]
+#   infra/catalog-import.sh report     --kind attach --scratch DIR [--sample N]
+#   infra/catalog-import.sh deactivate|reactivate|rollback --kind attach --plan-sha256 SHA --ack 12HEX --yes [--batch ID | --wave seeded|new]
+#
+# `apply --kind attach` additionally needs the `api` container RUNNING on this checkout's image and answering GET /api/v1/health with
+# both `family-read@1` and `family-collapse@1` (the capability probe, finding A1: siblings are ordinary active products, so the
+# collapse code must be serving before the first one exists). The probe fails closed and runs immediately before the write.
+#
 # It exists because `deploy.sh` never runs an import, and a hand-typed `docker compose run importer` has five traps
 # (CV2-05b architect review F5): IMAGE_TAG is only exported inside deploy.sh, the tunnel overlay must also define the
 # service, the image user cannot read an operator-owned 0700 directory, the image carries no commit id, and the live
@@ -26,6 +39,12 @@ set -euo pipefail
 IMAGE_REPO=renoda/api
 CLI=/app/worker/dist/catalog-import/cli.js
 READ_ONLY_MODES=(self-check smoke verify)
+ATTACH_MODES=(plan upload apply report rollback deactivate reactivate)
+# CV2-05v-6c capability probe, run INSIDE the api container (node is there; nothing else is needed). Exit 0: both capabilities are
+# reported; 3: the api answers but a capability is missing; 4: it cannot be read (down, not ok, malformed). Prints what it found.
+# The URL is the container's own health check (port from API_PORT, default 3000); a missing `capabilities` key is an old api.
+REQUIRED_CAPABILITIES=(family-read@1 family-collapse@1)
+PROBE_JS='const need=process.argv.slice(1);fetch("http://127.0.0.1:"+(process.env.API_PORT||3000)+"/api/v1/health",{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():Promise.reject(new Error("status"))).then(j=>{const c=Array.isArray(j&&j.capabilities)?j.capabilities:[];const missing=need.filter(k=>!c.includes(k));console.log(JSON.stringify({capabilities:c,missing}));process.exit(missing.length?3:0)}).catch(()=>{console.log("{\"error\":\"health_unreadable\"}");process.exit(4)})'
 DB_MODES=(plan snapshot report upload apply probe rollback deactivate reactivate)
 MUTATING_MODES=(upload apply probe rollback deactivate reactivate)
 
@@ -52,6 +71,31 @@ need_value() {
   [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "$1 needs a value"
 }
 
+# attach_capability_probe IMAGE_ID COMPOSE_CMD...: a RUNNING api on this checkout's image that reports every REQUIRED_CAPABILITIES entry.
+attach_capability_probe() {
+  local image_id="$1" api running serving out rc
+  shift
+  local compose=("$@")
+  api="$("${compose[@]}" ps -q api)" || die "docker compose ps failed; cannot tell whether the api is running (apply --kind attach needs it)"
+  api="$(printf '%s\n' "$api" | head -n 1)"
+  [[ -n "$api" ]] || die "apply --kind attach needs the api container RUNNING on this checkout's image (capability probe); it is down"
+  running="$(docker inspect --format '{{.State.Running}}' "$api")" || die "cannot inspect the api container"
+  [[ "$running" == true ]] || die "apply --kind attach needs the api container RUNNING; it is not (capability probe)"
+  serving="$(docker inspect --format '{{.Image}}' "$api")" || die "cannot inspect the api container"
+  [[ "$serving" == "$image_id" ]] \
+    || die "the running api uses another image ($serving) than $image_id: finish the deploy first (capability probe)"
+  rc=0
+  out="$("${compose[@]}" exec -T api node -e "$PROBE_JS" "${REQUIRED_CAPABILITIES[@]}" 2>/dev/null)" || rc=$?
+  case "$rc" in
+    0)
+      # exit 0 alone is not proof: the snippet must have printed its verdict (an empty answer is a failed probe)
+      [[ "$out" == '{"capabilities":'*'"missing":[]}' ]] || die "the capability probe printed no verdict ('${out:-nothing}'): the attach is refused"
+      echo "catalog-import: capability probe ok: $out" >&2 ;;
+    3) die "the running api does not report ${REQUIRED_CAPABILITIES[*]} ($out): deploy 05v-2a and 05v-2b first (capability probe)" ;;
+    *) die "cannot read GET /api/v1/health from the running api (exit $rc, ${out:-no output}): the attach is refused (capability probe)" ;;
+  esac
+}
+
 main() {
   local mode="${1:-}"
   [[ -n "$mode" && "$mode" != -h && "$mode" != --help ]] || usage
@@ -62,7 +106,7 @@ main() {
   fi
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
-  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata=""
+  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" max_chunks="" wave="" after_canary=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --scratch) need_value "$@"; scratch="$2"; shift 2 ;;
@@ -73,6 +117,10 @@ main() {
       --sample) need_value "$@"; sample="$2"; shift 2 ;;
       --conditional) need_value "$@"; conditional="$2"; shift 2 ;;
       --metadata) need_value "$@"; metadata="$2"; shift 2 ;;
+      --kind) need_value "$@"; kind="$2"; shift 2 ;;
+      --max-chunks) need_value "$@"; max_chunks="$2"; shift 2 ;;
+      --wave) need_value "$@"; wave="$2"; shift 2 ;;
+      --after-canary) need_value "$@"; after_canary="$2"; shift 2 ;;
       --yes) yes=1; shift ;;
       --profile) die "--profile is fixed to 'live' by this script" ;;
       --tool-commit) die "--tool-commit is not accepted: the commit is the image's GIT_SHA" ;;
@@ -87,6 +135,20 @@ main() {
   [[ -z "$conditional" || "$conditional" == if-none-match || "$conditional" == head-then-put ]] \
     || die "--conditional must be if-none-match or head-then-put"
   [[ -z "$metadata" || "$metadata" == embedded ]] || die "--metadata only accepts 'embedded'"
+  [[ -z "$kind" || "$kind" == seed || "$kind" == attach ]] || die "--kind must be seed or attach"
+  [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
+  [[ -z "$wave" || "$wave" == seeded || "$wave" == new ]] || die "--wave must be seeded or new"
+  [[ -z "$after_canary" || "$after_canary" =~ ^[a-f0-9-]{36}$ ]] || die "--after-canary must be a batch id (uuid)"
+  [[ -z "$after_canary" || ( "$kind" == attach && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach"
+  if [[ "$kind" == attach ]]; then
+    in_list "$mode" "${ATTACH_MODES[@]}" || die "--kind attach works with plan, upload, apply, report, rollback, deactivate and reactivate only"
+    [[ -z "$metadata" ]] || die "--kind attach has no embedded metadata"
+  fi
+  [[ -z "$max_chunks" || ( "$kind" == attach && "$mode" == apply ) ]] || die "--max-chunks belongs to apply --kind attach"
+  if [[ -n "$wave" ]]; then
+    [[ "$kind" == attach ]] && in_list "$mode" rollback deactivate reactivate || die "--wave belongs to deactivate, reactivate and rollback --kind attach"
+    [[ -z "$batch" ]] || die "--wave and --batch exclude each other (a batch has one wave)"
+  fi
   if [[ -n "$metadata" && ( "$mode" == apply || "$mode" == upload ) ]]; then
     die "$mode runs on the verified bundle path (family_original_key and the object bytes), never --metadata embedded"
   fi
@@ -97,7 +159,7 @@ main() {
     die "$mode is read-only; --yes is refused"
   fi
   if [[ "$mode" == self-check || "$mode" == smoke ]]; then
-    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata" ]] || die "$mode takes no arguments"
+    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary" ]] || die "$mode takes no arguments"
   fi
 
   # ---- the checkout and the image it was built into (deploy.sh exports IMAGE_TAG only inside its own process) ----
@@ -138,6 +200,10 @@ main() {
   [[ -z "$sample" ]] || args+=(--sample "$sample")
   [[ -z "$conditional" ]] || args+=(--conditional "$conditional")
   [[ -z "$metadata" ]] || args+=(--metadata "$metadata")
+  [[ -z "$kind" ]] || args+=(--kind "$kind")
+  [[ -z "$max_chunks" ]] || args+=(--max-chunks "$max_chunks")
+  [[ -z "$wave" ]] || args+=(--wave "$wave")
+  [[ -z "$after_canary" ]] || args+=(--after-canary "$after_canary")
   [[ "$yes" -eq 0 ]] || args+=(--yes)
 
   # ---- offline modes: no network, no secrets, read-only root filesystem ----
@@ -179,6 +245,11 @@ main() {
     git rev-parse --verify --quiet origin/main >/dev/null || die "origin/main is unknown here (git fetch origin)"
     git merge-base --is-ancestor HEAD origin/main || die "HEAD is not contained in origin/main: live writes use a commit of main"
     echo "catalog-import: LIVE WRITE ($mode) requested; the importer re-checks the profile, the digest and --ack" >&2
+  fi
+  # CV2-05v-6c (finding A1): an attach writes ACTIVE products that become sibling cards the moment they exist, so the api that
+  # collapses them must be serving first. Unlike every other mode, "api down" is a refusal here, and the probe fails closed.
+  if [[ "$kind" == attach && "$mode" == apply ]]; then
+    attach_capability_probe "$image_id" "${compose[@]}"
   fi
   # The R2 key pair is only needed where the importer talks to the store; blank it everywhere else (least privilege).
   local blank=()

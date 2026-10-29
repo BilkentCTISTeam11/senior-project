@@ -67,15 +67,15 @@ export async function referencingColumns(client: pg.Client, table: string): Prom
     if (!tables.has(required)) throw new Error('reference_scan_incomplete');
   return refs;
 }
-type ReferenceMap = Readonly<Record<string, readonly Reference[]>>;
-async function loadReferences(client: pg.Client): Promise<ReferenceMap> {
+export type ReferenceMap = Readonly<Record<string, readonly Reference[]>>;
+export async function loadReferences(client: pg.Client): Promise<ReferenceMap> {
   const result: Record<string, Reference[]> = {};
   for (const table of Object.keys(MINIMUM_REFERENCES))
     result[table] = await referencingColumns(client, table);
   return result;
 }
 /** Every FK is examined, so adding a new reference table cannot silently make rollback destructive. */
-async function referenced(
+export async function referenced(
   client: pg.Client,
   refs: ReferenceMap,
   table: string,
@@ -93,7 +93,7 @@ async function referenced(
   return false;
 }
 /** Rows of `table` owned by `productId` that anything other than the importer's provenance points at. */
-async function childReferenced(
+export async function childReferenced(
   client: pg.Client,
   refs: ReferenceMap,
   table: 'assets_3d' | 'product_images',
@@ -110,7 +110,7 @@ async function childReferenced(
       return true;
   return false;
 }
-async function batch(
+export async function batch(
   client: pg.Client,
   input: BatchMutation,
   kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
@@ -392,7 +392,18 @@ export async function changeStatus(
     // Status kill-switch is not a content edit. The existing BEFORE trigger includes status;
     // capture its metadata under row locks and restore only those metadata columns afterward.
     // The trigger ignores metadata-only UPDATE, all inside the same transaction.
-    const candidates = kind === 'DEACTIVATE' ? boundIds : boundIds.filter((id) => pending.has(id));
+    let candidates = kind === 'DEACTIVATE' ? boundIds : boundIds.filter((id) => pending.has(id));
+    // CV2-05v-6c: a sibling that a partial attach rollback retained is a standalone product without a family membership; reviving it
+    // would show it as its own card (the duplicate the whole wave is built to avoid). An attach batch therefore only reactivates
+    // products that are still family members; the others stay INACTIVE and pending.
+    if (kind === 'REACTIVATE' && kinds.includes('FAMILY_ATTACH') && candidates.length) {
+      const members = await client.query(
+        'SELECT product_id FROM product_family_members WHERE product_id=ANY($1::text[])',
+        [candidates],
+      );
+      const kept = new Set<string>(members.rows.map((r) => r.product_id));
+      candidates = candidates.filter((id) => kept.has(id));
+    }
     const before = await client.query(
       'SELECT id,content_version,content_updated_at FROM products WHERE id=ANY($1::text[]) FOR UPDATE',
       [candidates],

@@ -537,6 +537,7 @@ Classes (member): `CREATE | NOOP | CONFLICT(code) | STAGED(code) | BLOCK(code)`.
 | `family_not_bound` | STAGED | anchor not imported yet (wave 1 pending) |
 | `anchor_withdrawn` | STAGED | anchor deleted or taken down, or vendor not APPROVED |
 | `anchor_inactive` | STAGED | OD-3: new siblings wait while the anchor is INACTIVE; reported with the withheld count; already published siblings are untouched |
+| `anchor_not_object` | STAGED | the anchor is not an OBJECT product or is a bundle (05v-6c): the deferred 05v-1 trigger would fail the chunk at COMMIT |
 | `family_category_diverged` | STAGED | the anchor's live category differs from the expected one |
 | `label_indistinguishable` | STAGED | member level: even its first photo equals another member's (true duplicate listing); the rest of the family attaches (8) |
 | `mount_differs` | information, not an issue | owner Q9: a sibling whose import mount differs from the anchor's is a normal CREATE; the plan counts these members. The label must carry exactly the sibling's own mount phrase and a same-mount sibling none: a missing, extra or wrong phrase is the member BLOCK `label_mount_missing` / `label_mount_wrong` (rev 3b). The sibling keeps its own `anchor_type`/`fixture_type` (category defaults) and the BLOCK `placement_anchor_not_allowed` below still applies to its own mount |
