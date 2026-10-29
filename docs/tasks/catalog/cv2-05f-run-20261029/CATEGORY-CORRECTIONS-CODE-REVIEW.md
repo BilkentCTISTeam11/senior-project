@@ -123,3 +123,34 @@ Probes you listed: "pillow" in "pillow top mattress", "bed" in "bedside table", 
 6. B073P5Y9LN corrected; the yellow items (outdoor lights, wall hook, supersede ids from candidates, per-item S3/S4 equality evidence, remove the .pyc) can follow in the same commit or the next.
 
 **Verdict: CHANGES REQUIRED**
+
+---
+
+## Verification (2026-10-29, commits 979bb8b and d88d44a)
+
+Method: both commits exported with `git archive` to scratch directories (the worktree was being edited at the same time, so I did not test the live tree); `KEYIF_A_TOOLS` set to the scratchpad atools; the probes of the first review re-run unchanged against the new code; the new rules re-applied independently to the full `abo-mapped.json` and compared with the 675-row preview; the embedded owner-card file compared with `review-decisions-5/decisions/` (337 of 337 identical in decision, problems and note).
+
+Tests: 979bb8b = 130 OK (2 skipped); d88d44a (adds the Spanish "armario de N puertas" rule, the coordinator decision) = **131 OK, 2 skipped**.
+
+| item | result |
+|---|---|
+| R1 bundle pins the active control | **Fixed.** Probe: `bulk_control` is now `control-v2.json` (sha 6a654063...), equal to the control the build ran under; `bulk_roles` (the widened table) is pinned too; the policy file actually used (`ctx.policy_name`) is pinned. |
+| R2 `rebind` accepts a hand-edited `candidates-v2` | **Fixed.** Same probe (an item forced into `perde`) now stops with `rebind_candidates_not_the_derivation`; `rebind` re-runs the single `derive_rows` (opening, seeded-sibling, mount-allowed, category-split and mount-split checks) and also requires the roles input to equal the old table plus the pinned widening. |
+| R3 old tools not verified | **Fixed.** Tampering the old `front-features.mjs` now stops with `hash_mismatch` (`verify_old_tools` checks every file, the list digest and the exact file set); old and new lists may differ only in `REBIND_ALLOWED_TOOL_CHANGES` (runner, contracts, builder, mount defaults, rules engine, rules, widening); `front-features.mjs`, screens, reason codes and excluded families must be identical. |
+| R4 seeded families | **Fixed.** Siblings of a seeded anchor are frozen (no category rule, 0 moved; only the 17 seeded-kirlent siblings are pinned to the anchor's FLOOR mount). My independent run over all non-seeded rows with the seeded-sibling flag: `derive_rows` succeeds, 0 sibling family splits, 0 siblings moved, 474 rule-changed rows all present in the preview (the other 201 preview rows are default-mount changes only). The 19 listed seeded items are listed, not changed; the table in the review doc (13 that a category rule would move plus 6 mount-only) matches my count of 13. The remaining effect is deliberate and documented: the 17 pillows pinned to FLOOR contradict the owner's "pillows are not floor items" until the live seed correction. |
+| R5 owner cards | **Fixed in form.** `owner-review-cards.json` is generated from the decision files (verified identical), and the test asserts that an accepted card does not change, a category problem moves, a mount problem moves, and every result is inside the widened set; non-derivable decisions are in explicit `LATER` / `ACCEPTED_BUT_MOVED` tables with their source. B07QJX1JYR and its sibling B07QFP4ZSV are item overrides to sandalye. The wingbacks stay berjer on the strength of the recorded later owner statement ("berjer kategorisinde kalsin"); I cannot confirm that statement from the files, so it rests on the coordinator's record. |
+| Yellow items | B073P5Y9LN now overridden to tablo; B07B8NY189 wall mount; the 19 outdoor wall lights (`outdoor-wall-light`) and the outdoor ceiling light B082JHGQYP are fixed; `supersede` takes its ids from the candidates diff (`correction_ids`), is resumable (intent saved in STATE first, `drive` refuses while pending); `rebind` is idempotent across its crash window; `.pyc` removed and ignored. The per-item S3/S4 primary equality check after Option A is documented in the review doc but is an operator step, not code. |
+| Policy-v2 and rebind policy guard | Policy diff old to new is exactly `status`, `frontScreen.blocking` (false) and `calibration.frontScreenNote`; `policy_difference` compares leaf by leaf and `rebind` refuses any other path. The builder requires a boolean `blocking`; a flagged item is accepted with the existing `front_unscreened` information flag and appears in `frontFlagged`, `frontFlaggedAccepted` and the margins (`frontFlagged`). The two `front_unscreened` producers are mutually exclusive (a row has one verdict), so no duplicate flag. Fine, and no change to A's vocabulary as you decided. |
+| Spanish "armario de N puertas" (d88d44a) | Present. Fires for exactly 3 items, all above 150 cm, to gardirop: B07JGZP16S (200 cm), B07H8VCM68 (218 cm), B07H8SM6Q4 (237 cm). `armario-low` (dolap, up to 150 cm) fires for none today. The laundry-basket cabinet B07S24MY81 and the two `zapatero` shoe cabinets are correctly excluded (the shoe one goes to ayakkabilik via `shoe-cabinet`). |
+
+### False-positive sample of the new rules (675-row preview, new rules read in full)
+- `outdoor-wall-light` (19), `outdoor-ceiling-light` (1), `wardrobe` (4, wardrobes and "Guardaroba" 182-200 cm), `shoe-cabinet` (2), `storage-cabinet-in-ayna` (1), `wall-shelf-board` (2, 9 cm high, 15 cm deep), `tall-lamp` (3, all 1.4-1.8 m), `armless-accent-chair` (14; the new width exclusion from 29"W up follows the owner's accepted 32"W St. Cloud cards, and the 10 chairs it releases are those): no misfire.
+- `floor-lamp-by-name` (15): one misfire, **B073P3WGZZ** (Rivet Harper marble and brass lamp, 64 cm tall, name "lámpara de pie ... Lámpara para mesa"). It is a table lamp that the Spanish wording sends to lambader (floor mount). Suggested fix: a `minHeightM` of about 0.9 on the name rule, or `notName` "para mesa|table lamp". Its 14 siblings in the rule are correct (1.2-2.4 m).
+- Still doubtful, not a blocker: B07HPDLVLC (Alkove Andre Accent/Dining Chair, product type SOFA) goes to sandalye.
+
+### Remaining (non-blocking)
+1. B073P3WGZZ as above (one item, one line in the rules file; the tools list must be regenerated).
+2. Run the Option A equality comparison as a scripted step before the superseded directories are archived.
+3. Record in the run log the source and date of the owner's wingback statement, since the cards alone say the opposite.
+
+**Verdict: APPROVE** (R1-R5 and the requested yellows are fixed and probed; the single new misfire B073P3WGZZ and the items above can follow without a new review round).
