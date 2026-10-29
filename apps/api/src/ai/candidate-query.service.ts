@@ -132,7 +132,14 @@ export class CandidateQueryService {
     if (candidates.length === 0) {
       result.emptyReason = examined === 0 ? 'NO_MATCH' : fit > 0 ? 'NO_FIT' : unusable > 0 ? 'NO_USABLE_ASSET' : 'NO_MATCH';
       // Diagnostics only (the result stays empty): one cheap count without the price window tells a missing category from a window miss.
-      if (result.emptyReason === 'NO_MATCH') result.emptyCause = await this.anyAtAnyPrice(base) ? 'PRICE_WINDOW' : 'CATEGORY_EMPTY';
+      if (result.emptyReason === 'NO_MATCH') {
+        result.emptyCause = await this.anyAtAnyPrice(base) ? 'PRICE_WINDOW' : 'CATEGORY_EMPTY';
+        // AI-07 E5 diagnostic: a category that is empty only because of the roomType filter (a bed in a studio) is told apart from a truly empty one.
+        if (result.emptyCause === 'CATEGORY_EMPTY' && base.roomType) {
+          const { roomType: _roomType, ...withoutRoomType } = base;
+          if (await this.anyAtAnyPrice(withoutRoomType)) result.hiddenByRoomType = true;
+        }
+      }
     }
     return result;
   }

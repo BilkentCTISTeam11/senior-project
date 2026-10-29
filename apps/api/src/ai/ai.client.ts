@@ -31,6 +31,14 @@ const requestSchema = z.object({
 
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
 const MAX_PROMPT_TOKENS = 80_000;
+/** Largest SDK request timeout. A non-streaming call answers only when the generation is done, so this is the per-request ceiling. */
+const SDK_TIMEOUT_MS = 30_000;
+/** Total wall time of one `generate` (count + message) when the caller sets no `timeoutMs`. */
+const DEFAULT_CALL_MS = 60_000;
+/** How long the SDK gets after the deadline or an abort to surface it by itself before the client cuts the call off. */
+const HARD_GRACE_MS = 500;
+
+interface SdkCallOptions { signal: AbortSignal; timeout: number; maxRetries: 0 }
 
 @Injectable()
 export class AiClient {
@@ -54,6 +62,8 @@ export class AiClient {
     if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
     assertAiModelPriced(model);
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+    if (request.timeoutMs !== undefined && !(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0)) throw new AiError('AI_REQUEST_INVALID');
+    const endAt = Date.now() + (request.timeoutMs ?? DEFAULT_CALL_MS);
 
     // S-3: at most one spending request per user (or vendor) at a time. A caller-owned lease spans a whole
     // multi-call proposal; otherwise this call takes (and always releases) its own.
@@ -64,7 +74,7 @@ export class AiClient {
       await (request.lease ?? ownLease)?.renew();
       await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
-      return await this.dispatch(request, input, { key, model, baseUrl });
+      return await this.dispatch(request, input, { key, model, baseUrl }, endAt);
     } finally {
       await ownLease?.release();
     }
@@ -99,14 +109,14 @@ export class AiClient {
     request: AiRequest<T>,
     input: z.infer<typeof requestSchema>,
     { key, model, baseUrl }: { key: string; model: string; baseUrl: string },
+    endAt: number,
   ): Promise<AiResult<T>> {
     const sdk = this.client(key, baseUrl);
     const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control: { type: 'ephemeral' as const } }];
-    const options = { signal: request.signal };
     const output_config = { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort };
     let countedInputTokens: number;
     try {
-      const count = await sdk.messages.countTokens({ model, system, messages: input.messages, output_config }, options);
+      const count = await this.bounded(request.signal, endAt, (options) => sdk.messages.countTokens({ model, system, messages: input.messages, output_config }, options));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       if (count.input_tokens > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
@@ -118,10 +128,10 @@ export class AiClient {
     const started = performance.now();
     let response;
     try {
-      response = await sdk.messages.create({
+      response = await this.bounded(request.signal, endAt, (options) => sdk.messages.create({
         model, system, messages: input.messages, max_tokens: input.maxTokens,
         output_config,
-      }, options);
+      }, options));
     } catch (error) {
       const mapped = this.mapError(error, request.signal);
       // S-5: the provider error is what the caller must see. A failing accounting write must not replace it
@@ -176,6 +186,39 @@ export class AiClient {
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
     return { data: data as T, callId, model, durationMs };
+  }
+
+  /**
+   * Runs one SDK request under the call's hard deadline. The SDK gets an explicit timeout (never more than what is left), the
+   * caller's abort signal joined with our own, and no automatic retries (a retry would multiply the wall time and the bill). The
+   * SDK timeout only covers the wait for the response headers and an abort can be missed by a stalled socket, so a plain timer
+   * races the request: once the deadline (or the caller's abort) has passed by `HARD_GRACE_MS` the request is aborted and the call
+   * fails by itself, whatever the SDK or the network is doing.
+   */
+  private async bounded<R>(callerSignal: AbortSignal | undefined, endAt: number, run: (options: SdkCallOptions) => Promise<R>): Promise<R> {
+    const remaining = Math.floor(endAt - Date.now());
+    if (remaining <= 0) throw new AiError('AI_TIMEOUT');
+    const own = new AbortController();
+    const signal = callerSignal ? AbortSignal.any([callerSignal, own.signal]) : own.signal;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let onCallerAbort: (() => void) | undefined;
+    const cutoff = new Promise<never>((_, reject) => {
+      const giveUp = (error: AiError) => () => { own.abort(); reject(error); };
+      timers.push(setTimeout(giveUp(new AiError('AI_TIMEOUT')), remaining + HARD_GRACE_MS));
+      if (callerSignal) {
+        onCallerAbort = () => { timers.push(setTimeout(giveUp(new AiError('AI_ABORTED')), HARD_GRACE_MS)); };
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+    });
+    const pending = run({ signal, timeout: Math.min(SDK_TIMEOUT_MS, remaining), maxRetries: 0 });
+    // If the race is lost the request still settles later; that must not surface as an unhandled rejection.
+    pending.catch(() => undefined);
+    try {
+      return await Promise.race([pending, cutoff]);
+    } finally {
+      for (const timer of timers) clearTimeout(timer);
+      if (onCallerAbort) callerSignal?.removeEventListener('abort', onCallerAbort);
+    }
   }
 
   /** Rejections the provider answers before doing any work are never billed; everything else (abort, timeout, loss) may be. */

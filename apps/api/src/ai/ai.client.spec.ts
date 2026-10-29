@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
@@ -172,9 +172,15 @@ describe('AiClient SDK boundary', () => {
   it('passes cancellation to both SDK requests and does not dispatch if already aborted', async () => {
     const controller = new AbortController();
     await client.generate({ ...request(), signal: controller.signal });
-    expect(mock.count.mock.calls[0]![1]).toEqual({ signal: controller.signal });
-    expect(mock.create.mock.calls[0]![1]).toEqual({ signal: controller.signal });
+    // The SDK gets the caller's cancellation joined with the client's own cutoff signal, never the bare caller signal.
+    for (const call of [mock.count.mock.calls[0]!, mock.create.mock.calls[0]!]) {
+      const sent = call[1] as { signal: AbortSignal };
+      expect(sent.signal.aborted).toBe(false);
+      expect(sent).toMatchObject({ maxRetries: 0, timeout: 30_000 });
+    }
+    const sentSignal = (mock.create.mock.calls[0]![1] as { signal: AbortSignal }).signal;
     controller.abort();
+    expect(sentSignal.aborted).toBe(true);
     await expect(client.generate({ ...request(), signal: controller.signal })).rejects.toMatchObject({ code: 'AI_ABORTED' });
     expect(mock.create).toHaveBeenCalledOnce();
   });
@@ -288,6 +294,101 @@ describe('AiClient SDK boundary', () => {
       config.ai.monthlyBudgetMicroUsd = 20_000_000n; spend.mockRejectedValue(new AiError('AI_ACCOUNTING_FAILED'));
       await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
       expect(mock.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hard deadline (AI-04 wall time)', () => {
+    const SDK_NEVER = () => new Promise<never>(() => undefined);
+    const settle = async (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: unknown) => (e as AiError).code ?? String(e));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('derives the SDK timeout from the remaining deadline, with an explicit maxRetries of 0 on every request', async () => {
+      await client.generate({ ...request(), timeoutMs: 12_000 });
+      await client.generate(request());
+      expect(mock.count.mock.calls[0]![1]).toMatchObject({ timeout: 12_000, maxRetries: 0 });
+      expect(mock.create.mock.calls[0]![1]).toMatchObject({ timeout: 12_000, maxRetries: 0 });
+      expect(mock.create.mock.calls[1]![1]).toMatchObject({ timeout: 30_000, maxRetries: 0 });
+      await expect(client.generate({ ...request(), timeoutMs: 0 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate({ ...request(), timeoutMs: Number.NaN })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    });
+
+    it('cuts a message request that ignores both the SDK timeout and the abort signal off at the deadline plus the grace, and books it', async () => {
+      mock.create.mockImplementation(SDK_NEVER);
+      const outcome = settle(client.generate({ ...request(), userId: 'u1', timeoutMs: 5_000 }));
+      await vi.advanceTimersByTimeAsync(5_499);
+      expect(record).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+      const row = record.mock.calls[0]![0];
+      expect(row).toMatchObject({ outcome: 'provider_error', usage: null });
+      expect(row.estimatedCostMicroUsd).toBeGreaterThan(0n);
+      expect((mock.create.mock.calls[0]![1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+      expect(lease.release).toHaveBeenCalledOnce();
+    });
+
+    it('cuts a hanging token count off without a billed attempt', async () => {
+      mock.count.mockImplementation(SDK_NEVER);
+      const outcome = settle(client.generate({ ...request(), userId: 'u1', timeoutMs: 3_000 }));
+      await vi.advanceTimersByTimeAsync(3_501);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+      expect(mock.create).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledOnce();
+    });
+
+    it('count and message share one deadline: a slow count leaves the message only what is left', async () => {
+      mock.count.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ input_tokens: 100 }), 4_000)));
+      mock.create.mockImplementation(SDK_NEVER);
+      const outcome = settle(client.generate({ ...request(), timeoutMs: 5_000 }));
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(mock.create.mock.calls[0]![1]).toMatchObject({ timeout: 1_000, maxRetries: 0 });
+      await vi.advanceTimersByTimeAsync(1_501);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+    });
+
+    it('fails an abort the SDK never reports shortly after the caller aborted', async () => {
+      mock.create.mockImplementation(SDK_NEVER);
+      const controller = new AbortController();
+      const outcome = settle(client.generate({ ...request(), signal: controller.signal, timeoutMs: 60_000 }));
+      await vi.advanceTimersByTimeAsync(1_000);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(501);
+      await expect(outcome).resolves.toBe('AI_ABORTED');
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted' });
+    });
+
+    it('does not multiply the wall time through SDK retries: a fake SDK that retries 529 for 20 s each honours maxRetries 0', async () => {
+      const attempts: number[] = [];
+      // Models the real SDK default (2 retries) when nothing is passed: every attempt takes 20 s and ignores the signal.
+      mock.create.mockImplementation(async (_body: unknown, options: { maxRetries?: number }) => {
+        for (let attempt = 0; attempt <= (options.maxRetries ?? 2); attempt += 1) {
+          attempts.push(attempt);
+          await new Promise((resolve) => setTimeout(resolve, 20_000));
+        }
+        throw new mock.errors.APIError('overloaded');
+      });
+      const started = Date.now();
+      const outcome = settle(client.generate({ ...request(), timeoutMs: 25_000 }));
+      await vi.advanceTimersByTimeAsync(20_000);
+      await expect(outcome).resolves.toBe('AI_PROVIDER_ERROR');
+      expect(Date.now() - started).toBeLessThanOrEqual(25_500);
+      expect(attempts).toEqual([0]);
+    });
+
+    it('ignores a late answer after the cutoff without an unhandled rejection', async () => {
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        mock.create.mockImplementation(() => new Promise((_, reject) => setTimeout(() => reject(new mock.errors.APIConnectionError()), 10_000)));
+        const outcome = settle(client.generate({ ...request(), timeoutMs: 1_000 }));
+        await vi.advanceTimersByTimeAsync(1_501);
+        await expect(outcome).resolves.toBe('AI_TIMEOUT');
+        await vi.advanceTimersByTimeAsync(20_000);
+        vi.useRealTimers();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally { process.off('unhandledRejection', unhandled); }
     });
   });
 

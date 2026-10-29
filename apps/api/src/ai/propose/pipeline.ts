@@ -124,6 +124,18 @@ export function relaxedSlotFor(strict: CandidateSlot, budget: UnitBudget, availa
   return { ...strict, priceMin: 0, priceMax };
 }
 
+/**
+ * AI-07 E5: the one retry of an object slot that came back empty with `CATEGORY_EMPTY` while it carried a roomType filter. A
+ * category whose `room_types` do not list the brief's room type (a bed in a studio, a desk in a salon) looks empty only because of
+ * that filter. The retry drops the roomType and uses the relaxed price window `[0, min(available, 4 x unitBudget)]`; every other
+ * filter is kept. Null for a slot without a roomType and for anything but an object slot.
+ */
+export function roomTypeRetrySlotFor(strict: CandidateSlot, budget: UnitBudget, available: number): CandidateSlot | null {
+  if (strict.kind !== 'OBJECT' || !strict.roomType) return null;
+  const { roomType: _roomType, ...rest } = strict;
+  return { ...rest, priceMin: 0, priceMax: Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget)) };
+}
+
 /** Candidates nearest to the unit budget first (ties: cheaper, then id), so the limit keeps the ones closest to the plan. */
 const nearestToBudget = (candidates: readonly CompactCandidate[], unitBudget: number): CompactCandidate[] =>
   [...candidates].sort((a, b) => Math.abs(a.price - unitBudget) - Math.abs(b.price - unitBudget) || a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -151,9 +163,31 @@ export class ProposalPipeline {
     private readonly clock: Clock = realClock,
   ) {}
 
+  /**
+   * The deadline is enforced twice: each provider call is bound to it (abort signal, SDK timeout, client hard cutoff), and this
+   * outer race is the last resort. A proposal that is still running `graceMs` past its deadline is cut off with `WALL_TIME`
+   * (the caller releases the lease; the abandoned run can start no further call), and one that only finishes after that is
+   * not returned either.
+   */
   async run(input: PipelineInput): Promise<ProposalCore> {
-    const { room, working, mode } = input;
     const runner = new StageRunner(this.ports, { userId: input.userId, operationId: input.operationId, lease: input.lease, startedAt: input.startedAt }, this.options, this.clock);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cutoff = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { runner.cancel(); reject(new AiProposalFailedException('WALL_TIME')); }, Math.max(0, runner.timeLeftMs() + runner.graceMs));
+    });
+    const inner = this.runWithin(input, runner);
+    inner.catch(() => undefined);
+    try {
+      const core = await Promise.race([inner, cutoff]);
+      if (runner.timeLeftMs() < -runner.graceMs) throw new AiProposalFailedException('WALL_TIME');
+      return core;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async runWithin(input: PipelineInput, runner: StageRunner): Promise<ProposalCore> {
+    const { room, working, mode } = input;
     const pinnedPicks = input.pinned.map((p, i) => pinnedPick(p, i));
     const pinnedTotal = proposalTotal(input.roomId, room, pinnedPicks).total;
     const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? working.items : [];
@@ -306,7 +340,8 @@ export class ProposalPipeline {
   /**
    * One strict `candidatesFor` per slot, at most 4 in flight, the whole phase bounded: slots not finished in time are `NO_MATCH`.
    * An object slot whose strict window is empty (and whose category is not empty) gets exactly one relaxed query, inside the
-   * same deadline; `candidatesFor` itself never relaxes anything.
+   * same deadline; `candidatesFor` itself never relaxes anything. An object slot that is empty as `CATEGORY_EMPTY` while it carries
+   * a roomType filter gets exactly one retry without the roomType (AI-07 E5), so a category hidden by `room_types` is still found.
    */
   private async fetchCandidates(
     slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
@@ -327,6 +362,14 @@ export class ProposalPipeline {
           if (relaxed) {
             const wide = await this.ports.candidates.candidatesFor(relaxed, { ...ctx, limit: RELAXED_POOL });
             result = { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
+          }
+        }
+        // A category that is empty only because of the roomType filter (the service says so): one retry without it. A truly empty category costs nothing.
+        if (result.candidates.length === 0 && result.hiddenByRoomType && this.clock.now() < deadline) {
+          const retry = roomTypeRetrySlotFor(candidateSlot, budget, available);
+          if (retry) {
+            const wide = await this.ports.candidates.candidatesFor(retry, { ...ctx, limit: RELAXED_POOL });
+            if (wide.candidates.length > 0) result = { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
           }
         }
         out.set(slot.slotId, result);

@@ -2,7 +2,7 @@ import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scen
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder } from './__fixtures__/world';
-import { candidateSlotFor, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, type PipelineInput } from './pipeline';
+import { candidateSlotFor, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type PipelineInput } from './pipeline';
 import type { PlanSlot } from './slots';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
@@ -317,6 +317,71 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     await r.pipeline.run(r.input({ priceBand: { min: 0, max: 100_000 } }));
     // lamp and parquet split 100 000 evenly: unit budget 50 000; distance first, then the cheaper of two equals.
     expect(seen).toEqual([50_000, 45_000, 55_000, 40_000, 60_000, 35_000, 30_000, 25_000]);
+  });
+});
+
+describe('AI-07 E5 roomType retry', () => {
+  /** A catalogue whose lamp category is only listed for other room types: with a roomType filter the real service reports CATEGORY_EMPTY. */
+  const hideFromRoomType = (r: Rig, categories: string[]) => {
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      if (!categories.includes(slot.category) || !slot.roomType) return original(slot, ctx);
+      r.world.candidateCalls.push({ slot, ctx });
+      return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true };
+    };
+  };
+  const lamp = (r: Rig) => r.world.candidateCalls.filter((c) => c.slot.category === 'lambader');
+
+  it('retries once without the roomType, with the relaxed window and pool, and the slot is no longer NO_MATCH', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    // The World ignores roomType, so the retry (no roomType) finds the lamps.
+    hideFromRoomType(r, ['lambader']);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 100_000 } }));
+    const calls = lamp(r);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.slot.roomType).toBe('LIVING');
+    expect(calls[1]!.slot).not.toHaveProperty('roomType');
+    expect(calls[1]!.slot).toMatchObject({ kind: 'OBJECT', priceMin: 0 });
+    expect(calls[1]!.slot.priceMax).toBeGreaterThan(calls[0]!.slot.priceMax);
+    expect(calls[1]!.slot.priceMax).toBeLessThanOrEqual(100_000);
+    expect(calls[1]!.ctx.limit).toBe(20);
+    expect(out.unplaced.find((u) => u.category === 'lambader' && u.reason === 'NO_MATCH')).toBeUndefined();
+    expect(out.scene.items.some((i) => i.productId === r.world.product('lambader').id || r.world.byId.get(i.productId)?.category === 'lambader')).toBe(true);
+  });
+
+  it('a truly empty category gets no retry and stays NO_MATCH / CATEGORY_EMPTY; PRICE_WINDOW slots never use it', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slotOf('berjer', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 20_000 } }));
+    const berjer = r.world.candidateCalls.filter((c) => c.slot.category === 'berjer');
+    expect(berjer).toHaveLength(1);
+    expect(out.unplaced.find((u) => u.category === 'berjer')).toMatchObject({ reason: 'NO_MATCH', cause: 'CATEGORY_EMPTY' });
+
+    // A window miss keeps its roomType on both queries (the relaxed one only widens the price): no roomType retry.
+    const w = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    await w.pipeline.run(w.input({ priceBand: { min: 0, max: 20_000 } }));
+    const window = lamp(w);
+    expect(window).toHaveLength(2);
+    for (const c of window) expect(c.slot.roomType).toBe('LIVING');
+  });
+
+  it('is skipped for surfaces and for a brief without a roomType', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    hideFromRoomType(r, ['parke']);
+    await r.pipeline.run(r.input({ priceBand: { min: 0, max: 100_000 } }));
+    expect(r.world.candidateCalls.filter((c) => c.slot.category === 'parke')).toHaveLength(1);
+  });
+
+  it('roomTypeRetrySlotFor: relaxed window without roomType, null for surfaces and slots without a roomType', () => {
+    const room = new World().room;
+    const object: PlanSlot = { slotId: 's1', category: 'yatak', kind: 'OBJECT', layer: 'FURNITURE', count: 1, priority: 3, mustHave: true };
+    const floor: PlanSlot = { slotId: 's2', category: 'parke', kind: 'SURFACE', layer: 'FLOOR', count: 1, priority: 3, mustHave: false, surfaceTarget: 'FLOOR' };
+    const budget = { slotBudget: 10_000, unitBudget: 10_000 };
+    const strict = candidateSlotFor(object, budget, room, 'STUDY');
+    const retry = roomTypeRetrySlotFor(strict, budget, 1_000_000)!;
+    expect(retry).toEqual({ slotId: 's1', category: 'yatak', kind: 'OBJECT', style: [], colour: [], material: [], priceMin: 0, priceMax: 40_000 });
+    expect(roomTypeRetrySlotFor(strict, budget, 25_000)).toMatchObject({ priceMin: 0, priceMax: 25_000 });
+    expect(roomTypeRetrySlotFor(candidateSlotFor(object, budget, room, undefined), budget, 1_000_000)).toBeNull();
+    expect(roomTypeRetrySlotFor(candidateSlotFor(floor, { slotBudget: 2_000, unitBudget: 2_000 }, room, 'LIVING'), { slotBudget: 2_000, unitBudget: 2_000 }, 1_000_000)).toBeNull();
   });
 });
 

@@ -35,6 +35,12 @@ export interface AiRequest<T> {
   parse: (json: unknown) => T;
   signal?: AbortSignal;
   /**
+   * Hard wall-time limit of this whole call (token count + message), in ms from the moment `generate` starts. The client derives
+   * the SDK request timeout from what is left of it and cuts the call off itself shortly after, whatever the SDK or the network
+   * does. A pipeline passes the time left to its deadline; default 60 s.
+   */
+  timeoutMs?: number;
+  /**
    * Per-user in-flight lease (S-3). A multi-call orchestrator (AI-04) acquires one lease for the whole proposal and
    * passes it to every call; without it the client takes a short lease for this single call when `userId` is set.
    */

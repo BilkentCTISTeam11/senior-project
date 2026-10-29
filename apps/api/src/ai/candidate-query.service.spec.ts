@@ -107,6 +107,27 @@ describe('CandidateQueryService query forwarding', () => {
     expect(h.list.mock.calls[1]![1]).toEqual({ skipFacets: true });
   });
 
+  it('flags a category that is empty only because of the roomType filter (one more count probe, no roomType), and not a truly empty one', async () => {
+    const h = harness({ pages: [[]], total: 0 });
+    let hidden = true;
+    h.list.mockImplementation(async (q: { page?: number; roomType?: string }) => ({
+      items: [], page: 1, pageSize: 60, total: q.roomType === undefined && hidden ? 3 : 0, facets: { colours: [], materials: [], styles: [], cities: [] },
+    }));
+    const r = await h.service.candidatesFor(objectSlot({ roomType: 'STUDY' }), ctx());
+    expect(r).toMatchObject({ candidates: [], emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true });
+    expect(h.list).toHaveBeenCalledTimes(3);
+    expect(h.list.mock.calls[2]![0]).not.toHaveProperty('roomType');
+    expect(h.list.mock.calls[2]![0]).not.toHaveProperty('priceMax');
+    hidden = false;
+    const truly = await h.service.candidatesFor(objectSlot({ roomType: 'STUDY' }), ctx());
+    expect(truly).toMatchObject({ emptyCause: 'CATEGORY_EMPTY' });
+    expect(truly).not.toHaveProperty('hiddenByRoomType');
+    // Without a roomType there is nothing to be hidden by: no third probe.
+    h.list.mockClear();
+    await h.service.candidatesFor(objectSlot(), ctx());
+    expect(h.list).toHaveBeenCalledTimes(2);
+  });
+
   it('gives no cause when the empty result is NO_FIT or NO_USABLE_ASSET (no probe is made)', async () => {
     const h = harness({ pages: [['a']], rows: [objectRow('a', { currentValidatedAsset: null })] });
     const r = await h.service.candidatesFor(objectSlot(), ctx());

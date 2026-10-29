@@ -78,6 +78,12 @@ export type CandidateResult = {
    * filters still apply); `PRICE_WINDOW`: such products exist but the slot's price window excluded them.
    */
   emptyCause?: 'CATEGORY_EMPTY' | 'PRICE_WINDOW';
+  /**
+   * Set only with `emptyCause: 'CATEGORY_EMPTY'` on a slot that carried a roomType: the category has eligible-looking products at
+   * some price once the roomType filter is dropped (its `room_types` do not list the slot's), so it is not truly empty. Diagnostics
+   * only; `candidatesFor` still returns nothing and the caller decides whether to retry without the roomType.
+   */
+  hiddenByRoomType?: true;
 };
 
 export type PinnedRejectReason = 'NOT_AVAILABLE' | 'UNSUPPORTED_KIND' | 'NO_USABLE_ASSET' | 'NO_FIT';

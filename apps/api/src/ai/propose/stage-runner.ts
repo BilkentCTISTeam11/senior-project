@@ -26,7 +26,10 @@ export interface PipelineOptions {
   costCapMicroUsd: number;
   /** At most this many provider calls per proposal (four stages + one retry). */
   maxCalls: number;
+  /** How far past the deadline a proposal may run before it is cut off (default `DEFAULT_GRACE_MS`). */
+  graceMs?: number;
 }
+export const DEFAULT_GRACE_MS = 2_000;
 export const DEFAULT_OPTIONS: PipelineOptions = {
   deadlineMs: 60_000, stageMinMs: 10_000, repairMinMs: 20_000, candidatePhaseMs: 5_000, costCapMicroUsd: 20_000, maxCalls: 5,
 };
@@ -65,6 +68,8 @@ export class StageRunner {
   private retryUsed = false;
   readonly startedAt: number;
   readonly deadlineAt: number;
+  readonly graceMs: number;
+  private cancelled = false;
 
   constructor(
     private readonly ports: StagePorts,
@@ -74,7 +79,11 @@ export class StageRunner {
   ) {
     this.startedAt = ctx.startedAt;
     this.deadlineAt = ctx.startedAt + options.deadlineMs;
+    this.graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
   }
+
+  /** The proposal was cut off from outside (hard deadline): no further provider call may start. */
+  cancel(): void { this.cancelled = true; }
 
   get callCount(): number { return this.calls; }
   get retried(): boolean { return this.retryUsed; }
@@ -101,6 +110,10 @@ export class StageRunner {
     let effort = spec.effort;
     for (;;) {
       const left = this.timeLeftMs();
+      if (this.cancelled) {
+        if (optional) return null;
+        throw new AiProposalFailedException('WALL_TIME');
+      }
       if (this.calls >= this.options.maxCalls) {
         if (optional) return null;
         throw new AiProposalFailedException('RETRIES_EXHAUSTED');
@@ -120,14 +133,20 @@ export class StageRunner {
         const result = await this.ports.ai.generate({
           feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
           systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort, maxTokens, parse: spec.parse,
-          signal: this.clock.signal(left),
+          signal: this.clock.signal(left), timeoutMs: left,
         });
+        // A late answer (a stalled host or event loop) is not used: the proposal is already past its wall time.
+        if (this.timeLeftMs() < -this.graceMs) {
+          if (optional) return null;
+          throw new AiProposalFailedException('WALL_TIME');
+        }
         return result.data;
       } catch (error) {
         if (!(error instanceof AiError)) throw error;
         if (optional) return null;
         // The only signal a call gets is the deadline one, so an abort here means the wall time ran out.
-        if (error.code === 'AI_ABORTED') throw new AiProposalFailedException('WALL_TIME');
+        // A timeout that lands on or after the deadline is the deadline too; one before it is a slow provider (AI_TIMEOUT).
+        if (error.code === 'AI_ABORTED' || (error.code === 'AI_TIMEOUT' && this.timeLeftMs() <= 0)) throw new AiProposalFailedException('WALL_TIME');
         if (error.code === 'AI_INVALID_OUTPUT' || error.code === 'AI_MAX_TOKENS') {
           if (this.retryUsed) throw new AiProposalFailedException('RETRIES_EXHAUSTED');
           this.retryUsed = true;
