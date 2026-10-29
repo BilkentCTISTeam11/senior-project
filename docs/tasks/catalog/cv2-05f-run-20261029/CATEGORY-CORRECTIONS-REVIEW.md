@@ -4,9 +4,9 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 
 ## Counts
 
-- **435 of 7,299 items change category** (6.0%). The 267 seed records are untouched, and the **720 siblings of seeded anchors are frozen** (they keep the category of their seeded anchor, no rule fires; only the mount of the seeded kirlent siblings is pinned to the seeded anchor's FLOOR: 17 items). No family is split in any category or mount (asserted by `derive_rows`).
-- **355 items change default mount** (kirlent FLOOR to SURFACE for the 270 non-seeded pillows, plus 25 per-item mount rules and the category moves that carry another default).
-- Re-run scope: 477 items in 28 of 30 shards have a category or per-item mount that enters the S2 contract (see the stage analysis).
+- **434 of 7,299 items change category** (5.9%). The 267 seed records are untouched, and the **720 siblings of seeded anchors are frozen** (they keep the category of their seeded anchor, no rule fires; only the mount of the seeded kirlent siblings is pinned to the seeded anchor's FLOOR: 17 items). No family is split in any category or mount (asserted by `derive_rows`).
+- **354 items change default mount** (kirlent FLOOR to SURFACE for the 270 non-seeded pillows, plus 25 per-item mount rules and the category moves that carry another default).
+- Re-run scope: 476 items in 28 of 30 shards have a category or per-item mount that enters the S2 contract (see the stage analysis).
 
 ### Category before to after (all 7,299; only changed categories)
 
@@ -29,8 +29,8 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | koltuk | 530 | 592 | +62 |
 | konsol-dresuar | 98 | 96 | -2 |
 | kutu-sepet | 40 | 32 | -8 |
-| lambader | 78 | 96 | +18 |
-| masa-lambasi | 255 | 237 | -18 |
+| lambader | 78 | 95 | +17 |
+| masa-lambasi | 255 | 238 | -17 |
 | moduler-kanepe | 253 | 291 | +38 |
 | plafonyer | 22 | 17 | -5 |
 | puf | 460 | 387 | -73 |
@@ -56,7 +56,7 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | sandalye -> moduler-kanepe | 37 |
 | bahce-mobilyasi -> bitki | 19 |
 | bahce-mobilyasi -> duvar-aplik | 19 |
-| masa-lambasi -> lambader | 18 |
+| masa-lambasi -> lambader | 17 |
 | sandalye -> kanepe | 17 |
 | puf -> cocuk-mobilyasi | 15 |
 | puf -> kanepe | 14 |
@@ -106,9 +106,9 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 | side-chair | 27 |
 | outdoor-wall-light | 19 |
 | planter | 17 |
-| floor-lamp-by-name | 15 |
 | kids-chair | 15 |
 | armless-accent-chair | 14 |
+| floor-lamp-by-name | 14 |
 | dresser | 14 |
 | bed | 11 |
 | vanity-light | 6 |
@@ -136,14 +136,14 @@ Date 2026-10-29, revision 3 (revision 2 applied the independent code review `CAT
 |---|---|
 | floor -> surface | 274 |
 | floor -> wall | 34 |
-| surface -> floor | 21 |
+| surface -> floor | 20 |
 | wall -> floor | 10 |
 | ceiling -> wall | 6 |
 | floor -> ceiling | 5 |
 | surface -> wall | 4 |
 | surface -> ceiling | 1 |
 
-Mount totals over the 7,299: before floor 5,977 / wall 875 / ceiling 129 / surface 318; after floor 5,695 / wall 909 / ceiling 129 / surface 566.
+Mount totals over the 7,299: before floor 5,977 / wall 875 / ceiling 129 / surface 318; after floor 5,694 / wall 909 / ceiling 129 / surface 567.
 
 ### Per-item mount rules that fired
 
@@ -267,7 +267,7 @@ Defaults and every other role row stay as they are. The widened table is derived
 |---|---|---|
 | S0 select | yes (new `candidates-v2.jsonl`) | corrected `slug`, `slugMapped`, `categoryRule`, `mountOverride`, `mountRule`; ids, hashes and shards unchanged (asserted twice: `recategorise` and `rebind`) |
 | S1, S1f | no | the primary and the photos do not depend on the category |
-| S2 contracts | the rationale text and the anchor of the contract row | 477 items; the A-04 anchor value changes for 60 of them (FLOOR to WALL 38, WALL to FLOOR 10, FLOOR to CEILING 6, CEILING to WALL 6) |
+| S2 contracts | the rationale text and the anchor of the contract row | 476 items; the A-04 anchor value changes for 60 of them (FLOOR to WALL 38, WALL to FLOOR 10, FLOOR to CEILING 6, CEILING to WALL 6) |
 | S3 A-04 / S4 A-01 | **output bytes unchanged** (A-04 translates to the bottom-centre origin for every anchor, `normalize-origin.mjs` lines 272-278), but the receipts embed the S2 contract | Option A re-runs them and compares the new primary/mobile sha256 per item with the superseded ones (evidence for "unchanged"); Option B is not recommended (60 old items would carry an anchor different from the manifest mount) |
 | S5 builder / S6 gate | yes | always rerun |
 | inspection facts | only if S2-S4 are re-run (new receipt paths) | descriptors list files, not categories |
@@ -279,7 +279,7 @@ Defaults and every other role row stay as they are. The widened table is derived
 Owner review of the flag sheet (34 cards: 23 ok, 11 problem) and the sibling smoke (30 cards: 25 ok, 4 problem, 1 unsure); the decision set (337 cards) is complete.
 
 - **The numeric front-flip screen no longer quarantines.** 0 of the 34 flag-sheet cards were marked as a front problem (the 11 problems were category and mount only). New run policy `cv2-05f-policy-v2.json` (`frontScreen.blocking = false`, status text and `calibration.frontScreenNote` updated): a flagged item is accepted, carries the manifest information flag `front_unscreened` (detail names the suspected flip) and is listed in the build report (`frontFlagged`, `frontFlaggedAccepted`) and in the margins file (`frontFlagged: true`). The A09 gate vocabulary has no dedicated information code for it (an unlisted flag would block as `source_flag_unknown`), so the existing information flag `front_unscreened` carries it. **Released by this change: 33 items** (the 36 flagged items are all quarantined today; 33 have `front_suspect_flipped` as their only reason). The policy difference is rebindable (`rebind` allows only `status`, `frontScreen.blocking` and `calibration.frontScreenNote`; S1-S4 never read them).
-- **New category rules**, with English, Spanish, Italian, French and German wording: `floor-lamp-by-name` (lámpara de pie, floor lamp, arc lamp, lampada da pavimento, piantana, lampadaire, lampe sur pied, Stehlampe; masa-lambasi to lambader), `tall-lamp` (a masa-lambasi taller than 1.0 m is a lambader; geometry condition `minHeightM` on `ext`), `wardrobe` (wardrobe, guardaroba, armoire, Kleiderschrank, garde-robe; to gardirop; small "3-Drawer Wardrobe" chests stay), `shoe-cabinet` (shoe cabinet/rack/organizer, scarpiera, zapatero, Schuhschrank, meuble à chaussures; to ayakkabilik-portmanto), `storage-cabinet-in-ayna` (door/drawer cabinets filed under ayna, tablo or vazo-obje to dolap, FLOOR; mirrors, medicine, bathroom, vanity and jewellery cabinets excluded), `wall-shelf-board` (kitaplik to duvar-rafi, WALL, when the name says Shelf without bookcase/etagere/ladder/unit/cube/tier/rack words and the geometry is a board: height up to 25 cm, depth up to 30 cm).
+- **New category rules**, with English, Spanish, Italian, French and German wording: `floor-lamp-by-name` (lámpara de pie, floor lamp, arc lamp, lampada da pavimento, piantana, lampadaire, lampe sur pied, Stehlampe; masa-lambasi to lambader), `tall-lamp` (a masa-lambasi taller than 1.0 m is a lambader (the name rule also needs a height of at least 90 cm and a name without para mesa / de mesa / table / desk, after the misfire on B073P3WGZZ, a 64 cm table lamp called "lámpara de pie ... Lámpara para mesa"); geometry condition `minHeightM` on `ext`), `wardrobe` (wardrobe, guardaroba, armoire, Kleiderschrank, garde-robe; to gardirop; small "3-Drawer Wardrobe" chests stay), `shoe-cabinet` (shoe cabinet/rack/organizer, scarpiera, zapatero, Schuhschrank, meuble à chaussures; to ayakkabilik-portmanto), `storage-cabinet-in-ayna` (door/drawer cabinets filed under ayna, tablo or vazo-obje to dolap, FLOOR; mirrors, medicine, bathroom, vanity and jewellery cabinets excluded), `wall-shelf-board` (kitaplik to duvar-rafi, WALL, when the name says Shelf without bookcase/etagere/ladder/unit/cube/tier/rack words and the geometry is a board: height up to 25 cm, depth up to 30 cm).
 - **Rule chosen for B07B8P1JCT** (Rivet Modern Metal Shelf, 60 x 5 x 10 cm in kitaplik/FLOOR): the geometry rule `wall-shelf-board` (a board 5 cm high and 10 cm deep, name "Shelf"). It touches **2 free items** (B07B8VJQG1 and B07B8PXSD2, the Modern Wood Shelf 3.5"H). B07B8P1JCT itself, and its siblings in that family, are **siblings of a seeded anchor and therefore frozen** (they stay kitaplik/FLOOR, as the family rule demands); the seeded anchor of that family is one of the 19 items in the R4 list above, so the correction is part of the later live seed correction.
 - **Already covered, now asserted by name in the tests:** Chest of Drawers and Bedroom Dresser to sifonyer (B07B4SC7DG, B075Z8THYY; rule `dresser`), Kids Chairs to cocuk-mobilyasi (B07Y33F9KX; rule `kids-chair`), throw pillows to kirlent/SURFACE (B07JLZJFVL), Desk stays calisma-masasi (B07B7DKRW4), End Table stays sehpa (B07MBFDJWL; "yan sehpa" is a side or end table), the rolling cart / desk extender stays calisma-masasi (B08DW4FPM7, unsure card, no change).
 - Cards moved by the new rules: lambader B073P2MNHW, B075X2XZDD, B07B4Z9PL9, B07K54LSM8 (and 14 more floor lamps in the pool; FLOOR); gardirop B07QTKCH2J, B07QZ77FGN (+2 open wardrobes); ayakkabilik-portmanto B077HZ23BG (+ the Spanish "armario zapatero" B07RMYYSYT); dolap B07K7K4CRV (FLOOR). Spanish "armario de N puertas" (coordinator decision): taller than 150 cm is gardirop (`armario-tall`: B07JGZP16S, B07H8VCM68, B07H8SM6Q4, all three are 200-237 cm), otherwise dolap (`armario-low`, 0 items today; laundry-hamper and shoe armarios are excluded by name). Both rules carry a height condition on `ext`.

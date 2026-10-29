@@ -2064,18 +2064,6 @@
 "shard": 18
 },
 {
-"id": "B073P3WGZZ",
-"name": "Rivet Harper lámpara de pie de mármol y latón de medio siglo, Lámpara para mesa, Antique Brass",
-"pt": "LAMP",
-"categoryFrom": "masa-lambasi",
-"categoryTo": "lambader",
-"categoryRule": "floor-lamp-by-name",
-"mountFrom": "surface",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 4
-},
-{
 "id": "B07JM1ZP24",
 "name": "Amazon Brand – Rivet Modern Geometric Throw Pillow - 12 x 24 Inch, Blue",
 "pt": "PILLOW",

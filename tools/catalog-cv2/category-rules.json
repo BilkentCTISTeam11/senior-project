@@ -333,7 +333,9 @@
         "masa-lambasi"
       ],
       "name": "\\bl[aá]mpara de (pie|piso|suelo)\\b|\\bfloor lamp\\b|\\barc l[aá]mp|\\bl[aá]mpara de arco\\b|\\blampada (da pavimento|da terra|ad arco)\\b|\\bpiantana\\b|\\blampadaire\\b|\\blampe sur pied\\b|\\bstehlampe\\b|\\bstehleuchte\\b|\\bstandleuchte\\b",
-      "source": "Flag-sheet cards B073P2MNHW (Arc lámpara), B075X2XZDD, B07B4Z9PL9 (Lámpara de pie), B07K54LSM8 (Lámpara de pie): owner 'zemine konur'; Spanish, Italian, French and German floor-lamp wording"
+      "source": "Flag-sheet cards B073P2MNHW (Arc lámpara), B075X2XZDD, B07B4Z9PL9 (Lámpara de pie), B07K54LSM8 (Lámpara de pie): owner 'zemine konur'; Spanish, Italian, French and German floor-lamp wording; code of the lamp misfire B073P3WGZZ (64 cm table lamp 'lámpara de pie ... Lámpara para mesa'): not when the name also says table/desk (para mesa, de mesa), and only from 90 cm",
+      "notName": "\\b(para mesa|de mesa|table|desk)\\b",
+      "minHeightM": 0.9
     },
     {
       "id": "tall-lamp",

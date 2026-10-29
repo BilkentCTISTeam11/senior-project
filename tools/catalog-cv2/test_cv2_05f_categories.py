@@ -175,7 +175,7 @@ class Rules(unittest.TestCase):
             return entry['slug'], entry['categoryRule'], entry['mountOverride'] or DEFAULTS[entry['slug']]
         short = [0.3, 0.5, 0.3]
         for name in ('Stone & Beam Lámpara de pie moderna', 'Rivet Arc lámpara, 89" de alto', 'Umi lampada da pavimento, paralume', 'Umi Lampe sur pied, abat-jour', 'Lampadaire design', 'Moderne Stehlampe aus Metall', 'Stehleuchte LED', 'Brass Floor Lamp', 'Piantana moderna', 'Arc Lamp with marble base'):
-            self.assertEqual(move('masa-lambasi', name, short)[0::2], ('lambader', 'floor'), name)
+            self.assertEqual(move('masa-lambasi', name, [0.3, 0.95, 0.3])[:2], ('lambader', 'floor-lamp-by-name'), name)      # 95 cm: below the tall-lamp rule, so the name rule is the one that fires
         # a tall table lamp is a floor lamp whatever its name says; a short one stays; a row without a size never fires a size rule
         self.assertEqual(move('masa-lambasi', 'Rivet Mid-Century Task Lamp', [0.3, 1.43, 0.3])[:2], ('lambader', 'tall-lamp'))
         self.assertEqual(move('masa-lambasi', 'Rivet Mid-Century Task Lamp', [0.3, 0.99, 0.3])[0], 'masa-lambasi')
@@ -197,6 +197,24 @@ class Rules(unittest.TestCase):
         self.assertEqual(move('puf', 'AmazonBasics Plastic Stackable Kids Chairs, Black Horse, 2-Pack', short)[:2], ('cocuk-mobilyasi', 'kids-chair'))
         self.assertEqual(move('sehpa', 'Ravenna Home Traditional Solid Pine End Table, 15.75"W', short)[:2], ('sehpa', None))
         self.assertEqual(move('calisma-masasi', 'AmazonBasics Multipurpose Rolling Cart, Desk Extender - Black', short)[:2], ('calisma-masasi', None))
+
+    def test_a_short_table_lamp_whose_name_also_says_floor_lamp_stays_a_table_lamp(self):
+        def move(name, ext):
+            entry = rules_mod.apply_to_candidate(RULES, dict(id='B000000096', slug='masa-lambasi', pt='LAMP', name=name, ext=ext), WIDENED, DEFAULTS)
+            return entry['slug'], entry['categoryRule']
+        # B073P3WGZZ: 64 cm lamp, "lámpara de pie ... Lámpara para mesa"
+        self.assertEqual(move('Rivet Harper lámpara de pie de mármol y latón de medio siglo, Lámpara para mesa, Antique Brass', [0.181, 0.639, 0.181]), ('masa-lambasi', None))
+        # the notName words alone keep a tall one in the table lamps only through the name rule; the 1.0 m height rule still sends it to lambader
+        self.assertEqual(move('Lámpara de pie, Lámpara de mesa', [0.2, 1.3, 0.2]), ('lambader', 'tall-lamp'))
+        self.assertEqual(move('Floor lamp that is a desk lamp', [0.2, 0.95, 0.2]), ('masa-lambasi', None))
+        self.assertEqual(move('Table lamp, Lámpara de pie', [0.2, 0.5, 0.2]), ('masa-lambasi', None))
+        # a real floor lamp of 90 cm or more still moves by its name
+        self.assertEqual(move('Stone & Beam Lámpara de pie compacta', [0.2, 0.9, 0.2]), ('lambader', 'floor-lamp-by-name'))
+        self.assertEqual(move('Stone & Beam Lámpara de pie compacta', [0.2, 0.89, 0.2]), ('masa-lambasi', None))
+
+    def test_the_alkove_andre_accent_dining_chair_stays_sandalye(self):
+        entry = rules_mod.apply_to_candidate(RULES, dict(id='B07HPDLVLC', slug='kanepe', pt='SOFA', name='Amazon Brand - Alkove Andre Modern Upholstered Accent/Dining Chair, 59 x 61 x 84cm, Blue with Beech legs', ext=[0.59, 0.84, 0.61]), WIDENED, DEFAULTS)
+        self.assertEqual((entry['slug'], entry['categoryRule']), ('sandalye', 'side-chair'))
 
     def test_spanish_armario_de_n_puertas_is_a_wardrobe_above_150_cm_and_a_cabinet_otherwise(self):
         def move(slug, name, ext):
