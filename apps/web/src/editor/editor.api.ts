@@ -8,6 +8,7 @@ import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
 import { deviceTier } from '../lib/device';
+import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
   kind?: 'OBJECT' | 'SURFACE';
@@ -35,6 +36,11 @@ export interface EditorProduct {
   categorySlug?: string;
   thumbnailUrl: string | null;
   available: boolean;
+  /** CV2-05v-2a: the family of this product (also set for a withdrawn placed sibling), the member's own axis and how many
+   *  visible picker members the family has (0 without one). Absent on older payloads. */
+  familyId?: string | null;
+  familyAxis?: FamilyAxis | null;
+  familyMemberCount?: number;
   vendor: { id: string; slug: string; companyName: string };
   variants: {
     id: string;
@@ -172,6 +178,19 @@ export function useSaveDesign(id: string | undefined) {
     },
   });
 }
+
+/** CV2-05v-3b: the lazy family read behind the editor's "Model seçenekleri" (never fetched at design load). */
+export const fetchFamily = (productId: string) =>
+  api<ProductFamilyDetail | null>(`/products/${productId}/family`, { anonymous: true });
+
+export const useProductFamily = (productId: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: ['productFamily', productId],
+    queryFn: () => fetchFamily(productId!),
+    enabled: enabled && Boolean(productId),
+    staleTime: 30_000,
+    refetchOnMount: 'always',
+  });
 
 export const useProxyTemplates = () => useQuery({
   queryKey: ['editor', 'proxy-meshes'],
