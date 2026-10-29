@@ -1,0 +1,93 @@
+{
+  "calibration": {
+    "dhashNote": "calibrate refuses any threshold >= 0 because 5 of the 212 reference records (B073P2WNLJ, B07GFF11HV, B07K7K25ZL, B082JHXMJL, B082XLWY2S) have two sha-distinct catalogue images whose 64-bit dHash is identical (distance 0), so no non-negative threshold keeps every reference PAIR distinct. -1 is the only value the tool accepts and switches the perceptual check off (images_near_duplicate never fires). At RECORD level (what S5 uses: block only when fewer than minDistinct perceptually distinct images remain) no reference record falls below 2 distinct images at any threshold up to 8. An architect decision on the threshold (and on the pair-level calibration criterion) is required before the driver; a policy change reruns S5/S6/S7 only.",
+    "referenceCount": 212,
+    "referencesSha256": "2731907d31004696e1ac4a0e2c8c25ae3e664157f14259a2e76881018018dbf8",
+    "seed": "7591a2a21296b8b81ac7450a6e3cc904c37e470e0523a8881a40fbfa56b92f78",
+    "seedLabel": "cv2-05f-calibration-v1",
+    "version": "cv2-05f-front-features-v1"
+  },
+  "categoryCaps": {
+    "kirlent": {
+      "maxDepthM": 0.35
+    },
+    "sehpa": {
+      "maxHeightM": 1.1
+    }
+  },
+  "changeNotice": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+  "frontScreen": {
+    "calibrationMinInformative": 4,
+    "consensusFraction": 0.85,
+    "controlFraction": 0.1,
+    "controlMinRecall": 0.9,
+    "minAbsC": 0.05,
+    "minInformative": 10,
+    "minReferences": 3,
+    "referenceFlagRateMax": 0.05,
+    "reviewListCap": 150,
+    "version": "numeric_front_screen_v1"
+  },
+  "geometry": {
+    "factor": 2,
+    "minSamples": 20,
+    "percentileHigh": 99,
+    "percentileLow": 1
+  },
+  "images": {
+    "dhashHammingCap": 10,
+    "dhashHammingThreshold": -1,
+    "minDistinct": 2,
+    "minShortEdge": 800
+  },
+  "limits": {
+    "concurrencyStart": 2,
+    "containerRetries": 1,
+    "freeDiskMinGiB": 80,
+    "loadMaxFraction": 0.7,
+    "maxPauseSeconds": 21600,
+    "outputCapBytes": 8388608,
+    "pauseLogEverySeconds": 600,
+    "shardSize": 250
+  },
+  "profile": "bulk-abo-1",
+  "sampling": {
+    "blockingClasses": [
+      "front",
+      "broken",
+      "scale",
+      "brand",
+      "mount"
+    ],
+    "blockingHoldAt": 4,
+    "blockingSecondDrawAt": 3,
+    "blockingSecondDrawCombinedHold": 5,
+    "flagSheetCap": 150,
+    "minCeilingDefault": 5,
+    "minHali": 20,
+    "minPerCategory": 3,
+    "minTablo": 30,
+    "minWallDefault": 10,
+    "partA": 160,
+    "partCPerBucket": 10,
+    "secondDraw": 100,
+    "siblingSmoke": 30,
+    "softCategoryHold": 3,
+    "softCategoryMinCards": 4,
+    "softClasses": [
+      "category",
+      "photo",
+      "other"
+    ],
+    "softHold": 35,
+    "version": "cv2-05f-sample-v1"
+  },
+  "scale": {
+    "absoluteMaxM": 4.5,
+    "absoluteMinM": 0.03,
+    "categoryFactor": 4,
+    "minSamples": 5
+  },
+  "schema": "keyif.cv2-05f-policy/1",
+  "status": "RUN 2026-10-29: template thresholds unchanged except images.dhashHammingThreshold (PROVISIONAL, see calibration.dhashNote). Committed before the pilot; the pilot may not change it (CV2-05f 2.3.7)."
+}
