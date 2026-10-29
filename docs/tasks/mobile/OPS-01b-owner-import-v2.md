@@ -5,6 +5,9 @@ Succeeds OPS-01 (`OPS-01-owner-content-import.md`, written against main e1190a9)
 ClickUp: z8tj1hrf33 "Sahibin taranmış odalarını canlıya taşı". Branch `feature/owner-import-v2` from `origin/main` f63e42f
 (42 migrations). Code: `tools/ops/owner-import/` (see its README for the commands).
 
+Review: the independent security review (`OPS-01b-review.md`, tip 1e40e5c) required F1 and F2 and listed F3 to F7; all are
+fixed in the follow-up commit (section "Review fixes" below).
+
 The owner's e-mail is personal data and is in no committed file: it is read from `OWNER_EMAIL` and handed to psql as a
 variable at apply time. (The old tool hard-coded it; INTEG-M7 review flagged that. It is gone, and the address is scrubbed
 from the OPS-01 documents too.)
@@ -81,7 +84,9 @@ transaction aborted and psql exits non-zero, so nothing is applied). In order:
 4. Rerun guard: the account owns no room or design at all (soft-deleted ones count) → else `ImportOwnerNotEmpty`; and none of
    the room/opening/design ids exists (`ImportIdCollision`). So a second run refuses, and so does an import onto an account
    that already built something.
-5. Every product and variant the mapped scenes use is re-checked (id, slug, kind, ACTIVE, current asset version) →
+5. Every product and variant the mapped scenes use is re-checked with every condition `snapshot.sql` uses for "usable":
+   id, slug, kind, ACTIVE, not taken down, **vendor APPROVED**, current VALIDATED asset version, the **surface spec**
+   row for material references, the **opening spec** row for opening finishes, and the **variant name** →
    `ImportCatalogDrift` if the catalogue moved since the snapshot.
 6. Plan resolved by id+code; room/design counts must fit its quotas (`ImportOverQuota`).
 7. Counts before (`RAISE NOTICE ImportCounts {"phase":"before",...}`), plain `INSERT`s (no `ON CONFLICT`), the plan switch,
@@ -110,12 +115,36 @@ read only through a read-only transaction. After the rehearsal the database, Red
 | wrong database (SQL built for `keyif_restore_rehearsal`, run against the scratch DB) | refused: `ImportDatabaseForbidden` |
 | no `owner_email` variable | psql stops with a syntax error at the variable (ON_ERROR_STOP), nothing written; an unknown address → `ImportOwnerAccountMissing` |
 | rollback with a design made after the import | refused: `RollbackWouldDeleteNewWork` |
-| rollback (clean) | rooms 16→6, designs 10→0, openings 36→12; account back on `user_free`, 0 rooms |
+| rollback (clean) | rooms 16→6, designs 10→0, openings 36→12; account back on `user_free`, 0 rooms (the guards for edits, shares and messages are exercised by the integration test) |
 | apply again after the rollback | exit 0, same counts; API check passes again |
-| unit tests | 24 synthetic tests pass (`core.test.mts`); `tsc --strict` clean; prettier clean |
+| verify-api refusals | without `ALLOW_TARGET_DB`, with `ALLOW_TARGET_DB=keyif`, on port 3299 and on a non-loopback host: refused (`TargetDbNotScratch`, `ApiPortForbidden`, `ApiUrlNotLoopback`) before any request; no account created |
+| address in logs | 0 occurrences in every apply/rollback log and in both SQL files |
+| unit tests | 27 synthetic tests pass (`core.test.mts`); `tsc --strict` clean |
+| integration test | `integration.test.mts` (opt-in, below): 8 checks pass against its own scratch database; mutation check (re-introducing a printing `SELECT set_config`) makes it fail |
 
 Full log (personal data inside the artefacts, so outside the repo): `rehearsal-evidence.log` next to the generated files in the
 scratchpad `ownerimport-out/`.
+
+## Review fixes (OPS-01b-review.md)
+
+| Finding | Fix |
+| --- | --- |
+| F1 e-mail echoed in the psql output and logs | `SELECT set_config(...) AS owner_email_set \gset` prints nothing; the CLI redacts the address from its saved logs; unit test (one `set_config` line per SQL, ends in `\gset`) and integration test (no `example.invalid` in any output) |
+| F2 rollback ignored edits | the guards listed in step H; spec and README now match the code |
+| F3 text-only tests | `tools/ops/owner-import/integration.test.mts` (below) executes the generated SQL |
+| F4 drift guard gaps | vendor APPROVED, surface/opening spec rows, variant names (step 5 above), unit and integration tests |
+| F5 verify-api reachable through a tunnel | port allowlist (3181, 3190-3199), `127.0.0.1` only, `ALLOW_TARGET_DB` must be a scratch database, and a random canary written into that database's plan names must be visible through the API's public `GET /plans` before anything is registered or read; the name is restored |
+| F6 semantic validators | `transform` runs `validatePolygon`, opening wall/width/overlap checks, `validateRaisedAreas`, `validateCeilingAreas`, `validateStructures`, `validateStructureOpenings` from `packages/scene-engine` (as `RoomsService` does); `build` refuses (`RoomSemanticInvalid`, ids and codes in `semantic-issues.json`). The six scans: 0 issues |
+| F7 `CURRENT_TIMESTAMP` | `now() AT TIME ZONE 'UTC'` |
+| F8 info | acknowledged; `-v` visibility in `ps` documented. Not changed: STRICT on the lookup, user-row lock, `email_verified` check |
+
+Integration test (not in CI): `OPS_IT=1 node --import ./apps/api/node_modules/tsx/dist/loader.mjs --test tools/ops/owner-import/integration.test.mts`.
+It creates `keyif_owner_it<random>` in `keyif-postgres-1`, migrates it with this checkout, runs the bootstrap, adds synthetic
+fixtures (an `@example.invalid` owner, one vendor, one product), runs `snapshot.sql`, builds the SQL from a synthetic bundle and
+executes it with psql: missing owner and wrong database refused with nothing written; apply (counts, premium plan, no address
+in the output); rerun refused; rollback refused after a design version bump, a room `updated_at`/status change, a new design
+and a share; clean rollback; drift refused (vendor suspended, product no longer active, asset version changed); re-apply after
+repair. It drops the database in a `finally`.
 
 ## What will move (real counts, from the real source)
 
@@ -143,7 +172,7 @@ done in the owner's SSH pane, never with sudo; the `c` helper, `BK`, `stamp`, `n
 copied). Confirm: `c exec -T postgres psql -U keyif -d keyif -At -c "SELECT count(*) FROM users WHERE lower(email)=lower('$OWNER_EMAIL') AND role='END_USER'"` prints 1.
 He creates nothing else (no room, no design) before the import: the rerun guard would refuse.
 
-**B. Mac: export (read only).** In a checkout at the live revision (`pnpm install --frozen-lockfile`):
+**B. Mac: export (read only).** In a checkout at the live revision (`pnpm install --frozen-lockfile && pnpm -r build`):
 
 ```sh
 export OPS_OUT_DIR=$HOME/ops-owner-import OWNER_EMAIL=<address>      # outside the repo; 0700 is enforced
@@ -209,12 +238,26 @@ My Rooms lists the scans with their captured objects; each room opens; each desi
 c exec -T postgres psql -U keyif -d keyif -At -c "SELECT count(*) FROM rooms r JOIN users u ON u.id=r.user_id WHERE lower(u.email)=lower('$OWNER_EMAIL') AND r.deleted_at IS NULL"
 ```
 
-Then delete `import-*.sql`, `rollback-*.sql`, snapshot files on the server and on the Mac (`rm -P` on macOS), keep the log.
+Then delete `import-*.sql`, `rollback-*.sql`, snapshot files on the server and on the Mac (`rm -P` on macOS), keep the log
+(the log is free of the address: the SQL sets it with `\gset`, which prints nothing, and the CLI redacts its own logs as a
+second layer; the integration test asserts it). The address is still visible in `ps` for the duration of a run, since it is a
+`-v` argument.
 
-**H. Rollback.** Within the transaction nothing partial can remain. After a successful import: if the owner has made no new
-design in the imported rooms, `run keyif rollback-live.sql` removes exactly the imported rooms/designs and puts him back on the
-default free plan (it refuses with `RollbackWouldDeleteNewWork` otherwise). Otherwise restore from the pre-import dump
-(CV2-05h §6.2 last-resort restore) and accept losing what happened since.
+**H. Rollback.** Within the transaction nothing partial can remain. After a successful import `run keyif rollback-live.sql`
+removes exactly the imported rooms/designs (their openings go by cascade) and puts him back on the default free plan. It
+**refuses** (nothing is deleted) with:
+
+- `RollbackRoomsChanged` unless every imported room is still exactly what the import wrote (same name, `updated_at`,
+  capture status, capture report and document, not deleted);
+- `RollbackDesignsChanged` unless every imported design still has the imported `version`, `updated_at`, name, scene and is
+  not deleted;
+- `RollbackWouldDeleteNewWork` if the imported rooms hold any design that was not imported;
+- `RollbackDesignReferenced` if a `design_shares`, `design_copy_invites` row or an inquiry `messages.attached_design_id`
+  points at an imported design (the cascade would delete the share or blank the message).
+
+After any use of the imported content, restore from the pre-import dump instead (CV2-05h §6.2 last-resort restore) and accept
+losing what happened since. The rollback does not restore a plan the account had before; it assumes a freshly registered
+account (the runbook precondition).
 
 ## Open questions for the owner
 

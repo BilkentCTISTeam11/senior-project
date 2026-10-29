@@ -3,24 +3,36 @@
  * (`register`) and, after the import, signs in as it and reads everything the owner would see (`check`).
  *
  *   OPS_OUT_DIR=... OWNER_EMAIL=... REHEARSAL_PASSWORD=... API_URL=http://127.0.0.1:3181/api/v1 \
- *     node --import <tsx loader> verify-api.mts register|check
+ *   ALLOW_TARGET_DB=keyif_owner_rehearsal node --import <tsx loader> verify-api.mts register|check
  *
- * Refuses any API_URL that is not a loopback address on a port other than the app's dev ports.
+ * Never talks to a host it cannot prove is a rehearsal API. Before any account is created or any login is made it:
+ *  1. requires 127.0.0.1 and a port in the allowlist (3181, 3190-3199);
+ *  2. requires ALLOW_TARGET_DB to name a scratch database (keyif_owner_rehearsal or keyif_owner_it*);
+ *  3. writes a random canary into that database's plan names (docker psql) and demands that the API's public
+ *     GET /plans shows it. A tunnel to the live API cannot show a canary written to a scratch database.
+ *     The plan name is restored afterwards.
  * Prints counts and verdicts only: no names, no tokens, no document contents.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
+function refuse(code: string): never {
+  console.log(JSON.stringify({ stage: 'refused', error_type: code }));
+  process.exit(2);
+}
 const apiUrl = process.env.API_URL ?? '';
 const url = new URL(apiUrl);
-if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost')
-  throw new Error('ApiUrlNotLoopback');
-if (['3000', '3100', '5173', '5273', '8081', '8082'].includes(url.port))
-  throw new Error('ApiPortForbidden');
+const port = Number(url.port);
+if (url.hostname !== '127.0.0.1') refuse('ApiUrlNotLoopback');
+if (!(port === 3181 || (port >= 3190 && port <= 3199))) refuse('ApiPortForbidden');
+const targetDb = process.env.ALLOW_TARGET_DB ?? '';
+if (!/^keyif_owner_(rehearsal|it[a-z0-9_]{0,30})$/.test(targetDb)) refuse('TargetDbNotScratch');
 const email = process.env.OWNER_EMAIL?.trim().toLowerCase() ?? '';
 const password = process.env.REHEARSAL_PASSWORD ?? '';
-if (!email || password.length < 12) throw new Error('CredentialsMissing');
+if (!email || password.length < 12) refuse('CredentialsMissing');
 const outDir = process.env.OPS_OUT_DIR ?? '';
 const out = (value: unknown) => console.log(JSON.stringify(value));
 
@@ -37,7 +49,49 @@ async function call(method: string, path: string, token?: string, body?: unknown
   return { status: res.status, json: text ? JSON.parse(text) : null };
 }
 
+function sql(statement: string): string {
+  const r = spawnSync(
+    'docker',
+    [
+      'exec',
+      '-i',
+      'keyif-postgres-1',
+      'psql',
+      '-X',
+      '-At',
+      '-U',
+      'keyif',
+      '-d',
+      targetDb,
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      statement,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (r.status !== 0) throw new Error('CanarySqlFailed');
+  return r.stdout.trim();
+}
+/** Proves the API at API_URL is backed by the scratch database named in ALLOW_TARGET_DB. */
+async function proveRehearsalTarget() {
+  if (sql('SELECT current_database()') !== targetDb) throw new Error('TargetDbMismatch');
+  const before = sql("SELECT name FROM plan_definitions WHERE code = 'user_premium_monthly'");
+  const canary = `OPS-CANARY-${randomBytes(8).toString('hex')}`;
+  sql(`UPDATE plan_definitions SET name = '${canary}' WHERE code = 'user_premium_monthly'`);
+  try {
+    const plans = await call('GET', '/plans');
+    if (plans.status !== 200 || !JSON.stringify(plans.json).includes(canary))
+      throw new Error('TargetNotRehearsalApi');
+  } finally {
+    sql(
+      `UPDATE plan_definitions SET name = '${before.replaceAll("'", "''")}' WHERE code = 'user_premium_monthly'`,
+    );
+  }
+}
+
 async function register() {
+  await proveRehearsalTarget();
   const r = await call('POST', '/auth/register', undefined, {
     name: 'Rehearsal Owner',
     email,
@@ -49,6 +103,7 @@ async function register() {
 }
 
 async function check() {
+  await proveRehearsalTarget();
   const mapped = JSON.parse(readFileSync(resolve(outDir, 'mapped.json'), 'utf8'));
   const options = JSON.parse(readFileSync(resolve(outDir, 'build-options.json'), 'utf8'));
   const login = await call('POST', '/auth/login', undefined, { email, password });

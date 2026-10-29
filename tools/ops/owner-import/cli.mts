@@ -93,6 +93,13 @@ function load(name: string): any {
   return JSON.parse(readFileSync(p, 'utf8'));
 }
 const emit = (value: unknown) => console.log(JSON.stringify(value));
+/** Belt and braces: whatever psql prints, the owner's address is replaced before a log is written. */
+const redact = (text: string) => {
+  const email = process.env.OWNER_EMAIL?.trim();
+  return email
+    ? text.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '<owner email>')
+    : text;
+};
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const ownerEmail = () => {
   const email = process.env.OWNER_EMAIL?.trim().toLowerCase();
@@ -290,6 +297,11 @@ function build(argv: string[]) {
     fail('SnapshotMigrationMismatch');
 
   const transformed = transform(load('export.json'), { rooms, captureMode });
+  if (transformed.semantic.length) {
+    // Same validators as RoomsService: a room the API would reject on edit is not moved. Codes and ids only.
+    save('semantic-issues.json', transformed.semantic);
+    fail('RoomSemanticInvalid');
+  }
   const mapped = mapCatalog(transformed.bundle, snapshot, slugMap);
   // Storage: nothing in a room or scene may point at a bucket any more.
   const refs = [
@@ -350,7 +362,7 @@ function apply() {
   const result = dockerPsql(REHEARSAL_DB, ['-q', '-v', `owner_email=${email}`, '-f', '-'], sql);
   let n = 1;
   while (existsSync(file(`apply-${n}.log`))) n++;
-  const log = (result.stdout ?? '') + (result.stderr ?? '');
+  const log = redact((result.stdout ?? '') + (result.stderr ?? ''));
   save(`apply-${n}.log`, log);
   const counts = [...log.matchAll(/ImportCounts (\{.*\})/g)].map((m) => JSON.parse(m[1]!));
   const error = /(Import[A-Za-z]+)/.exec(log)?.[1] ?? null;
@@ -375,7 +387,7 @@ function rollback() {
     ['-q', '-v', `owner_email=${ownerEmail()}`, '-f', '-'],
     sql,
   );
-  const log = (result.stdout ?? '') + (result.stderr ?? '');
+  const log = redact((result.stdout ?? '') + (result.stderr ?? ''));
   let n = 1;
   while (existsSync(file(`rollback-${n}.log`))) n++;
   save(`rollback-${n}.log`, log);

@@ -9,6 +9,41 @@ export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..
 const { RoomDocumentSchema, SceneDocumentSchema } = await import(
   pathToFileURL(resolve(REPO_ROOT, 'packages/scene-schema/src/index.ts')).href
 );
+// The semantic validators RoomsService runs on create/update (needs the workspace packages built: pnpm -r build).
+const {
+  validatePolygon,
+  validateRaisedAreas,
+  validateCeilingAreas,
+  validateStructures,
+  validateStructureOpenings,
+  wallsOf,
+  openingsOverlap,
+} = await import(pathToFileURL(resolve(REPO_ROOT, 'packages/scene-engine/src/index.ts')).href);
+
+/** Issue codes (never messages or values) the room validators of RoomsService report for a parsed document. */
+export function semanticIssues(document: any): string[] {
+  const codes: string[] = [];
+  const polygon = validatePolygon(document.floorPolygon);
+  for (const i of polygon) codes.push(`POLYGON:${i.code ?? 'ISSUE'}`);
+  if (polygon.length === 0) {
+    const walls = wallsOf(document.floorPolygon);
+    document.openings.forEach((o: any, i: number) => {
+      const wall = walls[o.wallIndex];
+      if (!wall) codes.push('OPENING_WALL');
+      else if (o.offset + o.width > wall.length + 1e-6) codes.push('OPENING_TOO_WIDE');
+      for (const b of document.openings.slice(i + 1))
+        if (b.wallIndex === o.wallIndex && openingsOverlap(o, b)) codes.push('OPENING_OVERLAP');
+    });
+  }
+  for (const [name, fn] of [
+    ['RAISED_AREA', validateRaisedAreas],
+    ['CEILING_AREA', validateCeilingAreas],
+    ['STRUCTURE', validateStructures],
+    ['STRUCTURE_OPENING', validateStructureOpenings],
+  ] as const)
+    for (const i of fn(document)) codes.push(`${name}:${i.code ?? 'ISSUE'}`);
+  return codes;
+}
 
 export type Row = Record<string, any>;
 
@@ -142,7 +177,12 @@ export interface TransformReport extends Record<string, number> {}
 export function transform(
   input: Bundle,
   options: TransformOptions = {},
-): { bundle: Bundle; report: TransformReport; cleared: { textureKeys: string[] } } {
+): {
+  bundle: Bundle;
+  report: TransformReport;
+  cleared: { textureKeys: string[] };
+  semantic: { roomId: string; codes: string[] }[];
+} {
   const filter = options.rooms ?? 'all';
   const mode = options.captureMode ?? 'keep';
   if (typeof input.sourceUserId !== 'string' || !input.sourceUserId)
@@ -161,6 +201,7 @@ export function transform(
     designs_skipped_deleted: 0,
     textures_cleared: 0,
     thumbnails_cleared: 0,
+    rooms_semantic_issues: 0,
     capture_rooms: 0,
     captured_objects: 0,
     captured_edits: 0,
@@ -172,6 +213,7 @@ export function transform(
     designs: Row[] = [],
     openings: Row[] = [];
   const textureKeys: string[] = [];
+  const semantic: { roomId: string; codes: string[] }[] = [];
   unique(input.rooms);
   unique(input.designs);
   for (const source of input.rooms) {
@@ -196,6 +238,8 @@ export function transform(
       continue;
     }
     const document = parsed.data;
+    const codes = semanticIssues(document);
+    if (codes.length) semantic.push({ roomId: source.id, codes });
     for (const captured of document.capturedObjects)
       if (captured.textureUrl !== undefined) {
         const key = keyOfUrl(captured.textureUrl);
@@ -287,6 +331,7 @@ export function transform(
     delete (design as Row).user_id;
     designs.push(design);
   }
+  report.rooms_semantic_issues = semantic.length;
   Object.assign(report, {
     rooms_kept: rooms.length,
     designs_kept: designs.length,
@@ -303,6 +348,7 @@ export function transform(
     },
     report,
     cleared: { textureKeys },
+    semantic,
   };
 }
 
@@ -555,8 +601,13 @@ export const ALLOWED_DATABASES = [
   'keyif_owner_rehearsal',
   'keyif_restore_rehearsal',
 ] as const;
+/** Scratch databases of the opt-in integration test (integration.test.mts). Never matches `keyif` itself. */
+export const INTEGRATION_DATABASE = /^keyif_owner_it[a-z0-9_]{0,30}$/;
 export function parseExpectDb(value?: unknown): string {
-  if (typeof value !== 'string' || !(ALLOWED_DATABASES as readonly string[]).includes(value))
+  if (
+    typeof value !== 'string' ||
+    !((ALLOWED_DATABASES as readonly string[]).includes(value) || INTEGRATION_DATABASE.test(value))
+  )
     throw new Error('ImportExpectDbInvalid');
   return value;
 }
@@ -592,31 +643,52 @@ export function generateSql(
   if (plan.design_quota !== null && designs > plan.design_quota)
     throw new Error('ImportOverDesignQuota');
 
-  // Every product and variant the mapped scenes use, re-verified inside the transaction.
-  const used = new Map<string, { slug: string; kind: string; av: number | null }>();
-  const usedVariants = new Set<string>();
+  // Every product and variant the mapped scenes use, re-verified inside the transaction with every condition
+  // snapshot.sql applies for "usable" (ACTIVE, not taken down, vendor APPROVED, current VALIDATED asset, spec rows).
+  const used = new Map<
+    string,
+    { slug: string; kind: string; av: number | null; surface: boolean; opening: boolean }
+  >();
+  const usedVariants = new Map<string, { id: string; productId: string; name: string }>();
   const byId = new Map(snapshot.products.map((p) => [p.id, p]));
   for (const design of bundle.designs) {
     const scene = SceneDocumentSchema.parse(design.scene);
-    const refs: { productId?: string; variantId?: string | null; item?: boolean }[] = [
-      ...scene.items.map((i: any) => ({ ...i, item: true })),
-      scene.floor,
-      scene.defaultWall,
-      ...(scene.ceiling ? [scene.ceiling] : []),
-      ...scene.walls.map((w: any) => w.material),
-      ...(scene.structureFinishes ?? []).map((f: any) => f.material),
-      ...scene.openings,
+    const refs: {
+      productId?: string;
+      variantId?: string | null;
+      role: 'item' | 'surface' | 'opening';
+    }[] = [
+      ...scene.items.map((i: any) => ({ ...i, role: 'item' as const })),
+      ...[
+        scene.floor,
+        scene.defaultWall,
+        ...(scene.ceiling ? [scene.ceiling] : []),
+        ...scene.walls.map((w: any) => w.material),
+        ...(scene.structureFinishes ?? []).map((f: any) => f.material),
+      ].map((m: any) => ({ ...m, role: 'surface' as const })),
+      ...scene.openings.map((o: any) => ({ ...o, role: 'opening' as const })),
     ];
     for (const ref of refs) {
       if (!ref.productId) continue;
       const product = byId.get(ref.productId);
       if (!product) throw new Error('MappedProductNotInSnapshot');
+      const prior = used.get(product.id);
       used.set(product.id, {
         slug: product.slug,
         kind: product.kind,
         av: product.kind === 'OBJECT' ? product.assetVersion : null,
+        surface: (prior?.surface ?? false) || ref.role === 'surface',
+        opening: (prior?.opening ?? false) || ref.role === 'opening',
       });
-      if (ref.variantId) usedVariants.add(`${ref.variantId}|${product.id}`);
+      if (ref.variantId) {
+        const variant = product.variants.find((v) => v.id === ref.variantId);
+        if (!variant) throw new Error('MappedVariantNotInSnapshot');
+        usedVariants.set(`${variant.id}|${product.id}`, {
+          id: variant.id,
+          productId: product.id,
+          name: variant.name,
+        });
+      }
     }
   }
 
@@ -647,17 +719,22 @@ export function generateSql(
     body += `IF EXISTS (SELECT 1 FROM designs WHERE id IN (${ids(bundle.designs)})) THEN RAISE EXCEPTION 'ImportIdCollision: designs'; END IF;\n`;
   if (used.size) {
     const values = [...used.entries()]
-      .map(([id, p]) => `(${q(id)}, ${q(p.slug)}, ${q(p.kind)}, ${p.av ?? 'NULL'})`)
+      .map(
+        ([id, p]) =>
+          `(${q(id)}, ${q(p.slug)}, ${q(p.kind)}, ${p.av ?? 'NULL'}, ${p.surface}, ${p.opening})`,
+      )
       .join(', ');
-    body += `IF (SELECT count(*) FROM products p JOIN (VALUES ${values}) AS v(id, slug, kind, av) ON v.id = p.id AND v.slug = p.slug AND v.kind = p.kind::text WHERE p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.taken_down_at IS NULL AND (v.av IS NULL OR EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED' AND a.version = v.av::int))) <> ${used.size}\n`;
+    body += `IF (SELECT count(*) FROM products p JOIN vendor_profiles vp ON vp.id = p.vendor_id JOIN (VALUES ${values}) AS v(id, slug, kind, av, needs_surface, needs_opening) ON v.id = p.id AND v.slug = p.slug AND v.kind = p.kind::text WHERE p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.taken_down_at IS NULL AND vp.status = 'APPROVED'\n`;
+    body += `   AND (v.av IS NULL OR EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED' AND a.version = v.av::int))\n`;
+    body += `   AND (NOT v.needs_surface OR EXISTS (SELECT 1 FROM product_surface_specs s WHERE s.product_id = p.id))\n`;
+    body += `   AND (NOT v.needs_opening OR EXISTS (SELECT 1 FROM product_opening_specs o WHERE o.product_id = p.id))) <> ${used.size}\n`;
     body += `THEN RAISE EXCEPTION 'ImportCatalogDrift: a mapped product changed since the snapshot'; END IF;\n`;
   }
   if (usedVariants.size) {
-    const values = [...usedVariants]
-      .map((v) => v.split('|'))
-      .map(([variantId, productId]) => `(${q(variantId!)}, ${q(productId!)})`)
+    const values = [...usedVariants.values()]
+      .map((v) => `(${q(v.id)}, ${q(v.productId)}, ${q(v.name)})`)
       .join(', ');
-    body += `IF (SELECT count(*) FROM product_variants pv JOIN (VALUES ${values}) AS v(id, product_id) ON v.id = pv.id AND v.product_id = pv.product_id) <> ${usedVariants.size} THEN RAISE EXCEPTION 'ImportCatalogDrift: a mapped variant changed since the snapshot'; END IF;\n`;
+    body += `IF (SELECT count(*) FROM product_variants pv JOIN (VALUES ${values}) AS v(id, product_id, name) ON v.id = pv.id AND v.product_id = pv.product_id AND v.name = pv.name) <> ${usedVariants.size} THEN RAISE EXCEPTION 'ImportCatalogDrift: a mapped variant changed since the snapshot'; END IF;\n`;
   }
   body += `SELECT id, ai_allowance, room_quota, design_quota INTO STRICT v_plan_id, v_allowance, v_room_quota, v_design_quota FROM plan_definitions WHERE id = ${q(plan.id)} AND code = ${q(plan.code)} AND audience = 'END_USER';\n`;
   body += `IF (v_room_quota IS NOT NULL AND ${rooms} > v_room_quota) OR (v_design_quota IS NOT NULL AND ${designs} > v_design_quota) THEN RAISE EXCEPTION 'ImportOverQuota: the plan does not allow this many rooms or designs'; END IF;\n`;
@@ -672,7 +749,7 @@ export function generateSql(
     '\n';
   body += `-- Same state as POST /users/me/plan (EntitlementsService.switchUserPlan): cancel the active subscriptions, create one on the plan.\n`;
   body += `UPDATE user_subscriptions SET status = 'CANCELLED' WHERE user_id = v_user AND status = 'ACTIVE';\n`;
-  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) VALUES (gen_random_uuid(), v_user, v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance);\n`;
+  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) VALUES (gen_random_uuid(), v_user, v_plan_id, 'ACTIVE', (now() AT TIME ZONE 'UTC'), NULL, v_allowance);\n`;
   body += `SELECT (SELECT count(*) FROM rooms WHERE user_id = v_user AND deleted_at IS NULL), (SELECT count(*) FROM room_openings WHERE room_id IN (SELECT id FROM rooms WHERE user_id = v_user)), (SELECT count(*) FROM designs WHERE user_id = v_user AND deleted_at IS NULL), (SELECT count(*) FROM user_subscriptions WHERE user_id = v_user AND status = 'ACTIVE'), (SELECT p.code FROM user_subscriptions s JOIN plan_definitions p ON p.id = s.plan_id WHERE s.user_id = v_user AND s.status = 'ACTIVE' ORDER BY s.started_at DESC LIMIT 1) INTO o_rooms, o_openings, o_designs, o_active, o_plan;\n`;
   body += `SELECT (SELECT count(*) FROM users) INTO a_users;\n`;
   body += `IF o_rooms <> ${rooms} OR o_openings <> ${openings} OR o_designs <> ${designs} OR o_active <> 1 OR o_plan <> ${q(plan.code)} THEN RAISE EXCEPTION 'ImportCountMismatch: owner scope'; END IF;\n`;
@@ -687,7 +764,8 @@ export function generateSql(
     '-- The owner address is NOT in this file; it is read from the psql variable at apply time.',
     '\\set ON_ERROR_STOP on',
     'BEGIN;',
-    `SELECT set_config('import.owner_email', :'owner_email', true);`,
+    // \\gset keeps psql from printing the result row: the address must never reach a log.
+    `SELECT set_config('import.owner_email', :'owner_email', true) AS owner_email_set \\gset`,
     `DO ${delimiter}`,
     body,
     `${delimiter};`,
@@ -717,10 +795,29 @@ export function generateRollbackSql(bundle: Bundle, options: { expectDb: string 
   body += `SELECT id INTO v_user FROM users WHERE lower(email) = lower(v_email);\n`;
   body += `IF v_user IS NULL THEN RAISE EXCEPTION 'RollbackOwnerAccountMissing'; END IF;\n`;
   if (rooms) {
-    body += `SELECT count(*) INTO n FROM rooms WHERE user_id = v_user AND id IN (${roomIds});\n`;
-    body += `IF n <> ${rooms} THEN RAISE EXCEPTION 'RollbackRoomsMismatch: the imported rooms are not all there (found %)', n; END IF;\n`;
+    // Every imported row must still be exactly what the import wrote: any later edit (the API bumps updated_at and
+    // version) or any share/invite/message pointing at an imported design makes the rollback refuse.
+    const roomSame = bundle.rooms
+      .map(
+        (r) =>
+          `(id = ${q(r.id)} AND user_id = v_user AND deleted_at IS NULL AND name = ${literal(r.name)} AND updated_at = ${literal(r.updated_at)} AND capture_status IS NOT DISTINCT FROM ${literal(r.capture_status)} AND capture_report IS NOT DISTINCT FROM ${r.capture_report === null ? 'NULL' : literal(JSON.stringify(r.capture_report)) + '::jsonb'} AND document = ${literal(JSON.stringify(r.document))}::jsonb)`,
+      )
+      .join('\n   OR ');
+    const designSame = bundle.designs
+      .map(
+        (d) =>
+          `(id = ${q(d.id)} AND user_id = v_user AND room_id = ${literal(d.room_id)} AND name = ${literal(d.name)} AND version = ${d.version} AND updated_at = ${literal(d.updated_at)} AND deleted_at IS NULL AND scene = ${literal(JSON.stringify(d.scene))}::jsonb)`,
+      )
+      .join('\n   OR ');
+    body += `SELECT count(*) INTO n FROM rooms WHERE ${roomSame};\n`;
+    body += `IF n <> ${rooms} THEN RAISE EXCEPTION 'RollbackRoomsChanged: an imported room is missing or was edited since the import; restore the backup instead (found % of ${rooms})', n; END IF;\n`;
     body += `SELECT count(*) INTO n FROM designs WHERE room_id IN (${roomIds});\n`;
-    body += `IF n <> ${designs} OR (SELECT count(*) FROM designs WHERE user_id = v_user AND id IN (${designIds || "''"})) <> ${designs} THEN RAISE EXCEPTION 'RollbackWouldDeleteNewWork: the imported rooms hold other designs now; restore the backup instead'; END IF;\n`;
+    body += `IF n <> ${designs} THEN RAISE EXCEPTION 'RollbackWouldDeleteNewWork: the imported rooms hold other designs now; restore the backup instead'; END IF;\n`;
+    if (designs) {
+      body += `SELECT count(*) INTO n FROM designs WHERE ${designSame};\n`;
+      body += `IF n <> ${designs} THEN RAISE EXCEPTION 'RollbackDesignsChanged: an imported design was edited since the import; restore the backup instead (found % of ${designs})', n; END IF;\n`;
+      body += `IF EXISTS (SELECT 1 FROM design_shares WHERE design_id IN (${designIds})) OR EXISTS (SELECT 1 FROM design_copy_invites WHERE design_id IN (${designIds})) OR EXISTS (SELECT 1 FROM messages WHERE attached_design_id IN (${designIds})) THEN RAISE EXCEPTION 'RollbackDesignReferenced: a share, copy invite or inquiry message points at an imported design; restore the backup instead'; END IF;\n`;
+    }
     body += `RAISE NOTICE 'RollbackCounts %', json_build_object('phase', 'before', 'rooms', (SELECT count(*) FROM rooms), 'designs', (SELECT count(*) FROM designs), 'room_openings', (SELECT count(*) FROM room_openings))::text;\n`;
     if (designs) body += `DELETE FROM designs WHERE user_id = v_user AND id IN (${designIds});\n`;
     body += `DELETE FROM rooms WHERE user_id = v_user AND id IN (${roomIds});\n`;
@@ -728,7 +825,7 @@ export function generateRollbackSql(bundle: Bundle, options: { expectDb: string 
   }
   body += `IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'RollbackDefaultPlanAmbiguous'; END IF;\n`;
   body += `UPDATE user_subscriptions SET status = 'CANCELLED' WHERE user_id = v_user AND status = 'ACTIVE';\n`;
-  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) SELECT gen_random_uuid(), v_user, id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, ai_allowance FROM plan_definitions WHERE audience = 'END_USER' AND is_default;\n`;
+  body += `INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) SELECT gen_random_uuid(), v_user, id, 'ACTIVE', (now() AT TIME ZONE 'UTC'), NULL, ai_allowance FROM plan_definitions WHERE audience = 'END_USER' AND is_default;\n`;
   body += `RAISE NOTICE 'RollbackCounts %', json_build_object('phase', 'after', 'rooms', (SELECT count(*) FROM rooms), 'designs', (SELECT count(*) FROM designs), 'room_openings', (SELECT count(*) FROM room_openings), 'owner_rooms', (SELECT count(*) FROM rooms WHERE user_id = v_user), 'owner_active_subscriptions', (SELECT count(*) FROM user_subscriptions WHERE user_id = v_user AND status = 'ACTIVE'))::text;\n`;
   body += 'END;';
   let suffix = 0,
@@ -738,7 +835,8 @@ export function generateRollbackSql(bundle: Bundle, options: { expectDb: string 
     '-- OPS-01b rollback of an applied owner import. Same contract as import.sql: psql -X -v owner_email=... -f - < rollback.sql',
     '\\set ON_ERROR_STOP on',
     'BEGIN;',
-    `SELECT set_config('import.owner_email', :'owner_email', true);`,
+    // \\gset keeps psql from printing the result row: the address must never reach a log.
+    `SELECT set_config('import.owner_email', :'owner_email', true) AS owner_email_set \\gset`,
     `DO ${delimiter}`,
     body,
     `${delimiter};`,

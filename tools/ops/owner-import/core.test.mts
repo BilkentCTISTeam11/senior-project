@@ -467,7 +467,7 @@ test('SQL: self-contained transaction, no e-mail, no password, owner resolved at
   assert.match(sql, /^-- OPS-01b/);
   assert.match(
     sql,
-    /\\set ON_ERROR_STOP on\nBEGIN;\nSELECT set_config\('import\.owner_email', :'owner_email', true\);/,
+    /\\set ON_ERROR_STOP on\nBEGIN;\nSELECT set_config\('import\.owner_email', :'owner_email', true\) AS owner_email_set \\gset\n/,
   );
   assert.match(sql, /COMMIT;\n$/);
   assert.equal(/@/.test(sql.replace(/-- .*\n/g, '')), false);
@@ -507,7 +507,7 @@ test('SQL: premium plan is granted like switchUserPlan: cancel active, insert on
   );
   assert.match(
     sql,
-    /INSERT INTO user_subscriptions .* VALUES \(gen_random_uuid\(\), v_user, v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance\)/,
+    /INSERT INTO user_subscriptions .* VALUES \(gen_random_uuid\(\), v_user, v_plan_id, 'ACTIVE', \(now\(\) AT TIME ZONE 'UTC'\), NULL, v_allowance\)/,
   );
   assert.match(sql, /AND code = E'user_premium_annual' AND audience = 'END_USER'/);
   const monthly = build(fixture(), snap(), { ...sqlOptions, planCode: 'user_premium_monthly' });
@@ -562,7 +562,7 @@ test('SQL: ids, timestamps and jsonb are written as given; designs keep version 
 
 test('SQL: the used products are re-verified with slug, kind and asset version inside the transaction', () => {
   const sql = build(fixture());
-  assert.ok(sql.includes(`(E'${uuid(1)}', E'chair', E'OBJECT', 4)`));
+  assert.ok(sql.includes(`(E'${uuid(1)}', E'chair', E'OBJECT', 4, false, false)`));
 });
 
 test('plan and quota helpers', () => {
@@ -585,11 +585,18 @@ test('rollback SQL: guarded, deletes only the imported ids, refuses to eat new w
   const sql = generateRollbackSql(b, { expectDb: 'keyif_owner_rehearsal' });
   assert.match(
     sql,
-    /\\set ON_ERROR_STOP on\nBEGIN;\nSELECT set_config\('import\.owner_email', :'owner_email', true\);/,
+    /\\set ON_ERROR_STOP on\nBEGIN;\nSELECT set_config\('import\.owner_email', :'owner_email', true\) AS owner_email_set \\gset\n/,
   );
   assert.match(sql, /COMMIT;\n$/);
   assert.match(sql, /RollbackDatabaseForbidden/);
   assert.match(sql, /RollbackWouldDeleteNewWork/);
+  assert.match(sql, /RollbackRoomsChanged/);
+  assert.match(sql, /RollbackDesignsChanged/);
+  assert.match(sql, /RollbackDesignReferenced/);
+  assert.match(sql, /FROM design_shares WHERE design_id IN/);
+  assert.match(sql, /FROM design_copy_invites WHERE design_id IN/);
+  assert.match(sql, /FROM messages WHERE attached_design_id IN/);
+  assert.match(sql, /version = 3 AND updated_at = E'2026-10-24 10:00:00\.123456'/);
   assert.match(sql, /DELETE FROM designs WHERE user_id = v_user AND id IN \(E'design-1'\)/);
   assert.match(sql, /DELETE FROM rooms WHERE user_id = v_user AND id IN \(E'room-1'\)/);
   assert.match(sql, /is_default/);
@@ -598,4 +605,77 @@ test('rollback SQL: guarded, deletes only the imported ids, refuses to eat new w
     () => generateRollbackSql(b, { expectDb: 'keyif_mobile' }),
     /ImportExpectDbInvalid/,
   );
+});
+
+test('F1: the owner address is set through \\gset so psql never prints it; no bare SELECT set_config anywhere', () => {
+  const b = mapCatalog(transform(fixture()).bundle, snap()).bundle;
+  for (const sql of [
+    build(fixture()),
+    generateRollbackSql(b, { expectDb: 'keyif_owner_rehearsal' }),
+  ]) {
+    const lines = sql.split('\n').filter((l) => l.includes('set_config'));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /\\gset$/);
+  }
+});
+
+test('F4: the drift guard re-checks vendor approval, spec rows and variant names', () => {
+  const b = fixture();
+  b.products = [
+    { id: 'p-chair', slug: 'chair' },
+    { id: uuid(700), slug: 'paint' },
+  ];
+  b.variants = [{ id: 'v-old', product_slug: 'chair', name: 'Oak' }];
+  b.designs[0]!.scene = scene('room-1', {
+    items: [item('i1', 'p-chair', { variantId: 'v-old' })],
+    floor: { key: 'floor/oak-light', productId: uuid(700) },
+  });
+  const s = snap([
+    product(uuid(1), 'chair', { variants: [{ id: uuid(50), name: 'Oak' }] }),
+    product(uuid(10), 'paint', { kind: 'SURFACE', hasSurface: true, assetVersion: null }),
+  ]);
+  const sql = build(b, s);
+  assert.match(sql, /JOIN vendor_profiles vp ON vp\.id = p\.vendor_id/);
+  assert.match(sql, /vp\.status = 'APPROVED'/);
+  assert.match(sql, /FROM product_surface_specs s WHERE s\.product_id = p\.id/);
+  assert.match(sql, /FROM product_opening_specs o WHERE o\.product_id = p\.id/);
+  assert.ok(sql.includes(`(E'${uuid(10)}', E'paint', E'SURFACE', NULL, true, false)`));
+  assert.ok(sql.includes(`(E'${uuid(1)}', E'chair', E'OBJECT', 4, false, false)`));
+  assert.ok(sql.includes(`(E'${uuid(50)}', E'${uuid(1)}', E'Oak')`));
+  assert.match(sql, /v\.name = pv\.name/);
+});
+
+test('F6: the RoomsService semantic validators run; a room they reject is reported, not moved silently', () => {
+  const ok = transform(fixture());
+  assert.deepEqual(ok.semantic, []);
+  assert.equal(ok.report.rooms_semantic_issues, 0);
+  const b = fixture();
+  b.rooms[0]!.document = document({
+    openings: [{ id: 'o1', wallIndex: 9, type: 'DOOR', width: 0.8, height: 2, offset: 1 }],
+  });
+  assert.deepEqual(transform(b).semantic, [{ roomId: 'room-1', codes: ['OPENING_WALL'] }]);
+  const wide = fixture();
+  wide.rooms[0]!.document = document({
+    openings: [{ id: 'o1', wallIndex: 0, type: 'DOOR', width: 3.9, height: 2, offset: 1 }],
+  });
+  assert.deepEqual(transform(wide).semantic[0]!.codes, ['OPENING_TOO_WIDE']);
+  const overlap = fixture();
+  overlap.rooms[0]!.document = document({
+    openings: [
+      { id: 'o1', wallIndex: 0, type: 'DOOR', width: 1, height: 2, offset: 1 },
+      { id: 'o2', wallIndex: 0, type: 'WINDOW', width: 1, height: 1, offset: 1.5 },
+    ],
+  });
+  assert.deepEqual(transform(overlap).semantic[0]!.codes, ['OPENING_OVERLAP']);
+  const bowtie = fixture();
+  bowtie.rooms[0]!.document = document({
+    floorPolygon: [
+      [0, 0],
+      [4, 4],
+      [4, 0],
+      [0, 4],
+    ],
+    openings: [],
+  });
+  assert.match(transform(bowtie).semantic[0]!.codes[0]!, /^POLYGON:/);
 });
