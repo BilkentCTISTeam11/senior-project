@@ -1,12 +1,25 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
+import {
+  type ProductCardFamily,
+  collapsedCountSql,
+  collapsedIdsSql,
+  editorFamilyInfo,
+  familiesForCards,
+  familyForDetail,
+  familyForProductId,
+  otherFromVendorIds,
+} from './product-families.query';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { assembleRecess, currentValidatedAssetOf } from './recess';
+
+export { PUBLIC_WHERE };
 
 export interface ProductCard {
   kind: ProductKind;
@@ -34,6 +47,8 @@ export interface ProductCard {
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
   category: { id: string; slug: string; name: string };
+  /** CV2-05v-2a: the product's family (colour/material/size siblings), or null when it has none or fewer than two are visible. */
+  family: ProductCardFamily | null;
 }
 
 export interface ProductPage {
@@ -44,9 +59,6 @@ export interface ProductPage {
   /** Facet counts for the filter surface (computed on the unfiltered-by-that-facet set would be ideal; v1 = current result set). */
   facets: { colours: string[]; materials: string[]; styles: string[]; cities: string[] };
 }
-
-// A product an admin took down (A11) is hidden everywhere public, whatever its own status is.
-export const PUBLIC_WHERE = Prisma.sql`p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
 
 @Injectable()
 export class ProductsService {
@@ -120,25 +132,12 @@ export class ProductsService {
 
     const where = Prisma.join(conditions, ' AND ');
     const sort = q.sort ?? ProductSort.RELEVANCE;
-    // `p.id` closes every ordering: seeded/imported rows share created_at and place/view counts, and
-    // without a total order OFFSET paging returns some rows twice and never reaches others.
-    const orderBy =
-      sort === ProductSort.PRICE_ASC
-        ? Prisma.sql`p.price ASC, p.created_at DESC, p.id ASC`
-        : sort === ProductSort.PRICE_DESC
-          ? Prisma.sql`p.price DESC, p.created_at DESC, p.id ASC`
-          : sort === ProductSort.NEWEST
-            ? Prisma.sql`p.created_at DESC, p.id ASC`
-            : query
-              ? Prisma.sql`ts_rank_cd(p."searchVector", keyif_search_query(${query})) DESC, p.created_at DESC, p.id ASC`
-              : Prisma.sql`p.place_count DESC, p.view_count DESC, p.created_at DESC, p.id ASC`;
 
     const [idRows, countRows, facetRows] = await Promise.all([
-      this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
-        SELECT p.id FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
-        WHERE ${where} ORDER BY ${orderBy} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
-      this.prisma.$queryRaw<{ count: bigint }[]>(Prisma.sql`
-        SELECT count(*)::bigint AS count FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id WHERE ${where}`),
+      // CV2-05v-2b: filters run per member, then the page is one representative per family (collapsedIdsSql orders it; every order
+      // ends in the member id so OFFSET paging is stable) and `total` counts families once.
+      this.prisma.$queryRaw<{ id: string }[]>(collapsedIdsSql({ where, sort, query, limit: pageSize, offset: (page - 1) * pageSize })),
+      this.prisma.$queryRaw<{ count: bigint }[]>(collapsedCountSql(where)),
       this.prisma.$queryRaw<
         { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]
       >(Prisma.sql`
@@ -157,24 +156,28 @@ export class ProductsService {
     ]);
 
     const ids = idRows.map((r) => r.id);
-    const items = ids.length ? await this.cardsByIds(ids) : [];
+    const items = ids.length ? await this.cardsByIds(ids, { where }) : [];
     const facets = facetRows[0] ?? { colours: [], materials: [], styles: [], cities: [] };
     return { items, page, pageSize, total: Number(countRows[0]?.count ?? 0), facets };
   }
 
   /** Every caller renders these publicly (catalog, favorites, "other from vendor", vendor page), so
    *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
-  async cardsByIds(ids: string[]): Promise<ProductCard[]> {
-    const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
-      include: {
-        vendor: { select: { id: true, slug: true, companyName: true } },
-        category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
-        images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
-        assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, isCurrent: true, status: true }, orderBy: { version: 'desc' }, take: 1 },
-        _count: { select: { bundleMembers: true } },
-      },
-    });
+  async cardsByIds(ids: string[], ctx?: { where: Prisma.Sql }): Promise<ProductCard[]> {
+    const [rows, families] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
+        include: {
+          vendor: { select: { id: true, slug: true, companyName: true } },
+          category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
+          images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
+          assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, isCurrent: true, status: true }, orderBy: { version: 'desc' }, take: 1 },
+          _count: { select: { bundleMembers: true } },
+        },
+      }),
+      // CV2-05v-2a: one batched family query for the whole page (never per card).
+      familiesForCards(this.prisma, ids, ctx?.where),
+    ]);
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
       .flatMap((id) => {
@@ -202,6 +205,7 @@ export class ProductsService {
         reviewCount: p.reviewCount,
         vendor: p.vendor,
         category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
+        family: families.get(p.id) ?? null,
       }));
   }
 
@@ -345,9 +349,14 @@ export class ProductsService {
         },
       },
     });
+    // CV2-05v-2a: one grouped query for the requested ids; bundle members and non-members carry null/0.
+    const family = await editorFamilyInfo(this.prisma, rows.map((r) => r.id));
     // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
     return rows.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
+      familyId: family.get(p.id)?.familyId ?? null,
+      familyAxis: (family.get(p.id)?.familyAxis ?? null) as FamilyAxis | null,
+      familyMemberCount: family.get(p.id)?.familyMemberCount ?? 0,
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
             bundleMembers: p.bundleMembers.map((m) => ({
@@ -360,6 +369,11 @@ export class ProductsService {
           }
         : {}),
     }));
+  }
+
+  /** `GET /products/:id/family`: the lazy family read (null without an effective family). */
+  familyById(productId: string) {
+    return familyForProductId(this.prisma, productId);
   }
 
   /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
@@ -425,13 +439,9 @@ export class ProductsService {
     });
     if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
-    const others = await this.prisma.product.findMany({
-      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
-      orderBy: { placeCount: 'desc' },
-      take: 6,
-      select: { id: true },
-    });
-    const otherCards = others.length ? await this.cardsByIds(others.map((o) => o.id)) : [];
+    // CV2-05v-2b: one card per family, never the product's own family.
+    const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
+    const [otherCards, family] = await Promise.all([others.length ? this.cardsByIds(others) : [], familyForDetail(this.prisma, p.id)]);
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
     void this.prisma.product
@@ -500,6 +510,7 @@ export class ProductsService {
         parent: p.category.parent,
       },
       otherFromVendor: otherCards,
+      family,
       isBundle: p.isBundle,
       bundleMembers: p.isBundle
         ? p.bundleMembers.map((m) => ({

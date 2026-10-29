@@ -78,5 +78,7 @@ export function cardFromDetail(detail: ProductDetail): ProductCard {
     // The detail contract does not expose bundle fields yet; the app does not show bundles.
     isBundle: false, bundleItemCount: 0,
     averageScore: detail.averageScore, reviewCount: detail.reviewCount,
+    // CV2-05v-4 maps the detail's family to the card; until then a recently viewed card carries none.
+    family: null,
     width: detail.width, height: detail.height, depth: detail.depth };
 }
