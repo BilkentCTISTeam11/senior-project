@@ -105,6 +105,40 @@ export const INSERT_COLUMNS = {
     'updated_at',
   ],
   product_images: ['id', 'product_id', 'url', 'object_key', 'width', 'height', 'sort_order'],
+  // CV2-05v-6a: the model row names its own product (NOT NULL since 20261030090000): a missing column fails here, not in SQL.
+  catalog_source_models: [
+    'id',
+    'batch_id',
+    'source_product_id',
+    'product_id',
+    'model_key',
+    'upstream_item_id',
+    'asset_id',
+    'category_slug',
+    'mount',
+    'record_sha256',
+    'private_name',
+    'licence',
+    'attribution',
+    'licence_id',
+    'licence_url',
+    'author',
+    'changes',
+    'photo_provenance',
+    'scale_evidence',
+    'derivation',
+  ],
+  // CV2-05v-6a: family tables, written by the wave-2 attach path (05v-6c); the contract is pinned now so the first writer cannot drift.
+  product_families: ['id', 'vendor_id'],
+  product_family_members: [
+    'product_id',
+    'family_id',
+    'label',
+    'axis',
+    'colour_hex',
+    'is_default',
+    'sort_order',
+  ],
 } satisfies Record<string, readonly string[]>;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
 export const SQL_NOW = Symbol('sql-now');
@@ -114,7 +148,7 @@ export type ImportTable =
   | 'catalog_import_batches'
   | 'catalog_import_vendors'
   | 'catalog_source_products'
-  | 'catalog_source_models'
+  | 'catalog_source_families'
   | 'catalog_source_images';
 const quoteIdent = (value: string) => `"${value.replace(/"/g, '""')}"`;
 /** Table and column names are closed application constants (typed); values are always bound. */
@@ -396,6 +430,8 @@ async function insertRecord(
     id: modelId,
     batch_id: batch,
     source_product_id: sourceId,
+    // The model's own product (the anchor model of a seed/bulk product); an attached sibling model names the sibling.
+    product_id: m.ids.productId,
     model_key: m.modelKey,
     upstream_item_id: m.upstreamItemId,
     asset_id: m.ids.assetId,

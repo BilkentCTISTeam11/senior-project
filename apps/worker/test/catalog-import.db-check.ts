@@ -21,6 +21,7 @@ import {
   serializeHeightMaps,
   planSeedImport,
   serializeSeedMetadata,
+  planSourceOf,
   verifySeedInputs,
   vendorId,
   uuid5,
@@ -43,9 +44,11 @@ import {
 } from '../src/catalog-import/apply.js';
 import { run } from '../src/catalog-import/cli.js';
 import { resolveProfile } from '../src/catalog-import/profile.js';
-import { connectStore, connectTarget } from '../src/catalog-import/target.js';
+import { connectStore, connectTarget, type ObjectStore } from '../src/catalog-import/target.js';
+import { buildReport } from '../src/catalog-import/report.js';
 import { snapshot, snapshotScope } from '../src/catalog-import/snapshot.js';
 import {
+  ATTACH_BATCH_KINDS,
   rollback,
   changeStatus,
   assertPurgePreconditions,
@@ -103,7 +106,13 @@ let db: pg.Client,
   setup = false;
 const batchIds: string[] = [];
 /** Random-id rows this run creates outside the importer (foreign product/vendor/user), for purge(). */
-const extra = { products: [] as string[], vendors: [] as string[], users: [] as string[] };
+const extra = {
+  products: [] as string[],
+  vendors: [] as string[],
+  users: [] as string[],
+  /** CV2-05v-6a: families created by `syntheticAttach`. */
+  families: [] as string[],
+};
 /** Cleanup actions for rows created by `fillInsert`, run newest first by `purge()`. */
 const cleanups: (() => Promise<void>)[] = [];
 const LOCK_KEY = "hashtext('cv2-05b-2-db-check')";
@@ -178,6 +187,19 @@ async function purge() {
     await db.query('DELETE FROM designs WHERE id=$1', [designId]);
     await db.query('DELETE FROM rooms WHERE id=$1', [roomId]);
     await db.query('DELETE FROM model_requests WHERE id=$1', [requestId]);
+    // CV2-05v-6a: the rows of synthetic wave-2 attaches (sibling models, family provenance, membership) go first.
+    await db.query(
+      'DELETE FROM catalog_source_families WHERE batch_id=ANY($1::text[]) OR family_id=ANY($2::text[])',
+      [batchIds, extra.families],
+    );
+    await db.query(
+      'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT id FROM catalog_source_models WHERE product_id=ANY($1::text[]))',
+      [extra.products],
+    );
+    await db.query('DELETE FROM catalog_source_models WHERE product_id=ANY($1::text[])', [
+      extra.products,
+    ]);
+    await db.query('DELETE FROM product_families WHERE id=ANY($1::text[])', [extra.families]);
     // By product id (the real-bundle scenario has other image ids than the fake one, same products).
     await db.query(
       'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT m.id FROM catalog_source_models m JOIN catalog_source_products p ON p.id=m.source_product_id WHERE p.product_id=ANY($1::text[]))',
@@ -188,8 +210,12 @@ async function purge() {
       [ids],
     );
     await db.query('DELETE FROM catalog_source_products WHERE product_id=ANY($1::text[])', [ids]);
-    await db.query('DELETE FROM product_images WHERE product_id=ANY($1::text[])', [ids]);
-    await db.query('DELETE FROM assets_3d WHERE product_id=ANY($1::text[])', [ids]);
+    await db.query('DELETE FROM product_images WHERE product_id=ANY($1::text[])', [
+      [...ids, ...extra.products],
+    ]);
+    await db.query('DELETE FROM assets_3d WHERE product_id=ANY($1::text[])', [
+      [...ids, ...extra.products],
+    ]);
     await db.query('DELETE FROM products WHERE id=ANY($1::text[])', [[...ids, ...extra.products]]);
     await db.query('DELETE FROM catalog_import_vendors WHERE vendor_profile_id=ANY($1::text[])', [
       vendors,
@@ -211,7 +237,7 @@ async function purge() {
     await db.query('ROLLBACK');
     throw error;
   }
-  extra.products.length = extra.vendors.length = extra.users.length = 0;
+  extra.products.length = extra.vendors.length = extra.users.length = extra.families.length = 0;
   batchIds.length = 0;
 }
 async function counts() {
@@ -602,6 +628,8 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
       expect(model.private_name).toBeNull();
       expect(model.record_sha256).toBe(planned.recordSha256);
       expect(model.batch_id).toBe(first.batchId);
+      // CV2-05v-6a: the model row names its own product (here also its source product's product).
+      expect(model.product_id).toBe(selected.ids.productId);
     }
     expect((await counts()).models).toBe(3);
     expect(
@@ -790,7 +818,11 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
       .rows[0];
     expect(row.status).toBe('APPLIED');
     expect(row.rolled_back_at).toBeNull();
-    expect(row.counts.rollback).toEqual({ removed: first.removed, retained: [ids[1]] });
+    expect(row.counts.rollback).toEqual({
+      removed: first.removed,
+      retained: [ids[1]],
+      anchorHasSiblings: [],
+    });
     // The kill switch still works on what is left, and a replay reports the same leftover (not []).
     expect((await changeStatus(db, m, 'DEACTIVATE')).changed).toBe(1);
     expect(
@@ -822,12 +854,12 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
     // Once the reference is gone the retry completes and only then the batch is ROLLED_BACK.
     await db.query('DELETE FROM model_requests WHERE id=$1', [requestId]);
     const last = await rollback(db, m);
-    expect(last).toEqual({ removed: [ids[1]], retained: [] });
+    expect(last).toEqual({ removed: [ids[1]], retained: [], anchorHasSiblings: [] });
     const done = (await db.query('SELECT * FROM catalog_import_batches WHERE id=$1', [batchId]))
       .rows[0];
     expect(done.status).toBe('ROLLED_BACK');
     expect(done.rolled_back_at).not.toBeNull();
-    expect(await rollback(db, m)).toEqual({ removed: [], retained: [] });
+    expect(await rollback(db, m)).toEqual({ removed: [], retained: [], anchorHasSiblings: [] });
     await expect(changeStatus(db, m, 'DEACTIVATE')).rejects.toThrow('batch_rolled_back');
     // Re-apply after a complete rollback re-creates everything against the bound/absent vendors.
     expect((await runApply(await build())).counts.CREATE).toBe(3);
@@ -855,6 +887,10 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
         'campaign_products',
         'interaction_events',
         'model_requests',
+        // CV2-05v-6a
+        'product_family_members',
+        'catalog_source_models',
+        'catalog_source_families',
       ]),
     );
     // A discovery that lost a required table aborts before any delete.
@@ -1251,6 +1287,399 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
     const bare = await snapshot(db);
     expect(bare.productIds).toEqual([]);
     expect(Object.keys(bare.vendors)).toEqual([]);
+  });
+
+  /* ------------------------------------------------------------------ CV2-05v-6a */
+  /**
+   * A synthetic wave-2 attach (what 05v-6c will write): a FAMILY_ATTACH batch, `siblings` new products under the anchor's
+   * vendor (each with asset, one model whose source product is the ANCHOR's, one image + its provenance), the family with
+   * the anchor and the siblings as members, and (when asked) the family's `catalog_source_families` row. Every random row
+   * is registered for purge().
+   */
+  async function syntheticAttach(
+    anchorIndex: number,
+    { siblings = 1, sourceFamily }: { siblings?: number; sourceFamily?: boolean } = {},
+  ) {
+    const anchorId = ids[anchorIndex]!;
+    const vendor = await vendorOf(anchorId);
+    const sp = (
+      await db.query(
+        'SELECT id,source,product_key FROM catalog_source_products WHERE product_id=$1',
+        [anchorId],
+      )
+    ).rows[0];
+    const batch = randomUUID();
+    batchIds.push(batch);
+    const attachSha = sha256(`attach-plan-${batch}`);
+    await insert(db, 'catalog_import_batches', {
+      id: batch,
+      kind: 'FAMILY_ATTACH',
+      status: 'APPLIED',
+      profile: 'e2e',
+      tool_commit: '41d73bf',
+      plan_sha256: attachSha,
+      upload_plan_sha256: attachSha,
+      manifests_sha256: attachSha,
+      registry_sha256: attachSha,
+      report_sha256: attachSha,
+      selection_sha256: attachSha,
+      metadata_sha256: null,
+      counts: '{}',
+      ref_batch_id: null,
+    });
+    const familyId = randomUUID();
+    extra.families.push(familyId);
+    await insert(db, 'product_families', { id: familyId, vendor_id: vendor });
+    await insert(db, 'product_family_members', {
+      product_id: anchorId,
+      family_id: familyId,
+      label: 'Standart',
+      axis: 'COLOUR',
+      colour_hex: '#102030',
+      is_default: true,
+      sort_order: 0,
+    });
+    const members: { productId: string; assetId: string; modelId: string }[] = [];
+    for (let i = 1; i <= siblings; i++) {
+      const sibling = await foreignProduct(`attach-sibling-${randomUUID()}`, vendor);
+      const assetId = randomUUID();
+      await db.query(
+        `INSERT INTO assets_3d (id,product_id,tier,source_format,updated_at) VALUES ($1,$2,'TIER1_TEAM','GENERATED',now())`,
+        [assetId, sibling.productId],
+      );
+      const imageId = randomUUID();
+      await insert(db, 'product_images', {
+        id: imageId,
+        product_id: sibling.productId,
+        url: `${target.publicUrl}/attach/${imageId}.jpg`,
+        object_key: `attach/${imageId}.jpg`,
+        width: 10,
+        height: 10,
+        sort_order: 0,
+      });
+      const modelId = randomUUID();
+      await insert(db, 'catalog_source_models', {
+        id: modelId,
+        batch_id: batch,
+        source_product_id: sp.id,
+        product_id: sibling.productId,
+        model_key: `${sp.source}:model:attach-${modelId}`,
+        upstream_item_id: null,
+        asset_id: assetId,
+        category_slug: 'x',
+        mount: 'floor',
+        record_sha256: 'c'.repeat(64),
+        private_name: null,
+        licence: '{}',
+        attribution: 'a',
+        licence_id: 'CC-BY-4.0',
+        licence_url: 'https://creativecommons.org/licenses/by/4.0/',
+        author: 'a',
+        changes: 'c',
+        photo_provenance: null,
+        scale_evidence: 's',
+        derivation: '{}',
+      });
+      await db.query(
+        `INSERT INTO catalog_source_images (id,source_model_id,sha256,role,product_image_id,licence,author,source_url,changes) VALUES ($1,$2,$3,'catalogue_photo',$4,'{}','a','https://example.invalid/i','c')`,
+        [randomUUID(), modelId, 'e'.repeat(64), imageId],
+      );
+      await insert(db, 'product_family_members', {
+        product_id: sibling.productId,
+        family_id: familyId,
+        label: `Seçenek ${i}`,
+        axis: 'COLOUR',
+        colour_hex: null,
+        is_default: false,
+        sort_order: i,
+      });
+      members.push({ productId: sibling.productId, assetId, modelId });
+    }
+    // Only ABO families attach siblings (catalog_source_families.source CHECK); the other anchors take siblings without it.
+    if (sourceFamily ?? sp.source === 'abo')
+      await insert(db, 'catalog_source_families', {
+        id: randomUUID(),
+        batch_id: batch,
+        source: sp.source,
+        product_key: sp.product_key,
+        family_id: familyId,
+        anchor_product_id: anchorId,
+      });
+    return { batch, attachSha, familyId, anchorId, sourceProductId: sp.id as string, members };
+  }
+  /** Removes one synthetic attach again, children first (what the 05v-6c rollback will do). */
+  async function dropAttach(a: Awaited<ReturnType<typeof syntheticAttach>>) {
+    await db.query('DELETE FROM catalog_source_families WHERE batch_id=$1', [a.batch]);
+    const productIds = a.members.map((m) => m.productId);
+    await db.query('DELETE FROM catalog_source_images WHERE source_model_id=ANY($1::text[])', [
+      a.members.map((m) => m.modelId),
+    ]);
+    await db.query('DELETE FROM catalog_source_models WHERE batch_id=$1', [a.batch]);
+    await db.query('DELETE FROM product_families WHERE id=$1', [a.familyId]);
+    await db.query('DELETE FROM product_images WHERE product_id=ANY($1::text[])', [productIds]);
+    await db.query('DELETE FROM assets_3d WHERE product_id=ANY($1::text[])', [productIds]);
+    await db.query('DELETE FROM products WHERE id=ANY($1::text[])', [productIds]);
+    await db.query('DELETE FROM catalog_import_batches WHERE ref_batch_id=$1', [a.batch]);
+    await db.query('DELETE FROM catalog_import_batches WHERE id=$1', [a.batch]);
+  }
+  /** Index into `ids` of the anchor whose source is `source` (the synthetic scenario has one of each). */
+  async function anchorOf(source: 'abo' | 'renoda-fixture' | 'renoda-sam3d') {
+    const rows = (
+      await db.query(
+        'SELECT product_id FROM catalog_source_products WHERE product_id=ANY($1::text[]) AND source=$2',
+        [ids, source],
+      )
+    ).rows;
+    expect(rows).toHaveLength(1);
+    return ids.indexOf(rows[0].product_id);
+  }
+  const row = async (sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows[0];
+  const num = async (sql: string, args: unknown[] = []) => Number((await row(sql, args)).n);
+  /** A bucket that answers every HEAD of a planned object with exactly the planned length, hash and type. */
+  const equalStore = (
+    planned: readonly { key: string; bytes: number; sha256: string; contentType: string }[],
+  ) => {
+    const wanted = new Map(planned.map((o) => [o.key, o]));
+    return {
+      bucket: target.bucket,
+      client: {
+        send: async (command: { input: { Key: string } }) => {
+          const o = wanted.get(command.input.Key)!;
+          return {
+            ContentLength: o.bytes,
+            Metadata: { sha256: o.sha256 },
+            ContentType: o.contentType,
+          };
+        },
+      },
+    } as unknown as ObjectStore;
+  };
+
+  it('6a: insertRecord writes the model row product_id; the INSERT contract and the column both refuse a row without it', async () => {
+    await freshApply();
+    const models = (
+      await db.query(
+        'SELECT m.model_key,m.product_id,p.product_id AS source_product_id FROM catalog_source_models m JOIN catalog_source_products p ON p.id=m.source_product_id WHERE m.asset_id=ANY($1::text[]) ORDER BY m.model_key',
+        [assetIds],
+      )
+    ).rows;
+    expect(models).toHaveLength(3);
+    for (const m of models) expect(m.product_id).toBe(m.source_product_id);
+    expect(models.map((m) => m.product_id).sort()).toEqual([...ids].sort());
+    // The contract names product_id: a writer that forgets it fails in the guard, before SQL.
+    expect(INSERT_COLUMNS.catalog_source_models).toContain('product_id');
+    const any = (
+      await db.query('SELECT * FROM catalog_source_models WHERE asset_id=$1', [assetIds[0]])
+    ).rows[0];
+    const { product_id: _dropped, ...withoutProductId } = any;
+    await expect(
+      insert(db, 'catalog_source_models', { ...withoutProductId, id: randomUUID() }),
+    ).rejects.toThrow('insert_columns_changed');
+    // And the column itself is NOT NULL (raw SQL, no contract).
+    await db.query('BEGIN');
+    try {
+      await negative(() =>
+        db.query(
+          `INSERT INTO catalog_source_models (id,batch_id,source_product_id,model_key,asset_id,category_slug,mount,record_sha256,licence,attribution,licence_id,licence_url,author,changes,scale_evidence,derivation)
+           SELECT $1,batch_id,source_product_id,$2,$3,category_slug,mount,record_sha256,licence,attribution,licence_id,licence_url,author,changes,scale_evidence,derivation FROM catalog_source_models LIMIT 1`,
+          [randomUUID(), `abo:model:${randomUUID()}`, assetIds[1]],
+        ),
+      );
+    } finally {
+      await db.query('ROLLBACK');
+    }
+    // The family tables have a pinned contract as well (the writer arrives with 05v-6c).
+    expect(INSERT_COLUMNS.product_families).toEqual(['id', 'vendor_id']);
+    expect(INSERT_COLUMNS.product_family_members).toContain('is_default');
+  });
+
+  it('6a/F2: after an attach the seed plan is all NOOP and the report stays ok (no family_has_unseen_child)', async () => {
+    await freshApply();
+    const before = planSeedImport((await build()).plan);
+    expect(before.counts).toEqual({ CREATE: 0, NOOP: 3, CONFLICT: 0, BLOCK: 0 });
+    // two siblings on the ABO anchor (with its family provenance row), one on the fixture anchor, none on the third
+    const first = await syntheticAttach(await anchorOf('abo'), { siblings: 2 });
+    const second = await syntheticAttach(await anchorOf('renoda-fixture'));
+    // the sibling model rows really hang under the anchors' source products ...
+    expect(
+      await num(
+        'SELECT count(*) AS n FROM catalog_source_models WHERE source_product_id IN (SELECT id FROM catalog_source_products WHERE product_id=ANY($1::text[]))',
+        [ids],
+      ),
+    ).toBe(6);
+    // ... and the seed snapshot still sees exactly the three anchor models, bound 1:1.
+    const snap = await snapshot(db, false, scope);
+    expect(Object.keys(snap.boundModels)).toHaveLength(3);
+    expect(Object.keys(snap.boundProducts)).toHaveLength(3);
+    const input = await build();
+    const plan = planSeedImport(input.plan);
+    expect(plan.counts).toEqual({ CREATE: 0, NOOP: 3, CONFLICT: 0, BLOCK: 0 });
+    expect(JSON.stringify(plan)).not.toContain('family_has_unseen_child');
+    expect(plan.planSha256).toBe(before.planSha256);
+    // report: the DB part is real, the bucket answers every HEAD with the planned object
+    const report = await buildReport(
+      db,
+      equalStore(plan.uploadPlan),
+      target,
+      plan,
+      planSourceOf(input.plan),
+      { sample: 0 },
+    );
+    expect(report.problems).toEqual([]);
+    expect(report.ok).toBe(true);
+    expect(report.planned).toBe(3);
+    // an apply with the approved digest writes nothing
+    const fp = await fingerprints();
+    expect((await runApply(input)).batchId).toBeNull();
+    expect(await fingerprints()).toEqual(fp);
+    await dropAttach(first);
+    await dropAttach(second);
+  });
+
+  it('6a/F3: rollback retains an anchor that has siblings or a family row and keeps its models; a later rollback completes', async () => {
+    const { batchId, planSha256 } = await freshApply();
+    const m = mutation(batchId, planSha256);
+    const [abo, fixture, sam] = [
+      await anchorOf('abo'),
+      await anchorOf('renoda-fixture'),
+      await anchorOf('renoda-sam3d'),
+    ];
+    const withSiblings = await syntheticAttach(abo, { siblings: 2 }); // two siblings and the family row
+    const siblingOnly = await syntheticAttach(fixture); // one sibling model, no family provenance row (not an ABO family)
+    const result = await rollback(db, m);
+    expect(result.removed).toEqual([ids[sam]]);
+    expect(result.retained.sort()).toEqual([ids[abo], ids[fixture]].sort());
+    expect(result.anchorHasSiblings.sort()).toEqual([ids[abo], ids[fixture]].sort());
+    const batch = await row('SELECT * FROM catalog_import_batches WHERE id=$1', [batchId]);
+    expect(batch.status).toBe('APPLIED');
+    expect(batch.counts.rollback).toEqual({
+      removed: [ids[sam]],
+      retained: result.retained,
+      anchorHasSiblings: result.anchorHasSiblings,
+    });
+    // The retain rule ran before any provenance delete: the anchors' source products and models and every sibling row survive.
+    const kept = [ids[abo]!, ids[fixture]!];
+    expect(await num('SELECT count(*) AS n FROM products WHERE id=ANY($1::text[])', [kept])).toBe(
+      2,
+    );
+    expect(
+      await num(
+        'SELECT count(*) AS n FROM catalog_source_products WHERE product_id=ANY($1::text[])',
+        [kept],
+      ),
+    ).toBe(2);
+    expect(
+      await num(
+        'SELECT count(*) AS n FROM catalog_source_models WHERE source_product_id=ANY($1::text[])',
+        [[withSiblings.sourceProductId, siblingOnly.sourceProductId]],
+      ),
+    ).toBe(5);
+    expect(
+      await num(
+        'SELECT count(*) AS n FROM catalog_source_images WHERE source_model_id=ANY($1::text[])',
+        [withSiblings.members.map((x) => x.modelId)],
+      ),
+    ).toBe(2);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_families WHERE family_id=$1', [
+        withSiblings.familyId,
+      ]),
+    ).toBe(1);
+    expect(
+      await num('SELECT count(*) AS n FROM products WHERE id=ANY($1::text[])', [
+        [...withSiblings.members, ...siblingOnly.members].map((x) => x.productId),
+      ]),
+    ).toBe(3);
+    // the removed anchor's rows are gone; a replay reports the same retained anchors; the kill switch still works on them
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_models WHERE product_id=$1', [ids[sam]]),
+    ).toBe(0);
+    expect((await rollback(db, m)).anchorHasSiblings.sort()).toEqual(kept.sort());
+    expect((await changeStatus(db, m, 'DEACTIVATE')).changed).toBe(2);
+    // siblings are not the seed batch's: the seed kill switch left them ACTIVE
+    expect(
+      await num("SELECT count(*) AS n FROM products WHERE id=ANY($1::text[]) AND status='ACTIVE'", [
+        [...withSiblings.members, ...siblingOnly.members].map((x) => x.productId),
+      ]),
+    ).toBe(3);
+    // Once the family provenance is gone the retry completes and the batch is ROLLED_BACK.
+    await dropAttach(withSiblings);
+    await dropAttach(siblingOnly);
+    const last = await rollback(db, m);
+    expect(last.removed.sort()).toEqual(kept.sort());
+    expect(last.retained).toEqual([]);
+    expect(
+      (await row('SELECT status FROM catalog_import_batches WHERE id=$1', [batchId])).status,
+    ).toBe('ROLLED_BACK');
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_models WHERE asset_id=ANY($1::text[])', [
+        assetIds,
+      ]),
+    ).toBe(0);
+  });
+
+  it('6a/F3: a family provenance row alone (no sibling yet) also retains its anchor', async () => {
+    const { batchId, planSha256 } = await freshApply();
+    const m = mutation(batchId, planSha256);
+    const abo = await anchorOf('abo');
+    const familyOnly = await syntheticAttach(abo, { siblings: 0 });
+    expect(familyOnly.members).toEqual([]);
+    const result = await rollback(db, m);
+    expect(result.retained).toEqual([ids[abo]]);
+    expect(result.anchorHasSiblings).toEqual([ids[abo]]);
+    expect(result.removed.sort()).toEqual(ids.filter((_, i) => i !== abo).sort());
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_models WHERE product_id=$1', [ids[abo]]),
+    ).toBe(1);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_families WHERE batch_id=$1', [
+        familyOnly.batch,
+      ]),
+    ).toBe(1);
+    await dropAttach(familyOnly);
+    expect((await rollback(db, m)).removed).toEqual([ids[abo]]);
+  });
+
+  it('6a/F3: the batch kind is a parameter: attach batches are refused by the seed path, seed batches by the attach path, changeStatus follows the model rows', async () => {
+    const { batchId, planSha256 } = await freshApply();
+    const seed = mutation(batchId, planSha256);
+    const attach = await syntheticAttach(0, { siblings: 2 });
+    const mut = mutation(attach.batch, attach.attachSha);
+    const contentBefore = (
+      await db.query(
+        'SELECT id,content_version FROM products WHERE id=ANY($1::text[]) ORDER BY id',
+        [[...ids, ...attach.members.map((x) => x.productId)]],
+      )
+    ).rows;
+    // default (seed) kinds refuse the attach batch for both entry points ...
+    await expect(rollback(db, mut)).rejects.toThrow('batch_mismatch');
+    await expect(changeStatus(db, mut, 'DEACTIVATE')).rejects.toThrow('batch_mismatch');
+    // ... and the attach kinds refuse the seed batch
+    await expect(changeStatus(db, seed, 'DEACTIVATE', ATTACH_BATCH_KINDS)).rejects.toThrow(
+      'batch_mismatch',
+    );
+    // DEACTIVATE of the seed batch changes the three anchors and no sibling
+    const sibling = (id: string) =>
+      row('SELECT status FROM products WHERE id=$1', [id]).then((r) => r.status);
+    expect((await changeStatus(db, seed, 'DEACTIVATE')).changed).toBe(3);
+    for (const s of attach.members) expect(await sibling(s.productId)).toBe('ACTIVE');
+    expect((await changeStatus(db, seed, 'REACTIVATE')).changed).toBe(3);
+    // DEACTIVATE of the attach batch changes the siblings and never their anchor
+    expect((await changeStatus(db, mut, 'DEACTIVATE', ATTACH_BATCH_KINDS)).changed).toBe(2);
+    for (const s of attach.members) expect(await sibling(s.productId)).toBe('INACTIVE');
+    expect(await sibling(ids[0])).toBe('ACTIVE');
+    expect((await changeStatus(db, mut, 'REACTIVATE', ATTACH_BATCH_KINDS)).changed).toBe(2);
+    for (const s of attach.members) expect(await sibling(s.productId)).toBe('ACTIVE');
+    // content versions of anchors and siblings are exactly what they were (a status kill switch is not a content edit)
+    const versions = async () =>
+      (
+        await db.query(
+          'SELECT id,content_version FROM products WHERE id=ANY($1::text[]) ORDER BY id',
+          [[...ids, ...attach.members.map((x) => x.productId)]],
+        )
+      ).rows;
+    expect(await versions()).toEqual(contentBefore);
+    await dropAttach(attach);
   });
 
   /* ------------------------------------------------------------------ CV2-05b-3 */
