@@ -1,0 +1,45 @@
+import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
+import { type AuthUser } from '../../auth/auth.types';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CustomerOnly } from '../../common/decorators/roles.decorator';
+import { AiErrorFilter } from '../ai-http';
+import { AiUserThrottlerGuard } from '../ai-throttle.guard';
+import { AcceptDto, ProposeDto } from './propose.dto';
+import { AiProposeService } from './propose.service';
+
+@ApiTags('ai')
+@ApiBearerAuth()
+@CustomerOnly()
+@UseFilters(AiErrorFilter)
+@Controller('designs')
+export class AiProposeController {
+  constructor(private readonly service: AiProposeService) {}
+
+  @Post(':id/ai/propose')
+  @HttpCode(200)
+  @UseGuards(AiUserThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Propose a scene for this design (never saved). Allow clients at least 75 s.' })
+  @ApiOkResponse({ description: 'ProposalResponse (see AI-04)' })
+  propose(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ProposeDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    // The close signal is honoured only until the first provider call starts; the service ignores it afterwards.
+    const close = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) close.abort(); });
+    return this.service.propose(user.id, id, dto, close.signal);
+  }
+
+  @Post(':id/ai/accept')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Record that the user accepted a proposal (AI_ACCEPT, once per proposal)' })
+  accept(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AcceptDto) {
+    return this.service.accept(user.id, id, dto.requestKey);
+  }
+}

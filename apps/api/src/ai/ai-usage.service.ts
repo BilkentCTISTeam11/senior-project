@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AI_PRICING_VERSION, aiCostMicroUsd } from './ai-pricing';
 import { AiError } from './ai.errors';
-import type { AiCallRecord } from './ai.types';
+import type { AiCallRecord, AiFeature, AiOperationUsage } from './ai.types';
 
 @Injectable()
 export class AiUsageService {
@@ -21,6 +21,64 @@ export class AiUsageService {
       return sum._sum.costMicroUsd ?? 0n;
     } catch {
       this.logger.error({ code: 'AI_ACCOUNTING_FAILED', reason: 'monthly_spend_read' });
+      throw new AiError('AI_ACCOUNTING_FAILED');
+    }
+  }
+
+  /** The ledger rows of one operation (a whole proposal), oldest first, and their summed cost. Unknown usage stays null. */
+  async operationUsage(operationId: string): Promise<AiOperationUsage> {
+    try {
+      const rows = await this.prisma.aiCall.findMany({
+        where: { operationId },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          feature: true, outcome: true, inputTokens: true, outputTokens: true,
+          cacheReadTokens: true, cacheWriteTokens: true, costMicroUsd: true, durationMs: true,
+        },
+      });
+      const sum = (pick: (r: (typeof rows)[number]) => number | null) => rows.reduce((total, r) => total + (pick(r) ?? 0), 0);
+      return {
+        rows,
+        calls: rows.length,
+        inputTokens: sum((r) => r.inputTokens),
+        outputTokens: sum((r) => r.outputTokens),
+        cacheReadTokens: sum((r) => r.cacheReadTokens),
+        cacheWriteTokens: sum((r) => r.cacheWriteTokens),
+        costMicroUsd: rows.reduce((total, r) => total + (r.costMicroUsd ?? 0n), 0n),
+        durationMs: sum((r) => r.durationMs),
+      };
+    } catch {
+      this.logger.error({ code: 'AI_ACCOUNTING_FAILED', reason: 'operation_usage_read' });
+      throw new AiError('AI_ACCOUNTING_FAILED');
+    }
+  }
+
+  /** Number of distinct operations (proposals, drafts) of one user with a ledger row of the given features since `since`. */
+  async countOperationsSince(userId: string, features: readonly AiFeature[], since: Date): Promise<number> {
+    try {
+      const groups = await this.prisma.aiCall.groupBy({
+        by: ['operationId'],
+        where: { userId, feature: { in: [...features] }, createdAt: { gte: since } },
+      });
+      return groups.length;
+    } catch {
+      this.logger.error({ code: 'AI_ACCOUNTING_FAILED', reason: 'operation_count_read' });
+      throw new AiError('AI_ACCOUNTING_FAILED');
+    }
+  }
+
+  /** Sum of one user's billed cost, all features, in the UTC calendar month containing `now`. Null-cost rows add nothing. */
+  async userMonthlySpendMicroUsd(userId: string, now: Date = new Date()): Promise<bigint> {
+    try {
+      const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const sum = await this.prisma.aiCall.aggregate({
+        _sum: { costMicroUsd: true },
+        where: { userId, createdAt: { gte: from, lt: to } },
+      });
+      return sum._sum.costMicroUsd ?? 0n;
+    } catch {
+      this.logger.error({ code: 'AI_ACCOUNTING_FAILED', reason: 'user_monthly_spend_read' });
       throw new AiError('AI_ACCOUNTING_FAILED');
     }
   }

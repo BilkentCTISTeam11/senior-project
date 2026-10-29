@@ -4,10 +4,12 @@ import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nest
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { IsOptional, Matches } from 'class-validator';
+import { AiUsageService } from '../ai/ai-usage.service';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { claimLost } from '../common/claim';
+import { AppConfigService } from '../config/app-config.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role } from '../generated/prisma/client';
@@ -55,6 +57,8 @@ export class AdminCostsController {
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+    private readonly aiUsage: AiUsageService,
+    private readonly config: AppConfigService,
   ) {}
 
   private async usage(month: string): Promise<MonthUsage> {
@@ -113,12 +117,21 @@ export class AdminCostsController {
       }),
     ]);
     const current = trend[trend.length - 1]!;
+    // AI-04: the measured USD spend of the month (summed from ai_calls) against the AI_MONTHLY_BUDGET_USD ceiling. The
+    // legacy `aiBudgetUsedPercent` below stays the TRY estimate from the A18 settings, hence the different name.
+    const aiSpend = await this.aiUsage.monthlySpendMicroUsd(start);
+    const aiBudget = this.config.ai.monthlyBudgetMicroUsd;
     const count = (s: AssetStatus) => statusCounts.find((c) => c.status === s)?._count._all ?? 0;
     return {
       month,
       units,
       usage: current,
       estimate: estimate(current),
+      aiLedger: {
+        spendMicroUsd: aiSpend.toString(),
+        budgetMicroUsd: aiBudget.toString(),
+        usedPercent: aiBudget > 0n ? Math.round(Number((aiSpend * 1000n) / aiBudget)) / 10 : null,
+      },
       aiBudgetUsedPercent: units.aiBudget > 0 && estimate(current).ai !== null ? Math.round((estimate(current).ai! / units.aiBudget) * 1000) / 10 : null,
       trend: trend.map((u) => ({ ...u, estimate: estimate(u) })),
       queue: {

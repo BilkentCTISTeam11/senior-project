@@ -47,6 +47,10 @@ export const envSchema = z.object({
   /** Ceiling for the whole AI feature per UTC month, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks all calls. */
   AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+  /** Distinct AI proposals one user may start per UTC day, charged or not (AI-04). */
+  AI_PROPOSAL_DAILY_ATTEMPTS: z.coerce.number().int().min(1).default(10),
+  /** Per-user ceiling on the UTC-month ai_calls spend, on top of AI_MONTHLY_BUDGET_USD (AI-04, AI-05). 0 blocks the user. */
+  AI_USER_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(0.5),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(1),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(1),

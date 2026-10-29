@@ -2,8 +2,10 @@ import { ConflictException } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 import type { AssetJob } from '@keyif/jobs';
+import type { AiUsageService } from '../ai/ai-usage.service';
 import type { AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
+import type { AppConfigService } from '../config/app-config.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SettingsService } from '../settings/settings.service';
 import { AdminCostsController } from './admin-costs.controller';
@@ -25,8 +27,9 @@ function fixture(asset: typeof root | typeof child, claimed = 1) {
   } as unknown as PrismaService;
   const record = vi.fn(async () => undefined);
   const queue = { add: vi.fn(async () => undefined) };
+  const aiUsage = { monthlySpendMicroUsd: vi.fn(async () => 5_000_000n) };
   const settings = { all: vi.fn(async () => ({ 'cost.visualSearchPer1000': 0, 'cost.aiPer1000': 0, 'cost.modelJob': 0, 'budget.aiMonthly': 0 })) };
-  const controller = new AdminCostsController(prisma, settings as unknown as SettingsService, { record } as unknown as AuditService, queue as unknown as Queue<AssetJob>);
+  const controller = new AdminCostsController(prisma, settings as unknown as SettingsService, { record } as unknown as AuditService, queue as unknown as Queue<AssetJob>, aiUsage as unknown as AiUsageService, { ai: { monthlyBudgetMicroUsd: 20_000_000n } } as unknown as AppConfigService);
   return { controller, updateMany, record, queue };
 }
 
@@ -61,5 +64,8 @@ describe('AI-08: admin retry of repair children', () => {
     expect(byId.child!.retryable).toBe(false);
     expect(byId.child).toMatchObject({ repairSourceAssetId: 'root' });
     expect(JSON.stringify(overview)).not.toContain('raw/sofa.fbx');
+    // AI-04: measured spend against the ceiling, next to (not instead of) the legacy TRY estimate.
+    expect(overview.aiLedger).toEqual({ spendMicroUsd: '5000000', budgetMicroUsd: '20000000', usedPercent: 25 });
+    expect(overview).toHaveProperty('aiBudgetUsedPercent');
   });
 });

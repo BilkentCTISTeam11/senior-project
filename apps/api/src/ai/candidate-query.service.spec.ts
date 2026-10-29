@@ -392,3 +392,51 @@ describe('CandidateQueryService variants', () => {
     expect((await run([v('a', -2000)])).candidates).toEqual([]);
   });
 });
+
+describe('CandidateQueryService priceMin (AI-04 price window)', () => {
+  it('forwards priceMin to the listing and re-checks it on the row', async () => {
+    const h = harness({ pages: [['cheap', 'ok']], rows: [objectRow('cheap', { price: 500 }), objectRow('ok', { price: 1500 })] });
+    const r = await h.service.candidatesFor(objectSlot({ priceMin: 1000, priceMax: 2000 }), ctx());
+    expect(h.list.mock.calls[0]![0]).toMatchObject({ priceMin: 1000, priceMax: 2000 });
+    expect(ids(r)).toEqual(['ok']);
+  });
+  it('omits priceMin when not given and rejects a negative one', async () => {
+    const h = harness({ pages: [['a']], rows: [objectRow('a')] });
+    await h.service.candidatesFor(objectSlot(), ctx());
+    expect(h.list.mock.calls[0]![0]).not.toHaveProperty('priceMin');
+    await expect(h.service.candidatesFor(objectSlot({ priceMin: -1 }), ctx())).rejects.toMatchObject({ code: 'AI_SLOT_INVALID' });
+  });
+});
+
+describe('CandidateQueryService.pinnedFor', () => {
+  it('returns compact rows for usable OBJECT products without a price ceiling', async () => {
+    const h = harness({ pages: [], rows: [objectRow('a', { price: 900_000, categorySlug: 'kanepe' })] });
+    const [r] = await h.service.pinnedFor(['a'], room);
+    expect(r).toMatchObject({ id: 'a', categorySlug: 'kanepe', candidate: { id: 'a', price: 900_000, kind: 'OBJECT', assetVersion: 3 } });
+    expect(h.list).not.toHaveBeenCalled();
+  });
+  it('rejects unavailable, unsupported (surface, opening, bundle), unusable and non-fitting products with a reason, never silently', async () => {
+    const h = harness({
+      pages: [],
+      rows: [
+        objectRow('gone', { available: false }),
+        surfaceRow('surface'),
+        objectRow('door', { opening: { openingType: 'DOOR' } }),
+        objectRow('bundle', { isBundle: true }),
+        objectRow('noasset', { currentValidatedAsset: null }),
+        objectRow('huge', { width: 50, depth: 50, height: 9 }),
+        objectRow('fine'),
+      ],
+    });
+    const out = await h.service.pinnedFor(['gone', 'surface', 'door', 'bundle', 'noasset', 'huge', 'fine', 'missing'], room);
+    expect(out.map((r) => ('reject' in r ? r.reject : 'ok'))).toEqual([
+      'NOT_AVAILABLE', 'UNSUPPORTED_KIND', 'UNSUPPORTED_KIND', 'UNSUPPORTED_KIND', 'NO_USABLE_ASSET', 'NO_FIT', 'ok', 'NOT_AVAILABLE',
+    ]);
+  });
+  it('deduplicates ids and answers an empty list without a query', async () => {
+    const h = harness({ pages: [], rows: [objectRow('a')] });
+    expect(await h.service.pinnedFor([], room)).toEqual([]);
+    expect(h.editorBatch).not.toHaveBeenCalled();
+    expect(await h.service.pinnedFor(['a', 'a'], room)).toHaveLength(1);
+  });
+});

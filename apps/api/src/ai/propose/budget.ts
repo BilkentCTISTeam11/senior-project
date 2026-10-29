@@ -1,0 +1,183 @@
+import { ceilingArea, floorArea, summarizeCost, wallArea, wallsArea, type PricedProduct } from '@keyif/scene-engine';
+import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import type { CompactCandidate } from '../candidate-query.types';
+import type { PlanSlot } from './slots';
+import { budgetKeyOf, BUDGET_KEYS, type BudgetKey } from './vocabulary';
+
+/** A slot's chosen (candidate, variant). `candidates` is the whole choice list the downgrade may walk down. */
+export interface Pick {
+  slot: PlanSlot;
+  candidates: readonly CompactCandidate[];
+  candidateIndex: number;
+  /** Index into the candidate's `variants`, or null for the base product. */
+  variantIndex: number | null;
+  pinned: boolean;
+  /** Instances to price (object slots); defaults to `slot.count`. */
+  instances?: number;
+}
+
+export interface Choice { candidateIndex: number; variantIndex: number | null; unitPrice: number }
+
+export const candidateOf = (p: Pick): CompactCandidate => p.candidates[p.candidateIndex]!;
+export const variantIdOf = (p: Pick): string | null => (p.variantIndex === null ? null : candidateOf(p).variants[p.variantIndex]?.id ?? null);
+export const unitPriceOf = (p: Pick): number => {
+  const c = candidateOf(p);
+  return p.variantIndex === null ? c.price : (c.variants[p.variantIndex]?.price ?? c.price);
+};
+
+/** Every (candidate, variant|base) of one pick's list, cheapest first (ties keep list order). */
+export function choicesOf(candidates: readonly CompactCandidate[]): Choice[] {
+  const out: Choice[] = [];
+  candidates.forEach((c, candidateIndex) => {
+    out.push({ candidateIndex, variantIndex: null, unitPrice: c.price });
+    c.variants.forEach((v, variantIndex) => out.push({ candidateIndex, variantIndex, unitPrice: v.price }));
+  });
+  return out.sort((a, b) => a.unitPrice - b.unitPrice || a.candidateIndex - b.candidateIndex || (a.variantIndex ?? -1) - (b.variantIndex ?? -1));
+}
+
+export function toPriced(c: CompactCandidate): PricedProduct {
+  return {
+    productId: c.id, name: c.name, price: c.price, currency: 'TRY',
+    vendor: { id: 'ai-scratch', slug: 'ai-scratch', companyName: 'ai-scratch' },
+    variants: c.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: Math.round((v.price - c.price) * 100) / 100 })),
+    ...(c.kind === 'SURFACE'
+      ? { surface: { priceUnit: c.priceUnit, coverageM2PerLitre: c.coverageM2PerLitre, coats: c.coats } }
+      : c.opening ? { opening: { openingType: c.opening.type } } : {}),
+  };
+}
+
+/** Quantity in m2 a surface slot covers. */
+export function surfaceAreaOf(slot: PlanSlot, room: RoomDocument): number {
+  if (slot.surfaceTarget === 'FLOOR') return floorArea(room);
+  if (slot.surfaceTarget === 'CEILING') return ceilingArea(room);
+  return slot.accentWallIndex !== undefined ? wallArea(room, slot.accentWallIndex) : wallsArea(room);
+}
+
+/**
+ * The scene of only what the AI adds (items at the origin, surface refs, opening finishes). `summarizeCost` over it is exact
+ * for surfaces and doors/windows and has no layout dependency, so the budget is settled before any placement.
+ */
+export function scratchScene(roomId: string, picks: readonly Pick[]): SceneDocument {
+  const scene = emptyScene(roomId);
+  const items: SceneDocument['items'] = [];
+  const openings: SceneDocument['openings'] = [];
+  const walls: SceneDocument['walls'] = [];
+  for (const pick of picks) {
+    const c = candidateOf(pick);
+    const variantId = variantIdOf(pick);
+    const ref = { key: 'scratch', productId: c.id, ...(variantId ? { variantId } : {}) };
+    const { slot } = pick;
+    if (slot.openingId) openings.push({ openingId: slot.openingId, productId: c.id, ...(variantId ? { variantId } : {}) });
+    else if (slot.kind === 'OBJECT' && c.kind === 'OBJECT') {
+      for (let n = 0; n < (pick.instances ?? slot.count); n++) {
+        items.push({
+          id: `scratch-${slot.slotId}-${n}`, productId: c.id, variantId, assetVersion: c.assetVersion,
+          position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: c.anchorType, origin: 'AI',
+        });
+      }
+    } else if (slot.surfaceTarget === 'FLOOR') scene.floor = ref;
+    else if (slot.surfaceTarget === 'CEILING') scene.ceiling = ref;
+    else if (slot.accentWallIndex !== undefined) walls.push({ wallIndex: slot.accentWallIndex, material: ref });
+    else scene.defaultWall = ref;
+  }
+  return { ...scene, items, openings, walls };
+}
+
+export function proposalTotal(roomId: string, room: RoomDocument, picks: readonly Pick[]): { total: number; unpriced: string[] } {
+  const priced = new Map(picks.map((p) => [candidateOf(p).id, toPriced(candidateOf(p))]));
+  const cost = summarizeCost(scratchScene(roomId, picks), priced, room);
+  return { total: cost.total, unpriced: cost.unpriced };
+}
+
+/** Cost of one pick alone (used to find the cheapest feasible choice of a surface or object slot). */
+export const pickCost = (roomId: string, room: RoomDocument, pick: Pick): number => proposalTotal(roomId, room, [pick]).total;
+
+export interface UnitBudget { slotBudget: number; unitBudget: number }
+
+/**
+ * Per-slot budgets. `available` = band max minus pinned total. A layer gets its share (rescaled over the layers that have a
+ * slot, so money is never reserved for nothing); inside a layer a slot weighs priority x count. Surface slots keep the whole
+ * slot budget in `slotBudget` and divide by the quantity at query time.
+ */
+export function unitBudgets(slots: readonly PlanSlot[], share: Record<BudgetKey, number>, available: number): Map<string, UnitBudget> {
+  const present = BUDGET_KEYS.filter((k) => slots.some((s) => budgetKeyOf(s.layer) === k));
+  const shareSum = present.reduce((n, k) => n + share[k], 0);
+  const out = new Map<string, UnitBudget>();
+  for (const key of present) {
+    const layerBudget = Math.max(0, available) * (shareSum > 1e-9 ? share[key] / shareSum : 1 / present.length);
+    const inLayer = slots.filter((s) => budgetKeyOf(s.layer) === key);
+    const weights = inLayer.map((s) => s.priority * (s.kind === 'SURFACE' ? 1 : s.count));
+    const total = weights.reduce((a, b) => a + b, 0) || 1;
+    inLayer.forEach((s, i) => {
+      const slotBudget = layerBudget * (weights[i]! / total);
+      out.set(s.slotId, { slotBudget, unitBudget: s.kind === 'SURFACE' ? slotBudget : slotBudget / s.count });
+    });
+  }
+  return out;
+}
+
+/** Surface price window in per-unit terms: M2 products divide by the area, LITRE products by area x coats / coverage. */
+export function surfaceUnitWindow(slotBudget: number, area: number): { min: number; max: number } {
+  const perM2 = slotBudget / Math.max(area, 1e-6);
+  const perLitre = slotBudget / Math.max((area * 2) / 10, 1e-6);
+  return { min: 0.3 * perM2, max: 1.25 * perLitre };
+}
+
+export interface Downgrade { slotId: string; fromProductId: string; toProductId: string; savedTry: number }
+
+export type BudgetOutcome =
+  | { ok: true; picks: Pick[]; downgrades: Downgrade[]; dropped: { slotId: string }[]; total: number }
+  | { ok: false; minimumTotal: number };
+
+/**
+ * Deterministic budget enforcement (Haiku is never asked about money). While the total is above `max`: take the non-pinned
+ * picks in order of lowest priority (ties: higher unit price, then slot id) and move the first one that still has a strictly
+ * cheaper choice in its own list to the next cheaper choice. Only when every pick is at its cheapest choice is the
+ * non-mustHave pick of lowest priority dropped (`OVER_BUDGET`). Nothing left to change is `ok: false`.
+ */
+export function enforceBudget(roomId: string, room: RoomDocument, input: readonly Pick[], max: number): BudgetOutcome {
+  let picks = [...input];
+  const downgrades: Downgrade[] = [];
+  const dropped: { slotId: string }[] = [];
+  for (let guard = 0; guard < 500; guard++) {
+    const { total } = proposalTotal(roomId, room, picks);
+    if (total <= max + 1e-9) return { ok: true, picks, downgrades, dropped, total };
+    const order = picks.filter((p) => !p.pinned).sort((a, b) =>
+      a.slot.priority - b.slot.priority || unitPriceOf(b) - unitPriceOf(a) || (a.slot.slotId < b.slot.slotId ? -1 : a.slot.slotId > b.slot.slotId ? 1 : 0));
+    let changed = false;
+    // 1. Downgrade: the lowest-priority pick that still has a strictly cheaper choice moves to the next cheaper one.
+    for (const pick of order) {
+      const cheaper = choicesOf(pick.candidates).filter((ch) => ch.unitPrice < unitPriceOf(pick) - 1e-9).at(-1);
+      if (!cheaper) continue;
+      const from = candidateOf(pick);
+      const before = unitPriceOf(pick);
+      const next: Pick = { ...pick, candidateIndex: cheaper.candidateIndex, variantIndex: cheaper.variantIndex };
+      picks = picks.map((p) => (p === pick ? next : p));
+      downgrades.push({ slotId: pick.slot.slotId, fromProductId: from.id, toProductId: candidateOf(next).id, savedTry: Math.round((before - cheaper.unitPrice) * (pick.instances ?? pick.slot.count) * 100) / 100 });
+      changed = true;
+      break;
+    }
+    // 2. Every pick is at its cheapest choice: drop the non-mustHave pick of lowest priority (OVER_BUDGET).
+    if (!changed) {
+      const victim = order.find((p) => !p.slot.mustHave);
+      if (victim) {
+        picks = picks.filter((p) => p !== victim);
+        dropped.push({ slotId: victim.slot.slotId });
+        changed = true;
+      }
+    }
+    if (!changed) return { ok: false, minimumTotal: total };
+  }
+  return { ok: false, minimumTotal: proposalTotal(roomId, room, picks).total };
+}
+
+/** Cheapest feasible total of pinned + every mustHave slot (each at its cheapest choice). */
+export function minimumTotal(roomId: string, room: RoomDocument, pinned: readonly Pick[], mustHave: readonly Pick[]): number {
+  const cheapest = mustHave.filter((p) => p.candidates.length > 0).map((p) => {
+    const best = choicesOf(p.candidates).map((ch) => ({ ...p, candidateIndex: ch.candidateIndex, variantIndex: ch.variantIndex }))
+      .map((pick) => ({ pick, cost: pickCost(roomId, room, pick) }))
+      .sort((a, b) => a.cost - b.cost)[0]!;
+    return best.pick;
+  });
+  return proposalTotal(roomId, room, [...pinned, ...cheapest]).total;
+}

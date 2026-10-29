@@ -123,7 +123,7 @@ function fixture() {
     vendorRequests: new VendorModelRequestsController(db, storage as unknown as StorageService, tenant),
     admin: new AdminAssetsController(db, audit as unknown as AuditService, storage as unknown as StorageService),
     adminRequests: new AdminModelRequestsController(db, audit as unknown as AuditService, storage as unknown as StorageService, queue as unknown as Queue<AssetJob>),
-    costs: new AdminCostsController(db, settings as unknown as SettingsService, audit as unknown as AuditService, queue as unknown as Queue<AssetJob>),
+    costs: new AdminCostsController(db, settings as unknown as SettingsService, audit as unknown as AuditService, queue as unknown as Queue<AssetJob>, { monthlySpendMicroUsd: async () => 0n } as never, { ai: { monthlyBudgetMicroUsd: 0n } } as never),
   };
 }
 async function error(promise: Promise<unknown>, status: number, code: string, message?: string) {

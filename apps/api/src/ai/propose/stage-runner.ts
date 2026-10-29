@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto';
+import { aiCostMicroUsd } from '../ai-pricing';
+import { AiError } from '../ai.errors';
+import type { AiLease } from '../ai-lease.service';
+import type { AiFeature, AiInputMessage, AiOperationUsage, AiRequest, AiResult } from '../ai.types';
+import { AiProposalFailedException } from './propose.errors';
+
+/** Time and cancellation seam: the real one uses `Date.now()` and `AbortSignal.timeout`, tests inject their own. */
+export interface Clock {
+  now(): number;
+  /** A signal that aborts after `ms`. It is the ONLY signal a provider call ever receives (never the client-close signal). */
+  signal(ms: number): AbortSignal;
+}
+export const realClock: Clock = { now: () => Date.now(), signal: (ms) => AbortSignal.timeout(Math.max(1, Math.floor(ms))) };
+
+export interface PipelineOptions {
+  /** Wall time of the whole proposal from the request start. */
+  deadlineMs: number;
+  /** A mandatory call does not start with fewer ms left. */
+  stageMinMs: number;
+  /** The optional repair does not start with fewer ms left (it is skipped, not failed). */
+  repairMinMs: number;
+  /** Total budget of the candidate phase (A3). */
+  candidatePhaseMs: number;
+  /** Per-proposal spend cap (micro-USD): spent + worst case of the next call must fit. */
+  costCapMicroUsd: number;
+  /** At most this many provider calls per proposal (four stages + one retry). */
+  maxCalls: number;
+}
+export const DEFAULT_OPTIONS: PipelineOptions = {
+  deadlineMs: 60_000, stageMinMs: 10_000, repairMinMs: 20_000, candidatePhaseMs: 5_000, costCapMicroUsd: 20_000, maxCalls: 5,
+};
+export const PROPOSE_COST_CAP_MICRO_USD = DEFAULT_OPTIONS.costCapMicroUsd;
+
+export interface StagePorts {
+  ai: { generate<T>(request: AiRequest<T>): Promise<AiResult<T>> };
+  usage: { operationUsage(operationId: string): Promise<AiOperationUsage> };
+  model: string;
+}
+
+export interface StageSpec<T> {
+  feature: AiFeature;
+  effort: 'low' | 'medium';
+  firstMaxTokens: number;
+  /** The raised cap a truncation retry sends (so the retry is a different request). */
+  retryMaxTokens: number;
+  retryEffort?: 'low' | 'medium';
+  /** Typical input tokens, for the worst-case cost estimate (x1.5). */
+  typicalInputTokens: number;
+  systemPrefix: string;
+  schema: Record<string, unknown>;
+  messages: readonly AiInputMessage[];
+  parse: (json: unknown) => T;
+}
+
+export const newOperationId = (): string => `prop-${randomUUID()}`;
+
+/**
+ * Runs the provider calls of ONE proposal under the shared policy: at most one retry across all stages (invalid output: same
+ * request; truncation: a larger `maxTokens`, and for A5 effort low), at most `maxCalls` calls, a per-proposal cost cap
+ * checked before every call, and a deadline bound to each call's abort signal. The optional repair is skipped, never failed.
+ */
+export class StageRunner {
+  private calls = 0;
+  private retryUsed = false;
+  readonly startedAt: number;
+  readonly deadlineAt: number;
+
+  constructor(
+    private readonly ports: StagePorts,
+    private readonly ctx: { userId: string; operationId: string; lease: AiLease; startedAt: number },
+    private readonly options: PipelineOptions,
+    private readonly clock: Clock,
+  ) {
+    this.startedAt = ctx.startedAt;
+    this.deadlineAt = ctx.startedAt + options.deadlineMs;
+  }
+
+  get callCount(): number { return this.calls; }
+  get retried(): boolean { return this.retryUsed; }
+  timeLeftMs(): number { return this.deadlineAt - this.clock.now(); }
+
+  async spentMicroUsd(): Promise<number> { return Number((await this.ports.usage.operationUsage(this.ctx.operationId)).costMicroUsd); }
+
+  /** Whether the optional repair could start now (time, cost cap and call cap). */
+  async canRepair(spec: Pick<StageSpec<unknown>, 'firstMaxTokens' | 'typicalInputTokens'>): Promise<boolean> {
+    if (this.calls >= this.options.maxCalls || this.timeLeftMs() < this.options.repairMinMs) return false;
+    try {
+      return (await this.spentMicroUsd()) + this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens) <= this.options.costCapMicroUsd;
+    } catch { return false; }
+  }
+
+  private worstCase(typicalInputTokens: number, maxTokens: number): number {
+    return Number(aiCostMicroUsd(this.ports.model, { inputTokens: Math.ceil(typicalInputTokens * 1.5), outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }));
+  }
+
+  async run<T>(spec: StageSpec<T>): Promise<T>;
+  async run<T>(spec: StageSpec<T>, optional: true): Promise<T | null>;
+  async run<T>(spec: StageSpec<T>, optional = false): Promise<T | null> {
+    let maxTokens = spec.firstMaxTokens;
+    let effort = spec.effort;
+    for (;;) {
+      const left = this.timeLeftMs();
+      if (this.calls >= this.options.maxCalls) {
+        if (optional) return null;
+        throw new AiProposalFailedException('RETRIES_EXHAUSTED');
+      }
+      if (left < (optional ? this.options.repairMinMs : this.options.stageMinMs)) {
+        if (optional) return null;
+        throw new AiProposalFailedException('WALL_TIME');
+      }
+      let spent: number;
+      try { spent = await this.spentMicroUsd(); } catch (error) { if (optional) return null; throw error; }
+      if (spent + this.worstCase(spec.typicalInputTokens, maxTokens) > this.options.costCapMicroUsd) {
+        if (optional) return null;
+        throw new AiProposalFailedException('COST_CAP');
+      }
+      this.calls += 1;
+      try {
+        const result = await this.ports.ai.generate({
+          feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
+          systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort, maxTokens, parse: spec.parse,
+          signal: this.clock.signal(left),
+        });
+        return result.data;
+      } catch (error) {
+        if (!(error instanceof AiError)) throw error;
+        if (optional) return null;
+        // The only signal a call gets is the deadline one, so an abort here means the wall time ran out.
+        if (error.code === 'AI_ABORTED') throw new AiProposalFailedException('WALL_TIME');
+        if (error.code === 'AI_INVALID_OUTPUT' || error.code === 'AI_MAX_TOKENS') {
+          if (this.retryUsed) throw new AiProposalFailedException('RETRIES_EXHAUSTED');
+          this.retryUsed = true;
+          if (error.code === 'AI_MAX_TOKENS') {
+            maxTokens = spec.retryMaxTokens;
+            effort = spec.retryEffort ?? effort;
+          }
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+}

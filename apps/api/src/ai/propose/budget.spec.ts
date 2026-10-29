@@ -1,0 +1,113 @@
+import { summarizeCost } from '@keyif/scene-engine';
+import { describe, expect, it } from 'vitest';
+import { World, toCandidate, uuid } from './__fixtures__/world';
+import {
+  choicesOf, enforceBudget, minimumTotal, proposalTotal, scratchScene, surfaceAreaOf, surfaceUnitWindow, toPriced, unitBudgets, type Pick,
+} from './budget';
+import type { PlanSlot } from './slots';
+import { DEFAULT_BUDGET_SHARE } from './vocabulary';
+
+const w = new World();
+const room = w.room;
+const roomId = uuid(1);
+const make = (category: string, slot: Partial<PlanSlot>, pinned = false): Pick => {
+  const list = w.products.filter((p) => p.category === category).sort((a, b) => a.price - b.price).map(toCandidate);
+  const k = list[0]!.kind;
+  return { slot: { slotId: 's1', category, kind: k, layer: 'FURNITURE', count: 1, priority: 3, mustHave: false, ...slot } as PlanSlot, candidates: list, candidateIndex: list.length - 1, variantIndex: null, pinned };
+};
+
+describe('totals are summarizeCost over a scratch scene', () => {
+  it('prices LITRE and M2 surfaces exactly like summarizeCost', () => {
+    const floor = make('parke', { slotId: 's1', kind: 'SURFACE', surfaceTarget: 'FLOOR', layer: 'FLOOR' });
+    const paint = make('boya', { slotId: 's2', kind: 'SURFACE', surfaceTarget: 'WALL', layer: 'WALL' });
+    const scene = scratchScene(roomId, [floor, paint]);
+    const priced = new Map([...floor.candidates, ...paint.candidates].map((c) => [c.id, toPriced(c)]));
+    const direct = summarizeCost(scene, priced, room);
+    expect(proposalTotal(roomId, room, [floor, paint]).total).toBe(direct.total);
+    const area = surfaceAreaOf(floor.slot, room);
+    const unit = floor.candidates[floor.candidateIndex]!.price;
+    expect(direct.surfaceLines.find((l) => l.target === 'FLOOR')!.total).toBeCloseTo(Math.ceil(area * 100 - 1e-9) / 100 * unit, 1);
+    const wallLine = direct.surfaceLines.find((l) => l.target === 'WALL')!;
+    expect(wallLine.unit).toBe('LITRE');
+    expect(wallLine.quantity).toBeCloseTo(Math.ceil((wallLine.area * 2) / 10 * 10 - 1e-9) / 10, 5);
+  });
+  it('counts instances and opening products, and reports nothing unpriced', () => {
+    const sofa = { ...make('kanepe', { count: 2 }), instances: 2 };
+    const door = make('kapi', { slotId: 's9-o1', layer: 'DOOR', openingId: 'door-main', openingKind: 'DOOR' });
+    const r = proposalTotal(roomId, room, [sofa, door]);
+    expect(r.unpriced).toEqual([]);
+    expect(r.total).toBe(2 * 38000 + 7200);
+  });
+});
+
+describe('unitBudgets', () => {
+  it('splits by layer share (rescaled over layers that have a slot), then by priority x count; surfaces keep the slot budget', () => {
+    const slots = [
+      make('kanepe', { slotId: 's1', priority: 5, count: 1 }).slot,
+      make('hali', { slotId: 's2', layer: 'TEXTILE', priority: 5, count: 2 }).slot,
+      make('parke', { slotId: 's3', kind: 'SURFACE', layer: 'FLOOR', surfaceTarget: 'FLOOR' }).slot,
+    ];
+    const share = { ...DEFAULT_BUDGET_SHARE };
+    const b = unitBudgets(slots, share, 100_000);
+    const used = share.furniture + share.textile + share.floor;
+    expect(b.get('s1')!.unitBudget).toBeCloseTo(100_000 * share.furniture / used);
+    expect(b.get('s2')!.unitBudget).toBeCloseTo(100_000 * share.textile / used / 2);
+    expect(b.get('s3')!.slotBudget).toBeCloseTo(100_000 * share.floor / used);
+    expect([...b.values()].reduce((n, x) => n + x.slotBudget, 0)).toBeCloseTo(100_000);
+  });
+  it('surface windows cover M2 products from the lower and LITRE products from the upper bound', () => {
+    const win = surfaceUnitWindow(10_000, 20);
+    expect(win.min).toBeCloseTo(0.3 * 500);
+    expect(win.max).toBeCloseTo(1.25 * 2500);
+  });
+});
+
+describe('enforceBudget', () => {
+  const picks = (): Pick[] => [
+    make('kanepe', { slotId: 's1', priority: 5, mustHave: true }),
+    make('hali', { slotId: 's2', layer: 'TEXTILE', priority: 2 }),
+    make('tv-unitesi', { slotId: 's3', priority: 3 }),
+  ];
+  it('returns the input when it already fits', () => {
+    const r = enforceBudget(roomId, room, picks(), 1_000_000);
+    expect(r).toMatchObject({ ok: true, downgrades: [], dropped: [] });
+  });
+  it('downgrades the lowest priority first, ties by higher unit price, to the next strictly cheaper choice, and records it', () => {
+    const start = proposalTotal(roomId, room, picks()).total;
+    const r = enforceBudget(roomId, room, picks(), start - 1);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.downgrades).toHaveLength(1);
+    expect(r.downgrades[0]).toMatchObject({ slotId: 's2' });
+    expect(r.downgrades[0]!.savedTry).toBe(4000);
+    expect(r.total).toBeLessThanOrEqual(start - 1);
+  });
+  it('is deterministic and never touches pinned picks', () => {
+    const list = [...picks(), make('lambader', { slotId: 'p1', priority: 1 }, true)];
+    const a = enforceBudget(roomId, room, list, 40_000);
+    const b = enforceBudget(roomId, room, list, 40_000);
+    expect(a).toEqual(b);
+    if (a.ok) expect(a.picks.find((p) => p.pinned)!.candidateIndex).toBe(list[3]!.candidateIndex);
+  });
+  it('drops non-mustHave picks (lowest priority first) only when everyone is at the cheapest, and keeps mustHave to the end', () => {
+    const cheapest = picks().map((p) => ({ ...p, candidateIndex: 0 }));
+    const total = proposalTotal(roomId, room, cheapest).total;
+    const r = enforceBudget(roomId, room, cheapest, total - 1);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.dropped.map((d) => d.slotId)).toEqual(['s2']);
+    const impossible = enforceBudget(roomId, room, [cheapest[0]!], 100);
+    expect(impossible).toMatchObject({ ok: false });
+  });
+  it('minimumTotal is pinned plus every mustHave slot at its cheapest', () => {
+    const must = [make('kanepe', { slotId: 's1', mustHave: true }), make('tv-unitesi', { slotId: 's3', mustHave: true })];
+    expect(minimumTotal(roomId, room, [], must)).toBe(9000 + 4500);
+    expect(minimumTotal(roomId, room, [make('lambader', { slotId: 'p1' }, true)], must)).toBe(9000 + 4500 + 1800);
+  });
+  it('choicesOf orders every (candidate, variant) pair cheapest first', () => {
+    const list = w.products.filter((p) => p.category === 'kanepe').map(toCandidate);
+    const c = choicesOf(list);
+    expect(c.map((x) => x.unitPrice)).toEqual([...c.map((x) => x.unitPrice)].sort((a, b) => a - b));
+    expect(c.length).toBe(1 + 2 + 1 + 2 + 1);
+  });
+});

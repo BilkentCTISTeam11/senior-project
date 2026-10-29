@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { World } from './__fixtures__/world';
+import { normaliseShare, planSlots } from './slots';
+import type { Brief } from './stages/brief';
+
+const room = new World().room;
+const slot = (category: string, over: Record<string, unknown> = {}) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, ...over });
+const brief = (slots: ReturnType<typeof slot>[], over: Partial<Brief> = {}): Brief => ({
+  roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: [] }, lighting: 'DAYLIGHT', baseboard: true,
+  budgetShare: { floor: 1, wall: 1, ceiling: 1, openings: 1, lighting: 1, furniture: 1, appliance: 1, textile: 1 }, summary: 's',
+  slots: slots as Brief['slots'], ...over,
+});
+const plan = (b: Brief, over: { pinned?: string[]; max?: number | null } = {}) =>
+  planSlots({ brief: b, room, pinnedCategories: new Set(over.pinned ?? []), maxNewItems: over.max === undefined ? 20 : over.max });
+
+describe('planSlots', () => {
+  it('mints s1..sN in the model order and derives layers from the category tree', () => {
+    const p = plan(brief([slot('kanepe'), slot('parke', { surfaceTarget: 'FLOOR' }), slot('lambader'), slot('hali')]));
+    expect(p.slots.map((s) => [s.slotId, s.layer])).toEqual([['s1', 'FURNITURE'], ['s2', 'FLOOR'], ['s3', 'LIGHTING'], ['s4', 'TEXTILE']]);
+    expect(p.slots.find((s) => s.category === 'parke')).toMatchObject({ kind: 'SURFACE', surfaceTarget: 'FLOOR', count: 1 });
+  });
+  it('resolves surface targets by what the category can serve, and binds an accent wall to the longest wall without an opening', () => {
+    const p = plan(brief([slot('parke', { surfaceTarget: 'WALL' }), slot('boya', { surfaceTarget: 'ACCENT_WALL' }), slot('boya', { surfaceTarget: 'CEILING' }), slot('boya', { surfaceTarget: 'NONE' })]));
+    expect(p.slots.map((s) => [s.category, s.surfaceTarget, s.accentWallIndex])).toEqual([
+      ['parke', 'FLOOR', undefined], ['boya', 'WALL', 1], ['boya', 'CEILING', undefined], ['boya', 'WALL', undefined],
+    ]);
+  });
+  it('merges duplicate slots, drops pinned categories, and drops curtains without a window', () => {
+    const p = plan(brief([slot('kanepe', { priority: 2 }), slot('kanepe', { priority: 5, mustHave: true, count: 2 }), slot('hali')]), { pinned: ['hali'] });
+    expect(p.slots).toHaveLength(1);
+    expect(p.slots[0]).toMatchObject({ category: 'kanepe', count: 3, priority: 5, mustHave: true });
+    const noWindow = { ...room, openings: room.openings.filter((o) => o.type !== 'WINDOW') };
+    const q = planSlots({ brief: brief([slot('perde'), slot('kanepe')]), room: noWindow, pinnedCategories: new Set(), maxNewItems: 10 });
+    expect(q.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'NO_WINDOW']]);
+    expect(q.slots.map((s) => s.slotId)).toEqual(['s1']);
+    expect(q.dropped[0]!.slotId).toBe('s2');
+  });
+  it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
+    const p = plan(brief([slot('kanepe'), slot('kapi'), slot('pencere'), slot('hali')]));
+    expect(p.slots.map((s) => s.slotId)).toEqual(['s1', 's2-o1', 's3-o1', 's4']);
+    expect(p.slots[1]).toMatchObject({ openingId: 'door-main', openingKind: 'DOOR', count: 1 });
+    expect(p.slots[2]).toMatchObject({ openingId: 'window-main', openingKind: 'WINDOW' });
+  });
+  it('cuts to the item quota lowest priority non-mustHave first (QUOTA_ITEMS), then trims mustHave counts', () => {
+    const b = brief([slot('kanepe', { priority: 5, mustHave: true }), slot('hali', { priority: 1 }), slot('sehpa', { priority: 2 }), slot('lambader', { priority: 4 })]);
+    const p = plan(b, { max: 2 });
+    expect(p.slots.map((s) => s.category)).toEqual(['kanepe', 'lambader']);
+    expect(p.dropped.map((d) => [d.category, d.reason]).sort()).toEqual([['hali', 'QUOTA_ITEMS'], ['sehpa', 'QUOTA_ITEMS']]);
+    const must = plan(brief([slot('kanepe', { count: 4, mustHave: true }), slot('sehpa', { mustHave: true })]), { max: 3 });
+    expect(must.slots.reduce((n, s) => n + s.count, 0)).toBe(3);
+  });
+  it('surfaces and openings do not count against the item quota', () => {
+    const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR' }), slot('kapi'), slot('kanepe', { mustHave: true })]), { max: 1 });
+    expect(p.slots).toHaveLength(3);
+  });
+});
+
+describe('normaliseShare', () => {
+  it('clamps, rescales to 1 and falls back for an all-zero or invalid input', () => {
+    const s = normaliseShare({ floor: 2, wall: -1, furniture: 1 });
+    expect(s.floor).toBeCloseTo(0.5);
+    expect(s.furniture).toBeCloseTo(0.5);
+    expect(s.wall).toBe(0);
+    expect(Object.values(normaliseShare({ floor: 3, wall: 1, ceiling: 1, openings: 1, lighting: 1, furniture: 1, appliance: 1, textile: 1 })).reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    const d = normaliseShare({});
+    expect(Object.values(d).reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    expect(normaliseShare({ floor: Number.NaN }).furniture).toBeGreaterThan(0);
+  });
+});

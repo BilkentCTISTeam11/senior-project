@@ -1,0 +1,73 @@
+import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
+import { z } from 'zod';
+import { ROOM_TYPES } from './vocabulary';
+
+export const PROPOSE_MODES = ['FULL_ROOM', 'PLACE_ONLY', 'PICK_ONLY'] as const;
+export type ProposeMode = (typeof PROPOSE_MODES)[number];
+
+export const RATIONALE_REASONS = ['STYLE_MATCH', 'COLOUR_MATCH', 'SIZE_FIT', 'PRICE_FIT', 'MATERIAL', 'COMPLEMENTS', 'OTHER'] as const;
+export type RationaleReason = (typeof RATIONALE_REASONS)[number];
+
+/** The AI-03 `UnplacedReason` values plus the codes of this pipeline. */
+export const UNPLACED_CODES = [
+  'INVALID_RELATION', 'UNKNOWN_PRODUCT', 'ANCHOR_NOT_ALLOWED', 'FIXED_ITEM', 'DEPENDENCY_UNPLACED', 'DEPENDENCY_CYCLE', 'NO_SUPPORT',
+  'NO_WINDOW', 'NO_WALL', 'NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'BASELINE_BLOCKED',
+  'NO_MATCH', 'NO_USABLE_ASSET', 'NOT_SELECTED', 'OVER_BUDGET', 'STALE_PRODUCT', 'QUOTA_ITEMS',
+] as const;
+export type UnplacedCode = (typeof UNPLACED_CODES)[number];
+
+const LAYERS = ['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW', 'LIGHTING', 'APPLIANCE', 'TEXTILE', 'FURNITURE'] as const;
+
+const CostSummarySchema = z.object({
+  currency: z.string(),
+  surfaceLines: z.array(z.record(z.string(), z.unknown())),
+  lines: z.array(z.record(z.string(), z.unknown())),
+  vendors: z.array(z.record(z.string(), z.unknown())),
+  total: z.number(),
+  itemCount: z.number(),
+  unpriced: z.array(z.string()),
+}).strict();
+
+/** The response of `POST /designs/:id/ai/propose`; also re-validates a replayed snapshot. */
+export const ProposalResponseSchema = z.object({
+  proposalId: z.string(),
+  replayed: z.boolean(),
+  designId: z.string(),
+  baseVersion: z.number().int().min(0),
+  mode: z.enum(PROPOSE_MODES),
+  summary: z.object({ roomType: z.enum(ROOM_TYPES).nullable(), style: z.array(z.string()), title: z.string() }).strict(),
+  scene: SceneDocumentSchema,
+  aiItemIds: z.array(z.string()),
+  cost: CostSummarySchema,
+  band: z.object({
+    min: z.number(), max: z.number(), proposalTotal: z.number(), withinMax: z.literal(true), belowMin: z.boolean(),
+    downgrades: z.array(z.object({ slotId: z.string(), fromProductId: z.string(), toProductId: z.string(), savedTry: z.number() }).strict()),
+  }).strict(),
+  slots: z.array(z.object({
+    slotId: z.string(), layer: z.enum(LAYERS), category: z.string(), status: z.enum(['PLACED', 'PICKED', 'FINISH', 'UNPLACED']),
+    productId: z.string().nullable(), variantId: z.string().nullable(), itemIds: z.array(z.string()), unitPrice: z.number().nullable(),
+    rationale: z.object({ reason: z.enum(RATIONALE_REASONS), note: z.string().nullable() }).strict().nullable(),
+  }).strict()),
+  unplaced: z.array(z.object({
+    slotId: z.string(), itemId: z.string().nullable(), category: z.string(), reason: z.enum(UNPLACED_CODES), issueCodes: z.array(z.string()),
+  }).strict()),
+  warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()) }).strict()),
+  unlitFixtureItemIds: z.array(z.string()),
+  usage: z.object({
+    replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
+    cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),
+    stages: z.array(z.object({
+      feature: z.string(), outcome: z.string(), inputTokens: z.number().nullable(), outputTokens: z.number().nullable(),
+      costMicroUsd: z.string().nullable(),
+    }).strict()),
+  }).strict(),
+  allowance: z.object({ remaining: z.number() }).strict(),
+}).strict();
+
+export type ProposalResponse = z.infer<typeof ProposalResponseSchema>;
+/** What the pipeline returns; the service adds identity, usage and allowance. */
+export type ProposalCore = Omit<ProposalResponse, 'proposalId' | 'replayed' | 'usage' | 'allowance'>;
+/** What is stored in the receipt: everything that is the same on replay. */
+export const StoredProposalSchema = ProposalResponseSchema.omit({ proposalId: true, replayed: true, allowance: true });
+export type StoredProposal = z.infer<typeof StoredProposalSchema>;
+export type { SceneDocument };

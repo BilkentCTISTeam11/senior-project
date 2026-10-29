@@ -1,0 +1,181 @@
+import { roomOpenings, wallsOf } from '@keyif/scene-engine';
+import type { RoomDocument } from '@keyif/scene-schema';
+import type { Brief } from './stages/brief';
+import type { UnplacedCode } from './propose.types';
+import {
+  BUDGET_KEYS, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
+} from './vocabulary';
+
+export const MAX_BRIEF_ITEMS = 30;
+export const MAX_EXPANDED_SLOTS = 40;
+export const MAX_OPENING_SLOTS = 6;
+
+export interface PlanSlot {
+  slotId: string;
+  category: string;
+  kind: 'OBJECT' | 'SURFACE';
+  layer: Layer;
+  surfaceTarget?: 'FLOOR' | 'WALL' | 'CEILING';
+  /** Surface on exactly this wall (ACCENT_WALL). */
+  accentWallIndex?: number;
+  openingId?: string;
+  openingKind?: 'DOOR' | 'WINDOW';
+  count: number;
+  priority: number;
+  mustHave: boolean;
+  /** A user-pinned product: never asked, never downgraded. */
+  pinnedProductId?: string;
+}
+
+export interface DroppedSlot { slotId: string; category: string; layer: Layer; reason: UnplacedCode }
+
+export interface SlotPlan { slots: PlanSlot[]; dropped: DroppedSlot[]; share: Record<BudgetKey, number> }
+
+/** Clamp to 0..1 and rescale to sum 1; all zero (or not finite) falls back to the fixed split. */
+export function normaliseShare(input: Partial<Record<BudgetKey, number>> | undefined): Record<BudgetKey, number> {
+  const clamped = BUDGET_KEYS.map((k) => {
+    const v = input?.[k];
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+  });
+  const sum = clamped.reduce((a, b) => a + b, 0);
+  if (sum <= 1e-9) return { ...DEFAULT_BUDGET_SHARE };
+  return Object.fromEntries(BUDGET_KEYS.map((k, i) => [k, clamped[i]! / sum])) as Record<BudgetKey, number>;
+}
+
+/** Placed items: objects that are not a door/window product (those fill an opening and are not `scene.items`). */
+const isItemSlot = (s: Pick<PlanSlot, 'kind' | 'openingId' | 'category'>): boolean =>
+  s.kind === 'OBJECT' && s.openingId === undefined && s.category !== 'kapi' && s.category !== 'pencere';
+
+/** Longest wall without any opening on it, or undefined. */
+function accentWall(room: RoomDocument): number | undefined {
+  const used = new Set(room.openings.map((o) => o.wallIndex));
+  const free = wallsOf(room.floorPolygon).filter((w) => !used.has(w.index)).sort((a, b) => b.length - a.length || a.index - b.index);
+  return free[0]?.index;
+}
+
+export interface PlanInput {
+  brief: Brief;
+  room: RoomDocument;
+  /** Categories the user pinned (their slots are not planned again). */
+  pinnedCategories: ReadonlySet<string>;
+  /** Items the user may still add (null = no limit), after the pinned products. */
+  maxNewItems: number | null;
+}
+
+/**
+ * The server's slot plan from the model's brief: categories are vocabulary-checked by the schema; here layers are derived from
+ * the category tree, duplicates merged, impossible slots dropped with a reason, the item quota applied, ids minted
+ * (`s1..sN`, the model never names slots) and door/window slots expanded to one slot per matching opening.
+ */
+export function planSlots(input: PlanInput): SlotPlan {
+  const { brief, room } = input;
+  const share = normaliseShare(brief.budgetShare);
+  type Draft = Omit<PlanSlot, 'slotId'>;
+  const merged = new Map<string, Draft>();
+  const drafts: Draft[] = [];
+  const dropped: Omit<DroppedSlot, 'slotId'>[] = [];
+
+  for (const s of brief.slots) {
+    if (input.pinnedCategories.has(s.category)) continue;
+    const surface = isSurfaceCategory(s.category);
+    let target: 'FLOOR' | 'WALL' | 'CEILING' | undefined;
+    let accent = false;
+    if (surface) {
+      const allowed = SURFACE_CATEGORIES[s.category]!;
+      const wanted = s.surfaceTarget === 'ACCENT_WALL' ? 'WALL' : s.surfaceTarget === 'NONE' ? undefined : s.surfaceTarget;
+      target = (wanted && allowed.includes(wanted) ? wanted : allowed[0]) as 'FLOOR' | 'WALL' | 'CEILING';
+      accent = target === 'WALL' && s.surfaceTarget === 'ACCENT_WALL';
+    }
+    const draft: Draft = {
+      category: s.category, kind: surface ? 'SURFACE' : 'OBJECT', layer: layerOf(s.category, target), surfaceTarget: target,
+      count: surface ? 1 : s.count, priority: s.priority, mustHave: s.mustHave,
+      ...(accent ? { accentWallIndex: -1 } : {}),
+    };
+    const key = `${s.category}|${target ?? ''}|${accent}`;
+    const existing = merged.get(key);
+    if (existing) {
+      existing.count = Math.min(8, existing.count + (surface ? 0 : draft.count));
+      existing.priority = Math.max(existing.priority, draft.priority);
+      existing.mustHave = existing.mustHave || draft.mustHave;
+    } else {
+      merged.set(key, draft);
+      drafts.push(draft);
+    }
+  }
+
+  const hasWindow = roomOpenings(room).some((o) => o.type === 'WINDOW');
+  const kept: Draft[] = [];
+  const reject = (d: Draft, reason: UnplacedCode) => dropped.push({ category: d.category, layer: d.layer, reason });
+  for (const d of drafts) {
+    if (d.category === 'perde' && !hasWindow) { reject(d, 'NO_WINDOW'); continue; }
+    if (d.accentWallIndex !== undefined) {
+      const wall = accentWall(room);
+      if (wall === undefined) { reject(d, 'NO_WALL'); continue; }
+      d.accentWallIndex = wall;
+    }
+    kept.push(d);
+  }
+
+  // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts.
+  const itemBudget = Math.min(MAX_BRIEF_ITEMS, input.maxNewItems ?? MAX_BRIEF_ITEMS);
+  const itemCount = () => kept.filter(isItemSlot).reduce((n, s) => n + s.count, 0);
+  const byWorst = () => kept.map((s, i) => ({ s, i })).filter(({ s }) => isItemSlot(s) && !s.mustHave)
+    .sort((a, b) => a.s.priority - b.s.priority || b.i - a.i)[0];
+  while (itemCount() > itemBudget) {
+    const worst = byWorst();
+    if (!worst) break;
+    kept.splice(worst.i, 1);
+    reject(worst.s, 'QUOTA_ITEMS');
+  }
+  while (itemCount() > itemBudget) {
+    const widest = kept.filter((s) => isItemSlot(s) && s.count > 1).sort((a, b) => b.count - a.count)[0];
+    if (!widest) break;
+    widest.count -= 1;
+  }
+  while (itemCount() > itemBudget) {
+    const last = [...kept].reverse().find(isItemSlot);
+    if (!last) break;
+    kept.splice(kept.indexOf(last), 1);
+    reject(last, 'QUOTA_ITEMS');
+  }
+
+  const slots: PlanSlot[] = [];
+  const expansions: { base: PlanSlot; kind: 'DOOR' | 'WINDOW' }[] = [];
+  kept.forEach((d, i) => {
+    const slot: PlanSlot = { ...d, slotId: `s${i + 1}` };
+    if (d.category === 'kapi' || d.category === 'pencere') expansions.push({ base: slot, kind: d.category === 'kapi' ? 'DOOR' : 'WINDOW' });
+    else slots.push(slot);
+  });
+  const droppedOut: DroppedSlot[] = [];
+  for (const { base, kind } of expansions) {
+    const openings = roomOpenings(room).filter((o) => o.type === kind)
+      .sort((a, b) => b.width * b.height - a.width * a.height || (a.id < b.id ? -1 : 1)).slice(0, MAX_OPENING_SLOTS);
+    if (openings.length === 0) {
+      droppedOut.push({ slotId: base.slotId, category: base.category, layer: base.layer, reason: 'NO_MATCH' });
+      continue;
+    }
+    openings.forEach((o, k) => slots.push({
+      ...base, slotId: `${base.slotId}-o${k + 1}`, count: 1, openingId: o.id, openingKind: kind,
+    }));
+  }
+  // Keep slot order stable by id: base slots and their expansions interleave in the model's order.
+  slots.sort((a, b) => slotOrder(a.slotId) - slotOrder(b.slotId));
+  while (slots.length > MAX_EXPANDED_SLOTS) {
+    const worst = slots.map((s, i) => ({ s, i })).filter(({ s }) => !s.mustHave).sort((a, b) => a.s.priority - b.s.priority || b.i - a.i)[0];
+    if (!worst) break;
+    slots.splice(worst.i, 1);
+    droppedOut.push({ slotId: worst.s.slotId, category: worst.s.category, layer: worst.s.layer, reason: 'QUOTA_ITEMS' });
+  }
+  // Dropped slots get ids after the kept ones, so every id in the response is server-minted and unique.
+  let next = kept.length + 1;
+  const droppedAll: DroppedSlot[] = [...dropped.map((d) => ({ ...d, slotId: `s${next++}` })), ...droppedOut];
+  return { slots, dropped: droppedAll, share };
+}
+
+/** `s4` and `s4-o2` sort as 4.02, so an expansion follows its base. */
+function slotOrder(slotId: string): number {
+  const m = /^s(\d+)(?:-o(\d+))?$/.exec(slotId);
+  return m ? Number(m[1]) + Number(m[2] ?? 0) / 100 : Number.MAX_SAFE_INTEGER;
+}
+
+export { budgetKeyOf };

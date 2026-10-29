@@ -1,17 +1,43 @@
 import { Module } from '@nestjs/common';
 import { CatalogModule } from '../catalog/catalog.module';
+import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
+import { RateLimitModule } from '../rate-limit/rate-limit.module';
+import { DesignsService } from '../rooms/designs.service';
+import { RoomsModule } from '../rooms/rooms.module';
 import { AiClient } from './ai.client';
 import { AI_LEASE_STORE, AiLeaseService, RedisLeaseStore } from './ai-lease.service';
+import { AiUserThrottlerGuard } from './ai-throttle.guard';
 import { AiUsageService } from './ai-usage.service';
+import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
+import { inlineLayoutRunner, ProposalPipeline } from './propose/pipeline';
+import { AiProposeController } from './propose/propose.controller';
+import { AiProposeService } from './propose/propose.service';
+import { StyleVocabularyService } from './propose/style-vocabulary.service';
 
 @Module({
-  imports: [CatalogModule],
+  imports: [CatalogModule, RoomsModule, RateLimitModule],
+  controllers: [AiProposeController],
   providers: [
-    AiClient, AiUsageService, AiLeaseService, CandidateQueryService,
+    AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
+    StyleVocabularyService, AiProposeService,
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
+    {
+      provide: ProposalPipeline,
+      inject: [AiClient, AiUsageService, CandidateQueryService, DesignsService, ProductsService, AppConfigService],
+      useFactory: (
+        ai: AiClient, usage: AiUsageService, candidates: CandidateQueryService, designs: DesignsService,
+        products: ProductsService, config: AppConfigService,
+      ) => new ProposalPipeline({
+        ai, usage, candidates, products, layout: inlineLayoutRunner, model: config.ai.model,
+        catalog: {
+          catalogForProductIds: (ids) => designs.catalogForProductIds(ids),
+          evaluate: (roomId, scene, stored) => designs.evaluate(roomId, scene, stored),
+        },
+      }),
+    },
   ],
-  exports: [AiClient, AiLeaseService, CandidateQueryService],
+  exports: [AiClient, AiLeaseService, AiUsageService, CandidateQueryService, AiUserLimitsService],
 })
 export class AiModule {}

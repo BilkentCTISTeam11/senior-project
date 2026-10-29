@@ -15,6 +15,8 @@ export type CandidateSlot = {
   material: string[];
   /** TRY base price ceiling; for a SURFACE the price per M2 / LITRE. */
   priceMax: number;
+  /** Optional TRY base price floor, same unit as `priceMax` (AI-04 asks for one price window per slot). */
+  priceMin?: number;
   /** Metres. */
   maxDims?: { width: number; depth: number; height: number };
 };
@@ -72,3 +74,10 @@ export type CandidateResult = {
   truncated: boolean;
   emptyReason?: 'NO_MATCH' | 'NO_USABLE_ASSET' | 'NO_FIT';
 };
+
+export type PinnedRejectReason = 'NOT_AVAILABLE' | 'UNSUPPORTED_KIND' | 'NO_USABLE_ASSET' | 'NO_FIT';
+
+/** Result of `CandidateQueryService.pinnedFor` for one user-chosen product id. */
+export type PinnedResult =
+  | { id: string; candidate: CompactCandidate; categorySlug: string }
+  | { id: string; reject: PinnedRejectReason };

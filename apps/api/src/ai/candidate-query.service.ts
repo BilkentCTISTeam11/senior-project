@@ -7,7 +7,7 @@ import { surfaceSpecProblem } from '../catalog/surface-spec';
 import { ProductsService } from '../catalog/products.service';
 import { RoomType } from '../generated/prisma/client';
 import { fitsRoomAndMax, openingFits } from './candidate-fit';
-import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from './candidate-query.types';
+import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate, PinnedResult } from './candidate-query.types';
 import { AiError } from './ai.errors';
 
 export const CANDIDATE_PAGE_SIZE = 60;
@@ -35,6 +35,7 @@ const slotSchema = z.object({
   colour: tags,
   material: tags,
   priceMax: z.number().finite().nonnegative(),
+  priceMin: z.number().finite().nonnegative().optional(),
   maxDims: z.object({ width: size, depth: size, height: size }).strict().optional(),
 }).strict();
 const contextSchema = z.object({
@@ -81,6 +82,7 @@ export class CandidateQueryService {
       kind: slot.kind,
       category: slot.category,
       priceMax: slot.priceMax,
+      ...(slot.priceMin !== undefined ? { priceMin: slot.priceMin } : {}),
       sort: ProductSort.PRICE_ASC,
       pageSize: CANDIDATE_PAGE_SIZE,
       ...(slot.kind === 'OBJECT' ? { has3d: true } : {}),
@@ -133,6 +135,33 @@ export class CandidateQueryService {
     return result;
   }
 
+  /**
+   * AI-04: the same compact rows for specific, user-chosen products, under the same eligibility rules but without a price
+   * ceiling. Only OBJECT, non-opening, non-bundle products are usable in v1 (a SURFACE needs a target and a door/window an
+   * opening); everything else, and anything unavailable or without a validated asset, comes back as a reject reason.
+   */
+  async pinnedFor(productIds: readonly string[], roomInput: RoomDocument): Promise<PinnedResult[]> {
+    const room = RoomDocumentSchema.parse(roomInput);
+    const ids = [...new Set(productIds)];
+    if (ids.length === 0) return [];
+    const [rows, tagRows] = await Promise.all([this.products.editorBatch(ids), this.products.aiCandidateTagsByIds(ids)]);
+    const rowById = new Map(rows.map((r) => [r.id, r]));
+    const tagById = new Map(tagRows.map((t) => [t.id, t]));
+    const slot = {
+      slotId: 'pinned', category: 'pinned', kind: 'OBJECT' as const, style: [], colour: [], material: [],
+      priceMax: Number.MAX_SAFE_INTEGER,
+    };
+    return ids.map((id): PinnedResult => {
+      const row = rowById.get(id);
+      const tagRow = tagById.get(id);
+      if (!row || !tagRow || !row.available) return { id, reject: 'NOT_AVAILABLE' };
+      if (row.kind !== 'OBJECT' || row.isBundle || row.opening !== null) return { id, reject: 'UNSUPPORTED_KIND' };
+      const verdict = this.evaluate(row, tagRow, slot, room, undefined);
+      if ('candidate' in verdict) return { id, candidate: verdict.candidate, categorySlug: row.categorySlug };
+      return { id, reject: verdict.reject === 'fit' ? 'NO_FIT' : 'NO_USABLE_ASSET' };
+    });
+  }
+
   private validate(slotInput: CandidateSlot, ctxInput: CandidateContext) {
     const slotParsed = slotSchema.safeParse(slotInput);
     const ctxParsed = contextSchema.safeParse(ctxInput ?? {});
@@ -168,7 +197,7 @@ export class CandidateQueryService {
   ): Verdict {
     const unusable: Verdict = { reject: 'unusable' };
     if (!p.available || p.kind !== slot.kind || p.currency !== 'TRY' || p.isBundle) return unusable;
-    if (!Number.isFinite(p.price) || p.price < 0 || p.price > slot.priceMax) return unusable;
+    if (!Number.isFinite(p.price) || p.price < 0 || p.price > slot.priceMax || (slot.priceMin !== undefined && p.price < slot.priceMin)) return unusable;
 
     const name = displayText(p.name, NAME_MAX);
     if (name === '') return unusable;

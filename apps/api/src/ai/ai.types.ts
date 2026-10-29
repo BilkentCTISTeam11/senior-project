@@ -1,11 +1,15 @@
 import type { AiLease } from './ai-lease.service';
 
+/**
+ * Largest `maxTokens` the client accepts per feature. AI-04 first attempts use smaller numbers; the cap is the raised value
+ * its one truncation retry sends, so the retry really is a different request.
+ */
 export const AI_TOKEN_CAPS = {
-  brief: 2048,
+  brief: 3072,
   room: 4096,
-  selection: 4096,
-  relations: 4096,
-  'layout-repair': 2048,
+  selection: 6144,
+  relations: 6144,
+  'layout-repair': 3072,
   'capture-judge': 1024,
 } as const;
 
@@ -62,5 +66,20 @@ export interface AiCallRecord {
   usage: AiUsage | null;
   stopReason: string | null;
   outcome: AiOutcome;
+  durationMs: number;
+}
+
+/** Ledger rows of one operation (`AiUsageService.operationUsage`). */
+export interface AiOperationUsage {
+  rows: {
+    feature: string; outcome: string; inputTokens: number | null; outputTokens: number | null;
+    cacheReadTokens: number | null; cacheWriteTokens: number | null; costMicroUsd: bigint | null; durationMs: number;
+  }[];
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costMicroUsd: bigint;
   durationMs: number;
 }

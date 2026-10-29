@@ -64,3 +64,36 @@ describe('AiUsageService', () => {
     } finally { log.mockRestore(); }
   });
 });
+
+describe('AiUsageService AI-04 reads', () => {
+  it('operationUsage sums one operation, keeps unknown usage null and fails closed', async () => {
+    const rows = [
+      { feature: 'brief', outcome: 'success', inputTokens: 10, outputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 1, costMicroUsd: 7n, durationMs: 100 },
+      { feature: 'selection', outcome: 'provider_error', inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, costMicroUsd: null, durationMs: 40 },
+    ];
+    const findMany = vi.fn().mockResolvedValue(rows);
+    const service = new AiUsageService({ aiCall: { findMany } } as unknown as PrismaService);
+    const usage = await service.operationUsage('prop-1');
+    expect(findMany.mock.calls[0]![0].where).toEqual({ operationId: 'prop-1' });
+    expect(usage).toMatchObject({ calls: 2, inputTokens: 10, outputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 1, costMicroUsd: 7n, durationMs: 140 });
+    expect(usage.rows[1]!.costMicroUsd).toBeNull();
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(new AiUsageService({ aiCall: { findMany: vi.fn().mockRejectedValue(new Error('x')) } } as unknown as PrismaService).operationUsage('p')).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+    } finally { log.mockRestore(); }
+  });
+  it('countOperationsSince counts distinct operations of one user and the given features', async () => {
+    const groupBy = vi.fn().mockResolvedValue([{ operationId: 'a' }, { operationId: 'b' }]);
+    const service = new AiUsageService({ aiCall: { groupBy } } as unknown as PrismaService);
+    const since = new Date('2026-10-29T00:00:00Z');
+    await expect(service.countOperationsSince('u1', ['brief', 'selection'], since)).resolves.toBe(2);
+    expect(groupBy.mock.calls[0]![0]).toEqual({ by: ['operationId'], where: { userId: 'u1', feature: { in: ['brief', 'selection'] }, createdAt: { gte: since } } });
+  });
+  it('userMonthlySpendMicroUsd sums one user over the UTC month', async () => {
+    const aggregate = vi.fn().mockResolvedValueOnce({ _sum: { costMicroUsd: 99n } }).mockResolvedValueOnce({ _sum: { costMicroUsd: null } });
+    const service = new AiUsageService({ aiCall: { aggregate } } as unknown as PrismaService);
+    await expect(service.userMonthlySpendMicroUsd('u1', new Date('2026-12-31T23:59:59Z'))).resolves.toBe(99n);
+    expect(aggregate.mock.calls[0]![0].where).toEqual({ userId: 'u1', createdAt: { gte: new Date('2026-12-01T00:00:00Z'), lt: new Date('2027-01-01T00:00:00Z') } });
+    await expect(service.userMonthlySpendMicroUsd('u1')).resolves.toBe(0n);
+  });
+});

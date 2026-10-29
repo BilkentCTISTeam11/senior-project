@@ -1,0 +1,612 @@
+import {
+  layoutUnreachableOpenings, LayoutRelationsSchema, roomOpenings, solveLayout,
+  type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+} from '@keyif/scene-engine';
+import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import type { ProductsService } from '../../catalog/products.service';
+import { surfaceSpecProblem } from '../../catalog/surface-spec';
+import { openingFits } from '../candidate-fit';
+import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from '../candidate-query.types';
+import type { CatalogSnapshot } from '../../rooms/designs.service';
+import {
+  candidateOf, enforceBudget, minimumTotal, proposalTotal, surfaceAreaOf, surfaceUnitWindow, unitBudgets, unitPriceOf, variantIdOf,
+  type Pick, type UnitBudget,
+} from './budget';
+import { composeFinishes } from './compose';
+import { pinnedPick, type PinnedProduct } from './pinned';
+import { AiProposalFailedException } from './propose.errors';
+import {
+  type ProposalCore, type ProposeMode, type RationaleReason, type UnplacedCode,
+} from './propose.types';
+import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
+import { safeNote } from './sanitize';
+import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
+import { briefMessage, briefPrefix, briefStage, type Brief } from './stages/brief';
+import {
+  relationsMessage, relationsParser, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider, RepairOutput,
+  type RelationAlias, type RelationAliasSets, type RelationItemRow, type RepairLine,
+} from './stages/relations';
+import {
+  selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
+} from './stages/selection';
+import {
+  DEFAULT_OPTIONS, realClock, StageRunner, type Clock, type PipelineOptions, type StagePorts,
+} from './stage-runner';
+import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+
+/** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
+export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult> }
+export const inlineLayoutRunner: LayoutRunner = { run: async (input) => solveLayout(input) };
+
+type EditorRow = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
+
+export interface PipelinePorts extends StagePorts {
+  candidates: { candidatesFor(slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> };
+  catalog: {
+    catalogForProductIds(ids: Iterable<string>): Promise<CatalogSnapshot>;
+    evaluate(roomId: string, scene: SceneDocument, stored: SceneDocument): Promise<{ validation: ValidationResult; cost: CostSummary; dims: Map<string, ProductDims> }>;
+  };
+  products: { editorBatch(ids: string[]): Promise<EditorRow[]> };
+  layout: LayoutRunner;
+}
+
+export interface PipelineInput {
+  roomId: string;
+  userId: string;
+  designId: string;
+  baseVersion: number;
+  operationId: string;
+  lease: import('../ai-lease.service').AiLease;
+  /** Request start (`Clock.now()`), the origin of the wall-time deadline. */
+  startedAt: number;
+  mode: ProposeMode;
+  /** The normalised brief (untrusted user text). */
+  brief: string;
+  priceBand: { min: number; max: number };
+  allowMoveManual: boolean;
+  pinned: readonly PinnedProduct[];
+  room: RoomDocument;
+  /** What the editor shows now (the proposal is computed from it). */
+  working: SceneDocument;
+  /** The saved scene: the compatibility baseline for validation. */
+  stored: SceneDocument;
+  /** Items the design may still receive, null = unlimited. */
+  maxNewItems: number | null;
+  /** The cached style vocabulary. */
+  styles: readonly string[];
+  /** The save rules repeated on the finished scene (`assertProductRules` + the `design.place` quota); throws on a violation. */
+  finalChecks?: (scene: SceneDocument) => Promise<void>;
+}
+
+const CANDIDATE_LIMIT = 8;
+const CANDIDATE_CONCURRENCY = 4;
+const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'NO_SUPPORT', 'NO_WINDOW', 'INVALID_RELATION']);
+const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
+const isRepairableReason = (reason: string): boolean => REPAIRABLE.has(reason) || reason.startsWith('DEPENDENCY_');
+
+interface Instance {
+  alias: string;
+  requestId: string;
+  slotId: string;
+  productId: string;
+  variantId: string | null;
+  assetVersion: number;
+  category: string;
+  primaryAnchor: AnchorType;
+  allowedAnchors: readonly AnchorType[];
+  sizeM: [number, number, number];
+  /** Set for an existing item that the solver may move (PLACE_ONLY + allowMoveManual). */
+  moved?: PlacedItem;
+}
+
+/** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
+export class ProposalPipeline {
+  constructor(
+    private readonly ports: PipelinePorts,
+    private readonly options: PipelineOptions = DEFAULT_OPTIONS,
+    private readonly clock: Clock = realClock,
+  ) {}
+
+  async run(input: PipelineInput): Promise<ProposalCore> {
+    const { room, working, mode } = input;
+    const runner = new StageRunner(this.ports, { userId: input.userId, operationId: input.operationId, lease: input.lease, startedAt: input.startedAt }, this.options, this.clock);
+    const pinnedPicks = input.pinned.map((p, i) => pinnedPick(p, i));
+    const pinnedTotal = proposalTotal(input.roomId, room, pinnedPicks).total;
+    const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? working.items : [];
+    const movedIds = new Set(moved.map((i) => i.id));
+
+    const baseCatalog = await this.ports.catalog.catalogForProductIds(working.items.map((i) => i.productId));
+    const existing = existingAliases(working, new Set<string>());
+
+    // ── A1 brief ──────────────────────────────────────────────────────────────────────────────────────────────────
+    let brief: Brief | null = null;
+    let plan: { slots: PlanSlot[]; dropped: DroppedSlot[]; share: ReturnType<typeof normaliseShare> } = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE } };
+    if (mode !== 'PLACE_ONLY') {
+      const stage = briefStage(input.styles);
+      brief = await runner.run({
+        feature: 'brief', effort: 'low', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 2400,
+        systemPrefix: briefPrefix(stage.styles), schema: stage.provider.schema as Record<string, unknown>,
+        messages: briefMessage({
+          mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
+          existing: existing.map((e) => existingItemRow(e, baseCatalog.dims)),
+          pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: p.candidate.name, priceTry: p.candidate.price })),
+        }),
+        parse: (json) => stage.zod.parse(json),
+      });
+      const pinnedObjects = input.pinned.length;
+      plan = planSlots({
+        brief, room, pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
+        maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
+      });
+    }
+    const dropped = new Map<string, DroppedSlot>(plan.dropped.map((d) => [d.slotId, d]));
+
+    // ── A3 candidates ─────────────────────────────────────────────────────────────────────────────────────────────
+    const available = Math.max(0, input.priceBand.max - pinnedTotal);
+    const budgets = unitBudgets(plan.slots, plan.share, available);
+    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType);
+    const eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[] = [];
+    for (const slot of plan.slots) {
+      const result = found.get(slot.slotId);
+      if (result && result.candidates.length > 0) eligible.push({ slot, candidates: result.candidates });
+      else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH' });
+    }
+    if (mode !== 'PLACE_ONLY' && eligible.length === 0 && input.pinned.length === 0) throw new AiProposalFailedException('NO_CANDIDATES');
+
+    // ── A3b feasibility (before the largest call) ─────────────────────────────────────────────────────────────────
+    const asPick = (e: { slot: PlanSlot; candidates: CompactCandidate[] }): Pick => ({ slot: e.slot, candidates: e.candidates, candidateIndex: 0, variantIndex: null, pinned: false });
+    const minimum = minimumTotal(input.roomId, room, pinnedPicks, eligible.filter((e) => e.slot.mustHave).map(asPick));
+    if (minimum > input.priceBand.max + 1e-9) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: minimum });
+
+    // ── A4 selection ──────────────────────────────────────────────────────────────────────────────────────────────
+    const rationale = new Map<string, { reason: RationaleReason; note: string | null }>();
+    let picks: Pick[] = [...pinnedPicks];
+    let downgrades: ProposalCore['band']['downgrades'] = [];
+    if (eligible.length > 0) {
+      const selection = await this.select(runner, brief!, eligible, budgets);
+      const chosen: Pick[] = [];
+      for (const e of eligible) {
+        const pick = selection.picks.find((p) => p.slotId === e.slot.slotId)!;
+        if (pick.choice === 'none') { dropped.set(e.slot.slotId, { slotId: e.slot.slotId, category: e.slot.category, layer: e.slot.layer, reason: 'NOT_SELECTED' }); continue; }
+        const candidateIndex = Number(pick.choice.slice(1)) - 1;
+        const variantIndex = pick.variant === 'base' ? null : Number(pick.variant.slice(1)) - 1;
+        chosen.push({ slot: e.slot, candidates: e.candidates, candidateIndex, variantIndex, pinned: false });
+        rationale.set(e.slot.slotId, { reason: pick.reason, note: safeNote(pick.note, 80) });
+      }
+      const fresh = await this.revalidate(chosen, room);
+      for (const stale of fresh.stale) {
+        dropped.set(stale.slot.slotId, { slotId: stale.slot.slotId, category: stale.slot.category, layer: stale.slot.layer, reason: 'STALE_PRODUCT' });
+        rationale.delete(stale.slot.slotId);
+      }
+      const settled = enforceBudget(input.roomId, room, [...pinnedPicks, ...fresh.ok], input.priceBand.max);
+      if (!settled.ok) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: settled.minimumTotal });
+      for (const d of settled.dropped) {
+        const slot = fresh.ok.find((p) => p.slot.slotId === d.slotId)!.slot;
+        dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: 'OVER_BUDGET' });
+        rationale.delete(slot.slotId);
+      }
+      picks = settled.picks;
+      downgrades = settled.downgrades;
+    }
+
+    const surfaceAndOpening = picks.filter((p) => p.slot.kind === 'SURFACE' || p.slot.openingId !== undefined);
+    const objectPicks = picks.filter((p) => p.slot.kind === 'OBJECT' && p.slot.openingId === undefined);
+    const briefFinish = brief ? { baseboard: brief.baseboard, lighting: brief.lighting, tone: brief.palette.tone } : null;
+    let scene: SceneDocument;
+    let placedIds: string[] = [];
+    let result: LayoutResult | null = null;
+    const instanceOf = new Map<string, Instance>();
+    const preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[] = [];
+    let repairSkipped = false;
+
+    if (mode === 'PICK_ONLY') {
+      if (picks.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
+      scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
+    } else {
+      // ── A5 relations + A6 solve ─────────────────────────────────────────────────────────────────────────────────
+      const catalog = await this.ports.catalog.catalogForProductIds([...working.items.map((i) => i.productId), ...objectPicks.map((p) => candidateOf(p).id)]);
+      const nonce = input.operationId.replace(/^prop-/, '').replace(/-/g, '').slice(0, 6);
+      const instances = this.buildInstances(objectPicks, moved, catalog, nonce);
+      for (const inst of instances) instanceOf.set(inst.alias, inst);
+      if (instances.length > 0) {
+        const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced);
+        result = solved.result;
+        repairSkipped = solved.repairSkipped;
+        if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
+        placedIds = result.placed.map((i) => i.id);
+        scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
+      } else {
+        scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
+      }
+      if (placedIds.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
+    }
+
+    // ── final validation (code) ───────────────────────────────────────────────────────────────────────────────────
+    const placedBySlot = new Map<string, string[]>();
+    for (const inst of instanceOf.values()) {
+      if (inst.moved || !placedIds.includes(inst.requestId)) continue;
+      placedBySlot.set(inst.slotId, [...(placedBySlot.get(inst.slotId) ?? []), inst.requestId]);
+    }
+    const finalPicks = picks.map((p) => (mode === 'PICK_ONLY' || p.slot.kind !== 'OBJECT' || p.slot.openingId ? p : { ...p, instances: placedBySlot.get(p.slot.slotId)?.length ?? 0 }))
+      .filter((p) => (p.instances ?? 1) > 0 || p.slot.kind !== 'OBJECT');
+    const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
+    if (added.total > input.priceBand.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
+    const parsedScene = SceneDocumentSchema.safeParse(scene);
+    if (!parsedScene.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
+    scene = parsedScene.data;
+    const evaluated = await this.ports.catalog.evaluate(input.roomId, scene, input.stored);
+    const blocks = evaluated.validation.issues.filter((i) => i.severity === 'BLOCK');
+    const unreachable = layoutUnreachableOpenings({ room, products: evaluated.dims }, scene);
+    const mine = new Set([...placedIds, ...surfaceAndOpening.map((p) => (p.slot.openingId ? `opening:${p.slot.openingId}` : `surface:${p.slot.surfaceTarget}`))]);
+    const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
+    if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
+    }
+    try {
+      await input.finalChecks?.(scene);
+    } catch (error) {
+      if (error instanceof AiProposalFailedException) throw error;
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'SAVE_RULES' });
+    }
+
+    return this.respond({
+      input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
+      preSolveUnplaced, repairSkipped, evaluated, addedTotal: added.total,
+    });
+  }
+
+  // ── A3 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** One `candidatesFor` per slot, at most 4 in flight, the whole phase bounded: slots not finished in time are `NO_MATCH`. */
+  private async fetchCandidates(
+    slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined,
+  ): Promise<Map<string, CandidateResult>> {
+    const out = new Map<string, CandidateResult>();
+    const queue = [...slots];
+    const deadline = this.clock.now() + this.options.candidatePhaseMs;
+    const work = async () => {
+      for (;;) {
+        const slot = queue.shift();
+        if (!slot || this.clock.now() >= deadline) return;
+        const budget = budgets.get(slot.slotId) ?? { slotBudget: 0, unitBudget: 0 };
+        const window = slot.kind === 'SURFACE'
+          ? surfaceUnitWindow(budget.slotBudget, surfaceAreaOf(slot, room))
+          : { min: 0.3 * budget.unitBudget, max: 1.25 * budget.unitBudget };
+        const candidateSlot: CandidateSlot = {
+          slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
+          priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
+          ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
+          ...(roomType ? { roomType } : {}),
+        };
+        const ctx: CandidateContext = { room, limit: CANDIDATE_LIMIT, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
+        out.set(slot.slotId, await this.ports.candidates.candidatesFor(candidateSlot, ctx));
+      }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.candidatePhaseMs); });
+    const pool = Promise.all(Array.from({ length: Math.min(CANDIDATE_CONCURRENCY, queue.length) }, work));
+    try { await Promise.race([pool, timeout]); } finally { clearTimeout(timer); queue.length = 0; }
+    // Late results of a call that outlived the phase must not leak into the proposal.
+    pool.catch(() => undefined);
+    return new Map(out);
+  }
+
+  // ── A4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private async select(
+    runner: StageRunner, brief: Brief, eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[], budgets: ReadonlyMap<string, UnitBudget>,
+  ): Promise<Selection> {
+    const slots: SelectionSlotInfo[] = eligible.map((e) => ({
+      slotId: e.slot.slotId, layer: e.slot.layer, category: e.slot.category, count: e.slot.count,
+      unitBudgetTry: Math.round((budgets.get(e.slot.slotId)?.unitBudget ?? 0) * 100) / 100, candidates: e.candidates,
+    }));
+    const aliases = new Map(eligible.map((e) => [e.slot.slotId, e.candidates.map((c) => c.variants.length)]));
+    return runner.run({
+      feature: 'selection', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, typicalInputTokens: 5600,
+      systemPrefix: selectionPrefix, schema: selectionProvider.schema as Record<string, unknown>,
+      messages: selectionMessage({ style: brief.style, palette: brief.palette, slots }),
+      parse: selectionParser(aliases),
+    });
+  }
+
+  /** Re-reads what will be written: the product must still be usable and unchanged since the candidate list was built. */
+  private async revalidate(chosen: readonly Pick[], room: RoomDocument): Promise<{ ok: Pick[]; stale: Pick[] }> {
+    if (chosen.length === 0) return { ok: [], stale: [] };
+    const rows = new Map((await this.ports.products.editorBatch([...new Set(chosen.map((p) => candidateOf(p).id))])).map((r) => [r.id, r]));
+    const openings = new Map(roomOpenings(room).map((o) => [o.id, o]));
+    const ok: Pick[] = [];
+    const stale: Pick[] = [];
+    for (const pick of chosen) {
+      const c = candidateOf(pick);
+      const row = rows.get(c.id);
+      let good = !!row && row.available && row.kind === c.kind && row.currency === 'TRY' && !row.isBundle && Math.abs(row.price - c.price) < 0.005;
+      if (good && row) {
+        const variantId = variantIdOf(pick);
+        if (variantId) {
+          const v = row.variants.find((x) => x.id === variantId);
+          good = !!v && v.available && Math.abs(Math.round((row.price + v.priceDelta) * 100) / 100 - unitPriceOf(pick)) < 0.005;
+        }
+        if (good && c.kind === 'OBJECT') {
+          good = row.currentValidatedAsset?.version === c.assetVersion;
+          const opening = pick.slot.openingId ? openings.get(pick.slot.openingId) : undefined;
+          if (good && pick.slot.openingId) {
+            good = !!opening && row.opening?.openingType === pick.slot.openingKind && openingFits({ width: row.width, height: row.height }, opening);
+          }
+        }
+        if (good && c.kind === 'SURFACE') {
+          good = !!row.surface && !!pick.slot.surfaceTarget && row.surface.targets.includes(pick.slot.surfaceTarget) && surfaceSpecProblem(row.surface, true) === null;
+        }
+      }
+      (good ? ok : stale).push(pick);
+    }
+    return { ok, stale };
+  }
+
+  // ── A5 / A6 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private buildInstances(objectPicks: readonly Pick[], moved: readonly PlacedItem[], catalog: CatalogSnapshot, nonce: string): Instance[] {
+    const out: Instance[] = [];
+    let n = 0;
+    for (const pick of objectPicks) {
+      const c = candidateOf(pick);
+      if (c.kind !== 'OBJECT') continue;
+      for (let i = 1; i <= pick.slot.count; i++) {
+        n += 1;
+        out.push({
+          alias: `a${n}`, requestId: `ai-${nonce}-${pick.slot.slotId}${pick.slot.count > 1 ? `-${i}` : ''}`, slotId: pick.slot.slotId,
+          productId: c.id, variantId: variantIdOf(pick), assetVersion: c.assetVersion, category: pick.slot.category,
+          primaryAnchor: c.anchorType, allowedAnchors: c.allowedAnchors, sizeM: c.dimsM,
+        });
+      }
+    }
+    for (const item of moved) {
+      const d = catalog.dims.get(item.productId);
+      n += 1;
+      out.push({
+        alias: `a${n}`, requestId: item.id, slotId: 'moved', productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion,
+        category: d?.categorySlug ?? 'unknown', primaryAnchor: item.anchor, allowedAnchors: d?.allowedAnchors ?? [item.anchor],
+        sizeM: d ? [d.width, d.depth, d.height] : [0.5, 0.5, 0.5], moved: item,
+      });
+    }
+    return out;
+  }
+
+  private async arrangeAndSolve(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+  ): Promise<{ result: LayoutResult; repairSkipped: boolean }> {
+    const { room } = input;
+    const zones = serverZones(room);
+    const openings = openingAliases(room);
+    const sets: RelationAliasSets = {
+      items: new Set(instances.map((i) => i.alias)),
+      refs: new Set([...instances.map((i) => i.alias), ...fixed.map((f) => f.alias)]),
+      openings: new Set(openings.map((o) => o.alias)),
+      zones: new Set(zones.map((z) => z.id)),
+      wallCount: room.floorPolygon.length,
+    };
+    const map = {
+      alias: new Map<string, string>([...instances.map((i) => [i.alias, i.requestId] as const), ...fixed.map((f) => [f.alias, f.item.id] as const)]),
+      opening: new Map(openings.map((o) => [o.alias, o.id])),
+      zone: new Map(zones.map((z) => [z.id, z.polygon])),
+    };
+    const rows: RelationItemRow[] = instances.map((i) => ({
+      alias: i.alias, slot: i.slotId, category: i.category, anchor: i.primaryAnchor, allowedAnchors: i.allowedAnchors, sizeM: i.sizeM.map((v) => Math.round(v * 100) / 100),
+    }));
+
+    // Structural validity (the AI-03 schema) is part of `parse`, so a malformed answer uses the retry budget.
+    const aliasParser = relationsParser(sets);
+    const parse = (json: unknown): RelationAlias[] => {
+      const rels = aliasParser(json);
+      const built = this.translate(rels, instances, map);
+      if (!LayoutRelationsSchema.safeParse(built.relations).success) throw new Error('relations schema');
+      return rels;
+    };
+    const relationAliases = await runner.run({
+      feature: 'relations', effort: 'medium', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
+      systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+      messages: relationsMessage({
+        style: brief?.style ?? [], room: roomSummary(room), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
+        fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), items: rows, brief: input.brief,
+      }),
+      parse,
+    });
+    const byItem = new Map<string, RelationAlias>(relationAliases.map((r) => [r.item, r]));
+
+    const solve = async (rels: ReadonlyMap<string, RelationAlias>) => {
+      const built = this.translate([...rels.values()], instances, map);
+      for (const bad of built.notAllowed) {
+        if (!preSolveUnplaced.some((u) => u.itemId === bad.requestId)) {
+          preSolveUnplaced.push({ slotId: bad.slotId, itemId: bad.requestId, category: bad.category, reason: 'ANCHOR_NOT_ALLOWED', issueCodes: [] });
+        }
+      }
+      const solverInput: LayoutInput = {
+        room, scene: input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
+        relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
+      };
+      return { result: await this.ports.layout.run(solverInput), solverInput, built };
+    };
+    const first = await solve(byItem);
+    let best = first;
+    let repairSkipped = false;
+
+    const needsRepair = (r: LayoutResult) =>
+      r.unplaced.some((u) => isRepairableReason(u.reason)) || r.relationErrors.some((e) => !NOT_REPAIRABLE_ERRORS.has(e.code));
+    if (first.result.status !== 'COMPLETE' && first.result.status !== 'BASELINE_BLOCKED' && needsRepair(first.result)) {
+      const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400 };
+      let patched: RelationAlias[] | null = null;
+      if (await runner.canRepair(repairSpec)) {
+        const lines = this.repairLines(first.result, instances, byItem);
+        const repairParser = relationsParser(sets, RepairOutput);
+        patched = await runner.run({
+          feature: 'layout-repair', effort: 'medium', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 3400,
+          systemPrefix: repairPrefix, schema: repairProvider.schema as Record<string, unknown>,
+          messages: repairMessage({ lines: lines.failing, related: lines.related }), parse: repairParser,
+        }, true);
+      }
+      if (!patched) repairSkipped = true;
+      else {
+        const merged = new Map(byItem);
+        for (const r of patched) merged.set(r.item, r);
+        const check = this.translate([...merged.values()], instances, map);
+        if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
+        else {
+          const second = await solve(merged);
+          if (second.result.placed.length > first.result.placed.length) best = second;
+        }
+      }
+    }
+    // Still invalid after the repair round: neutralise the offending relations (pure code) and solve once more.
+    if (best.result.status === 'INVALID_INPUT' && best.result.relationErrors.length > 0) {
+      const neutral = new Map<string, RelationAlias>(byItem);
+      for (const e of best.result.relationErrors) {
+        const inst = e.itemId ? instances.find((i) => i.requestId === e.itemId) : undefined;
+        if (inst) neutral.set(inst.alias, { item: inst.alias });
+      }
+      const again = await solve(neutral);
+      if (again.result.placed.length >= best.result.placed.length) best = again;
+    }
+    return { result: best.result, repairSkipped };
+  }
+
+  /** Aliases to real ids; the anchor of every request follows from its relation; unusable anchors drop the item. */
+  private translate(
+    rels: readonly RelationAlias[],
+    instances: readonly Instance[],
+    map: { alias: Map<string, string>; opening: Map<string, string>; zone: Map<string, [number, number][]> },
+  ) {
+    const id = (alias: string) => map.alias.get(alias) ?? alias;
+    const byAlias = new Map(rels.map((r) => [r.item, r]));
+    const usedZones = new Set<string>();
+    const requests: LayoutRequest[] = [];
+    const items: Record<string, unknown>[] = [];
+    const notAllowed: Instance[] = [];
+    for (const inst of instances) {
+      const r = byAlias.get(inst.alias);
+      const anchor: AnchorType = r?.onSurface ? 'SURFACE' : r?.above ? 'CEILING' : r?.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
+      if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }
+      requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor });
+      if (!r) { items.push({ item: inst.requestId }); continue; }
+      if (r.zone) usedZones.add(r.zone);
+      if (r.centeredOn?.type === 'zone') usedZones.add(r.centeredOn.zoneId);
+      items.push({
+        item: inst.requestId,
+        ...(r.against ? { against: r.against } : {}),
+        ...(r.centeredOn ? { centeredOn: r.centeredOn.type === 'item' ? { type: 'item', itemId: id(r.centeredOn.itemId) } : r.centeredOn } : {}),
+        ...(r.facing ? { facing: id(r.facing) } : {}),
+        ...(r.beside ? { beside: { itemId: id(r.beside.itemId), side: r.beside.side, ...(r.beside.gapM !== undefined ? { gapM: r.beside.gapM } : {}) } } : {}),
+        ...(r.under ? { under: r.under.map(id) } : {}),
+        ...(r.onWindow ? { onWindow: map.opening.get(r.onWindow) ?? r.onWindow } : {}),
+        ...(r.above ? { above: id(r.above) } : {}),
+        ...(r.onSurface ? { onSurface: id(r.onSurface) } : {}),
+        ...(r.zone ? { zone: r.zone } : {}),
+      });
+    }
+    const zones = [...usedZones].filter((z) => map.zone.has(z)).map((z) => ({ id: z, polygon: map.zone.get(z)! }));
+    return { requests, relations: { zones, items }, notAllowed };
+  }
+
+  private repairLines(result: LayoutResult, instances: readonly Instance[], relations: ReadonlyMap<string, RelationAlias>) {
+    const byRequest = new Map(instances.map((i) => [i.requestId, i]));
+    const aliasOf = (requestId: string) => byRequest.get(requestId)?.alias;
+    const failing: RepairLine[] = [];
+    const seen = new Set<string>();
+    const add = (itemId: string, reason: string, codes: string[]) => {
+      const inst = byRequest.get(itemId);
+      if (!inst || seen.has(itemId) || failing.length >= 12) return;
+      seen.add(itemId);
+      const blockers = result.validation.issues.filter((i) => i.itemIds.includes(itemId)).slice(0, 4)
+        .map((i) => ({ code: i.code, with: i.itemIds.filter((x) => x !== itemId).map(aliasOf).find((a): a is string => !!a) ?? 'room' }));
+      failing.push({ alias: inst.alias, category: inst.category, sizeM: inst.sizeM.map((v) => Math.round(v * 100) / 100), reason, issueCodes: codes.slice(0, 6), blockers, relation: relations.get(inst.alias) ?? { item: inst.alias } });
+    };
+    for (const u of result.unplaced) if (isRepairableReason(u.reason)) add(u.itemId, u.reason, u.issueCodes);
+    for (const e of result.relationErrors) if (e.itemId && !NOT_REPAIRABLE_ERRORS.has(e.code)) add(e.itemId, 'INVALID_RELATION', [e.code]);
+    const wanted = new Set(failing.flatMap((f) => {
+      const rel = relations.get(f.alias);
+      return rel ? [rel.facing, rel.above, rel.onSurface, rel.beside?.itemId, ...(rel.under ?? [])].filter((x): x is string => !!x && x.startsWith('a')) : [];
+    }));
+    const related = [...wanted].filter((a) => relations.has(a) && !seen.has(byRequest.get(instances.find((i) => i.alias === a)?.requestId ?? '')?.requestId ?? '')).slice(0, 12).map((a) => relations.get(a));
+    return { failing, related };
+  }
+
+  // ── response ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private respond(s: {
+    input: PipelineInput;
+    brief: Brief | null;
+    scene: SceneDocument;
+    picks: Pick[];
+    finalPicks: Pick[];
+    rationale: ReadonlyMap<string, { reason: RationaleReason; note: string | null }>;
+    dropped: ReadonlyMap<string, DroppedSlot>;
+    plan: { slots: PlanSlot[] };
+    downgrades: ProposalCore['band']['downgrades'];
+    placedIds: string[];
+    placedBySlot: ReadonlyMap<string, string[]>;
+    result: LayoutResult | null;
+    instanceOf: ReadonlyMap<string, Instance>;
+    preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[];
+    repairSkipped: boolean;
+    evaluated: { validation: ValidationResult; cost: CostSummary };
+    addedTotal: number;
+  }): ProposalCore {
+    const { input, brief } = s;
+    const mode = input.mode;
+    const slots: ProposalCore['slots'] = [];
+    const unplaced: ProposalCore['unplaced'] = [];
+    const pickBySlot = new Map(s.picks.map((p) => [p.slot.slotId, p]));
+    const requestSlot = new Map([...s.instanceOf.values()].map((i) => [i.requestId, i]));
+
+    for (const slot of [...input.pinned.map((_, i) => `p${i + 1}`).map((id) => pickBySlot.get(id)!.slot), ...s.plan.slots]) {
+      const pick = pickBySlot.get(slot.slotId);
+      const gone = s.dropped.get(slot.slotId);
+      const base = { slotId: slot.slotId, layer: slot.layer, category: slot.category };
+      if (!pick) {
+        slots.push({ ...base, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
+        unplaced.push({ slotId: slot.slotId, itemId: null, category: slot.category, reason: gone?.reason ?? 'NO_MATCH', issueCodes: [] });
+        continue;
+      }
+      const c = candidateOf(pick);
+      const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale: s.rationale.get(slot.slotId) ?? null };
+      if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [] }); continue; }
+      if (mode === 'PICK_ONLY') { slots.push({ ...filled, status: 'PICKED', itemIds: [] }); continue; }
+      const itemIds = s.placedBySlot.get(slot.slotId) ?? [];
+      slots.push({ ...filled, status: itemIds.length > 0 ? 'PLACED' : 'UNPLACED', itemIds });
+    }
+    for (const dropSlot of s.dropped.values()) {
+      if (slots.some((x) => x.slotId === dropSlot.slotId)) continue;
+      slots.push({ slotId: dropSlot.slotId, layer: dropSlot.layer, category: dropSlot.category, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
+      unplaced.push({ slotId: dropSlot.slotId, itemId: null, category: dropSlot.category, reason: dropSlot.reason, issueCodes: [] });
+    }
+    for (const u of s.preSolveUnplaced) unplaced.push({ slotId: u.slotId, itemId: u.itemId, category: u.category, reason: u.reason, issueCodes: u.issueCodes });
+    for (const u of s.result?.unplaced ?? []) {
+      const inst = requestSlot.get(u.itemId);
+      if (!inst) continue;
+      unplaced.push({ slotId: inst.slotId, itemId: u.itemId, category: inst.category, reason: u.reason, issueCodes: u.issueCodes });
+    }
+    const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
+    if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
+
+    const roomType = brief?.roomType ?? null;
+    const style = brief?.style ?? [];
+    const fallbackTitle = roomType ? `${ROOM_TYPE_LABEL_TR[roomType]} · ${style[0] ?? 'öneri'}` : 'Yerleşim önerisi';
+    const placedSet = new Set(s.placedIds);
+    return {
+      designId: input.designId,
+      baseVersion: input.baseVersion,
+      mode,
+      summary: { roomType, style: [...style], title: (brief ? safeNote(brief.summary, 200) : null) ?? fallbackTitle },
+      scene: s.scene,
+      aiItemIds: s.scene.items.filter((i) => placedSet.has(i.id)).map((i) => i.id),
+      cost: s.evaluated.cost as unknown as ProposalCore['cost'],
+      band: {
+        min: input.priceBand.min, max: input.priceBand.max, proposalTotal: s.addedTotal, withinMax: true,
+        belowMin: s.addedTotal < input.priceBand.min, downgrades: s.downgrades,
+      },
+      slots,
+      unplaced,
+      warnings,
+      unlitFixtureItemIds: s.result?.unlitFixtureItemIds ?? [],
+    };
+  }
+}

@@ -1,0 +1,194 @@
+import { layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '../../config/app-config.service';
+import { EntitlementsService } from '../../entitlements/entitlements.service';
+import { InteractionType, type Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DesignsService } from '../../rooms/designs.service';
+import { AiLeaseService } from '../ai-lease.service';
+import { AiUsageService } from '../ai-usage.service';
+import { AiUserLimitsService } from '../ai-user-limits.service';
+import { AiError } from '../ai.errors';
+import { CandidateQueryService, displayText } from '../candidate-query.service';
+import { proposalInputHash } from './input-hash';
+import { ProposalPipeline, type PipelineInput } from './pipeline';
+import { resolvePinned } from './pinned';
+import type { ProposeDto } from './propose.dto';
+import { AiProposalFailedException } from './propose.errors';
+import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
+import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
+import { StyleVocabularyService } from './style-vocabulary.service';
+
+export const MAX_BRIEF_CHARS = 1200;
+const MAX_SNAPSHOT_BYTES = 240 * 1024;
+const PROPOSAL_FEATURES = ['brief', 'selection', 'relations', 'layout-repair'] as const;
+
+/** NFKC, format and control characters removed, whitespace collapsed, at most 1200 characters; empty is a 400. */
+export function normaliseBrief(raw: string): string {
+  const brief = displayText(raw, MAX_BRIEF_CHARS);
+  if (brief === '') throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The brief is empty.', details: { field: 'brief' } });
+  return brief;
+}
+
+/**
+ * `POST /designs/:id/ai/propose`: authentication-side orchestration around the pipeline: ownership, idempotency (replay by
+ * `requestKey`), entitlement, per-user lease and limits, receipt and allowance. The effects happen in this order, and
+ * nothing before "lease and limits" costs money: ownership -> hash -> replay -> version check -> entitlement -> baseline ->
+ * pinned -> lease -> replay re-check -> user limits -> first provider call.
+ */
+@Injectable()
+export class AiProposeService {
+  constructor(
+    private readonly designs: DesignsService,
+    private readonly entitlements: EntitlementsService,
+    private readonly candidates: CandidateQueryService,
+    private readonly leases: AiLeaseService,
+    private readonly usage: AiUsageService,
+    private readonly limits: AiUserLimitsService,
+    private readonly config: AppConfigService,
+    private readonly styles: StyleVocabularyService,
+    private readonly pipeline: ProposalPipeline,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
+    const startedAt = Date.now();
+    const design = await this.designs.owned(userId, designId);
+
+    const allowMoveManual = dto.allowMoveManual ?? false;
+    if (allowMoveManual && dto.mode !== 'PLACE_ONLY') {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'allowMoveManual is only valid with PLACE_ONLY.', details: { rule: 'ALLOW_MOVE_ONLY_PLACE_ONLY' } });
+    }
+    if (dto.priceBand.min > dto.priceBand.max || dto.priceBand.max <= 0) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The price band is invalid.', details: { rule: 'PRICE_BAND' } });
+    }
+    const brief = normaliseBrief(dto.brief);
+    let sent: SceneDocument | null = null;
+    if (dto.scene !== undefined) {
+      const parsed = SceneDocumentSchema.safeParse(dto.scene);
+      if (!parsed.success) throw new BadRequestException({ code: 'SCENE_INVALID', message: 'The scene document is not valid.', details: parsed.error.issues.slice(0, 10) });
+      if (parsed.data.roomId !== design.roomId) throw new BadRequestException({ code: 'SCENE_ROOM_MISMATCH', message: 'Scene belongs to a different room.' });
+      sent = parsed.data;
+    }
+    const pinnedIds = [...(dto.pinnedProductIds ?? [])];
+    const inputHash = proposalInputHash({
+      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand: dto.priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds,
+    });
+    const identity = { requestKey: dto.requestKey, inputHash };
+
+    // Replay first: a stored proposal is returned even when the allowance is gone or the design was saved since.
+    const replay = await this.replayOf(userId, identity);
+    if (replay) return replay;
+
+    if (dto.baseVersion !== design.version) {
+      throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version } });
+    }
+    const stored = SceneDocumentSchema.parse(design.scene);
+    const working = sent ?? stored;
+    const room = await this.designs.roomDocument(design.roomId);
+
+    await this.entitlements.assertUser(userId, 'ai.propose');
+    await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);
+    const ent = await this.entitlements.forUser(userId);
+    const limit = ent.placementsPerDesign.limit;
+    const maxNewItems = limit === null ? null : Math.max(0, limit - working.items.length);
+
+    if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
+      throw new BadRequestException({ code: 'NOTHING_TO_PLACE', message: 'Pin a product or allow moving your own items.' });
+    }
+    const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? working.items.length : 0;
+    if (moved + (maxNewItems === null ? pinnedIds.length : Math.min(maxNewItems, 30)) > 64) {
+      throw new AiProposalFailedException('TOO_MANY_ITEMS', { items: moved });
+    }
+
+    const baseline = await this.designs.evaluate(design.roomId, working, stored);
+    const blocks = baseline.validation.issues.filter((i) => i.severity === 'BLOCK');
+    const unreachable = layoutUnreachableOpenings({ room, products: baseline.dims }, working);
+    if (blocks.length > 0 || unreachable.length > 0) {
+      throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
+    }
+    const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, dto.priceBand);
+    if (pinned.length > 0) await this.entitlements.assertUser(userId, 'design.place', working.items.length + pinned.length);
+
+    if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
+    const lease = await this.leases.acquire(`user:${userId}`);
+    try {
+      const again = await this.replayOf(userId, identity);
+      if (again) return again;
+      await this.limits.assertDailyOperations(userId, PROPOSAL_FEATURES, this.config.ai.proposalDailyAttempts, 'AI_DAILY_LIMIT');
+      await this.limits.assertUserMonthlyBudget(userId, PROPOSE_COST_CAP_MICRO_USD);
+      if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
+      // From here on a client disconnect changes nothing: the proposal completes, is stored and charged, and the same
+      // requestKey replays it.
+      const operationId = newOperationId();
+      const input: PipelineInput = {
+        roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
+        mode: dto.mode, brief, priceBand: { min: dto.priceBand.min, max: dto.priceBand.max }, allowMoveManual, pinned,
+        room, working, stored, maxNewItems, styles: await this.styles.styles(),
+        finalChecks: async (scene) => {
+          await this.designs.assertProductRules(room, scene, stored);
+          await this.entitlements.assertUser(userId, 'design.place', scene.items.length);
+        },
+      };
+      const core = await this.pipeline.run(input);
+      return await this.finalize(userId, identity, operationId, core);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, operationId: string, core: ProposalCore): Promise<ProposalResponse> {
+    const ledger = await this.usage.operationUsage(operationId);
+    const stored: StoredProposal = {
+      ...core,
+      usage: {
+        replayed: false, calls: ledger.calls, inputTokens: ledger.inputTokens, outputTokens: ledger.outputTokens,
+        cacheReadTokens: ledger.cacheReadTokens, cacheWriteTokens: ledger.cacheWriteTokens, costMicroUsd: ledger.costMicroUsd.toString(), durationMs: ledger.durationMs,
+        stages: ledger.rows.map((r) => ({ feature: r.feature, outcome: r.outcome, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costMicroUsd: r.costMicroUsd === null ? null : r.costMicroUsd.toString() })),
+      },
+    };
+    const checked = StoredProposalSchema.safeParse(stored);
+    if (!checked.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'RESPONSE' });
+    const json = JSON.stringify(checked.data);
+    if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES) throw new AiProposalFailedException('TOO_LARGE');
+    const receipt = await this.entitlements.consumeAiProposal(userId, identity, JSON.parse(json) as Prisma.InputJsonObject);
+    const ent = await this.entitlements.forUser(userId);
+    return { ...checked.data, proposalId: receipt.id, replayed: false, allowance: { remaining: ent.aiAllowanceRemaining } };
+  }
+
+  private async replayOf(userId: string, identity: { requestKey: string; inputHash: string }): Promise<ProposalResponse | null> {
+    const receipt = await this.entitlements.aiProposalReceipt(userId, identity);
+    if (!receipt) return null;
+    const stored = StoredProposalSchema.parse(receipt.proposalJson);
+    const ent = await this.entitlements.forUser(userId);
+    return ProposalResponseSchema.parse({
+      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.aiAllowanceRemaining },
+    });
+  }
+
+  /**
+   * Records `AI_ACCEPT` once per accepted proposal. The event id is the receipt id, so a repeat is a primary-key violation
+   * (P2002), which is success: no lock, no migration, no race.
+   */
+  async accept(userId: string, designId: string, requestKey: string): Promise<{ ok: true }> {
+    await this.designs.owned(userId, designId);
+    const receipt = await this.prisma.aiProposalReceipt.findUnique({ where: { userId_requestKey: { userId, requestKey } } });
+    const parsed = receipt ? StoredProposalSchema.safeParse(receipt.proposalJson) : null;
+    if (!receipt || !parsed?.success || parsed.data.designId !== designId) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Proposal not found.' });
+    }
+    const p = parsed.data;
+    try {
+      await this.prisma.interactionEvent.create({
+        data: {
+          id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
+          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: p.aiItemIds.length, totalTry: p.band.proposalTotal },
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 'P2002') throw error;
+    }
+    return { ok: true };
+  }
+}
