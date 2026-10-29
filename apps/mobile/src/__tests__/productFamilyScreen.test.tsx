@@ -1,0 +1,125 @@
+import type { ProductDetail } from '@keyif/api-client';
+import { fireEvent, render, within } from '@testing-library/react-native';
+import type { ComponentProps, ReactNode } from 'react';
+import type * as ReactNative from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import MediaViewer from '../app/product/[slug]/media';
+import ProductScreen from '../app/product/[slug]';
+import i18n from '../i18n';
+import { FAMILY, FAMILY_MEMBERS, member } from './helpers/familyFixtures';
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: jest.fn(),
+  router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), back: jest.fn(), canGoBack: () => true },
+}));
+jest.mock('../api/client', () => ({ client: {} }));
+jest.mock('../catalog/queries', () => ({ useProduct: jest.fn() }));
+jest.mock('../catalog/favorites', () => ({ useFavoriteIds: () => ({ data: [] }), useToggleFavorite: () => ({ mutate: jest.fn() }) }));
+jest.mock('../catalog/CreditLines', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { ProductCreditsSection: () => <View testID="credits-slot" /> };
+});
+jest.mock('../catalog/searchState', () => ({ ...jest.requireActual('../catalog/searchState'), recordRecentlyViewed: jest.fn() }));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('expo-image', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { Image: (props: ComponentProps<typeof View>) => <View {...props} /> };
+});
+jest.mock('react-native-gesture-handler', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { Gesture: { Pinch: () => { const g = { onStart: () => g, onUpdate: () => g, onEnd: () => g }; return g; } }, GestureDetector: (props: ComponentProps<typeof View>) => <View {...props} /> };
+});
+jest.mock('react-native-reanimated', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { __esModule: true, default: { View }, useSharedValue: (value: number) => ({ value }), useAnimatedStyle: () => ({}) };
+});
+jest.mock('../product/ProductViewer', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { ProductViewer: () => <View testID="mock-product-viewer" /> };
+});
+
+const { useLocalSearchParams, router } = jest.requireMock('expo-router') as { useLocalSearchParams: jest.Mock; router: { push: jest.Mock; replace: jest.Mock } };
+const { useProduct } = jest.requireMock('../catalog/queries') as { useProduct: jest.Mock };
+const { recordRecentlyViewed } = jest.requireMock('../catalog/searchState') as { recordRecentlyViewed: jest.Mock };
+
+const detail = (over: Partial<ProductDetail> = {}): ProductDetail => ({
+  kind: 'OBJECT', surface: null, opening: null, id: 'm-gri', slug: 'sofa-gri', name: 'Mercan kanepe', price: 58900, currency: 'TRY',
+  width: 1.68, height: 0.84, depth: 0.88, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], mountable: false, carriesItems: false, acceptsRecessed: false,
+  resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: null, currentValidatedAsset: null, fixtureType: 'NONE', averageScore: 0, reviewCount: 0,
+  category: { id: 'cat', slug: 'kanepe', name: 'Kanepe', parent: null },
+  images: [{ id: 'photo', url: '/gri.jpg', width: null, height: null }],
+  variants: [{ id: 'tint-1', name: 'Mat', type: 'FINISH', value: 'mat', priceDelta: 0 }] as ProductDetail['variants'],
+  description: '', materials: [], colours: [], styleTags: [], otherFromVendor: [], family: FAMILY, externalUrl: null,
+  vendor: { id: 'vendor', contactPrefs: { inquiry: true, directions: true, website: true }, description: null, websiteUrl: null, slug: 'vendor', companyName: 'Lâl', locations: [], averageRating: 0, ratingCount: 0 },
+  asset: null,
+  ...over,
+}) as ProductDetail;
+
+const wrap = (children: ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>{children}</SafeAreaProvider>;
+
+beforeEach(async () => {
+  await i18n.changeLanguage('tr');
+  jest.clearAllMocks();
+  useProduct.mockReturnValue({ data: detail() });
+  useLocalSearchParams.mockReturnValue({ slug: 'sofa-gri' });
+});
+
+describe('product screen with a family (CV2-05v-4)', () => {
+  it('shows the picker above the tint chips with the shown product selected and its own price', async () => {
+    const screen = await render(wrap(<ProductScreen />));
+    const picker = screen.getByTestId('family-picker');
+    expect(within(picker).getByText('Renk · Malzeme · Boyut')).toBeTruthy();
+    expect(screen.getByTestId('family-option-sofa-gri').props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId('product-price').props.children).toBe('58.900 ₺');
+    // the tint chips ("Mat") stay a separate group below
+    expect(screen.getByTestId('variant-tint-1')).toBeTruthy();
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('family-picker')).toBeLessThan(tree.indexOf('variant-tint-1'));
+  });
+
+  it('replaces the screen with the chosen sibling slug (no history entry per option)', async () => {
+    const screen = await render(wrap(<ProductScreen />));
+    await fireEvent.press(screen.getByTestId('family-option-sofa-bej'));
+    expect(router.replace).toHaveBeenCalledWith({ pathname: '/product/[slug]', params: { slug: 'sofa-bej' } });
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('family-option-sofa-gri')); // the shown option is a no-op
+    expect(router.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the sibling's own price and picker state once it is loaded, and resets the tint choice", async () => {
+    const screen = await render(wrap(<ProductScreen />));
+    await fireEvent.press(screen.getByTestId('variant-tint-1'));
+    expect(screen.getByTestId('variant-tint-1').props.accessibilityState).toMatchObject({ selected: true });
+    const members = FAMILY_MEMBERS.map((m) => ({ ...m, selected: m.slug === 'sofa-deri' }));
+    useProduct.mockReturnValue({ data: detail({ id: 'm-deri', slug: 'sofa-deri', price: 64900, images: [{ id: 'deri', url: '/deri.jpg', width: null, height: null }], family: { ...FAMILY, members } }) });
+    useLocalSearchParams.mockReturnValue({ slug: 'sofa-deri' });
+    await screen.rerender(wrap(<ProductScreen />));
+    expect(screen.getByTestId('product-price').props.children).toBe('64.900 ₺');
+    expect(screen.getByTestId('family-option-sofa-deri').props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId('family-option-sofa-gri').props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.getByTestId('variant-tint-1').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
+  it('shows no picker for a product without an effective family', async () => {
+    useProduct.mockReturnValue({ data: detail({ family: null }) });
+    const none = await render(wrap(<ProductScreen />));
+    expect(none.queryByTestId('family-picker')).toBeNull();
+    useProduct.mockReturnValue({ data: detail({ family: { ...FAMILY, members: [FAMILY_MEMBERS[0]!, member({ productId: 'm-mnt', slug: 'sofa-mnt', label: 'Duvar', axis: 'MOUNT' as never })] } }) });
+    const lone = await render(wrap(<ProductScreen />));
+    expect(lone.queryByTestId('family-picker')).toBeNull();
+  });
+
+  it('records the recently viewed card with the family summary (swatches and from-price)', async () => {
+    await render(wrap(<ProductScreen />));
+    const card = recordRecentlyViewed.mock.calls[0]![0] as { family: { memberCount: number; priceMin: number; priceMax: number; swatches: { slug: string }[] } };
+    expect(card.family).toMatchObject({ memberCount: 5, priceMin: 58900, priceMax: 99900 });
+    expect(card.family.swatches[0]!.slug).toBe('sofa-gri');
+  });
+
+  it('opens the shown sibling in the media viewer without any family wiring', async () => {
+    useLocalSearchParams.mockReturnValue({ slug: 'sofa-bej' });
+    useProduct.mockReturnValue({ data: detail({ id: 'm-bej', slug: 'sofa-bej' }) });
+    await render(wrap(<MediaViewer />));
+    expect(useProduct).toHaveBeenCalledWith('sofa-bej');
+  });
+});
