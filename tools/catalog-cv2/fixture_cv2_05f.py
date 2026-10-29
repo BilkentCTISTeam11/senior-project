@@ -31,7 +31,7 @@ sampler = module('sample-cv2-05f.py', 'cv2_05f_sampler_tests')
 base = runner.base
 sha = lambda raw: hashlib.sha256(raw).hexdigest()
 
-RUNTIME = dict(imageId=base.WORKER, workerModule=base.WORKER_MODULE, workerSha256=base.WORKER_SHA,
+RUNTIME = dict(imageId=runner.RECEIPT_IMAGE_ID, workerModule=base.WORKER_MODULE, workerSha256=base.WORKER_SHA,
                exports=['buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap', 'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb'])
 RUNTIME_BYTES = (json.dumps(RUNTIME, sort_keys=True) + '\n').encode()
 # The real runtime receipt lives only on the server: tests pin their synthetic copy in THIS module's copy of the 05a7 pins.
@@ -101,6 +101,8 @@ class FakeDocker:
         self.world, self.calls, self.fail_on = world, [], fail_on
         self.fail_code, self.fail_stderr = fail_code, fail_stderr
         self.runs = []
+        self.probe = dict(sha256=base.WORKER_SHA, exports=sorted(runner.WORKER_EXPORTS))   # what the worker image reports about glb.js
+        self.revision = runner.WORKER_REVISION                                              # its org.opencontainers.image.revision label
 
     def __call__(self, argv, *, check, capture_output, timeout):
         self.calls.append((list(argv), timeout))
@@ -115,6 +117,8 @@ class FakeDocker:
         if argv[:2] == ['docker', 'info']:
             return subprocess.CompletedProcess(argv, 0, json.dumps(dict(Warnings=[])).encode(), b'')
         if argv[:3] == ['docker', 'image', 'inspect']:
+            if any('Labels' in a for a in argv):
+                return subprocess.CompletedProcess(argv, 0, f'{argv[-1]}\t{self.revision}\n'.encode(), b'')
             return subprocess.CompletedProcess(argv, 0, (argv[-1] + '\n').encode(), b'')
         return subprocess.CompletedProcess(argv, 0, b'', b'')
 
@@ -128,6 +132,8 @@ class FakeDocker:
         args = argv[image + 1:]
         if entry == 'blender':
             return self.render(args)
+        if args[0] == '-e':
+            return (json.dumps(self.probe) + '\n').encode()
         if args[0] == '--input-type=module':
             return subprocess.run(['node', *args], check=True, capture_output=True, timeout=60).stdout
         tool = Path(args[0]).name

@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import types
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = Path(__file__).absolute().parent
@@ -72,6 +73,18 @@ def interface_check(base):
 
 base = load_module(HERE / 'run-cv2-05a7.py', 'cv2_05a7_pinned', BASE05A7_SHA)
 interface_check(base)
+# Worker image replacement (run log "Rebuild of the pinned worker image"). The 05a7 image `sha256:84202a62...` no longer exists on the
+# ai-server. Containers now run the rebuild of commit e1190a9 by its full image id. A's receipt (`keyif-a01-runtime.json`, byte-identical) and
+# A's tools (`normalize-origin.mjs` PIN, `render-evidence.py` WORKER_IMAGE) still carry the old id as a LINEAGE label: they compare the
+# receipt with a literal and never talk to docker, so RECEIPT_IMAGE_ID is only that label. What really identifies the running image is
+# enforced fail-closed by `preflight` (worker_identity): full id (never a tag), label revision, in-container glb.js sha256 and export list.
+RECEIPT_IMAGE_ID = base.WORKER
+WORKER_IMAGE_ID = 'sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12'
+WORKER_REVISION = 'e1190a9fed86'
+WORKER_REVISION_LABEL = 'org.opencontainers.image.revision'
+WORKER_EXPORTS = ('buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap', 'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb')
+IMAGE_ID_RE = re.compile(r'sha256:[0-9a-f]{64}')
+base.WORKER = WORKER_IMAGE_ID  # our loaded copy only; `container_argv` reads this module global at call time
 base.MAX_CONTAINER_OUTPUT = OUTPUT_CAP  # our loaded copy only; the stated, tested F2 cap
 contracts = load_sibling('cv2-05f-contracts.py', 'cv2_05f_contracts')
 screens = load_sibling('cv2-05f-screens.py', 'cv2_05f_screens')
@@ -101,6 +114,8 @@ def adapt_argv(argv, name, timeout, blkio=False, room=False):
 
 def f05_container_argv(tool_dir, writable, readonly, entrypoint, arguments, *, room=False, a01=False, roots=None):
     argv, name, timeout = ORIG_ARGV(tool_dir, writable, readonly, entrypoint, arguments, room=room, a01=a01, roots=roots)
+    image = argv[argv.index('--entrypoint') + 2]  # docker runs by full image id, never by tag
+    need(image in (base.WORKER, base.BLENDER) and IMAGE_ID_RE.fullmatch(image), 'container_image_not_a_pinned_id')
     return adapt_argv(argv, name, getattr(_CALL, 'timeout', None) or timeout, getattr(_CALL, 'blkio', False))
 
 
@@ -981,8 +996,34 @@ def write_select(base_dir, result, committed, shard_size=250, pilot=None):
     return dict(counts=result['counts'], sha256={name: digest(raw) for name, raw in files.items()})
 
 
+PROBE_SCRIPT = ("const fs=require('node:fs'),c=require('node:crypto');const f='" + base.WORKER_MODULE + "';"
+                "import(f).then(m=>console.log(JSON.stringify({sha256:c.createHash('sha256').update(fs.readFileSync(f)).digest('hex'),exports:Object.keys(m).sort()})))")
+
+
+def probe_argv():
+    """Throwaway, read-only, network-less probe of the worker image, addressed by its full id."""
+    return ['docker', 'run', '--rm', '--pull=never', '--name', f'cv2-05f-probe-{uuid.uuid4().hex[:12]}', '--network=none', '--ipc=none', '--read-only', '--cap-drop=ALL',
+            '--security-opt=no-new-privileges', '--cpus=1', '--memory=1g', '--memory-swap=1g', '--pids-limit=64', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m', '--env', 'HOME=/tmp',
+            '--entrypoint', 'node', base.WORKER, '-e', PROBE_SCRIPT]
+
+
+def worker_identity(execute=base.bounded_execute):
+    """Fail-closed identity of the replacement worker image (the 05a7 image is gone): full id, revision label, glb.js sha256, export list."""
+    need(IMAGE_ID_RE.fullmatch(base.WORKER) and base.WORKER == WORKER_IMAGE_ID, 'worker_image_not_a_pinned_id')
+    fmt = '{{.Id}}\t{{index .Config.Labels "' + WORKER_REVISION_LABEL + '"}}'
+    out = execute(['docker', 'image', 'inspect', '--format', fmt, base.WORKER], check=True, capture_output=True, timeout=10).stdout.decode().strip()
+    image_id, _, revision = out.partition('\t')
+    need(image_id == base.WORKER, 'container_image_pin')
+    need(revision == WORKER_REVISION, 'worker_revision_label_mismatch')
+    probe = execute(probe_argv(), check=True, capture_output=True, timeout=120).stdout.decode().strip().splitlines()
+    facts = strict(probe[-1].encode()) if probe else {}
+    need(facts.get('sha256') == base.WORKER_SHA, 'worker_module_sha_mismatch')
+    need(facts.get('exports') == sorted(WORKER_EXPORTS), 'worker_exports_mismatch')
+    return dict(image=base.WORKER, revision=revision, glbSha256=facts['sha256'], exports=len(facts['exports']))
+
+
 def preflight(base_dir, tools_sha, execute=base.bounded_execute):
-    """Tools list, A's pins, runtime identity and both container images (docker inspect); mirrors 05a7 `preflight`."""
+    """Tools list, A's pins, A's receipt (lineage id, module, exports), the Blender image and the replacement worker identity."""
     base_dir = safe(base_dir)
     tools = base_dir / 'tools-reviewed-v1'
     check_tools_list(tools, tools_sha)
@@ -990,11 +1031,11 @@ def preflight(base_dir, tools_sha, execute=base.bounded_execute):
         if name in A_TOOL_NAMES:
             base.read(tools / name, sha)
     runtime = strict(base.read(tools / 'keyif-a01-runtime.json', base.TOOLS['keyif-a01-runtime.json']))
-    need(runtime['imageId'] == base.WORKER and runtime['workerModule'] == base.WORKER_MODULE and runtime['workerSha256'] == base.WORKER_SHA, 'runtime_identity')
-    for image in (base.WORKER, base.BLENDER):
-        out = execute(['docker', 'image', 'inspect', '--format', '{{.Id}}', image], check=True, capture_output=True, timeout=10).stdout.decode().strip()
-        need(out == image, 'container_image_pin')
-    return dict(success=True)
+    need(runtime['imageId'] == RECEIPT_IMAGE_ID and runtime['workerModule'] == base.WORKER_MODULE and runtime['workerSha256'] == base.WORKER_SHA, 'runtime_identity')
+    need(sorted(runtime.get('exports', [])) == sorted(WORKER_EXPORTS), 'runtime_exports')
+    out = execute(['docker', 'image', 'inspect', '--format', '{{.Id}}', base.BLENDER], check=True, capture_output=True, timeout=10).stdout.decode().strip()
+    need(out == base.BLENDER, 'container_image_pin')
+    return dict(success=True, worker=worker_identity(execute))
 
 
 # ----------------------------------------------------------------------------- render-sample (S7) and verify

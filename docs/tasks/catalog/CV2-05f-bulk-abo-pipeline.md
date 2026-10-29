@@ -22,6 +22,11 @@ Reads (all verified on 2026-10-27): `CV2-05-seed-import.md`, `CV2-05-source-inve
 `A-04-cohort-task`, `A-04-cohort-v4-results`, `A-04-editor-origin-compatibility`, `A-09-final-manifest-mapping`,
 `A-to-B-final-manifest-handoff`, `A-to-B-origin-convention-note`).
 
+> **Note (2026-10-29, server run): replacement worker image.** The pinned worker image `sha256:84202a62…` (commit e1190a9 build) was pruned from the ai-server by a later deploy. The runs use a rebuild of e1190a9
+> (`renoda/cv2-05f-runtime:e1190a9-rebuild`, id `sha256:a1b959f9…`, label `org.opencontainers.image.revision=e1190a9fed86`) whose `/app/worker/dist/glb.js` is byte-equal to the pinned `0efd1ec8…b5a9`. A's receipt and tools
+> still name the old id (they hard-code it), so it is only a lineage label; `run-cv2-05f.py` runs containers by the new full id and `preflight` fails closed on the id, the revision label, the in-container `glb.js` sha256 and the export list.
+> Not pinned by id any more: the rest of the image (base-image patch level, dependencies other than `glb.js`). Details and tests: `CV2-05f2-server-run.md`.
+
 ## 0. Summary of the design and the three things that are not obvious
 
 1. **Reuse A's pinned tools unchanged; replace only the human gates with numeric ones; new runners with one driver.** A's

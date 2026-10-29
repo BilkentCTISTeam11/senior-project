@@ -83,3 +83,29 @@ The receipt re-pin of the coordinator plan (new `imageId` in a copy of `keyif-a0
 
 `prepare.mjs` (S1/S4), `decode-evidence.mjs` and `build-a09-final-manifest.py` only require some `sha256:<64 hex>` image id in the receipt (prepare.mjs:160 hashes it into the item identity), so they would accept either.
 No control-file mechanism can change A's literals, and nothing was committed or run (no re-pin commit, no R1b/C/P).
+
+## Re-pin implemented locally (coordinator decision: option A), not yet reviewed, nothing run on the server
+
+Decision 2026-10-29: split the image the containers run from the lineage label in A's receipt. A's receipt (`keyif-a01-runtime.json`, pin `5a1d3857...`) and all A tools stay byte-identical; `run-cv2-05a7.py` stays byte-identical too (`BASE05A7_SHA` unchanged),
+because the 05f runner overrides `base.WORKER` on its own loaded copy of that module. Only `run-cv2-05f.py` changes (new sha `96b4ddfe515c1f6ffdfcb66919dcf29cb0834fcc77cd190935438998075f669c`), so `cv2-05f-tools.sha256` differs in exactly that row
+(list digest now `1c206065ed7cfe056a0f4fc919f9008ecc593872c9cb85522eea8d8350b5df11`; the previous digest `e66741c3...e438fb` is obsolete, and the copy already on the server in `cv2-05f-incoming-v1/` is the old one and must be replaced before R1b).
+
+| constant (`run-cv2-05f.py`) | value | role |
+|---|---|---|
+| `WORKER_IMAGE_ID` (= `base.WORKER`) | `sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12` | the image every container runs, always addressed by this full id; `control.json` pins it as `workerImage` |
+| `RECEIPT_IMAGE_ID` | `sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac` | lineage label only: what A's receipt says and what A's `normalize-origin.mjs` / `render-evidence.py` / our `front-features.mjs` compare it with; docker is never called with it |
+| `WORKER_REVISION` | `e1190a9fed86` | value of the image label `org.opencontainers.image.revision` |
+| `WORKER_EXPORTS` | the 9 pinned names | export list of `glb.js` |
+
+Fail-closed enforcement (replaces the old image-id identity check), all in `preflight` (`worker_identity`, run before R1b/C/P/D and also guarded in every container argv):
+1. `container_image_not_a_pinned_id`: `container_argv` refuses any image that is not the exact pinned full `sha256:<64 hex>` id (a tag, a short id, a different id); `worker_image_not_a_pinned_id` at preflight.
+2. `container_image_pin`: `docker image inspect` of the full id returns that same id; `worker_revision_label_mismatch` unless the label equals `e1190a9fed86` (an unlabeled image or `7f7b5ede87c6` is refused).
+3. `worker_module_sha_mismatch`: a throwaway probe container (`--rm --pull=never --network=none --ipc=none --read-only --cap-drop=ALL --no-new-privileges`, 1 CPU, 1 GiB, 64 pids, no mounts, `--entrypoint node <full id>`) hashes `/app/worker/dist/glb.js` itself; it must be `0efd1ec8...b5a9`.
+4. `worker_exports_mismatch`: the same probe imports the module; its sorted export list must equal the 9 names. `runtime_exports`: A's receipt must list the same 9 names; `runtime_identity`: the receipt must still carry the lineage id, module path and sha.
+
+Trade-off, stated plainly: the old guarantee was "the container image id equals the id in A's receipt, which was the reviewed 05a5/05a7 image". The replacement guarantee is "the image is the one we built from commit e1190a9 (revision label, full id), and the only worker code any tool executes, `glb.js`, is byte-equal with the reviewed one and exports the same API". What is no longer pinned by id: the rest of the image (Node patch level of `node:22-bookworm-slim`, apt layers, the dependency tree outside `glb.js`, e.g. `sharp`, `@gltf-transform`, `meshoptimizer`). The rebuild used the same frozen lockfile and Dockerfile, but the original is gone, so nothing beyond `glb.js` could be compared. The receipt's `imageId` is now a lineage label and no longer identifies the running image; the real identity lives in `control.json` (`workerImage`) and the preflight facts, and the pilot output can be spot-checked against the 05a7 outputs if the reviewer wants more assurance.
+
+Local checks (A's tools reconstructed from git history by their pinned shas in a scratch directory, because they live only on the server; `KEYIF_A_TOOLS` pointed there): `python3 -I -B -m unittest discover -p 'test_cv2_05f_*.py'` = 94 tests OK (1 skipped); `test_cv2_05f_runner.py` alone 57 OK, of which 8 new (`ReplacementWorkerImage`):
+constants split, containers run by full id (tag or short id refused), hardened probe argv, wrong revision label, wrong glb sha (3 values + empty), wrong export lists (4 cases), wrong id or tag, receipt must keep the lineage id, probe script content.
+The full `test_*.py` discover has 13 errors in the 05a7-era `test_review_*`/`test_cv2_05a7` modules (missing A-side harness helper `sam_evidence`); the same 13 occur on the untouched `integrate/catalog-next` tree with the same scratch directory, so they are not caused by this change.
+`test_front_features.mjs` needs the built `apps/worker/dist/glb.js` (absent in this scratch worktree) and was not run; `front-features.mjs` is unchanged.

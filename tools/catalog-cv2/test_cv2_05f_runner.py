@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import unittest
+import unittest.mock
 
 HERE = Path(__file__).absolute().parent
 sys.path.insert(0, str(HERE))
@@ -534,7 +535,9 @@ class Misc(WorldCase):
         self.assertEqual(info['manifest']['rows'], len(kit.WORLD))
         self.assertEqual(info['manifest']['statuses'], {'ok': 16, 'error': 2})
         self.assertIsNone(info['final_v1'])
-        self.assertEqual(runner.preflight(self.w.base, self.w.tools_sha, execute=ctx.execute), dict(success=True))
+        result = runner.preflight(self.w.base, self.w.tools_sha, execute=ctx.execute)
+        self.assertTrue(result['success'])
+        self.assertEqual(result['worker'], dict(image=runner.WORKER_IMAGE_ID, revision='e1190a9fed86', glbSha256=base.WORKER_SHA, exports=9))
         class WrongImage(kit.FakeDocker):
             def __call__(self, argv, **kw):
                 if argv[:3] == ['docker', 'image', 'inspect']:
@@ -677,6 +680,107 @@ class Misc(WorldCase):
         err = subprocess.run([sys.executable, '-I', '-B', str(HERE / 'run-cv2-05f.py'), 'verify', '--base', str(self.w.base)], capture_output=True, text=True)
         self.assertEqual(err.returncode, 1)
         self.assertIn('"success": false', err.stderr)
+
+
+OLD_ID = 'sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac'
+NEW_ID = 'sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12'
+NINE = ['buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap', 'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb']
+
+
+class ReplacementWorkerImage(WorldCase):
+    """The 05a7 worker image is gone; the rebuild of e1190a9 runs by id and is verified fail-closed (run log, "Rebuild of the pinned worker image")."""
+
+    def preflight(self, docker):
+        return runner.preflight(self.w.base, self.w.tools_sha, execute=docker)
+
+    def test_constants_split_the_running_image_from_the_receipt_lineage_label(self):
+        self.assertEqual(runner.RECEIPT_IMAGE_ID, OLD_ID)
+        self.assertEqual(runner.WORKER_IMAGE_ID, NEW_ID)
+        self.assertEqual(base.WORKER, NEW_ID)
+        self.assertEqual(runner.WORKER_REVISION, 'e1190a9fed86')
+        self.assertEqual(list(runner.WORKER_EXPORTS), NINE)
+        self.assertEqual(base.WORKER_SHA, '0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9')
+        # the pinned 05a7 runner bytes and A's receipt pin are unchanged
+        self.assertEqual(base.digest((HERE / 'run-cv2-05a7.py').read_bytes()), runner.BASE05A7_SHA)
+        self.assertEqual(runner.ORIG_TOOLS['keyif-a01-runtime.json'], '5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84')
+        self.assertNotIn(OLD_ID, (HERE / 'run-cv2-05f.py').read_text().replace(OLD_ID, '', 1))  # the old id appears once: the lineage constant
+
+    def test_every_container_runs_by_the_full_rebuild_id_never_by_tag_or_old_id(self):
+        ctx = self.w.full()
+        runner.run_stage(ctx, 's1', 0)
+        self.assertTrue(ctx.execute.runs)
+        for argv, _ in ctx.execute.runs:
+            image = argv[argv.index('--entrypoint') + 2]
+            self.assertEqual(image, NEW_ID)
+            self.assertNotIn(OLD_ID, argv)
+        writable = self.w.base / 'argv-out'
+        writable.mkdir(exist_ok=True)
+        inputs = [self.w.base / 'control-v1/candidates-v1.jsonl']
+        for bad in ('renoda/cv2-05f-runtime:e1190a9-rebuild', 'sha256:short'):
+            with unittest.mock.patch.object(base, 'WORKER', bad):
+                with self.assertRaisesRegex(ValueError, 'container_image_not_a_pinned_id'):
+                    base.container_argv(ctx.tools, writable, inputs, 'node', ['x.mjs'], roots=ctx.roots)
+
+    def test_preflight_reports_the_verified_worker_facts_and_probes_hardened(self):
+        docker = kit.FakeDocker(self.w)
+        result = self.preflight(docker)
+        self.assertEqual(result['worker']['image'], NEW_ID)
+        probes = [argv for argv, _ in docker.runs]
+        self.assertEqual(len(probes), 1)
+        argv = probes[0]
+        self.assertEqual(argv[argv.index('--entrypoint') + 1:argv.index('--entrypoint') + 3], ['node', NEW_ID])
+        for flag in ('--rm', '--pull=never', '--network=none', '--ipc=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges'):
+            self.assertIn(flag, argv)
+        self.assertNotIn('--privileged', argv)
+        self.assertFalse(any('docker.sock' in part or part == '-v' or part == '--volume' for part in argv))
+
+    def test_preflight_refuses_a_wrong_revision_label(self):
+        docker = kit.FakeDocker(self.w)
+        docker.revision = '7f7b5ede87c6'
+        with self.assertRaisesRegex(ValueError, 'worker_revision_label_mismatch'):
+            self.preflight(docker)
+        docker.revision = ''
+        with self.assertRaisesRegex(ValueError, 'worker_revision_label_mismatch'):
+            self.preflight(docker)
+
+    def test_preflight_refuses_a_different_glb_module(self):
+        for sha in ('b87cb5404694948394760844624c64a01e9a941bd73d36b9dd4700b3e21f411b', '9743a3cbcb87cc2fcfeeed37baa1148f6a131ace53130586b08095e7cc4379e8', '', None):
+            docker = kit.FakeDocker(self.w)
+            docker.probe = dict(sha256=sha, exports=NINE)
+            with self.assertRaisesRegex(ValueError, 'worker_module_sha_mismatch'):
+                self.preflight(docker)
+
+    def test_preflight_refuses_a_different_export_list(self):
+        for exports in (NINE[:-1], NINE + ['extraExport'], [], [x.upper() for x in NINE]):
+            docker = kit.FakeDocker(self.w)
+            docker.probe = dict(sha256=base.WORKER_SHA, exports=exports)
+            with self.assertRaisesRegex(ValueError, 'worker_exports_mismatch'):
+                self.preflight(docker)
+
+    def test_preflight_refuses_a_different_image_id_or_a_tag(self):
+        class OtherId(kit.FakeDocker):
+            def __call__(self, argv, **kw):
+                if argv[:3] == ['docker', 'image', 'inspect'] and any('Labels' in a for a in argv):
+                    return subprocess.CompletedProcess(argv, 0, b'sha256:' + b'0' * 64 + b'\te1190a9fed86\n', b'')
+                return super().__call__(argv, **kw)
+        with self.assertRaisesRegex(ValueError, 'container_image_pin'):
+            self.preflight(OtherId(self.w))
+        with unittest.mock.patch.object(base, 'WORKER', 'renoda/cv2-05f-runtime:e1190a9-rebuild'):
+            with self.assertRaisesRegex(ValueError, 'worker_image_not_a_pinned_id'):
+                runner.worker_identity(kit.FakeDocker(self.w))
+
+    def test_preflight_still_requires_a_receipt_with_the_lineage_id(self):
+        receipt = self.w.tools / 'keyif-a01-runtime.json'
+        value = json.loads(receipt.read_bytes())
+        self.assertEqual(value['imageId'], OLD_ID)
+        with unittest.mock.patch.object(runner, 'RECEIPT_IMAGE_ID', NEW_ID):  # a receipt that names the new id is NOT what A's tools accept
+            with self.assertRaisesRegex(ValueError, 'runtime_identity'):
+                self.preflight(kit.FakeDocker(self.w))
+
+    def test_probe_script_reads_the_pinned_module_and_prints_sha_and_sorted_exports(self):
+        self.assertIn(base.WORKER_MODULE, runner.PROBE_SCRIPT)
+        self.assertIn('createHash(\'sha256\')', runner.PROBE_SCRIPT)
+        self.assertIn('Object.keys(m).sort()', runner.PROBE_SCRIPT)
 
 
 class StaticData(unittest.TestCase):
