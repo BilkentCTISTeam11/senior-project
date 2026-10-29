@@ -101,7 +101,7 @@ class FakeDocker:
         self.world, self.calls, self.fail_on = world, [], fail_on
         self.fail_code, self.fail_stderr = fail_code, fail_stderr
         self.runs = []
-        self.probe = dict(sha256=base.WORKER_SHA, exports=sorted(runner.WORKER_EXPORTS))   # what the worker image reports about glb.js
+        self.probe = dict(sha256=base.WORKER_SHA, exports=sorted(runner.WORKER_EXPORTS), versions=dict(node='22.0.0', v8='12.4', openssl='3.0.0'))   # what the worker image reports about glb.js
         self.revision = runner.WORKER_REVISION                                              # its org.opencontainers.image.revision label
 
     def __call__(self, argv, *, check, capture_output, timeout):
@@ -326,7 +326,7 @@ class World:
         file_pin = lambda name: dict(path=str(control / name), sha256=sha((control / name).read_bytes()))
         inputs = dict(mapped=file_pin('abo-mapped.json'), families=file_pin('abo-families.json'), roles=file_pin('category-roles.json'), baseInputs=file_pin('final-v1-INPUTS.json'))
         (self.base / 'inputs.json').write_text(json.dumps(inputs))
-        self.control_sha = runner.make_control(self.base, self.tools_sha, concurrency, blkio, inputs)['sha256']
+        self.control_sha = runner.make_control(self.base, self.tools_sha, concurrency, blkio, inputs, execute=FakeDocker(self))['sha256']
         return self.control_sha
 
     def hooks(self, **kw):

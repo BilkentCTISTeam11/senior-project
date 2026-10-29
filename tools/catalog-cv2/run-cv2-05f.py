@@ -83,6 +83,7 @@ WORKER_IMAGE_ID = 'sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838c
 WORKER_REVISION = 'e1190a9fed86'
 WORKER_REVISION_LABEL = 'org.opencontainers.image.revision'
 WORKER_EXPORTS = ('buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap', 'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb')
+WORKER_GLB_SHA256 = base.WORKER_SHA  # module constant: the pin never follows later assignments to base.WORKER_SHA
 IMAGE_ID_RE = re.compile(r'sha256:[0-9a-f]{64}')
 base.WORKER = WORKER_IMAGE_ID  # our loaded copy only; `container_argv` reads this module global at call time
 base.MAX_CONTAINER_OUTPUT = OUTPUT_CAP  # our loaded copy only; the stated, tested F2 cap
@@ -115,7 +116,7 @@ def adapt_argv(argv, name, timeout, blkio=False, room=False):
 def f05_container_argv(tool_dir, writable, readonly, entrypoint, arguments, *, room=False, a01=False, roots=None):
     argv, name, timeout = ORIG_ARGV(tool_dir, writable, readonly, entrypoint, arguments, room=room, a01=a01, roots=roots)
     image = argv[argv.index('--entrypoint') + 2]  # docker runs by full image id, never by tag
-    need(image in (base.WORKER, base.BLENDER) and IMAGE_ID_RE.fullmatch(image), 'container_image_not_a_pinned_id')
+    need(image in (WORKER_IMAGE_ID, base.BLENDER) and IMAGE_ID_RE.fullmatch(image), 'container_image_not_a_pinned_id')
     return adapt_argv(argv, name, getattr(_CALL, 'timeout', None) or timeout, getattr(_CALL, 'blkio', False))
 
 
@@ -202,7 +203,10 @@ class Ctx(BaseCtx):
         self.control = strict(raw)
         c = self.control
         need(c.get('schema') == SCHEMA_CONTROL and c.get('toolsListSha256') == tools_sha, 'control_identity')
-        need(c['workerImage'] == base.WORKER and c['blenderImage'] == base.BLENDER, 'control_image_pin')
+        need(c['workerImage'] == WORKER_IMAGE_ID and c['blenderImage'] == base.BLENDER, 'control_image_pin')
+        identity = c.get('workerIdentity') or {}  # Y3: no stage without a recorded, passed worker_identity()
+        need(identity.get('image') == WORKER_IMAGE_ID and identity.get('revision') == WORKER_REVISION and identity.get('glbSha256') == WORKER_GLB_SHA256
+             and identity.get('exports') == len(WORKER_EXPORTS), 'worker_identity_not_attested')
         self.control_sha = control_sha
         pins = {'candidates-v1.jsonl': c['candidatesSha256'], 'shards-v1.json': c['shardsSha256'], 'cv2-05f-policy.json': c['policySha256'],
                 'calibration-v1.json': c['calibrationSha256'], 'excluded-families.json': c['excludedFamiliesSha256'], 'sibling_of_seeded.json': c['siblingOfSeededSha256']}
@@ -996,30 +1000,50 @@ def write_select(base_dir, result, committed, shard_size=250, pilot=None):
     return dict(counts=result['counts'], sha256={name: digest(raw) for name, raw in files.items()})
 
 
-PROBE_SCRIPT = ("const fs=require('node:fs'),c=require('node:crypto');const f='" + base.WORKER_MODULE + "';"
-                "import(f).then(m=>console.log(JSON.stringify({sha256:c.createHash('sha256').update(fs.readFileSync(f)).digest('hex'),exports:Object.keys(m).sort()})))")
+def probe_script(module=None):
+    """node -e script: hash the module bytes BEFORE import() executes it, then import and print one JSON line (sha256, sorted exports, process.versions)."""
+    return ("const fs=require('node:fs'),c=require('node:crypto');const f=" + json.dumps(module or base.WORKER_MODULE) + ";"
+            "const h=c.createHash('sha256').update(fs.readFileSync(f)).digest('hex');"
+            "import(f).then(m=>console.log(JSON.stringify({sha256:h,exports:Object.keys(m).sort(),versions:process.versions})))")
 
 
-def probe_argv():
+PROBE_SCRIPT = probe_script()
+
+
+def probe_argv(name):
     """Throwaway, read-only, network-less probe of the worker image, addressed by its full id."""
-    return ['docker', 'run', '--rm', '--pull=never', '--name', f'cv2-05f-probe-{uuid.uuid4().hex[:12]}', '--network=none', '--ipc=none', '--read-only', '--cap-drop=ALL',
+    return ['docker', 'run', '--rm', '--pull=never', '--name', name, '--network=none', '--ipc=none', '--read-only', '--cap-drop=ALL',
             '--security-opt=no-new-privileges', '--cpus=1', '--memory=1g', '--memory-swap=1g', '--pids-limit=64', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m', '--env', 'HOME=/tmp',
-            '--entrypoint', 'node', base.WORKER, '-e', PROBE_SCRIPT]
+            '--entrypoint', 'node', WORKER_IMAGE_ID, '-e', PROBE_SCRIPT]
 
 
 def worker_identity(execute=base.bounded_execute):
-    """Fail-closed identity of the replacement worker image (the 05a7 image is gone): full id, revision label, glb.js sha256, export list."""
-    need(IMAGE_ID_RE.fullmatch(base.WORKER) and base.WORKER == WORKER_IMAGE_ID, 'worker_image_not_a_pinned_id')
+    """Fail-closed identity of the replacement worker image (the 05a7 image is gone): full id, revision label, glb.js sha256, export list.
+
+    The label is a build-time typo guard, not evidence; the evidence is the full image id in every argv plus the glb.js hash of this probe
+    (hashed before the module is executed). The probe container is stopped and killed if the client dies or times out (it would block `exclusive()`)."""
+    need(IMAGE_ID_RE.fullmatch(WORKER_IMAGE_ID) and base.WORKER == WORKER_IMAGE_ID, 'worker_image_not_a_pinned_id')
     fmt = '{{.Id}}\t{{index .Config.Labels "' + WORKER_REVISION_LABEL + '"}}'
-    out = execute(['docker', 'image', 'inspect', '--format', fmt, base.WORKER], check=True, capture_output=True, timeout=10).stdout.decode().strip()
+    out = execute(['docker', 'image', 'inspect', '--format', fmt, WORKER_IMAGE_ID], check=True, capture_output=True, timeout=10).stdout.decode().strip()
     image_id, _, revision = out.partition('\t')
-    need(image_id == base.WORKER, 'container_image_pin')
+    need(image_id == WORKER_IMAGE_ID, 'container_image_pin')
     need(revision == WORKER_REVISION, 'worker_revision_label_mismatch')
-    probe = execute(probe_argv(), check=True, capture_output=True, timeout=120).stdout.decode().strip().splitlines()
+    name = f'cv2-05f-probe-{uuid.uuid4().hex[:12]}'
+    try:
+        probe = execute(probe_argv(name), check=True, capture_output=True, timeout=120).stdout.decode().strip().splitlines()
+    except BaseException:
+        for verb in (['stop', '--time', '5'], ['kill']):
+            try:
+                execute(['docker', *verb, name], check=False, capture_output=True, timeout=30)
+            except BaseException:  # best effort: the original failure is what matters
+                pass
+        raise
     facts = strict(probe[-1].encode()) if probe else {}
-    need(facts.get('sha256') == base.WORKER_SHA, 'worker_module_sha_mismatch')
+    need(facts.get('sha256') == WORKER_GLB_SHA256, 'worker_module_sha_mismatch')
     need(facts.get('exports') == sorted(WORKER_EXPORTS), 'worker_exports_mismatch')
-    return dict(image=base.WORKER, revision=revision, glbSha256=facts['sha256'], exports=len(facts['exports']))
+    versions = facts.get('versions') if isinstance(facts.get('versions'), dict) else {}
+    return dict(image=WORKER_IMAGE_ID, revision=revision, glbSha256=facts['sha256'], exports=len(facts['exports']),
+                runtime={k: versions.get(k) for k in ('node', 'v8', 'openssl', 'modules', 'uv', 'zlib') if k in versions})
 
 
 def preflight(base_dir, tools_sha, execute=base.bounded_execute):
@@ -1266,15 +1290,16 @@ def pilot_report(ctx, risky_ids=(), horizon=7299, bound_seconds=3 * 86400):
                 criteria='pass-through >= 70%, container failure rate < 1%, no OOM suspect, projected wall time <= 3 days', pauses=sum(1 for e in obs if e['event'] == 'pause'))
 
 
-def make_control(base_dir, tools_sha, concurrency, blkio, inputs):
+def make_control(base_dir, tools_sha, concurrency, blkio, inputs, execute=base.bounded_execute):
     """control-v1/control.json: the only human-typed pins (tools list, candidates, shards, policy, calibration, ...)."""
     base_dir = safe(base_dir)
     control = base_dir / 'control-v1'
     check_tools_list(base_dir / 'tools-reviewed-v1', tools_sha)
+    identity = worker_identity(execute)  # Y3: control.json (required by every stage) exists only after the replacement worker has been verified
     sha = lambda name: digest(base.read(control / name))
     value = dict(schema=SCHEMA_CONTROL, toolsListSha256=tools_sha, candidatesSha256=sha('candidates-v1.jsonl'), shardsSha256=sha('shards-v1.json'), policySha256=sha('cv2-05f-policy.json'),
                  calibrationSha256=sha('calibration-v1.json'), excludedFamiliesSha256=sha('excluded-families.json'), siblingOfSeededSha256=sha('sibling_of_seeded.json'),
-                 workerImage=base.WORKER, blenderImage=base.BLENDER, concurrency=concurrency, blkio=bool(blkio), inputs=inputs)
+                 workerImage=WORKER_IMAGE_ID, workerIdentity=identity, blenderImage=base.BLENDER, concurrency=concurrency, blkio=bool(blkio), inputs=inputs)
     base.new_file(control / 'control.json', encode(value))
     return dict(sha256=digest(base.read(control / 'control.json')))
 

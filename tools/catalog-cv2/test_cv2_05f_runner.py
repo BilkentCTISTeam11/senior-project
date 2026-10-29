@@ -537,7 +537,7 @@ class Misc(WorldCase):
         self.assertIsNone(info['final_v1'])
         result = runner.preflight(self.w.base, self.w.tools_sha, execute=ctx.execute)
         self.assertTrue(result['success'])
-        self.assertEqual(result['worker'], dict(image=runner.WORKER_IMAGE_ID, revision='e1190a9fed86', glbSha256=base.WORKER_SHA, exports=9))
+        self.assertEqual(result['worker'], dict(image=runner.WORKER_IMAGE_ID, revision='e1190a9fed86', glbSha256=base.WORKER_SHA, exports=9, runtime=dict(node='22.0.0', v8='12.4', openssl='3.0.0')))
         class WrongImage(kit.FakeDocker):
             def __call__(self, argv, **kw):
                 if argv[:3] == ['docker', 'image', 'inspect']:
@@ -703,7 +703,7 @@ class ReplacementWorkerImage(WorldCase):
         # the pinned 05a7 runner bytes and A's receipt pin are unchanged
         self.assertEqual(base.digest((HERE / 'run-cv2-05a7.py').read_bytes()), runner.BASE05A7_SHA)
         self.assertEqual(runner.ORIG_TOOLS['keyif-a01-runtime.json'], '5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84')
-        self.assertNotIn(OLD_ID, (HERE / 'run-cv2-05f.py').read_text().replace(OLD_ID, '', 1))  # the old id appears once: the lineage constant
+        self.assertNotIn(OLD_ID, (HERE / 'run-cv2-05f.py').read_text())  # the runner never spells the old id; RECEIPT_IMAGE_ID is taken from the pinned 05a7 module
 
     def test_every_container_runs_by_the_full_rebuild_id_never_by_tag_or_old_id(self):
         ctx = self.w.full()
@@ -716,10 +716,18 @@ class ReplacementWorkerImage(WorldCase):
         writable = self.w.base / 'argv-out'
         writable.mkdir(exist_ok=True)
         inputs = [self.w.base / 'control-v1/candidates-v1.jsonl']
-        for bad in ('renoda/cv2-05f-runtime:e1190a9-rebuild', 'sha256:short'):
+        # Y2: the guard compares with the module constant, so a stray assignment to base.WORKER (even to a well-formed foreign id) is refused
+        for bad in ('renoda/cv2-05f-runtime:e1190a9-rebuild', 'sha256:short', 'sha256:' + '1' * 64):
             with unittest.mock.patch.object(base, 'WORKER', bad):
                 with self.assertRaisesRegex(ValueError, 'container_image_not_a_pinned_id'):
                     base.container_argv(ctx.tools, writable, inputs, 'node', ['x.mjs'], roots=ctx.roots)
+
+    def test_blender_containers_are_allowed_by_their_pinned_id(self):
+        ctx = self.w.full()
+        writable = self.w.base / 'argv-out2'
+        writable.mkdir(exist_ok=True)
+        argv, _, _ = base.container_argv(ctx.tools, writable, [], 'blender', ['x.py'], roots=ctx.roots)
+        self.assertEqual(argv[argv.index('--entrypoint') + 2], base.BLENDER)
 
     def test_preflight_reports_the_verified_worker_facts_and_probes_hardened(self):
         docker = kit.FakeDocker(self.w)
@@ -776,6 +784,66 @@ class ReplacementWorkerImage(WorldCase):
         with unittest.mock.patch.object(runner, 'RECEIPT_IMAGE_ID', NEW_ID):  # a receipt that names the new id is NOT what A's tools accept
             with self.assertRaisesRegex(ValueError, 'runtime_identity'):
                 self.preflight(kit.FakeDocker(self.w))
+
+    def test_probe_script_really_runs_under_node_and_hashes_before_importing(self):
+        module = self.w.root / 'probe-module.mjs'
+        module.write_text("export const b = 1;\nexport const a = 2;\nconsole.log('noise from the module');\n")
+        done = subprocess.run(['node', '-e', runner.probe_script(str(module))], check=True, capture_output=True, timeout=60)
+        lines = done.stdout.decode().strip().splitlines()
+        facts = json.loads(lines[-1])
+        self.assertEqual(facts['sha256'], kit.sha(module.read_bytes()))
+        self.assertEqual(facts['exports'], ['a', 'b'])
+        self.assertIn('node', facts['versions'])
+        self.assertEqual(lines[0], 'noise from the module')   # the module ran only after the hash was taken; the verdict is the LAST line
+        # a module that tampers with fs.readFileSync after the hash cannot change the hash already taken
+        module.write_text("import fs from 'node:fs';\nfs.readFileSync = () => Buffer.from('lie');\nexport const a = 1;\n")
+        done = subprocess.run(['node', '-e', runner.probe_script(str(module))], check=True, capture_output=True, timeout=60)
+        self.assertEqual(json.loads(done.stdout.decode().strip().splitlines()[-1])['sha256'], kit.sha(module.read_bytes()))
+
+    def test_default_probe_script_names_the_pinned_module(self):
+        self.assertEqual(runner.PROBE_SCRIPT, runner.probe_script(base.WORKER_MODULE))
+        self.assertIn(json.dumps(base.WORKER_MODULE), runner.PROBE_SCRIPT)
+
+    def test_a_timed_out_probe_container_is_stopped_and_killed(self):
+        class Hang(kit.FakeDocker):
+            def __call__(self, argv, **kw):
+                if argv[:2] == ['docker', 'run']:
+                    self.calls.append((list(argv), kw.get('timeout')))
+                    raise subprocess.TimeoutExpired(argv, kw.get('timeout'))
+                return super().__call__(argv, **kw)
+        docker = Hang(self.w)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.preflight(docker)
+        run = next(a for a, _ in docker.calls if a[:2] == ['docker', 'run'])
+        name = run[run.index('--name') + 1]
+        self.assertTrue(name.startswith('cv2-05f-probe-'))
+        later = [a for a, _ in docker.calls if a[:2] in (['docker', 'stop'], ['docker', 'kill'])]
+        self.assertEqual(later, [['docker', 'stop', '--time', '5', name], ['docker', 'kill', name]])
+
+    def test_control_is_written_only_after_the_worker_identity_passed_and_records_it(self):
+        self.w.select()
+        docker = kit.FakeDocker(self.w)
+        docker.revision = 'wrong'
+        control = self.w.base / 'control-v1/control.json'
+        with self.assertRaisesRegex(ValueError, 'worker_revision_label_mismatch'):
+            runner.make_control(self.w.base, self.w.tools_sha, 2, False, {}, execute=docker)
+        self.assertFalse(control.exists())
+        self.w.finish_control(2)
+        value = json.loads(control.read_text())
+        self.assertEqual(value['workerIdentity'], dict(image=NEW_ID, revision='e1190a9fed86', glbSha256=base.WORKER_SHA, exports=9, runtime=dict(node='22.0.0', v8='12.4', openssl='3.0.0')))
+
+    def test_stages_refuse_a_control_without_the_attested_worker_identity(self):
+        self.w.full()
+        control = self.w.base / 'control-v1/control.json'
+        good = json.loads(control.read_text())
+        for mutate in (lambda v: v.pop('workerIdentity'), lambda v: v['workerIdentity'].update(revision='7f7b5ede87c6'),
+                       lambda v: v['workerIdentity'].update(glbSha256='0' * 64), lambda v: v['workerIdentity'].update(exports=8), lambda v: v['workerIdentity'].update(image=OLD_ID)):
+            bad = copy.deepcopy(good)
+            mutate(bad)
+            raw = base.encode(bad)
+            control.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, 'worker_identity_not_attested'):
+                runner.Ctx(self.w.base, self.w.tools_sha, control, kit.sha(raw), execute=kit.FakeDocker(self.w))
 
     def test_probe_script_reads_the_pinned_module_and_prints_sha_and_sorted_exports(self):
         self.assertIn(base.WORKER_MODULE, runner.PROBE_SCRIPT)
