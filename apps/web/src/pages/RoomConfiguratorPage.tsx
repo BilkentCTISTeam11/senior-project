@@ -29,7 +29,12 @@ import { cn } from '../lib/cn';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { toErrorText } from '../lib/errorText';
 import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
-import { currentStructures, type DraftStructures } from '../rooms/aiDraft';
+import {
+  aiOpeningId,
+  currentStructures,
+  keepFittingAiOpenings,
+  type DraftStructures,
+} from '../rooms/aiDraft';
 import {
   type AiRoomDraftResponse,
   type OpeningInput,
@@ -105,6 +110,8 @@ export function RoomConfiguratorPage() {
   // AI-05: columns and interior walls of the last draft. They have no editor here; they are carried along
   // while the geometry changes and sent on save (see `currentStructures`).
   const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(null);
+  // A draft request is running: the form is locked so its answer can never overwrite edits made meanwhile.
+  const [aiPending, setAiPending] = useState(false);
   const formSignature = JSON.stringify([
     mode,
     name,
@@ -165,7 +172,7 @@ export function RoomConfiguratorPage() {
     const body = draft.body;
     const openings: RoomOpening[] = body.openings.map((opening, index) => ({
       ...opening,
-      id: `ai-open-${index + 1}`,
+      id: aiOpeningId(index),
     }));
     const next = {
       name: body.name,
@@ -285,7 +292,8 @@ export function RoomConfiguratorPage() {
     const endpoint = (selectedEdge + 1) % next.length;
     next[endpoint] = [wall.start[0] + wall.dir[0] * value, wall.start[1] + wall.dir[1] * value];
     setPoints(next);
-    setFreeformOpenings([]);
+    // AI openings that still fit survive (a draft can carry several); anything else resets as before.
+    setFreeformOpenings((current) => keepFittingAiOpenings(current, wallsOf(next)));
     setServerEdges([]);
   };
 
@@ -411,8 +419,17 @@ export function RoomConfiguratorPage() {
           onApply={applyDraft}
           structures={structureState.items}
           droppedStructures={structureState.dropped}
+          hiddenStructures={structureState.hidden}
+          structuresMode={draftStructures?.mode ?? mode}
+          onPendingChange={setAiPending}
         />
       )}
+      <fieldset
+        disabled={aiPending}
+        inert={aiPending}
+        aria-busy={aiPending}
+        className="m-0 min-w-0 border-0 p-0"
+      >
       <div
         className="mb-4 flex gap-2"
         role="tablist"
@@ -587,9 +604,10 @@ export function RoomConfiguratorPage() {
           ) : null}
         </div>
       </div>
+      </fieldset>
 
       <div className="sticky bottom-3 z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
-        <Button block loading={busy} onClick={() => void save()}>
+        <Button block loading={busy} disabled={aiPending} onClick={() => void save()}>
           {t('rooms.configurator.save')}
         </Button>
       </div>
@@ -679,10 +697,14 @@ function OpeningEditors({
         itemIndex === index ? { ...opening, ...patch } : opening,
       ),
     );
-  const hasWindow = openings.some((opening) => opening.type === 'WINDOW');
+  const windowCount = openings.filter((opening) => opening.type === 'WINDOW').length;
+  const hasWindow = windowCount > 0;
   const toggleWindow = () => {
-    if (hasWindow) setOpenings(openings.filter((opening) => opening.type !== 'WINDOW'));
-    else {
+    if (hasWindow) {
+      // One tap removes one window (the last), so an AI draft with several windows does not lose them all at once.
+      const last = openings.map((opening) => opening.type).lastIndexOf('WINDOW');
+      setOpenings(openings.filter((_, itemIndex) => itemIndex !== last));
+    } else {
       const wall = walls[2] ?? walls[0];
       if (!wall) return;
       const width = Math.min(1.2, Math.max(0.3, wall.length - 0.1));
@@ -715,7 +737,7 @@ function OpeningEditors({
           <div key={opening.id} className="space-y-3 rounded-xl border border-ink-200 p-3">
             <div className="flex items-center justify-between">
               <p className="font-medium">{t(`rooms.openings.${opening.type}`)}</p>
-              {embedded && (
+              {(embedded || (allowWindowToggle && opening.type === 'WINDOW' && windowCount > 1)) && (
                 <button
                   type="button"
                   aria-label={t('rooms.openings.remove')}

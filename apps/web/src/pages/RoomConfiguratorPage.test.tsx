@@ -151,7 +151,7 @@ const textbox = () => container.querySelector<HTMLTextAreaElement>('textarea')!;
 const buttonByText = (text: string) =>
   [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
 const inputByLabel = (label: string) => {
-  const l = [...container.querySelectorAll('label')].find((x) => x.textContent === label)!;
+  const l = [...container.querySelectorAll('label')].find((x) => x.textContent?.startsWith(label))!;
   return document.getElementById(l.htmlFor) as HTMLInputElement;
 };
 const click = async (element: Element) => {
@@ -405,4 +405,200 @@ it('renders the English strings', async () => {
   await flush();
   expect(container.querySelector('[role="alert"]')!.textContent).toContain("used today's room drafts");
   expect(JSON.parse(String(calls('POST /rooms/ai/draft')[0]![1]!.body)).locale).toBe('en');
+});
+
+// ---- AI-04/05 web review fixes (W1-W4) ----
+
+/** A request that stays open until `release` is called. */
+const gate = () => {
+  let release!: (response: Response) => void;
+  const promise = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+};
+const windowCards = () => [...container.querySelectorAll('p.font-medium')].filter((p) => p.textContent === 'Pencere');
+
+it('W1: retry re-asks before overwriting edits and sends the current text', async () => {
+  routes['POST /rooms/ai/draft'] = () => aiError(429, 'AI_BUSY');
+  await mount();
+  await askAi('eski tarif');
+  await setValue(inputByLabel('Oda adı'), 'Benim odam');
+  await setValue(textbox(), 'yeni tarif 4x5');
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  const retry = () =>
+    [...container.querySelectorAll('[data-testid="ai-room-draft"] [role="alert"] button')].find(
+      (b) => b.textContent === 'Tekrar dene',
+    )!;
+  await click(retry());
+  await flush();
+  // Edits exist: the overwrite question comes first, nothing was sent yet (only the first failed call).
+  expect(calls('POST /rooms/ai/draft')).toHaveLength(1);
+  expect(container.textContent).toContain('değişikliklerin üzerine yazılacak');
+  expect(inputByLabel('Oda adı').value).toBe('Benim odam');
+  await click(buttonByText('Üzerine yaz'));
+  await flush();
+  const requests = calls('POST /rooms/ai/draft').map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { text: string });
+  expect(requests.map((r) => r.text)).toEqual(['eski tarif', 'yeni tarif 4x5']);
+  expect(inputByLabel('Oda adı').value).toBe('Salon');
+});
+
+it('W1: retry with an untouched form and an edited text goes straight out with the new text; invalid text disables it', async () => {
+  routes['POST /rooms/ai/draft'] = () => aiError(504, 'AI_TIMEOUT');
+  await mount();
+  await askAi('eski tarif');
+  const retry = () =>
+    [...container.querySelectorAll('[data-testid="ai-room-draft"] [role="alert"] button')].find(
+      (b) => b.textContent === 'Tekrar dene',
+    ) as HTMLButtonElement;
+  await setValue(textbox(), 'ab');
+  expect(retry().disabled).toBe(true);
+  await setValue(textbox(), 'daha iyi tarif');
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  await click(retry());
+  await flush();
+  const requests = calls('POST /rooms/ai/draft').map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { text: string });
+  expect(requests.map((r) => r.text)).toEqual(['eski tarif', 'daha iyi tarif']);
+  expect(inputByLabel('Oda adı').value).toBe('Salon');
+});
+
+it('W2: the form is locked while a draft is pending, so the answer cannot overwrite later edits', async () => {
+  const pending = gate();
+  routes['POST /rooms/ai/draft'] = () => pending.promise as unknown as Response;
+  await mount();
+  await setValue(textbox(), '4x5 salon');
+  await click(buttonByText('AI ile doldur'));
+  await flush();
+  const fieldset = container.querySelector('fieldset')!;
+  expect(fieldset.disabled).toBe(true);
+  expect(fieldset.hasAttribute('inert')).toBe(true);
+  expect(inputByLabel('Oda adı').matches(':disabled')).toBe(true);
+  expect(inputByLabel('Genişlik (cm)').matches(':disabled')).toBe(true);
+  expect(container.querySelector<HTMLButtonElement>('[role="tab"]')!.matches(':disabled')).toBe(true);
+  expect(textbox().disabled).toBe(true);
+  expect(buttonByText('Kaydet ve düzenleyiciyi aç').disabled).toBe(true);
+
+  await act(async () => {
+    pending.release(json(rectDraft()));
+  });
+  await flush();
+  expect(container.querySelector('fieldset')!.disabled).toBe(false);
+  expect(container.querySelector('fieldset')!.hasAttribute('inert')).toBe(false);
+  expect(inputByLabel('Oda adı').value).toBe('Salon');
+  expect(textbox().disabled).toBe(false);
+});
+
+it('W2: the form unlocks again when the request fails', async () => {
+  const pending = gate();
+  routes['POST /rooms/ai/draft'] = () => pending.promise as unknown as Response;
+  await mount();
+  await askAi();
+  expect(container.querySelector('fieldset')!.disabled).toBe(true);
+  await act(async () => {
+    pending.release(aiError(503, 'AI_UNAVAILABLE'));
+  });
+  await flush();
+  expect(container.querySelector('fieldset')!.disabled).toBe(false);
+});
+
+it('W3: switching mode marks the draft structures as not applied and says so; switching back restores them', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft([column, partition]));
+  routes['POST /rooms/polygon'] = () => json({ id: 'room-2', name: 'Salon' }, 201);
+  await mount();
+  await askAi();
+  expect(container.querySelector('[data-testid="ai-room-draft-hidden"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ai-room-draft-structures"]')!.textContent).toContain('1 kolon');
+
+  const tab = (label: string) => [...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.startsWith(label))!;
+  await click(tab('Serbest çizim'));
+  const hidden = container.querySelector('[data-testid="ai-room-draft-hidden"]')!;
+  expect(hidden.textContent).toContain('2 kolon veya bölme duvarı');
+  expect(hidden.textContent).toContain('“Dikdörtgen (hızlı)” modunda');
+  expect(hidden.textContent).toContain('kaydedilmeyecek');
+  expect(container.querySelector('[data-testid="ai-room-draft-structures"]')).toBeNull();
+
+  await click(tab('Dikdörtgen'));
+  expect(container.querySelector('[data-testid="ai-room-draft-hidden"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ai-room-draft-structures"]')!.textContent).toContain('1 kolon');
+});
+
+const windowedPolygon: AiRoomDraftResponse = {
+  ...polygonDraft,
+  draft: {
+    kind: 'POLYGON',
+    body: {
+      name: 'L oda',
+      ceilingHeight: 2.5,
+      floorPolygon: lShape,
+      openings: [
+        { wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 2, swing: 'INWARD_LEFT' },
+        { wallIndex: 0, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 3.5, swing: 'NONE' },
+        { wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 0.3, swing: 'NONE' },
+      ],
+    },
+  },
+};
+
+it('W4: editing one edge length keeps AI openings that still fit and drops the one that no longer does', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(windowedPolygon);
+  routes['POST /rooms/polygon'] = () => json({ id: 'room-2', name: 'L oda' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-2' }, 201);
+  await mount();
+  await askAi();
+  expect(container.querySelectorAll('[aria-label="Açıklığı kaldır"]')).toHaveLength(3);
+
+  const dimension = [...container.querySelectorAll('svg text')].find((x) => /^5[.,]00/.test(x.textContent ?? ''))!;
+  await act(async () => {
+    dimension.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  const input = inputByLabel('1. duvar uzunluğu (cm)');
+  await setValue(input, '400');
+  await act(async () => {
+    input.focus();
+    input.blur();
+  });
+  // The 3.5 m window on the shortened wall no longer fits; door and the window on another wall stay.
+  expect(container.querySelectorAll('[aria-label="Açıklığı kaldır"]')).toHaveLength(2);
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  const body = JSON.parse(String(calls('POST /rooms/polygon')[0]![1]!.body)) as {
+    floorPolygon: number[][];
+    openings: { wallIndex: number; type: string }[];
+  };
+  expect(body.floorPolygon[1]).toEqual([4, 0]);
+  expect(body.openings.map((o) => [o.wallIndex, o.type])).toEqual([
+    [0, 'DOOR'],
+    [2, 'WINDOW'],
+  ]);
+});
+
+it('W4: "Pencereyi kaldır" removes one window at a time and each window card can be removed alone', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  await mount();
+  await askAi();
+  expect(windowCards()).toHaveLength(2);
+  // With several windows each card gets its own remove button.
+  expect(container.querySelectorAll('[aria-label="Açıklığı kaldır"]')).toHaveLength(2);
+  await click(container.querySelector('[aria-label="Açıklığı kaldır"]')!);
+  expect(windowCards()).toHaveLength(1);
+  // A single window: no per-card button, the toggle behaves as before.
+  expect(container.querySelector('[aria-label="Açıklığı kaldır"]')).toBeNull();
+  await click(buttonByText('Pencereyi kaldır'));
+  expect(windowCards()).toHaveLength(0);
+  expect(buttonByText('Pencere ekle')).toBeDefined();
+
+});
+
+it('W4: the toggle drops only the last of several windows', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  await mount();
+  await askAi();
+  await click(buttonByText('Pencereyi kaldır'));
+  expect(windowCards()).toHaveLength(1);
+  const offsets = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')]
+    .filter((x) => x.min === '0')
+    .map((x) => x.value);
+  // The first window (offset 50 cm) is the one that stays.
+  expect(offsets).toContain('50');
+  expect(offsets).not.toContain('230');
 });

@@ -27,6 +27,12 @@ interface AiRoomDraftCardProps {
   /** Structures still valid in the configurator (read-only here) and how many were left out after a geometry edit. */
   structures: RoomStructure[];
   droppedStructures: number;
+  /** Structures of the draft that are not applied right now (other configurator mode, room not closed). */
+  hiddenStructures?: number;
+  /** The configurator mode the draft's structures belong to. */
+  structuresMode?: 'quick' | 'freeform';
+  /** Tells the page a request is running, so it can lock the form until the answer is in. */
+  onPendingChange?: (pending: boolean) => void;
 }
 
 /** AI-05: describe the room in a sentence; the server answers with a draft that pre-fills the configurator. */
@@ -36,6 +42,9 @@ export function AiRoomDraftCard({
   onApply,
   structures,
   droppedStructures,
+  hiddenStructures = 0,
+  structuresMode = 'quick',
+  onPendingChange,
 }: AiRoomDraftCardProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'tr';
@@ -44,12 +53,16 @@ export function AiRoomDraftCard({
   const [text, setText] = useState('');
   const [units, setUnits] = useState<Units>('');
   const [confirming, setConfirming] = useState(false);
-  const [failure, setFailure] = useState<AiDraftErrorView & { request: AiRoomDraftInput }>();
+  const [failure, setFailure] = useState<AiDraftErrorView>();
   const [result, setResult] = useState<AiRoomDraftResponse>();
 
   useEffect(() => {
     if (autoFocus) textRef.current?.focus();
   }, [autoFocus]);
+
+  useEffect(() => {
+    onPendingChange?.(draft.isPending);
+  }, [draft.isPending, onPendingChange]);
 
   const trimmed = text.trim();
   const validLength = trimmed.length >= AI_TEXT_MIN && trimmed.length <= AI_TEXT_MAX;
@@ -62,7 +75,7 @@ export function AiRoomDraftCard({
       setResult(response);
       onApply(response);
     } catch (error) {
-      setFailure({ ...aiDraftError(t, error), request: input });
+      setFailure(aiDraftError(t, error));
     }
   };
 
@@ -93,6 +106,7 @@ export function AiRoomDraftCard({
           maxLength={AI_TEXT_MAX}
           rows={3}
           value={text}
+          disabled={draft.isPending}
           onChange={(event) => {
             setText(event.target.value);
             setConfirming(false);
@@ -105,6 +119,7 @@ export function AiRoomDraftCard({
           className="w-full min-[420px]:w-44"
           label={t('rooms.ai.unitsLabel')}
           value={units}
+          disabled={draft.isPending}
           onChange={(event) => setUnits(event.target.value as Units)}
         >
           <option value="">{t('rooms.ai.unitsAuto')}</option>
@@ -153,7 +168,8 @@ export function AiRoomDraftCard({
               variant="secondary"
               className="mt-3"
               loading={draft.isPending}
-              onClick={() => void send(failure.request)}
+              disabled={!validLength}
+              onClick={submit}
             >
               {t('rooms.ai.retry')}
             </Button>
@@ -182,6 +198,16 @@ export function AiRoomDraftCard({
             )}
           />
           <NoticeList title={t('rooms.ai.notesTitle')} items={result.notes} />
+          {hiddenStructures > 0 && (
+            <div data-testid="ai-room-draft-hidden">
+              <Alert tone="warning">
+                {t('rooms.ai.structures.hidden', {
+                  count: hiddenStructures,
+                  mode: t(`rooms.configurator.${structuresMode}`),
+                })}
+              </Alert>
+            </div>
+          )}
           {(structures.length > 0 || droppedStructures > 0) && (
             <div data-testid="ai-room-draft-structures">
               {structures.length > 0 && (

@@ -2626,7 +2626,9 @@
         "wall_other": "{{count}} bölme duvarı",
         "hint": "Oda oluşturulduktan sonra editörde düzenlenir.",
         "dropped_one": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı.",
-        "dropped_other": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı."
+        "dropped_other": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı.",
+        "hidden_one": "Taslaktaki {{count}} kolon veya bölme duvarı yalnızca “{{mode}}” modunda ve tamamlanmış bir odayla kaydedilir; şu an kaydedilmeyecek. O moda dönersen geri gelir.",
+        "hidden_other": "Taslaktaki {{count}} kolon veya bölme duvarı yalnızca “{{mode}}” modunda ve tamamlanmış bir odayla kaydedilir; şu an kaydedilmeyecek. O moda dönersen geri gelir."
       },
       "structureKinds": {
         "COLUMN": "kolon",

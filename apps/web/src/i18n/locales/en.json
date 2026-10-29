@@ -2626,7 +2626,9 @@
         "wall_other": "{{count}} partition walls",
         "hint": "They can be edited in the editor once the room is created.",
         "dropped_one": "{{count}} column or partition wall no longer fits after your change and was removed.",
-        "dropped_other": "{{count}} columns or partition walls no longer fit after your change and were removed."
+        "dropped_other": "{{count}} columns or partition walls no longer fit after your change and were removed.",
+        "hidden_one": "{{count}} column or partition wall from the draft is only saved in “{{mode}}” mode with a finished room, so it will not be saved right now. Switch back and it returns.",
+        "hidden_other": "{{count}} columns or partition walls from the draft are only saved in “{{mode}}” mode with a finished room, so they will not be saved right now. Switch back and they return."
       },
       "structureKinds": {
         "COLUMN": "column",

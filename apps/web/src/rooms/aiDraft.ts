@@ -6,6 +6,24 @@ import { type AiDraftNotice } from './rooms.api';
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
+/** Ids of openings that came from an AI draft (`ai-open-<n>`); the configurator treats them more carefully. */
+export const AI_OPENING_PREFIX = 'ai-open-';
+export const aiOpeningId = (index: number) => `${AI_OPENING_PREFIX}${index + 1}`;
+export const isAiOpening = (opening: RoomOpening) => opening.id.startsWith(AI_OPENING_PREFIX);
+
+/**
+ * After one polygon edge was resized: AI openings that still fit their wall stay, everything else is cleared
+ * as before (non-AI openings keep the existing "reset on geometry edit" behaviour). Walls that did not move
+ * are untouched, so only the two walls next to the moved corner need the length check.
+ */
+export function keepFittingAiOpenings(openings: RoomOpening[], walls: { index: number; length: number }[]): RoomOpening[] {
+  return openings.filter((opening) => {
+    if (!isAiOpening(opening)) return false;
+    const wall = walls[opening.wallIndex];
+    return !!wall && opening.offset + opening.width <= wall.length + 1e-6;
+  });
+}
+
 export const AI_TEXT_MAX = 800;
 export const AI_TEXT_MIN = 3;
 
@@ -100,24 +118,27 @@ const samePolygon = (a: readonly Vec2[], b: readonly Vec2[]) =>
  * The draft's structures against the room as it is now. The configurator cannot edit them, so when the user
  * changes the geometry they are carried along (`reanchorStructures`) and checked again (`validateStructures`);
  * a structure that no longer fits (outside the room, blocking an opening or a door swing) is left out and
- * counted in `dropped`. Always derived from the untouched draft, so a half-typed width does not lose them for good.
+ * counted in `dropped`; `hidden` counts structures not applied because the mode or room shape changed. Always derived from the untouched draft, so a half-typed width does not lose them for good.
  */
 export function currentStructures(
   base: DraftStructures | null,
   mode: 'quick' | 'freeform',
   polygon: Vec2[] | null,
   openings: RoomOpening[],
-): { items: RoomStructure[]; dropped: number } {
-  if (!base || base.items.length === 0 || base.mode !== mode || !polygon || polygon.length < 3) {
-    return { items: [], dropped: 0 };
+): { items: RoomStructure[]; dropped: number; hidden: number } {
+  if (!base || base.items.length === 0) return { items: [], dropped: 0, hidden: 0 };
+  // Not silent: the draft's structures only apply in the mode it filled and on a closed room. Elsewhere they are
+  // kept (switching back restores them) but not saved, and the card says so via `hidden`.
+  if (base.mode !== mode || !polygon || polygon.length < 3) {
+    return { items: [], dropped: 0, hidden: base.items.length };
   }
   const moved = samePolygon(base.polygon, polygon)
     ? base.items
     : reanchorStructures(base.items, base.polygon, polygon);
   const issues = validateStructures({ floorPolygon: polygon, openings, structures: moved });
-  if (issues.length === 0) return { items: moved, dropped: 0 };
+  if (issues.length === 0) return { items: moved, dropped: 0, hidden: 0 };
   const everything = issues.some((issue) => !issue.structureId);
   const bad = new Set(issues.map((issue) => issue.structureId));
   const items = everything ? [] : moved.filter((structure) => !bad.has(structure.id));
-  return { items, dropped: moved.length - items.length };
+  return { items, dropped: moved.length - items.length, hidden: 0 };
 }
