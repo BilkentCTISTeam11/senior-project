@@ -130,6 +130,27 @@ Notation: "HEAD" is M8, "theirs" is the M7 integration branch.
 7. Dev seed bucket policy: see the `seed/catalog.ts` row (shared, R2-tolerant `ensureBucket`).
 8. Migration data parity: new migration `20261029100000_capture_rules_align_v2` and runner scenario S6 (section 0).
 
+## 3b. Fixes after the independent review (`INTEG-M8-review.md`, CHANGES REQUIRED)
+
+1. **Replacing a scanned item (must-fix).** `replaceCaptured` required `product.anchorType === effectiveAnchor(object)`, while the catalogue offers
+   products by main's `allowsAnchor`. It now uses `allowedAnchorsOf(product).includes(anchor)` like main's `replaceItem`, and builds the item with the
+   scanned anchor (`buildPlacedItem(room, scene, { ...product, anchorType: anchor }, pose)`). A new pure function `capturedReplaceRefusal` (editor.store)
+   returns the reason as a translation key, in this order: not replaceable `common.error`, no model `editor.no3dModel`, bundle
+   `editor.surface.bundleRefused`, anchor not allowed `editor.replaceAnchorRefused`, quota `editor.placementLimit`, wall-mount `editor.mount.*`.
+   `CatalogSheet` shows that reason instead of the generic `common.error`.
+2. **Wall-mount rules on replacement.** For a WALL scan `capturedReplaceRefusal` calls `wallMountRefusal` with the product as is, like `addItem`
+   (`noWall` for a product wider than every wall: same reason as `addItem`) and like main's mount switch (`tooDeep`, `tooTall`, `needsVariant`). Consequence
+   worth knowing: a SURFACE-default *televizyon* product replacing a wall-mounted TV scan is refused with `editor.mount.needsVariant` (owner decision 2 of
+   CV2-12: a television with a visible stand is never hung without a stand-less variant); other categories with the same anchor shape (the test uses `tablo`)
+   replace fine. Tests in `editor.store.test.ts`: SURFACE-default product replaces a WALL scan (item anchor WALL, wall index set); anchor/quota/bundle/model/gone
+   reasons; `noWall` equals `addItem`'s reason; `tooDeep`; `needsVariant`. `capturedEdits.ui.test.tsx` now expects the distinct anchor notice.
+3. **Design-share copies of a CAPTURE room.** A copy keeps `source = CAPTURE` but has no scanned objects and no capture status, so its first geometry edit
+   queued capture checks (and could raise a "check" badge). `RoomsService.update` now only treats a CAPTURE room as checkable when it has a capture status
+   (every room created by `createCapture` has one from the start) or still holds scanned objects. Trade-off: a pre-M8 scan with no status and no scanned
+   objects is no longer re-checked on edit. Unit tests in `rooms.service.spec.ts` (copy: no job, no PENDING; pre-M8 scan with objects: still checked); the
+   shared `record` fixture of that spec now models a normal M8 capture room (`VALIDATED`).
+4. Formatting slip in `capture.e2e.ts` fixed by hand (only those lines, not the whole file).
+
 ## 4. Commands and results
 
 Environment: scratch databases `keyif_integ_m8*` in `keyif-postgres-1` (role keyif), Redis DB 14, bucket `keyif-integ-m8` in `keyif-s3-1`, `.env` written
@@ -143,12 +164,12 @@ from the CI step with those values (API 3141 / web 5311 only configured; the e2e
 | `pnpm build` (all workspaces) | exit 0 |
 | `pnpm lint` (`eslint . --max-warnings 0`) | exit 0 |
 | `pnpm typecheck` (all workspaces, web incl. e2e config) | exit 0 |
-| `pnpm test` (unit) | exit 0. api-client 13, scene-schema 137 (9 files), scene-engine 622 (36), catalog-manifest 255 (+4 skipped), api 462 (44 files), web 936 (+1 skipped, 92 files), worker 397 (+3 skipped, 32 files + 1 skipped file), mobile jest 1173 (+1 todo, 80 suites); jobs has no tests |
+| `pnpm test` (unit) | exit 0 (re-run after the review fixes). api-client 13, scene-schema 137 (9 files), scene-engine 622 (36), catalog-manifest 255 (+4 skipped), api 464 (44 files), web 940 (+1 skipped, 92 files), worker 397 (+3 skipped, 32 files + 1 skipped file), mobile jest 1173 (+1 todo, 80 suites); jobs has no tests |
 | `CHAIN_BASE_REF=integrate/mobile-m7 pnpm --filter @keyif/api test:migration-chain` (also with `origin/main`) | S1 empty to head PASS (42), S3 row-level contract PASS (35), S2 base to head PASS (37 to 42, resp. 36 to 42; fixtures unchanged), **S6 data parity PASS (207 rows identical)**, S2b SKIP (retired), S4 drift PASS, S5 base migrations immutable PASS (37, resp. 36 untouched) |
 | `pnpm db:deploy` on `keyif_integ_m8_e2e` | all 42 applied |
 | `pnpm --filter @keyif/api-client check` | clean (after the DTO commit) |
 | `pnpm seed` | ok (114 categories, 45 products, 40 3D assets, 85 S3 objects, 6 room templates) |
-| `pnpm --filter @keyif/worker dev` in the background + `pnpm --filter @keyif/api test:e2e` | 45 files, 396 passed, 1 skipped (the `TRUNCATE categories` case, which only runs on `keyif_mobile_e2e`), after the alignment migration and the two new opening-id assertions. Earlier runs: the recess suites refuse a database not ending in `_e2e` (so the e2e database is `keyif_integ_m8_e2e`), and two real failures (`capture.e2e` client opening id, `capture-categories.e2e` old tree), both fixed above |
+| `pnpm --filter @keyif/worker dev` in the background + `pnpm --filter @keyif/api test:e2e` | 45 files, 396 passed, 1 skipped (the `TRUNCATE categories` case, which only runs on `keyif_mobile_e2e`), after the alignment migration, the two new opening-id assertions and the review fixes (run again after them). Earlier runs: the recess suites refuse a database not ending in `_e2e` (so the e2e database is `keyif_integ_m8_e2e`), and two real failures (`capture.e2e` client opening id, `capture-categories.e2e` old tree), both fixed above |
 | mobile bundle: `. apps/mobile/.env.example; expo export --platform all` | ios (hbc 10 MB), android (hbc 10 MB), web (7.1 MB) exported |
 
 ## 5. Migration order check
@@ -176,9 +197,10 @@ from the CI step with those values (API 3141 / web 5311 only configured; the e2e
 - Web Playwright e2e (`apps/web/e2e`, `apps/mobile/e2e/web`), mobile native builds, Maestro and k6 are not part of CI and were not run. The mobile native
   modules (RoomPlan capture, Object Capture, AR Quick Look) were not built; `RoomCaptureHost.swift` was merged by hand (one hunk) and never compiled.
   The Swift detector guard script/test (`DetectorReleaseGuard.sh`, Python test) were not run.
+- Finding 3 of the review (M8-20 against real live data, not only a migrations-only base) is handled by the coordinator as a rehearsal on a restored backup.
 - Editor behaviour of the combination (captured objects with main's surface pick, recess, shared read-only view, structure moves) is covered only by unit
-  tests; nobody opened the merged editor in a browser. Replacing a captured object places the new item with M8's `buildPlacedItem` (the scan's own pose),
-  not through main's wall-mount refusal and default-height rules in `addItem`.
+  tests; nobody opened the merged editor in a browser. Replacing a captured object places the new item with M8's `buildPlacedItem` (the scan's own pose and height) but is now
+  gated by main's wall-mount refusal; main's default wall-mount height from `addItem` is not applied.
 - Shared designs: `copyDocument` empties `capturedObjects` while the design scene keeps its `capturedEdits`; M8 loads stale edit links gracefully (its tests),
   but a copied design's edits point at objects that no longer exist. Not exercised end to end.
 - `usdz-backfill.ts` and the other M7 notes of `INTEG-M7-review.md` (findings 2-6) apply unchanged.
