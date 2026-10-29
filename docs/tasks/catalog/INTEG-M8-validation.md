@@ -6,34 +6,34 @@ first at `33e7d4f` (the tip when this work started), then again at `b1a211c` aft
 (Object Capture picker lists only OBJECT products) and `INTEG-M7-review.md`. The second merge was conflict-free.
 Nothing was pushed and no PR was opened. `feature/mobile-m8` and `integrate/mobile-m7` were not modified.
 
-## 0. Read this first: one open decision (migration order changes seed data)
+## 0. Migration order changed seed data: found and fixed (owner decision applied)
 
-Schema-wise the migration chain is valid (section 5). Data-wise it is **order dependent** and I stopped short of changing it:
+Schema-wise the migration chain was valid from the start. Data-wise it was **order dependent**:
 
-- `20261013150000_capture_categories` (M8-20) inserts categories and `category_placement_rules` rows (create-only, `ON CONFLICT DO NOTHING`,
-  `NOT EXISTS` guards) and sorts **before** the catalogue v2 migrations (`20261022100000` ... `20261028160000`).
-- On a database that is already at the M7 integration state (live path) it is a no-op: categories and rules are identical to a database that
-  never had it (verified, section 5).
-- On an **empty database** (CI, dev, every new environment) it runs first, so its placement-rule rows exist before the v2 placement migrations,
-  which are create-only and keep them. Eight rule rows then differ from the live-path result:
+- `20261013150000_capture_categories` (M8-20) inserts categories and create-only `category_placement_rules` rows and sorts **before** the
+  catalogue v2 migrations. On a database already at the M7 integration state it is a no-op. On an **empty database** (CI, dev, new
+  environments) it ran first, the later v2 placement migrations kept its rows, and eight rule rows differed from the upgrade path
+  (full-row comparison; only `default_anchor` / `allowed_anchors` differ, the category tree itself was identical):
 
-  | category | live path (v2) | fresh database (M8-20 first) |
+  | category | upgraded database (v2) | fresh database before the fix (M8-20 first) |
   | --- | --- | --- |
-  | batarya | SURFACE | SURFACE, WALL |
-  | firin | FLOOR | FLOOR, WALL |
-  | klima | WALL | WALL, CEILING, FLOOR |
-  | klozet | FLOOR | FLOOR, WALL |
-  | kornis | WALL | WALL, CEILING |
-  | kurutma-makinesi | FLOOR | FLOOR, SURFACE |
-  | mikrodalga | SURFACE | SURFACE, WALL |
-  | televizyon | default SURFACE, allowed WALL+SURFACE | default WALL, allowed WALL+SURFACE |
+  | batarya | SURFACE / [SURFACE] | SURFACE / [SURFACE, WALL] |
+  | firin | FLOOR / [FLOOR] | FLOOR / [FLOOR, WALL] |
+  | klima | WALL / [WALL] | WALL / [WALL, CEILING, FLOOR] |
+  | klozet | FLOOR / [FLOOR] | FLOOR / [FLOOR, WALL] |
+  | kornis | WALL / [WALL] | WALL / [WALL, CEILING] |
+  | kurutma-makinesi | FLOOR / [FLOOR] | FLOOR / [FLOOR, SURFACE] |
+  | mikrodalga | SURFACE / [SURFACE] | SURFACE / [SURFACE, WALL] |
+  | televizyon | SURFACE / [WALL, SURFACE] | WALL / [WALL, SURFACE] |
 
-  The category tree itself (114 rows, names, parents, status) is identical on both paths. The dev seed (`seedPlacementRules`, `skipDuplicates`)
-  does not repair the eight rows. So a dev/CI database and a database upgraded in place disagree about how those eight categories may be mounted.
-- Nothing fails today because no test compares the two paths. The instruction was to stop instead of improvising a schema change, so the
-  migration is untouched. Options for the owner/architect: (a) turn `20261013150000_capture_categories` into a no-op (v2 supersedes it; it was never
-  deployed outside M8 dev databases, so the checksum change only matters there); (b) give it a timestamp after `20261028160000`;
-  (c) keep it and align v2's placement data to it. (a) is the smallest and removes the divergence.
+- Decision (coordinator): do not edit or rename the M8 migration (dev databases may have applied it); add a forward migration instead.
+  **`20261029100000_capture_rules_align_v2`** sorts after `20261028160000`, contains only `UPDATE`s (no DELETE/DROP), and moves exactly those
+  eight rows to the v2 values. Every update is guarded by the full M8-20 value (`default_fixture = 'NONE'`, `default_anchor` and the
+  allowed set in its stored order), so it changes nothing on an upgraded database and nothing on a row an admin has edited.
+- Proof: the migration chain runner has a new scenario **S6 data parity**: the S1 database (empty to head) and the S2 database (base to head) must hold
+  identical `categories` and `category_placement_rules` rows (by slug, without ids and timestamps, all other columns included); S6 also runs the
+  alignment SQL in a rolled-back transaction against a row set to the exact M8-20 value (must move) and one edited row (must stay). With the migration
+  removed, S6 fails and prints the eight rows; with it, it passes (207 rows identical) for bases `integrate/mobile-m7` and `origin/main`.
 
 ## 1. What each side brought
 
@@ -44,7 +44,7 @@ Schema-wise the migration chain is valid (section 5). Data-wise it is **order de
   room capture v2 (RoomPlan v2 contract, levels, structures, colours, objects with raw categories and manual marks, DEBUG probes/detector
   hooks), server-side room check (`RoomCaptureStatus`, report, worker `room-capture`), per-design captured edits and replacement in the web editor,
   proxy meshes for scanned items, capture categories (M8-20), consent text versions, and the catalogue A-track asset tooling (`tools/catalog-assets`,
-  `seed/proxy-meshes`, A-xx task docs). Four migrations (the fifth listed in the brief, `usdz_source_format`, is M7's and already on M7).
+  `seed/proxy-meshes`, A-xx task docs). Four migrations (the fifth listed in the brief, `usdz_source_format`, is M7's and already on M7), plus the alignment migration added here.
 - M8 has no root `AGENTS.md`/`CLAUDE.md`, so the working-agreement conflict of the M7 merge does not recur (main's root `AGENTS.md` stays).
   `docs/tasks/mobile/M7-WORKING-AGREEMENT.md` is inherited from M7 unchanged.
 
@@ -63,7 +63,7 @@ Notation: "HEAD" is M8, "theirs" is the M7 integration branch.
 | `apps/worker/src/db.ts` | M8's doc comment (it now also serves the room-capture worker); `usdzUrl` already merged |
 | `apps/worker/src/pipeline.ts` | theirs (imports `assertObjectAssetTarget`, `fullGlbObjectKey`); no M8 change was lost, tests pass |
 | `apps/api/src/admin/admin-product-moderation.service.ts` | theirs: main's SURFACE-aware checks already contain M8's "leaf category" rule |
-| `apps/api/src/rooms/dto/room.dto.ts` | imports of both; capture DTO keeps M8's fields. `CaptureRoomDto.openings` uses `OpeningInputDto` again (see section 3, item 5) |
+| `apps/api/src/rooms/dto/room.dto.ts` | imports of both; capture DTO keeps M8's fields. `CaptureRoomDto.openings` uses `OpeningInputDto` again (see section 3, item 5; a client opening id is ignored, never persisted) |
 | `apps/api/src/rooms/rooms.service.ts` (8 hunks) | `create(..., structures, capturedObjects = [], tx, surfaceColors?)`; `buildDocument(..., surfaceColors?, structureOpenings = [], dropOrphanOpenings = false)`; `update` passes both the colours and the structure openings; `createCapture` keeps M8's consent-version logic and passes `captureIds(raised/ceilingAreas/structures)`; `persistDocument(db, userId, name, document, pendingCapture = false)` sets `captureStatus: PENDING` only for newly captured rooms, so a design-share copy (`copyDocument`) of a capture room does not start in PENDING without a queued job; `view(room, count, includeReport)`; main's `buildStructureOpenings` and M8's `safeParse` + `surfaceColors` both in the document build |
 | `apps/api/prisma/seed/catalog.ts` | theirs (catalogue v2 seed). M8's changes to it are superseded: its category-name table (derived from `seed/catalog.json` in v2), its create-only placement rules (`category-placement.ts`, now unused and removed) and its local `ensureBucket`. The shared `src/storage/ensure-bucket.ts` (used by `importProxyMeshes`) is kept and made R2-tolerant like main's seed (a 501/`NotImplemented` on the bucket policy is logged, not fatal); its policy still allows `products/*` and `proxy-meshes/*` |
 | `seed/catalog.json` | theirs (v2 tree, 114 categories). M8's 77-category variant is superseded; M8's capture mapping is checked against it (section 3, item 3) |
@@ -115,7 +115,7 @@ Notation: "HEAD" is M8, "theirs" is the M7 integration branch.
 3. `CAPTURE_CATEGORY_SLUG` (scene-schema) pointed at two categories that catalogue v2 retires: `tables` -> `masa-sandalye` is now `masalar`,
    `office` -> `calisma-odasi` is now `ofis`. Every mapped slug now exists in the canonical seed (`capture-categories.spec.ts` checks it); a replacement
    started from a scanned table or office item would otherwise have opened an unknown branch. (`RETIRED_CATEGORY_SUCCESSORS` maps `calisma-odasi` to the desk
-   leaf for products; for the generic "office" capture group the top-level `ofis` is the closer parent. Owner may prefer otherwise.)
+   leaf for products; for the generic "office" capture group the top-level `ofis` is the closer parent.) Accepted by the coordinator.
 4. Tests that assumed M8-only behaviour and were adapted to main's: `CatalogSheet.test.tsx`/`editor.store.test.ts` (`replaceTarget`),
    `capturedEdits.ui.test.tsx` (`branch`/`allowsAnchor` props; an unknown start branch keeps its query scope, as on main), `RoomGeometryGuards.test.tsx` (the
    openings tab now also lists door/window products on mount, so only `/rooms/*` calls follow the scripted queue), `recessGateOff.test.ts` (fixture lacked the
@@ -124,10 +124,11 @@ Notation: "HEAD" is M8, "theirs" is the M7 integration branch.
 5. Capture API contract: M7's integration made `POST /rooms/capture` reject an opening that carries an `id` (`CaptureOpeningInputDto`). M8's tree has the
    opposite, deliberate rule with its own test ("an opening may carry an id since PR #19; a new capture room never adopts it", `buildOpenings` regenerates
    every id). The two contracts cannot both hold; I kept M8's (DTO back to `OpeningInputDto`, OpenAPI and client regenerated, commit `bc1c298`).
-   Capture objects still reject client ids. Say so if the M7 contract should win instead.
+   Capture objects still reject client ids. Confirmed by the coordinator. `buildOpenings` only keeps a client id that names an opening already on the same room, and a new capture room has none, so the id is regenerated and never trusted; `capture.e2e.ts` now also asserts that no `room_openings` row (and not the document) keeps `client`, and that the id of an existing opening of the same user is not adopted (the first room keeps its opening, no key collision).
 6. Lint: `eslint .` failed on 150+ errors in the standalone Node scripts `tools/catalog-assets/*.mjs` (M8 content, no workspace). Scoped override in
    `eslint.config.mjs` for that folder only (Node globals; unused-vars, `no-empty`, `preserve-caught-error` off there).
 7. Dev seed bucket policy: see the `seed/catalog.ts` row (shared, R2-tolerant `ensureBucket`).
+8. Migration data parity: new migration `20261029100000_capture_rules_align_v2` and runner scenario S6 (section 0).
 
 ## 4. Commands and results
 
@@ -143,33 +144,35 @@ from the CI step with those values (API 3141 / web 5311 only configured; the e2e
 | `pnpm lint` (`eslint . --max-warnings 0`) | exit 0 |
 | `pnpm typecheck` (all workspaces, web incl. e2e config) | exit 0 |
 | `pnpm test` (unit) | exit 0. api-client 13, scene-schema 137 (9 files), scene-engine 622 (36), catalog-manifest 255 (+4 skipped), api 462 (44 files), web 936 (+1 skipped, 92 files), worker 397 (+3 skipped, 32 files + 1 skipped file), mobile jest 1173 (+1 todo, 80 suites); jobs has no tests |
-| `CHAIN_BASE_REF=integrate/mobile-m7 pnpm --filter @keyif/api test:migration-chain` (also with `origin/main`) | S1 empty to head PASS (41), S3 row-level contract PASS (35), S2 base to head PASS (37 to 41, resp. 36 to 41; fixtures unchanged), S2b SKIP (retired), S4 drift PASS, S5 base migrations immutable PASS (37, resp. 36 untouched) |
-| `pnpm db:deploy` on `keyif_integ_m8_e2e` | all 41 applied |
+| `CHAIN_BASE_REF=integrate/mobile-m7 pnpm --filter @keyif/api test:migration-chain` (also with `origin/main`) | S1 empty to head PASS (42), S3 row-level contract PASS (35), S2 base to head PASS (37 to 42, resp. 36 to 42; fixtures unchanged), **S6 data parity PASS (207 rows identical)**, S2b SKIP (retired), S4 drift PASS, S5 base migrations immutable PASS (37, resp. 36 untouched) |
+| `pnpm db:deploy` on `keyif_integ_m8_e2e` | all 42 applied |
 | `pnpm --filter @keyif/api-client check` | clean (after the DTO commit) |
 | `pnpm seed` | ok (114 categories, 45 products, 40 3D assets, 85 S3 objects, 6 room templates) |
-| `pnpm --filter @keyif/worker dev` in the background + `pnpm --filter @keyif/api test:e2e` | 45 files, 395 passed, 1 skipped (the `TRUNCATE categories` case, which only runs on `keyif_mobile_e2e`). Earlier runs: the recess suites refuse a database not ending in `_e2e` (so the e2e database is `keyif_integ_m8_e2e`), and two real failures (`capture.e2e` client opening id, `capture-categories.e2e` old tree), both fixed above |
+| `pnpm --filter @keyif/worker dev` in the background + `pnpm --filter @keyif/api test:e2e` | 45 files, 396 passed, 1 skipped (the `TRUNCATE categories` case, which only runs on `keyif_mobile_e2e`), after the alignment migration and the two new opening-id assertions. Earlier runs: the recess suites refuse a database not ending in `_e2e` (so the e2e database is `keyif_integ_m8_e2e`), and two real failures (`capture.e2e` client opening id, `capture-categories.e2e` old tree), both fixed above |
 | mobile bundle: `. apps/mobile/.env.example; expo export --platform all` | ios (hbc 10 MB), android (hbc 10 MB), web (7.1 MB) exported |
 
 ## 5. Migration order check
 
-- `apps/api/prisma/migrations`: 41 directories = M7 integration's 37 + M8's `20261011120000_consent_text_version` (`user_consents.text_version`),
-  `20261013150000_capture_categories`, `20261013200000_proxy_capture_keys` (`proxy_mesh_templates.capture_keys`) and
-  `20261017120000_room_capture_validation` (`RoomCaptureStatus`, `rooms.capture_status`, `rooms.capture_report`). `usdz_source_format` is shared (M7 = M8 text).
-  `schema.prisma` merged without conflict and equals the migrations (S4).
-- Empty to head: chain S1 and `pnpm db:deploy` on a fresh database, 41 of 41, `migrate status` clean.
-- Restored database at M7 state to head: scratch database migrated with the 37 migrations of `integrate/mobile-m7` (`git archive`), `pg_dump -Fc`, dropped,
-  recreated, `pg_restore`; `prisma migrate status` against the merged tree listed exactly the four M8 migrations as pending; `migrate deploy` applied them,
-  `migrate status` "Database schema is up to date", 41 of 41 finished, `migrate diff --from-config-datasource --to-schema` "No difference detected".
-  `pg_dump -s` of that database vs a database deployed from empty differs in one line only: the parenthesisation of the `surface_spec_ranges` CHECK
+- `apps/api/prisma/migrations`: 42 directories = M7 integration's 37 + M8's `20261011120000_consent_text_version` (`user_consents.text_version`),
+  `20261013150000_capture_categories`, `20261013200000_proxy_capture_keys` (`proxy_mesh_templates.capture_keys`),
+  `20261017120000_room_capture_validation` (`RoomCaptureStatus`, `rooms.capture_status`, `rooms.capture_report`) + the new
+  `20261029100000_capture_rules_align_v2` (data only, section 0). `usdz_source_format` is shared (M7 = M8 text). `schema.prisma` merged without
+  conflict and equals the migrations (S4).
+- Empty to head: chain S1 and `pnpm db:deploy` on a fresh database, 42 of 42, `migrate status` clean.
+- Restored database at M7 state to head (re-run after adding the new migration): scratch database migrated with the 37 migrations of
+  `integrate/mobile-m7` (`git archive`), `pg_dump -Fc`, dropped, recreated, `pg_restore`; `prisma migrate status` against the merged tree listed
+  exactly the four M8 migrations plus `20261029100000_capture_rules_align_v2` as pending; `migrate deploy` applied them, `migrate status` "Database
+  schema is up to date", 42 of 42 finished, `migrate diff --from-config-datasource --to-schema` "No difference detected".
+  `pg_dump -s` of the first (41-migration) run differed from a fresh deploy in one line only: the parenthesisation of the `surface_spec_ranges` CHECK
   (pg_restore re-parses the expression; same logic).
-- Data check (the finding in section 0): `categories` and `category_placement_rules` after the late M8 migrations equal a pure 37-migration database exactly;
-  a database deployed from empty differs in the eight rule rows above.
+- Data: a full-row comparison of `categories` and `category_placement_rules` (207 rows) between the restored and upgraded database and a database deployed
+  from empty is now identical. A database that had already applied the 41 migrations (dev) gets the same result when only the new migration is
+  deployed on top. The new migration reports `UPDATE 0` on an already aligned database.
 - Drift (S4) clean, immutability (S5) clean: no existing migration was edited.
 - Not done: `prisma migrate dev` on a database at M7 state would flag the out-of-order M8 migrations (and the out-of-order USDZ one from M7); dev only.
 
 ## 6. Not verified / open risks
 
-- The decision in section 0 (fresh vs upgraded placement rules) is open.
 - Web Playwright e2e (`apps/web/e2e`, `apps/mobile/e2e/web`), mobile native builds, Maestro and k6 are not part of CI and were not run. The mobile native
   modules (RoomPlan capture, Object Capture, AR Quick Look) were not built; `RoomCaptureHost.swift` was merged by hand (one hunk) and never compiled.
   The Swift detector guard script/test (`DetectorReleaseGuard.sh`, Python test) were not run.
@@ -193,5 +196,5 @@ from the CI step with those values (API 3141 / web 5311 only configured; the e2e
 
 ## 7. Cleanup
 
-Scratch databases (`keyif_integ_m8`, `_e2e`, `_base`, `_fresh`, `_m7ref`), Redis DB 14, bucket `keyif-integ-m8` and the background worker were removed at the end
+Scratch databases (`keyif_integ_m8`, `_e2e`, `_base`, `_fresh`, `_m7ref`; re-created for the second round and removed again), Redis DB 14, bucket `keyif-integ-m8` and the background worker were removed at the end
 of the run; the worktree `wt-m8` stays for review. The `chain_*` databases are dropped by the runner itself.
