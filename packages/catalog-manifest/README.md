@@ -98,3 +98,14 @@ bytes into a private temporary root when generated selection must stay under `/t
 input does not mean zero local output: only the explicitly requested new artifacts
 are created. No existing output is overwritten. Dry-run exit is `seedAdmissible ? 0 : 2`; unselected quarantine does not fail an otherwise valid
 selected bundle. Inspect returns 2 for captured per-file failures; exit 1 is an input/output error. Re-running an identical plan to different output files is byte-identical.
+
+## Variant labels (CV2-05v-5)
+
+`@keyif/catalog-manifest/variant-labels` (own entry, like `seed-import`: its dictionaries stay out of the API/web bundle) holds the
+pure option rules of family variants: `deriveFamilyOptions` / `deriveFamilyOptionSet` (label, axis, swatch colour, facet token,
+material keys, photo-chip and hold flags per member), `deriveFamilyPrice`, `deriveSiblingName`, `deriveSiblingSlug`, the colour
+dictionary (`src/data/colour-dictionary-tr.json`) and the material dictionary (`src/data/material-dictionary.json`). Labels show only
+the dimensions that vary inside the family (colour · material · size, plus a mount phrase for a sibling with another mount); a member
+no word label separates becomes a photo chip (`Seçenek <n>`, n = position in the whole frozen family); only a photo chip whose first image
+equals an earlier member's is held. Inputs are private (ABO names and the eight listing facts of `tools/catalog-cv2/extract-abo-listing-facts.py`),
+outputs contain no source text. `tools/catalog-cv2/report-variant-labels.mjs` measures the rules over the real families.

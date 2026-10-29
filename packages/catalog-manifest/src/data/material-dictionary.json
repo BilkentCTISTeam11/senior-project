@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-05v-5-material-1",
+  "note": "Material vocabulary for family option labels (CV2-05v-5). `words` are lower-case ASCII English words or phrases matched case-insensitively on whole words (a single word also matches the same word with up to four more letters, e.g. wood/wooden; the longest phrase wins); a member keeps at most the first two matches. kind textile = a specific textile, generic = dropped when a textile matched, fallback = only when nothing else matched. Wood species and finish words (walnut, oak, espresso, teak) are colours in colour-dictionary-tr.json, not materials. Other languages wait for a second round.",
+  "entries": [
+    {
+      "key": "leather",
+      "tr": "Deri",
+      "en": "Leather",
+      "words": ["leather", "genuine leather", "bonded leather", "top grain"]
+    },
+    {
+      "key": "faux_leather",
+      "tr": "Suni deri",
+      "en": "Faux leather",
+      "words": [
+        "faux leather",
+        "pu leather",
+        "leatherette",
+        "vegan leather",
+        "pleather",
+        "imitation leather",
+        "synthetic leather",
+        "polyurethane"
+      ]
+    },
+    {
+      "key": "velvet",
+      "tr": "Kadife",
+      "en": "Velvet",
+      "words": ["velvet", "velour", "velveteen"],
+      "kind": "textile"
+    },
+    {
+      "key": "linen",
+      "tr": "Keten",
+      "en": "Linen",
+      "words": ["linen"],
+      "kind": "textile"
+    },
+    {
+      "key": "cotton",
+      "tr": "Pamuk",
+      "en": "Cotton",
+      "words": ["cotton", "denim"],
+      "kind": "textile"
+    },
+    {
+      "key": "wool",
+      "tr": "Yün",
+      "en": "Wool",
+      "words": ["wool", "merino"],
+      "kind": "textile"
+    },
+    {
+      "key": "jute",
+      "tr": "Jüt",
+      "en": "Jute",
+      "words": ["jute", "sisal", "seagrass", "hemp"],
+      "kind": "textile"
+    },
+    {
+      "key": "polyester",
+      "tr": "Polyester",
+      "en": "Polyester",
+      "words": ["polyester", "polyspun"],
+      "kind": "textile"
+    },
+    {
+      "key": "microfiber",
+      "tr": "Mikrofiber",
+      "en": "Microfibre",
+      "words": ["microfiber", "microfibre", "microsuede", "suede"],
+      "kind": "textile"
+    },
+    {
+      "key": "chenille",
+      "tr": "Şönil",
+      "en": "Chenille",
+      "words": ["chenille"],
+      "kind": "textile"
+    },
+    {
+      "key": "fabric",
+      "tr": "Kumaş",
+      "en": "Fabric",
+      "words": ["fabric", "upholstery", "upholstered", "tweed", "textile", "woven"],
+      "kind": "generic"
+    },
+    {
+      "key": "polypropylene",
+      "tr": "Polipropilen",
+      "en": "Polypropylene",
+      "words": ["polypropylene", "olefin", "polyolefin"],
+      "kind": "textile"
+    },
+    {
+      "key": "acrylic",
+      "tr": "Akrilik",
+      "en": "Acrylic",
+      "words": ["acrylic"],
+      "kind": "textile"
+    },
+    {
+      "key": "nylon",
+      "tr": "Naylon",
+      "en": "Nylon",
+      "words": ["nylon"],
+      "kind": "textile"
+    },
+    {
+      "key": "metal",
+      "tr": "Metal",
+      "en": "Metal",
+      "words": [
+        "metal",
+        "steel",
+        "iron",
+        "aluminium",
+        "aluminum",
+        "brass",
+        "chrome",
+        "zinc",
+        "alloy",
+        "nickel"
+      ]
+    },
+    {
+      "key": "wood",
+      "tr": "Ahşap",
+      "en": "Wood",
+      "words": [
+        "wood",
+        "solid wood",
+        "mdf",
+        "plywood",
+        "veneer",
+        "rubberwood",
+        "acacia",
+        "pine",
+        "engineered wood",
+        "particleboard",
+        "particle board",
+        "hardwood",
+        "softwood",
+        "fibreboard",
+        "chipboard",
+        "timber"
+      ]
+    },
+    {
+      "key": "bamboo",
+      "tr": "Bambu",
+      "en": "Bamboo",
+      "words": ["bamboo"]
+    },
+    {
+      "key": "rattan",
+      "tr": "Rattan",
+      "en": "Rattan",
+      "words": ["rattan", "wicker", "cane"]
+    },
+    {
+      "key": "glass",
+      "tr": "Cam",
+      "en": "Glass",
+      "words": ["glass"]
+    },
+    {
+      "key": "marble",
+      "tr": "Mermer",
+      "en": "Marble",
+      "words": ["marble"]
+    },
+    {
+      "key": "stone",
+      "tr": "Taş",
+      "en": "Stone",
+      "words": ["stone", "granite", "concrete"]
+    },
+    {
+      "key": "ceramic",
+      "tr": "Seramik",
+      "en": "Ceramic",
+      "words": ["ceramic", "porcelain", "stoneware", "earthenware", "clay"]
+    },
+    {
+      "key": "plastic",
+      "tr": "Plastik",
+      "en": "Plastic",
+      "words": ["plastic", "pvc", "abs", "polyethylene"]
+    },
+    {
+      "key": "resin",
+      "tr": "Reçine",
+      "en": "Resin",
+      "words": ["resin", "polyresin"]
+    },
+    {
+      "key": "paper",
+      "tr": "Kâğıt",
+      "en": "Paper",
+      "words": ["paper"]
+    },
+    {
+      "key": "canvas",
+      "tr": "Tuval",
+      "en": "Canvas",
+      "words": ["canvas"]
+    },
+    {
+      "key": "foam",
+      "tr": "Köpük",
+      "en": "Foam",
+      "words": ["foam", "memory foam"],
+      "kind": "fallback"
+    }
+  ]
+}

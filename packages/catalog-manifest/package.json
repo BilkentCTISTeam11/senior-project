@@ -18,6 +18,12 @@
       "import": "./dist/seed-import.js",
       "require": "./dist/seed-import.cjs",
       "default": "./dist/seed-import.js"
+    },
+    "./variant-labels": {
+      "types": "./dist/variant-labels.d.ts",
+      "import": "./dist/variant-labels.js",
+      "require": "./dist/variant-labels.cjs",
+      "default": "./dist/variant-labels.js"
     }
   },
   "files": [

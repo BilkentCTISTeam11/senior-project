@@ -1,0 +1,1419 @@
+{
+  "schemaVersion": 1,
+  "note": "Ten real ABO families (CC BY 4.0, at most eight members each) with the labels the rules derive. Regenerate only on a reviewed rule change.",
+  "families": [
+    {
+      "note": "colour only",
+      "anchorModelId": "B085FHH2ZD",
+      "members": [
+        {
+          "modelId": "B085FHH2ZD",
+          "privateName": "Amazon Brand – Ravenna Home Wingback Swivel Glider Recliner Chair, 33.5\"W, Light Grey",
+          "listing": {
+            "color": "Light Grey",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Square",
+            "material": "Textile",
+            "pattern": null,
+            "style": "Transitional"
+          },
+          "dims": {
+            "width": 0.906,
+            "height": 0.967,
+            "depth": 0.854
+          },
+          "mount": "floor",
+          "firstImageSha256": "91lN2U5gTrL"
+        },
+        {
+          "modelId": "B085FHNK1H",
+          "privateName": "Amazon Brand – Ravenna Home Wingback Swivel Glider Recliner Chair, 33.5\"W, Grey",
+          "listing": {
+            "color": "Grey",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Square",
+            "material": "Textile",
+            "pattern": null,
+            "style": "Transitional"
+          },
+          "dims": {
+            "width": 0.906,
+            "height": 0.966,
+            "depth": 0.854
+          },
+          "mount": "floor",
+          "firstImageSha256": "918iLZ5pVXL"
+        }
+      ],
+      "expected": {
+        "B085FHH2ZD": {
+          "sortOrder": 0,
+          "label": "Açık gri",
+          "axis": "COLOUR",
+          "colourHex": "#c4c4c4",
+          "facetToken": "açık gri",
+          "materialKeys": ["fabric"],
+          "photoChip": false,
+          "held": false
+        },
+        "B085FHNK1H": {
+          "sortOrder": 1,
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#8a8a8a",
+          "facetToken": "gri",
+          "materialKeys": ["fabric"],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "colour (three rugs)",
+      "anchorModelId": "B07Q88MYL4",
+      "members": [
+        {
+          "modelId": "B07Q88MYL4",
+          "privateName": "Amazon Basics Modern Plush High-Pile Shag Area Rug - 5x8 (4'11\" x 7'8\"), Beige",
+          "listing": {
+            "color": "Beige",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": "Polypropylene",
+            "pattern": null,
+            "style": "High Pile Solid"
+          },
+          "dims": {
+            "width": 2.349,
+            "height": 0.025,
+            "depth": 1.5
+          },
+          "mount": "floor",
+          "firstImageSha256": "A1o41E7bDWL"
+        },
+        {
+          "modelId": "B07Q9CJ73H",
+          "privateName": "Amazon Basics Modern Plush High-Pile Shag Area Rug - 5x8 (4'11\" x 7'8\"), Ivory",
+          "listing": {
+            "color": "Ivory",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": "Polypropylene",
+            "pattern": null,
+            "style": "High Pile Solid"
+          },
+          "dims": {
+            "width": 2.349,
+            "height": 0.026,
+            "depth": 1.5
+          },
+          "mount": "floor",
+          "firstImageSha256": "A17rHEaYmxL"
+        },
+        {
+          "modelId": "B07Q9TF1NT",
+          "privateName": "Amazon Basics Modern Plush High-Pile Shag Area Rug - 5x8 (4'11\" x 7'8\"), Grey",
+          "listing": {
+            "color": "Grey",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": "Polypropylene",
+            "pattern": null,
+            "style": "High Pile Solid"
+          },
+          "dims": {
+            "width": 2.352,
+            "height": 0.025,
+            "depth": 1.501
+          },
+          "mount": "floor",
+          "firstImageSha256": "A12s+RTupRL"
+        }
+      ],
+      "expected": {
+        "B07Q88MYL4": {
+          "sortOrder": 0,
+          "label": "Bej",
+          "axis": "COLOUR",
+          "colourHex": "#d8c8a8",
+          "facetToken": "bej",
+          "materialKeys": ["polypropylene"],
+          "photoChip": false,
+          "held": false
+        },
+        "B07Q9CJ73H": {
+          "sortOrder": 1,
+          "label": "Fildişi",
+          "axis": "COLOUR",
+          "colourHex": "#f3efdc",
+          "facetToken": "fildişi",
+          "materialKeys": ["polypropylene"],
+          "photoChip": false,
+          "held": false
+        },
+        "B07Q9TF1NT": {
+          "sortOrder": 2,
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#8a8a8a",
+          "facetToken": "gri",
+          "materialKeys": ["polypropylene"],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "colour, material, size from inches",
+      "anchorModelId": "B07RTZ6NBL",
+      "members": [
+        {
+          "modelId": "B07RTZ6NBL",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 16\" x 20\" - Peaked Trim, Black",
+          "listing": {
+            "color": "Black",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.406,
+            "height": 0.509,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "71n58WkIoBL"
+        },
+        {
+          "modelId": "B07RNMMYNR",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 16\" x 20\" - Peaked Trim, White",
+          "listing": {
+            "color": "White",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.406,
+            "height": 0.509,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "61RL9INZypL"
+        },
+        {
+          "modelId": "B07RNMMYPR",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 30\" x 40\" - Peaked Trim, White",
+          "listing": {
+            "color": "White",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.762,
+            "height": 1.016,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "61JOmOJodiL"
+        },
+        {
+          "modelId": "B07RNMN4ZF",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 30\" x 40\" - Peaked Trim, Nickel",
+          "listing": {
+            "color": "Nickel",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.762,
+            "height": 1.016,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "71azRDw7quL"
+        },
+        {
+          "modelId": "B07RPPB6XV",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 30\" x 40\" - Peaked Trim, Black",
+          "listing": {
+            "color": "Black",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.762,
+            "height": 1.016,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "71PdaZSG-TL"
+        },
+        {
+          "modelId": "B07RPPBNQ3",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 16\" x 20\" - Peaked Trim, Walnut",
+          "listing": {
+            "color": "Walnut",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": "walnut",
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.406,
+            "height": 0.509,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "61PUI3sNg2L"
+        },
+        {
+          "modelId": "B07RPPBP7J",
+          "privateName": "Amazon Basics Rectangular Wall Mirror 16\" x 20\" - Peaked Trim, Brass",
+          "listing": {
+            "color": "Brass",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": "brass",
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.406,
+            "height": 0.509,
+            "depth": 0.041
+          },
+          "mount": "wall",
+          "firstImageSha256": "71M-n2tKLdL"
+        },
+        {
+          "modelId": "B07RPPBPTP",
+          "privateName": "Amazon Basics Rectangular Wall Mirror - 20\" x 28\", Peaked Trim, Black",
+          "listing": {
+            "color": "Black",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": "Peaked"
+          },
+          "dims": {
+            "width": 0.507,
+            "height": 0.71,
+            "depth": 0.039
+          },
+          "mount": "wall",
+          "firstImageSha256": "71CdirbTlPL"
+        }
+      ],
+      "expected": {
+        "B07RTZ6NBL": {
+          "sortOrder": 0,
+          "label": "Siyah · 41 × 51 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#1c1c1c",
+          "facetToken": "siyah",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RNMMYNR": {
+          "sortOrder": 1,
+          "label": "Beyaz · 41 × 51 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#f5f5f2",
+          "facetToken": "beyaz",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RNMMYPR": {
+          "sortOrder": 2,
+          "label": "Beyaz · 76 × 102 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#f5f5f2",
+          "facetToken": "beyaz",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RNMN4ZF": {
+          "sortOrder": 3,
+          "label": "Gri · 76 × 102 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#8a8a8a",
+          "facetToken": "gri",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RPPB6XV": {
+          "sortOrder": 4,
+          "label": "Siyah · 76 × 102 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#1c1c1c",
+          "facetToken": "siyah",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RPPBNQ3": {
+          "sortOrder": 5,
+          "label": "Ceviz · 41 × 51 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#5c4033",
+          "facetToken": "ceviz",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RPPBP7J": {
+          "sortOrder": 6,
+          "label": "Pirinç · Metal · 41 × 51 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#b5975a",
+          "facetToken": "pirinç",
+          "materialKeys": ["metal"],
+          "photoChip": false,
+          "held": false
+        },
+        "B07RPPBPTP": {
+          "sortOrder": 7,
+          "label": "Siyah · 51 × 71 cm",
+          "axis": "COLOUR_MATERIAL_SIZE",
+          "colourHex": "#1c1c1c",
+          "facetToken": "siyah",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "material and size from feet",
+      "anchorModelId": "B0719STF99",
+      "members": [
+        {
+          "modelId": "B0719STF99",
+          "privateName": "Rivet Pink Global Floral Wool Rug, 4' x 6', Pink",
+          "listing": {
+            "color": "Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": "wool",
+            "pattern": "Floral",
+            "style": "Bohemian"
+          },
+          "dims": {
+            "width": 1.814,
+            "height": 0.008,
+            "depth": 1.209
+          },
+          "mount": "floor",
+          "firstImageSha256": "91L9mXqDz2L"
+        },
+        {
+          "modelId": "B0723DD7ZJ",
+          "privateName": "Amazon Brand – Rivet Pink Global Floral Wool Rug, 5' x 8', Pink",
+          "listing": {
+            "color": "Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Runner",
+            "material": "Pile: 100% Wool, Backing: 100% Canvas",
+            "pattern": "Floral",
+            "style": "Bohemian"
+          },
+          "dims": {
+            "width": 2.423,
+            "height": 0.01,
+            "depth": 1.534
+          },
+          "mount": "floor",
+          "firstImageSha256": "A1R9tP6iPZL"
+        },
+        {
+          "modelId": "B072PW7DQN",
+          "privateName": "Amazon Brand – Rivet Pink Global Floral Wool Rug, 2'8'' x 8', Pink",
+          "listing": {
+            "color": "Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Runner",
+            "material": "Pile: 100% Wool, Backing: 100% Canvas",
+            "pattern": "Floral",
+            "style": "Bohemian"
+          },
+          "dims": {
+            "width": 2.439,
+            "height": 0.018,
+            "depth": 0.813
+          },
+          "mount": "floor",
+          "firstImageSha256": "A14NmVxaIuL"
+        }
+      ],
+      "expected": {
+        "B0719STF99": {
+          "sortOrder": 0,
+          "label": "Yün · 122 × 183 cm",
+          "axis": "MATERIAL_SIZE",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wool"],
+          "photoChip": false,
+          "held": false
+        },
+        "B0723DD7ZJ": {
+          "sortOrder": 1,
+          "label": "Yün / Tuval · 152 × 244 cm",
+          "axis": "MATERIAL_SIZE",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wool", "canvas"],
+          "photoChip": false,
+          "held": false
+        },
+        "B072PW7DQN": {
+          "sortOrder": 2,
+          "label": "Yün / Tuval · 81 × 244 cm",
+          "axis": "MATERIAL_SIZE",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wool", "canvas"],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "colour and material",
+      "anchorModelId": "B082L1FGYP",
+      "members": [
+        {
+          "modelId": "B082L1FGYP",
+          "privateName": "Amazon Brand – Stone & Beam Classic 2-Drawer Lateral File Cabinet, Pine with Metal Hardware, 30\"H, Maple-Sand Finish",
+          "listing": {
+            "color": "Maple Sand",
+            "color_code": "#C49E74",
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "Rustic Cabinet"
+          },
+          "dims": {
+            "width": 0.763,
+            "height": 0.762,
+            "depth": 0.503
+          },
+          "mount": "floor",
+          "firstImageSha256": "81K8UjRtV4L"
+        },
+        {
+          "modelId": "B082L1R2V6",
+          "privateName": "Amazon Brand – Stone & Beam Classic 2-Drawer Lateral File Cabinet, Pine with Metal Hardware, 30\"H, Weathered-Oak Finish",
+          "listing": {
+            "color": "Weathered Oak Finish",
+            "color_code": "#BAA488",
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": null,
+            "material": "Iron",
+            "pattern": null,
+            "style": "Rustic Cabinet"
+          },
+          "dims": {
+            "width": 0.763,
+            "height": 0.762,
+            "depth": 0.503
+          },
+          "mount": "floor",
+          "firstImageSha256": "91fkRnLAWKL"
+        }
+      ],
+      "expected": {
+        "B082L1FGYP": {
+          "sortOrder": 0,
+          "label": "Akçaağaç / Kum",
+          "axis": "COLOUR_MATERIAL",
+          "colourHex": "#c9a068",
+          "facetToken": null,
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B082L1R2V6": {
+          "sortOrder": 1,
+          "label": "Meşe · Metal",
+          "axis": "COLOUR_MATERIAL",
+          "colourHex": "#b0824f",
+          "facetToken": "meşe",
+          "materialKeys": ["metal"],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "pattern words collide, photo chips",
+      "anchorModelId": "B07JPG7SGJ",
+      "members": [
+        {
+          "modelId": "B07JPG7SGJ",
+          "privateName": "Amazon Basics Outdoor Patio Bench Cushion - 45 x 18 x 2.5 Inches, Black Floral",
+          "listing": {
+            "color": "Black Circle",
+            "color_code": null,
+            "fabric_type": "Polyspun",
+            "finish_type": null,
+            "item_shape": "Rectangle",
+            "material": "spun_polyester",
+            "pattern": null,
+            "style": "Bench Cushion (Poly Batting)"
+          },
+          "dims": {
+            "width": 1.187,
+            "height": 0.081,
+            "depth": 0.492
+          },
+          "mount": "floor",
+          "firstImageSha256": "91n1UM25HjL"
+        },
+        {
+          "modelId": "B07JQMLQ21",
+          "privateName": "Amazon Basics Outdoor Patio Bench Cushion - 45 x 18 x 2.5 Inches, Red",
+          "listing": {
+            "color": "Red",
+            "color_code": null,
+            "fabric_type": "Polyspun",
+            "finish_type": null,
+            "item_shape": null,
+            "material": "spun_polyester",
+            "pattern": null,
+            "style": "Bench Cushion (Poly Batting)"
+          },
+          "dims": {
+            "width": 1.187,
+            "height": 0.081,
+            "depth": 0.492
+          },
+          "mount": "floor",
+          "firstImageSha256": "81YLR0uscBL"
+        },
+        {
+          "modelId": "B07JQMLQ2C",
+          "privateName": "Amazon Basics Outdoor Patio Bench Cushion - 45 x 18 x 2.5 Inches, Blue",
+          "listing": {
+            "color": "Blue",
+            "color_code": null,
+            "fabric_type": "Polyspun",
+            "finish_type": null,
+            "item_shape": "Rectangle",
+            "material": "spun_polyester",
+            "pattern": null,
+            "style": "Bench Cushion (Poly Batting)"
+          },
+          "dims": {
+            "width": 1.187,
+            "height": 0.081,
+            "depth": 0.492
+          },
+          "mount": "floor",
+          "firstImageSha256": "816wki5p5FL"
+        },
+        {
+          "modelId": "B07JQYJ1QD",
+          "privateName": "Amazon Basics Outdoor Patio Bench Cushion - 45 x 18 x 2.5 Inches, Red Stripe",
+          "listing": {
+            "color": "Red Stripe",
+            "color_code": null,
+            "fabric_type": "Polyspun",
+            "finish_type": null,
+            "item_shape": "Rectangle",
+            "material": "spun_polyester",
+            "pattern": null,
+            "style": "Bench Cushion (Poly Batting)"
+          },
+          "dims": {
+            "width": 1.187,
+            "height": 0.081,
+            "depth": 0.492
+          },
+          "mount": "floor",
+          "firstImageSha256": "81XM7vNg-ZL"
+        }
+      ],
+      "expected": {
+        "B07JPG7SGJ": {
+          "sortOrder": 0,
+          "label": "Siyah",
+          "axis": "COLOUR",
+          "colourHex": "#1c1c1c",
+          "facetToken": "siyah",
+          "materialKeys": ["polyester"],
+          "photoChip": false,
+          "held": false
+        },
+        "B07JQMLQ21": {
+          "sortOrder": 1,
+          "label": "Seçenek 1",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["polyester"],
+          "photoChip": true,
+          "held": false
+        },
+        "B07JQMLQ2C": {
+          "sortOrder": 2,
+          "label": "Mavi",
+          "axis": "COLOUR",
+          "colourHex": "#3f6fb5",
+          "facetToken": "mavi",
+          "materialKeys": ["polyester"],
+          "photoChip": false,
+          "held": false
+        },
+        "B07JQYJ1QD": {
+          "sortOrder": 3,
+          "label": "Seçenek 3",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["polyester"],
+          "photoChip": true,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "size, photo chips and held duplicates",
+      "anchorModelId": "B073P5QKCQ",
+      "members": [
+        {
+          "modelId": "B073P5QKCQ",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in Black Wood Frame Wall Art, 30\" x 30\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "Black"
+          },
+          "dims": {
+            "width": 0.763,
+            "height": 0.763,
+            "depth": 0.039
+          },
+          "mount": "wall",
+          "firstImageSha256": "91XcpML1ZHL"
+        },
+        {
+          "modelId": "B073P5L2S4",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in Black Wood Frame Wall Art, 12\" x 12\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "Black"
+          },
+          "dims": {
+            "width": 0.304,
+            "height": 0.304,
+            "depth": 0.038
+          },
+          "mount": "wall",
+          "firstImageSha256": "91ePJ+t66fL"
+        },
+        {
+          "modelId": "B073P5PZ5P",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in White Wood Frame Wall Art, 12\" x 12\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "White"
+          },
+          "dims": {
+            "width": 0.305,
+            "height": 0.305,
+            "depth": 0.038
+          },
+          "mount": "wall",
+          "firstImageSha256": "91e1hw35cDL"
+        },
+        {
+          "modelId": "B073P5V2GJ",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in White Wood Frame Wall Art, 20\" x 20\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "White"
+          },
+          "dims": {
+            "width": 0.508,
+            "height": 0.508,
+            "depth": 0.037
+          },
+          "mount": "wall",
+          "firstImageSha256": "91e1hw35cDL"
+        },
+        {
+          "modelId": "B073P5XJJ2",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in White Wood Frame Wall Art, 30\" x 30\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "White"
+          },
+          "dims": {
+            "width": 0.76,
+            "height": 0.76,
+            "depth": 0.036
+          },
+          "mount": "wall",
+          "firstImageSha256": "91e1hw35cDL"
+        },
+        {
+          "modelId": "B073P6FYT4",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in Gold Wood Frame Wall Art, 20\" x 20\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "Gold"
+          },
+          "dims": {
+            "width": 0.505,
+            "height": 0.505,
+            "depth": 0.037
+          },
+          "mount": "wall",
+          "firstImageSha256": "91i-FBqK3qL"
+        },
+        {
+          "modelId": "B073P6HGN4",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in Black Wood Frame Wall Art, 20\" x 20\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "Black"
+          },
+          "dims": {
+            "width": 0.506,
+            "height": 0.506,
+            "depth": 0.037
+          },
+          "mount": "wall",
+          "firstImageSha256": "91ePJ+t66fL"
+        },
+        {
+          "modelId": "B073P6HGN5",
+          "privateName": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in Gold Wood Frame Wall Art, 12\" x 12\"",
+          "listing": {
+            "color": "Multicolor",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": "antiqued",
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": "Gold"
+          },
+          "dims": {
+            "width": 0.302,
+            "height": 0.302,
+            "depth": 0.019
+          },
+          "mount": "wall",
+          "firstImageSha256": "91i-FBqK3qL"
+        }
+      ],
+      "expected": {
+        "B073P5QKCQ": {
+          "sortOrder": 0,
+          "label": "76 × 76 cm",
+          "axis": "SIZE",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": false,
+          "held": false
+        },
+        "B073P5L2S4": {
+          "sortOrder": 1,
+          "label": "Seçenek 1",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": false
+        },
+        "B073P5PZ5P": {
+          "sortOrder": 2,
+          "label": "Seçenek 2",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": false
+        },
+        "B073P5V2GJ": {
+          "sortOrder": 3,
+          "label": "Seçenek 3",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": true
+        },
+        "B073P5XJJ2": {
+          "sortOrder": 4,
+          "label": "Seçenek 4",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": true
+        },
+        "B073P6FYT4": {
+          "sortOrder": 5,
+          "label": "Seçenek 5",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": false
+        },
+        "B073P6HGN4": {
+          "sortOrder": 6,
+          "label": "Seçenek 6",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": true
+        },
+        "B073P6HGN5": {
+          "sortOrder": 7,
+          "label": "Seçenek 7",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": null,
+          "materialKeys": ["wood"],
+          "photoChip": true,
+          "held": true
+        }
+      }
+    },
+    {
+      "note": "colour lists and feet-inch sizes",
+      "anchorModelId": "B07QB8HKZK",
+      "members": [
+        {
+          "modelId": "B07QB8HKZK",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 2' x 4', Pink on White",
+          "listing": {
+            "color": "Ivory/Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 1.219,
+            "height": 0.007,
+            "depth": 0.604
+          },
+          "mount": "floor",
+          "firstImageSha256": "917L3vVqntL"
+        },
+        {
+          "modelId": "B07QB8HL11",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 7'10\" x 9'10\", Pink on Ivory",
+          "listing": {
+            "color": "Ivory/Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 2.98,
+            "height": 0.012,
+            "depth": 2.363
+          },
+          "mount": "floor",
+          "firstImageSha256": "A1KXGR2hXnL"
+        },
+        {
+          "modelId": "B07QB8JQ3H",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 5'3\" x 7'3\", Blue on Ivory",
+          "listing": {
+            "color": "Ivory/Blue",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 2.197,
+            "height": 0.014,
+            "depth": 1.586
+          },
+          "mount": "floor",
+          "firstImageSha256": "A1vq1-hRzQL"
+        },
+        {
+          "modelId": "B07QB8JQ3Q",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 2'3\" x 7'3\", Pink on Ivory",
+          "listing": {
+            "color": "Ivory/Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 2.196,
+            "height": 0.011,
+            "depth": 0.662
+          },
+          "mount": "floor",
+          "firstImageSha256": "91iLrlJxt3L"
+        },
+        {
+          "modelId": "B07QB8JRG8",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 4' x 6', Blue on Ivory",
+          "listing": {
+            "color": "Ivory/Blue",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 1.831,
+            "height": 0.012,
+            "depth": 1.213
+          },
+          "mount": "floor",
+          "firstImageSha256": "A1esbC8-0yL"
+        },
+        {
+          "modelId": "B07QB8K129",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 2'3\" x 7'3\", Ivory on Warm Grey",
+          "listing": {
+            "color": "Grey",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 2.196,
+            "height": 0.011,
+            "depth": 0.662
+          },
+          "mount": "floor",
+          "firstImageSha256": "91qpHv8mzPL"
+        },
+        {
+          "modelId": "B07QB8K1GS",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 5'3\" x 7'3\", Pink on Ivory",
+          "listing": {
+            "color": "Ivory/Pink",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 2.202,
+            "height": 0.014,
+            "depth": 1.598
+          },
+          "mount": "floor",
+          "firstImageSha256": "A1UhviPdOUL"
+        },
+        {
+          "modelId": "B07QD6Z47C",
+          "privateName": "Ravenna Home Vintage Damask Patterned Rug, 7'10\" x 9'10\", Blue on Ivory",
+          "listing": {
+            "color": "Ivory/Blue",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": "Rectangular",
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 2.98,
+            "height": 0.012,
+            "depth": 2.363
+          },
+          "mount": "floor",
+          "firstImageSha256": "A17mh+VXRlL"
+        }
+      ],
+      "expected": {
+        "B07QB8HKZK": {
+          "sortOrder": 0,
+          "label": "Pembe / Beyaz · 61 × 122 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#f0a3b9",
+          "facetToken": null,
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QB8HL11": {
+          "sortOrder": 1,
+          "label": "Pembe / Fildişi · 239 × 300 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#f0a3b9",
+          "facetToken": null,
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QB8JQ3H": {
+          "sortOrder": 2,
+          "label": "Mavi / Fildişi · 160 × 221 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#3f6fb5",
+          "facetToken": "mavi",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QB8JQ3Q": {
+          "sortOrder": 3,
+          "label": "Pembe / Fildişi · 69 × 221 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#f0a3b9",
+          "facetToken": null,
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QB8JRG8": {
+          "sortOrder": 4,
+          "label": "Mavi / Fildişi · 122 × 183 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#3f6fb5",
+          "facetToken": "mavi",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QB8K129": {
+          "sortOrder": 5,
+          "label": "Fildişi / Gri · 69 × 221 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#f3efdc",
+          "facetToken": "fildişi",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QB8K1GS": {
+          "sortOrder": 6,
+          "label": "Pembe / Fildişi · 160 × 221 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#f0a3b9",
+          "facetToken": null,
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07QD6Z47C": {
+          "sortOrder": 7,
+          "label": "Mavi / Fildişi · 239 × 300 cm",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#3f6fb5",
+          "facetToken": "mavi",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "identical names and colour, photo chip",
+      "anchorModelId": "B07G2FP9WJ",
+      "members": [
+        {
+          "modelId": "B07G2FP9WJ",
+          "privateName": "ROSSINI CANOVA 2 SEATER MAXI",
+          "listing": {
+            "color": "Grey",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 1.93,
+            "height": 0.753,
+            "depth": 1.024
+          },
+          "mount": "floor",
+          "firstImageSha256": "71v3k8BBPpL"
+        },
+        {
+          "modelId": "B07G33Z52C",
+          "privateName": "ROSSINI CANOVA 2 SEATER MAXI",
+          "listing": {
+            "color": "Grey",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 1.895,
+            "height": 0.779,
+            "depth": 1.003
+          },
+          "mount": "floor",
+          "firstImageSha256": "71rO4Y0vNiL"
+        },
+        {
+          "modelId": "B07G34GPYH",
+          "privateName": "ROSSINI CANOVA 2 SEATER MAXI",
+          "listing": {
+            "color": "Ecru",
+            "color_code": null,
+            "fabric_type": null,
+            "finish_type": null,
+            "item_shape": null,
+            "material": null,
+            "pattern": null,
+            "style": null
+          },
+          "dims": {
+            "width": 1.895,
+            "height": 0.779,
+            "depth": 1.003
+          },
+          "mount": "floor",
+          "firstImageSha256": "71-kbq-MfXL"
+        }
+      ],
+      "expected": {
+        "B07G2FP9WJ": {
+          "sortOrder": 0,
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#8a8a8a",
+          "facetToken": "gri",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        },
+        "B07G33Z52C": {
+          "sortOrder": 1,
+          "label": "Seçenek 1",
+          "axis": "OTHER",
+          "colourHex": null,
+          "facetToken": "gri",
+          "materialKeys": [],
+          "photoChip": true,
+          "held": false
+        },
+        "B07G34GPYH": {
+          "sortOrder": 2,
+          "label": "Ekru",
+          "axis": "COLOUR",
+          "colourHex": "#e8dfc8",
+          "facetToken": "ekru",
+          "materialKeys": [],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    },
+    {
+      "note": "colour from the name tail",
+      "anchorModelId": "B07GG2X2MX",
+      "members": [
+        {
+          "modelId": "B07GG2X2MX",
+          "privateName": "Amazon Brand - Movian Idro 4-Door Shoe Cabinet/Cupboard/Organizer, 25 x 52 x 163cm, White",
+          "listing": {
+            "color": "White",
+            "color_code": "#DADADA",
+            "fabric_type": null,
+            "finish_type": "Matte",
+            "item_shape": "Rectangle",
+            "material": "Wood",
+            "pattern": "Single",
+            "style": "Shoe Cabinet"
+          },
+          "dims": {
+            "width": 0.52,
+            "height": 1.63,
+            "depth": 0.255
+          },
+          "mount": "floor",
+          "firstImageSha256": "61zHNwd3KBL"
+        },
+        {
+          "modelId": "B07GFLG5MM",
+          "privateName": "Amazon Brand - Movian Idro 4-Door Shoe Cabinet/Cupboard/Organizer, 25 x 52 x 163cm, Dark Grey",
+          "listing": {
+            "color": "Grey",
+            "color_code": "#343434",
+            "fabric_type": null,
+            "finish_type": "Matte",
+            "item_shape": "Rectangle",
+            "material": "Wood",
+            "pattern": "Single",
+            "style": "Shoe Cabinet"
+          },
+          "dims": {
+            "width": 0.52,
+            "height": 1.63,
+            "depth": 0.255
+          },
+          "mount": "floor",
+          "firstImageSha256": "71IY7FfX+8L"
+        }
+      ],
+      "expected": {
+        "B07GG2X2MX": {
+          "sortOrder": 0,
+          "label": "Beyaz",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f2",
+          "facetToken": "beyaz",
+          "materialKeys": ["wood"],
+          "photoChip": false,
+          "held": false
+        },
+        "B07GFLG5MM": {
+          "sortOrder": 1,
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#8a8a8a",
+          "facetToken": "gri",
+          "materialKeys": ["wood"],
+          "photoChip": false,
+          "held": false
+        }
+      }
+    }
+  ]
+}

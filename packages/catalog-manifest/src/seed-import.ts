@@ -38,6 +38,7 @@ import {
 } from './seed-data';
 export type { SeedDataBytes } from './seed-data';
 import { parseStrictJson } from './strict-json';
+import { seedSlug } from './slug';
 
 /* ------------------------------------------------------------------ pins */
 
@@ -188,18 +189,7 @@ export function seedIds(record: CatalogRecord): SeedIds {
 }
 export const vendorId = (slug: string) => uuid5(`vendor:${slug}`);
 
-/** ASCII, lower case, at most 60 characters, then `-` and 8 hex of `sha256(productKey)` (§2.5). */
-export function seedSlug(publicName: string, productKey: string): string {
-  const base = publicName
-    .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
-  return `${base || 'product'}-${sha256(productKey).slice(0, 8)}`;
-}
+export { seedSlug };
 
 export const IMAGE_FORMATS = {
   jpeg: { contentType: 'image/jpeg', ext: 'jpg' },
