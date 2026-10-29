@@ -8,9 +8,99 @@
  * and the vendor PATCH 409 preflight is in product-families.query.ts.
  */
 
-/** Mirrors the `FamilyAxis` enum; a local union so this module does not depend on a regenerated Prisma client. */
-export const FAMILY_AXES = ['COLOUR', 'SIZE', 'COLOUR_SIZE', 'OTHER'] as const;
+/**
+ * Mirrors the `FamilyAxis` enum (05v-1 values first, then the 05v-1b material combinations, in database order); a local union
+ * so this module does not depend on a regenerated Prisma client. A future `MOUNT` (CV2-12g) is deliberately not listed: it is
+ * not a picker axis (`isPickerMember`).
+ */
+export const FAMILY_AXES = [
+  'COLOUR',
+  'SIZE',
+  'COLOUR_SIZE',
+  'OTHER',
+  'MATERIAL',
+  'COLOUR_MATERIAL',
+  'MATERIAL_SIZE',
+  'COLOUR_MATERIAL_SIZE',
+] as const;
 export type FamilyAxisName = (typeof FAMILY_AXES)[number];
+
+/** The dimensions a member's label expresses. `OTHER` is the empty set (a text or photo chip that is not colour, material or size). */
+export interface FamilyAxisFlags {
+  colour: boolean;
+  material: boolean;
+  size: boolean;
+}
+
+const AXIS_FLAGS: Record<FamilyAxisName, FamilyAxisFlags> = {
+  COLOUR: { colour: true, material: false, size: false },
+  SIZE: { colour: false, material: false, size: true },
+  COLOUR_SIZE: { colour: true, material: false, size: true },
+  OTHER: { colour: false, material: false, size: false },
+  MATERIAL: { colour: false, material: true, size: false },
+  COLOUR_MATERIAL: { colour: true, material: true, size: false },
+  MATERIAL_SIZE: { colour: false, material: true, size: true },
+  COLOUR_MATERIAL_SIZE: { colour: true, material: true, size: true },
+};
+
+/** colour / material / size flags of an axis value. */
+export function familyAxisFlags(axis: FamilyAxisName): FamilyAxisFlags {
+  return { ...AXIS_FLAGS[axis] };
+}
+
+/** Inverse of `familyAxisFlags`; no flag set means `OTHER`. */
+export function familyAxisFromFlags(flags: FamilyAxisFlags): FamilyAxisName {
+  const hit = FAMILY_AXES.find((axis) => {
+    const f = AXIS_FLAGS[axis];
+    return f.colour === flags.colour && f.material === flags.material && f.size === flags.size;
+  });
+  return hit ?? 'OTHER';
+}
+
+/**
+ * The allow-list of axes that appear in pickers, cards and swatches: the eight values above. It is an allow-list and never
+ * `axis !== 'MOUNT'` (that literal raises an invalid enum value in PostgreSQL and a TS2367 error until CV2-12g adds it, and an
+ * allow-list also fails closed for any future axis). Used in TS here, as `FAMILY_PICKER_AXES` in SQL, and mirrored by the client.
+ */
+export const FAMILY_PICKER_AXES: readonly FamilyAxisName[] = [
+  'COLOUR',
+  'SIZE',
+  'COLOUR_SIZE',
+  'MATERIAL',
+  'COLOUR_MATERIAL',
+  'MATERIAL_SIZE',
+  'COLOUR_MATERIAL_SIZE',
+  'OTHER',
+];
+export function isPickerMember(axis: unknown): axis is FamilyAxisName {
+  return typeof axis === 'string' && (FAMILY_PICKER_AXES as readonly string[]).includes(axis);
+}
+
+/** OR of the flags of the picker members' axes (card/detail `axis`); non-picker values are ignored; no flag means `OTHER`. */
+export function familyUnionAxis(axes: readonly unknown[]): FamilyAxisName {
+  const union: FamilyAxisFlags = { colour: false, material: false, size: false };
+  for (const axis of axes) {
+    if (!isPickerMember(axis)) continue;
+    const f = AXIS_FLAGS[axis];
+    union.colour ||= f.colour;
+    union.material ||= f.material;
+    union.size ||= f.size;
+  }
+  return familyAxisFromFlags(union);
+}
+
+/** Turkish picker heading of an axis: `Renk`, `Malzeme`, `Boyut`, combinations joined with ` · `, no flag `Seçenekler`. */
+export function familyAxisHeading(axis: FamilyAxisName): string {
+  const f = AXIS_FLAGS[axis];
+  const parts = [f.colour ? 'Renk' : null, f.material ? 'Malzeme' : null, f.size ? 'Boyut' : null].filter((x): x is string => x !== null);
+  return parts.length > 0 ? parts.join(' · ') : 'Seçenekler';
+}
+
+/** The ordinal fallback label `Seçenek <n>` (a member that no word label tells apart); the UI shows such a member's own photo. */
+const ORDINAL_LABEL = /^Seçenek [1-9][0-9]*$/u;
+export function isOrdinalLabel(label: string): boolean {
+  return ORDINAL_LABEL.test(label);
+}
 
 /** Public option label bound (product_family_members_label_valid). */
 export const FAMILY_LABEL_MAX_LENGTH = 40;
@@ -135,7 +225,7 @@ export function isValidFamilyColourHex(value: string): boolean {
 
 /** A swatch colour is only meaningful for colour-bearing axes (product_family_members_colour_axis). */
 export function familyAxisAllowsColour(axis: FamilyAxisName): boolean {
-  return axis === 'COLOUR' || axis === 'COLOUR_SIZE';
+  return AXIS_FLAGS[axis].colour;
 }
 
 export interface FamilyMemberInput {

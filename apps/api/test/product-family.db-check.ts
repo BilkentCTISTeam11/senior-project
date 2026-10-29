@@ -20,7 +20,11 @@ const runId = randomUUID();
 const application = `cv2-05v1-${runId}`;
 const migrationRoot = resolve(__dirname, '../prisma/migrations');
 const MIGRATION = '20261029110000_product_families';
+const MIGRATION_MATERIAL = '20261030100000_family_axis_material';
 const migrationSql = readFileSync(resolve(migrationRoot, MIGRATION, 'migration.sql'), 'utf8');
+const materialMigrationSql = readFileSync(resolve(migrationRoot, MIGRATION_MATERIAL, 'migration.sql'), 'utf8');
+const AXES = ['COLOUR', 'SIZE', 'COLOUR_SIZE', 'OTHER', 'MATERIAL', 'COLOUR_MATERIAL', 'MATERIAL_SIZE', 'COLOUR_MATERIAL_SIZE'];
+const COLOUR_AXES = ['COLOUR', 'COLOUR_SIZE', 'COLOUR_MATERIAL', 'COLOUR_MATERIAL_SIZE'];
 const evidencePath = `${process.env.CV2_05V1_RUN_DIR ?? '/tmp'}/db-check-evidence-${process.env.CV2_05V1_TARGET ?? 'unknown'}-${runId}.json`;
 const evidence: Record<string, unknown> = { runId };
 const ids = { products: [] as string[], families: [] as string[], vendors: [] as string[], users: [] as string[] };
@@ -201,6 +205,11 @@ describe('migration metadata', () => {
     expect(rows[0]).toMatchObject({ checksum: createHash('sha256').update(migrationSql).digest('hex'), applied_steps_count: 1 });
     expect(rows[0].finished_at).not.toBeNull();
     expect(rows[0].rolled_back_at).toBeNull();
+    const material = (await observer.query(HISTORY_SQL)).rows.filter((r) => r.migration_name === MIGRATION_MATERIAL);
+    expect(material).toHaveLength(1);
+    expect(material[0]).toMatchObject({ checksum: createHash('sha256').update(materialMigrationSql).digest('hex'), applied_steps_count: 1 });
+    expect(material[0].finished_at).not.toBeNull();
+    expect(material[0].rolled_back_at).toBeNull();
   });
 
   it('created exactly the two tables with the specified columns, no column on products and the enum', async () => {
@@ -215,7 +224,7 @@ describe('migration metadata', () => {
     expect(columns.find((c) => c.column_name === 'is_default')?.column_default).toBe('false');
     expect(columns.find((c) => c.table_name === 'product_families' && c.column_name === 'id')?.column_default).toBeNull();
     expect((await observer.query(`SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'FamilyAxis' ORDER BY e.enumsortorder`)).rows.map((r) => r.enumlabel))
-      .toEqual(['COLOUR', 'SIZE', 'COLOUR_SIZE', 'OTHER']);
+      .toEqual(AXES);
     expect(await count(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('products', 'vendor_profiles') AND column_name ~ 'famil'`)).toBe(0);
   });
 
@@ -331,7 +340,7 @@ describe('value constraints (immediate)', () => {
       await rejectedInsert(c, 'product_family_members', member(await newProduct(c, vendorA), f, { colour_hex: hex }), '23514', 'product_family_members_colour_hex_valid');
     });
   });
-  it.each(['SIZE', 'OTHER'])('refuses a swatch colour on axis %s', async (axis) => {
+  it.each(['SIZE', 'OTHER', 'MATERIAL', 'MATERIAL_SIZE'])('refuses a swatch colour on axis %s', async (axis) => {
     await tx(async (c) => {
       const f = await newFamily(c, vendorA);
       await rejectedInsert(c, 'product_family_members', member(await newProduct(c, vendorA), f, { axis, colour_hex: '#102030' }), '23514', 'product_family_members_colour_axis');
@@ -359,6 +368,44 @@ describe('value constraints (immediate)', () => {
       await rejected(c, `UPDATE product_family_members SET label = 'A' WHERE product_id = $1`, [b], '23505', 'product_family_members_family_id_label_key');
       await rejected(c, `UPDATE product_family_members SET is_default = true WHERE product_id = $1`, [b], '23505', 'product_family_members_one_default');
       await rejected(c, `UPDATE product_family_members SET axis = 'SIZE' WHERE product_id = $1`, [a], '23514', 'product_family_members_colour_axis');
+    });
+  });
+});
+
+describe('material axis values (CV2-05v-1b)', () => {
+  it('knows exactly the eight axis values, in order, and compares the axis as text in the colour CHECK', async () => {
+    const labels = (await observer.query(`SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'FamilyAxis' ORDER BY e.enumsortorder`)).rows.map((r) => r.enumlabel);
+    expect(labels).toEqual(AXES);
+    const def = (await one(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'public.product_family_members'::regclass AND conname = 'product_family_members_colour_axis'`)).d as string;
+    expect(def).toContain('(axis)::text = ANY');
+    for (const axis of COLOUR_AXES) expect(def, axis).toContain(`'${axis}'`);
+    for (const axis of AXES.filter((a) => !COLOUR_AXES.includes(a))) expect(def, axis).not.toContain(`'${axis}'`);
+    expect((await one(`SELECT convalidated AS v FROM pg_constraint WHERE conname = 'product_family_members_colour_axis'`)).v).toBe(true);
+  });
+
+  it.each(AXES)('accepts axis %s and stores a swatch colour only on the colour-bearing axes', async (axis) => {
+    const carriesColour = COLOUR_AXES.includes(axis);
+    await tx(async (c) => {
+      const f = await newFamily(c, vendorA);
+      const plain = await newProduct(c, vendorA);
+      await put(c, 'product_family_members', member(plain, f, { label: 'Düz', axis, colour_hex: null }));
+      const swatch = member(await newProduct(c, vendorA), f, { label: 'Renkli', axis, colour_hex: '#a1b2c3' });
+      if (carriesColour) await put(c, 'product_family_members', swatch);
+      else await rejectedInsert(c, 'product_family_members', swatch, '23514', 'product_family_members_colour_axis');
+      expect((await c.query('SELECT axis::text AS axis FROM product_family_members WHERE product_id = $1', [plain])).rows[0].axis).toBe(axis);
+    });
+  });
+
+  it('refuses an UPDATE that moves a coloured member to an axis without colour, and allows moving between colour-bearing axes', async () => {
+    await tx(async (c) => {
+      const f = await newFamily(c, vendorA);
+      const a = await newProduct(c, vendorA);
+      await put(c, 'product_family_members', member(a, f, { label: 'A', axis: 'COLOUR_MATERIAL' }));
+      await rejected(c, `UPDATE product_family_members SET axis = 'MATERIAL_SIZE' WHERE product_id = $1`, [a], '23514', 'product_family_members_colour_axis');
+      await rejected(c, `UPDATE product_family_members SET axis = 'MATERIAL' WHERE product_id = $1`, [a], '23514', 'product_family_members_colour_axis');
+      await c.query(`UPDATE product_family_members SET axis = 'COLOUR_MATERIAL_SIZE' WHERE product_id = $1`, [a]);
+      await c.query(`UPDATE product_family_members SET colour_hex = NULL, axis = 'MATERIAL_SIZE' WHERE product_id = $1`, [a]);
+      expect((await c.query('SELECT axis::text AS axis FROM product_family_members WHERE product_id = $1', [a])).rows[0].axis).toBe('MATERIAL_SIZE');
     });
   });
 });

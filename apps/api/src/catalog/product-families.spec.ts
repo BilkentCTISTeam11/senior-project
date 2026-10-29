@@ -13,6 +13,13 @@ import {
   normalizeFamilyLabel,
   isAcceptableFamilyLabel,
   familyAxisAllowsColour,
+  familyAxisFlags,
+  familyAxisFromFlags,
+  familyAxisHeading,
+  familyUnionAxis,
+  FAMILY_PICKER_AXES,
+  isOrdinalLabel,
+  isPickerMember,
   familyMemberProblem,
   isValidFamilyColourHex,
   isValidFamilyLabel,
@@ -37,7 +44,7 @@ describe('product family value rules (mirror the database CHECKs)', () => {
   });
 
   it('allows a swatch colour only on colour-bearing axes', () => {
-    expect(FAMILY_AXES.filter(familyAxisAllowsColour)).toEqual(['COLOUR', 'COLOUR_SIZE']);
+    expect(FAMILY_AXES.filter(familyAxisAllowsColour)).toEqual(['COLOUR', 'COLOUR_SIZE', 'COLOUR_MATERIAL', 'COLOUR_MATERIAL_SIZE']);
   });
 
   it('reports the constraint a member row would violate', () => {
@@ -48,6 +55,10 @@ describe('product family value rules (mirror the database CHECKs)', () => {
     expect(familyMemberProblem({ ...ok, colourHex: '#FFF' })).toBe(FAMILY_CONSTRAINTS.colourHexValid);
     expect(familyMemberProblem({ ...ok, axis: 'SIZE' })).toBe(FAMILY_CONSTRAINTS.colourAxis);
     expect(familyMemberProblem({ ...ok, axis: 'OTHER' })).toBe(FAMILY_CONSTRAINTS.colourAxis);
+    expect(familyMemberProblem({ ...ok, axis: 'MATERIAL' })).toBe(FAMILY_CONSTRAINTS.colourAxis);
+    expect(familyMemberProblem({ ...ok, axis: 'MATERIAL_SIZE' })).toBe(FAMILY_CONSTRAINTS.colourAxis);
+    expect(familyMemberProblem({ ...ok, axis: 'COLOUR_MATERIAL' })).toBeNull();
+    expect(familyMemberProblem({ ...ok, axis: 'COLOUR_MATERIAL_SIZE' })).toBeNull();
   });
 
   it('rejects control, format, separator and non-ASCII space characters and non-NFC text at the application layer', () => {
@@ -126,5 +137,62 @@ describe('family trigger refusals (CV2-05v-2c)', () => {
     const a: Record<string, unknown> = { code: 'P2039' };
     a.cause = { cause: a };
     expect(familyConstraintViolation(a)).toBeNull();
+  });
+});
+
+describe('family axis values and the picker allow-list (CV2-05v-1b)', () => {
+  it('lists the eight values in database order', () => {
+    expect([...FAMILY_AXES]).toEqual(['COLOUR', 'SIZE', 'COLOUR_SIZE', 'OTHER', 'MATERIAL', 'COLOUR_MATERIAL', 'MATERIAL_SIZE', 'COLOUR_MATERIAL_SIZE']);
+  });
+
+  it('round-trips colour/material/size flags for all eight values', () => {
+    for (const axis of FAMILY_AXES) expect(familyAxisFromFlags(familyAxisFlags(axis)), axis).toBe(axis);
+    expect(familyAxisFlags('COLOUR_MATERIAL_SIZE')).toEqual({ colour: true, material: true, size: true });
+    expect(familyAxisFlags('MATERIAL')).toEqual({ colour: false, material: true, size: false });
+    expect(familyAxisFlags('OTHER')).toEqual({ colour: false, material: false, size: false });
+    expect(familyAxisFromFlags({ colour: false, material: false, size: false })).toBe('OTHER');
+    expect(familyAxisFromFlags({ colour: true, material: false, size: true })).toBe('COLOUR_SIZE');
+    // every flag combination maps to a distinct value
+    const seen = new Set<string>();
+    for (const colour of [false, true]) for (const material of [false, true]) for (const size of [false, true]) seen.add(familyAxisFromFlags({ colour, material, size }));
+    expect(seen.size).toBe(8);
+  });
+
+  it('returns a copy of the flags', () => {
+    const flags = familyAxisFlags('COLOUR');
+    flags.size = true;
+    expect(familyAxisFlags('COLOUR').size).toBe(false);
+  });
+
+  it('is an allow-list: all eight values pass, MOUNT, unknown values and non-strings fail closed', () => {
+    for (const axis of FAMILY_AXES) expect(isPickerMember(axis), axis).toBe(true);
+    expect([...FAMILY_PICKER_AXES].sort()).toEqual([...FAMILY_AXES].sort());
+    for (const bad of ['MOUNT', 'colour', '', 'COLOUR ', null, undefined, 3, {}]) expect(isPickerMember(bad), String(bad)).toBe(false);
+  });
+
+  it('ORs the flags of the picker members and ignores everything else', () => {
+    expect(familyUnionAxis([])).toBe('OTHER');
+    expect(familyUnionAxis(['COLOUR', 'COLOUR'])).toBe('COLOUR');
+    expect(familyUnionAxis(['COLOUR', 'SIZE'])).toBe('COLOUR_SIZE');
+    expect(familyUnionAxis(['MATERIAL', 'SIZE'])).toBe('MATERIAL_SIZE');
+    expect(familyUnionAxis(['COLOUR', 'MATERIAL', 'SIZE'])).toBe('COLOUR_MATERIAL_SIZE');
+    expect(familyUnionAxis(['COLOUR_MATERIAL', 'MATERIAL_SIZE'])).toBe('COLOUR_MATERIAL_SIZE');
+    expect(familyUnionAxis(['OTHER', 'OTHER'])).toBe('OTHER');
+    expect(familyUnionAxis(['MOUNT', 'SIZE'])).toBe('SIZE');
+    expect(familyUnionAxis(['MOUNT'])).toBe('OTHER');
+  });
+
+  it('names the picker heading from the flags', () => {
+    expect(familyAxisHeading('COLOUR')).toBe('Renk');
+    expect(familyAxisHeading('MATERIAL')).toBe('Malzeme');
+    expect(familyAxisHeading('SIZE')).toBe('Boyut');
+    expect(familyAxisHeading('COLOUR_MATERIAL')).toBe('Renk · Malzeme');
+    expect(familyAxisHeading('COLOUR_MATERIAL_SIZE')).toBe('Renk · Malzeme · Boyut');
+    expect(familyAxisHeading('OTHER')).toBe('Seçenekler');
+  });
+
+  it('recognises exactly the ordinal fallback label', () => {
+    for (const ok of ['Seçenek 1', 'Seçenek 12', 'Seçenek 40']) expect(isOrdinalLabel(ok), ok).toBe(true);
+    for (const bad of ['Seçenek', 'Seçenek 0', 'Seçenek 01', 'Seçenek -1', 'Seçenek 1 ', ' Seçenek 1', 'Secenek 1', 'seçenek 1', 'Seçenek 1a', 'Gri', 'Seçenek  1']) expect(isOrdinalLabel(bad), bad).toBe(false);
   });
 });

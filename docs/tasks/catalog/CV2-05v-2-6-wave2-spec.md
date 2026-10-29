@@ -1,6 +1,6 @@
 # CV2-05v-2 … 05v-6 — Wave 2: ABO siblings attached to their anchor as family variants
 
-ClickUp z8tj1hpghp (subtask 4). Date 2026-10-29. **Revision 2** (applies the architect review appended at the end; list in "Rev 2 changes"). Base: `origin/main` at
+ClickUp z8tj1hpghp (subtask 4). Date 2026-10-29. **Revision 3** (rev 2 applied the architect review appended at the end; rev 3 records the owner answers of 2026-10-29: see "Owner answers" and "Rev 2 changes"). Base: `origin/main` at
 `f014441` (PR #33 merged, so catalog-next, the CV2-03r surface integrity, CV2-12 mount rules and the CV2-14a re-pin are in; the later Renoda logo PR #32 touches no file named here; rev 1 was written on `8bd26d5`). Spec only: no code, DB, server or R2 action was performed
 for it. Every code claim below was read in that tree (anchors in Appendix A); planned files are marked **new**.
 
@@ -28,9 +28,9 @@ difference and why. Rev 2's unchanged contracts are restated in short form so an
    break them: the public credits join (CC BY attribution would show the wrong product), the seed importer's re-plan (would report
    `family_has_unseen_child` for every anchor), and the importer rollback/kill switch (assume one model per product and one
    `SEED` kind).
-5. Delivery: **eleven reviewable implementation parts** (05v-2c, 2a, 2b, 3a, 3b, 3c, 4, 5, 6a, 6b, 6c), then the owner-gated live operation 05v-7, as a stacked set of PRs on
+5. Delivery: **twelve reviewable implementation parts** (05v-1b, 2c, 2a, 2b, 3a, 3b, 3c, 4, 5, 6a, 6b, 6c), then the owner-gated live operation 05v-7, as a stacked set of PRs on
    `integrate/catalog-next` or its successor on `main` (section 2).
-6. Ten owner questions with recommendations are in section 13; none blocks starting 05v-2c, 05v-2a, 05v-5 or 05v-6a.
+6. The ten owner questions are all answered (section "Owner answers"); the one open question is Q-S1 in the follow-up spec `CV2-05v-8-canonical-urls.md`. Nothing blocks starting 05v-1b, 05v-2c, 05v-5 or 05v-6a.
 
 ## 1. Verified state
 
@@ -53,14 +53,14 @@ difference and why. Rev 2's unchanged contracts are restated in short form so an
 | F2 | `snapshot.ts` loads **all** `catalog_source_models` joined to `product_key`; `planSeedImport` turns any bound model it does not plan into `family_has_unseen_child` (`seed-import.ts:1380-1431`). After an attach, every later seed/bulk `plan`, `report` or `self-check` would CONFLICT. | The seed/bulk snapshot reads only **anchor** models (`m.product_id = sp.product_id`); attach rows are read by a separate attach snapshot (05v-6a). |
 | F3 | `rollback.ts` `batch()` requires `kind === 'SEED'`; `changeStatus` selects `catalog_source_products` by batch; `referenced()` scans every FK to `products`, which now includes `product_family_members` and (new) `catalog_source_families`; deleting an anchor whose source product still has sibling models fails on the RESTRICT FK. | Kind-parameterised `batch()`, `changeStatus` driven by `catalog_source_models.product_id`, a dedicated attach rollback that deletes membership rows first, and an anchor-has-siblings retain rule in the seed/bulk rollback (05v-6a/6c). |
 | F4 | `replaceItem` has no wall-mount guard. A bigger sibling of a rule-granted wall item can become too deep or too tall for a wall. | `swapFamilyMember` calls `wallMountRefusal` before delegating (05v-3b). The gap in plain `replaceItem` is reported, not fixed here. |
-| F5 | CV2-12g will add `FamilyAxis.MOUNT` members (stand-less TV) that must **not** appear in pickers/cards. | Every picker/card/swatch code path filters through one **allow-list** helper `isPickerMember(axis)` = axis in `COLOUR|SIZE|COLOUR_SIZE|OTHER` (API TS, SQL and client), never `<> 'MOUNT'` (that literal raises an invalid enum value in Postgres and a TS2367 error until 12g's migration lands, and an allow-list also fails closed for any future axis). ABO siblings are never MOUNT. |
+| F5 | CV2-12g will add `FamilyAxis.MOUNT` members (stand-less TV) that must **not** appear in pickers/cards. | Every picker/card/swatch code path filters through one **allow-list** helper `isPickerMember(axis)` = axis in the eight non-MOUNT values `COLOUR, SIZE, COLOUR_SIZE, MATERIAL, COLOUR_MATERIAL, MATERIAL_SIZE, COLOUR_MATERIAL_SIZE, OTHER` (API TS, SQL and client; the four material values arrive with 05v-1b, section 3.0), never `<> 'MOUNT'` (that literal raises an invalid enum value in Postgres and a TS2367 error until 12g's migration lands, and an allow-list also fails closed for any future axis). ABO siblings are never MOUNT. |
 | F6 | `hasRequiredGeometry` exists (`apps/api/src/catalog/object-product.ts`, with `isObjectProduct`, `hasRequiredDimensions`, `hasRequiredPlacement`), but it is a TypeScript type guard over columns that are NOT NULL, not a database predicate. | "Visible member" in SQL = `PUBLIC_WHERE` only (kind/bundle are guaranteed by the 05v-1 triggers); the family DTO assembly narrows each member row through `isObjectProduct` + `hasRequiredPlacement`, like the rest of the 03b3b boundary. |
 | F7 | The wrapper refuses only a *definite* image mismatch (`infra/catalog-import.sh` ~169: "api down is not one"), so an attach could run with the API stopped, and a `family: null` card proves only that 2a is deployed (with zero memberships both builds return it). | The gate is made mechanical by a **capability probe** (A1): `GET /health` reports `capabilities` (`family-read@1` from 2a, `family-collapse@1` from 2b); the wrapper requires a *running* `api` on the checkout's image that reports both, failing closed, before `apply --kind attach`. 6c also depends on 2a and 2b by merge rule. |
 | F8 | Rev 2 §7.5 rollback and the 05f1b review (`bulkGateOptions` must be used by any consumer that re-runs the gate). | Both carried into 05v-6b/6c. |
 
 Other deltas from rev 2: (a) part split 2c/2a/2b, 3a/3b/3c, 6a/6b/6c; (b) apply is **chunked** with a canary chunk and a wave- and sub-wave-level kill
 switch (sections 9.4, 9.6), where rev 2 only said "whole families per transaction"; (c) sibling price uses the anchor's frozen import price
-and record dimensions, not live rows (9.3); (d) families whose labels are only ordinals are held (§13 Q1); (e) an admin-only label/default
+and record dimensions, not live rows (9.3), except that a sibling with another mount keeps the anchor's price (8); (d) material is a third option axis and members that no word label can tell apart show a photo chip instead of "Seçenek n" (owner Q1, 2026-10-29); (e) an admin-only label/default
 edit is added (3c, §13 Q2).
 
 ## 2. Parts, order and PRs
@@ -71,24 +71,52 @@ local commit. One PR per part, stacked in the order below. No part authorises th
 
 | part | scope (section) | depends on | size |
 |---|---|---|---|
+| **05v-1b** | axis values for material: forward migration `20261030100000_family_axis_material`, Prisma enum, `product-families.ts` axis helpers, db-check extension (3.0) | 05v-1 (done) | S |
 | **05v-2c** | write-side guards: vendor PATCH 409 preflight, exception-filter mapping of the family constraints, PLACE `(id, productId)` accounting (4.7) | 05v-1 (done) | S |
-| **05v-2a** | API read contract: cards, detail, lazy family route, editor batch, capability `family-read@1` (4.1-4.4, 4.6) | 05v-1 (done) | M |
+| **05v-2a** | API read contract: cards, detail, lazy family route, editor batch, capability `family-read@1` (4.1-4.4, 4.6) | 05v-1b | M |
 | **05v-2b** | API collapse in listings, home, vendor page, counts, capability `family-collapse@1` (4.5); **ships in the same deploy as 2a** | 2a | M |
-| **05v-3a** | web customer: picker, cards, product page (6.1) | 2a, 2b | M |
-| **05v-3b** | web editor: `swapFamilyMember`, `VariantSheet`, catalogue sheet (5) | 3a (types), 2a | M |
+| **05v-3a** | web customer: picker (colour/material/size headings, photo chips), cards, product page (6.1) | 2a, 2b | M |
+| **05v-3b** | web editor: `swapFamilyMember` incl. cross-mount re-mount, `familySwapPlan`, `VariantSheet`, catalogue sheet (5) | 3a (types), 2a | M-L |
 | **05v-3c** | admin and vendor views, audited admin PATCH (7) | 2a | M |
-| **05v-4** | mobile (6.2) | 2a, 2b | S-M |
-| **05v-5** | labels, price, names, colour vocabulary, pure (8) | none | M |
+| **05v-4** | mobile: picker with material headings and photo chips (6.2) | 2a, 2b | S-M |
+| **05v-5** | labels (colour, material, size, mount phrase), photo-chip rule, price, names, colour and material vocabularies, listing-facts input, pure (8) | 05v-1b (axis names) | M-L |
 | **05v-6a** | provenance migration and the `insertRecord`/credits/snapshot/rollback/kill-switch changes, one PR (3, 9.1); **merges before 05f3, or 05f3 rebases onto it** | 05v-1 tables (done) | M |
 | **05v-6b** | pure planner `family-attach.ts` (9.2-9.3) | 5, 6a (types) | L |
 | **05v-6c** | worker apply, upload, rollback, report, CLI, wrapper capability probe, runbook (9.4-9.7) | 6a, 6b, **2a and 2b (hard merge rule)** | L |
+| **05v-8** | follow-up, separate spec `CV2-05v-8-canonical-urls.md`: canonical URLs, sitemap, SEO meta (owner Q10) | 3a; not a wave-2 gate | M |
 | **05v-7** | live operation and verification (11); G-A2 additionally needs 3a, 3b and 4 deployed | all above; wave 1 live for the new-family part | owner-gated |
 
-Order: `2c` first and independent; `2a → 2b → (3a ‖ 4) → 3b`; `3c` after 2a; `5` and `6a` can start at once; `6b` after 5 and 6a; `6c` after 6b **and** 2b. Parallel lanes:
-**web/API lane** (2a…4) and **importer lane** (5, 6a…6c) touch disjoint files except `schema.prisma` (6a adds three models; 2a adds
+Order: `1b` and `2c` first and independent; `2a → 2b → (3a ‖ 4) → 3b`; `3c` after 2a; `5` (after 1b) and `6a` can start at once; `6b` after 5 and 6a; `6c` after 6b **and** 2b. Parallel lanes:
+**web/API lane** (2a…4) and **importer lane** (5, 6a…6c) touch disjoint files except `schema.prisma` (1b adds enum values, 6a adds three models; 2a adds
 nothing) and `openapi.json`/`schema.d.ts` (2a/2b/2c/3c only). The 267 seed and wave 1 never wait for any of this.
 
-## 3. Data model (05v-6a; the only schema change)
+## 3. Data model (05v-1b axis values, 05v-6a provenance; the only schema changes)
+
+### 3.0 Axis values for material (05v-1b)
+
+Owner answer Q1 (2026-10-29): **material** becomes an option axis next to colour and size. `FamilyAxis` is a per-member enum describing what the member's label expresses.
+Options considered: (A) add enum values for the material combinations (chosen); (B) replace the enum by a set of dimension flags (a new column, a new CHECK, a Prisma/DTO reshuffle of the already merged 05v-1) which buys nothing now.
+Trade-off named: with three independent dimensions the flat enum needs seven values; a fourth dimension would double that, which is why a mount difference is **not** an axis (it is a label phrase on an `OTHER`/combined label, 8) and why 12g's `MOUNT` stays its own value with its own hide-from-picker rule.
+
+Forward-only migration `apps/api/prisma/migrations/20261030100000_family_axis_material/migration.sql` (05v-1's migration is not edited):
+
+```sql
+SET LOCAL lock_timeout = '10s';
+ALTER TYPE "FamilyAxis" ADD VALUE IF NOT EXISTS 'MATERIAL';
+ALTER TYPE "FamilyAxis" ADD VALUE IF NOT EXISTS 'COLOUR_MATERIAL';
+ALTER TYPE "FamilyAxis" ADD VALUE IF NOT EXISTS 'MATERIAL_SIZE';
+ALTER TYPE "FamilyAxis" ADD VALUE IF NOT EXISTS 'COLOUR_MATERIAL_SIZE';
+-- PostgreSQL forbids using a value added in the same transaction, so the CHECK compares as text
+ALTER TABLE product_family_members DROP CONSTRAINT product_family_members_colour_axis;
+ALTER TABLE product_family_members ADD CONSTRAINT product_family_members_colour_axis
+  CHECK (colour_hex IS NULL OR axis::text IN ('COLOUR','COLOUR_SIZE','COLOUR_MATERIAL','COLOUR_MATERIAL_SIZE'));
+```
+
+No row is touched (checksums asserted). An enum value cannot be dropped in PostgreSQL: the operator reset restores the CHECK to the 05v-1 definition only when no row uses a new value and leaves the harmless extra values in place (documented in the db-check runner `apps/api/test/run-product-family.cjs`, which gets the extended expectations).
+
+`apps/api/src/catalog/product-families.ts` (pure): `FAMILY_AXES` gains the four values; `familyAxisFlags(axis) → {colour, material, size}` and `familyAxisFromFlags(flags)` (no flag → `OTHER`); `familyAxisAllowsColour` becomes `flags.colour`; `isPickerMember(axis)` is the allow-list of F5; `familyUnionAxis(axes)` ORs the flags of a family's picker members (used for the card/detail `axis` and the picker heading: `Renk`, `Malzeme`, `Boyut`, combinations joined with ` · `, no flag → `Seçenekler`); `isOrdinalLabel(label)` recognises `Seçenek <n>` (used for the photo chip, 8). Tests: `product-families.spec.ts` (flag round trip for all eight values, allow-list, union), db-check: new values accepted, `colour_hex` accepted on `COLOUR_MATERIAL`/`COLOUR_MATERIAL_SIZE`, refused on `MATERIAL`, `MATERIAL_SIZE`, `SIZE`, `OTHER`, fresh apply and apply on a populated DB with equal checksums, `prisma validate`.
+
+### 3.1 Provenance (05v-6a)
 
 No change to `product_families`/`product_family_members` (05v-1 stays untouched; a later 12g `ALTER TYPE "FamilyAxis" ADD VALUE 'MOUNT'`
 is its own migration). New forward-only migration **`apps/api/prisma/migrations/20261030090000_catalog_family_provenance/migration.sql`**
@@ -165,7 +193,7 @@ Prisma import).
 ### 4.1 Visibility and vocabulary (2a)
 
 - `FAMILY_VISIBLE = PUBLIC_WHERE` (`status ACTIVE`, not deleted, not taken down, vendor APPROVED). A family member is shown only when it
-  is visible. `isPickerMember(axis)` is the allow-list of F5 (`COLOUR|SIZE|COLOUR_SIZE|OTHER`); every query below filters on it and a future `MOUNT` or unknown axis is excluded.
+  is visible. `isPickerMember(axis)` is the allow-list of F5 (the eight non-MOUNT values listed there); every query below filters on it and a future `MOUNT` or unknown axis is excluded.
 - A family is *effective* when it has **at least two visible picker members**. Otherwise every surface behaves as if the product has no
   family (`family: null`, no picker, no swatches). A lone survivor is an ordinary product.
 - DTO assembly narrows every member row through `isObjectProduct` + `hasRequiredPlacement` (F6); a row that fails is dropped from the family, never rendered half-filled.
@@ -177,10 +205,11 @@ Prisma import).
 
 ```ts
 ProductCardFamily { id: string; memberCount: number;            // visible picker members incl. this card's product
-                    axis: FamilyAxis;                           // union over visible members: COLOUR | SIZE | COLOUR_SIZE | OTHER
+                    axis: FamilyAxis;                           // familyUnionAxis over visible picker members (flags colour|material|size, else OTHER)
                     priceMin: number; priceMax: number;         // over visible members
                     swatches: FamilySwatch[] }                  // this card's product first, then sort_order, at most 6
 FamilySwatch      { productId: string; slug: string; label: string; axis: FamilyAxis; colourHex: string | null;
+                    chip: 'colour' | 'text' | 'photo';          // colour dot, text chip, or the member's own photo (axis OTHER with an ordinal label)
                     thumbnailUrl: string | null; matches: boolean; has3d: boolean }
 ```
 
@@ -204,7 +233,7 @@ FamilySwatch      { productId: string; slug: string; label: string; axis: Family
 ```ts
 ProductFamilyDetail { id: string; axis: FamilyAxis; members: FamilyMember[] }
 FamilyMember        = FamilySwatch & { selected: boolean; available: boolean; price: number; currency: string;
-                                       width: number; depth: number; height: number; allowedAnchors: AnchorType[] }
+                                       width: number; depth: number; height: number; anchorType: AnchorType; allowedAnchors: AnchorType[] }
 ```
 
 `selected` is the requested product (never an asset's `isCurrent`). Hidden siblings are never revealed. The requested row itself is
@@ -298,11 +327,11 @@ becomes `null` (tint variants are per product; ABO siblings have none). `PlacedI
 1. The item exists, `product.id !== item.productId`, and the freshly fetched `current` (the item's present product) and candidate `product` have the same
    non-null `familyId` (`editor.family.notSibling` otherwise; a cache miss refetches via `fetchProductsBatch([item.productId, product.id])`).
 2. Candidate checks (fresh data is authoritative, not the picker's stale flags): `available`, `currentValidatedAsset != null`
-   (`editor.no3dModel`), `allowedAnchorsOf(product).includes(item.anchor)` (`editor.replaceAnchorRefused`), `!product.isBundle`, and `isPickerMember(product.familyAxis)` (a non-picker axis, e.g. a future MOUNT member, is refused: 12g owns that path through `setItemAnchor`; the batch therefore also carries the member's `familyAxis`).
-3. **Mount guard (F4).** For `item.anchor === 'WALL'`: `wallMountRefusal(product, product.categorySlug, geometricSize(product),
+   (`editor.no3dModel`), `!product.isBundle`, the mount decision of `familySwapPlan` (below; replaces the plain `allowedAnchorsOf(product).includes(item.anchor)` test), and `isPickerMember(product.familyAxis)` (a non-picker axis, e.g. a future MOUNT member, is refused: 12g owns that path through `setItemAnchor`; the batch therefore also carries the member's `familyAxis`).
+3. **Mount guard (F4).** For an in-place swap of a `WALL` item, and for the target of a re-mount onto a wall: `wallMountRefusal(product, product.categorySlug, geometricSize(product),
    ceilingElevationAt(room, item.position.x, item.position.z), { walls: wallsOf(room.floorPolygon) })`; a refusal returns `editor.mount.<reason>`
    (`tooDeep`, `tooTall`, `noWall`, `needsVariant`). This is the rule `addItem` applies to the same product; a sibling that could not be hung may not be swapped in.
-4. Delegate to `replaceItem(itemId, product)`. It already keeps the pose, re-flushes a wall item for the new width/depth, pins fixed-height items, settles
+4. In-place swap: delegate to `replaceItem(itemId, product)`. (Re-mount swap: section 5.1.) It already keeps the pose, re-flushes a wall item for the new width/depth, pins fixed-height items, settles
    floor items, re-supports surface and recessed items, carries or refuses hosted guests as a whole, commits once (**one undo step**) and caches the product.
    Specific `replaceItem` reasons (`editor.surface.*`, recess keys) are passed through; `editor.family.swapFailed` is reserved for transport/unknown errors.
 5. Compare `validateScene` issues for the item before and after (same call the store uses, `:587`): a new BLOCK sets `placementNotice = 'editor.family.sizeBlocked'`,
@@ -314,44 +343,66 @@ becomes `null` (tint variants are per product; ABO siblings have none). `PlacedI
 | Difference | Behaviour |
 |---|---|
 | Different size | pose kept, footprint recomputed from the sibling's own dims (`productDimsOf` over its asset/bounds); BLOCKs (`ROOM_BOUNDARY`, collisions) surface as issues and the notice; undo |
-| Different mount/anchor | the picker disables a sibling whose `allowedAnchors` does not contain the item's anchor, with an announced reason; the store refuses the same case (2) |
+| Different mount/anchor (owner Q9: such siblings **are** variants) | decided by `familySwapPlan` (5.1): in place when the sibling allows the item's current anchor; otherwise a FLOOR↔WALL re-mount in one undo step; anything involving SURFACE or CEILING is refused with a clear reason |
 | Wall size rules (CV2-12a) | refused by (3) |
-| Fixed-height or fixture items | `pinnedHeight`/`fixtureType` handled by `replaceItem`; siblings share the category so the fixture type is the same |
+| Fixed-height or fixture items (in-place swap) | `pinnedHeight`/`fixtureType` handled by `replaceItem`; siblings share the category so the fixture type is the same |
 | Recess/surface host with guests | `replaceItem` carries or refuses as a whole; the host's `carriesItems`/`acceptsRecessed` come from the category rule and are the same for siblings |
 | Sibling withdrawn, taken down or without a validated model | disabled in the picker; refused by (2); a later withdrawal of a placed sibling follows the existing `available: false` path |
 | Price | the cost sheet re-prices from the sibling's own price (`summarizeCost` unchanged) |
 | Two sizes of one family in one scene | allowed (two products), each validated with its own footprint |
 
+### 5.1 Swapping across mount types (owner Q9, 2026-10-29)
+
+Siblings whose mount differs from their family's (for example a wall model and a floor model of the same article) are ordinary picker members. The decision is one pure
+function, exported from `editor.store.ts` next to `familySwapRefusal` and used by both the picker (to show the state of each option) and the store:
+
+```ts
+familySwapPlan(state, item, current, candidate):
+  | { kind: 'inPlace' }                                   // allowedAnchorsOf(candidate).includes(item.anchor): the item keeps its anchor
+  | { kind: 'remount'; target: 'WALL' | 'FLOOR' }         // the item changes anchor to candidate.anchorType
+  | { kind: 'refused'; reason: string }                   // translation key
+```
+
+1. If the candidate allows the item's current anchor, it is an in-place swap even when the candidate's default anchor differs (the item stays where the user put it).
+2. Otherwise the target anchor is `candidate.anchorType`. If it is not in `allowedAnchorsOf(candidate)` the plan is refused (`editor.replaceAnchorRefused`). If the item's anchor and the target are both `FLOOR` or `WALL`
+   the plan is `remount`; if either side is `SURFACE` or `CEILING` it is refused with `editor.family.mountSwapUnsupported` ("bu seçeneğe konum türü değiştirilerek geçilemez; kataloğdan ekleyin"), because those moves need the interactive surface pick or ceiling logic of `setItemAnchor`.
+3. `remount` runs `proposeMountSwap` (**new**, store-private, no change to `replaceItem` or `setItemAnchor`): the item is rewritten with the candidate's `productId`/`assetVersion`/`variantId: null`, then placed with the existing helpers
+   `mountOnWall(room, item, candidate)` (null → `editor.mount.noWall`) or `standOnFloor(room, item, candidate)`, after the same CV2-12a guard `setItemAnchor` applies for a wall target
+   (`wallMountRefusal(candidate, candidate.categorySlug, geometricSize(candidate), ceilingElevationAt(...), { walls })` → `editor.mount.<tooDeep|tooTall|noWall|needsVariant>`). Hosted guests go through `carryAndRelevel(room, products-with-candidate, scene, proposed, true)`;
+   a failure refuses the swap as a whole (`moved.failure` or `editor.recess.reasons.support`) with nothing committed. The success path is one `commit` (**one undo step**) that also caches the candidate product, then the same BLOCK/WARNING notice comparison as in step 5.
+4. No automatic nudging (owner Q5 confirmed 2026-10-29): swap, show the notice, one-tap undo.
+5. The server needs nothing new: the saved item has the sibling's `productId` and the new anchor, which `catalogFor` and `validateScene` judge by the sibling's category rule and the C1 baseline.
+
 **Picker data and UI.** `editor.api.ts` `EditorProduct` gets `familyId`, `familyMemberCount`; `fetchFamily(productId)` calls the lazy route through React Query
 `['productFamily', productId]` (staleTime 30 s, refetch on open, no sibling fetch at design load). `editor/variants.ts` adds `hasFamily(product)`
 (`familyMemberCount >= 2`); the selection toolbar's "Varyant" button shows for `availableVariants(product).length > 0 || hasFamily(product)`
 (`PlacedItemMesh.tsx` toolbar condition only). `VariantSheet` (`StyleSheets.tsx:1480`) gets a top section "Model seçenekleri" (radiogroup per 6.1) above the
-unchanged tint section; one tap fetches `fetchProductsBatch([item.productId, id])`, runs `familySwapRefusal`, then `swapFamilyMember`. Loading/retry/empty states
+unchanged tint section; one tap fetches `fetchProductsBatch([item.productId, id])`, runs `familySwapRefusal`, then `swapFamilyMember`. Each option shows its state from `familySwapPlan`: normal, "yerinde değişir" (in place), "duvara taşınır"/"yere iner" (re-mount, with the mount phrase of the label), or disabled with an announced reason. Loading/retry/empty states
 are explicit. `CatalogSheet.tsx` add-mode shows collapsed cards with swatches; tapping an eligible swatch fetches that member, rechecks and adds it; replace-mode
 hides the current item's family cards (`card.family?.id === current.familyId`) and keeps the siblings reachable through `VariantSheet`. `isPickerMember` is
-mirrored client-side (`axis !== 'MOUNT'`) so 12g needs no editor change.
-i18n keys (tr/en): `editor.family.title|swapFailed|notSibling|sizeChanged|sizeBlocked|anchorRefused|noModel`; reuse `editor.mount.*`.
+mirrored client-side by the same allow-list (never `axis !== 'MOUNT'`) so 12g needs no editor change.
+i18n keys (tr/en): `editor.family.title|swapFailed|notSibling|sizeChanged|sizeBlocked|anchorRefused|noModel|mountSwapUnsupported|remountWall|remountFloor|inPlace`; reuse `editor.mount.*`.
 
 ## 6. Customer web and mobile (05v-3a, 05v-4)
 
 ### 6.1 Web
 
-Shared UX rules: group heading by axis (`Renk` / `Boyut` / `Seçenekler`); `colourHex` renders a swatch whose label is available as text and
-`aria-label`; otherwise a text chip; selected = ring + check (never colour alone); touch targets ≥ 44 px; the picker is `role="radiogroup"` with
+Shared UX rules: group heading from the family's union axis (`Renk`, `Malzeme`, `Boyut`, combinations such as `Renk · Malzeme`, else `Seçenekler`); chip kind from the API (`chip`): `colour` renders a swatch whose label is available as text and
+`aria-label`, `text` a text chip, `photo` the member's own first photo (56 px square, accessible name `Seçenek <n>`, never colour or image alone as the only cue: the label stays in the accessible name); selected = ring + check (never colour alone); touch targets ≥ 44 px; the picker is `role="radiogroup"` with
 roving focus; unavailable options are announced, not silently dropped in the editor; no picker when the family is not effective.
 
 - `apps/web/src/catalog/catalog.api.ts`: types for `family` on cards/detail, `useProduct` with `placeholderData: keepPreviousData`.
-- `components/catalog/FamilyPicker.tsx` (**new**): options with label, dimensions in cm for SIZE/COLOUR_SIZE, price delta against the current member
+- `components/catalog/FamilyPicker.tsx` (**new**): options with label, dimensions in cm for any axis with a size flag, price delta against the current member
   ("+₺1.500", nothing when equal). Used by `ProductPage.tsx` (above the unchanged tint chips) and, with different wiring, by the editor sheet.
   Choosing an option `navigate('/p/' + slug, { replace: true })`, resets the gallery index; the member's own images, 3D model, dimensions, price,
   vendor block, reviews and credit lines (F1) are shown by construction.
-- `components/catalog/ProductCard.tsx`: up to 6 swatch dots (24 px visual, 44 px hit area) + "+N", "₺min'den" when `priceMin < priceMax`;
+- `components/catalog/ProductCard.tsx`: up to 6 swatch dots (24 px visual, 44 px hit area; `photo` chips render as 24 px round thumbnails) + "+N", "₺min'den" when `priceMin < priceMax`;
   swatch tap navigates to that member's page, card tap to the card's own product; dimmed and non-actionable when `matches` is false.
-- Locales `apps/web/src/i18n/locales/{tr,en}.json`: `catalog.family.colour|size|options|more|priceFrom|selected`.
+- Locales `apps/web/src/i18n/locales/{tr,en}.json`: `catalog.family.colour|material|size|options|more|priceFrom|selected|photoOption` and the combined headings.
 
 ### 6.2 Mobile
 
-Same semantics, native components: `apps/mobile/src/catalog/ProductCard.tsx` (swatch row), `src/catalog/queries.ts` and `searchState.ts`
+Same semantics, native components (material headings and `photo` chips included; the card swatch row shows round thumbnails for `photo`): `apps/mobile/src/catalog/ProductCard.tsx` (swatch row), `src/catalog/queries.ts` and `searchState.ts`
 (`cardFromDetail` maps `detail.family`), `src/app/product/[slug].tsx` (picker as `Pressable` chips with `accessibilityRole="radio"`, `router.replace` to the
 sibling slug, tint `selectedVariant` resets on slug change), `src/app/product/[slug]/media.tsx` (no change, asserted), locales
 `src/i18n/locales/{tr,en}.json`. The mobile editor is the web editor in a WebView; no separate native work.
@@ -384,27 +435,44 @@ New in `packages/catalog-manifest/src/`: `variant-labels.ts` (+ `variant-labels.
 (or a worker CLI subcommand). Inputs: the frozen registry, `abo-mapped.json` names (private: never committed or published), measured final bounds.
 
 ```ts
-deriveFamilyOptions(members: {modelId, privateName, dims}[], anchorModelId): Map<modelId, {label, axis, colourHex, facetToken, ordinalOnly, notes[]}>
+deriveFamilyOptions(members: {modelId, privateName, listing: ListingFacts, dims, mount, firstImageSha256}[], anchorModelId): Map<modelId, {label, axis, colourHex, facetToken, materialKeys[], photoChip, held, notes[]}>
 deriveFamilyPrice(anchor: {importPrice, dims}, member: {dims}, mount): number
 deriveSiblingName(anchorName: string, label: string): string          // `${anchorName}, ${label}`, ≤ 120 chars, no source text
 deriveSiblingSlug = (name, modelKey) => seedSlug(name, modelKey)       // existing function, suffix = sha256(modelKey)[:8]
 ```
 
-- **Labels.** Remove the longest common leading comma fragment; classify the differing tail: colour dictionary → `COLOUR` (Turkish label, lowercase `#rrggbb`, facet token);
-  inch/cm/"Set of N"/"N-pack" patterns → `SIZE` (inches converted to whole cm; never an English unit); both → `COLOUR_SIZE` (`"Gri · 221 cm"`); a member whose extents
-  differ from the anchor's by more than 5% on any axis gets the measured size (`"87 × 77 × 90 cm"`, axis `SIZE`). Nothing recognised → `"Seçenek <n>"` (n = `sort_order`) plus the
-  measured size when it differs, flagged `ordinalOnly` when no size distinguishes it. **Empty tail:** a member whose name equals the common prefix (typically the anchor) gets its measured size when it differs from another member's, else the label `"Standart"`; this is never `ordinalOnly`. **Family-level hold:** if *any* member of a family is `ordinalOnly`, the whole family is marked `held` in the output and the planner STAGES its unbound siblings (`label_ordinal_only`); the held count is part of the G-L report. Unmapped source tokens are counted in a **private** report (`variant_text_unmapped`), never
-  published; a duplicate label is a plan STOP `variant_label_collision`.
+- **Sources (private inputs, never published).** For each member: (1) the comma fragments of the ABO name that differ within the family; (2) the ABO listing's structured fields `color`, `color_code`, `material`, `fabric_type`, `finish_type`,
+  `pattern`, `style`, `item_shape` (the English-tagged value, else the first), extracted by a read-only tool from the ABO listings archive (`docs/tasks/catalog/assets/abo-listings.tar`, same CC BY dataset) into a pinned
+  `abo-listing-facts-r1.json` that holds only those eight fields per model id; (3) measured final bounds. `item_keywords` and bullet points are **not** used: they are seller search text shared across a listing's variants
+  (measured: they would separate only 4 of the 27 families that remain ambiguous).
+- **Three dimensions, labels show only those that vary.** For each family the planner computes which of colour, material, size vary among the members; the label is the varying parts in the fixed order colour · material · size
+  (`"Gri · Deri · 221 cm"`), the axis is `familyAxisFromFlags` of the varying dimensions, the same for every member of the family (the anchor gets `"Standart"` when its own tail is empty and nothing else distinguishes it; never a photo chip).
+  - **Colour:** the colour sources are the listing `color` field, the name-tail dictionary word(s), and the nearest dictionary colour of the listing `color_code` (each through the same dictionary: Turkish label, lowercase `#rrggbb`, facet token). The source that separates the members best wins (most distinct colours among the members); **ties go to the listing colour first, then the name tail, then the colour code** (`COLOUR_SOURCE_ORDER`), and a member without a colour in the chosen source falls back to the others. *Rev 3a (2026-10-29, coordinator instruction): this replaces "prefer the name tail". Reason: in the Q1 data analysis the listing colour separated the most families (the name tail often holds only part of the colour, or none), and the listing field is the seller's structured value.*
+  - **Material:** the listing `material` field, else `fabric_type`, else the name tail, matched against the material vocabulary below. A member with an unknown material while others are known contributes no material part (it is caught by the collision rule). Wood species and finish words (walnut, oak, espresso, teak) are colours/finishes in the colour dictionary, not materials.
+  - **Size:** inch/cm/"Set of N"/"N-pack"/seat-count patterns (inches converted to whole cm, never an English unit), and a measured size (`"87 × 77 × 90 cm"`) for a member whose extents differ from the anchor's by more than 5% on any axis.
+  - **Mount phrase (owner Q9):** a member whose import mount differs from the anchor's gets the dictionary phrase `Zemin | Duvara monte | Tavana monte | Yüzey üstü` as an extra part (alone → axis `OTHER`, a text chip, not a photo chip).
+  - Length: parts are joined with ` · `; over 40 characters the size and material parts use their short forms, still too long → photo chip.
+- **Material vocabulary** (`data/material-dictionary.json`, **new**; Turkish label / English label / detection words in the listing or name, case-insensitive whole-word prefix match; a member keeps at most the two first matches of its `material` field):
+  Deri / Leather (leather, genuine leather, bonded leather) · Suni deri / Faux leather (faux leather, pu leather, leatherette, vegan leather) · Kadife / Velvet (velvet, velour) · Keten / Linen · Pamuk / Cotton · Yün / Wool ·
+  Jüt / Jute (jute, sisal, seagrass, hemp) · Polyester / Polyester · Mikrofiber / Microfibre (microfiber, microfibre, suede) · Şönil / Chenille · Kumaş / Fabric (fabric, upholstery, tweed; dropped when a specific textile matched) ·
+  Polipropilen / Polypropylene (polypropylene, olefin) · Akrilik / Acrylic · Naylon / Nylon · Metal / Metal (metal, steel, iron, aluminium, brass, chrome, zinc) · Ahşap / Wood (wood, solid wood, mdf, plywood, veneer, rubberwood, acacia, pine) ·
+  Bambu / Bamboo · Rattan / Rattan (rattan, wicker, cane) · Cam / Glass · Mermer / Marble · Taş / Stone (stone, granite, concrete) · Seramik / Ceramic (ceramic, porcelain) · Plastik / Plastic (plastic, pvc, abs) · Reçine / Resin ·
+  Kâğıt / Paper · Tuval / Canvas · Köpük / Foam (only as a material part when nothing else matches). About 25 entries; non-English listing values (about 15% of the ambiguous members, e.g. `holz`, `tissu`, `lichtbruin`) are not matched until a
+  second round adds the top DE/FR/NL/IT/ES synonyms from the private unmapped-token report. The labels render in the UI language (tr default, en from the English column).
+- **Photo chip fallback.** A member that no colour, material, size or mount part separates from its siblings, or whose parts collide with another member's (deterministically: all members of the colliding group), gets `axis OTHER`, `colourHex null`, label
+  `"Seçenek <n>"` (n = `sort_order`), and the API marks it `chip: 'photo'` (`isOrdinalLabel`); the UI shows that member's own first photo as the option. No new column. 
+- **Hold rule (restated).** Nothing is held for a missing word. A member is **held** (`label_indistinguishable`, STAGED, member level, not family level) only when even a photo cannot tell it apart: its first image sha256 equals another member's first image sha256 (a true duplicate listing).
+  The other members of the family attach normally; a held member waits for a later run. A bug-level duplicate among the final labels (after the photo fallback) remains a plan STOP `variant_label_collision`. Unmapped source tokens are counted in a **private** report (`variant_text_unmapped`), never published.
 - **Stability across batches.** `sort_order` and ordinal numbering are computed over the **whole frozen family** (`selection-r4-families.json` members, anchor 0, others by
   `byteCompare(modelId)`), never over "the members of this run", so a later partial attach yields the same labels and cannot collide with earlier ones.
 - **Facet vocabulary.** Every dictionary `facetToken` must equal a token of `seed/catalog.json` (31 tokens, exact case/accents, e.g. `gri`, `açık gri`, `beyaz`), pinned in the fixture with the source
   sha. `Product.colours = [facetToken]` for resolved colours, `[]` otherwise. 05v-2b's e2e proves `?colour=<token>` finds the family through the matching member.
 - **Price.** `importPrice(anchor)` = `seedProductDefaults(productKey, categorySlug, defaults).price` (the function wave 1 uses; frozen, independent of live edits). Same-size members (all three
-  extents within 5% of the anchor) share it; others `importPrice × clamp(memberFaceArea / anchorFaceArea, 0.5, 2.5)` rounded to the defaults' `priceRoundingTry`, clamped to the category band.
+  extents within 5% of the anchor) share it; others `importPrice × clamp(memberFaceArea / anchorFaceArea, 0.5, 2.5)`; **a member whose import mount differs from the anchor's keeps the anchor's import price** (face areas of different faces are not comparable); rounded to the defaults' `priceRoundingTry`, clamped to the category band.
   Face area by the **pinned import mount**: WALL `w·h`, FLOOR/SURFACE/CEILING `w·d`; non-positive or non-finite areas STOP the plan.
-- **Output** `variant-labels-r1.json` (committed, sha pinned like the other selection files): per family `{productKey, held, members:[{modelKey, label, axis, colourHex, facetToken, sortOrder, ordinalOnly}]}`; no source text.
-  The coverage report (families fully dictionary-labelled / size-distinguished / ordinal-only, every unmapped token) goes to the owner at gate G-L.
-- Tests: determinism (shuffled input, same output); golden labels for 10 real families (fixtures, no private names beyond the fixture); identical-name families; inch→cm; ordinal fallback;
+- **Output** `variant-labels-r1.json` (committed, sha pinned like the other selection files): per family `{productKey, members:[{modelKey, label, axis, colourHex, facetToken, materialKeys, sortOrder, photoChip, held}]}`; no source text.
+  The coverage report (families by axis class, families with photo chips, held members, every unmapped colour/material token with counts) goes to the owner at gate G-L.
+- Tests: determinism (shuffled input, same output); golden labels for 10 real families (fixtures, no private names beyond the fixture); identical-name families; inch→cm; material detection from `material`, `fabric_type` and tail (including generic `fabric` dropped when specific); varying-dimension-only labels and the resulting axis for all eight combinations; photo-chip fallback and collision handling; member-level hold for duplicate first images; mount phrase; unchanged price for a mount-differing sibling;
   `variant_label_collision`; all facet tokens in the vocabulary; price goldens for WALL/FLOOR/CEILING/SURFACE; stability under a partial member set.
 
 ## 9. Importer extension (05v-6a, 6b, 6c)
@@ -470,14 +538,14 @@ Classes (member): `CREATE | NOOP | CONFLICT(code) | STAGED(code) | BLOCK(code)`.
 | `anchor_withdrawn` | STAGED | anchor deleted or taken down, or vendor not APPROVED |
 | `anchor_inactive` | STAGED | OD-3: new siblings wait while the anchor is INACTIVE; reported with the withheld count; already published siblings are untouched |
 | `family_category_diverged` | STAGED | the anchor's live category differs from the expected one |
-| `label_ordinal_only` | STAGED | §13 Q1: any member of the family has an ordinal-only label; the **whole family's** unbound siblings wait for dictionary growth (family-level hold, 05v-5) |
-| `mount_differs` | STAGED | sibling's import mount/anchor type differs from the anchor's |
+| `label_indistinguishable` | STAGED | member level: even its first photo equals another member's (true duplicate listing); the rest of the family attaches (8) |
+| `mount_differs` | information, not an issue | owner Q9: a sibling whose import mount differs from the anchor's is a normal CREATE; the plan counts these members. The sibling keeps its own `anchor_type`/`fixture_type` (category defaults) and the BLOCK `placement_anchor_not_allowed` below still applies to its own mount |
 | `family_too_large` / `variant_label_collision` / `price_area_invalid` | BLOCK | >40 members, duplicate label (including existing members' labels), non-positive face area |
 | `placement_anchor_not_allowed`, `category_unusable`, `plan_vendor_free_missing`, `mobile_derivation_pending` | BLOCK | same checks as the seed planner, applied to the sibling's own record |
 
 Outputs: `counts` (families and members per class and per code), `chunks`, `uploadPlan` (objects of CREATE members only, sorted by key) and its sha, `inputs` digests, and `planSha256 = sha256(stableJson(body))` over everything
 including classes (like `planSeedImport`). Exit codes as 05h: 0 ok (STAGED is reported, not an error), 2 gate/pin/BLOCK/`anchor_mismatch`, 3 CONFLICT, 4 stale, 5 target.
-**Waves and packing.** Each family carries `wave = 'seeded'` (anchor in selection r3, the 717-sibling sub-wave) or `'new'`; chunks never mix waves, `seeded` chunks come first. Within a wave families are sorted by `productKey`. Chunk 0 is a **stratified canary** of at most 25 families and ≤ 100 new products of the first wave: it must contain at least one family for every axis class (COLOUR, SIZE, COLOUR_SIZE) and every import mount (floor, wall, ceiling, surface) that is present in that wave, filled up in `sha256(productKey)` order; the rest are packed greedily in whole families up to 500 new products per chunk; a family is never split. The plan reports which strata the canary covers.
+**Waves and packing.** Each family carries `wave = 'seeded'` (anchor in selection r3, the 717-sibling sub-wave) or `'new'`; chunks never mix waves, `seeded` chunks come first. Within a wave families are sorted by `productKey`. Chunk 0 is a **stratified canary** of at most 25 families and ≤ 100 new products of the first wave: it must contain at least one family for every axis class present in that wave (COLOUR, MATERIAL combinations, SIZE, COLOUR_SIZE, a photo-chip family), every import mount (floor, wall, ceiling, surface) present, and **at least one mount-differing family when the wave has any**, filled up in `sha256(productKey)` order; the rest are packed greedily in whole families up to 500 new products per chunk; a family is never split. The plan reports which strata the canary covers.
 
 ### 9.4 Apply (6c)
 
@@ -529,14 +597,15 @@ Every part adds `docs/tasks/catalog/CV2-05v-<part>-validation.md` with exact com
 | part | tests (all in addition to the existing suites, which must pass unchanged) |
 |---|---|
 | 2c | vendor PATCH to bundle → 409 `FAMILY_MEMBER_NOT_BUNDLE` with zero writes, trigger race and each named constraint mapped, unnamed 23514 untouched, no SQL in the body; rooms: same-id sibling swap logs PLACE once and increments the target once, identical re-save neither, review eligibility names the new member; swap A→B→A counted (documented) |
-| 2a | unit (`product-families.spec.ts`, **new** `product-families.query.spec.ts`): swatch order/cap/`priceMin/Max`, fewer than two visible → `family: null`, `isPickerMember`, member cap 40 fails closed. e2e (**new** `apps/api/test/product-family.e2e.ts`, isolated stack, own fixtures: a 6-member family with one INACTIVE, one taken-down, one without validated asset): cards carry `family`; `matches` follows the request predicate; lazy route lists members with `selected`; withdrawn requested row follows only the by-id exception; hidden siblings never leak; batch has only `familyId`/`familyMemberCount` and stays bounded for 100 ids × 40-member families; each member's asset/recess is its own; bundle members null/0; `cardsByIds` omits taken-down (favourites regression); `GET /health` reports `capabilities` containing `family-read@1`; requested DRAFT/deleted product → `null` on the lazy route (no sibling leak), INACTIVE/taken-down requested row → `available:false`; `editorBatch` returns `familyId`/`familyAxis` for a withdrawn placed sibling with `familyMemberCount` counting visible members only; a non-picker axis never appears in cards, detail or lazy route; OpenAPI and `schema.d.ts` regeneration check (`pnpm --filter @keyif/api-client check`) is clean |
+| 2a | unit (`product-families.spec.ts`, **new** `product-families.query.spec.ts`): swatch order/cap/`priceMin/Max`, fewer than two visible → `family: null`, `isPickerMember`, member cap 40 fails closed. e2e (**new** `apps/api/test/product-family.e2e.ts`, isolated stack, own fixtures: a 6-member family with one INACTIVE, one taken-down, one without validated asset): cards carry `family`; `matches` follows the request predicate; lazy route lists members with `selected`; withdrawn requested row follows only the by-id exception; hidden siblings never leak; batch has only `familyId`/`familyMemberCount` and stays bounded for 100 ids × 40-member families; each member's asset/recess is its own; bundle members null/0; `cardsByIds` omits taken-down (favourites regression); `GET /health` reports `capabilities` containing `family-read@1`; requested DRAFT/deleted product → `null` on the lazy route (no sibling leak), INACTIVE/taken-down requested row → `available:false`; `editorBatch` returns `familyId`/`familyAxis` for a withdrawn placed sibling with `familyMemberCount` counting visible members only; a non-picker axis never appears in cards, detail or lazy route; OpenAPI and `schema.d.ts` regeneration check (`pnpm --filter @keyif/api-client check`) is clean; `chip` is `photo` exactly for ordinal labels; union axis heading flags for the eight values; `FamilyMember.anchorType` present |
 | 2b | e2e: list shows a family once and `total` counts it once; every sort (`relevance` with and without `q`, `newest`, `price_asc|desc`) picks the documented representative and is stable across pages; colour filter returns the matching member using exact vocabulary tokens; `has3d` skips a member without a model; `NEW_ARRIVALS` uses family age (attaching a fresh sibling to an old anchor does not enter the window); vendor 48-newest and counts collapse; category tree parent == subtree listing `total`, family split across leaves counted once at the parent; other-from-vendor excludes own family; `expectNoDuplicateFamilies` on every surface; with zero memberships the responses of `GET products` (5 fixed queries, 3 pages) are byte-equal to the pre-change golden; list latency on a local DB with ≈ 7,500 products measured and reported; `newest` with a colour filter that selects a later sibling does not move an old family to the top (`family_created_at`); a non-picker axis member is never a card or representative; `GET /health` reports `family-collapse@1`; **latency budget as a gate**: list p95 under 150 ms and category tree under 100 ms on a local DB with ≈ 7,700 products, otherwise the part is not accepted |
-| 3a/3b | unit/UI: `FamilyPicker` roles/roving focus/price delta/disabled states; card swatches; `swapFamilyMember` keeps pose for floor, wall (re-flushed for a deeper sibling), ceiling and surface items, hosted guests carried or refused as a whole, not-sibling refused, one undo step, `variantId` null, `wallMountRefusal` cases (`tooDeep`, `tooTall`, `noWall`), new BLOCK → `sizeBlocked`, stale picker vs fresh unavailable → refused without mutation; lazy fetch only on open. Web e2e `apps/web/e2e/family-variants.spec.ts` (API 3101 / web 5274, `keyif_catalog_e2e`, mobile and desktop viewports): card once, swatch → page, picker → URL/price/3D change, editor swap + undo + save/reload keeps the sibling id. Old `replace-item.spec.ts`, `variants.test.ts`, `catalog.spec.ts` pass; `familySwapRefusal` refuses a non-picker axis; saved-design reload test with a withdrawn sibling and a retained sibling (picker still offered, swap out works); `₺min'den` appears wherever `priceMin < priceMax` |
+| 3a/3b | unit/UI: `FamilyPicker` roles/roving focus/price delta/disabled states; card swatches; `swapFamilyMember` keeps pose for floor, wall (re-flushed for a deeper sibling), ceiling and surface items, hosted guests carried or refused as a whole, not-sibling refused, one undo step, `variantId` null, `wallMountRefusal` cases (`tooDeep`, `tooTall`, `noWall`), new BLOCK → `sizeBlocked`, stale picker vs fresh unavailable → refused without mutation; lazy fetch only on open. Web e2e `apps/web/e2e/family-variants.spec.ts` (API 3101 / web 5274, `keyif_catalog_e2e`, mobile and desktop viewports): card once, swatch → page, picker → URL/price/3D change, editor swap + undo + save/reload keeps the sibling id. Old `replace-item.spec.ts`, `variants.test.ts`, `catalog.spec.ts` pass; `familySwapRefusal` refuses a non-picker axis; saved-design reload test with a withdrawn sibling and a retained sibling (picker still offered, swap out works); `₺min'den` appears wherever `priceMin < priceMax`; `familySwapPlan` matrix: in place when the sibling allows the current anchor; FLOOR item → wall-only sibling re-mounts (success on a room with a long enough wall, one undo step, `variantId` null, product cached); WALL item → floor-only sibling stands on the floor (collision BLOCK → notice + undo); wall target refused with `tooDeep`/`tooTall`/`noWall`/`needsVariant` using the CV2-12a rule; SURFACE or CEILING on either side → `editor.family.mountSwapUnsupported`, nothing committed; hosted guests refused as a whole on re-mount; picker shows in place / re-mount / disabled with reasons; material and photo-chip rendering, headings `Renk · Malzeme`; web e2e re-mounts a floor item to its wall sibling and undoes it |
+| 1b | see 3.0 (extended db-check, runner expectations, unit tests) |
 | 3c | API: admin detail family block incl. hidden members; PATCH family-member validation, unique-label 409, default switch atomic, audit row, role gate, non-member 404; vendor read-only family line; web tests for the admin line and the vendor chip; `axis` whitelist (no `MOUNT`, 400), `colourHex`/axis CHECK and bad label map to 400 not 500; `admin.family.*` and `vendor.family.*` keys exist in tr and en (locale parity test); name/label divergence shown |
-| 4 | jest: card swatches, picker select → `router.replace`, tint state reset, `cardFromDetail`; mobile web e2e smoke |
+| 4 | jest: card swatches, picker select → `router.replace`, tint state reset, `cardFromDetail`; mobile web e2e smoke; material headings and photo chips (`accessibilityLabel` carries `Seçenek n`), round thumbnails on the card swatch row |
 | 5 | section 8 tests; coverage report over the pinned 4,779 families |
 | 6a | DB-check (section 3); credits e2e family case; seed `plan`/`report` still green after a synthetic attach; rollback retains an anchor with siblings; `changeStatus` for SEED unchanged (existing `catalog-import.db-check.ts` passes); `insertRecord` writes `product_id` (seed apply db-check, credits e2e, worker fixtures all updated; a direct insert without it fails); retain rule runs before the model delete (anchor with siblings keeps its models); single-CHECK assertion, new indexes and composite FK negative cases (section 3) |
-| 6b | pure tests on the synthetic set (extend `testing/bulk-synthetic.ts`): ≥ 1,200 families incl. 30 multi-member and 5 attach-to-existing; every class/code of 9.3; `planSha256` stable and sensitive to each input; anchor_mismatch STOP with zero writes; ranking-input change keeps the provenance anchor; same-named siblings get distinct slugs; labels stable under a partial attach; canary and 500-cap chunking never split a family; report without `bulk` rejected; canary stratification covers each axis class and mount present in the first wave and reports it; waves never mixed in a chunk; any-ordinal-member family held as a whole; empty-tail anchor label |
+| 6b | pure tests on the synthetic set (extend `testing/bulk-synthetic.ts`): ≥ 1,200 families incl. 30 multi-member and 5 attach-to-existing; every class/code of 9.3; `planSha256` stable and sensitive to each input; anchor_mismatch STOP with zero writes; ranking-input change keeps the provenance anchor; same-named siblings get distinct slugs; labels stable under a partial attach; canary and 500-cap chunking never split a family; report without `bulk` rejected; canary stratification covers each axis class and mount present in the first wave and reports it; waves never mixed in a chunk; any-ordinal-member family held as a whole; empty-tail anchor label; a mount-differing sibling is CREATE (not STAGED) with its own `anchor_type`, unscaled price and mount phrase label, BLOCK when the role table forbids its mount, the plan counts mount-differing members; member-level `label_indistinguishable`; canary contains a mount-differing family when the wave has one |
 | 6c | DB-check on `keyif_catalog_e2e` with the synthetic bundle: exact rows, NOOP rerun writes nothing, an anchor's manual rename/price/status edit survives an attach, anchor INACTIVE/deleted/taken-down → STAGED with counts, crash between chunks then resume, concurrent applies safe, drift between plan and chunk aborts, no UPDATE of existing rows (checksums), `content_version`/`moderated_version` of anchors unchanged; rollback: retained referenced sibling stays standalone, owned memberships/provenance removed in FK order, no zero-member family, rerun NOOP, later-batch cleanup; deactivate/reactivate exclude anchors; wave-level kill switch; wrapper flag tests (`infra` shell test); per-chunk HEAD of primary+mobile GLB of every CREATE member (a missing object stops before any write); **rollback without a prior deactivate and with one design-referenced sibling leaves zero visible standalone cards** (retained sibling INACTIVE, versions restored, ids in `counts.rollback.retained`); `--wave seeded|new` undoes only that sub-wave; wrapper shell test for the capability probe (api down, other image, capability missing, both present) |
 | 7 | section 11 |
 
@@ -568,7 +637,7 @@ Wrapper rule: `apply --kind attach` re-runs the capability probe immediately bef
 | # | risk | mitigation |
 |---|---|---|
 | R1 | ABO families are grouped by normalised name and can mix different shapes (693 of 1,342 differ by > 5% in size) | per-member gates unchanged; measured size in the label; a bad member is `INACTIVE` alone (reversible); sibling smoke sheet G-S |
-| R2 | labels fall back to ordinals where the dictionary misses | coverage report at G-L; ordinal-only families held (§13 Q1); admin label edit (3c) |
+| R2 | labels fall back to ordinals where the dictionaries miss | colour, material and size parts first; photo chip fallback; member-level hold only for true duplicate photos; coverage report at G-L; admin label edit (3c) |
 | R3 | collapse SQL changes list semantics for ~7,500 products | single helper, deterministic ordering ending in `id`, byte-equal golden with zero memberships, latency budget as a gate (p95 150 ms list, 100 ms tree) |
 | R4 | reviews, favourites, inquiries and place count are per member, not pooled | accepted v1 (§13 Q7); the family id is on the card for a later aggregate |
 | R5 | attaching before the collapse code is live floods listings with 2,700 cards | capability probe of the running API in the wrapper (F7/A1), 6c depends on 2a+2b, 2a+2b one deploy, kill switch |
@@ -578,23 +647,15 @@ Wrapper rule: `apply --kind attach` re-runs the capability probe immediately bef
 | R9 | 05f3 (wave 1) is not in the tree; API of `verify`/`stage` may differ | AS-1: 6b pure; 6c glue re-pinned at its start |
 | R10 | per-member URLs duplicate content (SEO) | accepted v1 trade-off (§13 Q10); canonical to the default member is a later route-head task |
 | R11 | `FamilyAxis.MOUNT` (12g) must stay out of pickers | `isPickerMember` in API and client from the start |
+| R15 | a cross-mount swap lands the item somewhere invalid | `familySwapPlan` + existing `mountOnWall`/`standOnFloor`/`wallMountRefusal`, refusal with a clear reason, SURFACE/CEILING unsupported in v1, notice + one-tap undo |
 | R13 | a partly failed upload leaves products whose GLBs are missing | per-chunk HEAD of every CREATE member's primary and mobile GLB before `BEGIN` (9.4) |
 | R14 | retained rolled-back siblings are a permanent family hole | they are INACTIVE and listed for the operator (9.6) |
 | R12 | long chunk transactions on live | ≤ 500 products per chunk, lock/statement timeouts, importer idle during deploy, canary first |
 
-## 13. Open questions for the owner (each with a recommendation)
+## 13. Owner questions: status
 
-1. **Families whose options cannot be named.** Where the dictionary does not know a colour/size word and no measured size distinguishes the members, the option would read "Seçenek 2/3". Hold those families (siblings wait, nothing broken, added later when the dictionary grows) or publish with ordinals? **Recommend: hold** (`label_ordinal_only`, the whole family waits if any member is ordinal-only), publish everything distinguishable by colour or size; held siblings are simply not imported, and the held count is part of the G-L report.
-2. **Admin label/default editing.** Add a small admin-only endpoint and screen to fix a label, swatch colour, order or default of a member (audited; no create/detach)? **Recommend: yes** (part 3c); the alternative is fixing labels with SQL. A mis-grouped member is handled by take-down (it disappears from the card and picker); there is no detach.
-3. **Order of the two sub-waves.** Attach the 717 siblings of the 212 seeded families first (needs only the live seed, tests the whole path on reviewed anchors), then the ~2,009 new-family siblings after wave 1? **Recommend: yes**, canary inside the first sub-wave.
-4. **Canary.** Apply a first chunk of at most 25 families (about 100 products), check it on the phone, then the rest? **Recommend: yes** (G-A1 then G-A2).
-5. **Bigger size does not fit.** When swapping to a larger size makes the item cross a wall or collide, keep the swap with a notice and one-tap undo (as every other placement edit), or auto-nudge the item inside the room? **Recommend: notice + undo in v1**; add the nudge only if the phone test shows it is needed.
-6. **Sibling prices.** Keep the indicative rule (same size = anchor's import price; other sizes scale with face area, clamp 0.5-2.5, rounded to 50 TL), or give every sibling the anchor's price? **Recommend: keep the rule** (already treated as indicative for all ABO prices); "₺min'den" shows wherever `priceMin < priceMax`, mobile card included.
-7. **Per-colour reviews and favourites.** Accept that reviews, favourites and inquiries stay per colour/size (nothing pooled in v1)? **Recommend: accept** (new imports have none; a pooled rating is an additive later change).
-
-8. **Cost and data of the sibling set (decision to acknowledge at G-R1).** The sibling bundle is about 6-8 GB and roughly 12,000-16,000 R2 objects (the wave 1 anchors add a larger set). The cost is small (R2 storage at list price plus one-time PUT requests, no egress), but cost decisions must be surfaced: the exact object count, bytes and a storage estimate are printed at G-R1 and the owner acknowledges them before the upload. **Recommend: acknowledge at G-R1** with the printed figures; no cap needed at this size.
-9. **Fate of STAGED siblings.** Siblings staged for `mount_differs`, `label_ordinal_only` or `anchor_inactive` stay un-imported. Should `mount_differs` siblings later become standalone products instead (they are probably a different article, not a variant)? **Recommend: no for wave 2.** List them in the plan/report; revisit with a separate decision after the owner has seen the count. `label_ordinal_only` and `anchor_inactive` simply attach in a later run once the dictionary grows or the anchor is active again.
-10. **SEO canonical URLs.** Each member keeps its own URL and page (near-duplicate content). Add `rel=canonical` to the default member (needs route-head support) as a follow-up, not part of wave 2? **Recommend: accept now, follow-up later** (R10).
+All ten questions are answered on 2026-10-29 (record and consequences in "Owner answers" below). Q1 (material axis, photo chips), Q9 (mount-differing siblings are variants) and Q10 (canonical URLs as a follow-up) changed the design; the others
+confirmed the recommendations. The only open question is **Q-S1** (link previews for bots) in `CV2-05v-8-canonical-urls.md`.
 
 ## Appendix A — code anchors read for this spec
 
@@ -605,6 +666,42 @@ Wrapper rule: `apply --kind attach` re-runs the capability probe immediately bef
 - Importer: `apps/worker/src/catalog-import/{cli,apply,rollback,snapshot,report,upload,profile,target}.ts`, `packages/catalog-manifest/src/{seed-import,selection-r4,identity,names}.ts`, `apps/api/prisma/migrations/20261028090000_catalog_import_provenance/`, `infra/catalog-import.sh`, docs `CV2-05f-bulk-abo-pipeline.md` §1.2/§4.4/§6, `CV2-05h-ops-runbook.md` §0/§3-§6, `CV2-05f1b-review.md`, `CV2-12-mount-placement-ux.md` §4.3 (12g).
 - Rev 2 additions read: `apps/api/src/catalog/object-product.ts` (`isObjectProduct`, `hasRequiredGeometry`, `hasRequiredPlacement`), `apps/api/src/health/health.controller.ts`, `infra/catalog-import.sh` (~160-178, image check and "api down is not a mismatch"), `20261027213000_surface_integrity_on_specs` (`SET LOCAL lock_timeout` pattern), `rollback.ts:157`.
 - Not verified here: live row counts, real dictionary coverage (measured in 05v-5), list latency at ~7,500 products (measured in 05v-2b), the shape of the 05f3 importer (AS-1).
+
+## Owner answers (2026-10-29)
+
+| Q | answer | effect on the spec |
+|---|---|---|
+| 1 | Not "hold / ordinals": add **material** as a variant axis next to colour and size; keep image swatches as the fallback when colour and material are both missing | enum values + helpers (3.0, part 05v-1b); labels, material vocabulary, photo chip, member-level hold (8); parts 3a, 3b, 4, 5; tests |
+| 2 | yes | admin label/default PATCH stays in 3c |
+| 3 | yes | `seeded` sub-wave (717 siblings) first |
+| 4 | yes | stratified canary (G-A1) |
+| 5 | swap, notice, one-tap undo, no auto-nudge (confirmed after explanation) | 5, 5.1 step 4 |
+| 6 | yes | price rule (8) |
+| 7 | reviews, favourites and inquiries stay per variant | R4 |
+| 8 | R2 cost accepted, no cap | G-R1 still prints the figures |
+| 9 | **changed**: siblings whose mount type differs from their family **do** become variants | `mount_differs` is information, not STAGED (9.3); label mount phrase and unscaled price (8); `familySwapPlan` and cross-mount re-mount (5.1); picker states (5); canary and tests |
+| 10 | canonical URLs become a follow-up | separate spec `CV2-05v-8-canonical-urls.md` |
+
+### Q1 finding: how the families are grouped and what the members differ by
+
+How they are grouped: the ABO families are made by the pipeline from the product category plus the normalised product name (`abo-families.json`, key `category|normalised name`), so members are the same named article in another colour, material or size.
+Measured on the 1,342 families that have more than one 3D model (4,078 models, 2,736 siblings), with an approximate colour list of about 190 English words, the listing's structured fields and the measured model sizes (the real 05v-5 report will give exact numbers; anchors are approximated as the seeded model, else the lowest id):
+
+| step | families that still cannot be told apart by a word label ("Seçenek n") | members in them |
+|---|---|---|
+| names and measured size only (the rule before this answer) | 185 (13.8%) | 406 |
+| + material (listing `material`/`fabric_type`/name) only | 150 | 334 |
+| + listing colour/colour code only | 27 | 61 |
+| + colour and material | **27 (2.0%)** | **61 (68 siblings)** |
+
+What differs inside the 185: in most of them the **colour** is in the listing's structured data but not in the name or not in our word list ("Smoky Teal", "Sandstone", "Ink Blue", "Saddle", "Dark Grey"); material alone separates 35 of the 185 and adds
+a real second dimension in 306 of the 1,342 families (colour+material 136, colour+material+size 141, material+size 29; material alone never occurs in ABO). Of the 27 that remain, the members differ by an internal model number in 26 (13 of the 27 have identical names), 12 of them also by a size below our 5% tolerance (one family only by that);
+every one of them has a different set of photos and 26 of the 27 a different first photo per member. Photos always differ (all 185), so a photo chip works. The vocabulary needed: the ambiguous members carry 128 distinct English colour values (the 25 commonest cover 61% of
+members, 50 cover 77%, 100 cover 92%) and the material field maps to about 25 words. 626 of the 735 ambiguous members have an English-tagged colour; the rest (French, Dutch, German) wait for the second synonym round.
+Final axis mix over all 1,342 families (varying dimensions only): colour 493, colour+size 272, size 264, colour+material+size 141, colour+material 136, material+size 29, none 7 (those 7 are among the 27 residual families).
+Mount differences: the bulk pipeline gives one mount per category, so today essentially no family mixes mounts; at most 140 families (272 siblings) lie in categories whose role table allows two mounts (kirlent, bitki, yatak-basligi, ayakkabilik-portmanto, kutu-sepet, lavabo-dolabi).
+
+Recommendation (adopted by the owner's decision): material axis and listing-based labels first, photo chip for what remains (about 27 families, 68 siblings, 26 of them with a distinct first photo per member), and a member-level hold only for true duplicate photos (about 1 family). No family is held for a missing word.
 
 ## Rev 2 changes (2026-10-29, applies the architect review below)
 
@@ -622,6 +719,7 @@ Wrapper rule: `apply --kind attach` re-runs the capability probe immediately bef
 - **F6** reworded: `hasRequiredGeometry` exists (type guard); SQL visibility stays `PUBLIC_WHERE`, DTO assembly uses `isObjectProduct` + `hasRequiredPlacement`.
 - **C1-C5** latency budget as a gate; relevance-by-representative and PLACE A→B→A accepted and stated; unchanged-on-purpose surfaces listed; quota note and CONFLICT remedies in the runbook; retained ids listed.
 - **Base** set to `origin/main` f014441. **Owner questions** Q8 (R2 cost at G-R1), Q9 (STAGED siblings), Q10 (SEO canonical) added; Q1, Q2, Q6 amended as the review asked.
+- Rev 3 (owner answers) is the section above; Q8-Q10 and the earlier questions are closed there.
 - Assumption renamed AS-1 (05f3 not in tree) so it no longer collides with finding A1.
 
 ## Architect review (2026-10-29, independent, against `origin/main` f014441)
