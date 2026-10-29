@@ -1,6 +1,7 @@
 # CV3-01a — Contracts: wall identity, scene fields, per-item dims, scene-capability guard, feature flag
 
-ClickUp: `z8tj1hrvfb` (parent `z8tj1hrvfa`). Status: spec rev 2, 2026-10-29. Rev 1 had two independent reviews,
+ClickUp: `z8tj1hrvfb` (parent `z8tj1hrvfa`). Status: spec rev 2.1, 2026-10-29 — roomplan re-check APPROVE (P3-0 at 90d8d1b); its three text
+clarifications applied (§3.3 rules 3 and 6, P3 hook). Rev 1 had two independent reviews,
 both APPROVE WITH CHANGES: this window's architect ([CV3-01a-architect-review.md](CV3-01a-architect-review.md),
 A1–A9) and the roomplan window's P3 architect on Part A (R1–R12, relayed by message). All findings are accepted and
 applied (§13). Rev 2 goes back to roomplan for the two Part A blockers. No code yet.
@@ -59,16 +60,20 @@ reversed, resized, keeps every opening, attached interior wall and wall id on it
 opening/structure jump today; it ships in 01a independent of the flag.
 
 ### 3.3 Server rules (pure helpers in `scene-engine/src/wallIds.ts`; applied in `rooms.service.ts`)
-`reconcileWallIds(oldPolygon, oldWalls, newPolygon, sentIds?) → { walls, minted, retired }` (P3-0 uses `retired` to
-prune links under the home lock, as it does for openings).
+`reconcileWallIds(oldPolygon, oldWalls, newPolygon, sentIds?) → { walls, minted, retired }`. **P3 hook** (once P3-0
+is on `main`): it runs inside the room-update transaction after `lockRoomHome`, and `retired` is added to the
+`afterRoomDocument(tx, space, originShift, document)` input; P3 ignores it until shared-wall links exist. The ensure
+endpoint and backfill change no geometry and need no home hook.
 1. **Create** (rect, polygon, template, capture): mint one UUID per edge after normalisation.
 2. **Update with `wallIds`** (`UpdateRoomDto.wallIds?`, only together with `floorPolygon`, same length, else 400
    `WALL_IDS_INVALID`): a sent id is kept only if it names a wall of this room and is not repeated (the opening-id
    rule); anything else is minted.
-3. **Update without `wallIds`** (old clients): compare old and new polygons after re-anchoring. Carry ids by index
-   only if the vertex count is equal, the minimum-displacement cyclic shift is 0, and every edge direction is within
-   45° of its old direction. Otherwise keep the ids of edges whose both endpoints are unchanged (±1 mm) and mint the
-   rest. No other geometric matching.
+3. **Update without `wallIds`** (old clients): compare in the **stored frame**, i.e. the old stored polygon against
+   the new input after CCW check and mm rounding but before re-anchoring (`reanchoredNew + originShift`, as P3-0's
+   `buildDocument` returns `originShift`). Carry ids by index only if the vertex count is equal, the
+   minimum-displacement cyclic shift is 0, and every edge direction is within 45° of its old direction. Otherwise
+   keep the ids of edges whose both endpoints are unchanged (±1 mm) and mint the rest. No other geometric matching.
+   (Comparing after re-anchoring would mint every id when, say, the west wall moves outward.)
 4. **Winding:** an update whose polygon is clockwise returns 400 `POLYGON_WINDING` when the room has wall ids or
    wall-keyed data (openings, structures attached to walls, surface colours); clients send CCW. Create and capture
    still normalise silently (ids are minted after).
@@ -77,7 +82,9 @@ prune links under the home lock, as it does for openings).
 6. **Topology edits** (not in today's editor; one pure helper module used by web and mobile, with property tests):
    split edge *i* → the part containing the original start keeps the id, the other gets a new one; insert vertex =
    split; delete vertex between edges *i* and *i+1* → the merged edge keeps edge *i*'s id, edge *i+1*'s is retired;
-   delete (collapse) an edge → its id is retired, neighbours keep theirs.
+   delete (collapse) an edge → its id is retired, neighbours keep theirs. **Every topology edit must send
+   `wallIds`**: an old client that deletes one vertex and inserts another (same count, directions within 45°) could
+   otherwise pass rule 3's position carry.
 7. **Other writers:** `copyDocument` keeps ids (room-scoped); captured-object retype preserves `walls`; template
    bootstrap never writes ids (templates are skipped); `toPublicRoom` includes `walls`. `captureFingerprint`
    excludes `walls`, so minting never flips a capture room to PENDING.
