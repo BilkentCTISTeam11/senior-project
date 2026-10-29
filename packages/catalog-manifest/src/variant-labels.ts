@@ -110,7 +110,7 @@ export interface FamilyOption {
   photoChip: boolean;
   /** Not attachable now: even its first photo equals an earlier member's (`label_indistinguishable`). */
   held: boolean;
-  /** The mount phrase of a member whose mount differs from the anchor's; kept for a photo chip too (its label stays `Seçenek n`). */
+  /** The mount phrase of a member whose mount differs from the anchor's; a photo chip carries it in its label too (`Seçenek n · Duvara monte`). */
   mountPhrase: string | null;
   notes: string[];
   /** Listing values no dictionary word matched (private report only). */
@@ -188,6 +188,10 @@ export const MOUNT_PHRASE_TR: Readonly<Record<VariantMount, string>> = Object.fr
   ceiling: 'Tavana monte',
   surface: 'Yüzey üstü',
 });
+const ORDINAL_OPTION_LABEL = new RegExp(
+  `^Seçenek [1-9][0-9]*(?: · (?:${Object.values(MOUNT_PHRASE_TR).join('|')}))?$`,
+  'u',
+);
 
 /** All facet tokens the colour dictionary can produce (checked against seed/catalog.json in the tests). */
 export const COLOUR_FACET_TOKENS: readonly string[] = [
@@ -419,8 +423,9 @@ export interface SizePart {
   short: string;
 }
 const CM_PER = { cm: 1, mm: 0.1, in: 2.54, ft: 30.48 } as const;
-// letter units end at a word boundary, so "2 Ink Blue", "3 Individual" and "5 inside" are not sizes
-const UNIT = String.raw`((?:cm|mm|inches|inch|in|ft|feet|foot)(?![a-z])|"|”|″|''|')`;
+// Letter units end at a word boundary, so "2 Ink Blue", "3 Individual" and "5 inside" are not sizes. The lookahead excludes every
+// letter except `x` (the dimension separator), so "10cmx20cm" still reads as 10 x 20 cm (05v-5 review, fixed in 05v-6b).
+const UNIT = String.raw`((?:cm|mm|inches|inch|in|ft|feet|foot)(?![a-wyz])|"|”|″|''|')`;
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
 const DIM_CHAIN = new RegExp(
   String.raw`(?<![\d.])${NUM}\s*${UNIT}?\s*(?:[whdl](?![a-z]))?(?:\s*(?:x|×|by)\s*${NUM}\s*${UNIT}?\s*(?:[whdl](?![a-z]))?){0,2}`,
@@ -541,9 +546,12 @@ export function nameFragments(name: string): string[] {
 export const OPTION_LABEL_MAX = 40;
 const PART_SEPARATOR = ' · ';
 const ANCHOR_DEFAULT_LABEL = 'Standart';
-/** True for the photo-chip fallback label `Seçenek <n>` (the API marks such a member `chip: 'photo'`). */
-export const isOrdinalOptionLabel = (label: string): boolean =>
-  /^Seçenek [1-9][0-9]*$/u.test(label);
+/**
+ * True for the photo-chip fallback label `Seçenek <n>`, or `Seçenek <n> · <mount phrase>` for a photo-chip member whose mount differs
+ * from its anchor's (05v-6b; owner Q9: the mount phrase is part of the label). The API marks such a member `chip: 'photo'`; its
+ * `isOrdinalLabel` (apps/api/src/catalog/product-families.ts) must accept exactly the same set (parity test).
+ */
+export const isOrdinalOptionLabel = (label: string): boolean => ORDINAL_OPTION_LABEL.test(label);
 /**
  * A duplicate among the final labels of a family is a bug, not data: the plan stops with `variant_label_collision`. The planner
  * also passes the labels of members that are already attached.
@@ -551,7 +559,10 @@ export const isOrdinalOptionLabel = (label: string): boolean =>
 export function assertDistinctOptionLabels(labels: readonly string[]): void {
   if (new Set(labels).size !== labels.length) throw new Error('variant_label_collision');
 }
-export const ordinalLabel = (sortOrder: number): string => `Seçenek ${sortOrder}`;
+export const ordinalLabel = (sortOrder: number, mountPhrase: string | null = null): string =>
+  mountPhrase === null
+    ? `Seçenek ${sortOrder}`
+    : `Seçenek ${sortOrder}${PART_SEPARATOR}${mountPhrase}`;
 const FORBIDDEN_LABEL_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const NON_ASCII_SPACE = /[^\P{Zs} ]/u;
 /** The label rules of the database CHECK, restated (1..40 code points, trimmed, NFC, no invisible characters). */
@@ -762,7 +773,7 @@ export function deriveFamilyOptionSet(
     options.set(f.source.modelId, {
       modelId: f.source.modelId,
       sortOrder: i,
-      label: isChip ? ordinalLabel(i) : word[i]!,
+      label: isChip ? ordinalLabel(i, f.mountPhrase) : word[i]!,
       axis: isChip ? 'OTHER' : axis,
       colourHex: withColour ? f.colour[0]!.hex : null,
       facetToken: f.colour[0]?.facet ?? null,

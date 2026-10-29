@@ -42,6 +42,7 @@ import {
   FAMILY_PICKER_AXES,
   isAcceptableFamilyLabel,
   isOrdinalLabel,
+  ORDINAL_MOUNT_PHRASES,
 } from '../../../apps/api/src/catalog/product-families';
 import { MAX_FAMILY_MEMBERS } from './selection-r4';
 import { seedSlug } from './slug';
@@ -371,7 +372,6 @@ describe('size parsing', () => {
       '4 Indigo',
       '2 mmm',
       '3 feeling',
-      '7 cmx',
     ])
       expect(parseSizeText(text), text).toBeNull();
     expect(label('Rug 5 in')).toBe('13 cm');
@@ -379,6 +379,16 @@ describe('size parsing', () => {
     expect(label('Rug 5 inches wide')).toBe('13 cm');
     expect(label('10 cm.')).toBe('10 cm');
     expect(label('2 ft')).toBe('61 cm');
+  });
+
+  it('reads a dimension chain whose unit is glued to the separator "x": "Panel 10cmx20cm" (05v-5 review regression)', () => {
+    expect(label('Panel 10cmx20cm')).toBe('10 × 20 cm');
+    expect(label('Panel 10cmx20cmx30cm')).toBe('10 × 20 × 30 cm');
+    expect(label('Frame 12inx16in')).toBe('30 × 41 cm');
+    expect(label('Rug 60mmx90mm')).toBe('6 × 9 cm');
+    // the neighbouring letters stay refused
+    for (const text of ['Set 2 Inky Blue', '5 incher', '3 cmy'])
+      expect(parseSizeText(text), text).toBeNull();
   });
 
   it('returns null for text without a size, and for numbers without a unit', () => {
@@ -650,7 +660,7 @@ describe('mount phrase (owner Q9)', () => {
     expect(set.options.get('b')!.axis).toBe('COLOUR');
   });
 
-  it('a photo chip keeps its mount phrase as a field while its label stays "Seçenek n"', () => {
+  it('a photo chip carries its mount phrase in the label ("Seçenek n · Duvara monte", 05v-6b) and keeps it as a field', () => {
     const set = deriveFamilyOptionSet(
       [
         named('a', 'Black'),
@@ -661,12 +671,12 @@ describe('mount phrase (owner Q9)', () => {
     );
     expect(set.options.get('b')).toMatchObject({
       photoChip: true,
-      label: 'Seçenek 1',
+      label: 'Seçenek 1 · Duvara monte',
       mountPhrase: 'Duvara monte',
     });
     expect(set.options.get('c')).toMatchObject({
       photoChip: true,
-      label: 'Seçenek 2',
+      label: 'Seçenek 2 · Duvara monte',
       mountPhrase: 'Duvara monte',
     });
     expect(set.options.get('a')!.mountPhrase).toBeNull();
@@ -1218,7 +1228,26 @@ describe('parity with the API axis helpers (apps/api/src/catalog/product-familie
       expect(isOrdinalLabel(ordinalLabel(n))).toBe(true);
       expect(isOrdinalOptionLabel(ordinalLabel(n))).toBe(true);
     }
-    for (const label of ['Seçenek 0', 'Seçenek 01', 'Gri', 'Seçenek', 'Seçenek 1 '])
+    // photo chips of a mount-differing member (05v-6b): every mount phrase, and the same refusals on both sides
+    for (const phrase of Object.values(MOUNT_PHRASE_TR)) {
+      expect(isOrdinalLabel(ordinalLabel(7, phrase)), phrase).toBe(true);
+      expect(isOrdinalOptionLabel(ordinalLabel(7, phrase)), phrase).toBe(true);
+      expect(ORDINAL_MOUNT_PHRASES).toContain(phrase);
+    }
+    expect([...ORDINAL_MOUNT_PHRASES].sort()).toEqual(Object.values(MOUNT_PHRASE_TR).sort());
+    for (const label of [
+      'Seçenek 0',
+      'Seçenek 01',
+      'Gri',
+      'Seçenek',
+      'Seçenek 1 ',
+      'Seçenek 1 · ',
+      'Seçenek 1 · Duvar',
+      'Seçenek 1 ·Duvara monte',
+      'Seçenek 1 · Gri',
+      'Seçenek 1 · Zemin · Zemin',
+      'Gri · Duvara monte',
+    ])
       expect(isOrdinalLabel(label), label).toBe(isOrdinalOptionLabel(label));
   });
 });

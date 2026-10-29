@@ -193,6 +193,11 @@ describe('family axis values and the picker allow-list (CV2-05v-1b)', () => {
 
   it('recognises exactly the ordinal fallback label', () => {
     for (const ok of ['Seçenek 1', 'Seçenek 12', 'Seçenek 40']) expect(isOrdinalLabel(ok), ok).toBe(true);
+    // a photo chip whose mount differs from its anchor's carries the mount phrase (CV2-05v-6b)
+    for (const ok of ['Seçenek 3 · Zemin', 'Seçenek 3 · Duvara monte', 'Seçenek 12 · Tavana monte', 'Seçenek 40 · Yüzey üstü'])
+      expect(isOrdinalLabel(ok), ok).toBe(true);
+    for (const bad of ['Seçenek 3 · ', 'Seçenek 3 · Duvar', 'Seçenek 3 · duvara monte', 'Seçenek 3 · Duvara monte ', 'Seçenek 3 ·Duvara monte', 'Seçenek 3 · Gri', 'Seçenek 3 · Zemin · Duvara monte', 'Seçenek 0 · Zemin', 'Gri · Duvara monte', 'Seçenek · Zemin'])
+      expect(isOrdinalLabel(bad), bad).toBe(false);
     for (const bad of ['Seçenek', 'Seçenek 0', 'Seçenek 01', 'Seçenek -1', 'Seçenek 1 ', ' Seçenek 1', 'Secenek 1', 'seçenek 1', 'Seçenek 1a', 'Gri', 'Seçenek  1']) expect(isOrdinalLabel(bad), bad).toBe(false);
   });
 });
