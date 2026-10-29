@@ -214,3 +214,43 @@ Server load matters: other users were active during the pilot; the load guard (7
 - setup + select 8.5 s, drive S1-S4 with the fake executor 72 s, build 19.7 s; peak RSS of the whole test process 452 MiB; bundle (final manifest, report, INPUTS, summaries) 61 MB, below the 136 MB estimate of the plan;
 - 500 records gave 66 MiB and 1.4 s, so growth is about linear. The test passes with `KEYIF_SCALE=1`; without the variable it is skipped.
 The adapter-side scale (parse + adapt + dry-run of 7,300 records) is covered by 05f1b's own scale test and was not repeated here.
+
+## Calibration review follow-ups (review `CV2-05f2-calibration-review.md`, APPROVE, commit 99e087c)
+
+Done (docs only, no tool re-pin):
+- Spec amended: `CV2-05f-bulk-abo-pipeline.md` section 2.4 (Images, acceptance) and the 05f1 row (e) now state the record-level acceptance and point to 79e2512.
+- Policy `status` text corrected (it still said "committed before the pilot" for the second staging). New policy sha **`c97377832db4b4a8423e84b73a4bd5cc7f97b8d2be9c5842c8d0b8c07c1c216e`** (replaces `276ccb73...`; thresholds and every other field unchanged).
+  Re-staged in the main base `control-v1/cv2-05f-policy.json` and re-verified with `sha256sum` on the server BEFORE `control.json` was written (calibration does not hash the policy, so the receipt `eeb32fe4...` is unaffected). The pilot base still holds the `276ccb73...` copy; its outputs are discarded.
+- Suggestion 3 (the dropped pairs at 3-4 bits), see below.
+
+Recorded as follow-ups, not blocking this run:
+1. S1 (suggestion 1): in `_calibrate`, test the actual policy threshold with `images_near_duplicate` directly (or assert `minDistinct == 2`); `policy <= maxSafeThreshold` is only equivalent while blocking is monotone, which holds for `minDistinct` 2 (the pinned value) and fails for 3 or more.
+2. S2 (suggestion 2): `dropped_duplicates` re-implements the greedy loop of `image_distinctness`; share one helper (or add the random-input test `eligible - len(dropped) == kept`) so the receipt can never drift from what S5 drops.
+3. S5 (suggestion 5): the scale test should assert that each reason class occurs (`images_near_duplicate`, `image_set_insufficient`, `bounds_invalid`, ...) so that a regression that stops a class from firing fails.
+4. Nits: range-check `dhashHammingThreshold` (`int`, `-1 <= t <= cap`) and `cap >= -1` with a real error code instead of `unreachable`; add a test that a threshold above the cap is refused and one for sub-800 and same-sha images inside `record_level_safe_threshold`; write the receipt removal in the step-down test as an `if`; name `keptSha256` "nearest kept" in the docstring.
+5. The receipt's `maxSafeThreshold` (10 = the cap) is not a derivation of the value 4; 4 is the template value that calibration only confirms.
+All four need a tool change (re-pin of `cv2-05f-screens.py` / `run-cv2-05f.py`) and therefore wait for a later review round; none changes a result of this run.
+
+### Suggestion 3: the nine dropped pairs at 3-4 bits (metadata, no human viewing)
+
+Method: a throwaway container of the pinned worker image (`--network=none --read-only`, the image directory read-only) with `sharp` computed, for each of the 9 dropped images at distance 3 or 4, the dimensions and bytes of both images and, on 128x128 greyscale versions, the Pearson correlation, the mean absolute difference (MAE) and a mirrored correlation. No image was opened by a person; nothing under `~/renoda-veri` was touched. Re-encode would show equal size and correlation near 1 with MAE near 0; a real second shot shows lower correlation or other dimensions.
+
+| record | dist | kept / dropped size | corr | MAE | reading |
+|---|---|---|---|---|---|
+| B0824F9LLQ | 3 | 1000x1000 / 1000x1000 (11,887 / 11,921 B) | 0.992 | 1.0 | re-encode or near-identical copy |
+| B07B4VYKNF | 3 | 1200x1200 / 1200x1200 (48.6 / 51.6 kB) | 0.983 | 1.3 | near-identical (re-encode or tiny retouch) |
+| B07ML7P94G | 3 | 1000x1000 / 1000x1000 (39.9 / 39.2 kB) | 0.974 | 5.9 | same pose, visibly different pixels (variant or different lighting): near-duplicate shot |
+| B07GFWLSS4 | 3 | 1200x900 / 1200x900 | 0.965 | 6.2 | same pose, different pixels: near-duplicate shot |
+| B075QGD5HS | 3 | 1200x1200 / 1200x1200 | 0.960 | 6.8 | same pose, different pixels: near-duplicate shot |
+| B082XLFFCG | 4 | 1200x1200 / 1200x1200 | 0.898 | 2.3 | similar, probably another colour or variant of the same view |
+| B0825CXG9G | 4 | 1000x1000 / 1000x1000 | 0.590 | 1.3 | mostly white image with a small object: likely a different shot, merged by dHash |
+| B0825CXG9G | 3 | 1000x1000 / 1000x1000 | 0.605 | 2.3 | as above (a second dropped image of the same record) |
+| B073P1YLMJ | 4 | 1200x1200 / 1043x1200 | 0.585 | 25.9 | different dimensions and content: a different shot, falsely merged |
+
+Result: 2 clear re-encodes, 3 same-pose near-duplicates, 4 images that are probably real different shots (B073P1YLMJ, both B0825CXG9G, B082XLFFCG). So the claim "correct near-duplicates" holds for the five distance-0 records and about half of the 3-4 bit drops; the rest are over-merges. Consequence: threshold 4 can quarantine a record with `images_near_duplicate` when a real shot is mistaken for a duplicate and fewer than 2 distinct images remain; it never admits a bad record. In the reference set no record falls below 2, and pilot 2 had 0 such quarantines.
+Evidence stays metadata only (no visual check). Open for the architect if wanted: lower the threshold to 2 (drops 9 instead of 18, all of distance 0-2 which look like re-encodes) at the cost of fewer detected duplicates; the policy change would only rerun S5/S6/S7.
+
+## Driver D, started 2026-10-29 09:21 UTC
+
+`main.sh control` (concurrency 2, blkio weight on, `worker_identity` passed on the real image, `workerIdentity` recorded in control.json): control sha `ef360fc9bdc22a8100ee9cbb721f39b59be86671661fa10ba15c48c444b8db5a`, pins: calibration `eeb32fe4...`, policy `c9737783...`, candidates `0381e2ca...`, shards `d3d1e5fd...`.
+`drive --through s4` runs in the server tmux session `cv2-05f` (log `logs/drive.out`, `logs/drive-stats.log` with load, free disk and container memory every 30 s). Free disk at start 170 GiB, load 0.3.

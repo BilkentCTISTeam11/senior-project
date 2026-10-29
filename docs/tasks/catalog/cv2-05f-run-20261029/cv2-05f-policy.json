@@ -90,5 +90,5 @@
     "minSamples": 5
   },
   "schema": "keyif.cv2-05f-policy/1",
-  "status": "RUN 2026-10-29: template values unchanged (images.dhashHammingThreshold = 4, the largest value allowed by the template cap that calibration at record level accepts). Committed before the pilot; the pilot may not change it (CV2-05f 2.3.7)."
+  "status": "RUN 2026-10-29, second staging: template values unchanged (images.dhashHammingThreshold = 4, the template value; calibration at record level accepts up to 10). The first staging (threshold -1, pair-level calibration, policy sha 4f733eb7...) was replaced between pilot 1 and pilot 2 after the calibration criterion changed to record level (commit 79e2512); its base and pilot are kept as attempt1. From this staging on it is committed before the pilot and the pilot may not change it (CV2-05f 2.3.7)."
 }
