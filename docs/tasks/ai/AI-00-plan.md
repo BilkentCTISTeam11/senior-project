@@ -219,3 +219,8 @@ Sahip tarafından 2026-10-29'da verildi:
   - Web'de `pnpm` dev yığını; AI paneliyle 3 brief (salon, yatak odası, mutfak) → öneri → tut/sil → kaydet (`PUT /designs/:id` `PLACEMENT_BLOCKED` vermemeli).
   - Telefonda WebView editörde aynı akış (artifact ile test listesi).
 - **Obje onarımı:** Bilinen 5 eksik tabanlı tarama ile önce/sonra render'ları ve `validateGlb` geçişi. Parlak bir ürünün `NEEDS_REFLECTIVE` kuyruğuna düşmesi.
+
+## Ek kararlar (sahip, 2026-10-29)
+
+6. **Asistana resim (AI-11, yeni kalem):** Kullanıcı öneriye en fazla **10 resim** ekleyebilir (ilham fotoğrafı veya odanın fotoğrafı). Resimler **saklanmaz**: yalnızca istek sırasında Haiku'ya gönderilir, sunucuda diske/S3'e yazılmaz, log'a girmez. Gönderimden önce kullanıcı **KVKK açık rıza onay kutusunu** işaretlemek zorundadır; işaretlemezse resim alanı kapalıdır. Video yok (Claude API video almıyor; oda geometrisi için LiDAR taraması var). Haiku resimden stil, renk ve malzeme çıkarır; ölçü ve konum resimden alınmaz. AI-06'dan sonra yapılır; AI-04 brief aşamasına opsiyonel resim girdisi olarak eklenir. Maliyet: 1024 px resim ≈ 1 000 giriş token ≈ $0.0001; 10 resim öneriyi ≈ $0.001 artırır, kullanıcı başına aylık USD alt sınırına sayılır.
+7. **Ücretsiz plan limitleri:** `user_free` için **3 oda**, **3 tasarım** (her oda bir tasarım gerektirdiği için) ve tasarım başına **100 ürün** (eskisi 1 / 1 / 15). Premium (10 oda, 30 tasarım, 200 ürün) değişmez. Kod varsayılanları, `.env.example`, `infra/.env.production.example` ve mevcut `user_free` satırı için bir veri migration'ı güncellenir. CI env'i testler için açık değerlerle kalır. Sunucu `.env` dosyasında değerler açıkça yazılıysa orada da değiştirilmesi gerekir (sahip yapar).
