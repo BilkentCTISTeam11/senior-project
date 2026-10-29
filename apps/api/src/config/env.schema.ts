@@ -52,9 +52,9 @@ export const envSchema = z.object({
   /** Per-user ceiling on the UTC-month ai_calls spend, on top of AI_MONTHLY_BUDGET_USD (AI-04, AI-05). 0 blocks the user. */
   AI_USER_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(0.5),
 
-  PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(1),
-  PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(1),
-  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(15),
+  PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
+  PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
+  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(100),
   PLAN_FREE_VENDOR_LISTINGS: z.coerce.number().int().default(10),
 
   ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),
