@@ -38,7 +38,7 @@ BEGIN
   SELECT count(*), string_agg(id, ', ') FILTER (WHERE rn <= 20) INTO bad, ids FROM (
     SELECT id, row_number() OVER (ORDER BY id) rn FROM products
     WHERE kind = 'SURFACE' AND (is_bundle OR currency <> 'TRY' OR stock IS NOT NULL OR min_stock IS NOT NULL OR lead_time_days IS NOT NULL
-      OR price < 0 OR price = 'NaN'::numeric)) x;
+      OR price < 0 OR price = 'NaN'::numeric OR price = 'Infinity'::numeric)) x;
   IF bad > 0 THEN RAISE EXCEPTION 'surface_integrity preflight: % SURFACE product(s) violate the commercial shape: bundle, non-TRY currency, stock/lead time or an invalid price (first ids: %)', bad, ids; END IF;
 
   SELECT count(*), string_agg(pid, ', ') FILTER (WHERE rn <= 20) INTO bad, ids FROM (

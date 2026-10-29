@@ -21,7 +21,7 @@ stamp() { date -u +%Y%m%dT%H%M%SZ; }
 
 # precheck <database>: the CV2-03r surface-integrity precheck (read only). Prints `precheck=ok` and returns 0 only when the
 # SQL ran to its final ROLLBACK without an exception. It cannot pass on empty input: the SQL must come out of git non-empty and
-# name the preflight, and psql (ON_ERROR_STOP) must print BEGIN, DO and ROLLBACK.
+# name the preflight, and psql (ON_ERROR_STOP) must print BEGIN, DO, DO and ROLLBACK (the second DO only prints an informational NOTICE on stderr: the number of ACTIVE surfaces outside yuzey-malzemeleri).
 precheck() {
   local ref="${PRECHECK_REF:-origin/main}" file out
   file="$BK/precheck-$1-$(stamp)-$RANDOM.sql"
@@ -30,14 +30,14 @@ precheck() {
     || { echo "precheck: the SQL is not readable from $ref" >&2; return 2; }
   out=$(c exec -T postgres psql -U keyif -d "$1" -v ON_ERROR_STOP=1 -At -f - < "$file") \
     || { echo "precheck: the preflight refused (see the message above: counts and up to 20 ids)" >&2; return 1; }
-  [[ "$out" == $'BEGIN\nDO\nROLLBACK' ]] || { echo "precheck: unexpected output '$out'" >&2; return 2; }
+  [[ "$out" == $'BEGIN\nDO\nDO\nROLLBACK' ]] || { echo "precheck: unexpected output '$out'" >&2; return 2; }
   echo "precheck=ok"
 }
 ```
 
 `c` is the helper of `docs/ops/deploy-ai-server.md` §5. Secrets stay in `infra/.env.production`; no command below prints them. `precheck` runs the reviewed read-only
 `apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql` (the same predicates as the migration preflight of `20261027213000_surface_integrity_on_specs`; a unit test compares the texts), so a pass is a printed
-`precheck=ok`, never an empty output. Rehearsed in CI (`test/run-migration-chain.cjs`, scenario S2b): a SURFACE row with stock makes it raise with the row id, and the head deploy then stops at the migration preflight with nothing applied.
+`precheck=ok`, never an empty output. Rehearsed in CI (`test/run-migration-chain.cjs`, scenario S2b) for as long as the base predates the migration: a SURFACE row with stock makes it raise with the row id, and the head deploy then stops at the migration preflight with nothing applied. Once the migration is on the base, S2b retires itself (skips) and S3 keeps the row-level contract covered.
 
 ## 0. Order of events
 
@@ -71,6 +71,9 @@ precheck keyif && echo "GO: the surface-integrity precheck passes on live" || ec
 
 On a hit the deploy stops. The row is inspected and repaired by a separately reviewed forward statement, never by a silent UPDATE inside the migration, and the owner decides (CV2-03r section 12, question 1).
 The same precheck must also pass on the migrated scratch copy in 1.5 and again in 3.1.
+
+The informational NOTICE counts ACTIVE surfaces that sit outside `yuzey-malzemeleri` (valid under PR #25). They stay public after the deploy, but a later edit answers 400 `SURFACE_CATEGORY_INVALID` until the vendor moves them
+into the subtree (the vendor form offers only that subtree for a surface), so put one line about it in the release note when the count is above 0.
 
 ### 1.2 Live read-only facts (history: `CV2-03c-validation.md`, superseded by CV2-03r)
 

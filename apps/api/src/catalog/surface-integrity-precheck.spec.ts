@@ -18,6 +18,13 @@ describe('CV2-03r live precheck', () => {
     const body = preflightBody(migration);
     expect(body).toContain("RAISE EXCEPTION 'surface_integrity preflight");
     expect(precheck).toContain(`DO $$\n${body}$$;`);
+    expect(body).toContain("'Infinity'::numeric");
+  });
+
+  it('adds an informational count of ACTIVE surfaces outside the surface root, never a refusal', () => {
+    const info = precheck.slice(precheck.indexOf('surface_integrity info') - 600);
+    expect(precheck).toContain("RAISE NOTICE 'surface_integrity info");
+    expect(info).not.toMatch(/RAISE EXCEPTION/);
   });
 
   it('is read only and writes nothing', () => {

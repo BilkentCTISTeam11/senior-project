@@ -1,10 +1,12 @@
 -- CV2-03r live precheck for migration 20261027213000_surface_integrity_on_specs. READ ONLY: it changes nothing.
 -- Run it immediately before `infra/deploy.sh origin/main` (runbook CV2-05h, step 1.1) through the `c exec psql` helper:
 --   c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -f - < apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql
--- It runs the same predicates as the migration's own preflight (a unit test compares the two texts). No output beyond
--- BEGIN/DO/ROLLBACK means the migration will pass; an exception names the problem with counts and up to 20 ids.
+-- The first DO block runs the same predicates as the migration's own preflight (a unit test compares the two texts). An exception
+-- names the problem with counts and up to 20 ids; otherwise stdout is exactly BEGIN, DO, DO, ROLLBACK.
 -- A hit stops the deploy. The row is then inspected and repaired by a separately reviewed statement - never by a silent
 -- UPDATE inside the migration - and the owner decides (CV2-03r section 12, question 1).
+-- The second DO block is informational only (a NOTICE on stderr, never a refusal): ACTIVE surfaces that sit outside the
+-- yuzey-malzemeleri subtree stay public after the deploy but cannot be edited until the vendor moves them (SURFACE_CATEGORY_INVALID).
 BEGIN READ ONLY;
 DO $$
 DECLARE
@@ -31,7 +33,7 @@ BEGIN
   SELECT count(*), string_agg(id, ', ') FILTER (WHERE rn <= 20) INTO bad, ids FROM (
     SELECT id, row_number() OVER (ORDER BY id) rn FROM products
     WHERE kind = 'SURFACE' AND (is_bundle OR currency <> 'TRY' OR stock IS NOT NULL OR min_stock IS NOT NULL OR lead_time_days IS NOT NULL
-      OR price < 0 OR price = 'NaN'::numeric)) x;
+      OR price < 0 OR price = 'NaN'::numeric OR price = 'Infinity'::numeric)) x;
   IF bad > 0 THEN RAISE EXCEPTION 'surface_integrity preflight: % SURFACE product(s) violate the commercial shape: bundle, non-TRY currency, stock/lead time or an invalid price (first ids: %)', bad, ids; END IF;
 
   SELECT count(*), string_agg(pid, ', ') FILTER (WHERE rn <= 20) INTO bad, ids FROM (
@@ -57,6 +59,20 @@ BEGIN
     WHERE s.price_unit = 'LITRE' AND NOT (s.paint_hex IS NOT NULL AND s.coverage_m2_per_litre IS NOT NULL
       AND s.color_map_url IS NULL AND s.normal_map_url IS NULL AND s.roughness_map_url IS NULL)) x;
   IF bad > 0 THEN RAISE EXCEPTION 'surface_integrity preflight: % paint spec(s) (LITRE) violate the paint shape: a colour and coverage are required and no texture maps (first ids: %)', bad, ids; END IF;
+END;
+$$;
+DO $$
+DECLARE outside bigint;
+BEGIN
+  SELECT count(*) INTO outside FROM products p
+   WHERE p.kind = 'SURFACE' AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
+     AND NOT EXISTS (
+       WITH RECURSIVE up AS (
+         SELECT id, parent_id, slug, 0 AS lvl FROM categories WHERE id = p.category_id
+         UNION ALL
+         SELECT c.id, c.parent_id, c.slug, up.lvl + 1 FROM categories c JOIN up ON c.id = up.parent_id)
+       SELECT 1 FROM up WHERE slug = 'yuzey-malzemeleri' AND lvl > 0);
+  RAISE NOTICE 'surface_integrity info: % ACTIVE surface product(s) sit outside yuzey-malzemeleri (informational)', outside;
 END;
 $$;
 ROLLBACK;
