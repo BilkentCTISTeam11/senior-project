@@ -55,6 +55,11 @@ describe('--kind attach: flag validation', () => {
     ['--batch on a plan', ['plan', '--batch', 'b', '--scratch', '/x']],
     ['--sample outside report', ['plan', '--sample', '5', '--scratch', '/x']],
     ['--purge-objects', ['rollback', '--purge-objects']],
+    [
+      '--after-canary outside apply',
+      ['plan', '--after-canary', '11111111-1111-1111-1111-111111111111', '--scratch', '/x'],
+    ],
+    ['a bad --after-canary', ['apply', '--after-canary', 'nope', '--scratch', '/x']],
     ['--metadata embedded', ['plan', '--metadata', 'embedded']],
     ['--scratch on the kill switch', ['rollback', '--scratch', '/x']],
     ['a bad --conditional', ['upload', '--conditional', 'sometimes', '--scratch', '/x']],
@@ -85,6 +90,10 @@ describe('--kind attach: flag validation', () => {
         writeFileSync(join(dir, 'in', `${f}.json`), '{}');
       await expect(attach('plan', '--profile', 'e2e', '--scratch', dir)).rejects.toThrow(
         'bulk_pins_unset',
+        'no_matching_batches',
+        'canary_required',
+        'canary_unacknowledged',
+        'attach_halted',
       );
       await expect(attach('upload', '--profile', 'e2e', '--scratch', dir, '--yes')).rejects.toThrow(
         'bulk_pins_unset',
@@ -108,6 +117,16 @@ describe('failure codes of the attach path', () => {
     expect(cliFailure(new Error('plan_conflict'))).toEqual({ code: 'plan_conflict', exitCode: 3 });
     expect(cliFailure(new Error('plan_blocked'))).toEqual({ code: 'plan_blocked', exitCode: 2 });
     expect(cliFailure(new Error('plan_stale'))).toEqual({ code: 'plan_stale', exitCode: 4 });
+    // the importer's own bounded waits keep a stable code (the generic scrub would hide them)
+    expect(
+      cliFailure(
+        Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' }),
+      ),
+    ).toEqual({ code: 'lock_timeout', exitCode: 2 });
+    expect(cliFailure(Object.assign(new Error('x'), { code: '57014' }))).toEqual({
+      code: 'statement_timeout',
+      exitCode: 2,
+    });
     for (const code of [
       'bulk_pins_unset',
       'public_object_preflight_failed',

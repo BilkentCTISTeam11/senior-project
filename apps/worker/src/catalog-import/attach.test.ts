@@ -43,10 +43,14 @@ describe('preflightChunkObjects (B3)', () => {
   const wanted = families.flatMap((f) =>
     f.members
       .filter((m) => m.class === 'CREATE')
-      .flatMap((m) => [m.desired!.objectKeys.primary, m.desired!.objectKeys.mobile]),
+      .flatMap((m) => [
+        m.desired!.objectKeys.primary,
+        m.desired!.objectKeys.mobile,
+        ...m.desired!.objectKeys.images,
+      ]),
   );
 
-  it('HEADs the primary and the mobile GLB of every CREATE member of the chunk, through the public URL', async () => {
+  it('HEADs the primary and mobile GLB and every image of every CREATE member of the chunk, through the public URL (B3, R4)', async () => {
     const seen: string[] = [];
     const n = await preflightChunkObjects(
       families,

@@ -27,6 +27,7 @@ import {
   type FamilyAttachPlan,
 } from '@keyif/catalog-manifest/family-attach';
 import { insert, SQL_NOW, transaction, type HeadVerifier, type StagedRecord } from './apply.js';
+import { assertNotHalted } from './attach-latch.js';
 import { attachScope, attachSnapshot, requireAttachVendorFreePlan } from './attach-snapshot.js';
 import type { ImportTarget } from './profile.js';
 
@@ -92,6 +93,11 @@ export interface AttachApplyInput {
   verifyPublicObject?: HeadVerifier;
   /** Stop after this many chunks (the canary is 1). */
   maxChunks?: number;
+  /**
+   * R3: running more than one chunk needs the batch id of a COMMITTED canary batch (chunk 0 of a plan of this families file, not
+   * rolled back), so a forgotten `--max-chunks 1` at the canary gate cannot apply the whole plan under a one-chunk approval.
+   */
+  afterCanary?: string;
 }
 export interface AttachChunkResult {
   index: number;
@@ -112,8 +118,8 @@ const HEAD_CONCURRENCY = 8;
 const sliceOf = (family: AttachPlanFamily) => stableJson({ ...family, chunk: null });
 
 /**
- * B3: HEAD the primary and the mobile GLB of every CREATE member of the chunk through the public URL. Any miss, status other than
- * 200 or length mismatch stops before a write (`public_object_preflight_failed`).
+ * B3: HEAD the primary and the mobile GLB (and, R4, every image) of every CREATE member of the chunk through the public URL. Any miss,
+ * status other than 200 or length mismatch stops before a write (`public_object_preflight_failed`).
  */
 export async function preflightChunkObjects(
   families: readonly AttachPlanFamily[],
@@ -126,7 +132,11 @@ export async function preflightChunkObjects(
   for (const family of families)
     for (const member of family.members) {
       if (member.class !== 'CREATE') continue;
-      for (const key of [member.desired!.objectKeys.primary, member.desired!.objectKeys.mobile]) {
+      for (const key of [
+        member.desired!.objectKeys.primary,
+        member.desired!.objectKeys.mobile,
+        ...member.desired!.objectKeys.images,
+      ]) {
         const object = byKey.get(key);
         if (!object) throw new Error('public_object_preflight_failed');
         wanted.push(object);
@@ -174,27 +184,45 @@ export async function applyAttach(
   const sources = new Map(input.base.members.map((m) => [m.modelKey, m]));
   const familyOf = new Map(early.families.map((f) => [f.productKey, f]));
   const todo = early.chunks.slice(0, input.maxChunks ?? early.chunks.length);
+  const familiesSha = early.inputs.selectionR4FamiliesSha256;
+  // R2: a kill switch that has been thrown stops the run before anything is read from the bucket.
+  for (const wave of new Set(todo.map((c) => c.wave)))
+    await assertNotHalted(client, familiesSha, wave);
+  // R3: more than one chunk in one run needs a committed canary batch of this families file, named by the operator.
+  if (todo.length > 1) {
+    if (!input.afterCanary) throw new Error('canary_required');
+    const canary = await client.query(
+      "SELECT 1 FROM catalog_import_batches WHERE id=$1 AND kind='FAMILY_ATTACH' AND status='APPLIED' AND selection_sha256=$2 AND counts->>'canary'='true'",
+      [input.afterCanary, familiesSha],
+    );
+    if (!canary.rowCount) throw new Error('canary_unacknowledged');
+  }
+  // N1: the stage facts of EVERY chunk are validated before the first write (cheap, no I/O), so a bad entry of chunk 3 cannot
+  // surface after chunks 0-2 are committed.
+  for (const chunk of todo)
+    for (const key of chunk.families)
+      for (const member of familyOf.get(key)!.members) {
+        if (member.class !== 'CREATE') continue;
+        const staged = Object.hasOwn(input.staged, member.modelKey)
+          ? input.staged[member.modelKey]
+          : undefined;
+        if (!staged) throw new Error('stage_required');
+        if (!HeightMapSchema.safeParse(staged.heightMap).success)
+          throw new Error('height_map_invalid');
+        const src = sources.get(member.modelKey)!;
+        if (
+          src.mobile === null &&
+          (!input.base.derivedMobile?.[member.modelKey] ||
+            input.base.derivedMobile[member.modelKey]!.sha256 !== staged.mobile.sha256 ||
+            input.base.derivedMobile[member.modelKey]!.bytes !== staged.mobile.bytes)
+        )
+          throw new Error('stage_mobile_mismatch');
+      }
   const results: AttachChunkResult[] = [];
   for (const chunk of todo) {
     const approved = chunk.families.map((key) => familyOf.get(key)!);
     const creates = approved.flatMap((f) => f.members.filter((m) => m.class === 'CREATE'));
-    // m6: the height map is stored verbatim, so its shape is validated here as well as in `stage`; checked before any HEAD or write.
-    for (const member of creates) {
-      const staged = Object.hasOwn(input.staged, member.modelKey)
-        ? input.staged[member.modelKey]
-        : undefined;
-      if (!staged) throw new Error('stage_required');
-      if (!HeightMapSchema.safeParse(staged.heightMap).success)
-        throw new Error('height_map_invalid');
-      const src = sources.get(member.modelKey)!;
-      if (
-        src.mobile === null &&
-        (!input.base.derivedMobile?.[member.modelKey] ||
-          input.base.derivedMobile[member.modelKey]!.sha256 !== staged.mobile.sha256 ||
-          input.base.derivedMobile[member.modelKey]!.bytes !== staged.mobile.bytes)
-      )
-        throw new Error('stage_mobile_mismatch');
-    }
+    if (results.length) await assertNotHalted(client, familiesSha, chunk.wave);
     if (creates.length > 0) {
       if (!input.verifyPublicObject) throw new Error('public_object_preflight_unavailable');
       // Outside the lock and before BEGIN: no network I/O while the advisory lock is held.
@@ -206,6 +234,8 @@ export async function applyAttach(
       );
     }
     const result = await transaction(client, input.target, async () => {
+      // R2, inside the lock: a kill switch thrown while this chunk was being HEAD-checked is seen here (it is serialised with us).
+      await assertNotHalted(client, familiesSha, chunk.wave);
       const current = await planAttach(client, input.base, {
         locked: true,
         only: new Set(chunk.families),
@@ -216,7 +246,16 @@ export async function applyAttach(
         if (!same || sliceOf(same) !== sliceOf(family)) throw new Error('plan_stale');
       }
       if (now.size !== approved.length) throw new Error('plan_stale');
-      return writeChunk(client, input, early, chunk.index, chunk.wave, approved, sources);
+      return writeChunk(
+        client,
+        input,
+        early,
+        chunk.index,
+        chunk.wave,
+        chunk.canary,
+        approved,
+        sources,
+      );
     });
     results.push(result);
   }
@@ -240,6 +279,7 @@ async function writeChunk(
   plan: FamilyAttachPlan,
   index: number,
   wave: string,
+  canary: boolean,
   families: readonly AttachPlanFamily[],
   sources: ReadonlyMap<string, AttachMemberSource>,
 ): Promise<AttachChunkResult> {
@@ -275,6 +315,7 @@ async function writeChunk(
     counts: JSON.stringify({
       ...memberCounts(families),
       wave,
+      canary,
       chunk: { index, of: plan.chunks.length, families: families.length, created },
     }),
   });

@@ -72,3 +72,43 @@ Probe snippet against the **real built API** (`node dist/main.js` on 3211, scrat
 ## Cleanup
 
 Scratch databases `keyif_v6c_e2e`, `keyif_v6c_api_e2e` dropped, Redis DB 2 flushed, bucket `keyif-v6c` emptied and deleted, ports 3211 / 5411 free; chain runner's `chain_*` databases are dropped by the runner itself.
+
+## Review follow-up (round 2, after `CV2-05v-6c-review.md`, APPROVE)
+
+Branch merged with `origin/main` b0ae8a3. Changes, all on the same branch:
+
+| Review item | Change | Proof |
+| ----------- | ------ | ----- |
+| R1 | a wave-level `deactivate | reactivate | rollback` whose digest matches no `FAMILY_ATTACH` batch, or a `deactivate` / `reactivate` with nothing to walk, exits 2 `no_matching_batches` and sets nothing; one `{"batch"}` line per batch as it completes (N4) and a `{"summary"}` line | unit (`attach-rollback.test.ts`), db-check R1 |
+| R2 | persistent latch: `deactivate` and `rollback` write a `system_settings` mark `catalog_import.attach_halted.<families sha>.<all|seeded|new>` (no migration; the settings service ignores unknown keys); `apply` checks it before reading anything, before each chunk and again inside the lock; `reactivate` clears it (a whole-file mark is not lifted by a wave-level reactivate); runbook 8.7 says "stop the running apply first" and "do not resume after a kill" | unit `attach-latch.test.ts`; db-check: latch blocks apply with zero writes, partial clear keeps the file mark, a kill thrown from a second session while chunk 1 is being HEAD-checked stops chunk 1 with `attach_halted` (earlier chunks stay) |
+| R3 | a run of more than one chunk needs `--after-canary BATCHID`, a committed (not rolled back) canary batch of the same families file (`counts.canary`, now written per chunk); otherwise `canary_required` / `canary_unacknowledged`; wrapper passes and validates the flag (apply --kind attach only) | db-check R3 (3 tests incl. rolled-back canary and plain chunk batch as acknowledgement), wrapper tests |
+| R4 | the per-chunk HEAD preflight covers every image too | db-check R4 (a missing second image stops with zero writes), unit |
+| N1 | stage facts of every chunk validated before the first write | code; existing refusal tests |
+| N2 | wrapper header and runbook say "immediately before the write" (one probe) | text |
+| N3 | `anchor_not_object` added to the spec table 9.3 | spec diff |
+| N4 | per-batch output, SQLSTATE `55P03` / `57014` mapped to `lock_timeout` / `statement_timeout` | unit + db-check |
+| N5 | note: `plan_conflict` now exits 3 for the seed `apply` too (documented exit code; behaviour change of the seed path) | `cliFailure` unit test |
+| N6 | `catalog_source_products` removed from the reference-scan ignore list of `rollbackAttach` | db-check rollback tests still pass |
+| N8 | runbook 8.6: measure the canary's duration before sizing the remaining chunks | text |
+| N9 | first wrapper test's alternation regex replaced | wrapper tests |
+| T1 | a real failure inside a chunk: a `BEFORE INSERT` trigger on `product_images` raises on the third sibling's image, after two complete siblings and the family were written; the whole-database fingerprint is identical and no batch row exists; after dropping the trigger the same plan applies | db-check T1 |
+| T2 | two concurrent applies of a one-chunk resume plan: exactly one fulfils, the loser's reason is exactly `plan_stale` (never a unique violation), exactly two batch rows; a second session holding the importer lock makes the apply fail after the bounded wait (>= 9 s) with `lock_timeout` and no write | db-check T2 (2 tests) |
+| T3 | every upload PUT carries `If-None-Match: *` and there is one per object; a rerun sends no PUT; a different object at a key stops with zero PUTs and keeps its other bytes | db-check upload test |
+| T4 | attaching to a family the importer did not create: `createdFamily=false`, no `catalog_source_families` row, the family row and anchor membership are byte-identical, the report accepts it, rollback removes only the siblings and leaves the family; a later batch adding a sibling to an importer-created family writes no second provenance row | db-check T4 (2 tests) |
+
+Interpretation note for R3: the review asks for an acknowledgement "for that plan digest and wave". After the canary the plan digest changes (the resume plan carries no canary), so the acknowledgement is tied to the families file (`selection_sha256`) and to the batch being a committed canary, not to one plan digest or wave.
+
+Not done / unchanged: N7 (a report line for a family without a default after rollback), the per-product N+1 of `rollbackAttach` (N8, measure at G-A1).
+
+### Checks of this round (fresh scratch resources, dropped afterwards)
+
+Scratch: databases `keyif_v6c_e2e`, `keyif_v6c_api_e2e`, Redis DB 2 (unused), ports 3211 / 5411 (unused). Same temporary name substitution as above, reverted before the commit.
+
+| Check | Result |
+| ----- | ------ |
+| `pnpm lint` | 0 problems |
+| `pnpm typecheck` | ok |
+| `pnpm test` (all workspaces) | 7 workspace runs, 3,287 passed, 8 skipped |
+| attach db-check (`run-catalog-attach.cjs`) | 35 passed (24 before, 11 new), whole-database fingerprint equal before and after |
+| existing importer db-check (`run-catalog-import.cjs --with-legacy-seed --rustfs-probe`) | 32 passed |
+| API e2e, chain runner | not re-run: no API, schema or migration file changed in this round (the API e2e and chain results above stand) |

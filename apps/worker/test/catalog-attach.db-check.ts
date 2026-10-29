@@ -23,8 +23,13 @@ import { apply as applySeed, insert, SQL_NOW } from '../src/catalog-import/apply
 import { applyAttach, planAttach, type AttachPlanBase } from '../src/catalog-import/attach.js';
 import { attachScope, attachSnapshot } from '../src/catalog-import/attach-snapshot.js';
 import type { AttachSet } from '../src/catalog-import/attach-inputs.js';
-import { attachBatchesOf, rollbackAttach } from '../src/catalog-import/attach-rollback.js';
-import { run } from '../src/catalog-import/cli.js';
+import { assertNotHalted } from '../src/catalog-import/attach-latch.js';
+import {
+  attachBatchesOf,
+  attachKillSwitch,
+  rollbackAttach,
+} from '../src/catalog-import/attach-rollback.js';
+import { cliFailure, run } from '../src/catalog-import/cli.js';
 import { resolveProfile } from '../src/catalog-import/profile.js';
 import { snapshot as seedSnapshot, snapshotScope } from '../src/catalog-import/snapshot.js';
 import { connectTarget } from '../src/catalog-import/target.js';
@@ -113,6 +118,7 @@ async function purgeAll() {
         [productIds, batches],
       )
     ).rows.map((r) => r.family_id as string);
+    await db.query("DELETE FROM system_settings WHERE key LIKE 'catalog_import.attach_halted.%'");
     await db.query('DELETE FROM designs WHERE id=ANY($1::text[])', [extra.designs]);
     await db.query('DELETE FROM favorites WHERE id=ANY($1::text[])', [extra.favorites]);
     await db.query('DELETE FROM catalog_source_images WHERE source_model_id=ANY($1::text[])', [
@@ -390,22 +396,42 @@ async function cli(
     console.log = log;
   }
 }
+/** The batch lines a kill-switch command printed as it went (one `{batch}` line each). */
+const batchesOf = (r: { lines: Loose[] }): Loose[] =>
+  r.lines.filter((l) => l.batch).map((l) => l.batch);
 const common = ['--profile', 'e2e'];
 const ack = (digest: string) => ['--plan-sha256', digest, '--ack', digest.slice(0, 12), '--yes'];
 
+const stubHead = async (input: { bytes: number }) => ({ status: 200, bytes: input.bytes });
+const applyInput = (
+  sc: Scenario,
+  planSha256: string,
+  over: Partial<Parameters<typeof applyAttach>[1]> = {},
+) => ({
+  base: sc.base,
+  target,
+  planSha256,
+  yes: true,
+  toolCommit: MARK,
+  staged: sc.set.staged,
+  verifyPublicObject: stubHead,
+  ...over,
+});
+/**
+ * Plans and applies. With a `maxChunks` it is one call. Without one, a plan of several chunks is applied the way the runbook does it:
+ * the canary (`maxChunks: 1`) first, then the resume plan under a new digest, naming the canary batch (R3).
+ */
 const approve = async (sc: Scenario, maxChunks?: number) => {
   const plan = await planAttach(db, sc.base);
-  const result = await applyAttach(db, {
-    base: sc.base,
-    target,
-    planSha256: plan.planSha256,
-    yes: true,
-    toolCommit: MARK,
-    staged: sc.set.staged,
-    verifyPublicObject: async (input) => ({ status: 200, bytes: input.bytes }),
-    maxChunks,
-  });
-  return { plan, result };
+  if (maxChunks !== undefined || plan.chunks.length <= 1)
+    return { plan, result: await applyAttach(db, applyInput(sc, plan.planSha256, { maxChunks })) };
+  const canary = await applyAttach(db, applyInput(sc, plan.planSha256, { maxChunks: 1 }));
+  const resume = await planAttach(db, sc.base);
+  const rest = await applyAttach(
+    db,
+    applyInput(sc, resume.planSha256, { afterCanary: canary.chunks[0]!.batchId }),
+  );
+  return { plan, result: { ...rest, chunks: [...canary.chunks, ...rest.chunks] } };
 };
 
 /** Seeded and new families in a mix of axes and mounts: 4 seeded (a mount-differing sibling, a size family, a photo-chip family), 3 new. 12 siblings in all (8 + 4). */
@@ -419,6 +445,19 @@ const MIX: SynthFamilySpec[] = [
   { members: 3, wave: 'new', category: 'wall' },
 ];
 
+/** 27 seeded families (the canary takes 25) and 2 new: after the canary two chunks remain. */
+const BIG: SynthFamilySpec[] = [
+  ...Array.from({ length: 27 }, () => ({ members: 2, wave: 'seeded' as const })),
+  { members: 2, wave: 'new' },
+  { members: 2, wave: 'new', category: 'wall' },
+];
+async function canaryFirst(sc: Scenario) {
+  const plan = await planAttach(db, sc.base);
+  await upload(sc, plan);
+  const r = await cli(['apply', ...common, ...ack(plan.planSha256), '--max-chunks', '1'], sc.set);
+  const resume = await planAttach(db, sc.base);
+  return { plan, canaryId: r.last.chunks[0].batchId as string, resume };
+}
 async function upload(sc: Scenario, plan: FamilyAttachPlan) {
   return cli(['upload', ...common, '--upload-plan-sha256', plan.uploadPlanSha256, '--yes'], sc.set);
 }
@@ -662,12 +701,21 @@ describe('CV2-05v-6c attach DB-check', () => {
       const keys = plan.uploadPlan.map((o) => `${BUCKET}/${o.key}`).sort();
       expect([...fake.objects.keys()].sort()).toEqual(plan.uploadPlan.map((o) => o.key).sort());
       expect(keys.length).toBe(plan.uploadPlan.length);
+      // T3: every PUT of the first run carried If-None-Match: * and there was one per planned object
+      const puts = fake.log.filter((l) => l.method === 'PUT');
+      expect(puts).toHaveLength(plan.uploadPlan.length);
+      expect(puts.every((l) => l.ifNoneMatch === '*')).toBe(true);
+      fake.log.length = 0;
       const again = await upload(sc, plan);
       expect(again.last).toMatchObject({ uploaded: 0, equal: plan.uploadPlan.length });
-      // a different object at a key: STOP, nothing replaced
+      expect(fake.log.filter((l) => l.method === 'PUT')).toEqual([]);
+      // a different object at a key: STOP before any write, and the other bytes are still there
       const key = plan.uploadPlan[0]!.key;
       fake.objects.get(key)!.body = Buffer.from('other');
+      fake.log.length = 0;
       await expect(upload(sc, plan)).rejects.toThrow('object_exists_different');
+      expect(fake.log.filter((l) => l.method === 'PUT')).toEqual([]);
+      expect(fake.objects.get(key)!.body.toString()).toBe('other');
       // the wrong digest is refused before any object is read
       await expect(
         cli(['upload', ...common, '--upload-plan-sha256', sha256('x'), '--yes'], sc.set),
@@ -758,6 +806,7 @@ describe('CV2-05v-6c attach DB-check', () => {
       });
       expect(b.counts).toMatchObject({
         wave: 'seeded',
+        canary: true,
         CREATE: created,
         chunk: { index: 0, of: 2, families: 4, created },
       });
@@ -892,6 +941,7 @@ describe('CV2-05v-6c attach DB-check', () => {
         toolCommit: MARK,
         staged: sc.set.staged,
         verifyPublicObject: async (i: { bytes: number }) => ({ status: 200, bytes: i.bytes }),
+        maxChunks: 1,
       };
       await expect(
         applyAttach(db, { ...common2, planSha256: plan.planSha256, yes: false }),
@@ -964,7 +1014,10 @@ describe('CV2-05v-6c attach DB-check', () => {
         .find((f) => f.chunk === 1)!
         .members.find((m) => m.class === 'CREATE')!;
       fake.objects.delete(victim.desired!.objectKeys.mobile);
-      await expect(cli(['apply', ...common, ...ack(plan.planSha256)], sc.set)).rejects.toThrow(
+      // the canary only needs its own chunk's objects
+      await cli(['apply', ...common, ...ack(plan.planSha256), '--max-chunks', '1'], sc.set);
+      const resume = await planAttach(db, sc.base);
+      await expect(cli(['apply', ...common, ...ack(resume.planSha256)], sc.set)).rejects.toThrow(
         'public_object_preflight_failed',
       );
       const seeded = plan.families
@@ -986,6 +1039,22 @@ describe('CV2-05v-6c attach DB-check', () => {
       ).toBe(0);
     });
 
+    it('R4: a missing IMAGE object is a miss too: nothing is written', async () => {
+      const sc = scenario(MIX);
+      await seedAnchors(sc);
+      const plan = await planAttach(db, sc.base);
+      await upload(sc, plan);
+      const victim = plan.families
+        .find((f) => f.chunk === 0)!
+        .members.find((m) => m.class === 'CREATE')!;
+      fake.objects.delete(victim.desired!.objectKeys.images[1]!);
+      const before = await fingerprints();
+      await expect(
+        cli(['apply', ...common, ...ack(plan.planSha256), '--max-chunks', '1'], sc.set),
+      ).rejects.toThrow('public_object_preflight_failed');
+      expect(await fingerprints()).toEqual(before);
+    });
+
     it('B3: a wrong length or a non-200 status is a miss too, and nothing is written at all when chunk 0 fails', async () => {
       const sc = scenario(MIX);
       await seedAnchors(sc);
@@ -998,67 +1067,55 @@ describe('CV2-05v-6c attach DB-check', () => {
       const keep = fake.objects.get(key)!.body;
       fake.objects.get(key)!.body = Buffer.concat([keep, Buffer.from('x')]);
       const before = await fingerprints();
-      await expect(cli(['apply', ...common, ...ack(plan.planSha256)], sc.set)).rejects.toThrow(
-        'public_object_preflight_failed',
-      );
+      const canary = () =>
+        cli(['apply', ...common, ...ack(plan.planSha256), '--max-chunks', '1'], sc.set);
+      await expect(canary()).rejects.toThrow('public_object_preflight_failed');
       expect(await fingerprints()).toEqual(before);
       fake.objects.get(key)!.body = keep;
       fake.options.publicStatus = 403;
-      await expect(cli(['apply', ...common, ...ack(plan.planSha256)], sc.set)).rejects.toThrow(
-        'public_object_preflight_failed',
-      );
+      await expect(canary()).rejects.toThrow('public_object_preflight_failed');
       fake.options.publicStatus = 0;
       expect(await fingerprints()).toEqual(before);
     });
 
     it('a change of the database between chunks aborts the next chunk with plan_stale and no write; earlier chunks stay committed', async () => {
-      const sc = scenario(MIX);
+      const sc = scenario(BIG);
       await seedAnchors(sc);
-      const plan = await planAttach(db, sc.base);
-      const second = plan.families.find((f) => f.chunk === 1)!;
-      let calls = 0;
+      const { canaryId, resume } = await canaryFirst(sc);
+      expect(resume.chunks.map((c) => c.wave)).toEqual(['seeded', 'new']);
+      const second = resume.families.find((f) => f.chunk === 1)!;
+      const victim = second.members.find((m) => m.class === 'CREATE')!;
       const verify = async (input: { key: string; bytes: number }) => {
-        // the first chunk's HEADs come first; the first HEAD of chunk 1 is where the anchor of a chunk-1 family is renamed
-        calls++;
-        if (input.key.includes(second.members.find((m) => m.class === 'CREATE')!.productId))
+        // the HEADs of chunk 0 come first; the first HEAD of chunk 1 is where the anchor of a chunk-1 family goes INACTIVE
+        if (input.key.includes(victim.productId))
           await db.query("UPDATE products SET status='INACTIVE' WHERE id=$1", [
             second.anchorProductId,
           ]);
         return { status: 200, bytes: input.bytes };
       };
       await expect(
-        applyAttach(db, {
-          base: sc.base,
-          target,
-          planSha256: plan.planSha256,
-          yes: true,
-          toolCommit: MARK,
-          staged: sc.set.staged,
-          verifyPublicObject: verify,
-        }),
+        applyAttach(
+          db,
+          applyInput(sc, resume.planSha256, { afterCanary: canaryId, verifyPublicObject: verify }),
+        ),
       ).rejects.toThrow('plan_stale');
-      expect(calls).toBeGreaterThan(0);
       expect(
         await n(
           "SELECT count(*) AS n FROM catalog_import_batches WHERE kind='FAMILY_ATTACH' AND tool_commit=$1",
           [MARK],
         ),
-      ).toBe(1);
-      const chunk1 = plan.families
-        .filter((f) => f.chunk === 1)
-        .flatMap((f) => f.members.map((m) => m.productId));
+      ).toBe(2); // the canary and resume chunk 0
+      const chunk1 = second.members.map((m) => m.productId);
       expect(await n('SELECT count(*) AS n FROM products WHERE id=ANY($1::text[])', [chunk1])).toBe(
         0,
       );
     });
 
-    it('a crash inside a chunk leaves nothing of it (one transaction), and the resume plan carries the rest', async () => {
-      const sc = scenario(MIX);
+    it('a row that appears between plan and chunk (a concurrent writer) aborts the chunk with plan_stale; the resume plan reports id_taken', async () => {
+      const sc = scenario(BIG);
       await seedAnchors(sc);
-      const plan = await planAttach(db, sc.base);
-      // a staged record that breaks the 3rd insert of the second chunk is not possible without touching the code; break the DB instead:
-      // a product with the id of one chunk-1 sibling appears after the early plan was approved (a concurrent writer)
-      const second = plan.families.find((f) => f.chunk === 1)!;
+      const { canaryId, resume } = await canaryFirst(sc);
+      const second = resume.families.find((f) => f.chunk === 1)!;
       const victim = second.members.find((m) => m.class === 'CREATE')!;
       const category = (await one("SELECT id FROM categories WHERE slug='sehpa'")).id;
       let injected = false;
@@ -1092,49 +1149,78 @@ describe('CV2-05v-6c attach DB-check', () => {
         return { status: 200, bytes: input.bytes };
       };
       await expect(
-        applyAttach(db, {
-          base: sc.base,
-          target,
-          planSha256: plan.planSha256,
-          yes: true,
-          toolCommit: MARK,
-          staged: sc.set.staged,
-          verifyPublicObject: verify,
-        }),
+        applyAttach(
+          db,
+          applyInput(sc, resume.planSha256, { afterCanary: canaryId, verifyPublicObject: verify }),
+        ),
       ).rejects.toThrow('plan_stale');
-      const resume = await planAttach(db, sc.base);
-      expect(resume.counts.codes['CONFLICT:id_taken']).toBe(1);
-      expect(resume.canary.alreadyRun).toBe(true);
+      const again = await planAttach(db, sc.base);
+      expect(again.counts.codes['CONFLICT:id_taken']).toBe(1);
     });
 
-    it('concurrent applies are safe: the advisory lock serialises them and the loser sees plan_stale', async () => {
+    it('T1: a real failure inside a chunk, after several inserts, leaves nothing of the chunk (one transaction)', async () => {
       const sc = scenario(MIX);
       await seedAnchors(sc);
       const plan = await planAttach(db, sc.base);
+      const creates = plan.families
+        .filter((f) => f.chunk === 0)
+        .flatMap((f) => f.members.filter((m) => m.class === 'CREATE'));
+      // the 3rd created sibling of the chunk: its first image insert raises, after two siblings and a family were written completely
+      const victim = creates[2]!;
+      await db.query(
+        "CREATE FUNCTION cv2_6c_crash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cv2-6c crash after inserts'; END $$",
+      );
+      await db.query(
+        `CREATE TRIGGER cv2_6c_crash BEFORE INSERT ON product_images FOR EACH ROW WHEN (NEW.product_id = '${victim.productId}') EXECUTE FUNCTION cv2_6c_crash()`,
+      );
+      try {
+        const before = await fingerprints();
+        await expect(
+          applyAttach(db, applyInput(sc, plan.planSha256, { maxChunks: 1 })),
+        ).rejects.toThrow('cv2-6c crash after inserts');
+        // none of the earlier inserts survived: not the two complete siblings, not the families, not the batch row
+        expect(await fingerprints()).toEqual(before);
+        expect(
+          await n('SELECT count(*) AS n FROM products WHERE id=ANY($1::text[])', [
+            creates.map((m) => m.productId),
+          ]),
+        ).toBe(0);
+        expect(
+          await n(
+            "SELECT count(*) AS n FROM catalog_import_batches WHERE kind='FAMILY_ATTACH' AND tool_commit=$1",
+            [MARK],
+          ),
+        ).toBe(0);
+      } finally {
+        await db.query('DROP TRIGGER cv2_6c_crash ON product_images');
+        await db.query('DROP FUNCTION cv2_6c_crash()');
+      }
+      // the same plan then applies cleanly
+      const ok = await applyAttach(db, applyInput(sc, plan.planSha256, { maxChunks: 1 }));
+      expect(ok.chunks).toHaveLength(1);
+    });
+
+    it('T2: concurrent applies are serialised: exactly one writes, the loser is refused with plan_stale (no raw unique violation)', async () => {
+      const sc = scenario(MIX);
+      await seedAnchors(sc);
+      await canaryFirst(sc);
+      const resume = await planAttach(db, sc.base);
+      expect(resume.chunks).toHaveLength(1);
       const other = await connectTarget(target);
       try {
-        const input = (
-          verify: (i: { bytes: number }) => Promise<{ status: number; bytes: number }>,
-        ) => ({
-          base: sc.base,
-          target,
-          planSha256: plan.planSha256,
-          yes: true,
-          toolCommit: MARK,
-          staged: sc.set.staged,
-          verifyPublicObject: verify,
-        });
-        const ok = async (i: { bytes: number }) => ({ status: 200, bytes: i.bytes });
         const results = await Promise.allSettled([
-          applyAttach(db, input(ok)),
-          applyAttach(other, input(ok)),
+          applyAttach(db, applyInput(sc, resume.planSha256)),
+          applyAttach(other, applyInput(sc, resume.planSha256)),
         ]);
-        const fulfilled = results.filter((r) => r.status === 'fulfilled');
-        expect(fulfilled.length).toBeGreaterThanOrEqual(1);
-        for (const r of results)
-          if (r.status === 'rejected')
-            expect(String(r.reason.message)).toMatch(/plan_stale|unique|duplicate|23505/);
-        // whatever happened, every sibling exists once
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(lost.reason.message).toBe('plan_stale');
+        expect(
+          await n(
+            "SELECT count(*) AS n FROM catalog_import_batches WHERE kind='FAMILY_ATTACH' AND tool_commit=$1",
+            [MARK],
+          ),
+        ).toBe(2); // the canary and the one chunk of the winner
         const all = sc.families.flatMap((f) =>
           f.members.slice(1).map((m) => attachProductId(m.modelKey)),
         );
@@ -1144,6 +1230,343 @@ describe('CV2-05v-6c attach DB-check', () => {
       } finally {
         await other.end();
       }
+    });
+
+    it('T2: while another session holds the importer lock, the apply gives up after the bounded wait with lock_timeout and writes nothing', async () => {
+      const sc = scenario(MIX);
+      await seedAnchors(sc);
+      const plan = await planAttach(db, sc.base);
+      const other = await connectTarget(target);
+      try {
+        await other.query('BEGIN');
+        await other.query("SELECT pg_advisory_xact_lock(hashtext('catalog-import'))");
+        const before = await fingerprints();
+        const started = Date.now();
+        const failure = await applyAttach(
+          db,
+          applyInput(sc, plan.planSha256, { maxChunks: 1 }),
+        ).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
+        expect(cliFailure(failure)).toEqual({ code: 'lock_timeout', exitCode: 2 });
+        await other.query('ROLLBACK');
+        expect(await fingerprints()).toEqual(before);
+      } finally {
+        await other.end();
+      }
+    });
+  });
+
+  /* --------------------------------------------- R3 canary, R2 latch, R1 */
+
+  describe('canary enforcement, kill-switch latch and no-match refusal', () => {
+    it('R3: more than one chunk needs a committed canary batch of this families file; the canary and a single chunk do not', async () => {
+      const sc = scenario(BIG);
+      await seedAnchors(sc);
+      const plan = await planAttach(db, sc.base);
+      await upload(sc, plan);
+      const before = await fingerprints();
+      // no acknowledgement at all, and a canary id that does not exist: refused before any write
+      await expect(cli(['apply', ...common, ...ack(plan.planSha256)], sc.set)).rejects.toThrow(
+        'canary_required',
+      );
+      await expect(
+        cli(['apply', ...common, ...ack(plan.planSha256), '--after-canary', randomUUID()], sc.set),
+      ).rejects.toThrow('canary_unacknowledged');
+      expect(await fingerprints()).toEqual(before);
+      // the canary itself is one chunk, and so is any single chunk of the resume plan
+      const { resume } = await canaryFirst(sc);
+      expect(resume.chunks).toHaveLength(2);
+      const one = await cli(
+        ['apply', ...common, ...ack(resume.planSha256), '--max-chunks', '1'],
+        sc.set,
+      );
+      expect(one.code).toBe(0);
+    });
+
+    it('R3: the acknowledgement must be a canary batch that is not rolled back (a plain chunk batch is none)', async () => {
+      const sc = scenario(BIG);
+      await seedAnchors(sc);
+      const { canaryId, resume } = await canaryFirst(sc);
+      const chunk = await applyAttach(db, applyInput(sc, resume.planSha256, { maxChunks: 1 }));
+      const plainBatch = chunk.chunks[0]!.batchId;
+      // roll the canary back: its 25 families go, the plain chunk stays; two chunks are left to run again
+      const row = await one('SELECT plan_sha256 FROM catalog_import_batches WHERE id=$1', [
+        canaryId,
+      ]);
+      await rollbackAttach(db, {
+        batchId: canaryId,
+        planSha256: row.plan_sha256,
+        yes: true,
+        target,
+      });
+      await cli(['reactivate', ...common, ...ack(SYN_INPUTS.selectionR4FamiliesSha256)], undefined);
+      const fresh = await planAttach(db, sc.base);
+      expect(fresh.chunks.length).toBeGreaterThan(1);
+      for (const id of [canaryId, plainBatch])
+        await expect(
+          applyAttach(db, applyInput(sc, fresh.planSha256, { afterCanary: id })),
+        ).rejects.toThrow('canary_unacknowledged');
+    });
+
+    it('R3: with a valid canary the rest of a many-chunk plan runs in one command', async () => {
+      const sc = scenario(BIG);
+      await seedAnchors(sc);
+      const { canaryId, resume } = await canaryFirst(sc);
+      const r = await cli(
+        ['apply', ...common, ...ack(resume.planSha256), '--after-canary', canaryId],
+        sc.set,
+      );
+      expect(r.code).toBe(0);
+      expect(r.last.chunks.map((c: Loose) => c.wave)).toEqual(['seeded', 'new']);
+      const rep = await cli(['report', ...common], sc.set);
+      expect(rep.last).toMatchObject({
+        ok: true,
+        problems: [],
+        families: { applied: 29, pending: 0 },
+      });
+    });
+
+    it('R1: a digest or wave that matches no batch is refused with a stable code and sets nothing', async () => {
+      const sc = scenario(MIX);
+      await seedAnchors(sc);
+      await approve(sc, 1); // only the seeded sub-wave exists
+      const marks = () =>
+        n(
+          "SELECT count(*) AS n FROM system_settings WHERE key LIKE 'catalog_import.attach_halted.%'",
+        );
+      for (const mode of ['deactivate', 'reactivate', 'rollback']) {
+        const error = await cli([mode, ...common, ...ack(sha256('typo'))], undefined).catch(
+          (e: unknown) => e,
+        );
+        expect(cliFailure(error)).toEqual({ code: 'no_matching_batches', exitCode: 2 });
+      }
+      // a wave without batches: deactivate / reactivate refuse, nothing is halted
+      for (const mode of ['deactivate', 'reactivate']) {
+        const error = await cli(
+          [mode, ...common, ...ack(SYN_INPUTS.selectionR4FamiliesSha256), '--wave', 'new'],
+          undefined,
+        ).catch((e: unknown) => e);
+        expect(cliFailure(error).code).toBe('no_matching_batches');
+      }
+      expect(await marks()).toBe(0);
+      // the printed summary names what happened
+      const ok = await cli(
+        ['deactivate', ...common, ...ack(SYN_INPUTS.selectionR4FamiliesSha256)],
+        undefined,
+      );
+      expect(ok.last.summary).toMatchObject({ batches: 1, halted: ['all'] });
+    });
+
+    it('R2: deactivate / rollback set a latch that stops apply before any write; reactivate clears it', async () => {
+      const sc = scenario(MIX);
+      await seedAnchors(sc);
+      const plan = await planAttach(db, sc.base);
+      await upload(sc, plan);
+      await cli(['apply', ...common, ...ack(plan.planSha256), '--max-chunks', '1'], sc.set);
+      const resume = await planAttach(db, sc.base);
+      const digest = SYN_INPUTS.selectionR4FamiliesSha256;
+      // the whole file halted
+      const d = await cli(['deactivate', ...common, ...ack(digest)], undefined);
+      expect(d.last.summary.halted).toEqual(['all']);
+      const before = await fingerprints();
+      await expect(cli(['apply', ...common, ...ack(resume.planSha256)], sc.set)).rejects.toThrow(
+        'attach_halted',
+      );
+      expect(await fingerprints()).toEqual(before);
+      // a wave-level clear does not lift a whole-file halt
+      const partial = await cli(
+        ['reactivate', ...common, ...ack(digest), '--wave', 'seeded'],
+        undefined,
+      );
+      expect(partial.last.summary.stillHalted).toEqual(['all']);
+      await expect(cli(['apply', ...common, ...ack(resume.planSha256)], sc.set)).rejects.toThrow(
+        'attach_halted',
+      );
+      const cleared = await cli(['reactivate', ...common, ...ack(digest)], undefined);
+      expect(cleared.last.summary).toMatchObject({ cleared: ['all'], stillHalted: [] });
+      const ok = await cli(['apply', ...common, ...ack(resume.planSha256)], sc.set);
+      expect(ok.code).toBe(0);
+      // a batch-level rollback halts only its own wave
+      const fresh = scenario(MIX);
+      await seedAnchors(fresh);
+      const p2 = await planAttach(db, fresh.base);
+      await upload(fresh, p2);
+      await cli(['apply', ...common, ...ack(p2.planSha256), '--max-chunks', '1'], fresh.set);
+      const seededBatch = (await attachBatchesOf(db, digest, 'seeded'))[0]!;
+      const rb = await cli(
+        ['rollback', ...common, ...ack(seededBatch.planSha256), '--batch', seededBatch.id],
+        undefined,
+      );
+      expect(rb.last.summary.halted).toEqual(['seeded']);
+      await expect(assertNotHalted(db, digest, 'seeded')).rejects.toThrow('attach_halted');
+      await expect(assertNotHalted(db, digest, 'new')).resolves.toBeUndefined();
+    });
+
+    it('R2: a kill switch thrown while an apply is between chunks stops the next chunk (checked inside the lock); the earlier chunks stay', async () => {
+      const sc = scenario(BIG);
+      await seedAnchors(sc);
+      const { canaryId, resume } = await canaryFirst(sc);
+      const second = resume.families.find((f) => f.chunk === 1)!;
+      const victim = second.members.find((m) => m.class === 'CREATE')!;
+      const other = await connectTarget(target);
+      let killed = false;
+      const verify = async (input: { key: string; bytes: number }) => {
+        // the HEADs of chunk 1 are running (the latch was clear when it started): the operator throws the switch from another session
+        if (!killed && input.key.includes(victim.productId)) {
+          killed = true;
+          await attachKillSwitch(other, 'deactivate', {
+            target,
+            yes: true,
+            planSha256: SYN_INPUTS.selectionR4FamiliesSha256,
+          });
+        }
+        return { status: 200, bytes: input.bytes };
+      };
+      try {
+        await expect(
+          applyAttach(
+            db,
+            applyInput(sc, resume.planSha256, {
+              afterCanary: canaryId,
+              verifyPublicObject: verify,
+            }),
+          ),
+        ).rejects.toThrow('attach_halted');
+      } finally {
+        await other.end();
+      }
+      expect(killed).toBe(true);
+      // chunk 1 and the new wave were never written, and the batches that exist were deactivated by the switch
+      expect(
+        await n(
+          "SELECT count(*) AS n FROM catalog_import_batches WHERE kind='FAMILY_ATTACH' AND tool_commit=$1",
+          [MARK],
+        ),
+      ).toBe(2);
+      expect(
+        await n('SELECT count(*) AS n FROM products WHERE id=ANY($1::text[])', [
+          second.members.map((m) => m.productId),
+        ]),
+      ).toBe(0);
+    });
+  });
+
+  /* ------------------------------------------- an already existing family */
+
+  describe('attaching to a family that already exists (T4)', () => {
+    it('joins a family this importer did not create: no provenance row is written, the family and anchor membership are untouched, rollback leaves them', async () => {
+      const sc = scenario([
+        { members: 3, wave: 'seeded' },
+        { members: 2, wave: 'seeded' },
+      ]);
+      await seedAnchors(sc);
+      const f = sc.families[0]!;
+      const foreignFamily = randomUUID();
+      await insert(db, 'product_families', { id: foreignFamily, vendor_id: VENDOR_ID });
+      await insert(db, 'product_family_members', {
+        product_id: f.anchorProductId,
+        family_id: foreignFamily,
+        label: 'Orijinal',
+        axis: 'COLOUR',
+        colour_hex: '#ffffff',
+        is_default: true,
+        sort_order: 0,
+      });
+      const rowHash = async () =>
+        (
+          await one(
+            'SELECT md5((SELECT to_jsonb(fm)::text FROM product_family_members fm WHERE fm.product_id=$1) || (SELECT to_jsonb(pf)::text FROM product_families pf WHERE pf.id=$2)) AS h',
+            [f.anchorProductId, foreignFamily],
+          )
+        ).h;
+      const before = await rowHash();
+      const plan = await planAttach(db, sc.base);
+      await upload(sc, plan);
+      const planned = plan.families.find((x) => x.productKey === f.family.productKey)!;
+      expect(planned).toMatchObject({
+        class: 'ATTACH',
+        createdFamily: false,
+        anchorMember: null,
+        familyId: foreignFamily,
+      });
+      const { result } = await approve(sc);
+      expect(result.chunks).toHaveLength(1);
+      // joined: anchor plus two siblings, labels and sort orders from the labels file; the foreign rows are byte-identical
+      const rows = (
+        await db.query(
+          'SELECT product_id,label,is_default,sort_order FROM product_family_members WHERE family_id=$1 ORDER BY sort_order',
+          [foreignFamily],
+        )
+      ).rows;
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatchObject({
+        product_id: f.anchorProductId,
+        label: 'Orijinal',
+        is_default: true,
+      });
+      expect(rows.filter((r) => r.is_default)).toHaveLength(1);
+      expect(await rowHash()).toBe(before);
+      // ownership: the importer does NOT own this family
+      expect(
+        await n('SELECT count(*) AS n FROM catalog_source_families WHERE family_id=$1', [
+          foreignFamily,
+        ]),
+      ).toBe(0);
+      expect(
+        await n('SELECT count(*) AS n FROM product_families WHERE id=$1', [
+          attachFamilyId(f.family.productKey),
+        ]),
+      ).toBe(0);
+      // the report accepts it (an importer-owned family is held to "anchor sort order 0 and default"; a foreign one is not)
+      const rep = await cli(['report', ...common], sc.set);
+      expect(rep.last.problems).toEqual([]);
+      // rollback removes the siblings only; the family and its anchor membership are "not ours, never touched"
+      const batches = await attachBatchesOf(db, SYN_INPUTS.selectionR4FamiliesSha256);
+      for (const b of batches)
+        await rollbackAttach(db, { batchId: b.id, planSha256: b.planSha256, yes: true, target });
+      expect(await rowHash()).toBe(before);
+      expect(
+        await n('SELECT count(*) AS n FROM product_family_members WHERE family_id=$1', [
+          foreignFamily,
+        ]),
+      ).toBe(1);
+      expect(
+        await n('SELECT count(*) AS n FROM product_families WHERE id=$1', [foreignFamily]),
+      ).toBe(1);
+      expect(
+        await n(
+          "SELECT count(*) AS n FROM catalog_import_batches WHERE tool_commit=$1 AND kind='FAMILY_ATTACH' AND status='ROLLED_BACK'",
+          [MARK],
+        ),
+      ).toBe(batches.length);
+    });
+
+    it('a later batch that adds a sibling to an importer-created family writes no second provenance row and leaves the creator as owner', async () => {
+      const full = scenario([{ members: 3, wave: 'new' }]);
+      const first = scenario([{ members: 3, wave: 'new' }], (b) => ({
+        ...b,
+        families: b.families.map((fam) => ({ ...fam, members: fam.members.slice(0, 2) })),
+      }));
+      await seedAnchors(full);
+      await approve(first);
+      const familyId = attachFamilyId(full.families[0]!.family.productKey);
+      const owner = await one(
+        'SELECT id,batch_id FROM catalog_source_families WHERE family_id=$1',
+        [familyId],
+      );
+      const second = await approve(full);
+      expect(second.result.chunks).toHaveLength(1);
+      expect(
+        await n('SELECT count(*) AS n FROM product_family_members WHERE family_id=$1', [familyId]),
+      ).toBe(3);
+      const after = await db.query(
+        'SELECT id,batch_id FROM catalog_source_families WHERE family_id=$1',
+        [familyId],
+      );
+      expect(after.rows).toEqual([owner]);
     });
   });
 
@@ -1333,8 +1756,8 @@ describe('CV2-05v-6c attach DB-check', () => {
       const digest = SYN_INPUTS.selectionR4FamiliesSha256;
       const d = await cli(['deactivate', ...common, ...ack(digest), '--wave', 'new'], undefined);
       expect(d.code).toBe(0);
-      expect(d.last.batches).toHaveLength(1);
-      expect(d.last.batches[0].wave).toBe('new');
+      expect(batchesOf(d)).toHaveLength(1);
+      expect(batchesOf(d)[0].wave).toBe('new');
       expect(new Set(await siblingStatus(sc, 'new'))).toEqual(new Set(['INACTIVE']));
       expect(new Set(await siblingStatus(sc, 'seeded'))).toEqual(new Set(['ACTIVE']));
       expect(await anchorsStatus(sc)).toEqual(['ACTIVE']);
@@ -1349,10 +1772,10 @@ describe('CV2-05v-6c attach DB-check', () => {
         ['deactivate', ...common, ...ack(digest), '--wave', 'new'],
         undefined,
       );
-      expect(again.last.batches[0].result.changed).toBe(0);
+      expect(batchesOf(again)[0].result.changed).toBe(0);
       // no wave: every batch, newest first
       const all = await cli(['deactivate', ...common, ...ack(digest)], undefined);
-      expect(all.last.batches).toHaveLength(2);
+      expect(batchesOf(all)).toHaveLength(2);
       expect(
         new Set([...(await siblingStatus(sc, 'new')), ...(await siblingStatus(sc, 'seeded'))]),
       ).toEqual(new Set(['INACTIVE']));
@@ -1398,7 +1821,7 @@ describe('CV2-05v-6c attach DB-check', () => {
         undefined,
       );
       expect(ok.code).toBe(0);
-      expect(ok.last.batches).toHaveLength(1);
+      expect(batchesOf(ok)).toHaveLength(1);
     });
 
     it('rollback without a prior deactivate: removes owned rows in FK order, retains a referenced sibling as a standalone INACTIVE product, leaves zero visible standalone cards (A3)', async () => {
@@ -1445,7 +1868,7 @@ describe('CV2-05v-6c attach DB-check', () => {
           undefined,
         );
         expect(r.code).toBe(3); // a retained sibling is a partial rollback
-        const result = r.last.batches[0].result;
+        const result = batchesOf(r)[0].result;
         expect(result.retained.sort()).toEqual([s1, s2].sort());
         expect(result.removed).toHaveLength(8 - 2);
         // the retained siblings: INACTIVE, no membership, model row stays, content version untouched, listed in the batch counts
@@ -1512,7 +1935,7 @@ describe('CV2-05v-6c attach DB-check', () => {
           ['rollback', ...common, ...ack(seeded.planSha256), '--batch', seeded.id],
           undefined,
         );
-        expect(repeat.last.batches[0].result.retained.sort()).toEqual([s1, s2].sort());
+        expect(batchesOf(repeat)[0].result.retained.sort()).toEqual([s1, s2].sort());
         await db.query('DELETE FROM favorites WHERE id=$1', [fav]);
         await db.query('DELETE FROM designs WHERE id=$1', [designId]);
         await db.query('DELETE FROM rooms WHERE id=$1', [roomId]);
@@ -1521,7 +1944,7 @@ describe('CV2-05v-6c attach DB-check', () => {
           undefined,
         );
         expect(last.code).toBe(0);
-        expect(last.last.batches[0].result.removed.sort()).toEqual([s1, s2].sort());
+        expect(batchesOf(last)[0].result.removed.sort()).toEqual([s1, s2].sort());
         expect(
           (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [seeded.id])).status,
         ).toBe('ROLLED_BACK');
@@ -1534,7 +1957,7 @@ describe('CV2-05v-6c attach DB-check', () => {
           ['rollback', ...common, ...ack(seeded.planSha256), '--batch', seeded.id],
           undefined,
         );
-        expect(noop.last.batches[0].result.noop).toBe(true);
+        expect(batchesOf(noop)[0].result.noop).toBe(true);
       } finally {
         await db.query('DELETE FROM favorites WHERE id=$1', [fav]);
         await db.query('DELETE FROM designs WHERE id=$1', [designId]);
@@ -1581,7 +2004,7 @@ describe('CV2-05v-6c attach DB-check', () => {
       const digest = SYN_INPUTS.selectionR4FamiliesSha256;
       const r = await cli(['rollback', ...common, ...ack(digest), '--wave', 'new'], undefined);
       expect(r.code).toBe(0);
-      expect(r.last.batches).toHaveLength(1);
+      expect(batchesOf(r)).toHaveLength(1);
       const fresh = sc.families.filter((f) => f.family.wave === 'new');
       const seeded = sc.families.filter((f) => f.family.wave === 'seeded');
       expect(
@@ -1604,12 +2027,12 @@ describe('CV2-05v-6c attach DB-check', () => {
           fresh.map((f) => f.anchorProductId),
         ]),
       ).toBe(3);
+      // a repeat walks only non-rolled-back batches: nothing to do, and still a success for a rollback
       expect(
-        (await cli(['rollback', ...common, ...ack(digest), '--wave', 'new'], undefined)).last
-          .batches,
+        batchesOf(await cli(['rollback', ...common, ...ack(digest), '--wave', 'new'], undefined)),
       ).toEqual([]);
       const rest = await cli(['rollback', ...common, ...ack(digest)], undefined);
-      expect(rest.last.batches).toHaveLength(1);
+      expect(batchesOf(rest)).toHaveLength(1);
       expect(
         await n(
           'SELECT count(*) AS n FROM catalog_source_models WHERE model_key LIKE $1 AND product_id<>(SELECT product_id FROM catalog_source_products p WHERE p.id=source_product_id)',

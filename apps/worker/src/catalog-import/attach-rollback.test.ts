@@ -36,9 +36,9 @@ describe('attachBatchesOf', () => {
     expect(calls[0]!.sql).toMatch(/selection_sha256=\$1/);
     expect(calls[0]!.sql).toMatch(/status<>'ROLLED_BACK'/);
     expect(calls[0]!.sql).toMatch(/ORDER BY created_at DESC/);
-    expect(calls[0]!.values).toEqual([sha, 'new']);
-    await attachBatchesOf(client, sha);
-    expect(calls[1]!.values).toEqual([sha, null]);
+    expect(calls[0]!.values).toEqual([sha, 'new', false]);
+    await attachBatchesOf(client, sha, undefined, { includeRolledBack: true });
+    expect(calls[1]!.values).toEqual([sha, null, true]);
   });
 });
 
@@ -68,12 +68,16 @@ describe('attachKillSwitch argument checks', () => {
       }),
     ).rejects.toThrow('invalid_arguments');
   });
-  it('without batches the wave-level switch is an empty, successful walk', async () => {
-    const { client } = recorder([]);
-    expect(
-      await attachKillSwitch(client, 'rollback', { target, yes: true, planSha256: sha }),
-    ).toEqual({ batches: [] });
-  });
+  it.each(['deactivate', 'reactivate', 'rollback'] as const)(
+    'R1: %s with a digest that matches no batch fails with no_matching_batches and sets nothing',
+    async (mode) => {
+      const { client, calls } = recorder([]);
+      await expect(
+        attachKillSwitch(client, mode, { target, yes: true, planSha256: sha }),
+      ).rejects.toThrow('no_matching_batches');
+      expect(calls.some((c) => /system_settings|UPDATE|DELETE|INSERT/.test(c.sql))).toBe(false);
+    },
+  );
 });
 
 describe('rollbackAttach', () => {

@@ -15,13 +15,13 @@
 #
 #   infra/catalog-import.sh plan       --kind attach --scratch DIR
 #   infra/catalog-import.sh upload     --kind attach --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes
-#   infra/catalog-import.sh apply      --kind attach --scratch DIR --plan-sha256 SHA --ack 12HEX --yes [--max-chunks N]
+#   infra/catalog-import.sh apply      --kind attach --scratch DIR --plan-sha256 SHA --ack 12HEX --yes [--max-chunks 1 | --after-canary BATCHID]
 #   infra/catalog-import.sh report     --kind attach --scratch DIR [--sample N]
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind attach --plan-sha256 SHA --ack 12HEX --yes [--batch ID | --wave seeded|new]
 #
 # `apply --kind attach` additionally needs the `api` container RUNNING on this checkout's image and answering GET /api/v1/health with
 # both `family-read@1` and `family-collapse@1` (the capability probe, finding A1: siblings are ordinary active products, so the
-# collapse code must be serving before the first one exists). The probe fails closed and runs once more immediately before the write.
+# collapse code must be serving before the first one exists). The probe fails closed and runs immediately before the write.
 #
 # It exists because `deploy.sh` never runs an import, and a hand-typed `docker compose run importer` has five traps
 # (CV2-05b architect review F5): IMAGE_TAG is only exported inside deploy.sh, the tunnel overlay must also define the
@@ -106,7 +106,7 @@ main() {
   fi
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
-  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" max_chunks="" wave=""
+  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" max_chunks="" wave="" after_canary=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --scratch) need_value "$@"; scratch="$2"; shift 2 ;;
@@ -120,6 +120,7 @@ main() {
       --kind) need_value "$@"; kind="$2"; shift 2 ;;
       --max-chunks) need_value "$@"; max_chunks="$2"; shift 2 ;;
       --wave) need_value "$@"; wave="$2"; shift 2 ;;
+      --after-canary) need_value "$@"; after_canary="$2"; shift 2 ;;
       --yes) yes=1; shift ;;
       --profile) die "--profile is fixed to 'live' by this script" ;;
       --tool-commit) die "--tool-commit is not accepted: the commit is the image's GIT_SHA" ;;
@@ -137,6 +138,8 @@ main() {
   [[ -z "$kind" || "$kind" == seed || "$kind" == attach ]] || die "--kind must be seed or attach"
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
   [[ -z "$wave" || "$wave" == seeded || "$wave" == new ]] || die "--wave must be seeded or new"
+  [[ -z "$after_canary" || "$after_canary" =~ ^[a-f0-9-]{36}$ ]] || die "--after-canary must be a batch id (uuid)"
+  [[ -z "$after_canary" || ( "$kind" == attach && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach"
   if [[ "$kind" == attach ]]; then
     in_list "$mode" "${ATTACH_MODES[@]}" || die "--kind attach works with plan, upload, apply, report, rollback, deactivate and reactivate only"
     [[ -z "$metadata" ]] || die "--kind attach has no embedded metadata"
@@ -156,7 +159,7 @@ main() {
     die "$mode is read-only; --yes is refused"
   fi
   if [[ "$mode" == self-check || "$mode" == smoke ]]; then
-    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave" ]] || die "$mode takes no arguments"
+    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary" ]] || die "$mode takes no arguments"
   fi
 
   # ---- the checkout and the image it was built into (deploy.sh exports IMAGE_TAG only inside its own process) ----
@@ -200,6 +203,7 @@ main() {
   [[ -z "$kind" ]] || args+=(--kind "$kind")
   [[ -z "$max_chunks" ]] || args+=(--max-chunks "$max_chunks")
   [[ -z "$wave" ]] || args+=(--wave "$wave")
+  [[ -z "$after_canary" ]] || args+=(--after-canary "$after_canary")
   [[ "$yes" -eq 0 ]] || args+=(--yes)
 
   # ---- offline modes: no network, no secrets, read-only root filesystem ----

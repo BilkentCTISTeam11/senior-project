@@ -35,6 +35,10 @@ export async function runAttach(
   if (flags.has('--wave') && (!kill || flags.has('--batch'))) throw new Error('invalid_arguments');
   if (flags.has('--batch') && !kill) throw new Error('invalid_arguments');
   if (flags.has('--sample') && mode !== 'report') throw new Error('invalid_arguments');
+  if (flags.has('--after-canary') && mode !== 'apply') throw new Error('invalid_arguments');
+  const afterCanary = flags.get('--after-canary');
+  if (afterCanary !== undefined && !/^[a-f0-9-]{36}$/.test(afterCanary))
+    throw new Error('invalid_arguments');
   const wave = flags.get('--wave');
   if (wave !== undefined && wave !== 'seeded' && wave !== 'new')
     throw new Error('invalid_arguments');
@@ -77,8 +81,17 @@ export async function runAttach(
         planSha256: digest ?? '',
         batchId: flags.get('--batch'),
         wave: wave as 'seeded' | 'new' | undefined,
+        // one line per batch as it completes: a failure on batch k still leaves the record of batches 1..k-1
+        onBatch: (batch) => print({ batch }),
       });
-      print(result);
+      print({
+        summary: {
+          batches: result.batches.length,
+          halted: result.halted,
+          cleared: result.cleared,
+          stillHalted: result.stillHalted,
+        },
+      });
       // A partial rollback (a retained sibling) must not read as success in scripts.
       return result.batches.some(
         (b) => Array.isArray(b.result.retained) && b.result.retained.length,
@@ -132,6 +145,7 @@ export async function runAttach(
       staged: set!.staged,
       verifyPublicObject: publicVerifier(target.profile),
       maxChunks,
+      afterCanary,
     });
     print(result);
     return 0;

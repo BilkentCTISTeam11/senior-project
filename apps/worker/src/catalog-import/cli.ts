@@ -471,6 +471,8 @@ const CODE_PREFIXES = [
   'bulk_',
   'labels_',
   'anchor_',
+  'no_matching_',
+  'canary_',
   'selected_',
   'licence_',
   'record_',
@@ -484,6 +486,10 @@ const CODE_PREFIXES = [
 ];
 export function cliFailure(error: unknown): { code: string; exitCode: number } {
   const message = error instanceof Error ? error.message : '';
+  // Postgres timeouts carry their SQLSTATE: a stable code instead of the scrubbed generic failure (the importer's own bounded waits).
+  const sqlstate = (error as { code?: unknown } | null)?.code;
+  if (sqlstate === '55P03') return { code: 'lock_timeout', exitCode: 2 };
+  if (sqlstate === '57014') return { code: 'statement_timeout', exitCode: 2 };
   const code =
     CODE_SHAPE.test(message) && CODE_PREFIXES.some((p) => message.startsWith(p))
       ? message

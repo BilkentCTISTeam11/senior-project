@@ -11,6 +11,13 @@
 import type pg from 'pg';
 import { transaction } from './apply.js';
 import {
+  clearAttachHalt,
+  haltAttach,
+  HALT_PREFIX,
+  HALT_SCOPES,
+  type HaltScope,
+} from './attach-latch.js';
+import {
   ATTACH_BATCH_KINDS,
   batch,
   changeStatus,
@@ -69,7 +76,6 @@ export async function rollbackAttach(
       if (
         inScenes.has(id) ||
         (await referenced(client, refs, 'products', id, [
-          'catalog_source_products',
           'catalog_source_models',
           'catalog_source_families',
           'assets_3d',
@@ -158,11 +164,20 @@ export interface AttachSwitchInput {
   planSha256: string;
   batchId?: string;
   wave?: 'seeded' | 'new';
+  /** Called as each batch completes, so a failure on batch k still leaves a record of batches 1..k-1. */
+  onBatch?: (batch: AttachSwitchBatch) => void;
 }
 export interface AttachSwitchBatch {
   batchId: string;
   wave: string | null;
   result: Record<string, unknown>;
+}
+export interface AttachSwitchResult {
+  batches: AttachSwitchBatch[];
+  /** Latch scopes this call set (deactivate, rollback) or removed (reactivate), and those that still stop `apply`. */
+  halted: HaltScope[];
+  cleared: HaltScope[];
+  stillHalted: HaltScope[];
 }
 
 /** The batches the wave-level switch walks: not rolled back, one families file, optionally one sub-wave, newest first. */
@@ -170,10 +185,11 @@ export async function attachBatchesOf(
   client: pg.Client,
   familiesSha256: string,
   wave?: 'seeded' | 'new',
+  options: { includeRolledBack?: boolean } = {},
 ) {
   const rows = await client.query(
-    "SELECT id,plan_sha256,counts->>'wave' AS wave FROM catalog_import_batches WHERE kind='FAMILY_ATTACH' AND selection_sha256=$1 AND status<>'ROLLED_BACK' AND ($2::text IS NULL OR counts->>'wave'=$2) ORDER BY created_at DESC,id DESC",
-    [familiesSha256, wave ?? null],
+    "SELECT id,plan_sha256,counts->>'wave' AS wave FROM catalog_import_batches WHERE kind='FAMILY_ATTACH' AND selection_sha256=$1 AND ($3::boolean OR status<>'ROLLED_BACK') AND ($2::text IS NULL OR counts->>'wave'=$2) ORDER BY created_at DESC,id DESC",
+    [familiesSha256, wave ?? null, options.includeRolledBack ?? false],
   );
   return rows.rows.map((r) => ({
     id: r.id as string,
@@ -185,12 +201,16 @@ export async function attachBatchesOf(
 /**
  * `deactivate | reactivate | rollback --kind attach`. With a batch id it acts on that one chunk (the digest is the batch's); without
  * one it is the wave-level kill switch over every matching batch (the digest is the families file's). Idempotent.
+ *
+ * R1: a digest that matches no batch at all, or (deactivate, reactivate) one with nothing left to walk, is `no_matching_batches`
+ * (exit 2), never a silent success. R2: deactivate and rollback also set the latch (`attach-latch.ts`) BEFORE they walk; reactivate
+ * removes it after the walk.
  */
 export async function attachKillSwitch(
   client: pg.Client,
   mode: AttachSwitchMode,
   input: AttachSwitchInput,
-): Promise<{ batches: AttachSwitchBatch[] }> {
+): Promise<AttachSwitchResult> {
   if (!input.yes || !/^[a-f0-9]{64}$/.test(input.planSha256))
     throw new Error('mutation_ack_required');
   if (input.batchId && input.wave) throw new Error('invalid_arguments');
@@ -213,15 +233,53 @@ export async function attachKillSwitch(
       throw error;
     }
   };
+  // Which families file and which latch scope this call is about.
+  let sha = input.planSha256;
+  let scope: HaltScope = input.wave ?? 'all';
   if (input.batchId) {
-    return {
-      batches: [
-        { batchId: input.batchId, wave: null, result: await run(input.batchId, input.planSha256) },
-      ],
-    };
+    const row = (
+      await client.query(
+        "SELECT selection_sha256,plan_sha256,counts->>'wave' AS wave FROM catalog_import_batches WHERE id=$1 AND kind='FAMILY_ATTACH'",
+        [input.batchId],
+      )
+    ).rows[0];
+    if (!row || row.plan_sha256 !== input.planSha256) throw new Error('batch_mismatch');
+    sha = row.selection_sha256;
+    scope = row.wave === 'seeded' || row.wave === 'new' ? row.wave : 'all';
+  } else if (!(await attachBatchesOf(client, sha, input.wave, { includeRolledBack: true })).length)
+    throw new Error('no_matching_batches');
+  const out: AttachSwitchResult = { batches: [], halted: [], cleared: [], stillHalted: [] };
+  if (mode !== 'reactivate') {
+    await haltAttach(client, input.target, sha, scope, mode);
+    out.halted = [scope];
   }
-  const batches: AttachSwitchBatch[] = [];
-  for (const row of await attachBatchesOf(client, input.planSha256, input.wave))
-    batches.push({ batchId: row.id, wave: row.wave, result: await run(row.id, row.planSha256) });
-  return { batches };
+  const record = (b: AttachSwitchBatch) => {
+    out.batches.push(b);
+    input.onBatch?.(b);
+  };
+  if (input.batchId)
+    record({
+      batchId: input.batchId,
+      wave: scope === 'all' ? null : scope,
+      result: await run(input.batchId, input.planSha256),
+    });
+  else
+    for (const row of await attachBatchesOf(client, sha, input.wave))
+      record({ batchId: row.id, wave: row.wave, result: await run(row.id, row.planSha256) });
+  if (mode === 'reactivate') {
+    out.cleared = await clearAttachHalt(
+      client,
+      input.target,
+      sha,
+      input.batchId || input.wave ? [scope] : [...HALT_SCOPES],
+    );
+    const prefix = `${HALT_PREFIX}${sha}.`;
+    out.stillHalted = (
+      await client.query('SELECT key FROM system_settings WHERE key LIKE $1', [`${prefix}%`])
+    ).rows.map((r) => String(r.key).slice(prefix.length) as HaltScope);
+  }
+  // R1: nothing walked and (for reactivate) nothing cleared either: the operator typed a digest or wave that does nothing.
+  if (!out.batches.length && mode !== 'rollback' && !out.cleared.length)
+    throw new Error('no_matching_batches');
+  return out;
 }

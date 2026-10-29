@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const script = join(dirname(fileURLToPath(import.meta.url)), '../../../../infra/catalog-import.sh');
 const SHA = 'a'.repeat(64);
 const ACK = SHA.slice(0, 12);
+const CANARY = '22222222-2222-2222-2222-222222222222';
 const BOTH = ['family-read@1', 'family-collapse@1'];
 
 let root: string;
@@ -129,11 +130,13 @@ describe('apply --kind attach: the capability probe (A1)', () => {
     const r = await attachApply(['--max-chunks', '1']);
     expect(r.code).toBe(0);
     expect(r.err).toContain('capability probe ok');
-    expect(r.ran).toMatch(
-      /importer apply --profile live .*--kind attach --max-chunks 1.*--yes|importer apply --profile live .*--yes/,
-    );
+    expect(r.ran).toMatch(/importer apply --profile live /);
     expect(r.ran).toContain('--kind attach');
     expect(r.ran).toContain('--max-chunks 1');
+    // R3: the canary acknowledgement is passed through, only for apply --kind attach
+    const rest = await attachApply(['--after-canary', CANARY]);
+    expect(rest.code).toBe(0);
+    expect(rest.ran).toContain(`--after-canary ${CANARY}`);
     expect(r.ran).toContain(`--plan-sha256 ${SHA}`);
   });
 
@@ -299,6 +302,33 @@ describe('wave-2 flags', () => {
         '--yes',
       ],
       /positive number/,
+    ],
+    [
+      '--after-canary on a plan',
+      ['plan', '--kind', 'attach', '--after-canary', CANARY, ...ok],
+      /--after-canary belongs to apply --kind attach/,
+    ],
+    [
+      '--after-canary on a seed apply',
+      ['apply', '--after-canary', CANARY, ...ok, '--plan-sha256', SHA, '--ack', ACK, '--yes'],
+      /--after-canary belongs/,
+    ],
+    [
+      'a bad --after-canary',
+      [
+        'apply',
+        '--kind',
+        'attach',
+        '--after-canary',
+        'x',
+        ...ok,
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /--after-canary must be a batch id/,
     ],
     [
       '--wave on a plan',
