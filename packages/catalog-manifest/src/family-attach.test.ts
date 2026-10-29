@@ -294,6 +294,21 @@ describe('member classes and codes (spec 9.3)', () => {
     expect(plan.uploadPlan).toEqual([]);
   });
 
+  it('STAGED anchor_not_object (05v-6c): a non-OBJECT or bundle anchor can never take family members (the deferred trigger would fail the chunk)', () => {
+    const s = base();
+    const pk = s.families[0]!.family.productKey;
+    for (const patch of [{ kind: 'SURFACE' }, { isBundle: true }]) {
+      const input = withFamilySnapshot(s.input, pk, (r) => ({
+        ...r,
+        anchor: { ...r.anchor!, ...patch },
+      }));
+      expect(firstSibling(input).member).toMatchObject({
+        class: 'STAGED',
+        code: 'anchor_not_object',
+      });
+    }
+  });
+
   it('STAGED family_category_diverged: the anchor now lives in another category than expected', () => {
     const s = base();
     const pk = s.families[0]!.family.productKey;

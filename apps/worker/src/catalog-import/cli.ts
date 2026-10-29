@@ -14,6 +14,8 @@ import {
   type VerifiedSeedInputs,
 } from '@keyif/catalog-manifest/seed-import';
 import { apply, type StagedRecord } from './apply.js';
+import { runAttach } from './attach-cli.js';
+import type { AttachDeps } from './attach-inputs.js';
 import {
   openBundle,
   parseSidecar,
@@ -37,7 +39,7 @@ import { connectStore, connectTarget } from './target.js';
 import { probeConditionalPut, uploadObjects, type ConditionalMode } from './upload.js';
 
 /** Code-level seams for tests (never reachable from argv): the metadata and the mirror source. */
-export interface CliDeps {
+export interface CliDeps extends AttachDeps {
   metadata?: LoadedSeedMetadata;
   mirrorSource?: MirrorSource;
   /** Synthetic pins and embedded data for synthetic bundles (the CLI itself always uses the reviewed pins). */
@@ -212,6 +214,13 @@ export async function run(
     return 0;
   }
   if (flags.has('--self-check') || flags.has('--smoke')) throw new Error('invalid_arguments');
+
+  // ---- CV2-05v-6c: `--kind attach` is its own path; the seed path below is unchanged ----
+  const kind = flags.get('--kind') ?? 'seed';
+  if (kind !== 'seed' && kind !== 'attach') throw new Error('invalid_arguments');
+  if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
+    throw new Error('invalid_arguments');
+  if (kind === 'attach') return runAttach(mode!, flags, env, deps);
 
   // ---- modes that never open a database connection ----
   if (mode === 'verify' || mode === 'stage' || mode === 'generate') {
@@ -458,6 +467,10 @@ const CODE_PREFIXES = [
   'defaults_',
   'registry_',
   'family_',
+  'attach_',
+  'bulk_',
+  'labels_',
+  'anchor_',
   'selected_',
   'licence_',
   'record_',
@@ -482,7 +495,9 @@ export function cliFailure(error: unknown): { code: string; exitCode: number } {
         ? 5
         : code === 'plan_stale'
           ? 4
-          : 2,
+          : code === 'plan_conflict'
+            ? 3
+            : 2,
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

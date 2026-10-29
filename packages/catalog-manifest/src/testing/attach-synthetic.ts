@@ -236,6 +236,8 @@ export function synthFamily(n: number, spec: SynthFamilySpec): SynthFamily {
         takenDown: false,
         vendorId: synthVendorId,
         vendorStatus: 'APPROVED',
+        kind: 'OBJECT',
+        isBundle: false,
         categorySlug: category,
         name,
       },

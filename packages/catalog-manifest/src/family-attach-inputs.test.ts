@@ -295,6 +295,8 @@ describe('verifyAttachInputs', () => {
               takenDown: false,
               vendorId: 'v1',
               vendorStatus: 'APPROVED',
+              kind: 'OBJECT',
+              isBundle: false,
               categorySlug: 'sehpa',
               name: 'Synthetic Side Table',
             },

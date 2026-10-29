@@ -88,7 +88,11 @@ export const attachFamilyId = (productKey: string): string => uuid5(`${productKe
 export const attachProductId = (modelKey: string): string => uuid5(`${modelKey}:product`);
 
 type StageCode =
-  'family_not_bound' | 'anchor_withdrawn' | 'anchor_inactive' | 'family_category_diverged';
+  | 'family_not_bound'
+  | 'anchor_withdrawn'
+  | 'anchor_inactive'
+  | 'anchor_not_object'
+  | 'family_category_diverged';
 
 /* ---------------------------------------------------------------- planner */
 
@@ -183,6 +187,7 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
     else if (anchorSnap.deleted || anchorSnap.takenDown || anchorSnap.vendorStatus !== 'APPROVED')
       stage = 'anchor_withdrawn';
     else if (anchorSnap.status !== 'ACTIVE') stage = 'anchor_inactive';
+    else if (anchorSnap.kind !== 'OBJECT' || anchorSnap.isBundle) stage = 'anchor_not_object';
     else if (anchorSnap.categorySlug !== expectedCategory) stage = 'family_category_diverged';
 
     // 3. Family rows (only meaningful for a bound anchor).

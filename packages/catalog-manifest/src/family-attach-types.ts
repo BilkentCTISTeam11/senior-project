@@ -44,6 +44,7 @@ export const MEMBER_CODES = {
     'family_not_bound',
     'anchor_withdrawn',
     'anchor_inactive',
+    'anchor_not_object',
     'family_category_diverged',
     'label_indistinguishable',
   ],
@@ -234,6 +235,9 @@ export interface AttachAnchorSnapshot {
   vendorId: string;
   /** `vendor_profiles.status` (`APPROVED` ...). */
   vendorStatus: string;
+  /** `products.kind` and `is_bundle` (05v-6c): a family member must be an OBJECT that is not a bundle, else the deferred 05v-1 trigger would fail the chunk at COMMIT. */
+  kind: string;
+  isBundle: boolean;
   /** The anchor's live category slug. */
   categorySlug: string;
   /** The anchor's live public name (a created sibling's name is `deriveSiblingName(name, label)`). */
