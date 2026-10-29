@@ -56,6 +56,11 @@ function buildConfig(model: string) {
   return { hash: configHash(parts), diffStat: git.diffStat, ...parts };
 }
 
+const briefFilter = (): Set<string> | undefined => {
+  const raw = process.env.AI_EVAL_BRIEFS?.trim();
+  return raw ? new Set(raw.split(',').map((s) => s.trim()).filter(Boolean)) : undefined;
+};
+
 function makePlan(): Plan {
   const db = parseEvalDatabaseUrl(process.env.AI_EVAL_DATABASE_URL);
   // Before anything reads config: dotenv never overrides a variable that is already set, so the dev .env cannot win.
@@ -71,7 +76,8 @@ function makePlan(): Plan {
   const runId = process.env.AI_EVAL_RUN_ID || `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${config.hash.slice(0, 7)}`;
   return {
     mode, matrix, split, repeat, reuseBrief: process.env.AI_EVAL_REUSE_BRIEF === '1', label: process.env.AI_EVAL_LABEL ?? '', runId, cap: liveMaxUsd(), config,
-    specs: cellSpecs(loadBriefsFile(), matrix, split, repeat), dir: runDir(runId), catalogueHash,
+    // AI_EVAL_BRIEFS=b01,b02 narrows a run to a few briefs (spot re-checks); unset runs the whole split.
+    specs: cellSpecs(loadBriefsFile(), matrix, split, repeat).filter((s) => !briefFilter() || briefFilter()!.has(s.brief.id)), dir: runDir(runId), catalogueHash,
   };
 }
 
