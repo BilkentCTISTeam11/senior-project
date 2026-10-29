@@ -4286,6 +4286,24 @@ export interface components {
             /** @enum {string} */
             type: "COLLECTION" | "STORE_PROMO" | "EDITORS_PICK";
         };
+        CaptureOpeningInputDto: {
+            /** @description metres */
+            height: number;
+            /** @description distance from the wall start, metres */
+            offset: number;
+            /** @default 0 */
+            sillHeight: number;
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            swing: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+            /** @enum {string} */
+            type: "DOOR" | "WINDOW" | "OPENING";
+            wallIndex: number;
+            /** @description metres */
+            width: number;
+        };
         CapturePositionDto: {
             x: number;
             y: number;
@@ -4297,7 +4315,7 @@ export interface components {
             consent?: boolean;
             floorPolygon: number[][];
             name: string;
-            openings: components["schemas"]["OpeningInputDto"][];
+            openings: components["schemas"]["CaptureOpeningInputDto"][];
         };
         CapturedObjectInputDto: {
             category: string;

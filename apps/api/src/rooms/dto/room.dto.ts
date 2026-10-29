@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { type SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -325,6 +325,12 @@ export class CapturedObjectInputDto {
   @ApiPropertyOptional({ required: false, default: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() userCorrected?: boolean;
 }
 
+/**
+ * A scanned opening is always new: main's `OpeningInputDto.id` (keep the id of an unchanged opening on a room update)
+ * must stay rejected here, because capture ids are server-owned.
+ */
+export class CaptureOpeningInputDto extends OmitType(OpeningInputDto, ['id'] as const) {}
+
 /** Only normalized geometry leaves the device. All ids and provenance are server-owned. */
 export class CaptureRoomDto {
   @ApiProperty() @IsString() @Length(1, 80) name!: string;
@@ -332,8 +338,8 @@ export class CaptureRoomDto {
   @IsNumber() @Min(ROOM_CEILING_MIN) @Max(ROOM_CEILING_MAX) ceilingHeight!: number;
   @ApiProperty({ type: 'array', minItems: 3, maxItems: 40, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } } })
   @IsArray() @ArrayMinSize(3) @ArrayMaxSize(40) @Validate(FiniteVec2Polygon) floorPolygon!: [number, number][];
-  @ApiProperty({ type: [OpeningInputDto], maxItems: 20 })
-  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => OpeningInputDto) openings!: OpeningInputDto[];
+  @ApiProperty({ type: [CaptureOpeningInputDto], maxItems: 20 })
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CaptureOpeningInputDto) openings!: CaptureOpeningInputDto[];
   @ApiProperty({ type: [CapturedObjectInputDto], maxItems: 150 })
   @IsArray() @ArrayMaxSize(150) @ValidateNested({ each: true }) @Type(() => CapturedObjectInputDto) capturedObjects!: CapturedObjectInputDto[];
   @ApiPropertyOptional({ required: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() consent?: boolean;

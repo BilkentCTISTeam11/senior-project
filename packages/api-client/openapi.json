@@ -437,6 +437,56 @@
         ],
         "type": "object"
       },
+      "CaptureOpeningInputDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "offset": {
+            "description": "distance from the wall start, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "default": 0,
+            "type": "number"
+          },
+          "swing": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "DOOR",
+              "WINDOW",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "wallIndex": {
+            "type": "number"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "wallIndex",
+          "type",
+          "width",
+          "height",
+          "offset"
+        ],
+        "type": "object"
+      },
       "CapturePositionDto": {
         "properties": {
           "x": {
@@ -491,7 +541,7 @@
           },
           "openings": {
             "items": {
-              "$ref": "#/components/schemas/OpeningInputDto"
+              "$ref": "#/components/schemas/CaptureOpeningInputDto"
             },
             "maxItems": 20,
             "type": "array"
