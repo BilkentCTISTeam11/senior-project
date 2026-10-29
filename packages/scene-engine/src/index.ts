@@ -19,4 +19,17 @@ export * from './openingProducts';
 export * from './structureOpenings';
 export * from './curtainRails';
 export * from './elevation';
+
+export * from './anchors';
+export * from './recessMetadata';
+export * from './recessPlacement';
+export * from './productDims';
+export * from './mountRules';
+export * from './wallMount';
+export * from './wallReproject';
+
+export * from './surfaceSupport';
+export * from './surfaceBindings';
+
+export * from './surfacePlacement';
 export * from './surfaces';

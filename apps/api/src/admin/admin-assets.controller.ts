@@ -1,10 +1,13 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { assertRecessPromotable, editAssetRecess, lockAsset, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from '../assets/object-promotion';
+import { ApproveAssetDto, AssetRecessDto, AssetRecessResponse } from '../assets/recess-metadata.dto';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
+import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -84,7 +87,7 @@ export class AdminAssetsController {
   async list(@Query() query: ListAssetsQuery) {
     const where: Prisma.Asset3DWhereInput = {
       status: query.status ?? AssetStatus.ADMIN_REVIEW,
-      ...(query.vendorId ? { product: { vendorId: query.vendorId } } : {}),
+      product: { kind: 'OBJECT', ...(query.vendorId ? { vendorId: query.vendorId } : {}) },
     };
     const [rows, total] = await Promise.all([
       this.prisma.asset3D.findMany({
@@ -112,14 +115,29 @@ export class AdminAssetsController {
 
   @Post(':id/approve')
   @ApiOperation({ summary: 'Approve a version under review: it becomes VALIDATED and the product’s current model' })
-  approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
+  approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser, @Body() dto?: ApproveAssetDto) {
     return this.prisma.$transaction(async (tx) => {
-      await this.claim(tx, id, { status: AssetStatus.VALIDATED, isCurrent: true, rejectionReason: null, reviewedAt: new Date(), reviewedById: admin.id });
+      const identity = await tx.asset3D.findUnique({ where: { id }, select: { productId: true } });
+      if (!identity || !await lockObjectProduct(tx, identity.productId)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
+      // F-01: with a revision the approval only covers what the admin reviewed (a vendor edit in between makes it stale).
+      if (dto?.expectedUpdatedAt !== undefined) {
+        const locked = await lockAsset(tx, identity.productId, id);
+        if (locked && locked.status === AssetStatus.ADMIN_REVIEW && Date.parse(dto.expectedUpdatedAt) !== locked.updatedAt.getTime()) {
+          throw new ConflictException({ code: 'ASSET_REVISION_STALE', message: 'This version changed since it was loaded. Reload and review it again.', details: { currentUpdatedAt: locked.updatedAt.toISOString() } });
+        }
+      }
+      await this.claim(tx, id, { status: AssetStatus.VALIDATED, isCurrent: true, rejectionReason: null, reviewedAt: new Date(), reviewedById: admin.id }, identity.productId);
       const asset = await tx.asset3D.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
-      await tx.asset3D.updateMany({ where: { productId: asset.productId, id: { not: id } }, data: { isCurrent: false } });
+      // CV2-09a1: re-read the claimed (locked) metadata and revalidate it against the measured bounds before promotion.
+      try { assertRecessPromotable(asset); }
+      catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'The recess depth does not fit this model; fix or clear it before approving.', details: { reason: error.reason } }); throw error; }
+      try { await setCurrent(tx, identity.productId, id); }
+      catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
+      const linked = await tx.modelRequest.findUnique({ where: { deliveredAssetId: id } });
+      if (linked && linked.productId !== asset.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
       // A team-made model for a Tier 1 request delivers the request with the approval (V31).
       const delivered = await tx.modelRequest.updateMany({
-        where: { deliveredAssetId: id, status: ModelRequestStatus.IN_PROGRESS },
+        where: { deliveredAssetId: id, productId: asset.productId, status: ModelRequestStatus.IN_PROGRESS },
         data: { status: ModelRequestStatus.DELIVERED, resolvedAt: new Date() },
       });
       await this.audit.record(
@@ -129,12 +147,36 @@ export class AdminAssetsController {
           targetType: 'asset',
           targetId: id,
           targetLabel: `${asset.product.name} · v${asset.version}`,
-          metadata: { productId: asset.productId, deliveredRequest: delivered.count > 0 },
+          metadata: { productId: asset.productId, deliveredRequest: delivered.count > 0, recessDepth: asset.recessDepth, recessShape: asset.recessShape },
         },
         tx,
       );
       const { product: _product, ...row } = asset;
       return row;
+    });
+  }
+
+  @Patch(':id/placement')
+  @ApiOperation({ summary: 'Set the recess depth/shape of a version under review or validated, with a transactional before/after audit (CV2-09a1)' })
+  @ApiOkResponse({ type: AssetRecessResponse })
+  async setPlacement(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AssetRecessDto, @CurrentUser() admin: AuthUser): Promise<AssetRecessResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const identity = await tx.asset3D.findUnique({ where: { id }, select: { productId: true } });
+      if (!identity) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
+      const { asset, before } = await editAssetRecess(tx, identity.productId, id, dto, [AssetStatus.ADMIN_REVIEW, AssetStatus.VALIDATED]);
+      const product = await tx.product.findUniqueOrThrow({ where: { id: identity.productId }, select: { name: true } });
+      await this.audit.record(
+        {
+          actorId: admin.id,
+          action: 'asset.recess_update',
+          targetType: 'asset',
+          targetId: id,
+          targetLabel: `${product.name} · v${asset.version}`,
+          metadata: { productId: identity.productId, status: asset.status, by: 'admin', before, after: { recessDepth: asset.recessDepth, recessShape: asset.recessShape } },
+        },
+        tx,
+      );
+      return { id: asset.id, version: asset.version, updatedAt: asset.updatedAt.toISOString(), recessDepth: asset.recessDepth, recessShape: asset.recessShape };
     });
   }
 
@@ -147,6 +189,7 @@ export class AdminAssetsController {
         product: {
           select: {
             id: true,
+            kind: true,
             name: true,
             slug: true,
             width: true,
@@ -159,20 +202,22 @@ export class AdminAssetsController {
         },
       },
     });
-    if (!asset) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
+    if (!asset || !isObjectProduct(asset.product) || !hasRequiredGeometry(asset.product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
     const [versions, request] = await Promise.all([
       this.prisma.asset3D.findMany({
         where: { productId: asset.productId },
         orderBy: { version: 'desc' },
         select: { id: true, version: true, tier: true, status: true, isCurrent: true, rejectionReason: true, createdAt: true },
       }),
-      this.prisma.modelRequest.findUnique({ where: { deliveredAssetId: id }, select: { id: true, status: true } }),
+      this.prisma.modelRequest.findUnique({ where: { deliveredAssetId: id }, select: { id: true, status: true, productId: true } }),
     ]);
     // The worker publishes glbUrl as soon as validation ends, before a human has approved the model, so the admin
     // preview gets a short-lived signed link from the object key instead of the raw public URL.
+    const { kind: _kind, ...product } = asset.product;
+    const modelRequest = request?.productId === asset.productId ? { id: request.id, status: request.status } : null;
     const { rawObjectKey: _raw, glbObjectKey, glbUrl: _url, mobileGlbUrl: _mobile, ...rest } = asset;
     const previewUrl = glbObjectKey ? await this.storage.presignGet(glbObjectKey) : null;
-    return { ...rest, previewUrl, versions, modelRequest: request, comparison: compareSize(asset, asset.product) };
+    return { ...rest, product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product) };
   }
 
   @Post(':id/reject')
@@ -191,10 +236,10 @@ export class AdminAssetsController {
     });
   }
 
-  private async claim(tx: Prisma.TransactionClient, id: string, data: Prisma.Asset3DUpdateManyMutationInput) {
-    const claimed = await tx.asset3D.updateMany({ where: { id, status: AssetStatus.ADMIN_REVIEW }, data });
+  private async claim(tx: Prisma.TransactionClient, id: string, data: Prisma.Asset3DUpdateManyMutationInput, productId?: string) {
+    const claimed = await tx.asset3D.updateMany({ where: { id, ...(productId === undefined ? {} : { productId }), product: { kind: 'OBJECT' }, status: AssetStatus.ADMIN_REVIEW }, data });
     if (claimed.count === 0) {
-      throw claimLost((await tx.asset3D.count({ where: { id } })) > 0, NOT_IN_REVIEW, 'Asset not found.');
+      throw claimLost((await tx.asset3D.count({ where: { id, ...(productId === undefined ? {} : { productId }), product: { kind: 'OBJECT' } } })) > 0, NOT_IN_REVIEW, 'Asset not found.');
     }
   }
 }

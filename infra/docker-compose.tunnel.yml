@@ -22,12 +22,20 @@ services:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
 
+  importer:
+    # CV2-05h: the image deploy.sh built (never pulled); started only by infra/catalog-import.sh.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
   api:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: build
     build:
       context: ..
       dockerfile: infra/docker/api.Dockerfile
+      args:
+        # Baked into the image (ENV GIT_SHA and the revision label): the importer's `tool_commit`.
+        GIT_SHA: ${IMAGE_TAG:-local}
 
   worker:
     image: renoda/api:${IMAGE_TAG:-local}

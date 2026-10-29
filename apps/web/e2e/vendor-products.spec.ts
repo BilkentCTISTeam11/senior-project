@@ -14,9 +14,9 @@ async function approveVendor(request: APIRequestContext, email: string): Promise
   expect(login.ok()).toBeTruthy();
   const { accessToken } = (await login.json()) as { accessToken: string };
   const headers = { authorization: `Bearer ${accessToken}` };
-  const vendorsResponse = await request.get('/api/v1/admin/vendors?status=PENDING', { headers });
+  const vendorsResponse = await request.get(`/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`, { headers });
   expect(vendorsResponse.ok()).toBeTruthy();
-  const vendors = (await vendorsResponse.json()) as Array<{ id: string; user: { email: string } }>;
+  const { items: vendors } = (await vendorsResponse.json()) as { items: Array<{ id: string; user: { email: string } }> };
   const vendor = vendors.find((candidate) => candidate.user.email === email);
   expect(vendor).toBeTruthy();
   const approval = await request.post(`/api/v1/admin/vendors/${vendor!.id}/approve`, {
@@ -60,7 +60,7 @@ test.describe('vendor product management', () => {
     const categoryResponse = await page.request.get('/api/v1/categories');
     expect(categoryResponse.ok()).toBeTruthy();
     const categoryPath = firstLeafPath((await categoryResponse.json()) as CategoryNode[]);
-    expect(categoryPath).toHaveLength(3);
+    expect(categoryPath.length).toBeGreaterThanOrEqual(1);
 
     await page.goto('/login');
     await page.getByLabel('E-posta').fill(email);
@@ -68,14 +68,18 @@ test.describe('vendor product management', () => {
     await page.getByRole('button', { name: 'Giriş yap' }).click();
     await expect(page).toHaveURL('/vendor');
     await page.getByRole('link', { name: 'Ürünler' }).click();
-    await page.getByRole('link', { name: 'Yeni ürün' }).click();
+    await page.getByRole('button', { name: 'Yeni ürün', exact: true }).click();
 
     await page.getByLabel('Ürün adı').fill(productName);
     await page.getByLabel('Açıklama').fill('Playwright ile oluşturulan ürün açıklaması.');
     await page.getByLabel('Fiyat (TRY)').fill('3499.90');
-    await page.getByLabel('Ana kategori').selectOption(categoryPath[0]);
-    await page.getByLabel('Alt kategori').selectOption(categoryPath[1]);
-    await page.getByLabel('Ürün türü').selectOption(categoryPath[2]);
+    const categoryLabels = ['Ana kategori', 'Alt kategori', 'Ürün türü'];
+    for (const [level, categoryId] of categoryPath.entries()) {
+      await page.getByLabel(categoryLabels[level]!, { exact: true }).selectOption(categoryId);
+    }
+    if (categoryPath.length < categoryLabels.length) {
+      await expect(page.getByLabel(categoryLabels[categoryPath.length]!, { exact: true })).toHaveCount(0);
+    }
     await page.getByLabel('Genişlik (cm)').fill('210');
     await page.getByLabel('Derinlik (cm)').fill('90');
     await page.getByLabel('Yükseklik (cm)').fill('85');

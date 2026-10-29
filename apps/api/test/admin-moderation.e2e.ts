@@ -78,7 +78,7 @@ describe('admin moderation', () => {
   beforeAll(async () => {
     t = await createTestApp();
     admin = await adminToken(t);
-    leafId = (await t.prisma.category.create({ data: { name: `Mod Leaf ${stamp}`, slug: `mod-leaf-${stamp}`, depth: 2 } })).id;
+    leafId = (await t.prisma.category.create({ data: { name: `Mod Leaf ${stamp}`, slug: `mod-leaf-${stamp}`, depth: 1 } })).id;
     vendor = await newVendor('main');
   });
 
@@ -309,7 +309,9 @@ describe('admin moderation', () => {
       const p = await product('placement');
       const checks = await t.http().get(`/api/v1/admin/products/${p.id}`).set(bearer(admin)).expect(200);
       expect(checks.body.checks.failed).toContain('placement');
+      expect(checks.body.checks.failed).not.toContain('category');
       const after = await t.http().get('/api/v1/admin/placement').set(bearer(admin)).expect(200);
+      expect(after.body.categories.find((c: { id: string }) => c.id === leafId).isLeaf).toBe(true);
       const rule = after.body.rules.find((r: { categoryId: string }) => r.categoryId === leafId);
       expect(rule.mismatched).toBeGreaterThanOrEqual(1);
       await t.http().delete(`/api/v1/admin/placement/rules/${leafId}`).set(bearer(admin)).expect(204);

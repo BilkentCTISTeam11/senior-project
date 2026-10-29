@@ -1,0 +1,77 @@
+# CV2-05 — Curated seed gate and edit-preserving catalogue import
+
+ClickUp subtask 4 `z8tj1hpghp`, parent Katalog v2. Date: 2026-10-24; code base: `4ec0b3d`. Staging approved by the independent architect; see CV2-05-architect-review.md. Each implementation part still needs its own concrete reviewed spec. This is the repository implementation contract and staging plan; no upload, live write or accepted-asset certification is performed by this spec. CV2-04 remains opening-bound products.
+
+## 1. Authority and inspected sources
+
+Owner relayed that A's assets are ready in [the new handoff](CV2-03-assets-handoff.md) and `assets/`. Use that handoff after the active03b3a closure, now committed4ec0b3d. A owns asset production/manifests/import data; B owns code. The owner explicitly requires approval for R2 upload and live DB writes. Preserve existing WIP and original isolation/workflow; no push/PR/deploy.
+
+[Read-only code inventory](CV2-05-source-inventory.md) gives exact paths and limitations. Main-owned handoff/JSON files are new uncommitted inputs and are retained unchanged. These local lists were parsed and cross-checked, not physically inspected on ai-server:
+
+| Input | SHA256 | Local result |
+| --- | --- | --- |
+| assets/abo-mapped.json | 0cfd7fb1154101e6a4500e1bae71fdafc9f657ea35c9741bd1f203b5f4492da6 | 7515 unique model ids |
+| assets/abo-families.json | 9c937870a06b6b4514bc6a2fa18e71b3fb62a344c79cf74b2e5228de01e462ec | 4779 groups, exactly7515 unique mapped members |
+| assets/seed-curated-abo.json | 7bc36e98c86ae7b898529116af50d0fdd5783f0788142756a47b1e35108ad4b9 | 215 unique reps, all mapped/in their declared family, declared photos>=2 |
+| assets/sam3d-sources.json | 6cc84520aab100ee65805bbf373855a6d6a5db389d1940a9d1e7d3ccdf86e79a | 33 rows:30ok/3review;19CC-BY-4.0 and14CC-BY-2.0 source-photo records |
+
+A reports 7,462 processed ABO outputs and 53 budget failures,36 fixtures and30 accepted SAM candidates. This is not evidence that every selected representative has passed the final file gate. The exact successful subset/family count requires joining processed manifests by id. The candidate seed arithmetic is **215 representatives + 36 fixtures + 30 SAM = 281**, distinct from the earlier approximate266 P0/P1 target. It is an input count, not a reason to weaken gates or fabricate replacements. Freeze explicit selectedSeedIds and its source revision before apply. A selected record failing quality or an unsupported opening role blocks the ENTIRE selected seed; do not silently shrink that bundle to the eligible count. Quarantine reports describe unselected/failed candidates, not automatic permission to remove selected ids. Any changed selected bundle needs an explicit reviewed selection revision. Full ABO metadata/model payload must not become ordinary seed content.
+
+Processed manifests remain on ai-server: `~/seed-abo/out/manifest.jsonl`, fixture `~/seed-fixtures/out/manifest.jsonl` plus `manifest-fix.jsonl` (same-name override), and `~/seed-sam3d/out/manifest.jsonl`. No SSH/storage access was performed here. Any later read uses only the owner's existing SSH pane and approved asset directories; never sudo/unlock/training data. No new fal call or A asset regeneration.
+
+## 2. Concrete current gaps
+
+- `prisma/seed.ts` calls plan/admin writes before `seedCatalog` validation. Its legacy catalogue validator accepts45 one-photo products, requires24–50products/3vendors, and lacks the v2 file/licence/budget gate. CI runs this entrypoint. A validation added only inside seedCatalog would still permit earlier writes.
+- The old seed upserts by mutable slug, replaces variants/images, overwrites version1/current and vendor credentials/content. Equal-size files can be treated as unchanged. It cannot be reused as the edit-preserving live importer.
+- Product/Variant/Image/Asset have no stable source/revision/checksum/licence identity. Family keys are normalized names, not a persisted immutable registry. Commercial SKU/display slug is not source identity.
+- Variants have no asset/image or measured-size relation. Product assets/current versions are product-wide; the web changes only tint on setVariant, and both server/web dimensions maps are keyed by product id. Merely adding a variant GLB URL would still validate two differently sized variants incorrectly and could invalidate old scene pins.
+
+## 3. Versioned manifest and pre-write gate
+
+Normalize A's supplied data with a pure deterministic adapter. Require a schema version/source-set/revision and source-artifact hashes; stable source namespace, family registry key, model/variant id, upstream item_id, image ids and explicit selected seed representative. Preserve source names for private provenance only; public Turkish names/descriptions must be debranded and prices explicitly indicative under existing currency/pricing contracts.
+
+Each eligible asset record includes final primary/mobile paths or reviewed immutable object references, SHA256 and actual bytes; final measured bounds/dimensions with explicit axis ordering; triangle/max-texture/PBR/scale/origin/front/mount metadata; and two or more actual image records with measured dimensions, content hashes and roles. Original mapped ext is not a substitute for final optimized bounds or a guessed width/depth/height ordering. Record the independent scale basis/approved target-size evidence where applicable (source dimensions, fixture generator parameters or approved SAM nominal size). A measured bound matching dimensions copied from that same bound proves consistency, not real-world scale; never infer physical size from an image. Apply fixture fix overrides deterministically; conflicting duplicate revisions/ids are errors.
+
+For each model and EACH photo keep source URL, author, licence identifier+terms URL/version, changes, attribution and generation provenance. Preserve actual CC-BY-2.0/4.0 photo licences (CC-BY-2.0 input photos are already named in CV2-00 section5b); do not relabel SAM output/input as CC0 because fixtures are CC0. SAM endpoint provenance is separate from photo licence; retain A's model terms evidence rather than infer a new licence from its generator string. Product and app licence views must expose the existing owner-required attribution/change notices before publication, not leave them only in a private Markdown register.
+
+Admission is all-or-nothing for a selected seed bundle, reported by source id and reason before ANY plans/admin/catalogue/storage write. Validate file existence/GLB parse/content hashes; >=2 distinct genuine photos with short edge>=800px; measured real-scale bounds within the existing 5 percent tolerance; <=50,000 triangles, <=2048 px texture and configured 5 MiB budget; PBR and approved origin/front/placement conventions; complete licences and safe paths/keys. Do not run conversion, fabricate photos/dimensions or fetch arbitrary URLs as a hidden repair. Validate primary and mobile role-specific contracts; a mobile derivative cannot silently substitute for a failed primary.
+
+Reject/quarantine budgetfail/review/unknown-category/unknown-role/missing-provenance records. Exclude the 53 failed ABO ids using actual processed status, and SAM toaster-2-slot/fan-pedestal/sink-kitchen-steel while review status remains. SAM's source photo plus final studio render may satisfy the existing two-photo policy only when both actual payloads/licences/metrics are present. Local photos counts or the handoff's one studio path do not prove that gate. Rejected models stay in the report, never silently in the seed/import.
+
+Current ProductKind admission remains OBJECT-only. Do not reinterpret materials as meshes or opening fixtures as ordinary placeable furniture to meet counts. Structural/opening product roles must use their separately approved CV2-04 contract; unsupported roles stay staged until that contract exists. Catalogue taxonomy stays canonical and leaf/placement mapping must be explicit.
+
+## 4. Stable identities, immutable assets and edit preservation
+
+Use a dedicated import provenance/identity contract, not the vendor CSV importer or old seed writer. Maintain unique source+family -> Product UUID, source+model/variant -> stable Variant/Asset identities, and source-image/revision -> stable image identities. Persist upstream item_id separately from model id. Freeze an explicit family registry/aliases: recomputing ids from mutable normalized names is insufficient. A changed grouping cannot silently move an existing variant to a different family.
+
+Default apply policy is **create missing records; existing source-owned records stay unchanged and are reported as existing/conflict**. Repeated identical input is a no-op. Do not overwrite vendor/admin presentation, price/category/stock/availability/status/moderation/content versions, credentials or deleted/taken-down state; do not resurrect withdrawals, replace UUIDs, delete old assets/images/variants, or infer delete from source absence. Any later refresh policy needs a separate reviewed last-imported-baseline/transaction contract; it is not implicitly authorised here. For an existing family, unseen children or changed source revisions are staged conflicts, not automatic creates/appends. A later exact append/re-moderation policy must be separately reviewed before adding them; current/default selection and old scenes stay unchanged.
+
+Keys are content/revision-addressed, never mutable slug paths with same-size-only checks. Upload intent and DB apply are separate phases; retries use hashes and exact provenance, keep historical files/records, and report partial external upload state. Do not alter bucket policy/CORS or seed accounts/rooms during catalogue import. Concurrent imports must respect unique identities and transactional claim/plan semantics without duplicate families/variants/assets or current-pointer races.
+
+## 5. Per-variant GLB, geometry and history prerequisite
+
+Every admitted ABO colour/size variant retains its own primary/mobile GLB, photo set and final measured bounds. Different size variants must not be encoded only as tint, arbitrary scale or shared parent dimensions. Define authoritative same-product variant/asset/image associations, representative/default selection and current/version allocation in a separately reviewed exact schema/read/write contract.
+
+Preserve existing scenes' productId/nullable variantId/assetVersion and old GLB availability. Decide and test the version domain before migration: product-global pins can remain compatible only with collision-free stable allocation and proper tuple resolution; variant-local versions require explicit tuple handling throughout. Audit existing duplicate versions before any unique index; never auto-renumber pinned history or destructively repair production data. Default/null-variant and older metadata-only variants need an explicit compatibility rule, while an imported variant with missing assets must not silently show a sibling's mesh.
+
+Update API detail/editor batch/contracts, mobile derivative selection, web/mobile rendering and error recovery, setVariant asset pin behavior, and server/web scene validation/cost geometry for **each item tuple**. One product-id map cannot represent two size variants placed together. Preserve unavailable/historical rendering and unrelated scene-engine ProductKind. All asset upload/admin/worker promotion/version-allocation writers must agree on scope/lock order and preserve sibling/default current pointers; 03b3c all-writer work is a prerequisite, not already complete.
+
+## 6. Seed vs full import and staged delivery
+
+The seed uses only the215 explicit ABO representative ids plus admitted fixtures/SAM candidates. Do not automatically expand every curated family to all siblings; the full successful family members belong to the separate live-import plan. Report actual admitted counts/category coverage/byte totals and all exclusions. The final seed bundle's aggregate repository/download size must be measured before selecting its packaging; never add the 22 GB full collection to git or ordinary seed setup.
+
+Split implementation into separately specified/reviewed local commits:
+
+1. **05a manifest adapter/gate:** pure versioned contract/parser, deterministic overrides/source identity planning and no-write dry-run/report. Bounded synthetic file fixtures; no DB/storage/seed-entrypoint mutation.
+2. **05b provenance/identity and isolated apply:** exact schema and source registry, stable ids/create-only conflict/no-op semantics and bounded local dry-run/apply. No R2/live action. Keep apply verification synthetic/identity-only until 05c closes; do not apply real A families/variant payloads while consumer/version contracts are incomplete. Concrete migrations require preservation proof on catalogue e2e, never the M7/M8 databases.
+3. **05c variant assets/consumers:** authoritative same-parent associations/version/current contract and all read/write/scene/mobile consumers above, with old-scene and two-size-variant evidence. Split further if needed. No full importer before this is complete.
+4. **05d seed rollout:** accepted curated payload/licence register/category/role mapping and measured size available, strict v2 preflight before the first seed write, deliberate legacy/CI transition. Keep existing legacy seed explicitly legacy until replacement readiness; never claim it satisfies v2 or silently use its destructive writer for live import. No general vendor publication/photo policy change.
+5. **05e importer CLI + operator plan:** explicit plan/apply/checkpoint/resume/conflict reports, staged immutable upload intent and full successful-candidate family import. Persisted model/family counts derive from validated manifests, not a hardcoded7515/4779 assertion. Local synthetic/subset checks only; production application remains separately authorised.
+
+Each substantive part uses code inspection -> concrete spec -> independent architect -> dedicated%46 -> appropriate Code/API-security/web/mobile review -> fixes -> meaningful scoped checks -> local commit. This umbrella is not permission to implement all five at once. Continue the active catalogue prerequisites without admitting Surface drafts or taking over A/C/D.
+
+## 7. Evidence and operation boundary
+
+Required evidence includes invalid manifest causing zero writes; actual two-photo/licence/hash/budget checks; deterministic override and identity collisions; same-byte retries; existing manual edits/moderation/withdrawal/UUID preservation; concurrent uniqueness; sibling promotion isolation; mobile derivative selection; two sizes of the same family in one scene; old pinned scene compatibility and explicit importer/ordinary-seed separation. DB-backed tests use only inspected local keyif_catalog_e2e/public, Redis6 and keyif-catalog, with no global reset/reseed. Local application apply against keyif_catalog/Redis3 is a separate reviewed operation, not a test target. No current database run is authorised by writing this spec.
+
+Prepare complete reviewable code, validation reports, exact upload/apply commands, target identity, affected records, backup/restore/resume plan and dry-run counts BEFORE requesting the owner's final R2/live approval. R2 upload and live DB writes must not happen merely because manifests are ready. Live changes still require reviewed PR/main deployment approval and manual backup when data is touched. No push/PR/deploy in this session. Do not contact teammates or ClickUp beyond existing explicit scope.

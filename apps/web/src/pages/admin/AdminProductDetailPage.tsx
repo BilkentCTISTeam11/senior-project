@@ -13,9 +13,10 @@ import { SubNav } from '../../admin/components/SubNav';
 import { formatDate } from '../../admin/format';
 import { productsNav } from '../../admin/nav';
 import {
+  checkLabelKey,
+  checksFor,
   fetchNextProduct,
   formatSize,
-  PRODUCT_CHECKS,
   type ProductAction,
   type ProductCheck,
   type ProductDetail,
@@ -114,6 +115,7 @@ function Preview({ product: p }: { product: ProductDetail }) {
   const { t } = useTranslation();
   const categoryName = useCategoryName();
   const image = p.images[0];
+  const surface = (p.kind ?? p.checks?.productKind) === 'SURFACE';
   return (
     <AdminCard
       title={t('admin.products.detail.previewTitle')}
@@ -136,14 +138,20 @@ function Preview({ product: p }: { product: ProductDetail }) {
           <div className="flex flex-wrap gap-2">
             {p.takenDownAt && <StatusChip tone="danger">{t('admin.products.detail.takenDown')}</StatusChip>}
             {p.checks && <StatusChip tone={RISK_TONE[p.checks.risk] ?? 'neutral'}>{t(`admin.products.risk.${p.checks.risk}`)}</StatusChip>}
-            <StatusChip tone={p.model?.status === 'VALIDATED' ? 'success' : 'neutral'}>
-              {p.model ? t('admin.products.detail.model', { version: p.model.version }) : t('admin.products.detail.noModel')}
-            </StatusChip>
+            {surface ? (
+              <StatusChip tone="neutral">{t('admin.products.detail.surfaceKind')}</StatusChip>
+            ) : (
+              <StatusChip tone={p.model?.status === 'VALIDATED' ? 'success' : 'neutral'}>
+                {p.model ? t('admin.products.detail.model', { version: p.model.version }) : t('admin.products.detail.noModel')}
+              </StatusChip>
+            )}
           </div>
           <p className="text-xs text-ink-500">
             {p.sku && `${t('admin.products.detail.sku')} · ${p.sku} · `}
-            {t('admin.products.detail.size', { w: formatSize(p.width), d: formatSize(p.depth), h: formatSize(p.height) })}
-            {p.materials.length > 0 && ` · ${p.materials.join(', ')}`}
+            {surface
+              ? surfaceSummary(t, p)
+              : t('admin.products.detail.size', { w: formatSize(p.width), d: formatSize(p.depth), h: formatSize(p.height) })}
+            {!surface && p.materials.length > 0 && ` · ${p.materials.join(', ')}`}
           </p>
           {p.takenDownAt && (
             <p className="text-[13px] text-danger-600">
@@ -156,15 +164,33 @@ function Preview({ product: p }: { product: ProductDetail }) {
   );
 }
 
+/** A finish is described by what it covers, its price unit and its repeat tile, never by the placeholder size. */
+function surfaceSummary(t: (key: string, options?: Record<string, unknown>) => string, p: ProductDetail): string {
+  const spec = p.surface;
+  if (!spec) return `${p.price} ${p.currency}`;
+  return t('admin.products.detail.surfaceSummary', {
+    targets: spec.targets.map((target) => t(`admin.placement.anchors.${target}`)).join(', '),
+    unit: spec.priceUnit === 'M2' ? 'm²' : t('surfaceProducts.litre'),
+    price: p.price,
+    w: formatSize(spec.repeatWidth),
+    h: formatSize(spec.repeatHeight),
+  });
+}
+
 function Checklist({ product: p }: { product: ProductDetail }) {
   const { t } = useTranslation();
   const categoryName = useCategoryName();
+  const kind = p.kind ?? p.checks?.productKind;
+  const checks = checksFor(kind);
   const failed = new Set<ProductCheck>(p.checks?.failed ?? []);
-  const passed = PRODUCT_CHECKS.length - failed.size;
+  const passed = checks.length - failed.size;
   const value: Record<ProductCheck, string> = {
     images: t('admin.products.detail.values.images', { count: p.images.length }),
     description: t('admin.products.detail.values.description', { count: p.description.length }),
-    dimensions: t('admin.products.detail.size', { w: formatSize(p.width), d: formatSize(p.depth), h: formatSize(p.height) }),
+    dimensions:
+      kind === 'SURFACE'
+        ? surfaceSummary(t, p)
+        : t('admin.products.detail.size', { w: formatSize(p.width), d: formatSize(p.depth), h: formatSize(p.height) }),
     materials: p.materials.length ? p.materials.join(', ') : '—',
     category: categoryName(p.category),
     placement: p.category.placementRule
@@ -174,12 +200,12 @@ function Checklist({ product: p }: { product: ProductDetail }) {
   return (
     <AdminCard
       title={t('admin.products.detail.checklist')}
-      actions={<span className="text-xs font-semibold text-copper-600">{t('admin.products.detail.passed', { passed, total: PRODUCT_CHECKS.length })}</span>}
+      actions={<span className="text-xs font-semibold text-copper-600">{t('admin.products.detail.passed', { passed, total: checks.length })}</span>}
     >
       <ul className="divide-y divide-ink-200 text-[13px]">
-        {PRODUCT_CHECKS.map((check) => (
+        {checks.map((check) => (
           <li key={check} className="grid grid-cols-[1.2fr_1.2fr_auto] items-center gap-3 py-3">
-            <span className="font-semibold text-ink-950">{t(`admin.products.checks.${check}`)}</span>
+            <span className="font-semibold text-ink-950">{t(checkLabelKey(check, kind))}</span>
             <span className="truncate text-ink-700" title={value[check]}>
               {value[check]}
             </span>
@@ -189,7 +215,7 @@ function Checklist({ product: p }: { product: ProductDetail }) {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-ink-500">{t('admin.products.detail.checksNote')}</p>
+      <p className="mt-3 text-xs text-ink-500">{t(kind === 'SURFACE' ? 'admin.products.detail.surfaceChecksNote' : 'admin.products.detail.checksNote')}</p>
     </AdminCard>
   );
 }

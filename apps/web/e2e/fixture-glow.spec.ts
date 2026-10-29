@@ -1,0 +1,364 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import path from 'node:path';
+
+/**
+ * CV2-14b/d: `on` fixtures glow, lamps outside the 6 light slots are marked "glow only", one button turns every lamp
+ * on/off. Uses ONE fixed throwaway account (registered on first run, reused afterwards) and a throwaway room and design
+ * that are deleted after each run. Set FIXTURE_GLOW_SHOTS to a directory to also write the evening-preset screenshots.
+ *
+ * Products are looked up by category (the first 3D product of each), not by id; the spec skips when one is missing.
+ * Until the CV2-14a data re-pin lands the flush mount is still `fixtureType NONE` in the dev DB: the product response is
+ * rewritten in the browser to PENDANT (no DB write), which is what 14a will make true.
+ */
+const SHOTS = process.env.FIXTURE_GLOW_SHOTS;
+const ACCOUNT = { name: 'Fixture Glow E2E', email: 'fixture-glow-e2e@test.local', password: 'password123' };
+const ROOM = { width: 4.6, depth: 3.8, ceilingHeight: 2.7 };
+
+interface Listed {
+  id: string;
+  name: string;
+  width: number;
+  depth: number;
+  height: number;
+  anchorType: string;
+  has3d: boolean;
+  carriesItems?: boolean;
+}
+interface Catalogue {
+  chandelier: Listed;
+  globe: Listed;
+  flush: Listed;
+  floorLamp: Listed;
+  tableLamp: Listed;
+  sconce: Listed;
+  table: Listed;
+}
+interface Fixtures {
+  designId: string;
+  roomId: string;
+  headers: { Authorization: string };
+  accessToken: string;
+  catalogue: Catalogue;
+}
+
+async function listed(request: APIRequestContext, category: string): Promise<Listed[]> {
+  const response = await request.get(`/api/v1/products?category=${category}`);
+  if (!response.ok()) return [];
+  return ((await response.json()) as { items: Listed[] }).items.filter((product) => product.has3d);
+}
+
+async function catalogue(request: APIRequestContext): Promise<Catalogue | null> {
+  const [hung, flush, floor, lamps, sconces, tables] = await Promise.all(
+    ['avize-sarkit', 'plafonyer', 'lambader', 'masa-lambasi', 'duvar-aplik', 'sehpa'].map((slug) => listed(request, slug)),
+  );
+  const ceiling = (hung ?? []).filter((product) => product.anchorType === 'CEILING' && product.height < 1.5);
+  const table = (tables ?? []).find((product) => product.carriesItems && product.width <= 1 && product.depth <= 1);
+  if (ceiling.length < 2 || !flush?.[0] || !floor?.[0] || !lamps?.[0] || !sconces?.[0] || !table) return null;
+  return {
+    chandelier: ceiling[0]!,
+    globe: ceiling[1]!,
+    flush: flush[0],
+    floorLamp: floor[0],
+    tableLamp: lamps[0],
+    sconce: sconces[0],
+    table,
+  };
+}
+
+const item = (id: string, productId: string, x: number, y: number, z: number, extra: object = {}) => ({
+  id,
+  productId,
+  variantId: null,
+  assetVersion: 1,
+  position: { x, y, z },
+  rotationY: 0,
+  anchor: 'FLOOR',
+  origin: 'MANUAL',
+  ...extra,
+});
+
+/** The throwaway scene: chandelier, glass-globe chandelier, flush mount, floor lamp, table lamp on a table, sconce. */
+function baseItems(c: Catalogue) {
+  const top = ROOM.ceilingHeight;
+  return [
+    item('chandelier', c.chandelier.id, 2.3, top - c.chandelier.height, 1.9, { anchor: 'CEILING' }),
+    item('flush', c.flush.id, 0.8, top - c.flush.height, 0.9, { anchor: 'CEILING' }),
+    item('globe', c.globe.id, 3.8, top - c.globe.height - 0.04, 0.9, { anchor: 'CEILING' }),
+    item('floorlamp', c.floorLamp.id, 4.0, 0, 3.2),
+    item('table', c.table.id, 1.4, 0, 3.0),
+    item('tablelamp', c.tableLamp.id, 1.4, c.table.height, 3.0, { anchor: 'SURFACE', parentItemId: 'table' }),
+    item('sconce', c.sconce.id, ROOM.width - c.sconce.depth / 2 - 0.01, 1.5, 1.8, {
+      anchor: 'WALL',
+      wallIndex: 1,
+      rotationY: Math.PI / 2,
+    }),
+  ];
+}
+
+/** Five more floor lamps: 11 lamps compete for the 6 light slots. */
+const spareLamps = (c: Catalogue) =>
+  Array.from({ length: 5 }, (_, i) => item(`spare${i}`, c.floorLamp.id, 0.5 + i * 0.6, 0, 3.62));
+
+async function account(request: APIRequestContext) {
+  let session = await request.post('/api/v1/auth/login', { data: { email: ACCOUNT.email, password: ACCOUNT.password } });
+  if (!session.ok()) {
+    const registration = await request.post('/api/v1/auth/register', { data: { ...ACCOUNT, privacyConsent: true } });
+    expect(registration.ok(), await registration.text()).toBeTruthy();
+    session = registration;
+  }
+  const { accessToken } = (await session.json()) as { accessToken: string };
+  return accessToken;
+}
+
+async function cleanup(request: APIRequestContext, ids: { designId: string; roomId: string; headers: { Authorization: string } }) {
+  await request.delete(`/api/v1/designs/${ids.designId}`, { headers: ids.headers });
+  await request.delete(`/api/v1/rooms/${ids.roomId}`, { headers: ids.headers });
+}
+
+async function setup(request: APIRequestContext, mode: 'MOON' | 'SUN' = 'MOON', spares = true): Promise<Fixtures> {
+  const found = await catalogue(request);
+  test.skip(!found, 'seed lighting products not present');
+  const c = found!;
+  const accessToken = await account(request);
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const room = await request.post('/api/v1/rooms/rect', { headers, data: { name: 'Glow room', ...ROOM, openings: [] } });
+  expect(room.ok(), await room.text()).toBeTruthy();
+  const { id: roomId } = (await room.json()) as { id: string };
+  const created = await request.post('/api/v1/designs', { headers, data: { roomId, name: 'Glow design' } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id: designId, version } = (await created.json()) as { id: string; version: number };
+  const ids = { designId, roomId, headers };
+  const saved = await request.put(`/api/v1/designs/${designId}`, {
+    headers,
+    data: {
+      baseVersion: version,
+      scene: {
+        schemaVersion: 1,
+        roomId,
+        items: spares ? [...baseItems(c), ...spareLamps(c)] : baseItems(c),
+        // Evening preset: the Gece mode (MOON) with its NIGHT_PRESET values; day: the Gündüz defaults.
+        lighting: {
+          preset: 'DAYLIGHT',
+          fixtureItemId: null,
+          exterior:
+            mode === 'MOON'
+              ? { azimuth: 120, elevation: 30, intensity: 0.1, colorTemp: 6500, mode: 'MOON' }
+              : { azimuth: 120, elevation: 55, intensity: 1, mode: 'SUN' },
+        },
+      },
+    },
+  });
+  if (!saved.ok()) {
+    const detail = await saved.text();
+    await cleanup(request, ids);
+    throw new Error(`design save failed: ${detail}`);
+  }
+  return { ...ids, accessToken, catalogue: c };
+}
+
+/** Resolves once `frames` animation frames have been presented (the render loop is running continuously). */
+async function frames(page: Page, count = 3) {
+  await page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        const tick = (left: number) => (left === 0 ? resolve() : requestAnimationFrame(() => tick(left - 1)));
+        tick(n);
+      }),
+    count,
+  );
+}
+
+async function open(page: Page, fixtures: Fixtures) {
+  const c = fixtures.catalogue;
+  // The flush mount is NONE until CV2-14a; make the browser see it as PENDANT (what 14a pins).
+  await page.route('**/api/v1/products/batch**', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { id: string; fixtureType: string }[];
+    await route.fulfill({
+      response,
+      json: body.map((product) => (product.id === c.flush.id ? { ...product, fixtureType: 'PENDANT' } : product)),
+    });
+  });
+  // Render-ready signal: every GLB the scene needs has been requested and finished.
+  let pending = 0;
+  let finished = 0;
+  const isGlb = (url: string) => /\.glb(\?|$)/.test(url);
+  page.on('request', (request) => isGlb(request.url()) && pending++);
+  page.on('requestfinished', (request) => isGlb(request.url()) && (pending--, finished++));
+  page.on('requestfailed', (request) => isGlb(request.url()) && (pending--, finished++));
+  await page.goto('/');
+  await page.evaluate(
+    (token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })),
+    fixtures.accessToken,
+  );
+  await page.goto(`/editor/${fixtures.designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const models = new Set([c.chandelier, c.globe, c.flush, c.floorLamp, c.tableLamp, c.sconce, c.table].map((product) => product.id)).size;
+  await expect.poll(() => (pending === 0 ? finished : -1), { timeout: 60_000 }).toBeGreaterThanOrEqual(models);
+  await frames(page, 6);
+}
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  await frames(page);
+  await page.screenshot({ path: path.join(SHOTS, name) });
+}
+
+/** Mean luminance (0..255) of a screenshot, decoded in the page so the spec needs no image library. */
+async function luminance(page: Page, png: Buffer) {
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
+    return sum / (data.length / 4);
+  }, png.toString('base64'));
+}
+
+/** Runs a function on the editor store the app itself loaded (the Vite dev server may serve it with a ?t= stamp). */
+async function onStore(page: Page, action: 'select' | 'camera', value: string | number | null) {
+  await page.evaluate(
+    async ({ action: what, value: arg }) => {
+      const loaded = performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => /\/src\/editor\/editor\.store\.ts(\?|$)/.test(name));
+      const { useEditorStore } = await import(/* @vite-ignore */ loaded ?? '/src/editor/editor.store.ts');
+      const store = useEditorStore.getState();
+      if (what === 'select') store.select(arg as string | null);
+      else {
+        store.setCameraMode('ELEVATION');
+        store.setElevationWall(arg as number);
+      }
+    },
+    { action, value },
+  );
+}
+
+async function openLamps(page: Page) {
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Aydınlatma' });
+}
+
+const MASTER = 'Tüm lambaları aç/kapat';
+
+test('evening preset: lamps glow when on and not when off; the panel marks lamps outside the light slots', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(150_000);
+  const fixtures = await setup(request);
+  try {
+    await open(page, fixtures);
+    await shot(page, 'evening-on.png');
+    const wholeOn = await luminance(page, await page.screenshot());
+
+    // The selection toolbar's bulb says whether the lamp lights the room, only glows, or is off (one glyph per state).
+    await onStore(page, 'select', 'chandelier');
+    await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'lit');
+    await shot(page, 'evening-toolbar-lit.png');
+    await onStore(page, 'select', 'sconce');
+    await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'glow');
+    await expect(page.getByRole('button', { name: /Işığı aç\/kapat: sadece parlıyor/ })).toBeVisible();
+    await shot(page, 'evening-toolbar-glow.png');
+    await onStore(page, 'select', 'tablelamp');
+    await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'glow');
+    await onStore(page, 'select', null);
+
+    // 11 lamps, 6 light slots: the badges, the rule sentence and the master button.
+    const panel = await openLamps(page);
+    const master = panel.getByRole('button', { name: MASTER });
+    await expect(master).toHaveAttribute('aria-pressed', 'true');
+    const hint = panel.getByTestId('lamp-priority-hint');
+    await expect(hint).toContainText('11 açık lambadan yalnızca 6 tanesi gerçekten ışık verir');
+    await expect(hint).toContainText('avize, sarkıt ve tavan lambası, spot, lambader, masa lambası, aplik ve LED şerit');
+    await expect(hint).toContainText('odanın merkezine en yakın');
+    const badges = panel.getByTestId('glow-only-badge');
+    await expect(badges).toHaveCount(5);
+    await expect(badges.first()).toHaveText('sadece parlıyor');
+    await badges.first().scrollIntoViewIfNeeded();
+    await shot(page, 'evening-panel-badges.png');
+
+    // One press turns all lamps off (no badges, no hint: an off lamp is not "glow only"), and on again.
+    await master.click();
+    await expect(master).toHaveAttribute('aria-pressed', 'false');
+    await expect(badges).toHaveCount(0);
+    await expect(hint).toHaveCount(0);
+    for (const toggle of await panel.getByRole('switch', { name: /ışığı aç\/kapat$/ }).all())
+      await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await shot(page, 'evening-panel-off.png');
+
+    // A partly-on room reports "mixed" and one press switches the rest on.
+    await panel.getByRole('switch', { name: /ışığı aç\/kapat$/ }).first().click();
+    await expect(master).toHaveAttribute('aria-pressed', 'mixed');
+    await master.click();
+    await expect(master).toHaveAttribute('aria-pressed', 'true');
+    await expect(badges).toHaveCount(5);
+    await master.click();
+    await expect(master).toHaveAttribute('aria-pressed', 'false');
+    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await shot(page, 'evening-off.png');
+    const wholeOff = await luminance(page, await page.screenshot());
+    // Evening preset only (CV2-14 §5): tone mapping and SwiftShader make daylight luminance meaningless.
+    expect(wholeOff).toBeLessThan(wholeOn);
+    console.log(`luminance whole viewport on/off ${wholeOn.toFixed(1)} / ${wholeOff.toFixed(1)}`);
+
+    // Side views of the ceiling fixtures (evidence for the flush disc and the glowing hung fixtures).
+    if (SHOTS) {
+      const again = await openLamps(page);
+      await again.getByRole('button', { name: MASTER }).click();
+      await again.getByRole('button', { name: 'Vazgeç' }).last().click();
+      for (const wall of [0, 1, 2, 3]) {
+        await onStore(page, 'camera', wall);
+        await shot(page, `evening-elevation-wall${wall}.png`);
+      }
+    }
+  } finally {
+    await cleanup(request, fixtures);
+  }
+});
+
+test.describe('390 px phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('evening preset at 390 px: glow and the Lamps panel', async ({ page, request }) => {
+    test.setTimeout(150_000);
+    const fixtures = await setup(request);
+    try {
+      await open(page, fixtures);
+      await shot(page, 'evening-on-390.png');
+      const panel = await openLamps(page);
+      const master = panel.getByRole('button', { name: MASTER });
+      await master.scrollIntoViewIfNeeded();
+      await expect(master).toBeVisible();
+      await expect(panel.getByTestId('glow-only-badge')).toHaveCount(5);
+      await shot(page, 'evening-panel-390.png');
+      await panel.getByTestId('glow-only-badge').first().scrollIntoViewIfNeeded();
+      await shot(page, 'evening-panel-badge-390.png');
+    } finally {
+      await cleanup(request, fixtures);
+    }
+  });
+});
+
+// Manual evidence (no assertion on pixels): the same room in daylight, lamps on and all off.
+test('day preset screenshots (manual evidence)', async ({ page, request }) => {
+  test.skip(!SHOTS, 'screenshots only');
+  test.setTimeout(150_000);
+  const fixtures = await setup(request, 'SUN', false);
+  try {
+    await open(page, fixtures);
+    await shot(page, 'day-on.png');
+    const panel = await openLamps(page);
+    await panel.getByRole('button', { name: MASTER }).click();
+    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await shot(page, 'day-off.png');
+  } finally {
+    await cleanup(request, fixtures);
+  }
+});

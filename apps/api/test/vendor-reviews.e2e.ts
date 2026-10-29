@@ -188,8 +188,14 @@ describe('vendor reviews workspace', () => {
 
   it('rates the store, lets the vendor reply, and tracks sub-scores and the vendor counter', async () => {
     const ayse = customers[0]!;
-    const denied = await t.http().post(`/api/v1/vendors/${slugA}/reviews`).set(bearer(ayse.token)).send({ rating: 5, body: 'Harika mağaza' }).expect(403);
+    // A customer who never talked to the store or placed its products cannot rate it; placing one of its products is
+    // enough, without ever talking to it (inquiries may be switched off, CV2-05g).
+    const deniz = await customer('Deniz Kaya');
+    const denied = await t.http().post(`/api/v1/vendors/${slugA}/reviews`).set(bearer(deniz.token)).send({ rating: 4, body: 'Ürünü yerleştirdim' }).expect(403);
     expect(denied.body.code).toBe('REVIEW_NOT_ELIGIBLE');
+    await t.prisma.interactionEvent.create({ data: { userId: deniz.id, productId: productA, type: 'PLACE' } });
+    await t.http().post(`/api/v1/vendors/${slugA}/reviews`).set(bearer(deniz.token)).send({ rating: 4, body: 'Ürünü yerleştirdim' }).expect(201);
+    await t.prisma.storeReview.deleteMany({ where: { vendorId: vendorA, userId: deniz.id } });
     await t.prisma.inquiryThread.create({ data: { userId: ayse.id, vendorId: vendorA } });
     const created = await t.http().post(`/api/v1/vendors/${slugA}/reviews`).set(bearer(ayse.token)).send({ rating: 5, communication: 5, accuracy: 4, responseSpeed: 5, body: 'Yanıt çok açıklayıcıydı.' }).expect(201);
     await t.http().post(`/api/v1/vendors/${slugA}/reviews`).set(bearer(ayse.token)).send({ rating: 4, body: 'İkinci' }).expect(409);

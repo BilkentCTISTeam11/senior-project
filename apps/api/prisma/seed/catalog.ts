@@ -8,25 +8,34 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getBounds, NodeIO } from '@gltf-transform/core';
+import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { hashPassword } from '../../src/auth/password';
 import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
+import { recessHostSlugs } from '../scripts/genCategoryRecess';
+import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
 import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   AssetSourceFormat,
   AssetStatus,
   AssetTier,
+  Prisma,
   type PrismaClient,
   Role,
-  AnchorType,
-  FixtureType,
+  RoomType,
+  type AnchorType,
+  type FixtureType,
   type ProductStatus,
   type VariantType,
   type VendorStatus,
+  VendorMemberRole,
 } from '../../src/generated/prisma/client';
 
 interface CategorySeed {
   name: string;
+  nameEn: string;
+  roomTypes: RoomType[];
   slug: string;
   parentSlug: string | null;
   sortOrder: number;
@@ -97,6 +106,7 @@ interface BundleMemberSeed {
 }
 
 interface CatalogSeed {
+  retiredCategorySlugs: string[];
   categories: CategorySeed[];
   vendors: VendorSeed[];
   products: ProductSeed[];
@@ -111,6 +121,7 @@ interface ModelMetrics {
 }
 
 const repoRoot = path.resolve(__dirname, '../../../..');
+const categoryRolesPath = path.join(repoRoot, 'packages/catalog-manifest/data/category-roles.json');
 const seedRoot = path.join(repoRoot, 'seed');
 
 async function readJson<T>(filePath: string): Promise<T> {
@@ -174,7 +185,9 @@ async function ensureBucket(client: S3Client, bucket: string): Promise<void> {
     await putSeedReadPolicy(client, bucket);
   } catch (error) {
     if (!isNotImplemented(error)) throw error;
-    console.log(`storage: bucket policies unsupported, ${bucket} must be made public by the provider`);
+    console.log(
+      `storage: bucket policies unsupported, ${bucket} must be made public by the provider`,
+    );
   }
 }
 
@@ -256,7 +269,7 @@ async function inspectModel(filePath: string): Promise<ModelMetrics> {
   };
 }
 
-function validateCatalog(catalog: CatalogSeed): void {
+export function validateCatalog(catalog: CatalogSeed): void {
   const categorySlugs = new Set(catalog.categories.map(({ slug }) => slug));
   const parentSlugs = new Set(
     catalog.categories.flatMap(({ parentSlug }) => (parentSlug === null ? [] : [parentSlug])),
@@ -274,7 +287,43 @@ function validateCatalog(catalog: CatalogSeed): void {
     throw new Error('Catalog must contain 24–50 products');
   }
 
+  if (!Array.isArray(catalog.retiredCategorySlugs)) {
+    throw new Error('Retired category slugs must be an array');
+  }
+  if (new Set(catalog.retiredCategorySlugs).size !== catalog.retiredCategorySlugs.length) {
+    throw new Error('Retired category slugs must be unique');
+  }
+  for (const slug of catalog.retiredCategorySlugs) {
+    if (!Object.hasOwn(RETIRED_CATEGORY_SUCCESSORS, slug) || categorySlugs.has(slug)) {
+      throw new Error(`Invalid retired category slug: ${slug}`);
+    }
+  }
+  const bySlug = new Map(catalog.categories.map((category) => [category.slug, category]));
   for (const category of catalog.categories) {
+    if (typeof category.nameEn !== 'string' || !category.nameEn.trim()) {
+      throw new Error(`Category ${category.slug} requires nameEn`);
+    }
+    if (
+      !Array.isArray(category.roomTypes) ||
+      category.roomTypes.some((type) => !Object.values(RoomType).includes(type))
+    ) {
+      throw new Error(`Invalid roomTypes for category ${category.slug}`);
+    }
+    if (!parentSlugs.has(category.slug) && category.roomTypes.length === 0) {
+      throw new Error(`Leaf category ${category.slug} requires roomTypes`);
+    }
+    const visited = new Set([category.slug]);
+    let ancestor = category;
+    let depth = 0;
+    while (ancestor.parentSlug !== null) {
+      if (visited.has(ancestor.parentSlug)) throw new Error(`Category cycle: ${category.slug}`);
+      visited.add(ancestor.parentSlug);
+      const parent = bySlug.get(ancestor.parentSlug);
+      if (!parent) throw new Error(`Unknown parent category: ${ancestor.parentSlug}`);
+      depth += 1;
+      if (depth > 2) throw new Error(`Invalid category depth: ${category.slug}`);
+      ancestor = parent;
+    }
     if (category.parentSlug !== null && !categorySlugs.has(category.parentSlug)) {
       throw new Error(`Unknown parent category: ${category.parentSlug}`);
     }
@@ -310,66 +359,133 @@ function validateCatalog(catalog: CatalogSeed): void {
   }
 }
 
-/** English names of the seeded categories (the same list as migration 20261006190000_category_name_en). */
-const CATEGORY_NAME_EN: Record<string, string> = {
-  'zemin-ve-duvar': 'Floor & Wall', parke: 'Parquet', laminat: 'Laminate', fayans: 'Tiles',
-  seramik: 'Ceramic', boya: 'Paint', 'hali-kaplama': 'Carpet Flooring', tas: 'Stone',
-  'duvar-paneli': 'Wall Panels',
-  mobilya: 'Furniture', aydinlatma: 'Lighting', dekorasyon: 'Decoration', 'yapi-elemanlari': 'Building Elements',
-  'avize-sarkit': 'Chandeliers & Pendants', hali: 'Rugs', kapi: 'Doors', ayna: 'Mirrors', lambader: 'Floor Lamps',
-  'oturma-grubu': 'Seating', pencere: 'Windows', 'duvar-kagidi': 'Wallpaper', 'masa-lambasi': 'Table Lamps', tablo: 'Wall Art',
-  'yatak-odasi': 'Bedroom', 'duvar-aplik': 'Wall Lights', 'masa-sandalye': 'Tables & Chairs', perde: 'Curtains',
-  depolama: 'Storage', spot: 'Spotlights', 'led-serit': 'LED Strips', set: 'Sets', kanepe: 'Sofas', kitaplik: 'Bookcases',
-  yatak: 'Beds', 'yemek-masasi': 'Dining Tables', koltuk: 'Armchairs', komodin: 'Nightstands', sandalye: 'Chairs',
-  berjer: 'Lounge Chairs', gardirop: 'Wardrobes', sehpa: 'Coffee Tables',
-};
+/** Derived from the canonical seed; kept exported for capture-category consumers. */
+export const CATEGORY_NAME_EN: Record<string, string> = Object.fromEntries(
+  (
+    JSON.parse(readFileSync(path.join(seedRoot, 'catalog.json'), 'utf8')) as CatalogSeed
+  ).categories.map(({ slug, nameEn }) => [slug, nameEn]),
+);
 
-async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]): Promise<void> {
-  const depths = new Map<string, number>();
-  for (const category of categories) {
-    const depth = category.parentSlug === null ? 0 : (depths.get(category.parentSlug) ?? -1) + 1;
-    if (depth < 0 || depth > 2)
-      throw new Error(`Invalid category order or depth: ${category.slug}`);
-    const parent = category.parentSlug
-      ? await prisma.category.findUniqueOrThrow({ where: { slug: category.parentSlug } })
-      : null;
-    const saved = await prisma.category.upsert({
-      where: { slug: category.slug },
-      create: {
-        name: category.name,
-        nameEn: CATEGORY_NAME_EN[category.slug] ?? null,
-        slug: category.slug,
-        parentId: parent?.id ?? null,
-        depth,
-        sortOrder: category.sortOrder,
-      },
-      update: {
-        name: category.name,
-        nameEn: CATEGORY_NAME_EN[category.slug] ?? null,
-        parentId: parent?.id ?? null,
-        depth,
-        sortOrder: category.sortOrder,
-      },
+/** Retain products (including soft-deleted ones), fields and placement rules. */
+export async function retireCategories(
+  prisma: Prisma.TransactionClient,
+  retiredSlugs: string[],
+): Promise<void> {
+  for (const slug of retiredSlugs) {
+    const retired = await prisma.category.findUnique({ where: { slug } });
+    if (!retired) continue;
+    await prisma.category.updateMany({
+      where: { parentId: retired.id },
+      data: { parentId: null },
     });
-    const anchors: Partial<Record<string, AnchorType[]>> = {
-      parke: [AnchorType.FLOOR], laminat: [AnchorType.FLOOR],
-      'hali-kaplama': [AnchorType.FLOOR],
-      fayans: [AnchorType.FLOOR, AnchorType.WALL],
-      seramik: [AnchorType.FLOOR, AnchorType.WALL],
-      tas: [AnchorType.FLOOR, AnchorType.WALL],
-      'duvar-kagidi': [AnchorType.WALL], boya: [AnchorType.WALL, AnchorType.CEILING],
-      kapi: [AnchorType.WALL], pencere: [AnchorType.WALL], 'duvar-paneli': [AnchorType.WALL],
-    };
-    const allowedAnchors = anchors[category.slug];
-    if (allowedAnchors) {
-      const rule = { defaultAnchor: allowedAnchors[0]!, defaultFixture: FixtureType.NONE, allowedAnchors };
-      await prisma.categoryPlacementRule.upsert({
-        where: { categoryId: saved.id }, create: { categoryId: saved.id, ...rule }, update: rule,
-      });
+    const successorSlug = RETIRED_CATEGORY_SUCCESSORS[slug];
+    const successor = successorSlug
+      ? await prisma.category.findUniqueOrThrow({ where: { slug: successorSlug } })
+      : null;
+    await prisma.proxyMeshTemplate.updateMany({
+      where: { categoryId: retired.id },
+      data: { categoryId: successor?.id ?? null },
+    });
+    const [products, fields, placementRules] = await Promise.all([
+      prisma.product.count({ where: { categoryId: retired.id } }),
+      prisma.categoryField.count({ where: { categoryId: retired.id } }),
+      prisma.categoryPlacementRule.count({ where: { categoryId: retired.id } }),
+    ]);
+    if (products === 0 && fields === 0 && placementRules === 0) {
+      await prisma.category.delete({ where: { id: retired.id } });
+    } else {
+      await prisma.category.update({ where: { id: retired.id }, data: { status: 'HIDDEN' } });
     }
-    depths.set(category.slug, depth);
   }
+  await prisma.$executeRaw`
+    WITH RECURSIVE tree AS (
+      SELECT id, 0 AS depth FROM categories WHERE parent_id IS NULL
+      UNION ALL
+      SELECT c.id, tree.depth + 1 FROM categories c JOIN tree ON c.parent_id = tree.id
+    )
+    UPDATE categories c SET depth = tree.depth FROM tree
+    WHERE c.id = tree.id AND c.depth IS DISTINCT FROM tree.depth
+  `;
+}
+
+export async function seedCategories(
+  prisma: PrismaClient,
+  categories: CategorySeed[],
+  retiredSlugs: string[],
+): Promise<void> {
+  await prisma.$transaction(
+    async (tx) => {
+      const pending = [...categories];
+      const depths = new Map<string, number>();
+      const ids = new Map<string, string>();
+      while (pending.length) {
+        const index = pending.findIndex(
+          ({ parentSlug }) => parentSlug === null || depths.has(parentSlug),
+        );
+        if (index < 0) throw new Error('Invalid category cycle or missing parent');
+        const category = pending.splice(index, 1)[0]!;
+        const depth = category.parentSlug === null ? 0 : depths.get(category.parentSlug)! + 1;
+        if (depth > 2) throw new Error(`Invalid category depth: ${category.slug}`);
+        const data = {
+          name: category.name,
+          nameEn: category.nameEn,
+          roomTypes: category.roomTypes,
+          parentId: category.parentSlug === null ? null : ids.get(category.parentSlug)!,
+          depth,
+          sortOrder: category.sortOrder,
+        };
+        const saved = await tx.category.upsert({
+          where: { slug: category.slug },
+          create: { slug: category.slug, ...data },
+          update: data,
+        });
+        ids.set(category.slug, saved.id);
+        depths.set(category.slug, depth);
+      }
+      await retireCategories(tx, retiredSlugs);
+      await seedPlacementRules(tx, categories, ids);
+    },
+    { timeout: 60_000 },
+  );
   console.log(`categories: ${categories.length} upserted`);
+}
+
+/**
+ * CV2-07a: a placement rule for every non-material leaf from the catalog-manifest role table (C7).
+ * Create-only like migration 20261024100000_catalog_placement_rules, which runs first, so on a
+ * migrated database this is mostly a no-op; rules an admin wrote are never touched.
+ * CV2-09a1: the frozen recess hosts get `acceptsRecessed`; every default depth stays null.
+ * CV2-05a7d: live roles supply widened mounts for new rows; migration
+ * 20261027200000_catalog_mount_widening updates existing rows without changing seed create-only semantics.
+ */
+export async function seedPlacementRules(
+  prisma: Pick<Prisma.TransactionClient, 'categoryPlacementRule'>,
+  categories: CategorySeed[],
+  ids: ReadonlyMap<string, string>,
+  roleTable: unknown = JSON.parse(readFileSync(categoryRolesPath, 'utf8')),
+  recessHosts: ReadonlySet<string> = new Set(recessHostSlugs()),
+): Promise<void> {
+  const roles = CategoryRolesSchema.parse(roleTable);
+  const parents = new Set(categories.map((c) => c.parentSlug));
+  const anchor = (mount: string) => mount.toUpperCase() as AnchorType;
+  const data = categories
+    .filter((c) => !parents.has(c.slug) && ids.has(c.slug))
+    .flatMap((c) => {
+      const role = roles[c.slug];
+      if (!role) throw new Error(`Missing category role: ${c.slug}`);
+      if (role.role === 'material') return [];
+      return [
+        {
+          categoryId: ids.get(c.slug)!,
+          defaultAnchor: anchor(role.defaultMount),
+          defaultFixture: 'NONE' as FixtureType,
+          allowedAnchors: role.mounts.map(anchor),
+          carriesItems: role.carriesItems ?? false,
+          ...(recessHosts.has(c.slug) ? { acceptsRecessed: true } : {}),
+        },
+      ];
+    });
+  if (data.length) await prisma.categoryPlacementRule.createMany({ data, skipDuplicates: true });
 }
 
 async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise<void> {
@@ -422,6 +538,12 @@ async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise
       },
     });
 
+    // The vendor panel admits only team members (TenantGuard); the applicant is the team owner.
+    await prisma.vendorMember.upsert({
+      where: { userId: user.id },
+      create: { vendorId: profile.id, userId: user.id, role: VendorMemberRole.OWNER },
+      update: { vendorId: profile.id, role: VendorMemberRole.OWNER },
+    });
     for (const location of vendor.locations) {
       const existing = await prisma.storeLocation.findFirst({
         where: { vendorId: profile.id, name: location.name },
@@ -624,7 +746,7 @@ export async function seedCatalog(prisma: PrismaClient): Promise<void> {
   await ensureBucket(storage.client, storage.bucket);
 
   try {
-    await seedCategories(prisma, catalog.categories);
+    await seedCategories(prisma, catalog.categories, catalog.retiredCategorySlugs);
     await seedVendors(prisma, catalog.vendors);
     await seedProducts(prisma, catalog, storage);
     await seedSurfaces(prisma, catalog.products, async (file, key) => {

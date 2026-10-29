@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api/client';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
+import { categoryLevels, categoryTreeForKind, nodeAtPath } from './categorySelection';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card, SectionLabel } from '../../components/ui/Card';
@@ -157,22 +158,6 @@ function findCategoryPath(
     if (found) return found;
   }
   return null;
-}
-
-function nodeAtPath(tree: CategoryNode[], path: string[], level: number): CategoryNode | undefined {
-  let options = tree;
-  let node: CategoryNode | undefined;
-  for (let index = 0; index <= level; index += 1) {
-    node = options.find((option) => option.id === path[index]);
-    if (!node) return undefined;
-    options = node.children;
-  }
-  return node;
-}
-
-function categoryOptions(tree: CategoryNode[], path: string[], level: number): CategoryNode[] {
-  if (level === 0) return tree;
-  return nodeAtPath(tree, path, level - 1)?.children ?? [];
 }
 
 function inputFromForm(form: ProductFormState): ProductInput {
@@ -323,6 +308,9 @@ export function VendorProductEditPage() {
     rootCategory?.slug === 'aydinlatma' ||
     form.anchorType === 'CEILING' ||
     form.anchorType === 'WALL';
+  // A surface finish is picked from the Yüzey Malzemeleri subtree only (kind-aware picker).
+  const categoryTree = categoryTreeForKind(categories.data ?? [], form.kind);
+  const visibleCategoryLevels = categoryLevels(categoryTree, form.categoryPath);
   const busy = create.isPending || update.isPending || activate.isPending;
 
   const validate = (): boolean => {
@@ -459,7 +447,7 @@ export function VendorProductEditPage() {
   const selectCategory = (level: number, categoryId: string) => {
     const nextPath = [...form.categoryPath.slice(0, level), categoryId].filter(Boolean);
     const selected =
-      categoryId && categories.data ? nodeAtPath(categories.data, nextPath, level) : undefined;
+      categoryId && categoryTree.length > 0 ? nodeAtPath(categoryTree, nextPath, level) : undefined;
     setForm((current) => ({
       ...current,
       categoryPath: nextPath,
@@ -741,7 +729,24 @@ export function VendorProductEditPage() {
                   type="radio"
                   name="productKind"
                   checked={form.kind === kind}
-                  onChange={() => setForm((current) => ({ ...current, kind, isBundle: false }))}
+                  // The kind is fixed at creation (D6, products_kind_immutable): only a new product may choose it.
+                  disabled={Boolean(id)}
+                  title={id ? t('surfaceProducts.kindLocked') : undefined}
+                  onChange={() =>
+                    setForm((current) =>
+                      current.kind === kind
+                        ? current
+                        : {
+                            ...current,
+                            kind,
+                            isBundle: false,
+                            // The two kinds pick from different category subtrees, so the choice starts over.
+                            categoryId: '',
+                            categoryPath: [],
+                            opening: undefined,
+                          },
+                    )
+                  }
                 />
                 {t(`surfaceProducts.${kind}`)}
               </label>
@@ -821,17 +826,14 @@ export function VendorProductEditPage() {
 
         <FormSection tab="basic" title={t('vendorProducts.form.sections.category')}>
           <div className="grid gap-4 md:grid-cols-3">
-            {[0, 1, 2].map((level) => {
-              const options = categories.data
-                ? categoryOptions(categories.data, form.categoryPath, level)
-                : [];
+            {visibleCategoryLevels.map((options, level) => {
               return (
                 <Select
                   key={level}
                   label={t(`vendorProducts.fields.categoryLevel${level + 1}`)}
                   value={form.categoryPath[level] ?? ''}
+                  error={level === visibleCategoryLevels.length - 1 ? errors.categoryId : undefined}
                   disabled={level > 0 && options.length === 0}
-                  error={level === 2 ? errors.categoryId : undefined}
                   onChange={(event) => selectCategory(level, event.target.value)}
                 >
                   <option value="">{t('vendorProducts.placeholders.category')}</option>
@@ -844,9 +846,6 @@ export function VendorProductEditPage() {
               );
             })}
           </div>
-          {errors.categoryId && form.categoryPath.length < 3 && (
-            <p className="mt-2 text-sm text-danger-600">{errors.categoryId}</p>
-          )}
         </FormSection>
 
         <FormSection

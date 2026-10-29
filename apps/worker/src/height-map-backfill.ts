@@ -6,9 +6,10 @@ interface AssetRow { id: string; glb_object_key: string }
 
 async function main(): Promise<void> {
   const { rows } = await pool.query<AssetRow>(`
-    SELECT id, glb_object_key FROM assets_3d
-    WHERE status = 'VALIDATED' AND height_map IS NULL AND glb_object_key IS NOT NULL
-    ORDER BY created_at, id
+    SELECT a.id, a.glb_object_key FROM assets_3d a
+    JOIN products p ON p.id = a.product_id
+    WHERE p.kind = 'OBJECT' AND a.status = 'VALIDATED' AND a.height_map IS NULL AND a.glb_object_key IS NOT NULL
+    ORDER BY a.created_at, a.id
   `);
   let updated = 0;
   let failed = 0;

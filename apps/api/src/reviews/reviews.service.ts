@@ -93,9 +93,20 @@ export class ReviewsService {
   ) {
     const vendor = await this.prisma.vendorProfile.findFirst({ where: { slug: vendorSlug, status: VendorStatus.APPROVED }, select: { id: true } });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Store not found.' });
+    // A store with inquiries switched off (CV2-05g) cannot be talked to, so placing one of its products in a design
+    // also makes the customer eligible, the same engagement the product review accepts.
     const asked = await this.prisma.inquiryThread.findFirst({ where: { userId, vendorId: vendor.id }, select: { id: true } });
-    if (!asked) {
-      throw new ForbiddenException({ code: 'REVIEW_NOT_ELIGIBLE', message: 'You can rate a store after you have talked to it.' });
+    const placed = asked
+      ? null
+      : await this.prisma.interactionEvent.findFirst({
+          where: { userId, type: InteractionType.PLACE, product: { vendorId: vendor.id } },
+          select: { id: true },
+        });
+    if (!asked && !placed) {
+      throw new ForbiddenException({
+        code: 'REVIEW_NOT_ELIGIBLE',
+        message: 'You can rate a store after you have talked to it or placed one of its products in a design.',
+      });
     }
     const existing = await this.prisma.storeReview.findUnique({ where: { vendorId_userId: { vendorId: vendor.id, userId } }, select: { id: true } });
     if (existing) throw new ConflictException({ code: 'REVIEW_EXISTS', message: 'You already rated this store.' });

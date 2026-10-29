@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { client } from '../../api/client';
+import { CategoryFilters } from '../../catalog/CategoryFilters';
 import { useCategories, type ProductFilters } from '../../catalog/catalog';
 import { activeFilterCount, filtersFromParams, paramsFromFilters } from '../../catalog/searchState';
 import { colors, spacing, typography } from '../../theme';
@@ -31,7 +32,7 @@ export default function SearchFilters() {
   const apply = () => router.replace({ pathname: '/search/results', params: paramsFromFilters(draft) });
   return <Screen padded={false}><AppBar title={t('search.filters')} back safeArea={false} /><ScrollView contentContainerStyle={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing[8], gap: spacing[6] }}>
     <Button testID="reset-filters" variant="ghost" onPress={() => setDraft({ q: original.q, sort: original.sort })}>{t('mobile.resetFilters')}</Button>
-    <Group title={t('search.f.category')}><ChipRow><Chip active={!draft.category} onPress={() => set({ category: undefined })}>{t('catalog.all')}</Chip>{categories.data?.flatMap((category) => [category, ...category.children]).map((category) => <Chip key={category.id} active={draft.category === category.slug} onPress={() => set({ category: draft.category === category.slug ? undefined : category.slug })}>{category.name}</Chip>)}</ChipRow></Group>
+    <Group title={t('search.f.category')}><CategoryFilters categories={categories.data ?? []} category={draft.category} onChange={(category) => set({ category })} /></Group>
     <Group title={t('search.f.price')}><View style={{ flexDirection: 'row', gap: spacing[3] }}>{(['priceMin', 'priceMax'] as const).map((field) => <TextInput key={field} testID={field} keyboardType="numeric" value={draft[field] === undefined ? '' : String(draft[field])} onChangeText={(value) => set({ [field]: value && Number(value) >= 0 ? Number(value) : undefined })} placeholder={`${t(`search.f.${field}`)} (₺)`} accessibilityLabel={t(`search.f.${field}`)} style={{ flex: 1, minHeight: 48, paddingHorizontal: spacing[3], borderWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white, color: colors.ink[950] }} />)}</View></Group>
     {!!facets?.cities.length && <Group title={t('search.f.city')}><ChipRow><Chip active={!draft.city} onPress={() => set({ city: undefined })}>{t('catalog.all')}</Chip>{facets.cities.map((city) => <Chip key={city} active={draft.city === city} onPress={() => set({ city: draft.city === city ? undefined : city })}>{city}</Chip>)}</ChipRow></Group>}
     {(['colour', 'material', 'style'] as const).map((field) => { const values = facets?.[field === 'colour' ? 'colours' : field === 'material' ? 'materials' : 'styles'] ?? []; return !!values.length && <Group key={field} title={t(`search.f.${field}`)}><ChipRow>{values.map((value) => <Chip key={value} active={!!draft[field]?.includes(value)} onPress={() => set({ [field]: toggle(draft[field], value) })}>{value}</Chip>)}</ChipRow></Group>; })}

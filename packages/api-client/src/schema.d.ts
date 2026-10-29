@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assets/{id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set the recess depth/shape of a version under review or validated, with a transactional before/after audit (CV2-09a1) */
+        patch: operations["AdminAssetsController_setPlacement_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/assets/{id}/reject": {
         parameters: {
             query?: never;
@@ -2155,6 +2172,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Licence summary and credits of every public product with import provenance (paged) */
+        get: operations["CreditsController_catalog_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs": {
         parameters: {
             query?: never;
@@ -2617,6 +2651,23 @@ export interface paths {
         };
         /** Product detail (FR-CAT-03) */
         get: operations["ProductsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{slug}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model, generator and photo credits of a public product (empty for products without provenance) */
+        get: operations["CreditsController_forProduct_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3677,6 +3728,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only */
+        patch: operations["VendorAssetsController_setPlacement_v1"];
+        trace?: never;
+    };
     "/api/v1/vendor/profile": {
         parameters: {
             query?: never;
@@ -4066,6 +4134,8 @@ export interface components {
             password: string;
             token: string;
         };
+        /** @enum {string} */
+        AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnswerDto: {
             body: string;
         };
@@ -4082,9 +4152,31 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        ApproveAssetDto: {
+            /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */
+            expectedUpdatedAt?: string;
+        };
         ApproveCampaignDto: {
             /** @description Optional note shown to the vendor. */
             note?: string;
+        };
+        AssetRecessDto: {
+            /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
+            expectedUpdatedAt: string;
+            /** @description Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
+            recessDepth: number | null;
+            /**
+             * @description Authored flange shape; omitted preserves the stored value.
+             * @enum {string|null}
+             */
+            recessShape?: "RECTANGLE" | null;
+        };
+        AssetRecessResponse: {
+            id: string;
+            recessDepth: number | null;
+            recessShape: string | null;
+            updatedAt: string;
+            version: number;
         };
         AssetVersionResponse: {
             glbUrl: string | null;
@@ -4104,6 +4196,10 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            recessDepth: number | null;
+            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            recessShape: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
             version: number;
@@ -4156,6 +4252,14 @@ export interface components {
             /** @enum {string} */
             type: "COLLECTION" | "STORE_PROMO" | "EDITORS_PICK";
         };
+        CatalogCreditsResponse: {
+            /** @description Licence summary over the whole public catalogue. */
+            groups: components["schemas"]["CreditGroupResponse"][];
+            items: components["schemas"]["CreditItemResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
         CategoryParentResponse: {
             name: string;
             slug: string;
@@ -4167,6 +4271,7 @@ export interface components {
             name: string;
             nameEn: string | null;
             productCount: number;
+            roomTypes: components["schemas"]["RoomType"][];
             slug: string;
         };
         ChangePasswordDto: {
@@ -4187,6 +4292,12 @@ export interface components {
             type: string;
             /** Format: date-time */
             withdrawnAt: string | null;
+        };
+        ContactPrefsResponse: {
+            directions: boolean;
+            /** @description false hides the "ask the vendor" action (the vendor has switched inquiries off). */
+            inquiry: boolean;
+            website: boolean;
         };
         CostResponse: {
             currency: string;
@@ -4209,6 +4320,7 @@ export interface components {
             nameEn?: string | null;
             /** @description Parent category; omitted or null for a top-level category */
             parentId?: Record<string, never> | null;
+            roomTypes?: components["schemas"]["RoomType"][];
             /** @description Generated from the name when omitted */
             slug?: string;
         };
@@ -4461,6 +4573,36 @@ export interface components {
             /** @description Omitted means no expiry. */
             expiresInDays?: number;
         };
+        CreditGroupResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Publicly visible products under this credit. */
+            productCount: number;
+            source: components["schemas"]["CreditSource"];
+        };
+        CreditItemResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            /** @description "unmodified" or a description of the changes made to the original. */
+            changes: string;
+            generator: components["schemas"]["GeneratorCreditResponse"] | null;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Generated models: the credited source photograph (never published). */
+            photo: components["schemas"]["PhotoCreditResponse"] | null;
+            productName: string;
+            productSlug: string;
+            source: components["schemas"]["CreditSource"];
+            sourceUrl: string | null;
+        };
+        /** @enum {string} */
+        CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
         DecideDto: {
             /** @enum {string} */
             decision: "NO_VIOLATION" | "WARN" | "RESTRICT";
@@ -4574,11 +4716,27 @@ export interface components {
             /** @example ayse@example.com */
             email: string;
         };
+        GeneratorCreditResponse: {
+            /** @description Generator endpoint or tool name. */
+            name: string;
+            termsUrl: string | null;
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
             /** Format: date-time */
             time: string;
+        };
+        ImageCreditResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            changes: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            role: string;
+            sourceUrl: string | null;
         };
         InboxContextCustomerResponse: {
             id: string;
@@ -4825,6 +4983,22 @@ export interface components {
             /** Format: date-time */
             sentAt: string;
         };
+        ModelCreditResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            /** @description "unmodified" or a description of the changes made to the original. */
+            changes: string;
+            generator: components["schemas"]["GeneratorCreditResponse"] | null;
+            images: components["schemas"]["ImageCreditResponse"][];
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Generated models: the credited source photograph (never published). */
+            photo: components["schemas"]["PhotoCreditResponse"] | null;
+            source: components["schemas"]["CreditSource"];
+            sourceUrl: string | null;
+        };
         ModerationNoteDto: {
             note?: string;
             /** @enum {string} */
@@ -4895,6 +5069,14 @@ export interface components {
              */
             usePhoto: boolean;
         };
+        PhotoCreditResponse: {
+            author: string;
+            changes: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            sourceUrl: string | null;
+        };
         PlanLimitsDto: {
             /** @description AI uses per period */
             aiAllowance?: number;
@@ -4938,13 +5120,17 @@ export interface components {
             limits: components["schemas"]["PlanLimitsDto"];
         };
         ProductBatchResponse: {
-            /** @enum {string} */
-            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            acceptsRecessed: boolean;
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["BatchAssetResponse"] | null;
             assetVersions: components["schemas"]["AssetVersionResponse"][];
             available: boolean;
+            carriesItems: boolean;
             categorySlug: string;
             currency: string;
+            /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
+            currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
             depth: number;
             /** @enum {string} */
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
@@ -4952,9 +5138,19 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             price: number;
+            /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
+            recessEligible: boolean;
+            /**
+             * @description Why a requested recess is unusable; null for ordinary or valid.
+             * @enum {string|null}
+             */
+            recessPlacementReason: "recess-depth" | "recess-shape" | null;
+            /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
+            resolvedRecessDepth: number;
             slug: string;
             surface: components["schemas"]["SurfaceSpecResponse"] | null;
             thumbnailUrl: string | null;
@@ -4963,10 +5159,12 @@ export interface components {
             width: number;
         };
         ProductCardResponse: {
-            /** @enum {string} */
-            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            acceptsRecessed: boolean;
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
             averageScore: number;
             bundleItemCount: number;
+            carriesItems: boolean;
             category: components["schemas"]["ProductCategoryResponse"];
             currency: string;
             depth: number;
@@ -4975,6 +5173,9 @@ export interface components {
             id: string;
             images: components["schemas"]["ProductImageResponse"][];
             isBundle: boolean;
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
+            mountable: boolean;
             name: string;
             price: number;
             reviewCount: number;
@@ -4987,6 +5188,12 @@ export interface components {
             id: string;
             name: string;
             slug: string;
+        };
+        ProductCreditsResponse: {
+            /** @description Empty for products without import provenance. */
+            models: components["schemas"]["ModelCreditResponse"][];
+            productName: string;
+            productSlug: string;
         };
         ProductDecisionDto: {
             /** @description Shown to the vendor. */
@@ -5002,6 +5209,10 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            recessDepth: number | null;
+            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            recessShape: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
@@ -5022,13 +5233,17 @@ export interface components {
             width: number | null;
         };
         ProductDetailResponse: {
-            /** @enum {string} */
-            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            acceptsRecessed: boolean;
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["ProductDetailAssetResponse"] | null;
             averageScore: number;
+            carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
             colours: string[];
             currency: string;
+            /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
+            currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
             depth: number;
             description: string;
             externalUrl: string | null;
@@ -5040,10 +5255,20 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             materials: string[];
+            mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             price: number;
+            /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
+            recessEligible: boolean;
+            /**
+             * @description Why a requested recess is unusable; null for ordinary or valid.
+             * @enum {string|null}
+             */
+            recessPlacementReason: "recess-depth" | "recess-shape" | null;
+            /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
+            resolvedRecessDepth: number;
             reviewCount: number;
             slug: string;
             styleTags: string[];
@@ -5066,6 +5291,7 @@ export interface components {
         ProductDetailVendorResponse: {
             averageRating: number;
             companyName: string;
+            contactPrefs: components["schemas"]["ContactPrefsResponse"];
             description: string | null;
             id: string;
             locations: components["schemas"]["VendorLocationResponse"][];
@@ -5294,11 +5520,16 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @enum {string} */
+        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL";
         RouteDto: {
             routed: boolean;
         };
         RuleDto: {
+            /** @description CV2-09a1: the category may host recessed guests. Omitted preserves. */
+            acceptsRecessed?: boolean;
             allowedAnchors: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
+            carriesItems?: boolean;
             /** @enum {string} */
             defaultAnchor: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             /**
@@ -5306,6 +5537,10 @@ export interface components {
              * @enum {string}
              */
             defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves. */
+            defaultRecessDepth?: number | null;
+            /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
+            expectedUpdatedAt?: string;
         };
         SaveAppealDto: {
             message: string;
@@ -5482,6 +5717,7 @@ export interface components {
             nameEn?: string | null;
             /** @description Parent category; omitted or null for a top-level category */
             parentId?: Record<string, never> | null;
+            roomTypes?: components["schemas"]["RoomType"][];
             /** @description Generated from the name when omitted */
             slug?: string;
             /** @enum {string} */
@@ -6135,13 +6371,42 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveAssetDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminAssetsController_setPlacement_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetRecessDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetRecessResponse"];
+                };
             };
         };
     };
@@ -8898,6 +9163,38 @@ export interface operations {
             };
         };
     };
+    CreditsController_catalog_v1: {
+        parameters: {
+            query?: {
+                /** @description Only credits of one catalogue source. */
+                source?: components["schemas"]["CreditSource"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogCreditsResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     DesignsController_list_v1: {
         parameters: {
             query?: {
@@ -9636,6 +9933,8 @@ export interface operations {
                 q?: string;
                 /** @description Category slug, or several comma-separated; each includes its descendants */
                 category?: string;
+                /** @description Effective category room type */
+                roomType?: components["schemas"]["RoomType"];
                 priceMin?: number;
                 priceMax?: number;
                 /** @description Comma-separated or repeated */
@@ -9649,7 +9948,11 @@ export interface operations {
                 /** @description Only products with a validated 3D asset */
                 has3d?: boolean;
                 /** @description Placement behaviour (editor replace flow) */
-                anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+                anchorType?: components["schemas"]["AnchorType"];
+                /** @description CV2-07a: true = products the user may put on a wall or on the floor/a surface (bundles never); false = all others */
+                mountable?: boolean;
+                /** @description Products whose effective anchors (category rule + own anchor) include this one */
+                allowsAnchor?: components["schemas"]["AnchorType"];
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;
@@ -9851,6 +10154,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    CreditsController_forProduct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductCreditsResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {
@@ -11516,6 +11856,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorAssetsController_setPlacement_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetRecessDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetRecessResponse"];
+                };
             };
         };
     };

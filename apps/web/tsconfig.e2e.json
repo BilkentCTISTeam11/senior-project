@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "composite": false,
+    "incremental": false,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["e2e/recessed-render.spec.ts", "e2e/harness"]
+}

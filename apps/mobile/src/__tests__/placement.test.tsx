@@ -14,6 +14,7 @@ import { useProduct } from '../catalog/queries';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: jest.fn(() => ({ slug: 'chair' })), Redirect: () => null }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('../catalog/CreditLines', () => ({ ProductCreditsSection: () => null }));
 jest.mock('../catalog/queries', () => ({ useProduct: jest.fn() }));
 jest.mock('../catalog/favorites', () => ({ useFavoriteIds: () => ({ data: [] }), useToggleFavorite: () => ({ mutate: jest.fn() }) }));
 jest.mock('../catalog/searchState', () => ({ cardFromDetail: jest.fn(), recordRecentlyViewed: jest.fn() }));

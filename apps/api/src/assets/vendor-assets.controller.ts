@@ -4,8 +4,10 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   ServiceUnavailableException,
@@ -13,7 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
@@ -21,15 +23,20 @@ import { IsBoolean, IsOptional } from 'class-validator';
 import { type Request } from 'express';
 import { extname } from 'node:path';
 import { type AuthUser } from '../auth/auth.types';
+import { isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
+import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
 import { AssetSourceFormat, AssetStatus, AssetTier, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
+
+import { assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
+import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
 
@@ -69,6 +76,7 @@ export class VendorAssetsController {
     private readonly storage: StorageService,
     private readonly config: AppConfigService,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+    private readonly audit: AuditService,
   ) {}
 
   @Get()
@@ -93,7 +101,6 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    if (req.method !== 'GET' && product.kind === 'SURFACE') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
     const format = detectFormat(file.buffer, file.originalname);
     if (!format) {
@@ -143,7 +150,6 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    if (req.method !== 'GET' && product.kind === 'SURFACE') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.prisma.asset3D.create({
@@ -186,14 +192,52 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    if (req.method !== 'GET' && product.kind === 'SURFACE') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
-    const asset = await this.prisma.asset3D.findFirst({ where: { id: assetId, productId: product.id, status: AssetStatus.VALIDATED } });
-    if (!asset) throw new BadRequestException({ code: 'ASSET_NOT_VALIDATED', message: 'Only a validated version can be made current.' });
-    await this.prisma.$transaction([
-      this.prisma.asset3D.updateMany({ where: { productId: product.id }, data: { isCurrent: false } }),
-      this.prisma.asset3D.update({ where: { id: asset.id }, data: { isCurrent: true } }),
-    ]);
-    return { ...asset, isCurrent: true };
+    return this.prisma.$transaction(async (tx) => {
+      if (!await lockObjectProduct(tx, product.id)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+      const [locked] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM assets_3d WHERE id = ${assetId} AND product_id = ${product.id}
+          AND status = 'VALIDATED' FOR UPDATE`;
+      const invalid = () => new BadRequestException({ code: 'ASSET_NOT_VALIDATED', message: 'Only a validated version can be made current.' });
+      if (!locked) throw invalid();
+      const asset = await tx.asset3D.findUniqueOrThrow({ where: { id: locked.id } });
+      // CV2-09a1: switching version never bypasses the recess shape/range/bounds checks.
+      try { assertRecessPromotable(asset); }
+      catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'This version has recess metadata that does not fit its model.', details: { reason: error.reason } }); throw error; }
+      try { await setCurrent(tx, product.id, asset.id); }
+      catch (error) { if (error instanceof PromotionTargetError) throw invalid(); throw error; }
+      return { ...asset, isCurrent: true };
+    });
+  }
+
+  @Patch(':assetId/placement')
+  @ApiOperation({ summary: 'Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only' })
+  @ApiOkResponse({ type: AssetRecessResponse })
+  async setPlacement(
+    @VendorId() vendorId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @Body() dto: AssetRecessDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ): Promise<AssetRecessResponse> {
+    const product = await this.owned(productId, vendorId, user, req);
+    const { asset } = await this.prisma.$transaction(async (tx) => {
+      const edited = await editAssetRecess(tx, product.id, assetId, dto, [AssetStatus.ADMIN_REVIEW]);
+      // F-02: the depth a vendor chose is on record before an admin approves it (same transaction, same before/after shape).
+      await this.audit.record(
+        {
+          actorId: user.id,
+          action: 'asset.recess_update',
+          targetType: 'asset',
+          targetId: assetId,
+          targetLabel: `${product.name} · v${edited.asset.version}`,
+          metadata: { productId: product.id, status: edited.asset.status, by: 'vendor', before: edited.before, after: { recessDepth: edited.asset.recessDepth, recessShape: edited.asset.recessShape } },
+        },
+        tx,
+      );
+      return edited;
+    });
+    return { id: asset.id, version: asset.version, updatedAt: asset.updatedAt.toISOString(), recessDepth: asset.recessDepth, recessShape: asset.recessShape };
   }
 
   /**
@@ -214,6 +258,10 @@ export class VendorAssetsController {
 
   private async owned(productId: string, vendorId: string, user: AuthUser, req: Request) {
     const row = await this.prisma.product.findFirst({ where: { id: productId, deletedAt: null } });
-    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    const product = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    // CV2-03r parity: assets_3d is OBJECT-only in the database (assets_3d_object_parent), so a write on a SURFACE answers 400.
+    if (product.kind === 'SURFACE' && req.method !== 'GET') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
+    if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+    return product;
   }
 }

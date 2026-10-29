@@ -61,12 +61,15 @@ export function VendorStorePage() {
   const primary = locations.data?.[0] ?? null;
   const city = cityEdit ?? primary?.city ?? '';
   const update = useUpdateStoreProfile();
+  /** Same mutation as the locations page; a separate instance so the Save button does not show a spinner. */
+  const setInquiry = useUpdateStoreProfile();
   const upload = useUploadStoreImage();
   const [edits, setEdits] = useState<Partial<Record<FieldKey, string>>>({});
   const logoPicker = useRef<HTMLInputElement>(null);
   const coverPicker = useRef<HTMLInputElement>(null);
   const profile = query.data;
   const editable = isOwner && canWrite;
+  const inquiryOn = profile?.contactPrefs.inquiry ?? true;
 
   const base = profile ? fromProfile(profile) : null;
   const form = base ? { ...base, ...edits } : null;
@@ -268,6 +271,33 @@ export function VendorStorePage() {
                   maxLength={200}
                   onChange={(e) => set('websiteUrl')(e.target.value)}
                 />
+                <div data-testid="inquiry-switch">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <label htmlFor="store-inquiry" className="font-medium text-ink-700">
+                      {t('vendorStore.inquiry')}
+                    </label>
+                    <input
+                      id="store-inquiry"
+                      type="checkbox"
+                      role="switch"
+                      checked={inquiryOn}
+                      disabled={!editable || setInquiry.isPending}
+                      aria-describedby={inquiryOn ? undefined : 'store-inquiry-off'}
+                      onChange={(e) => setInquiry.mutate({ contactPrefs: { inquiry: e.target.checked } })}
+                      className="size-5 accent-emerald-500"
+                    />
+                  </div>
+                  {!inquiryOn && (
+                    <p id="store-inquiry-off" className="mt-1 text-xs text-ink-500">
+                      {t('vendorStore.inquiryOff')}
+                    </p>
+                  )}
+                  {setInquiry.isError && (
+                    <p role="alert" className="mt-1 text-xs text-danger-600">
+                      {errorText(setInquiry.error)}
+                    </p>
+                  )}
+                </div>
               </div>
             </Panel>
           </div>

@@ -1,4 +1,19 @@
 {
+  "roomType": {
+    "LIVING": "Living room",
+    "DINING": "Dining room",
+    "KITCHEN": "Kitchen",
+    "BEDROOM": "Bedroom",
+    "KIDS": "Kids/play room",
+    "BATHROOM": "Bathroom",
+    "WC": "WC",
+    "HALLWAY": "Hallway",
+    "STUDY": "Study",
+    "LAUNDRY": "Laundry room",
+    "OUTDOOR": "Balcony/garden",
+    "OFFICE": "Office",
+    "RETAIL": "Retail"
+  },
   "roleShell": {
     "goToOverview": "Go to overview",
     "overview": "Overview",
@@ -19,8 +34,7 @@
   },
   "app": {
     "name": "Renoda",
-    "tagline": "See local vendors' products in your own room.",
-    "notASeller": "Renoda does not sell products. Prices are vendor-supplied and indicative."
+    "tagline": "See local vendors' products in your own room."
   },
   "nav": {
     "discover": "Discover",
@@ -141,7 +155,8 @@
     "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
-    "privacyShort": "Privacy"
+    "privacyShort": "Privacy",
+    "credits": "Licences and credits"
   },
   "plans": {
     "title": "Choose your plan",
@@ -537,7 +552,10 @@
     "permanentFailure": "This message was rejected and cannot be resent.",
     "failureRestricted": "This conversation no longer accepts messages.",
     "discard": "Discard",
-    "retryAvailable": "Message not sent. You can retry it now."
+    "retryAvailable": "Message not sent. You can retry it now.",
+    "inquiryDisabled": "This vendor is not taking product inquiries right now.",
+    "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
+    "vendorSkipped": "{{name}} does not accept messages right now and is skipped."
   },
   "forgot": {
     "title": "Forgot your password",
@@ -874,5 +892,33 @@
       "AWAITING": "Awaiting reply",
       "ANSWERED": "Answered"
     }
+  },
+  "credits": {
+    "title": "Licences and credits",
+    "intro": "Models and photos in the catalogue come from open datasets and from generated 3D. Every credit below names the author, the licence and whether the original was changed.",
+    "productTitle": "Credits and licences",
+    "model": "3D model",
+    "photos": "Photos",
+    "sourcePhoto": "Source photo",
+    "generatedWith": "Generated with {{name}}",
+    "generatorTerms": "Generator terms",
+    "changed": "Changed",
+    "unmodified": "Unmodified",
+    "source": "Source",
+    "allCredits": "All licences and credits",
+    "summary": "Licences in use",
+    "products_one": "{{count}} product",
+    "products_other": "{{count}} products",
+    "listTitle": "Credits by product",
+    "filterAll": "All sources",
+    "empty": "No credits to show.",
+    "error": "Credits could not be loaded.",
+    "pageOf": "Page {{page}} of {{pages}}",
+    "sources": {
+      "abo": "Amazon Berkeley Objects",
+      "renoda-fixture": "Renoda fixtures",
+      "renoda-sam3d": "Renoda Studio (generated 3D)"
+    },
+    "opensBrowser": "Opens in the browser"
   }
 }

@@ -4,7 +4,7 @@ import { fireEvent, render, renderHook, waitFor } from '@testing-library/react-n
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ProductCard } from '../catalog/ProductCard';
-import { formatPrice, nextProductPage } from '../catalog/catalog';
+import { flattenProductPages, formatPrice, nextProductPage } from '../catalog/catalog';
 import { favoriteIdsKey, useToggleFavorite } from '../catalog/favorites';
 import { requireAuth } from '../auth/requireAuth';
 import { useSession } from '../auth/session';
@@ -34,6 +34,13 @@ it('formats TRY prices in Turkish and English', () => {
 it('continues infinite pages only while the total is not reached', () => {
   expect(nextProductPage({ page: 1, pageSize: 24, total: 35 } as never)).toBe(2);
   expect(nextProductPage({ page: 2, pageSize: 24, total: 35 } as never)).toBeUndefined();
+});
+
+it('lists each product once when offset pages overlap (unique FlatList keys)', () => {
+  const item = (id: string) => ({ id }) as never;
+  const items = flattenProductPages([{ items: [item('a'), item('b')] }, { items: [item('b'), item('c')] }]);
+  expect(items.map((entry: { id: string }) => entry.id)).toEqual(['a', 'b', 'c']);
+  expect(flattenProductPages(undefined)).toEqual([]);
 });
 
 it('keeps a safe return path when opening the auth gate', () => {

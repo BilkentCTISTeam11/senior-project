@@ -184,7 +184,7 @@ export function SearchPage() {
             </div>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-3">
               <FilterGroup label={t('search.f.category')}>
-                {categories.data?.map((c) => (
+                {categories.data?.filter((c) => c.productCount > 0).map((c) => (
                   <Chip
                     key={c.id}
                     active={draft.category === c.slug}

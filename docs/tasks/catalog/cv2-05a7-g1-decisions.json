@@ -1,0 +1,90 @@
+{
+  "schema": "keyif.cv2-05a7-g1-decisions/1",
+  "pending_rows_sha256": "867ce9e5badc90d40757cbe1323080a1d15f88c85c424b70ea010bac77809b44",
+  "rows": [
+    {
+      "source_id": "basin-countertop-rect",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "basin-pedestal",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "bin-steel-50l",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "coffee-machine-espresso",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "coffee-maker-drip",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "fan-tower",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "faucet-basin",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "fixture-hob-ceramic-60",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "fixture-hob-gas-60",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "hob-ceramic-77",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "hob-induction-portable",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "split-ac-indoor",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "tv-40-stand",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    },
+    {
+      "source_id": "water-heater-instant-3l",
+      "decision": "approve",
+      "decided_at": "2026-10-27",
+      "note": "Owner approved front (+Z) and anchor on the G1 contact sheet (chat: 'G1 bütün ürünler gayet iyi')."
+    }
+  ]
+}

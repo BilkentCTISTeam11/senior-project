@@ -9,7 +9,7 @@ import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type Pr
 import type pino from 'pino';
 import { config } from './config.js';
 import { ConversionError, fbxToGlb, gltfJsonToGlb, objToGlb } from './convert.js';
-import { promoteAsset, updateAsset } from './db.js';
+import { assertObjectAssetTarget, promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
 import { issueReason } from './reason.js';
@@ -53,6 +53,8 @@ export async function tryBuildMobileDerivative(
 }
 
 export async function handleJob(job: AssetJob, log: pino.Logger): Promise<AssetJobResult> {
+  // Outside branch failure catches: an invalid queued tuple must not mark another asset FAILED.
+  await assertObjectAssetTarget(job.assetId, job.productId);
   switch (job.type) {
     case 'process-asset':
       return processAsset(job, log);

@@ -150,7 +150,12 @@ describe('design sharing', () => {
       .get(`${path}/designs/${designId}`)
       .set(bearer(a.accessToken))
       .expect(200);
-    expect(res.body.design.cost).toEqual(owned.body.cost);
+    // The owner's own view also tells which vendors take inquiries (CV2-05g); a shared view never carries that flag.
+    const ownedCost = {
+      ...owned.body.cost,
+      vendors: owned.body.cost.vendors.map(({ acceptsInquiries: _accepts, ...vendor }: Record<string, unknown>) => vendor),
+    };
+    expect(res.body.design.cost).toEqual(ownedCost);
     await t
       .http()
       .patch(`${path}/designs/${designId}`)
@@ -218,6 +223,23 @@ describe('design sharing', () => {
       await t.prisma.product.delete({ where: { id: draft.id } });
       await t.prisma.vendorProfile.delete({ where: { id: vendor.id } });
     }
+  });
+
+  it('drops a taken-down product from an already shared link until it is restored', async () => {
+    const s = await share();
+    const before = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+    expect(before.body.products.map((p: { id: string }) => p.id)).toContain(productId);
+    await t.prisma.product.update({ where: { id: productId }, data: { takenDownAt: new Date(), takedownReason: 'sharing e2e' } });
+    try {
+      const down = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      expect(down.body.products.map((p: { id: string }) => p.id)).not.toContain(productId);
+      expect(down.body.design.scene.items.map((i: { productId: string }) => i.productId)).not.toContain(productId);
+      expect(down.body.design.cost.lines.map((line: { productId: string }) => line.productId)).not.toContain(productId);
+    } finally {
+      await t.prisma.product.update({ where: { id: productId }, data: { takenDownAt: null, takedownReason: null } });
+    }
+    const after = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+    expect(after.body.products.map((p: { id: string }) => p.id)).toContain(productId);
   });
 
   it('uses the same 404 body for revoked, expired, unknown and deleted-design shares', async () => {

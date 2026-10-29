@@ -109,7 +109,7 @@ a migration that dropped or renamed something needs a database restore (section 
 ## 4. First data on a fresh server
 
 A deploy only runs migrations. They create the categories, placement rules and policies, but **no plan definitions**: until
-they exist, sign-up answers 500 `No default END_USER plan seeded`.
+they exist, sign-up answers 500 `No default END_USER plan seeded` and the catalogue importer refuses to run.
 
 ### 4.1 Bootstrap (required, safe for the live database)
 
@@ -123,7 +123,8 @@ It upserts the plan definitions (create-only) and the room templates (database r
 with `--create-admin`, and then `ADMIN_EMAIL` and `ADMIN_PASSWORD` must both be set in the environment the running
 container was created with (`exec` does not see later edits of `infra/.env.production`); without the flag they are
 ignored. The bootstrap refuses `admin12345`, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
-demo users, no R2. Safe to re-run. From a development machine the same code is
+demo users, no R2. Safe to re-run. Details, expected output and checks:
+[CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md) step 2.1. From a development machine the same code is
 `pnpm --filter @keyif/api seed:bootstrap --expect-database <name>` with `DATABASE_URL` pointing at the target.
 
 ### 4.2 Legacy demo seed (**wrong for the live database; do not run**)
@@ -131,7 +132,8 @@ demo users, no R2. Safe to re-run. From a development machine the same code is
 `pnpm seed` is the development seed. Against `renoda.app` it would create the admin with the default credentials unless
 `ADMIN_*` are set, the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with the public password `vendor12345`
 (`seed/catalog.json`; `m.renoda.app` is reachable without Access) and the legacy demo products, and upload their files to
-R2. The owner has decided those vendors and products do not go live, so run 4.1 only. The earlier instructions here (SSH tunnel to `127.0.0.1:5433` plus `pnpm seed` and
+R2. The owner has decided those vendors and products go away, so live gets the real catalogue only through the importer
+(runbook sections 3 to 5), after 4.1. The earlier instructions here (SSH tunnel to `127.0.0.1:5433` plus `pnpm seed` and
 `mobile:backfill`) are withdrawn for live; keep `pnpm seed` for local and throwaway databases.
 
 ## 5. Running it
@@ -157,6 +159,10 @@ c restart api
   c start api worker
   ```
   Try it on a scratch database first.
+- **Manual backup and the catalogue importer**: before a deploy that migrates data, or a catalogue import, take a custom-format dump
+  (`pg_dump -Fc`, checked with `pg_restore --list` and a restore into a scratch database) and run the one-off importer through
+  `infra/catalog-import.sh`, never by typing `docker compose run` by hand. The exact commands, the surface-integrity precheck SQL and the
+  R2 steps are in [CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md).
 - **Detector training** shares the machine. Training uses the GPU and the app does not, but do not
   start a training run or a large build during a demo.
 - **Before a demo**: `c ps`, open `renoda.app` in a private window (Access code arrives by mail),

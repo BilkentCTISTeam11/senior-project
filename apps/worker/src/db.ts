@@ -2,8 +2,35 @@ import pg from 'pg';
 import { config } from './config.js';
 import type { HeightMap } from './glb.js';
 
-/** The worker touches exactly one table; plain SQL keeps it free of the API's Prisma client. */
+/** Plain pg reads authoritative product identity and writes assets; no API Prisma dependency. */
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 4 });
+
+/** Invalid queued identity is rejected without exposing storage keys or mutating asset state. */
+export class AssetTargetError extends Error {
+  readonly code = 'ASSET_TARGET_INVALID';
+
+  constructor() {
+    super('Asset target must belong to the supplied OBJECT product');
+    this.name = 'AssetTargetError';
+  }
+}
+
+interface AssetTarget { product_id: string; kind: string }
+
+function requireObjectTarget(target: AssetTarget | undefined, productId: string): void {
+  if (!target || target.product_id !== productId || target.kind !== 'OBJECT') {
+    throw new AssetTargetError();
+  }
+}
+
+/** assetId, not the separately supplied productId/kind, determines the authoritative parent. */
+export async function assertObjectAssetTarget(assetId: string, productId: string): Promise<void> {
+  const { rows } = await pool.query<AssetTarget>(`
+    SELECT a.product_id, p.kind FROM assets_3d a
+    JOIN products p ON p.id = a.product_id WHERE a.id = $1
+  `, [assetId]);
+  requireObjectTarget(rows[0], productId);
+}
 
 export interface AssetUpdate {
   status: 'CONVERTING' | 'VALIDATING' | 'ADMIN_REVIEW' | 'VALIDATED' | 'REJECTED' | 'FAILED';
@@ -50,8 +77,21 @@ export async function promoteAsset(assetId: string, productId: string): Promise<
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Serialize worker promotions of the same product before taking any target-asset lock.
+    const product = await client.query<{ kind: string }>(
+      'SELECT kind FROM products WHERE id = $1 FOR UPDATE', [productId],
+    );
+    if (product.rows[0]?.kind !== 'OBJECT') throw new AssetTargetError();
+    const target = await client.query<AssetTarget>(`
+      SELECT a.product_id, p.kind FROM assets_3d a
+      JOIN products p ON p.id = a.product_id WHERE a.id = $1 FOR UPDATE OF a
+    `, [assetId]);
+    requireObjectTarget(target.rows[0], productId);
     await client.query('UPDATE assets_3d SET is_current = false WHERE product_id = $1 AND id <> $2', [productId, assetId]);
-    await client.query('UPDATE assets_3d SET is_current = true WHERE id = $1', [assetId]);
+    const promoted = await client.query(
+      'UPDATE assets_3d SET is_current = true WHERE id = $1 AND product_id = $2', [assetId, productId],
+    );
+    if (promoted.rowCount !== 1) throw new AssetTargetError();
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK');

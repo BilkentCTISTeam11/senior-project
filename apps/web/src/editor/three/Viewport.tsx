@@ -1,3 +1,4 @@
+import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
@@ -10,6 +11,7 @@ import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
+import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
@@ -79,6 +81,8 @@ function SceneContents() {
     () => invalidate(),
     [scene, selectedId, validation, mode, structureDrafts, activeStructureId, invalidate],
   );
+  // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
+  const litIds = useLitFixtureIds(room, scene, products);
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
   const shellRoom = useMemo(
     () => (room && structureDrafts ? { ...room, structures: structureDrafts } : room),
@@ -102,6 +106,7 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SurfacePicker />
       <CaptureView />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
@@ -130,9 +135,7 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            emitsLight={
-              product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false
-            }
+            {...fixtureProps(product, fixtureOverrides.get(item.id), litIds.has(item.id))}
           />
         );
       })}

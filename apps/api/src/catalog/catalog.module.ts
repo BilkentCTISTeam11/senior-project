@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CategoriesController } from './categories.controller';
+import { CreditsController } from './credits.controller';
+import { CreditsService } from './credits.service';
 import { FavoritesController } from './favorites.controller';
 import { FavoritesService } from './favorites.service';
 import { HomeController } from './home.controller';
@@ -14,13 +16,14 @@ import { VendorsPublicController } from './vendors-public.controller';
   controllers: [
     CategoriesController,
     ProductsController,
+    CreditsController,
     VendorsPublicController,
     VendorProductsController,
     VendorSurfaceTexturesController,
     FavoritesController,
     HomeController,
   ],
-  providers: [ProductsService, FavoritesService, HomeService],
+  providers: [ProductsService, CreditsService, FavoritesService, HomeService],
   exports: [ProductsService, HomeService],
 })
 export class CatalogModule {}

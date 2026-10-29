@@ -5,6 +5,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,6 +20,7 @@ import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { type Request } from 'express';
 import sharp from 'sharp';
 import { type AuthUser } from '../auth/auth.types';
+import { isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -78,7 +80,7 @@ export class VendorModelRequestsController {
   async list(@VendorId() vendorId: string) {
     const [requests, quota] = await Promise.all([
       this.prisma.modelRequest.findMany({
-        where: { vendorId },
+        where: { vendorId, product: { kind: 'OBJECT' } },
         orderBy: { createdAt: 'desc' },
         include: { product: { select: { id: true, name: true, slug: true } } },
       }),
@@ -92,9 +94,12 @@ export class VendorModelRequestsController {
   async one(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const row = await this.prisma.modelRequest.findUnique({
       where: { id },
-      include: { product: { select: { id: true, name: true, slug: true } } },
+      include: { product: { select: { id: true, name: true, slug: true, kind: true } } },
     });
-    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'ModelRequest', method: req.method, path: req.originalUrl });
+    const owned = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'ModelRequest', method: req.method, path: req.originalUrl });
+    if (!isObjectProduct(owned.product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+    const { kind: _kind, ...product } = owned.product;
+    return { ...owned, product };
   }
 
   @Post()
@@ -125,6 +130,10 @@ export class VendorModelRequestsController {
       vendorId,
       { user, resourceType: 'Product', method: req.method, path: req.originalUrl },
     );
+    // model_requests_object_parent: a SURFACE has no 3D model to request, so it is a 400 here, never a database error.
+    if (product.kind === 'SURFACE')
+      throw new BadRequestException({ code: 'PRODUCT_KIND_UNSUPPORTED', field: 'productId', message: 'Surface materials do not have 3D models.' });
+    if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const photos = files ?? [];
     if (photos.length < MODEL_REQUEST_MIN_PHOTOS || photos.length > MODEL_REQUEST_MAX_PHOTOS) {
       throw new BadRequestException({ code: 'PHOTOS_COUNT', message: `Attach ${MODEL_REQUEST_MIN_PHOTOS}–${MODEL_REQUEST_MAX_PHOTOS} reference photos.` });

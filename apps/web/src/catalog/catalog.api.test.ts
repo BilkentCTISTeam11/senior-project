@@ -41,3 +41,18 @@ describe('anchorType query param (§10)', () => {
     expect(fromSearchParams(new URLSearchParams('q=lamba')).anchorType).toBeUndefined();
   });
 });
+
+describe('mountable / allowsAnchor query params (CV2-07b)', () => {
+  it('round-trip through the URL', () => {
+    const params = toSearchParams({ mountable: true, allowsAnchor: 'WALL', category: 'televizyon' });
+    expect(params.get('mountable')).toBe('true');
+    expect(params.get('allowsAnchor')).toBe('WALL');
+    expect(fromSearchParams(params)).toMatchObject({ mountable: true, allowsAnchor: 'WALL', category: 'televizyon' });
+  });
+
+  it('are absent when unset', () => {
+    const parsed = fromSearchParams(toSearchParams({ q: 'tv' }));
+    expect(parsed.mountable).toBeUndefined();
+    expect(parsed.allowsAnchor).toBeUndefined();
+  });
+});

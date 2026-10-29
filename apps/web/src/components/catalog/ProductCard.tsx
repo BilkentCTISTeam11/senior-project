@@ -1,4 +1,4 @@
-import { Box } from 'lucide-react';
+import { Box, BrickWall } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -40,11 +40,23 @@ export function ProductCardView({
               {t('catalog.noPhoto')}
             </div>
           )}
-          {product.has3d && (
-            <span className="absolute right-2 top-2 flex items-center gap-1 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[11px] font-semibold text-ink-50">
-              <Box className="size-3" aria-hidden /> 3D
-            </span>
-          )}
+          <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
+            {product.has3d && (
+              <span className="flex items-center gap-1 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[11px] font-semibold text-ink-50">
+                <Box className="size-3" aria-hidden /> 3D
+              </span>
+            )}
+            {product.anchorType === 'SURFACE' && (
+              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[11px]">
+                {t('catalog.surfaceBadge')}
+              </span>
+            )}
+            {product.mountable && (
+              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-700">
+                <BrickWall className="size-3" aria-hidden /> {t('catalog.mountableBadge')}
+              </span>
+            )}
+          </div>
           {product.bundleItemCount > 0 && (
             <span className="absolute bottom-2 left-2 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white">
               {t('catalog.bundleBadge', { count: product.bundleItemCount })}

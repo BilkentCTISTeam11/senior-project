@@ -11,8 +11,8 @@
  * client (the child gets no S3_* / REDIS_* variables), and records (never owns) the dev listeners 3100 / 5273.
  *
  * Proves, on a database that has only had `migrate deploy` applied (every migration SQL in order, as a fresh live DB):
- *  1. before: no plans, no users, no vendors, no products, no rooms; what migrations DO provide (placement types,
- *     policies; no categories on this branch) is recorded; system_settings and home_modules are empty;
+ *  1. before: no plans, no users, no vendors, no products, no rooms; what migrations DO provide (categories, leaves,
+ *     placement rules, placement types, policies) is recorded; system_settings and home_modules are empty;
  *  2. the bootstrap (NODE_ENV=production, placeholder ADMIN_* present but no --create-admin) exits 0, changes ONLY plan_definitions, rooms and room_openings,
  *     leaves users / vendor_profiles / products / product_images / asset3d untouched, and registration prerequisites hold
  *     (exactly one default plan per audience, vendor_free present);
@@ -37,11 +37,11 @@ const {
   symlinkSync,
   cpSync,
   existsSync,
-  readdirSync,
 } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { createRequire } = require('node:module');
 const { resolve, join } = require('node:path');
+const { readMigrationDirectories } = require('./migration-history.cjs');
 
 const apiRoot = resolve(__dirname, '..');
 const repoRoot = resolve(apiRoot, '../..');
@@ -171,9 +171,8 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     await db.connect();
     const id = (await db.query('SELECT current_database() AS db')).rows[0].db;
     if (id !== scratch) throw new Error('Unexpected connected target');
-    const migrations = readdirSync(migrationRoot, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && /^\d/.test(e.name))
-      .map((e) => e.name)
+    const migrations = readMigrationDirectories(migrationRoot)
+      .map((d) => d.name)
       .sort();
     for (const m of migrations)
       await db.query(readFileSync(join(migrationRoot, m, 'migration.sql'), 'utf8'));
@@ -214,8 +213,12 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
       before,
     );
     check(
-      'migrations provide placement types and policies (categories only come from the development seed on this branch)',
-      before.placementTypes > 0 && before.policies > 0 && before.categories === 0,
+      'migrations provide categories, leaves, placement rules, placement types and policies',
+      before.categories > 0 &&
+        before.activeLeaves > 0 &&
+        before.placementRules > 0 &&
+        before.placementTypes > 0 &&
+        before.policies > 0,
       before,
     );
 

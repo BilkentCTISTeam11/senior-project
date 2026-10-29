@@ -2,23 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
 import {
   DAYLIGHT_WHITE,
-  DEFAULT_FIXTURE_COLOR,
-  DEFAULT_FIXTURE_INTENSITY,
   exteriorLight,
-  geometricSize,
   INTERIOR_SLOTS,
   lightBudget,
   resolveExterior,
-  resolveFixtureLights,
+  type resolveFixtureLights,
   roomBounds,
   SPOT_PENUMBRA,
   type DeviceTier,
-  type FixtureDims,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { useResolvedLights } from './fixtureLights';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
@@ -50,32 +47,7 @@ export function Lights({
   const tier = forcedTier ?? sessionTier;
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
-  const fixtureProducts = useMemo(
-    () =>
-      new Map(
-        Object.values(products).map((product) => [
-          product.id,
-          {
-            productId: product.id,
-            fixtureType: product.fixtureType as FixtureDims['fixtureType'],
-            ...geometricSize(product),
-            anchorType: product.anchorType,
-          },
-        ]),
-      ),
-    [products],
-  );
-  const resolved = useMemo(
-    () =>
-      resolveFixtureLights({
-        room,
-        scene,
-        fixtures: fixtureProducts,
-        defaults: { color: DEFAULT_FIXTURE_COLOR, intensity: DEFAULT_FIXTURE_INTENSITY },
-        budget,
-      }),
-    [room, scene, fixtureProducts, budget],
-  );
+  const { resolved } = useResolvedLights(room, scene, products, tier);
   return (
     <>
       <ExteriorLight room={room} exterior={exterior} budget={budget} />

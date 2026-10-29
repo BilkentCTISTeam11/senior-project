@@ -21,3 +21,13 @@ test-results
 !**/.env.example
 **/*.log
 **/.DS_Store
+# Not used by any COPY in infra/docker/*.Dockerfile (they copy package manifests, packages/, apps/api, apps/worker, apps/web,
+# tsconfig.base.json and infra/Caddyfile): keep them out of the build context.
+docs
+tools
+seed
+# ...except the room templates (28 KB of JSON) that the production bootstrap (apps/api/src/bootstrap) writes as database rows.
+!seed/rooms
+apps/mobile
+.github
+.husky

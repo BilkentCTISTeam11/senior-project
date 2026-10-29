@@ -1,5 +1,7 @@
+import { PlacementNotice } from './PlacementNotice';
+import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -9,19 +11,17 @@ import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
-import { WalkthroughExit } from './chrome/Walkthrough';
+import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
-import { issueText } from './issues';
+import { groupIssues, issueText } from './issues';
+import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
-// The Dekorasyon section of the catalog: decoration, plus the items fixed to a wall or the ceiling
-// that dress a room — curtains, spots and LED strips (decision on ClickUp z8tj1hgkuz).
-const DECOR_CATEGORY = 'dekorasyon,perde,spot,led-serit';
 
 export function EditorShell({
   saving = false,
@@ -56,7 +56,17 @@ export function EditorShell({
   }, [store.readOnly]);
   const cost = useCostSummary();
   const validation = useEditorStore((s) => s.validation);
-  const blocks = validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [];
+  // Stacked recess-overlap BLOCKs show once per host; the recess-aware copy applies only to guests that resolve a depth.
+  const sceneItems = store.scene?.items;
+  const recessGuestIds = recessGuestIdsOf(store.scene, store.products);
+  const blocks = useMemo(
+    () =>
+      groupIssues(
+        validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [],
+        (id) => sceneItems?.find((item) => item.id === id)?.parentItemId,
+      ),
+    [validation, sceneItems],
+  );
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
@@ -71,6 +81,7 @@ export function EditorShell({
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+      <SurfacePlacementUI />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
@@ -159,6 +170,7 @@ export function EditorShell({
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+        <PlacementNotice />
         {placeNotice && (
           <Alert tone="warning" className="pointer-events-auto w-full">
             {placeNotice}
@@ -187,7 +199,7 @@ export function EditorShell({
               key={`b${k}`}
               className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
             >
-              {issueText(t, i)}
+              {issueText(t, i, recessGuestIds)}
             </p>
           ))}
         {!readOnly &&
@@ -197,7 +209,7 @@ export function EditorShell({
               key={`w${k}`}
               className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
             >
-              {issueText(t, i)}
+              {issueText(t, i, recessGuestIds)}
             </p>
           ))}
         {mode === 'ELEVATION' && store.room && (
@@ -224,18 +236,17 @@ export function EditorShell({
       {!readOnly && !walking && <ToolRail />}
       {!readOnly && !walking && store.sheet === 'catalog' && (
         <CatalogSheet
+          key={store.catalogSession}
           onClose={closeSheet}
+          branch={store.catalogBranch ?? undefined}
           mode={store.replaceItemId ? 'replace' : 'add'}
           replaceItemId={store.replaceItemId ?? undefined}
-          anchorType={
+          allowsAnchor={
             store.replaceItemId
               ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
               : undefined
           }
         />
-      )}
-      {!readOnly && !walking && store.sheet === 'decor' && (
-        <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
       )}
       {!readOnly &&
         !walking &&
@@ -267,6 +278,7 @@ export function EditorShell({
             <WalkthroughExit />
           </div>
           <WalkthroughControls />
+          <WalkthroughOverlay />
         </>
       ) : (
         <div

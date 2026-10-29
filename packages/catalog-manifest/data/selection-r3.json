@@ -1,0 +1,1242 @@
+{
+  "policy": {
+    "base": {
+      "revision": "owner-inspection-20261025T052407Z",
+      "sha256": "036484754440a8826fe5ac442d4b50b7e6a0d5481b6bc2f057f012bbae779c2f"
+    },
+    "changes": [
+      {
+        "change": "add",
+        "modelId": "B073P1RDKL",
+        "reason": "owner 2026-10-26: A reviewed as artwork, category tablo",
+        "source": "abo"
+      },
+      {
+        "change": "add",
+        "modelId": "B0754K96NT",
+        "reason": "A's replacement for B0754KHKCX (kitaplik)",
+        "source": "abo"
+      },
+      {
+        "change": "drop",
+        "modelId": "B0754KHKCX",
+        "reason": "replaced by B0754K96NT",
+        "source": "abo"
+      },
+      {
+        "change": "add",
+        "modelId": "B075HXBCKQ",
+        "reason": "owner 2026-10-26: A reviewed as artwork, category tablo",
+        "source": "abo"
+      },
+      {
+        "change": "add",
+        "modelId": "B075YLTF7Q",
+        "reason": "owner 2026-10-26: A reviewed as artwork, category tablo",
+        "source": "abo"
+      },
+      {
+        "change": "drop",
+        "modelId": "B07B4Z9BS4",
+        "reason": "owner drop",
+        "source": "abo"
+      },
+      {
+        "change": "drop",
+        "modelId": "B07WBYQQ8F",
+        "reason": "legacy failure, rejected by A",
+        "source": "abo"
+      },
+      {
+        "change": "drop",
+        "modelId": "B0857JPHNF",
+        "reason": "owner 2026-10-26: 3 other accepted tabure records exist (equivalence rule)",
+        "source": "abo"
+      },
+      {
+        "change": "add",
+        "modelId": "range-hood-island-steel-900",
+        "reason": "ceiling-origin reason gone under editor_bbox_bottom_center (CV2-05a5 1.1)",
+        "source": "renoda-fixture"
+      },
+      {
+        "change": "drop",
+        "modelId": "toaster-oven",
+        "reason": "CV2-05a7 D5: A-01 topology quarantine; separate task 05a7e",
+        "source": "renoda-sam3d"
+      }
+    ],
+    "excluded": [
+      {
+        "modelId": "builtin-oven-60",
+        "reason": "owner 2026-10-25: front built-in (CV2-09c)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "door-flat-anthracite-900x2100",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "door-flat-oak-900x2100",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "door-glazed-white-900x2100",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "door-panel2-white-900x2100",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "door-panel6-white-900x2100",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "window-pvc-balcony-900x2200",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "window-pvc-double-1200x1300",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "window-pvc-single-600x1300",
+        "reason": "owner 2026-10-25: openings (CV2-04)",
+        "source": "renoda-fixture"
+      },
+      {
+        "modelId": "roller-blind",
+        "source": "renoda-sam3d"
+      }
+    ],
+    "expectedCounts": {
+      "abo": 212,
+      "renoda-fixture": 27,
+      "renoda-sam3d": 28
+    },
+    "reason": "CV2-05a7d: A-09 final-v1 plus the CV2-05a7 supplement; 5 adds and 5 drops over the owner-inspection revision-2 base (reviewed source of truth, CV2-05a7d spec 1.2)",
+    "revision": 3
+  },
+  "records": [
+    {
+      "modelId": "B00BBDF500",
+      "source": "abo"
+    },
+    {
+      "modelId": "B00TOAN7YI",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0711Q7WK7",
+      "source": "abo"
+    },
+    {
+      "modelId": "B071NHTQ26",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07255WMBH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B072ZK887F",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P13J54",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P1RDKL",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P1YLMJ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P2WNLJ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P5KN5N",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P5KYG3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P5QKCQ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P5QKNH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P5V2G1",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P5YXDV",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P648NJ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P6DSBQ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P6DSCK",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P6HGKB",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073P6HGMH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073PB3FXD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073WHCP7H",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073WJ2J8P",
+      "source": "abo"
+    },
+    {
+      "modelId": "B073WRLNS9",
+      "source": "abo"
+    },
+    {
+      "modelId": "B074VKVP98",
+      "source": "abo"
+    },
+    {
+      "modelId": "B074VLQDJX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0754K96NT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075HWK9QT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075HXBCKQ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075QGD5HS",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075X4N51W",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075X4T472",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075X543TW",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075X5TN2K",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075YLTF7Q",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075YMQC72",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075YP3881",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075YP3BCY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075YZ8468",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075Z9S1SZ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075ZBC56V",
+      "source": "abo"
+    },
+    {
+      "modelId": "B075ZBW1QM",
+      "source": "abo"
+    },
+    {
+      "modelId": "B076VG6LF3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B078JGHZT3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B079KVML2Y",
+      "source": "abo"
+    },
+    {
+      "modelId": "B079VK52WZ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4D6M8Q",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4FZGW8",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4FZHH6",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MDDDJ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MDDJH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MH6QH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MHTP5",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4ML8SY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MN1L2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MRJ6Z",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4MSS4B",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4SC2KW",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4SCPPX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4VYKNF",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4W2PJG",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4YXNRL",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4ZM2J8",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B4ZPGWC",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B51T9VY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B7B75GF",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B7BJKBN",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B7J5BC2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B85FJD5",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B8PXMQT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B8WZQMM",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07B8XC5QS",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07BL5VTQX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07BW8MJV9",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07BW8Q18T",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07BWJCBY2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07BZB3HMH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DBCFNFR",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DBDZMX3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DBGJ4KD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DBHC39X",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DBHGZP8",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DVRLW48",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DWGTZXR",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07DYJPF4G",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07F2LW7SD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07F2M343C",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07FYHGL58",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFF11HV",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFFR1SC",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFG6JN7",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFL6W68",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFRCLMN",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFRKNBK",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFS1R5B",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFS1R7X",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFS1WDY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFWF2CX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFWLSS4",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GFWW3S8",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07GG2X2MX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07H8PQC9V",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07H8PQFS4",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07H8PWFFS",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07H8V14K5",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07H8V7P3H",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HJFY5KD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HK3F2NH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HK6B4D7",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HK8YJ69",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HSF58DN",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HSH4ZR2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HSK7YD9",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HSMVFMP",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HYYJKMC",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HZ65LLW",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07HZ8J1VF",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07J1YW3YT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07JG3ZVVZ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07JKJSTL4",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07JM1K8VL",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07JM6H88P",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07JY3BQH7",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07K7K25ZL",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07K7NYB8K",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07K7RX2KJ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07KXFJ12M",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07M66SYGT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MCBKLYT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MCCNR27",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MF1SFKD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MF1SRH5",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MF1SRM6",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MHMTFRY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MKQNY5G",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07ML7P94G",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MM5H3HX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07MQF767T",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07NLC71ZV",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07P5LN3XK",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07P5LP5MC",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07P8SV5P5",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07PHP31FB",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07PPNNCM2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07PQQRST8",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07PX3D82S",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07PYKPBY9",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QBQD99G",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QC8B6R3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QC9Y53F",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QDL46GB",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QF9QCYS",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QFRSM5D",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QGWMTDY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QHJPJFX",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QHL4LQQ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QJL791Z",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QPZJ947",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QW1JY2K",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QX2BYDH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07QY2XJ5J",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07RPZSM4W",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07RR3RFHT",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07RTZ6NBL",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07S5WD31L",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07S74K5Y9",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07SHYPZ8D",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07SQWPC7Z",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07TGC3432",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07THSQFHW",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07TMH6289",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07TN1X4D2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07TZ9BMJG",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07TZMWH8M",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07TZRLNFV",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07XZL627D",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07Y2C57KD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07YBHC881",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07YF1TNL7",
+      "source": "abo"
+    },
+    {
+      "modelId": "B07YM1FJ1M",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0824F9LLQ",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0824FB4VG",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0824FB7WR",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0825CXG8H",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0825CXG9G",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0825D7RYW",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0825D873D",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0825D8BP7",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082DPTNDH",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082DPXR2Z",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082JHMPP2",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082JHXMJL",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082MY2MX3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082SVPLZY",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082VLZZ3Y",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082XLFFCG",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082XLMW6G",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082XLN2ZK",
+      "source": "abo"
+    },
+    {
+      "modelId": "B082XLWY2S",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0831PZJ8X",
+      "source": "abo"
+    },
+    {
+      "modelId": "B083YFR99M",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0842HCSF6",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0842L95PD",
+      "source": "abo"
+    },
+    {
+      "modelId": "B084HV7BC3",
+      "source": "abo"
+    },
+    {
+      "modelId": "B084MXXPK9",
+      "source": "abo"
+    },
+    {
+      "modelId": "B084T7BP46",
+      "source": "abo"
+    },
+    {
+      "modelId": "B084T7TZDK",
+      "source": "abo"
+    },
+    {
+      "modelId": "B086R3LP8H",
+      "source": "abo"
+    },
+    {
+      "modelId": "B086TG9Q4V",
+      "source": "abo"
+    },
+    {
+      "modelId": "B08B8TV5PR",
+      "source": "abo"
+    },
+    {
+      "modelId": "B08DW41H2G",
+      "source": "abo"
+    },
+    {
+      "modelId": "combi-boiler-24kw",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "hob-ceramic-60",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "hob-gas-60",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "kitchen-base-oak-800",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "kitchen-base-white-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "kitchen-tall-anthracite-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "kitchen-tall-white-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "kitchen-wall-gloss-800",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "kitchen-wall-white-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t11-450x1000",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t11-600x600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t22-600x1000",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t22-600x1200",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t22-600x1400",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t22-600x1600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t22-600x600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "panel-radiator-t22-600x800",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "range-hood-chimney-black-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "range-hood-chimney-steel-900",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "range-hood-island-steel-900",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "range-hood-slim-steel-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "shower-corner-800x800",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "shower-corner-900x900",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "towel-radiator-chrome-500x1200",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "towel-radiator-white-500x800",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "water-heater-50l",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "water-heater-80l",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "basin-countertop-rect",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "basin-pedestal",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "bathtub-corner",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "bathtub-corner-jet",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "bin-steel-50l",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "coffee-machine-espresso",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "coffee-maker-drip",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "cooker-freestanding-white",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "dishwasher-60",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fan-tower",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "faucet-basin",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fridge-combi",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fridge-french-door",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fridge-mini",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fridge-side-by-side",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fridge-single-door",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "fridge-top-freezer",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "hob-ceramic-77",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "hob-induction-portable",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "microwave-grill-25l",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "microwave-solo-20l",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "split-ac-indoor",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "toilet-close-coupled",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "toilet-modern",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "tv-40-stand",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "washer-front-white",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "washer-top-load",
+      "source": "renoda-sam3d"
+    },
+    {
+      "modelId": "water-heater-instant-3l",
+      "source": "renoda-sam3d"
+    }
+  ],
+  "revision": "r3-a09-final-plus-05a7",
+  "schemaVersion": 1,
+  "sourceArtifacts": [
+    {
+      "kind": "source_list",
+      "path": "abo-mapped.json",
+      "sha256": "0cfd7fb1154101e6a4500e1bae71fdafc9f657ea35c9741bd1f203b5f4492da6"
+    },
+    {
+      "kind": "source_list",
+      "path": "abo-families.json",
+      "sha256": "9c937870a06b6b4514bc6a2fa18e71b3fb62a344c79cf74b2e5228de01e462ec"
+    },
+    {
+      "kind": "source_list",
+      "path": "seed-curated-abo.json",
+      "sha256": "7bc36e98c86ae7b898529116af50d0fdd5783f0788142756a47b1e35108ad4b9"
+    },
+    {
+      "kind": "source_list",
+      "path": "sam3d-sources.json",
+      "sha256": "6cc84520aab100ee65805bbf373855a6d6a5db389d1940a9d1e7d3ccdf86e79a"
+    },
+    {
+      "kind": "taxonomy",
+      "path": "catalog.json",
+      "sha256": "462385fdc50af587a824499572eb18b575832ea20f4f2082a0c13158f8d30cc3"
+    },
+    {
+      "kind": "taxonomy",
+      "path": "category-roles.json",
+      "sha256": "b7bfdd208608fc372193667d3b9544a22a2cb3e7578e21825862b57decf25f5b"
+    },
+    {
+      "kind": "source_list",
+      "path": "fixture-sources.json",
+      "sha256": "071f4d4d80edd5f21b6d0cb1bef63865baaa6093d07aa01b0874089664c22e3e"
+    },
+    {
+      "kind": "source_list",
+      "path": "fixture-fixes.json",
+      "sha256": "0b78d2bd49389a99701fecaf62633caeae59a5a55bb0bd458c74b2bde6029c16"
+    }
+  ]
+}

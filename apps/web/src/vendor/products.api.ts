@@ -162,6 +162,10 @@ export interface VendorAsset {
   boundsDepth: number | null;
   boundsHeight: number | null;
   reviewedAt: string | null;
+  /** CV2-09a1: revision for the recess edit and the raw moderated fields. */
+  updatedAt: string;
+  recessDepth: number | null;
+  recessShape: string | null;
   version: number;
   status: AssetStatus;
   rejectionReason: string | null;
@@ -291,7 +295,7 @@ export function useDeleteImage() {
   );
 }
 
-const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
+export const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
 
 export function useVendorAssets(productId: string | undefined) {
   return useQuery({

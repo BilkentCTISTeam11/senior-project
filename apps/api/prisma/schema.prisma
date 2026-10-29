@@ -65,6 +65,8 @@ model User {
   adminMember   AdminMember?
   messageReports MessageReport[] @relation("MessageReportReporter")
 
+  catalogImportVendor CatalogImportVendor?
+
   @@map("users")
 }
 
@@ -301,6 +303,8 @@ model VendorProfile {
   aiUsage      VendorAiUsage[]
   documents    VendorDocument[]
 
+  catalogImportVendor CatalogImportVendor?
+
   @@index([status])
   @@map("vendor_profiles")
 }
@@ -359,12 +363,29 @@ model StoreLocation {
 
 // ───────────────────────────── Catalog (CAT / VND / AST) ─────────────────────────────
 
+enum RoomType {
+  LIVING
+  DINING
+  KITCHEN
+  BEDROOM
+  KIDS
+  BATHROOM
+  WC
+  HALLWAY
+  STUDY
+  LAUNDRY
+  OUTDOOR
+  OFFICE
+  RETAIL
+}
+
 model Category {
   id        String  @id @default(uuid(7))
   parentId  String? @map("parent_id")
   name      String
   /// English name (taxonomy is translated; vendor content is not). Null falls back to `name`.
   nameEn    String? @map("name_en")
+  roomTypes RoomType[] @default([]) @map("room_types")
   slug      String  @unique
   depth     Int     @default(0) // 0..2 (FR-CAT-01: three levels)
   sortOrder Int     @default(0) @map("sort_order")
@@ -432,6 +453,11 @@ model CategoryPlacementRule {
   defaultAnchor  AnchorType   @map("default_anchor")
   defaultFixture FixtureType  @default(NONE) @map("default_fixture")
   allowedAnchors AnchorType[] @map("allowed_anchors")
+  carriesItems   Boolean      @default(false) @map("carries_items")
+  /// CV2-09a1: null = no category fallback; a positive depth (metres, 0 < d <= 1.5) is the fallback for authored RECTANGLE assets.
+  defaultRecessDepth Float?   @map("default_recess_depth")
+  /// CV2-09a1: may host recessed guests; independent of carriesItems.
+  acceptsRecessed    Boolean  @default(false) @map("accepts_recessed")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -563,6 +589,8 @@ model Product {
   price        Decimal       @db.Decimal(12, 2)
   currency     String        @default("TRY")
   /// Dimensions in metres (CON-07). Fixed per product; variants share them (FR-VND-06).
+  /// For a SURFACE product these are placeholders (1 x 1 x 0.01); the real tile size is the spec's repeat_width/height
+  /// (CV2-03r). products_dims_positive_finite requires positive finite values for every row.
   width        Float
   depth        Float
   height       Float
@@ -609,6 +637,8 @@ model Product {
   takedownReason   String?   @map("takedown_reason")
   takenDownById    String?   @map("taken_down_by_id")
 
+  /// Identity, immutable after creation (products_kind_immutable, CV2-03r). OBJECT is the placeable catalogue item;
+  /// SURFACE is a finish sold per area or litre and has exactly one `surface` spec (deferred consistency trigger).
   kind ProductKind @default(OBJECT)
   surface ProductSurfaceSpec?
   opening ProductOpeningSpec?
@@ -629,6 +659,7 @@ model Product {
   bundleMembers   BundleMember[]     @relation("BundleMembers")
   /// The bundles this product is a member of.
   memberOfBundles BundleMember[]     @relation("MemberOfBundles")
+  catalogSourceProduct CatalogSourceProduct?
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -711,6 +742,8 @@ model ProductImage {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  catalogSourceImage CatalogSourceImage?
+
   @@index([productId, sortOrder])
   @@map("product_images")
 }
@@ -758,6 +791,10 @@ model Asset3D {
   boundsDepth      Float?            @map("bounds_depth")
   boundsHeight     Float?            @map("bounds_height")
   heightMap        Json?             @map("height_map")
+  /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
+  recessDepth      Float?            @map("recess_depth")
+  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  recessShape      String?           @map("recess_shape")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")
@@ -769,6 +806,8 @@ model Asset3D {
   updatedAt        DateTime          @updatedAt @map("updated_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  catalogSourceModel CatalogSourceModel?
 
   @@index([productId, isCurrent])
   @@index([status])
@@ -1550,4 +1589,114 @@ model VendorAiUsage {
 
   @@index([vendorId, createdAt])
   @@map("vendor_ai_usage")
+}
+
+/// CV2-05b-2: provenance of catalogue rows written by the seed importer.
+/// Batches are kept after rollback (status ROLLED_BACK) so every RESTRICT FK stays answerable.
+model CatalogImportBatch {
+  id              String    @id
+  kind            String
+  status          String
+  profile         String
+  toolCommit      String    @map("tool_commit")
+  planSha256      String    @map("plan_sha256")
+  uploadPlanSha256 String   @map("upload_plan_sha256")
+  manifestsSha256 String    @map("manifests_sha256")
+  registrySha256  String    @map("registry_sha256")
+  reportSha256    String    @map("report_sha256")
+  selectionSha256 String    @map("selection_sha256")
+  metadataSha256  String?   @map("metadata_sha256")
+  counts          Json
+  refBatchId      String?   @map("ref_batch_id")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  rolledBackAt    DateTime? @map("rolled_back_at") @db.Timestamptz
+
+  refBatch CatalogImportBatch?  @relation("ImportBatchRef", fields: [refBatchId], references: [id], onDelete: Restrict)
+  children CatalogImportBatch[] @relation("ImportBatchRef")
+  vendors  CatalogImportVendor[]
+  products CatalogSourceProduct[]
+  models   CatalogSourceModel[]
+
+  @@map("catalog_import_batches")
+}
+
+model CatalogImportVendor {
+  id              String   @id
+  batchId         String   @map("batch_id")
+  slug            String   @unique
+  userId          String   @unique @map("user_id")
+  vendorProfileId String   @unique @map("vendor_profile_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  batch  CatalogImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  user   User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  vendor VendorProfile      @relation(fields: [vendorProfileId], references: [id], onDelete: Restrict)
+
+  @@map("catalog_import_vendors")
+}
+
+model CatalogSourceProduct {
+  id                String  @id
+  batchId           String  @map("batch_id")
+  source            String
+  productKey        String  @map("product_key")
+  familyOriginalKey String? @map("family_original_key")
+  productId         String  @unique @map("product_id")
+
+  batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  models  CatalogSourceModel[]
+
+  @@unique([source, productKey])
+  @@index([batchId], map: "catalog_source_products_batch_idx")
+  @@map("catalog_source_products")
+}
+
+model CatalogSourceModel {
+  id              String  @id
+  batchId         String  @map("batch_id")
+  sourceProductId String  @map("source_product_id")
+  modelKey        String  @unique @map("model_key")
+  upstreamItemId  String? @map("upstream_item_id")
+  assetId         String  @unique @map("asset_id")
+  categorySlug    String  @map("category_slug")
+  mount           String
+  recordSha256    String  @map("record_sha256")
+  /// Always NULL for rows written by 05b (R2-4): the un-debranded source name stays out of the repo.
+  privateName     String? @map("private_name")
+  licence         Json
+  attribution     String
+  licenceId       String  @map("licence_id")
+  licenceUrl      String  @map("licence_url")
+  author          String
+  changes         String
+  photoProvenance Json?   @map("photo_provenance")
+  scaleEvidence   String  @map("scale_evidence")
+  derivation      Json
+
+  batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  sourceProduct CatalogSourceProduct @relation(fields: [sourceProductId], references: [id], onDelete: Restrict)
+  asset         Asset3D              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  images        CatalogSourceImage[]
+
+  @@index([batchId], map: "catalog_source_models_batch_idx")
+  @@map("catalog_source_models")
+}
+
+model CatalogSourceImage {
+  id             String @id
+  sourceModelId  String @map("source_model_id")
+  sha256         String
+  role           String
+  productImageId String @unique @map("product_image_id")
+  licence        Json
+  author         String
+  sourceUrl      String @map("source_url")
+  changes        String
+
+  sourceModel CatalogSourceModel @relation(fields: [sourceModelId], references: [id], onDelete: Restrict)
+  image       ProductImage       @relation(fields: [productImageId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceModelId, sha256])
+  @@map("catalog_source_images")
 }

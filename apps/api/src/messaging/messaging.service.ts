@@ -1,3 +1,4 @@
+import { publicContactPrefs } from '../catalog/contact-prefs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
@@ -84,6 +85,14 @@ export class MessagingService {
       include: { user: { select: { email: true } } },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
+    // CV2-05g / F15: a vendor who switched inquiries off (or nobody serves yet, e.g. an imported catalogue
+    // vendor) takes no new inquiry thread (product or design), whatever client or deep link asked. Existing threads, product questions
+    // and reviews never pass through here.
+    if (!publicContactPrefs(vendor.contactPrefs).inquiry)
+      throw new ConflictException({
+        code: 'INQUIRY_DISABLED',
+        message: 'This vendor is not taking inquiries.',
+      });
 
     const attachment = input.designId
       ? await this.designAttachment(user.id, input.designId, vendorId)

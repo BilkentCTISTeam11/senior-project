@@ -18,6 +18,15 @@
         ],
         "type": "object"
       },
+      "AnchorType": {
+        "enum": [
+          "FLOOR",
+          "WALL",
+          "CEILING",
+          "SURFACE"
+        ],
+        "type": "string"
+      },
       "AnswerDto": {
         "properties": {
           "body": {
@@ -89,6 +98,15 @@
         ],
         "type": "object"
       },
+      "ApproveAssetDto": {
+        "properties": {
+          "expectedUpdatedAt": {
+            "description": "updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ApproveCampaignDto": {
         "properties": {
           "note": {
@@ -98,6 +116,72 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AssetRecessDto": {
+        "properties": {
+          "expectedUpdatedAt": {
+            "description": "updatedAt of the version as loaded; a stale value is refused with 409.",
+            "type": "string"
+          },
+          "recessDepth": {
+            "description": "Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
+            "maximum": 1.5,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; omitted preserves the stored value.",
+            "enum": [
+              "RECTANGLE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "recessDepth",
+          "expectedUpdatedAt"
+        ],
+        "type": "object"
+      },
+      "AssetRecessResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recessDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "updatedAt",
+          "recessDepth",
+          "recessShape"
+        ],
         "type": "object"
       },
       "AssetVersionResponse": {
@@ -192,6 +276,20 @@
               "null"
             ]
           },
+          "recessDepth": {
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tier": {
             "enum": [
               "TIER1_TEAM",
@@ -213,7 +311,9 @@
           "heightMap",
           "boundsWidth",
           "boundsDepth",
-          "boundsHeight"
+          "boundsHeight",
+          "recessDepth",
+          "recessShape"
         ],
         "type": "object"
       },
@@ -337,6 +437,40 @@
         ],
         "type": "object"
       },
+      "CatalogCreditsResponse": {
+        "properties": {
+          "groups": {
+            "description": "Licence summary over the whole public catalogue.",
+            "items": {
+              "$ref": "#/components/schemas/CreditGroupResponse"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreditItemResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "groups",
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object"
+      },
       "CategoryParentResponse": {
         "properties": {
           "name": {
@@ -378,6 +512,12 @@
           "productCount": {
             "type": "number"
           },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
+          },
           "slug": {
             "type": "string"
           }
@@ -387,6 +527,7 @@
           "name",
           "nameEn",
           "slug",
+          "roomTypes",
           "depth",
           "productCount",
           "children"
@@ -467,6 +608,26 @@
         ],
         "type": "object"
       },
+      "ContactPrefsResponse": {
+        "properties": {
+          "directions": {
+            "type": "boolean"
+          },
+          "inquiry": {
+            "description": "false hides the \"ask the vendor\" action (the vendor has switched inquiries off).",
+            "type": "boolean"
+          },
+          "website": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inquiry",
+          "directions",
+          "website"
+        ],
+        "type": "object"
+      },
       "CostResponse": {
         "properties": {
           "currency": {
@@ -539,6 +700,12 @@
               "object",
               "null"
             ]
+          },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
           },
           "slug": {
             "description": "Generated from the name when omitted",
@@ -1190,6 +1357,140 @@
         },
         "type": "object"
       },
+      "CreditGroupResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productCount": {
+            "description": "Publicly visible products under this credit.",
+            "type": "number"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "productCount"
+        ],
+        "type": "object"
+      },
+      "CreditItemResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "description": "\"unmodified\" or a description of the changes made to the original.",
+            "type": "string"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratorCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Generated models: the credited source photograph (never published)."
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "changes",
+          "sourceUrl",
+          "generator",
+          "photo",
+          "productSlug",
+          "productName"
+        ],
+        "type": "object"
+      },
+      "CreditSource": {
+        "enum": [
+          "abo",
+          "renoda-fixture",
+          "renoda-sam3d"
+        ],
+        "type": "string"
+      },
       "DecideDto": {
         "properties": {
           "decision": {
@@ -1613,6 +1914,25 @@
         ],
         "type": "object"
       },
+      "GeneratorCreditResponse": {
+        "properties": {
+          "name": {
+            "description": "Generator endpoint or tool name.",
+            "type": "string"
+          },
+          "termsUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "termsUrl"
+        ],
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -1629,6 +1949,52 @@
         "required": [
           "status",
           "time"
+        ],
+        "type": "object"
+      },
+      "ImageCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "sourceUrl",
+          "changes"
         ],
         "type": "object"
       },
@@ -2661,6 +3027,87 @@
         ],
         "type": "object"
       },
+      "ModelCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "description": "\"unmodified\" or a description of the changes made to the original.",
+            "type": "string"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratorCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageCreditResponse"
+            },
+            "type": "array"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Generated models: the credited source photograph (never published)."
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "changes",
+          "sourceUrl",
+          "generator",
+          "photo",
+          "images"
+        ],
+        "type": "object"
+      },
       "ModerationNoteDto": {
         "properties": {
           "note": {
@@ -2880,6 +3327,43 @@
         },
         "type": "object"
       },
+      "PhotoCreditResponse": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "author",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "sourceUrl",
+          "changes"
+        ],
+        "type": "object"
+      },
       "PlanLimitsDto": {
         "properties": {
           "aiAllowance": {
@@ -3049,14 +3533,21 @@
       },
       "ProductBatchResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "asset": {
             "anyOf": [
@@ -3077,11 +3568,25 @@
           "available": {
             "type": "boolean"
           },
+          "carriesItems": {
+            "type": "boolean"
+          },
           "categorySlug": {
             "type": "string"
           },
           "currency": {
             "type": "string"
+          },
+          "currentValidatedAsset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
           "depth": {
             "type": "number"
@@ -3112,6 +3617,9 @@
             ],
             "type": "string"
           },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -3126,6 +3634,26 @@
             ]
           },
           "price": {
+            "type": "number"
+          },
+          "recessEligible": {
+            "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
+            "type": "boolean"
+          },
+          "recessPlacementReason": {
+            "description": "Why a requested recess is unusable; null for ordinary or valid.",
+            "enum": [
+              "recess-depth",
+              "recess-shape",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedRecessDepth": {
+            "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
             "type": "number"
           },
           "slug": {
@@ -3173,6 +3701,14 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
+          "carriesItems",
+          "acceptsRecessed",
+          "resolvedRecessDepth",
+          "recessEligible",
+          "recessPlacementReason",
+          "currentValidatedAsset",
           "fixtureType",
           "categorySlug",
           "thumbnailUrl",
@@ -3186,20 +3722,30 @@
       },
       "ProductCardResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "averageScore": {
             "type": "number"
           },
           "bundleItemCount": {
             "type": "number"
+          },
+          "carriesItems": {
+            "type": "boolean"
           },
           "category": {
             "$ref": "#/components/schemas/ProductCategoryResponse"
@@ -3228,6 +3774,16 @@
           "isBundle": {
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -3254,6 +3810,7 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "slug",
           "name",
@@ -3263,6 +3820,10 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
+          "carriesItems",
+          "acceptsRecessed",
           "thumbnailUrl",
           "images",
           "has3d",
@@ -3291,6 +3852,29 @@
           "id",
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProductCreditsResponse": {
+        "properties": {
+          "models": {
+            "description": "Empty for products without import provenance.",
+            "items": {
+              "$ref": "#/components/schemas/ModelCreditResponse"
+            },
+            "type": "array"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productSlug",
+          "productName",
+          "models"
         ],
         "type": "object"
       },
@@ -3371,6 +3955,20 @@
               "null"
             ]
           },
+          "recessDepth": {
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "thumbnailUrl": {
             "type": [
               "string",
@@ -3411,6 +4009,8 @@
           "boundsWidth",
           "boundsDepth",
           "boundsHeight",
+          "recessDepth",
+          "recessShape",
           "usdzUrl",
           "thumbnailUrl",
           "triangleCount"
@@ -3478,14 +4078,21 @@
       },
       "ProductDetailResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "asset": {
             "anyOf": [
@@ -3500,6 +4107,9 @@
           "averageScore": {
             "type": "number"
           },
+          "carriesItems": {
+            "type": "boolean"
+          },
           "category": {
             "$ref": "#/components/schemas/ProductDetailCategoryResponse"
           },
@@ -3511,6 +4121,17 @@
           },
           "currency": {
             "type": "string"
+          },
+          "currentValidatedAsset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
           "depth": {
             "type": "number"
@@ -3562,6 +4183,9 @@
             },
             "type": "array"
           },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -3582,6 +4206,26 @@
             "type": "array"
           },
           "price": {
+            "type": "number"
+          },
+          "recessEligible": {
+            "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
+            "type": "boolean"
+          },
+          "recessPlacementReason": {
+            "description": "Why a requested recess is unusable; null for ordinary or valid.",
+            "enum": [
+              "recess-depth",
+              "recess-shape",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedRecessDepth": {
+            "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
             "type": "number"
           },
           "reviewCount": {
@@ -3633,6 +4277,14 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
+          "carriesItems",
+          "acceptsRecessed",
+          "resolvedRecessDepth",
+          "recessEligible",
+          "recessPlacementReason",
+          "currentValidatedAsset",
           "fixtureType",
           "materials",
           "colours",
@@ -3701,6 +4353,9 @@
           "companyName": {
             "type": "string"
           },
+          "contactPrefs": {
+            "$ref": "#/components/schemas/ContactPrefsResponse"
+          },
           "description": {
             "type": [
               "string",
@@ -3737,6 +4392,7 @@
           "websiteUrl",
           "averageRating",
           "ratingCount",
+          "contactPrefs",
           "locations"
         ],
         "type": "object"
@@ -4629,6 +5285,24 @@
         ],
         "type": "object"
       },
+      "RoomType": {
+        "enum": [
+          "LIVING",
+          "DINING",
+          "KITCHEN",
+          "BEDROOM",
+          "KIDS",
+          "BATHROOM",
+          "WC",
+          "HALLWAY",
+          "STUDY",
+          "LAUNDRY",
+          "OUTDOOR",
+          "OFFICE",
+          "RETAIL"
+        ],
+        "type": "string"
+      },
       "RouteDto": {
         "properties": {
           "routed": {
@@ -4642,6 +5316,10 @@
       },
       "RuleDto": {
         "properties": {
+          "acceptsRecessed": {
+            "description": "CV2-09a1: the category may host recessed guests. Omitted preserves.",
+            "type": "boolean"
+          },
           "allowedAnchors": {
             "items": {
               "enum": [
@@ -4653,6 +5331,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "carriesItems": {
+            "type": "boolean"
           },
           "defaultAnchor": {
             "enum": [
@@ -4675,6 +5356,18 @@
               "TABLE_LAMP",
               "SCONCE"
             ],
+            "type": "string"
+          },
+          "defaultRecessDepth": {
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.",
+            "maximum": 1.5,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "expectedUpdatedAt": {
+            "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
             "type": "string"
           }
         },
@@ -5333,6 +6026,12 @@
               "object",
               "null"
             ]
+          },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
           },
           "slug": {
             "description": "Generated from the name when omitted",
@@ -7043,6 +7742,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveAssetDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -7054,6 +7763,52 @@
           }
         ],
         "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/placement": {
+      "patch": {
+        "operationId": "AdminAssetsController_setPlacement_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetRecessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRecessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the recess depth/shape of a version under review or validated, with a transactional before/after audit (CV2-09a1)",
         "tags": [
           "admin"
         ]
@@ -11777,6 +12532,68 @@
         ]
       }
     },
+    "/api/v1/credits": {
+      "get": {
+        "operationId": "CreditsController_catalog_v1",
+        "parameters": [
+          {
+            "description": "Only credits of one catalogue source.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CreditSource"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Licence summary and credits of every public product with import provenance (paged)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/designs": {
       "get": {
         "operationId": "DesignsController_list_v1",
@@ -12975,6 +13792,15 @@
             }
           },
           {
+            "description": "Effective category room type",
+            "in": "query",
+            "name": "roomType",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RoomType"
+            }
+          },
+          {
             "in": "query",
             "name": "priceMin",
             "required": false,
@@ -13057,13 +13883,25 @@
             "name": "anchorType",
             "required": false,
             "schema": {
-              "enum": [
-                "FLOOR",
-                "WALL",
-                "CEILING",
-                "SURFACE"
-              ],
-              "type": "string"
+              "$ref": "#/components/schemas/AnchorType"
+            }
+          },
+          {
+            "description": "CV2-07a: true = products the user may put on a wall or on the floor/a surface (bundles never); false = all others",
+            "in": "query",
+            "name": "mountable",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Products whose effective anchors (category rule + own anchor) include this one",
+            "in": "query",
+            "name": "allowsAnchor",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AnchorType"
             }
           },
           {
@@ -13401,6 +14239,57 @@
           }
         },
         "summary": "Product detail (FR-CAT-03)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/{slug}/credits": {
+      "get": {
+        "operationId": "CreditsController_forProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Model, generator and photo credits of a public product (empty for products without provenance)",
         "tags": [
           "catalog"
         ]
@@ -16028,6 +16917,60 @@
           }
         ],
         "summary": "Use an older validated version as the current model (FR-AST-07)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/placement": {
+      "patch": {
+        "operationId": "VendorAssetsController_setPlacement_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetRecessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRecessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only",
         "tags": [
           "vendor"
         ]

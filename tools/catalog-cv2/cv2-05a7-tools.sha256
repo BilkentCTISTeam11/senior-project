@@ -1,0 +1,17 @@
+# CV2-05a7a reviewed upload pins. List digest is recorded in CV2-05a7-validation.md.
+# render-room-cv2.py is the separately reviewed 05a7a2 renderer.
+# This file cannot list its own hash; R0/R1 pin that digest externally.
+1240866e58a632b971e097dbff74145b986fbfa0676c94184e28499e84a03012  CV2-05a5-final-manifest-adapter.md
+bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2  CV2-05a6-sam-equivalents.json
+f51e38193e63c53ba6f5a1b08a15da7748701566981ee21cb44bc97fe940556f  build-a09-final-manifest.py
+4099e354749135d148d09a18fd9f3f34a0ca573925cff1f05d4c86ab7c4f91b0  build-cv2-05a7-supplement.py
+67fe5ed4ead0395e795963f38a638310b1b5eb66bd5a3aaa3d13afa70eb974fc  cv2-05a7-base-expectations.json
+db7e2ca435015ad4a77ef381766ef6784c5056b1f5525ae85086e5ba2f6364c0  decode-evidence.mjs
+dbf07c092e20c27a0c8838511488b38e69cf269a117a847654e28b88d0c5f715  fit-explicit-scale.mjs
+4fe5df0f7eb3d40c4bbf6bf6ae3da1efb0345428f126511457c5e722c83fd946  fit-nominal.mjs
+5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84  keyif-a01-runtime.json
+bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3  normalize-origin.mjs
+88f293c08503083714cba55730f5f5198be3c936bf8eab990cb6b13b67a71d90  prepare.mjs
+2000ff641369e6cddadaefb16741ccfedcf908a51c5dfe4e85e2f28122f64632  render-evidence.py
+ca016e2dd7f869b04bf8dc944e2c8be94a2686e79e77c822bd0636ec0ec8dcf8  run-cv2-05a7.py
+0366b98cc9a3ba8ece5c807d975c74a23a017023720be7d64fc443341b22c0ce  render-room-cv2.py

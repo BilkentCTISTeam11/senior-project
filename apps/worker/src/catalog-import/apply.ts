@@ -1,0 +1,443 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { argon2id } from 'hash-wasm';
+import type pg from 'pg';
+import { sha256, stableJson } from '@keyif/catalog-manifest';
+import {
+  HeightMapSchema,
+  planSeedImport,
+  planSourceOf,
+  uuid5,
+  type PlanInput,
+  type PlanSource,
+} from '@keyif/catalog-manifest/seed-import';
+import type { ImportTarget } from './profile.js';
+import { requireVendorFreePlan, scopeOfSource, snapshot } from './snapshot.js';
+/**
+ * Review m9 (owner decision 2026-10-28): the importer vendors get a password hash of a secret that exists only inside
+ * this function: 32 bytes from `crypto.randomBytes`, hashed with the API's own argon2id scheme (same parameters and
+ * encoding as `apps/api/src/auth/password.ts`, so `verifyPassword` accepts the format), never returned, logged or
+ * stored. Nobody can log in until a person is bound through the vendor flow. One fresh hash per vendor per apply.
+ */
+export async function randomUnusablePasswordHash(): Promise<string> {
+  return argon2id({
+    password: randomBytes(32).toString('hex'),
+    salt: randomBytes(16),
+    parallelism: 4,
+    iterations: 3,
+    memorySize: 65536,
+    hashLength: 32,
+    outputType: 'encoded',
+  });
+}
+export interface StagedRecord {
+  heightMap: unknown;
+  mobile: { sha256: string; bytes: number };
+}
+export type HeadVerifier = (input: {
+  url: string;
+  key: string;
+  bytes: number;
+}) => Promise<{ status: number; bytes: number }>;
+export interface ApplyInput {
+  plan: PlanInput;
+  target: ImportTarget;
+  planSha256: string;
+  yes: boolean;
+  toolCommit: string;
+  /** Bundle-path stage output; omitted for committed metadata, which carries it (`local-seed`). */
+  staged?: Readonly<Record<string, StagedRecord>>;
+  verifyPublicObject?: HeadVerifier;
+}
+export const INSERT_COLUMNS = {
+  users: ['id', 'email', 'password_hash', 'role', 'name', 'email_verified', 'updated_at'],
+  vendor_profiles: [
+    'id',
+    'user_id',
+    'company_name',
+    'slug',
+    'tax_id',
+    'description',
+    'status',
+    'plan_id',
+    'contact_prefs',
+    'updated_at',
+  ],
+  products: [
+    'id',
+    'kind',
+    'vendor_id',
+    'category_id',
+    'name',
+    'slug',
+    'description',
+    'price',
+    'currency',
+    'width',
+    'depth',
+    'height',
+    'anchor_type',
+    'fixture_type',
+    'materials',
+    'colours',
+    'style_tags',
+    'status',
+    'is_bundle',
+    'updated_at',
+  ],
+  assets_3d: [
+    'id',
+    'product_id',
+    'tier',
+    'source_format',
+    'raw_object_key',
+    'glb_object_key',
+    'glb_url',
+    'mobile_glb_url',
+    'triangle_count',
+    'file_size',
+    'bounds_width',
+    'bounds_height',
+    'bounds_depth',
+    'height_map',
+    'version',
+    'status',
+    'is_current',
+    'updated_at',
+  ],
+  product_images: ['id', 'product_id', 'url', 'object_key', 'width', 'height', 'sort_order'],
+} satisfies Record<string, readonly string[]>;
+/** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
+export const SQL_NOW = Symbol('sql-now');
+const NOW_SQL = "(now() AT TIME ZONE 'UTC')";
+export type ImportTable =
+  | keyof typeof INSERT_COLUMNS
+  | 'catalog_import_batches'
+  | 'catalog_import_vendors'
+  | 'catalog_source_products'
+  | 'catalog_source_models'
+  | 'catalog_source_images';
+const quoteIdent = (value: string) => `"${value.replace(/"/g, '""')}"`;
+/** Table and column names are closed application constants (typed); values are always bound. */
+export async function insert(client: pg.Client, table: ImportTable, data: Record<string, unknown>) {
+  const names = Object.keys(data);
+  const contract = (INSERT_COLUMNS as Record<string, readonly string[] | undefined>)[table];
+  if (contract && (names.length !== contract.length || names.some((n) => !contract.includes(n))))
+    throw new Error('insert_columns_changed');
+  const values: unknown[] = [];
+  const slots = names.map((n) => {
+    const value = data[n];
+    if (value === SQL_NOW) return NOW_SQL;
+    values.push(value);
+    return `$${values.length}`;
+  });
+  await client.query(
+    `INSERT INTO ${quoteIdent(table)} (${names.map(quoteIdent).join(',')}) VALUES (${slots.join(',')})`,
+    values,
+  );
+}
+/**
+ * One transaction under the importer advisory lock. Bounded waits (a stuck admin transaction cannot hold
+ * the importer forever) and the connected database is re-asserted against the target after BEGIN.
+ */
+export async function transaction<T>(
+  client: pg.Client,
+  target: ImportTarget,
+  work: () => Promise<T>,
+): Promise<T> {
+  await client.query('BEGIN');
+  try {
+    await client.query("SET LOCAL lock_timeout = '10s'");
+    await client.query("SET LOCAL statement_timeout = '300s'");
+    await client.query("SET LOCAL TIME ZONE 'UTC'");
+    const {
+      rows: [row],
+    } = await client.query('SELECT current_database() AS db');
+    if (row.db !== target.database) throw new Error('unexpected_target');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('catalog-import'))");
+    const result = await work();
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // keep the original failure
+    }
+    throw error;
+  }
+}
+/** Whole-row fingerprint of a vendor's profile and user, taken by `apply` and compared by `rollback`. */
+export async function vendorFingerprint(client: pg.Client, vendorProfileId: string) {
+  const row = await client.query(
+    "SELECT md5(to_jsonb(v)::text || '|' || to_jsonb(u)::text) AS h FROM vendor_profiles v JOIN users u ON u.id=v.user_id WHERE v.id=$1",
+    [vendorProfileId],
+  );
+  return (row.rows[0]?.h ?? null) as string | null;
+}
+export async function apply(client: pg.Client, input: ApplyInput) {
+  if (
+    !input.yes ||
+    !/^[a-f0-9]{64}$/.test(input.planSha256) ||
+    !/^[a-f0-9]{7,40}$/.test(input.toolCommit)
+  )
+    throw new Error('mutation_ack_required');
+  const source = planSourceOf(input.plan);
+  const stagedAll = input.staged ?? source.staged;
+  if (!stagedAll) throw new Error('stage_required');
+  const plan = (locked: boolean) =>
+    snapshot(client, locked, scopeOfSource(source)).then((snap) =>
+      planSeedImport({ ...input.plan, snapshot: requireVendorFreePlan(snap) }),
+    );
+  // Spec §2.4 / F6: apply refuses to start unless a planned primary object is publicly reachable with
+  // the expected length. It runs before BEGIN so no network I/O happens while the advisory lock is held.
+  const early = await plan(false);
+  if (early.planSha256 !== input.planSha256) throw new Error('plan_stale');
+  if (early.counts.BLOCK) throw new Error('plan_blocked');
+  const firstCreate = early.records.find((r) => r.class === 'CREATE');
+  if (firstCreate) {
+    if (!input.verifyPublicObject) throw new Error('public_object_preflight_unavailable');
+    const first = early.uploadPlan.find((o) => o.key === firstCreate.objectKeys.primary)!;
+    const check = await input.verifyPublicObject({
+      url: `${input.target.publicUrl.replace(/\/$/, '')}/${first.key}`,
+      key: first.key,
+      bytes: first.bytes,
+    });
+    if (check.status !== 200 || check.bytes !== first.bytes)
+      throw new Error('public_object_preflight_failed');
+  }
+  // Hashing is slow (64 MiB, 3 passes): do it before the transaction and its advisory lock, one hash per vendor.
+  const passwordHashes = new Map<string, string>();
+  for (const v of early.vendors)
+    if (v.state === 'absent') passwordHashes.set(v.slug, await randomUnusablePasswordHash());
+  return transaction(client, input.target, async () => {
+    // Re-read the rows the plan depends on under FOR SHARE after the lock; any drift is plan_stale.
+    const current = await plan(true);
+    if (current.planSha256 !== input.planSha256) throw new Error('plan_stale');
+    if (current.counts.BLOCK) throw new Error('plan_blocked');
+    const creates = current.records.filter((r) => r.class === 'CREATE');
+    if (!creates.length) return { batchId: null, counts: current.counts };
+    for (const row of creates) {
+      const staged = stagedAll[row.modelKey];
+      if (!staged) throw new Error('stage_required');
+      // m6: the height map is stored verbatim, so its shape is validated here as well as in `stage`.
+      if (!HeightMapSchema.safeParse(staged.heightMap).success)
+        throw new Error('height_map_invalid');
+    }
+    const batchId = randomUUID();
+    await insert(client, 'catalog_import_batches', {
+      id: batchId,
+      kind: 'SEED',
+      status: 'APPLIED',
+      profile: input.target.profile,
+      tool_commit: input.toolCommit,
+      plan_sha256: current.planSha256,
+      upload_plan_sha256: current.uploadPlanSha256,
+      manifests_sha256: current.inputs.manifestsSha256,
+      registry_sha256: current.inputs.registrySha256,
+      report_sha256: current.inputs.reportSha256,
+      selection_sha256: current.inputs.selectionSha256,
+      metadata_sha256: metadataDigest({
+        manifestPart: source.manifestPartSha256,
+        staged: Object.fromEntries(
+          source.records.map((x) => [
+            x.record.modelKey,
+            stagedAll[x.record.modelKey]
+              ? {
+                  heightMap: stagedAll[x.record.modelKey]!.heightMap,
+                  mobile: stagedAll[x.record.modelKey]!.mobile,
+                }
+              : null,
+          ]),
+        ),
+      }),
+      counts: JSON.stringify(current.counts),
+    });
+    for (const vendor of current.vendors.filter(
+      (v) => v.state === 'absent' && creates.some((r) => r.vendorSlug === v.slug),
+    )) {
+      const userId = uuid5(`vendor:${vendor.slug}:user`);
+      await insert(client, 'users', {
+        id: userId,
+        email: vendor.userEmail,
+        password_hash: passwordHashes.get(vendor.slug)!,
+        role: 'VENDOR_USER',
+        name: vendor.name,
+        email_verified: true,
+        updated_at: SQL_NOW,
+      });
+      await insert(client, 'vendor_profiles', {
+        id: vendor.id,
+        user_id: userId,
+        company_name: vendor.name,
+        slug: vendor.slug,
+        tax_id: `import-${vendor.id}`,
+        description: source.vendors.find((v) => v.slug === vendor.slug)!.description,
+        status: 'APPROVED',
+        plan_id: (await client.query("SELECT id FROM plan_definitions WHERE code='vendor_free'"))
+          .rows[0].id,
+        contact_prefs: JSON.stringify({ inquiry: false }),
+        updated_at: SQL_NOW,
+      });
+      await insert(client, 'catalog_import_vendors', {
+        id: uuid5(`binding:${vendor.slug}`),
+        batch_id: batchId,
+        slug: vendor.slug,
+        user_id: userId,
+        vendor_profile_id: vendor.id,
+      });
+    }
+    for (const row of creates) {
+      const entry = source.records.find((s) => s.record.modelKey === row.modelKey)!;
+      const m = entry.record;
+      const vendor = await client.query(
+        'SELECT vendor_profile_id FROM catalog_import_vendors WHERE slug=$1',
+        [row.vendorSlug],
+      );
+      const category = await client.query('SELECT id FROM categories WHERE slug=$1', [
+        m.categorySlug,
+      ]);
+      await insertRecord(
+        client,
+        entry,
+        batchId,
+        vendor.rows[0].vendor_profile_id,
+        category.rows[0].id,
+        input,
+        stagedAll[row.modelKey]!,
+      );
+    }
+    // Baseline for rollback's "has a person touched this vendor?" test (any column of profile or user).
+    const created = current.vendors.filter(
+      (v) => v.state === 'absent' && creates.some((r) => r.vendorSlug === v.slug),
+    );
+    const vendorFingerprints: Record<string, string> = {};
+    for (const v of created) vendorFingerprints[v.id] = (await vendorFingerprint(client, v.id))!;
+    await client.query(
+      'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
+      [batchId, JSON.stringify({ vendorFingerprints })],
+    );
+    return { batchId, counts: current.counts };
+  });
+}
+async function insertRecord(
+  client: pg.Client,
+  entry: PlanSource['records'][number],
+  batch: string,
+  vendor: string,
+  category: string,
+  input: ApplyInput,
+  staged: StagedRecord,
+) {
+  const m = entry.record;
+  const url = (key: string) => `${input.target.publicUrl.replace(/\/$/, '')}/${key}`;
+  // Derived mobile files are recorded by their facts; A's own mobile by its metadata object.
+  const mobile = entry.mobileDerived ? staged.mobile : m.mobile;
+  const plannedMobile = input.plan.derivedMobile?.[m.modelKey];
+  if (
+    'derivation' in m.mobile &&
+    (!plannedMobile ||
+      plannedMobile.sha256 !== staged.mobile.sha256 ||
+      plannedMobile.bytes !== staged.mobile.bytes)
+  )
+    throw new Error('stage_mobile_mismatch');
+  await insert(client, 'products', {
+    id: m.ids.productId,
+    kind: 'OBJECT',
+    vendor_id: vendor,
+    category_id: category,
+    name: m.publicName,
+    slug: m.slug,
+    description: '',
+    price: m.price,
+    currency: 'TRY',
+    width: m.dimensions.width,
+    depth: m.dimensions.depth,
+    height: m.dimensions.height,
+    anchor_type: m.anchorType,
+    fixture_type: m.fixtureType,
+    materials: [],
+    colours: [],
+    style_tags: [],
+    status: 'ACTIVE',
+    is_bundle: false,
+    updated_at: SQL_NOW,
+  });
+  await insert(client, 'assets_3d', {
+    id: m.ids.assetId,
+    product_id: m.ids.productId,
+    tier: 'TIER1_TEAM',
+    source_format: 'GLB',
+    raw_object_key: m.primary.key,
+    glb_object_key: m.primary.key,
+    glb_url: url(m.primary.key),
+    mobile_glb_url: url(m.mobile.key),
+    triangle_count: m.primary.triangles,
+    file_size: m.primary.bytes,
+    bounds_width: m.primary.bounds.max[0] - m.primary.bounds.min[0],
+    bounds_height: m.primary.bounds.max[1] - m.primary.bounds.min[1],
+    bounds_depth: m.primary.bounds.max[2] - m.primary.bounds.min[2],
+    height_map: JSON.stringify(staged.heightMap),
+    version: 1,
+    status: 'VALIDATED',
+    is_current: true,
+    updated_at: SQL_NOW,
+  });
+  const sourceId = uuid5(`source:${m.productKey}`),
+    modelId = uuid5(`source:${m.modelKey}`);
+  await insert(client, 'catalog_source_products', {
+    id: sourceId,
+    batch_id: batch,
+    source: m.source,
+    product_key: m.productKey,
+    product_id: m.ids.productId,
+    family_original_key: entry.familyOriginalKey,
+  });
+  await insert(client, 'catalog_source_models', {
+    id: modelId,
+    batch_id: batch,
+    source_product_id: sourceId,
+    model_key: m.modelKey,
+    upstream_item_id: m.upstreamItemId,
+    asset_id: m.ids.assetId,
+    category_slug: m.categorySlug,
+    mount: m.mount,
+    record_sha256: m.recordSha256,
+    private_name: null,
+    licence: JSON.stringify(m.licence),
+    attribution: m.licence.model.attribution,
+    licence_id: m.licence.model.id,
+    licence_url: m.licence.model.termsUrl,
+    author: m.licence.model.author,
+    changes: m.licence.model.changes,
+    photo_provenance: m.licence.photoProvenance ? JSON.stringify(m.licence.photoProvenance) : null,
+    scale_evidence: m.scaleEvidence,
+    derivation: JSON.stringify({ mobile }),
+  });
+  for (const [i, image] of m.images.entries()) {
+    await insert(client, 'product_images', {
+      id: m.ids.imageIds[i],
+      product_id: m.ids.productId,
+      url: url(image.key),
+      object_key: image.key,
+      width: image.width,
+      height: image.height,
+      sort_order: i,
+    });
+    await insert(client, 'catalog_source_images', {
+      id: uuid5(`source:${m.modelKey}:${image.sha256}`),
+      source_model_id: modelId,
+      sha256: image.sha256,
+      role: image.role,
+      product_image_id: m.ids.imageIds[i],
+      licence: JSON.stringify(image.licence),
+      author: image.licence.author,
+      source_url: image.licence.sourceUrl,
+      changes: image.licence.changes,
+    });
+  }
+  await client.query(
+    "UPDATE products SET moderated_version=content_version,moderated_at=(now() AT TIME ZONE 'UTC') WHERE id=$1",
+    [m.ids.productId],
+  );
+}
+export const metadataDigest = (value: unknown) => sha256(stableJson(value));

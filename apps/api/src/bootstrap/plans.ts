@@ -9,7 +9,7 @@ import { Refusal } from './refusal';
 /**
  * The plan catalogue. ONE definition, used by the development seed (`prisma/seed.ts`) and by the production
  * bootstrap (`src/bootstrap/cli.ts`), so the two cannot drift. Registration needs the default END_USER and VENDOR
- * plan (`AuthService.defaultPlan`), and vendor onboarding needs `vendor_free`.
+ * plan (`AuthService.defaultPlan`), the importer needs `vendor_free`.
  */
 export type PlanDefinitionSeed = Omit<
   Prisma.PlanDefinitionUncheckedCreateInput,
@@ -119,7 +119,7 @@ export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefin
   ];
 }
 
-/** Why a plan list is unusable; empty when it satisfies what registration and vendor onboarding need. */
+/** Why a plan list is unusable; empty when it satisfies what registration and the importer need. */
 export function planDefinitionProblems(plans: readonly PlanDefinitionSeed[]): string[] {
   const problems: string[] = [];
   const codes = new Set<string>();
@@ -133,7 +133,7 @@ export function planDefinitionProblems(plans: readonly PlanDefinitionSeed[]): st
       problems.push(`${audience} needs exactly one default plan, found ${defaults.length}`);
   }
   if (!codes.has('vendor_free'))
-    problems.push('vendor_free is missing (the free vendor plan must exist)');
+    problems.push('vendor_free is missing (the catalogue importer needs it)');
   return problems;
 }
 

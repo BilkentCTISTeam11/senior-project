@@ -71,9 +71,11 @@ test.describe('3D design editor', () => {
     await expect(page.locator('canvas')).toBeVisible();
     await expect(page.getByTestId('running-total')).toContainText('₺0');
 
-    // Add first product.
+    // Select single seeded products explicitly: catalogue order may put a bundle first, but this
+    // flow asserts exactly two saved items. The ceiling fixture and small nightstand fit this room.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
-    const cards = page.getByRole('dialog').locator('button').filter({ hasText: /cm/ });
+    await page.getByRole('dialog').getByRole('searchbox', { name: 'Ara' }).fill('Kubbe Üçlü Avize');
+    const cards = page.getByRole('dialog').locator('button').filter({ hasText: 'Kubbe Üçlü Avize' });
     await expect(cards.first()).toBeVisible();
     const firstVendor = await cards.first().locator('p.text-xs').first().textContent();
     await cards.first().click();
@@ -89,12 +91,13 @@ test.describe('3D design editor', () => {
       await page.keyboard.press('Escape');
     }
 
-    // Add a product from a different vendor.
+    // Add a single product from a different vendor, independent of product sort order.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    await page.getByRole('dialog').getByRole('searchbox', { name: 'Ara' }).fill('Ceviz Çekmeceli Komodin');
     const other = page
       .getByRole('dialog')
       .locator('button')
-      .filter({ hasText: /cm/ })
+      .filter({ hasText: 'Ceviz Çekmeceli Komodin' })
       .filter({ hasNotText: firstVendor!.trim() });
     await expect(other.first()).toBeVisible();
     await other.first().click();

@@ -1,0 +1,44 @@
+{
+  "name": "@keyif/catalog-manifest",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pure versioned catalogue manifest, identity planning and admission gate",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.js"
+    },
+    "./seed-import": {
+      "types": "./dist/seed-import.d.ts",
+      "import": "./dist/seed-import.js",
+      "require": "./dist/seed-import.cjs",
+      "default": "./dist/seed-import.js"
+    }
+  },
+  "files": [
+    "dist",
+    "data"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "seed-data": "node scripts/generate-seed-data.mjs",
+    "seed-data:check": "node scripts/generate-seed-data.mjs --check"
+  },
+  "dependencies": {
+    "zod": "4.6.1",
+    "@keyif/jobs": "workspace:*"
+  },
+  "devDependencies": {
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "5.0.0"
+  }
+}

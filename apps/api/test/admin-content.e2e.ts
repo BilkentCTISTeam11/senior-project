@@ -79,6 +79,26 @@ describe('admin content', () => {
   });
 
   describe('categories (A12)', () => {
+    it('accepts own room tags, validates them, and audits the previous value', async () => {
+      const created = await t.http().post('/api/v1/admin/categories').set(bearer(admin)).send({ name: `Room Tags ${stamp}`, roomTypes: ['LIVING'] }).expect(201);
+      const row = created.body;
+      categoryIds.push(row.id);
+      expect(row.roomTypes).toEqual(['LIVING']);
+      const path = `/api/v1/admin/categories/${row.id}`;
+      for (const roomTypes of [['INVALID'], ['LIVING', 'LIVING'], 'LIVING', null, Array(14).fill('LIVING')]) {
+        await t.http().patch(path).set(bearer(admin)).send({ roomTypes }).expect(400);
+      }
+      const changed = await t.http().patch(path).set(bearer(admin)).send({ roomTypes: ['OFFICE', 'STUDY'] }).expect(200);
+      expect(changed.body.roomTypes).toEqual(['OFFICE', 'STUDY']);
+      const detail = await t.http().get(path).set(bearer(admin)).expect(200);
+      expect(detail.body.roomTypes).toEqual(['OFFICE', 'STUDY']);
+      const list = await t.http().get('/api/v1/admin/categories').set(bearer(admin)).expect(200);
+      expect(list.body.find((c: { id: string }) => c.id === row.id).roomTypes).toEqual(['OFFICE', 'STUDY']);
+      const audit = await t.prisma.adminAuditLog.findFirst({ where: { action: 'category.update', targetId: row.id } });
+      expect(audit?.metadata).toMatchObject({ before: { roomTypes: ['LIVING'] } });
+      await t.http().patch(path).set(bearer(admin)).send({ roomTypes: [] }).expect(200);
+    });
+
     it('creates a three-level tree with Turkish slugs and refuses a fourth level', async () => {
       const root = await category(`Oturma Grubu ${stamp}`);
       expect(root.depth).toBe(0);

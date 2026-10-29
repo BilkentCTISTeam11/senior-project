@@ -1,5 +1,6 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ApiProperty } from '@nestjs/swagger';
+import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
 import { AnchorType, AssetTier, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
 import { type ProductCard, type ProductPage } from '../products.service';
 
@@ -40,6 +41,7 @@ export class ProductCategoryResponse implements CardCategory {
 }
 
 export class ProductCardResponse implements ProductCard {
+  @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
   @ApiProperty({ type: String }) name!: string;
@@ -48,7 +50,11 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
-  @ApiProperty({ enum: AnchorType }) anchorType!: string;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: string;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+  @ApiProperty({ type: Boolean }) mountable!: boolean;
+  @ApiProperty({ type: Boolean }) carriesItems!: boolean;
+  @ApiProperty({ type: Boolean }) acceptsRecessed!: boolean;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
   @ApiProperty({ type: ProductImageResponse, isArray: true }) images!: ProductImageResponse[];
   @ApiProperty({ type: Boolean }) has3d!: boolean;
@@ -94,6 +100,8 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsWidth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsDepth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.' }) recessDepth!: number | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape; only RECTANGLE is admitted.' }) recessShape!: string | null;
 }
 
 export class AssetVersionResponse {
@@ -114,7 +122,15 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
-  @ApiProperty({ enum: AnchorType }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+  @ApiProperty({ type: Boolean }) mountable!: boolean;
+  @ApiProperty({ type: Boolean }) carriesItems!: boolean;
+  @ApiProperty({ type: Boolean }) acceptsRecessed!: boolean;
+  @ApiProperty({ type: Number, description: 'Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.' }) resolvedRecessDepth!: number;
+  @ApiProperty({ type: Boolean, description: 'Current VALIDATED asset with an admitted rectangular depth inside its measured height.' }) recessEligible!: boolean;
+  @ApiProperty({ type: String, enum: RECESS_PLACEMENT_REASONS, nullable: true, description: 'Why a requested recess is unusable; null for ordinary or valid.' }) recessPlacementReason!: RecessPlacementReason | null;
+  @ApiProperty({ type: BatchAssetResponse, nullable: true, description: 'Strict isCurrent && VALIDATED asset; never a newest or legacy fallback.' }) currentValidatedAsset!: BatchAssetResponse | null;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String }) categorySlug!: string;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
@@ -154,11 +170,18 @@ export class VendorLocationResponse {
   @ApiProperty({ type: Number, nullable: true }) longitude!: number | null;
 }
 
+export class ContactPrefsResponse {
+  @ApiProperty({ type: Boolean, description: 'false hides the "ask the vendor" action (the vendor has switched inquiries off).' }) inquiry!: boolean;
+  @ApiProperty({ type: Boolean }) directions!: boolean;
+  @ApiProperty({ type: Boolean }) website!: boolean;
+}
+
 export class ProductDetailVendorResponse extends ProductVendorResponse {
   @ApiProperty({ type: String, nullable: true }) description!: string | null;
   @ApiProperty({ type: String, nullable: true }) websiteUrl!: string | null;
   @ApiProperty({ type: Number }) averageRating!: number;
   @ApiProperty({ type: Number }) ratingCount!: number;
+  @ApiProperty({ type: ContactPrefsResponse }) contactPrefs!: ContactPrefsResponse;
   @ApiProperty({ type: VendorLocationResponse, isArray: true })
   locations!: VendorLocationResponse[];
 }
@@ -186,7 +209,15 @@ export class ProductDetailResponse {
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
-  @ApiProperty({ enum: AnchorType }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+  @ApiProperty({ type: Boolean }) mountable!: boolean;
+  @ApiProperty({ type: Boolean }) carriesItems!: boolean;
+  @ApiProperty({ type: Boolean }) acceptsRecessed!: boolean;
+  @ApiProperty({ type: Number, description: 'Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.' }) resolvedRecessDepth!: number;
+  @ApiProperty({ type: Boolean, description: 'Current VALIDATED asset with an admitted rectangular depth inside its measured height.' }) recessEligible!: boolean;
+  @ApiProperty({ type: String, enum: RECESS_PLACEMENT_REASONS, nullable: true, description: 'Why a requested recess is unusable; null for ordinary or valid.' }) recessPlacementReason!: RecessPlacementReason | null;
+  @ApiProperty({ type: BatchAssetResponse, nullable: true, description: 'Strict isCurrent && VALIDATED asset; never a newest or legacy fallback.' }) currentValidatedAsset!: BatchAssetResponse | null;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String, isArray: true }) materials!: string[];
   @ApiProperty({ type: String, isArray: true }) colours!: string[];

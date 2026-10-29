@@ -11,7 +11,7 @@ import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
 import { SubNav } from '../../admin/components/SubNav';
 import { formatDayTime } from '../../admin/format';
 import { productsNav } from '../../admin/nav';
-import { type ProductQueueRow, type Risk, useBulkReviewed, useProductCounts } from '../../admin/products.api';
+import { checkLabelKey, type ProductQueueRow, type Risk, useBulkReviewed, useProductCounts } from '../../admin/products.api';
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { AdminWrite } from '../../admin/components/AdminWrite';
@@ -49,7 +49,7 @@ export function AdminProductsPage() {
   const allShown = list.items.length > 0 && list.items.every((p) => selected.has(p.id));
 
   const checksLabel = (p: ProductQueueRow) =>
-    p.failedChecks.length === 0 ? t('admin.products.allChecksPass') : p.failedChecks.map((c) => t(`admin.products.checks.${c}`)).join(' + ');
+    p.failedChecks.length === 0 ? t('admin.products.allChecksPass') : p.failedChecks.map((c) => t(checkLabelKey(c, p.productKind))).join(' + ');
 
   const columns: Column<ProductQueueRow>[] = [
     ...(takenDown

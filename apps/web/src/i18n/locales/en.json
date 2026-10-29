@@ -18,6 +18,7 @@
     "UNKNOWN": "The model did not pass validation."
   },
   "apiErrors": {
+    "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",
     "VENDOR_MEMBERSHIP_ENDED": "You are no longer on this vendor team; you have been signed out.",
     "NOT_FOUND": "Not found. It may have been deleted, or you may not have access.",
     "FORBIDDEN": "You are not allowed to do this.",
@@ -30,6 +31,10 @@
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",
     "ASSET_NOT_VALIDATED": "The 3D model has not been validated yet.",
+    "ASSET_NOT_EDITABLE": "The recess depth of this version can no longer be edited.",
+    "ASSET_REVISION_STALE": "This version changed while you were looking at it. Refresh and try again.",
+    "RECESS_INVALID": "The recess depth does not fit this model (a rectangular rim and a measured height are required).",
+    "RULE_REVISION_STALE": "This category rule changed while you were looking at it. Refresh and try again.",
     "ASSET_FORMAT": "The model file must be GLB, glTF, OBJ or FBX.",
     "IMAGE_REQUIRED": "Add at least one photo before publishing.",
     "IMAGE_INVALID": "The file is not a valid image.",
@@ -101,8 +106,7 @@
   },
   "app": {
     "name": "Renoda",
-    "tagline": "See local vendors' products in your own room.",
-    "notASeller": "Renoda does not sell products. Prices are vendor-supplied and indicative."
+    "tagline": "See local vendors' products in your own room."
   },
   "nav": {
     "discover": "Discover",
@@ -218,7 +222,8 @@
     "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
-    "privacyShort": "Privacy"
+    "privacyShort": "Privacy",
+    "credits": "Licences and credits"
   },
   "plans": {
     "title": "Choose your plan",
@@ -1025,6 +1030,7 @@
         "product_restore": "Back online",
         "asset_approve": "3D model approved",
         "asset_reject": "3D model rejected",
+        "asset_recess_update": "Recess depth updated",
         "model_request_in_progress": "Model request started",
         "model_request_rejected": "Model request rejected",
         "model_request_deliver": "Model uploaded",
@@ -1144,7 +1150,11 @@
         "dimensions": "Dimensions",
         "materials": "Materials",
         "category": "Category match",
-        "placement": "Placement fit"
+        "placement": "Placement fit",
+        "surface": {
+          "images": "Images (at least 1)",
+          "dimensions": "Price and tile size"
+        }
       },
       "detail": {
         "loading": "Product Review",
@@ -1195,7 +1205,10 @@
           "take-down": "{{name}} is removed from every public surface; the vendor is notified by e-mail.",
           "restore": "{{name}} becomes visible again (if the vendor keeps it active).",
           "takeDownWarning": "The product disappears from search, the store page, the editor and campaigns at once."
-        }
+        },
+        "surfaceKind": "Surface finish",
+        "surfaceSummary": "{{targets}} · {{price}} TRY / {{unit}} · repeat {{w}} × {{h}} cm",
+        "surfaceChecksNote": "A surface finish has no size, material or placement checks (it has no 3D model); its price, tile size and category (under Surface Finishes) are checked."
       }
     },
     "placement": {
@@ -1240,6 +1253,11 @@
       "impactValue": "{{products}} products · {{meshes}} proxy meshes",
       "codeNote": "Types are defined in code (the editor and scene engine use them); they are not added or archived here.",
       "saved": "Saved.",
+      "carriesItems": "Products in this category can support items on their top surface.",
+      "acceptsRecessed": "Products in this category can host recessed items (such as a sink or hob).",
+      "defaultRecessDepth": "Default recess depth (m)",
+      "defaultRecessDepthHint": "Empty = none. Applies only to models with an authored rectangular rim; between 0.005 and 1.5 m.",
+      "defaultRecessInvalid": "Depth must be between 0.005 and 1.5 m (a point or comma for decimals).",
       "rulesHint": "Products that break the rule are flagged in the product review.",
       "noRules": "No category rules yet",
       "ruleEditor": "Category rule",
@@ -1487,7 +1505,9 @@
         "MULTI_SELECT": "Multiple choice",
         "NUMBER_UNIT": "Number + unit",
         "TEXT": "Text"
-      }
+      },
+      "roomTypes": "Room types",
+      "roomTypeCount": "{{count}} room types"
     },
     "showcase": {
       "title": "Showcase Curation",
@@ -2284,6 +2304,7 @@
     }
   },
   "common": {
+    "delete": "Delete",
     "loading": "Loading…",
     "error": "Something went wrong.",
     "retry": "Retry",
@@ -2294,6 +2315,34 @@
     "close": "Close",
     "previous": "Previous",
     "nextItem": "Next"
+  },
+  "credits": {
+    "title": "Licences and credits",
+    "intro": "Models and photos in the catalogue come from open datasets and from generated 3D. Every credit below names the author, the licence and whether the original was changed.",
+    "productTitle": "Credits and licences",
+    "model": "3D model",
+    "photos": "Photos",
+    "sourcePhoto": "Source photo",
+    "generatedWith": "Generated with {{name}}",
+    "generatorTerms": "Generator terms",
+    "changed": "Changed",
+    "unmodified": "Unmodified",
+    "source": "Source",
+    "newTab": "opens in a new tab",
+    "allCredits": "All licences and credits",
+    "summary": "Licences in use",
+    "products_one": "{{count}} product",
+    "products_other": "{{count}} products",
+    "listTitle": "Credits by product",
+    "filterAll": "All sources",
+    "empty": "No credits to show.",
+    "error": "Credits could not be loaded.",
+    "pageOf": "Page {{page}} of {{pages}}",
+    "sources": {
+      "abo": "Amazon Berkeley Objects",
+      "renoda-fixture": "Renoda fixtures",
+      "renoda-sam3d": "Renoda Studio (generated 3D)"
+    }
   },
   "health": {
     "title": "System status",
@@ -2319,6 +2368,9 @@
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
     "bundleContents": "This set includes {{count}} pieces",
+    "mountable": "Wall-mountable",
+    "mountableBadge": "Wall-mount",
+    "emptyMountable": "No wall-mountable products for this selection.",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "anchor": "Anchor",
     "anchors": {
@@ -2341,7 +2393,8 @@
     "openMedia": "Open photo",
     "mediaViewer": "Media viewer",
     "addToFavorites": "Save to favorites",
-    "removeFromFavorites": "Remove from favorites"
+    "removeFromFavorites": "Remove from favorites",
+    "surfaceBadge": "Surface item"
   },
   "favorites": {
     "title": "Favorites",
@@ -2529,6 +2582,7 @@
     "captureSoon": "LiDAR room capture is coming to the phone app."
   },
   "editor": {
+    "replaceAnchorRefused": "This product does not allow the current placement type",
     "addProduct": "Add product",
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",
@@ -2540,7 +2594,6 @@
     "wallN": "Wall {{n}}",
     "pickWall": "Pick a wall",
     "pickWallPrompt": "Tap or click a wall",
-    "pickWallForOpeningPrompt": "Click the wall the door/window goes on",
     "wallGroups": {
       "all": "All",
       "paint": "Paint",
@@ -2583,6 +2636,14 @@
     "addLamp": "Add a lamp from the catalog.",
     "lightOnOff": "{{name}} light on/off",
     "toggleLight": "Light on/off",
+    "glowOnly": "glow only",
+    "allLamps": "All lamps",
+    "allLampsOnOff": "Switch all lamps on/off",
+    "lampPriorityHint": "Only {{slots}} of the {{total}} lamps that are on cast real light. Order: the lamp chosen as priority shadow source, then chandeliers, pendants and ceiling lights, spots, floor lamps, table lamps, wall lamps and LED strips; within a kind, the one nearest the room centre comes first. The others only glow.",
+    "lightState": {
+      "lit": "casts light",
+      "off": "off"
+    },
     "on": "On",
     "off": "Off",
     "brightness": "Brightness",
@@ -2625,6 +2686,19 @@
     "dragToolbar": "Drag toolbar",
     "replace": "Replace",
     "replaceProduct": "Replace product",
+    "mount": {
+      "label": "Placement",
+      "floor": "On the floor",
+      "wall": "Mount on wall",
+      "floorShort": "Floor",
+      "wallShort": "Wall",
+      "noWall": "No wall in this room is long enough for this item.",
+      "notOffered": "No longer offered",
+      "lowerToFloor": "Lower to the floor",
+      "tooDeep": "This product is too deep to hang on a wall; it must stand on the floor.",
+      "tooTall": "This product is too tall to hang on a wall; it needs at least 60 cm between its top and the ceiling.",
+      "needsVariant": "This product has no wall-mountable (stand-less) version yet; for now you can only put it on top of a unit."
+    },
     "delete": "Remove",
     "resetView": "Reset view",
     "undo": "Undo",
@@ -2634,9 +2708,16 @@
       "enter": "Walk through",
       "exit": "Exit tour",
       "hintTitle": "Room walkthrough",
-      "hint": "Click to look around · WASD/arrow keys walk · Shift run · Q/E turn · R restart · Esc exit · On-screen controls also work",
-      "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Esc exits",
+      "hint": "Click to look around · WASD/arrow keys walk · Shift run · Z/C turn · R restart · Esc pause · Q exit · On-screen controls also work",
+      "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Use Exit tour to leave",
       "clickToLook": "Click to look around",
+      "dragToLook": "Drag to look around",
+      "keysLocked": "Esc: pause · Q: exit",
+      "keysFree": "Esc: exit · Q: exit",
+      "pauseTitle": "Walkthrough paused",
+      "pauseBody": "The mouse pointer is free again. Resume to keep looking around, or leave the walkthrough.",
+      "resume": "Resume",
+      "leave": "Leave walkthrough",
       "joystick": "Movement joystick",
       "keyboardNote": "WASD and arrow keys also move you",
       "turnLeft": "Turn left",
@@ -2770,7 +2851,6 @@
     "measurementsDimensions": "Product dimensions",
     "measurementsSpacing": "Product spacing",
     "catalog": "Catalog",
-    "decor": "Decoration",
     "backToRooms": "Back to My Rooms",
     "tools": "Tools",
     "dimensions": "Dimensions",
@@ -2891,6 +2971,8 @@
       "VERTICAL_BOUNDARY": "Part of this item is below the floor or above the ceiling.",
       "STEP_STRADDLE": "This item spans both floor levels.",
       "ANCHOR_SURFACE": "This item must sit on a suitable surface.",
+      "SURFACE_HOST_NO_LONGER_ALLOWED": "This saved supporting surface no longer accepts new items; the existing relationship can remain.",
+      "ANCHOR_NO_LONGER_ALLOWED": "This item's saved placement is no longer offered for its category; it can stay, but new items can't be placed this way.",
       "DOOR_SWING": "This item blocks a door from opening.",
       "DOOR_CLEARANCE": "This item is closer than {{width}} m to a door; keep the doorway clear.",
       "WALKWAY_CLEARANCE": "The path from the entrance to {{count}} opening(s) is narrower than {{width}} m.",
@@ -2901,9 +2983,58 @@
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
+      "WALL_ITEM_DETACHED": "This wall item is {{gap}} m away from its wall; mount it on the wall again.",
+      "WALL_TOO_SHORT": "This item ({{width}} m) is wider than its wall ({{length}} m). It was kept; lengthen the wall or move the item to another wall.",
       "UNKNOWN_PRODUCT": "This product is no longer available.",
       "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a curtain rail. Add one from the window's card first."
     },
+    "addLightingProduct": "Add lighting product",
+    "surface": {
+      "hoverHost": "Choose a highlighted surface",
+      "noHost": "No supporting surface — add a table, nightstand or cabinet first",
+      "prompt": "Choose the furniture to put it on: click its top or its body. Use arrow keys to browse, Enter to place, Escape to cancel.",
+      "mount": "Place on surface",
+      "short": "Surface",
+      "repick": "Move to another surface",
+      "footprint": "The item does not fit on this surface",
+      "hole": "There is a hole here",
+      "uneven": "This surface is uneven",
+      "geometry": "Invalid surface geometry",
+      "no-support": "No support here",
+      "bundleRefused": "Some surface members of this bundle cannot be placed",
+      "replaceRefused": "This product cannot preserve the surface bindings",
+      "rotationRefused": "This rotation would leave the item unsupported",
+      "nested": "An item carrying guests cannot be placed on another surface",
+      "deleteTitle": "Delete item",
+      "place": "Place",
+      "previous": "Previous surface",
+      "next": "Next surface",
+      "tapHost": "Tap the top or the body of a piece of furniture",
+      "touchPrompt": "Tap the furniture you want to put it on, then tap Place. Tap Cancel to stop.",
+      "deleteGuests_one": "The item on it will also be deleted",
+      "deleteGuests_other": "The {{count}} items on it will also be deleted"
+    },
+    "recess": {
+      "noHost": "No worktop here can take this built-in item. Add a worktop or a kitchen/vanity unit that accepts built-in items first.",
+      "noSpot": "These worktops have no free spot for this item: it needs room at least 3 cm from every edge and clear of other built-in items. Make room or add another worktop.",
+      "renderUnsupported": "Part of this built-in item could not be shown, so a placeholder box is drawn instead. The design itself is not changed.",
+      "overflowLimit": "A surface can show at most 4 openings; the others stay in the design but are not drawn.",
+      "reasons": {
+        "depth": "This product's built-in depth is missing or invalid, so it can't be built in. Choose another product.",
+        "shape": "This product doesn't have a rectangular rim, so it can't be built in.",
+        "margin": "Move it at least 3 cm in from the edge of the worktop.",
+        "clearance": "The worktop is too thin for this product to sit that deep. Choose a thicker worktop or another product.",
+        "hostDisabled": "This surface can't hold built-in items. Choose a worktop or a kitchen/vanity unit.",
+        "wallHost": "Built-in items can't go into a wall-mounted unit. Choose a worktop that stands on the floor.",
+        "overlap": "Built-in items overlap. Move one of them so their openings don't touch.",
+        "size": "The opening for this product would be too small, so it can't be built in. Choose another product.",
+        "limit": "A worktop can show at most 4 openings. Remove one or choose another surface.",
+        "height": "The height of this item no longer matches its worktop. Move it, or reload the design to re-level it.",
+        "support": "There isn't enough flat worktop here. Move it to another spot.",
+        "host": "This item isn't attached to a valid worktop. Pick a surface for it again."
+      }
+    },
+    "pickWallForOpeningPrompt": "Click the wall the door/window goes on",
     "surfaceProducts": {
       "source": "Material source",
       "library": "Library",
@@ -2943,6 +3074,7 @@
     "share": "Share"
   },
   "messages": {
+    "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
     "emptyVendor": "No inquiries yet.",
     "you": "You",
@@ -3233,6 +3365,7 @@
     "issues": {
       "E_SKU_REQUIRED": "SKU is empty",
       "E_SKU_DUPLICATE": "SKU repeats in the file",
+      "E_PRODUCT_KIND_UNSUPPORTED": "Surface products are not supported by this CSV import.",
       "E_STOCK_INVALID": "Stock must be a whole number, 0 or more",
       "E_MIN_STOCK_INVALID": "Minimum stock is invalid",
       "E_LEAD_TIME_INVALID": "Lead time must be 0–365 days",
@@ -3249,6 +3382,30 @@
       "E_DIMENSION_INVALID": "Dimension must be 1–2000 cm",
       "W_VARIANT_STOCK_ONLY": "This SKU belongs to a variant; only stock figures are applied",
       "W_PRICE_CHANGE_LARGE": "Price changes by more than 50%"
+    }
+  },
+  "assetRecess": {
+    "title": "Recess depth",
+    "hint": "Metres from the model's bottom-centre base to the underside of its rim.",
+    "current": "Saved: {{value}}",
+    "inherit": "Inherit the category default",
+    "ordinary": "Ordinary item (0, not recessed)",
+    "recessed": "Recessed",
+    "depth": "Depth (m)",
+    "rectangle": "The model's rim is rectangular (flange); I verified it",
+    "rectangleHint": "Round or oval products are not recessed without this confirmation.",
+    "boundsHint": "Measured model height is {{height}} m; the depth must be smaller.",
+    "noBounds": "There is no measured height; the recess depth cannot be saved.",
+    "invalidDepth": "Depth must be between 0.005 and 1.5 m and smaller than the model height (a point or comma for decimals).",
+    "needsRectangle": "Confirm the rectangular rim to recess this model.",
+    "reset": "Reset",
+    "saved": "Saved.",
+    "adminOnly": "Only an admin can change the recess depth of this version.",
+    "noPermission": "Your account cannot edit models right now.",
+    "summary": {
+      "inherit": "inherited",
+      "ordinary": "ordinary (0)",
+      "recessed": "{{depth}} m, rectangular"
     }
   },
   "vendorModel": {
@@ -3987,6 +4144,8 @@
     "name": "Store name",
     "imageHint": "JPG, PNG or WebP · up to 8 MB",
     "contact": "Contact details",
+    "inquiry": "Accept messages (Ask the vendor)",
+    "inquiryOff": "Customers cannot send you new messages.",
     "email": "Support e-mail",
     "phone": "Phone",
     "website": "Website",
@@ -4189,6 +4348,21 @@
     "error": "The 3D preview could not be loaded.",
     "dimensions": "Width × depth × height in centimetres"
   },
+  "roomType": {
+    "LIVING": "Living room",
+    "DINING": "Dining room",
+    "KITCHEN": "Kitchen",
+    "BEDROOM": "Bedroom",
+    "KIDS": "Kids/play room",
+    "BATHROOM": "Bathroom",
+    "WC": "WC",
+    "HALLWAY": "Hallway",
+    "STUDY": "Study",
+    "LAUNDRY": "Laundry room",
+    "OUTDOOR": "Balcony/garden",
+    "OFFICE": "Office",
+    "RETAIL": "Retail"
+  },
   "reviews": {
     "title": {
       "product": "Reviews",
@@ -4272,7 +4446,8 @@
     "DOUBLE_LEAF": "Double leaf",
     "SLIDING": "Sliding",
     "FIXED": "Fixed",
-    "TILT_TURN": "Tilt and turn"
+    "TILT_TURN": "Tilt and turn",
+    "kindLocked": "The product type is fixed once the product is created."
   },
   "share": {
     "tabs": {

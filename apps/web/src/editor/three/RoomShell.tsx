@@ -22,6 +22,7 @@ import {
   swingArc,
   structureBaseboards,
   CURTAIN_RAIL_STANDOFF,
+  DEFAULT_FIXTURE_COLOR,
   validateStructures,
   type MeshData,
   nextWallVisibility,
@@ -196,7 +197,14 @@ function OpeningProduct({
       <Suspense fallback={fallback}>
         <group position={[hingeX, 0, 0]} rotation={[0, angle, 0]}>
           <group position={[-hingeX, -opening.height / 2, -(wallThickness + depth) / 2]}>
-            <Model url={url} variantValue={null} touch={false} />
+            <Model
+              url={url}
+              variantValue={null}
+              fixture={false}
+              emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
+              touch={false}
+              cutouts={[]}
+            />
           </group>
         </group>
       </Suspense>

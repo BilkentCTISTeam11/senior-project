@@ -47,8 +47,13 @@ describe('surface catalog and design costs', () => {
       .expect(201);
     vendor = await loginAs(t, a.email, a.password);
     user = (await registerUser(t)).accessToken;
-    categoryId = (await t.prisma.category.create({ data: { slug: stamp, name: stamp, depth: 0 } }))
-      .id;
+    // CV2-03r: a surface is published under a leaf of Yüzey Malzemeleri (drafts may sit anywhere).
+    const surfaceRoot = await t.prisma.category.findUniqueOrThrow({ where: { slug: 'yuzey-malzemeleri' } });
+    categoryId = (
+      await t.prisma.category.create({
+        data: { slug: stamp, name: stamp, depth: surfaceRoot.depth + 1, parentId: surfaceRoot.id },
+      })
+    ).id;
     photo = await sharp({ create: { width: 32, height: 16, channels: 3, background: '#b39977' } })
       .png()
       .toBuffer();

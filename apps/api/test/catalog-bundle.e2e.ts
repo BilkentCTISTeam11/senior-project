@@ -1,0 +1,135 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestApp, unique } from './helpers/app';
+
+interface Membership {
+  productId: string;
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+  rotationDelta: number;
+}
+interface MemberView {
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+  rotationDelta: number;
+  product: { id: string; name: string; slug: string; thumbnailUrl: string | null };
+}
+const membership = (members: MemberView[]) => members.map(({ product, ...offsets }) => ({ productId: product.id, ...offsets }));
+
+/** Real ordinary OBJECT regression only. Run through the orchestrator-reviewed isolated API e2e runner. */
+describe('CV2-03b2 OBJECT bundle own/public/editor contracts', () => {
+  const stamp = unique('cv2-03b2-bundle');
+  const categoryId = randomUUID();
+  let t: TestApp | undefined;
+  let vendorEmail: string | undefined;
+  let vendorId: string | undefined;
+  let token: string;
+  let bundleId: string;
+  let bundleSlug: string;
+  let expected: Membership[];
+  let createdMembers: MemberView[];
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const admin = await adminToken(t);
+    const vendor = await registerVendor(t, `Bundle vendor ${stamp}`);
+    vendorEmail = vendor.email;
+    const profile = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: vendorEmail } } });
+    vendorId = profile.id;
+    await t.http().post(`/api/v1/admin/vendors/${vendorId}/approve`).set(bearer(admin)).send({}).expect(201);
+    token = await loginAs(t, vendorEmail, vendor.password);
+    await t.prisma.category.create({ data: { id: categoryId, name: `Bundle leaf ${stamp}`, slug: `bundle-leaf-${stamp}`, depth: 0 } });
+    const ids: string[] = [];
+    for (const label of ['First', 'Second']) {
+      const response = await t.http().post('/api/v1/vendor/products').set(bearer(token)).send({
+        name: `${label} member ${stamp}`, categoryId, price: 100, width: 1, depth: 0.5, height: 0.5, anchorType: 'FLOOR',
+      }).expect(201);
+      ids.push(response.body.id as string);
+    }
+    expected = [
+      { productId: ids[0]!, offsetX: 0.25, offsetY: 0, offsetZ: 0.5, rotationDelta: 0.1 },
+      { productId: ids[1]!, offsetX: 2, offsetY: 0.25, offsetZ: -0.5, rotationDelta: -0.2 },
+    ];
+    const bundle = await t.http().post('/api/v1/vendor/products').set(bearer(token)).send({
+      name: `Object bundle ${stamp}`, categoryId, price: 180, width: 3, depth: 1.5, height: 1,
+      anchorType: 'FLOOR', isBundle: true, bundleMembers: expected,
+    }).expect(201);
+    bundleId = bundle.body.id as string;
+    bundleSlug = bundle.body.slug as string;
+    createdMembers = bundle.body.bundleMembers as MemberView[];
+    // Gallery metadata only: no upload/file/worker call, and no accepted catalogue asset is created.
+    await t.prisma.productImage.create({ data: {
+      id: randomUUID(), productId: bundleId, objectKey: `cv2-03b2-fixture/${stamp}/gallery.jpg`,
+      url: `https://example.invalid/${stamp}/gallery.jpg`, width: 1, height: 1,
+    } });
+  });
+
+  afterAll(async () => {
+    if (!t) return;
+    try {
+      // Discover exact rows only under this unique fixture vendor, including a partially created listing.
+      if (vendorEmail) {
+        const ownedVendor = await t.prisma.vendorProfile.findFirst({ where: { user: { email: vendorEmail } }, select: { id: true } });
+        if (ownedVendor) {
+          const products = await t.prisma.product.findMany({ where: { vendorId: ownedVendor.id }, select: { id: true } });
+          const ids = products.map(p => p.id);
+          // Explicit child ordering avoids bundle-member FK restrictions; product deletion cascades gallery metadata.
+          await t.prisma.bundleMember.deleteMany({ where: { bundleProductId: { in: ids } } });
+          await t.prisma.product.deleteMany({ where: { id: { in: ids }, vendorId: ownedVendor.id } });
+          expect(await t.prisma.product.count({ where: { id: { in: ids } } })).toBe(0);
+        }
+      }
+      await t.prisma.category.deleteMany({ where: { id: categoryId, slug: `bundle-leaf-${stamp}` } });
+      if (vendorEmail) await t.prisma.user.deleteMany({ where: { email: vendorEmail } });
+      expect(await t.prisma.category.count({ where: { id: categoryId } })).toBe(0);
+      if (vendorEmail) expect(await t.prisma.user.count({ where: { email: vendorEmail } })).toBe(0);
+      // Approval audit belongs to the dedicated global-setup admin, whose existing teardown handles only its audit.
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('creates ordinary OBJECT members and a full own bundle with unchanged minimal summaries', async () => {
+    expect(membership(createdMembers)).toEqual(expected);
+    for (const member of createdMembers) expect(Object.keys(member.product).sort()).toEqual(['id', 'name', 'slug', 'thumbnailUrl']);
+    const rows = await t!.prisma.product.findMany({ where: { id: { in: [bundleId, ...expected.map(m => m.productId)] } }, select: { kind: true } });
+    expect(rows).toHaveLength(3);
+    expect(rows.every(p => p.kind === 'OBJECT')).toBe(true);
+    const detail = await t!.http().get(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).expect(200);
+    expect(membership(detail.body.bundleMembers as MemberView[])).toEqual(expected);
+  });
+
+  it('preserves whole membership/offsets through activation, public detail and editor batch', async () => {
+    const active = await t!.http().post(`/api/v1/vendor/products/${bundleId}/activate`).set(bearer(token)).expect(201);
+    expect(active.body.status).toBe('ACTIVE');
+    expect(membership(active.body.bundleMembers as MemberView[])).toEqual(expected);
+    const detail = await t!.http().get(`/api/v1/products/${bundleSlug}`).expect(200);
+    expect(membership(detail.body.bundleMembers as MemberView[])).toEqual(expected);
+    for (const member of detail.body.bundleMembers as MemberView[]) expect(member.product).toMatchObject({ width: 1, depth: 0.5, height: 0.5 });
+    const batch = await t!.http().get('/api/v1/products/batch').query({ ids: [bundleId, expected[0]!.productId].join(',') }).expect(200);
+    expect(batch.body).toHaveLength(2);
+    const bundle = batch.body.find((p: { id: string }) => p.id === bundleId);
+    expect(membership(bundle.bundleMembers as MemberView[])).toEqual(expected);
+    expect(batch.body.find((p: { id: string }) => p.id === expected[0]!.productId).available).toBe(false);
+  });
+
+  it('retains members on metadata/status edits and replaces/clears them only by explicit existing contracts', async () => {
+    const edited = await t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ name: `Renamed ${stamp}`, isBundle: true }).expect(200);
+    expect(membership(edited.body.bundleMembers as MemberView[])).toEqual(expected);
+    const inactive = await t!.http().post(`/api/v1/vendor/products/${bundleId}/deactivate`).set(bearer(token)).expect(201);
+    expect(inactive.body.status).toBe('INACTIVE');
+    expect(membership(inactive.body.bundleMembers as MemberView[])).toEqual(expected);
+    const replacement = [{ ...expected[1]!, offsetX: 1.25, offsetZ: 1.5 }];
+    const replaced = await t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ bundleMembers: replacement }).expect(200);
+    expect(membership(replaced.body.bundleMembers as MemberView[])).toEqual(replacement);
+    expect(await t!.prisma.bundleMember.count({ where: { bundleProductId: bundleId } })).toBe(1);
+    const cleared = await t!.http().patch(`/api/v1/vendor/products/${bundleId}`).set(bearer(token)).send({ isBundle: false }).expect(200);
+    expect(cleared.body.isBundle).toBe(false); expect(cleared.body.bundleMembers).toEqual([]);
+    expect(await t!.prisma.bundleMember.count({ where: { bundleProductId: bundleId } })).toBe(0);
+    const batch = await t!.http().get('/api/v1/products/batch').query({ ids: bundleId }).expect(200);
+    expect(batch.body).toHaveLength(1); expect(batch.body[0].isBundle).toBe(false);
+    expect(batch.body[0]).not.toHaveProperty('bundleMembers');
+  });
+});

@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 1,
+  "kind": "approved_nominal",
+  "provenance": "owner decision 2026-10-24: typical market average per product type",
+  "records": [
+    {
+      "source": "renoda-sam3d",
+      "modelId": "washer-front-white",
+      "values": {
+        "width": 0.6,
+        "depth": 0.58,
+        "height": 0.85
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "washer-top-load",
+      "values": {
+        "width": 0.4,
+        "depth": 0.6,
+        "height": 0.88
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "toilet-close-coupled",
+      "values": {
+        "width": 0.37,
+        "depth": 0.66,
+        "height": 0.8
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "toilet-modern",
+      "values": {
+        "width": 0.36,
+        "depth": 0.58,
+        "height": 0.42
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "basin-countertop-rect",
+      "values": {
+        "width": 0.5,
+        "depth": 0.38,
+        "height": 0.14
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "basin-pedestal",
+      "values": {
+        "width": 0.55,
+        "depth": 0.45,
+        "height": 0.85
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fridge-combi",
+      "values": {
+        "width": 0.6,
+        "depth": 0.65,
+        "height": 1.86
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fridge-single-door",
+      "values": {
+        "width": 0.6,
+        "depth": 0.65,
+        "height": 1.45
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fridge-top-freezer",
+      "values": {
+        "width": 0.7,
+        "depth": 0.7,
+        "height": 1.8
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fridge-french-door",
+      "values": {
+        "width": 0.84,
+        "depth": 0.72,
+        "height": 1.82
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fridge-side-by-side",
+      "values": {
+        "width": 0.91,
+        "depth": 0.72,
+        "height": 1.79
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fridge-mini",
+      "values": {
+        "width": 0.48,
+        "depth": 0.45,
+        "height": 0.84
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "dishwasher-60",
+      "values": {
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 0.85
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "microwave-solo-20l",
+      "values": {
+        "width": 0.44,
+        "depth": 0.34,
+        "height": 0.26
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "microwave-grill-25l",
+      "values": {
+        "width": 0.48,
+        "depth": 0.38,
+        "height": 0.28
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "split-ac-indoor",
+      "values": {
+        "width": 0.8,
+        "depth": 0.2,
+        "height": 0.29
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "tv-40-stand",
+      "values": {
+        "width": 0.9,
+        "depth": 0.18,
+        "height": 0.56
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "toaster-oven",
+      "values": {
+        "width": 0.45,
+        "depth": 0.35,
+        "height": 0.28
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "coffee-maker-drip",
+      "values": {
+        "width": 0.25,
+        "depth": 0.22,
+        "height": 0.35
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "coffee-machine-espresso",
+      "values": {
+        "width": 0.24,
+        "depth": 0.42,
+        "height": 0.36
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "hob-induction-portable",
+      "values": {
+        "width": 0.3,
+        "depth": 0.38,
+        "height": 0.06
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "hob-ceramic-77",
+      "values": {
+        "width": 0.77,
+        "depth": 0.52,
+        "height": 0.05
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "cooker-freestanding-white",
+      "values": {
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 0.85
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "water-heater-instant-3l",
+      "values": {
+        "width": 0.27,
+        "depth": 0.22,
+        "height": 0.32
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "fan-tower",
+      "values": {
+        "width": 0.3,
+        "depth": 0.3,
+        "height": 1.05
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "faucet-basin",
+      "values": {
+        "width": 0.05,
+        "depth": 0.14,
+        "height": 0.16
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "bin-steel-50l",
+      "values": {
+        "width": 0.4,
+        "depth": 0.32,
+        "height": 0.7
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "bathtub-corner-jet",
+      "values": {
+        "width": 1.5,
+        "depth": 1.5,
+        "height": 0.62
+      }
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "bathtub-corner",
+      "values": {
+        "width": 1.4,
+        "depth": 1.4,
+        "height": 0.58
+      }
+    }
+  ]
+}
