@@ -10,7 +10,7 @@ Target: live DB on the ai-server (`keyif-prod-postgres-1`, schema = `main` e1190
 
 | Data | Rows (2026-10-22) | Notes |
 | --- | --- | --- |
-| `users` row of `ulascete12@hotmail.com` | 1 | id, email, password hash (argon2), role END_USER, name, locale, onboarding flags |
+| `users` row of `<owner email>` | 1 | id, email, password hash (argon2), role END_USER, name, locale, onboarding flags |
 | `user_consents` | 4 | drop the M8-only column `text_version` |
 | `rooms` (not deleted) | 9 | drop M7/M8-only `capture_report`, `capture_status`; 3 soft-deleted rooms are not copied |
 | `room_openings` of those rooms | n | columns that exist on `main` only |
