@@ -839,7 +839,7 @@ describe('waves, canary and chunking', () => {
     plan.chunks.forEach((chunk, index) => {
       expect(chunk.index).toBe(index);
       expect(chunk.of).toBe(plan.chunks.length);
-      expect(chunk.canary).toBe(index === 0);
+      expect(chunk.canary).toBe(index === 0 && !plan.canary.alreadyRun);
       const families = chunk.families.map((k) => plan.families.find((f) => f.productKey === k)!);
       expect(families.every((f) => f.wave === chunk.wave && f.chunk === index)).toBe(true);
       expect(chunk.created).toBe(families.reduce((n, f) => n + f.created, 0));
@@ -890,6 +890,7 @@ describe('waves, canary and chunking', () => {
     const plan = planFamilyAttach(synthAttach([{ members: 1 }]).input);
     expect(plan.chunks).toEqual([]);
     expect(plan.canary).toEqual({
+      alreadyRun: false,
       wave: null,
       families: 0,
       created: 0,
@@ -1042,7 +1043,7 @@ describe('synthetic scale: 1,200 families', () => {
 });
 
 describe('golden plan (fixtures/family-attach-golden-v1)', () => {
-  // A small plan that exercises every outcome once: a created family with a mount-differing photo chip, a partially attached family
+  // A small resume plan (one sibling already attached) that exercises every outcome once: a created family with a mount-differing photo chip, a partially attached family
   // under an inactive anchor, a family with a held member and an unbound family. Regenerate with UPDATE_GOLDEN=1 and review the diff.
   const specs: SynthFamilySpec[] = [
     {
@@ -1055,6 +1056,10 @@ describe('golden plan (fixtures/family-attach-golden-v1)', () => {
     { members: 3, wave: 'seeded', axis: 'COLOUR_SIZE' },
     { members: 4, wave: 'new', chips: [1], held: [1] },
     { members: 3, wave: 'new' },
+    // a BLOCK member (a wall sibling in a floor-only category) and a CONFLICT member (a bound sibling whose record changed):
+    // both families are not packed, so their other CREATE member is counted apart and has no upload
+    { members: 3, wave: 'new', siblingMounts: ['wall', 'floor'] },
+    { members: 3, wave: 'new' },
   ];
   const s = synthAttach(specs);
   const input = withFamilySnapshot(
@@ -1064,6 +1069,7 @@ describe('golden plan (fixtures/family-attach-golden-v1)', () => {
         anchor: { ...r.anchor!, status: 'INACTIVE' },
       })),
       boundSibling(s.families[1]!, 0),
+      boundSibling(s.families[5]!, 0, { recordSha256: sha256('changed record') }),
     ),
     synthProductKey(4),
     (r) => ({ ...r, sourceProductId: null }),
@@ -1073,18 +1079,30 @@ describe('golden plan (fixtures/family-attach-golden-v1)', () => {
   if (process.env.UPDATE_GOLDEN === '1') writeFileSync(path, JSON.stringify(plan, null, 2) + '\n');
   it('matches the committed golden plan, digest included', () => {
     expect(plan).toEqual(JSON.parse(readFileSync(path, 'utf8')));
-    expect(plan.counts.families).toEqual({ ATTACH: 2, NOOP: 0, STAGED: 2, CONFLICT: 0, BLOCK: 0 });
-    expect(plan.counts.members).toEqual({ CREATE: 5, NOOP: 1, STAGED: 4, CONFLICT: 0, BLOCK: 0 });
+    expect(plan.counts.families).toEqual({ ATTACH: 2, NOOP: 0, STAGED: 2, CONFLICT: 1, BLOCK: 1 });
+    expect(plan.counts.members).toEqual({ CREATE: 5, NOOP: 1, STAGED: 4, CONFLICT: 1, BLOCK: 1 });
+    expect(plan.counts.createInUnpackedFamilies).toBe(2);
+    expect(attachPlanExitCode(plan)).toBe(2);
+    expect(
+      plan.families
+        .filter((f) => f.chunk === null)
+        .map((f) => f.class)
+        .sort(),
+    ).toEqual(['BLOCK', 'CONFLICT', 'STAGED', 'STAGED']);
     expect(plan.counts.codes).toEqual({
+      'BLOCK:placement_anchor_not_allowed': 1,
+      'CONFLICT:member_changed': 1,
       'STAGED:anchor_inactive': 1,
       'STAGED:family_not_bound': 2,
       'STAGED:label_indistinguishable': 1,
     });
-    expect(plan.counts.mountDiffers).toEqual({ members: 2, create: 2 });
+    expect(plan.counts.mountDiffers).toEqual({ members: 3, create: 2 });
     expect(plan.chunks.map((c) => [c.wave, c.canary, c.created])).toEqual([
-      ['seeded', true, 3],
+      ['seeded', false, 3],
       ['new', false, 2],
     ]);
+    // the golden is a resume plan (one sibling is already attached), so it carves no canary
+    expect(plan.canary.alreadyRun).toBe(true);
   });
 });
 

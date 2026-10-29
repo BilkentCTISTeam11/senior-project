@@ -372,6 +372,10 @@ describe('size parsing', () => {
       '4 Indigo',
       '2 mmm',
       '3 feeling',
+      '4 inx',
+      '7 cmx',
+      '5 cmxy',
+      'Frame 12 mmx',
     ])
       expect(parseSizeText(text), text).toBeNull();
     expect(label('Rug 5 in')).toBe('13 cm');

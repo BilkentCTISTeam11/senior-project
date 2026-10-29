@@ -13,6 +13,87 @@
   },
   "families": [
     {
+      "productKey": "abo:family:0b9cb85dd7bafe2ac7dbf863672fc0f1",
+      "wave": "new",
+      "anchorModelKey": "abo:model:S00005M00",
+      "anchorProductId": "64d16cb1-f823-5eca-bf53-c30ac8e87dcf",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "c2d6f94d-5526-5e41-b283-03e778a9e8dc",
+      "createdFamily": false,
+      "anchorMember": null,
+      "class": "BLOCK",
+      "code": "placement_anchor_not_allowed",
+      "membersAfter": 2,
+      "created": 0,
+      "chunk": null,
+      "members": [
+        {
+          "modelKey": "abo:model:S00005M01",
+          "modelId": "S00005M01",
+          "productId": "9c862d8d-da15-539a-8860-009e63f5f28e",
+          "assetId": "bb0d2f57-2893-5d6f-830d-425a34b4f7c9",
+          "imageIds": [
+            "c70fcdf7-bd50-5280-8ede-593105cf66bc",
+            "f7d1848e-3975-531b-8a46-5cb8bc71d792"
+          ],
+          "label": "Beyaz · Duvara monte",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "wall",
+          "mountDiffers": true,
+          "photoChip": false,
+          "class": "BLOCK",
+          "code": "placement_anchor_not_allowed",
+          "recordSha256": "1ca2a47b4d5126077a46a71cedd90cf81dd8940ecd62f5fd0ecfee44adca86dd",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00005M02",
+          "modelId": "S00005M02",
+          "productId": "97afc650-ade8-5a21-afd7-189b611a6e84",
+          "assetId": "ab85e82e-aa06-5f70-be7a-c02912016508",
+          "imageIds": [
+            "7e5b3045-a12d-5653-baa4-ccfcefe48a50",
+            "6a519b69-a845-511c-a73b-36526be45f2e"
+          ],
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#808080",
+          "colours": ["gri"],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "e8999b11bd035fd345a0c71a6571eea2ecbb1a06d662f62789127c92c95e38e3",
+          "desired": {
+            "slug": "synthetic-article-5-gri-1e1a9013",
+            "name": "Synthetic Article 5, Gri",
+            "price": 4700,
+            "categorySlug": "sehpa",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/97afc650-ade8-5a21-afd7-189b611a6e84/assets/ab85e82e-aa06-5f70-be7a-c02912016508.glb",
+              "mobile": "products/97afc650-ade8-5a21-afd7-189b611a6e84/assets/ab85e82e-aa06-5f70-be7a-c02912016508.mobile.glb",
+              "images": [
+                "products/97afc650-ade8-5a21-afd7-189b611a6e84/images/7e5b3045-a12d-5653-baa4-ccfcefe48a50.jpg",
+                "products/97afc650-ade8-5a21-afd7-189b611a6e84/images/6a519b69-a845-511c-a73b-36526be45f2e.jpg"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "productKey": "abo:family:266ddfd9ea71e4a1e76c4f1039aa7d27",
       "wave": "new",
       "anchorModelKey": "abo:model:S00003M00",
@@ -135,6 +216,87 @@
               "images": [
                 "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/images/3c8f755c-2a84-5ff4-8c6e-2d5b0e34f8fc.jpg",
                 "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/images/4dbc2c33-5bc4-50f8-9527-05242ea342f9.jpg"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "productKey": "abo:family:589c49685851a39b06ffd1ff31e8e29f",
+      "wave": "new",
+      "anchorModelKey": "abo:model:S00006M00",
+      "anchorProductId": "6ede4b98-277b-54d6-8140-778fc570a741",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "5ce55301-312c-581b-8a6e-27928158ec06",
+      "createdFamily": false,
+      "anchorMember": null,
+      "class": "CONFLICT",
+      "code": "member_changed",
+      "membersAfter": 2,
+      "created": 0,
+      "chunk": null,
+      "members": [
+        {
+          "modelKey": "abo:model:S00006M01",
+          "modelId": "S00006M01",
+          "productId": "4cc78f53-92de-519b-8dd4-f9ab5b1d32f5",
+          "assetId": "7657d118-bd6e-5d1e-9fab-e746bb24759a",
+          "imageIds": [
+            "07229502-07cf-5433-b3cf-e1592f33ff53",
+            "b61811f7-e71b-5e10-9c0d-fc5ba34673c2"
+          ],
+          "label": "Beyaz",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CONFLICT",
+          "code": "member_changed",
+          "recordSha256": "248238accba7ae531228342f8fbe726b3bfb4a3011af094aa93d6de23fabe061",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00006M02",
+          "modelId": "S00006M02",
+          "productId": "919b3d04-ea52-52ad-8800-4fc5f6a95663",
+          "assetId": "cc0c5a19-1aed-57cd-86ac-214cba9afc20",
+          "imageIds": [
+            "f6ee5881-a549-5932-96fc-4bfefddc07fa",
+            "f870de78-ee94-5926-832f-981f8e94bcd1"
+          ],
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#808080",
+          "colours": ["gri"],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "386acb389ce49c9994805d8d7c1b8aa76a674a1bb3dfee6e97079b5c1a54bce0",
+          "desired": {
+            "slug": "synthetic-article-6-gri-b9d1ff00",
+            "name": "Synthetic Article 6, Gri",
+            "price": 4350,
+            "categorySlug": "sehpa",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/assets/cc0c5a19-1aed-57cd-86ac-214cba9afc20.glb",
+              "mobile": "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/assets/cc0c5a19-1aed-57cd-86ac-214cba9afc20.mobile.glb",
+              "images": [
+                "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/images/f6ee5881-a549-5932-96fc-4bfefddc07fa.jpg",
+                "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/images/f870de78-ee94-5926-832f-981f8e94bcd1.jpg"
               ]
             }
           }
@@ -420,25 +582,28 @@
       "ATTACH": 2,
       "NOOP": 0,
       "STAGED": 2,
-      "CONFLICT": 0,
-      "BLOCK": 0
+      "CONFLICT": 1,
+      "BLOCK": 1
     },
     "members": {
       "CREATE": 5,
       "NOOP": 1,
       "STAGED": 4,
-      "CONFLICT": 0,
-      "BLOCK": 0
+      "CONFLICT": 1,
+      "BLOCK": 1
     },
     "codes": {
+      "BLOCK:placement_anchor_not_allowed": 1,
+      "CONFLICT:member_changed": 1,
       "STAGED:anchor_inactive": 1,
       "STAGED:family_not_bound": 2,
       "STAGED:label_indistinguishable": 1
     },
     "mountDiffers": {
-      "members": 2,
+      "members": 3,
       "create": 2
     },
+    "createInUnpackedFamilies": 2,
     "withheldAnchorInactive": 1,
     "skippedSingleModelFamilies": 0,
     "waves": {
@@ -457,7 +622,7 @@
       "index": 0,
       "of": 2,
       "wave": "seeded",
-      "canary": true,
+      "canary": false,
       "families": ["abo:family:8741cdb69fcdf602b83690b803d5adb2"],
       "created": 3
     },
@@ -471,10 +636,11 @@
     }
   ],
   "canary": {
-    "wave": "seeded",
-    "families": 1,
-    "created": 3,
-    "covered": ["axis:COLOUR", "mount:floor", "mount:wall", "mountDiffers", "photo"],
+    "alreadyRun": true,
+    "wave": null,
+    "families": 0,
+    "created": 0,
+    "covered": [],
     "uncovered": []
   },
   "uploadPlan": [
@@ -600,5 +766,5 @@
     }
   ],
   "uploadPlanSha256": "c7eb05d0b46744301ad9426a5588f16dcfaacfab74d567a1d49dc69a3f4286e0",
-  "planSha256": "a57e03314adaeef6492c6dbd6bd32a89a0afb987bcd8150b1c27cbaf4319c9b0"
+  "planSha256": "e890f27c10054e274449b09a54de8818ed090ce05ef099ff8b7bca469e347392"
 }

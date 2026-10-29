@@ -31,6 +31,7 @@ import {
   CANARY_MAX_PRODUCTS,
   CHUNK_MAX_PRODUCTS,
   EMPTY_ATTACH_SNAPSHOT,
+  MEMBER_CODES,
   FAMILY_ATTACH_MAX_MEMBERS,
   FamilyAttachPlanSchema,
   type AttachChunk,
@@ -53,6 +54,11 @@ import {
   deriveSiblingSlug,
   MOUNT_PHRASE_TR,
 } from './variant-labels';
+
+const MOUNT_PHRASES: ReadonlySet<string> = new Set(Object.values(MOUNT_PHRASE_TR));
+/** The mount phrases among the ` · `-separated segments of a label (whole segments only). */
+const mountPhrasesOf = (label: string): string[] =>
+  label.split(' · ').filter((segment) => MOUNT_PHRASES.has(segment));
 
 export * from './family-attach-types';
 export * from './family-attach-inputs';
@@ -138,7 +144,14 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
 
   const usedProductIds = new Set<string>();
   const usedSlugs = new Set<string>();
-  const existingIds = new Set(snapshot.productIds);
+  // Defence in depth (review 6b): "a product exists" is the union of every list of the snapshot that names a product, so a snapshot that
+  // forgets a sibling in `productIds` but lists it as a provenance model, a family member row or an anchor still cannot plan a second CREATE.
+  const existingIds = new Set<string>(snapshot.productIds);
+  for (const bound of Object.values(snapshot.boundModels)) existingIds.add(bound.productId);
+  for (const row of Object.values(snapshot.families)) {
+    if (row.anchor) existingIds.add(row.anchor.productId);
+    for (const member of row.family?.members ?? []) existingIds.add(member.productId);
+  }
   const existingSlugs = new Set(snapshot.productSlugs);
   const existingFamilyIds = new Set(snapshot.familyIds);
   let skippedSingle = 0;
@@ -153,6 +166,7 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
     if (!labels) throw new Error('attach_labels_missing');
     const anchorSrc = sources.get(family.anchor);
     if (!anchorSrc) throw new Error('attach_member_source_missing');
+    if (anchorSrc.productKey !== family.productKey) throw new Error('attach_input_invalid');
     const order = familySortOrder(family.anchor, family.members);
     const snap = snapshot.families[family.productKey];
     const anchorSnap = snap?.anchor ?? null;
@@ -269,12 +283,22 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
         set('BLOCK', 'mobile_derivation_pending');
         continue;
       }
-      // Owner Q9: a mount-differing member's label names its mount (the labels file is derived from the same pinned mounts).
-      if (mountDiffers && !lab.label.includes(MOUNT_PHRASE_TR[src.mount])) {
+      // Owner Q9: a mount-differing member's label names exactly its own mount, and a member with the anchor's mount names none (the labels
+      // file is derived from the same pinned mounts): a missing, an extra or a wrong phrase is a BLOCK.
+      const phrases = mountPhrasesOf(lab.label);
+      if (mountDiffers && phrases.length === 0) {
         set('BLOCK', 'label_mount_missing');
         continue;
       }
+      if (
+        (!mountDiffers && phrases.length > 0) ||
+        (mountDiffers && (phrases.length !== 1 || phrases[0] !== MOUNT_PHRASE_TR[src.mount]))
+      ) {
+        set('BLOCK', 'label_mount_wrong');
+        continue;
+      }
       let price: number;
+      let name: string;
       try {
         const importPrice = seedProductDefaults(
           family.productKey,
@@ -291,14 +315,16 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
             band: input.defaults.leaves[expectedCategory]!.priceTry,
           },
         );
+        name = deriveSiblingName(anchorSnap!.name, lab.label);
       } catch (error) {
-        if (error instanceof Error && error.message === 'price_area_invalid') {
-          set('BLOCK', 'price_area_invalid');
+        // A helper that rejects one member's facts blocks that member with its reason code; it does not abort the plan of the other families.
+        const code = error instanceof Error ? error.message : '';
+        if ((MEMBER_CODES.BLOCK as readonly string[]).includes(code)) {
+          set('BLOCK', code);
           continue;
         }
         throw error;
       }
-      const name = deriveSiblingName(anchorSnap!.name, lab.label);
       const slug = deriveSiblingSlug(name, modelKey);
       if (existingIds.has(productId) || usedProductIds.has(productId)) {
         set('CONFLICT', 'id_taken');
@@ -436,6 +462,7 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
     attach,
     input.labels,
     (productKey) => sources.get(families.find((f) => f.productKey === productKey)!.anchor)!.mount,
+    planned.some((f) => f.members.some((m) => m.class === 'NOOP')),
   );
   const chunkOf = new Map<string, number>();
   for (const chunk of chunks) for (const key of chunk.families) chunkOf.set(key, chunk.index);
@@ -485,14 +512,19 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
     members: { CREATE: 0, NOOP: 0, STAGED: 0, CONFLICT: 0, BLOCK: 0 },
     codes: {},
     mountDiffers: { members: 0, create: 0 },
+    createInUnpackedFamilies: 0,
     withheldAnchorInactive: 0,
     skippedSingleModelFamilies: skippedSingle,
     waves: { seeded: { families: 0, create: 0 }, new: { families: 0, create: 0 } },
   };
   for (const family of families_) {
     counts.families[family.class] += 1;
+    const packed = family.class === 'ATTACH';
     for (const member of family.members) {
-      counts.members[member.class] += 1;
+      // `counts.members.CREATE` is what an apply would create: CREATE members of packed (ATTACH) families only. CREATE members of a
+      // BLOCK/CONFLICT family stay in the plan with their desired rows (so the operator can see them) but are counted apart.
+      if (member.class === 'CREATE' && !packed) counts.createInUnpackedFamilies += 1;
+      else counts.members[member.class] += 1;
       if (member.code) {
         const key = `${member.class}:${member.code}`;
         counts.codes[key] = (counts.codes[key] ?? 0) + 1;
@@ -500,7 +532,7 @@ export function planFamilyAttach(input: AttachPlanInput): FamilyAttachPlan {
       if (member.code === 'anchor_inactive') counts.withheldAnchorInactive += 1;
       if (member.mountDiffers) {
         counts.mountDiffers.members += 1;
-        if (member.class === 'CREATE') counts.mountDiffers.create += 1;
+        if (member.class === 'CREATE' && packed) counts.mountDiffers.create += 1;
       }
     }
     if (family.class === 'ATTACH') {
@@ -563,6 +595,7 @@ function packChunks(
   attach: readonly AttachPlanFamily[],
   labels: VariantLabelsFile,
   anchorMountOf: (productKey: string) => string,
+  alreadyRun: boolean,
 ): { chunks: AttachChunk[]; canary: FamilyAttachPlan['canary'] } {
   const byWave = new Map<AttachWave, AttachPlanFamily[]>(
     ATTACH_WAVES.map((wave) => [wave, attach.filter((f) => f.wave === wave)]),
@@ -570,6 +603,7 @@ function packChunks(
   const firstWave = ATTACH_WAVES.find((w) => byWave.get(w)!.length > 0) ?? null;
   const raw: Array<{ wave: AttachWave; canary: boolean; families: AttachPlanFamily[] }> = [];
   let canary: FamilyAttachPlan['canary'] = {
+    alreadyRun,
     wave: null,
     families: 0,
     created: 0,
@@ -577,7 +611,9 @@ function packChunks(
     uncovered: [],
   };
   const chosen = new Set<string>();
-  if (firstWave) {
+  // A resume plan (some sibling is already attached, i.e. the canary chunk has been applied) carves no new canary: the remaining
+  // families are packed in ordinary chunks of the first wave and then of the second.
+  if (firstWave && !alreadyRun) {
     const candidates = [...byWave.get(firstWave)!].sort(
       (a, b) =>
         byteCompare(hashKey(a.productKey), hashKey(b.productKey)) ||
@@ -616,6 +652,7 @@ function packChunks(
     picked.sort((a, b) => byteCompare(a.productKey, b.productKey));
     raw.push({ wave: firstWave, canary: true, families: picked });
     canary = {
+      alreadyRun,
       wave: firstWave,
       families: picked.length,
       created: products,

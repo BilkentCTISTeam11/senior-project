@@ -63,6 +63,7 @@ import {
   isValidOptionLabel,
   MOUNT_PHRASE_TR,
   materialLabel,
+  ordinalLabel,
   variantAxisFlags,
   type FamilyOption,
   type VariantAxis,
@@ -172,7 +173,9 @@ export function loadVariantLabels(
       need(isValidOptionLabel(m.label) && ordinal === m.photoChip, 'labels_invalid');
       if (m.photoChip) {
         need(
-          m.label.startsWith(`Seçenek ${m.sortOrder}`) &&
+          // exactly `Seçenek <sortOrder>`, optionally followed by ` · <mount phrase>` (the tail is restricted by `isOrdinalOptionLabel`)
+          (m.label === ordinalLabel(m.sortOrder) ||
+            m.label.startsWith(`${ordinalLabel(m.sortOrder)} · `)) &&
             m.axis === 'OTHER' &&
             m.colourHex === null &&
             m.sortOrder > 0,

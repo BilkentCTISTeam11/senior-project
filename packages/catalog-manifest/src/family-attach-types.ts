@@ -57,6 +57,14 @@ export const MEMBER_CODES = {
     'plan_vendor_free_missing',
     'mobile_derivation_pending',
     'label_mount_missing',
+    'label_mount_wrong',
+    'price_base_invalid',
+    'price_step_invalid',
+    'price_band_invalid',
+    'price_result_invalid',
+    'sibling_name_anchor_empty',
+    'sibling_name_label_invalid',
+    'sibling_name_too_long',
   ],
 } as const;
 
@@ -409,6 +417,8 @@ export const FamilyAttachPlanSchema = z.strictObject({
       members: z.number().int().nonnegative(),
       create: z.number().int().nonnegative(),
     }),
+    /** CREATE members of BLOCK/CONFLICT families: planned but never applied (not in `members.CREATE`, chunks or the upload plan). */
+    createInUnpackedFamilies: z.number().int().nonnegative(),
     /** New siblings held back because their anchor is INACTIVE (OD-3). */
     withheldAnchorInactive: z.number().int().nonnegative(),
     /** Single-model families: nothing to attach, not part of the plan. */
@@ -427,6 +437,8 @@ export const FamilyAttachPlanSchema = z.strictObject({
   chunks: z.array(AttachChunkSchema),
   /** Which strata chunk 0 covers (B5). */
   canary: z.strictObject({
+    /** True when a sibling is already attached anywhere (a NOOP member exists): the canary has been run, so this (resume) plan carves none. */
+    alreadyRun: z.boolean(),
     wave: z.enum(ATTACH_WAVES).nullable(),
     families: z.number().int().nonnegative(),
     created: z.number().int().nonnegative(),

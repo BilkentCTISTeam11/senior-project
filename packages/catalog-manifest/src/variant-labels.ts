@@ -424,8 +424,9 @@ export interface SizePart {
 }
 const CM_PER = { cm: 1, mm: 0.1, in: 2.54, ft: 30.48 } as const;
 // Letter units end at a word boundary, so "2 Ink Blue", "3 Individual" and "5 inside" are not sizes. The lookahead excludes every
-// letter except `x` (the dimension separator), so "10cmx20cm" still reads as 10 x 20 cm (05v-5 review, fixed in 05v-6b).
-const UNIT = String.raw`((?:cm|mm|inches|inch|in|ft|feet|foot)(?![a-wyz])|"|”|″|''|')`;
+// letter except `x` (the dimension separator) and `x` counts only when a number follows, so "10cmx20cm" reads as 10 x 20 cm
+// (05v-5 review, fixed in 05v-6b) while "4 inx" or "5 cmx" are not sizes.
+const UNIT = String.raw`((?:cm|mm|inches|inch|in|ft|feet|foot)(?![a-wyz]|x(?!\s*\d))|"|”|″|''|')`;
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
 const DIM_CHAIN = new RegExp(
   String.raw`(?<![\d.])${NUM}\s*${UNIT}?\s*(?:[whdl](?![a-z]))?(?:\s*(?:x|×|by)\s*${NUM}\s*${UNIT}?\s*(?:[whdl](?![a-z]))?){0,2}`,

@@ -501,6 +501,24 @@ describe('the labels file', () => {
     };
     const cases: Array<[string, (m: VariantLabelsFile['families'][number]['members']) => void]> = [
       ['duplicate label', (m) => (m[2]!.label = m[1]!.label)],
+      [
+        'chip number that only starts like the sort order',
+        (m) => {
+          m[1]!.label = 'Seçenek 12';
+          m[1]!.photoChip = true;
+          m[1]!.axis = 'OTHER';
+          m[1]!.colourHex = null;
+        },
+      ],
+      [
+        'chip number with a mount phrase that only starts like the sort order',
+        (m) => {
+          m[1]!.label = 'Seçenek 10 · Zemin';
+          m[1]!.photoChip = true;
+          m[1]!.axis = 'OTHER';
+          m[1]!.colourHex = null;
+        },
+      ],
       ['chip flag without an ordinal label', (m) => (m[1]!.photoChip = true)],
       ['ordinal label without the chip flag', (m) => (m[1]!.label = 'Seçenek 1')],
       [
