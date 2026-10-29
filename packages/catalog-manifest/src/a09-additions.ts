@@ -51,12 +51,13 @@ export interface BulkReviewedPins {
  * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.
  */
 export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
-  // CV2-05f2 run 2026-10-29 (docs/tasks/catalog/CV2-05f2-server-run.md): policy a06d68cb (dHash threshold 2), candidates-v1, sibling_of_seeded and the
-  // additions bundle `bundle-v1` built over them (6,780 accepted, 519 quarantined, 7,299 records). The r4 shas stay null until the freeze (05f2d).
-  policySha256: 'a06d68cb3efb6ea4db0d8451a92d3f8ceb79eca6612ae1d44033174892cc897b',
-  candidatesSha256: '0381e2ca203cd7a74be1f9f56e024f9864a401f3fbd263d474958d21695286ec',
+  // CV2-05f2 run 2026-10-29, corrected run (Option A; docs/tasks/catalog/CV2-05f2-server-run.md): policy cv2-05f-policy-v2.json (front screen not blocking, dHash
+  // threshold 2), candidates-v2 (category and mount corrections), sibling_of_seeded and the additions bundle `bundle-v2` built over them (6,793 accepted,
+  // 506 quarantined, 7,299 records). The first run's pins were policy a06d68cb, candidates 0381e2ca, bundle ded67635. The r4 shas stay null until the freeze (05f2d).
+  policySha256: 'dcc6a3483e9570dede886b3af7e9988967626dae1239e4a88afe0b81b85d5d7b',
+  candidatesSha256: '7c84ca47caee8d8db6afc176accb1ba041364b00bd77f5ff9ccfa9d49d8294db',
   siblingOfSeededSha256: '3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef',
-  additionsManifestSha256: 'ded676352f64d8c2623c87feaff9290ac1845624fe1ac0fe983d53e7b22ebc18',
+  additionsManifestSha256: '03fbd6d341587a6a756ee44cdccc133d98f7e576deeda936513c806a828fcd56',
   candidateCount: 7299,
   selectionR4BulkSha256: null,
   selectionR4FamiliesSha256: null,
