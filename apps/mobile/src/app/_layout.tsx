@@ -85,6 +85,7 @@ export default function RootLayout() {
           </Stack.Protected>
           <Stack.Protected guard={__DEV__ && customer}>
             <Stack.Screen name="dev/ui" options={{ presentation: 'card' }} />
+            <Stack.Screen name="dev/multiroom" options={{ presentation: 'card' }} />
           </Stack.Protected>
         </Stack>}
         <ToastViewport />

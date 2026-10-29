@@ -220,3 +220,56 @@ enum RoomCaptureSerializer {
     }
   }
 }
+
+#if DEBUG
+// P3-1 multi-room probe only. Kept in this file so it reuses the private element encoders unchanged.
+extension RoomCaptureSerializer {
+  /// Whitelisted StructureBuilder output: the same element encoders plus `story` and the room/section
+  /// membership. No USDZ, mesh or texture export.
+  static func serializeStructure(_ structure: CapturedStructure) -> [String: Any] {
+    func sections(_ values: [CapturedRoom.Section]) -> [[String: Any]] {
+      values.compactMap { section -> [String: Any]? in
+        guard isFinite(section.center) else { return nil }
+        return ["label": sectionLabel(section.label), "center": vector(section.center), "story": section.story]
+      }
+    }
+    func object(_ object: CapturedRoom.Object) -> [String: Any] {
+      var value = element(object.identifier, object.parentIdentifier, object.transform, object.dimensions)
+      value["category"] = category(object.category)
+      value["confidence"] = confidence(object.confidence)
+      value["story"] = object.story
+      let attributes = attributes(object)
+      if !attributes.isEmpty { value["attributes"] = attributes }
+      return value
+    }
+    return [
+      "version": structure.version,
+      "identifier": structure.identifier.uuidString,
+      "walls": structure.walls.map(surface),
+      "doors": structure.doors.map { door in
+        var value = surface(door)
+        if case .door(let isOpen) = door.category { value["isOpen"] = isOpen }
+        return value
+      },
+      "windows": structure.windows.map(surface),
+      "openings": structure.openings.map(surface),
+      "objects": structure.objects.map(object),
+      "floors": structure.floors.map(surface),
+      "sections": sections(structure.sections),
+      "rooms": structure.rooms.map { room in
+        [
+          "identifier": room.identifier.uuidString,
+          "story": room.story,
+          "walls": room.walls.map { $0.identifier.uuidString },
+          "doors": room.doors.map { $0.identifier.uuidString },
+          "windows": room.windows.map { $0.identifier.uuidString },
+          "openings": room.openings.map { $0.identifier.uuidString },
+          "objects": room.objects.map { $0.identifier.uuidString },
+          "floors": room.floors.map { $0.identifier.uuidString },
+          "sections": sections(room.sections),
+        ] as [String: Any]
+      },
+    ]
+  }
+}
+#endif

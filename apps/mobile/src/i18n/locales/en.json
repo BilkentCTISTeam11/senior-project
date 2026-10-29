@@ -1450,5 +1450,55 @@
       "renoda-sam3d": "Renoda Studio (generated 3D)"
     },
     "opensBrowser": "Opens in the browser"
+  },
+  "dev": {
+    "multiroom": {
+      "open": "Multi-room probe (dev)",
+      "title": "Dev: multi-room probe",
+      "hint": "Development build only. Scans several rooms in one RoomPlan session and stores geometry JSON and numbers on this phone. Nothing is uploaded; use Share to export a run.",
+      "unavailable": "This dev client has no multi-room probe. Rebuild the iOS dev client.",
+      "fallback": "Fallback: RoomPlan's own processing",
+      "start": "Start probe",
+      "empty": "No probe runs yet.",
+      "saved": "Run saved: {{rooms}} rooms ({{built}} built), ended by {{reason}}",
+      "failed": "Probe failed: {{code}}",
+      "runSummary": "{{rooms}} rooms ({{built}} built) · ended by {{reason}}",
+      "structureOk": "Structure built",
+      "structureFailed": "No structure",
+      "charging": "charging",
+      "share": "Share JSON",
+      "shareLabel": "Share probe run from {{date}}",
+      "deleteAll": "Delete all probe runs",
+      "deleteConfirm": "Delete all runs",
+      "rooms": {
+        "salon": "Living room",
+        "kitchen": "Kitchen",
+        "bedroom": "Bedroom",
+        "bathroom": "Bathroom",
+        "corridor": "Corridor",
+        "stairs": "Stairs",
+        "other": "Other"
+      },
+      "native": {
+        "finishRoom": "Finish room",
+        "nextRoom": "Next room",
+        "rescanFirst": "Rescan first room",
+        "finishHome": "Finish home",
+        "scaleTest": "Scale test",
+        "close": "Close",
+        "scanning": "Scanning room {n}. Pick a name, then Finish room.",
+        "rescanning": "Rescanning the first room (room {n}).",
+        "processing": "Building the room…",
+        "restartFailed": "The session did not restart within 5 s (restartFailed recorded). Finish home, then try the fallback.",
+        "roomSaved": "Room {n} saved. Next room, Rescan first room or Finish home.",
+        "finishingAfterBuild": "Finishing after this room is built…",
+        "finishing": "Building the structure…",
+        "ended": "Done ({reason}): {rooms} rooms ({built} built), {structure}. Scale test or Close.",
+        "scaling": "Running the scale test…",
+        "scaled": "Scale test done ({n} runs). Close when ready.",
+        "structureOk": "structure built",
+        "structureFailed": "no structure"
+      }
+    }
   }
 }

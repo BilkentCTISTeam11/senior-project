@@ -486,19 +486,6 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: check)
     }
   }
-
-  nonisolated private static func probeRoomPlanCode(_ error: Error?) -> Int {
-    guard let error = error as? RoomCaptureSession.CaptureError else { return 0 }
-    switch error {
-    case .exceedSceneSizeLimit: return 1
-    case .deviceTooHot: return 2
-    case .worldTrackingFailure: return 3
-    case .invalidARConfiguration: return 4
-    case .deviceNotSupported: return 5
-    case .internalError: return 6
-    @unknown default: return 0
-    }
-  }
   #endif
 
   nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
@@ -512,7 +499,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         guard self.phase == .processing else { return false }
         if let error {
           #if DEBUG
-          self.probe?.recordError(code: (error as NSError).code, roomPlanCode: Self.probeRoomPlanCode(error))
+          self.probe?.recordError(code: (error as NSError).code, roomPlanCode: roomPlanCaptureErrorCode(error))
           #endif
           self.end(.failure("PROCESSING_FAILED"))
           return false
@@ -528,7 +515,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       guard let self, self.phase == .processing else { return }
       guard error == nil else {
         #if DEBUG
-        self.probe?.recordError(code: (error! as NSError).code, roomPlanCode: Self.probeRoomPlanCode(error))
+        self.probe?.recordError(code: (error! as NSError).code, roomPlanCode: roomPlanCaptureErrorCode(error))
         #endif
         self.end(.failure("PROCESSING_FAILED"))
         return
@@ -551,7 +538,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let code = Self.errorCode(error)
     #if DEBUG
     let numericCode = error.map { ($0 as NSError).code }
-    let roomPlanCode = Self.probeRoomPlanCode(error)
+    let roomPlanCode = roomPlanCaptureErrorCode(error)
     #endif
     DispatchQueue.main.async { [weak self] in
       guard let self, self.phase != .ended else { return }

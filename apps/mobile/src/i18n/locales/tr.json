@@ -1444,5 +1444,55 @@
       "renoda-sam3d": "Renoda Stüdyo (üretilmiş 3B)"
     },
     "opensBrowser": "Tarayıcıda açılır"
+  },
+  "dev": {
+    "multiroom": {
+      "open": "Çok odalı ölçüm (geliştirici)",
+      "title": "Geliştirici: çok odalı ölçüm",
+      "hint": "Yalnızca geliştirme sürümü. Tek bir RoomPlan oturumunda birden çok oda tarar; geometri JSON'unu ve sayıları bu telefonda saklar. Hiçbir şey yüklenmez; bir çalıştırmayı dışa aktarmak için Paylaş'ı kullanın.",
+      "unavailable": "Bu geliştirici istemcisinde çok odalı ölçüm yok. iOS geliştirici istemcisini yeniden derleyin.",
+      "fallback": "Yedek: RoomPlan'ın kendi işlemesi",
+      "start": "Ölçümü başlat",
+      "empty": "Henüz ölçüm yok.",
+      "saved": "Kaydedildi: {{rooms}} oda ({{built}} oluşturuldu), bitiş nedeni {{reason}}",
+      "failed": "Ölçüm başarısız: {{code}}",
+      "runSummary": "{{rooms}} oda ({{built}} oluşturuldu) · bitiş nedeni {{reason}}",
+      "structureOk": "Yapı oluşturuldu",
+      "structureFailed": "Yapı yok",
+      "charging": "şarjda",
+      "share": "JSON'u paylaş",
+      "shareLabel": "{{date}} tarihli ölçümü paylaş",
+      "deleteAll": "Tüm ölçümleri sil",
+      "deleteConfirm": "Tümünü sil",
+      "rooms": {
+        "salon": "Salon",
+        "kitchen": "Mutfak",
+        "bedroom": "Yatak odası",
+        "bathroom": "Banyo",
+        "corridor": "Koridor",
+        "stairs": "Merdiven",
+        "other": "Diğer"
+      },
+      "native": {
+        "finishRoom": "Odayı bitir",
+        "nextRoom": "Sonraki oda",
+        "rescanFirst": "İlk odayı tekrar tara",
+        "finishHome": "Evi bitir",
+        "scaleTest": "Ölçek testi",
+        "close": "Kapat",
+        "scanning": "Oda {n} taranıyor. Bir ad seçin, sonra Odayı bitir.",
+        "rescanning": "İlk oda tekrar taranıyor (oda {n}).",
+        "processing": "Oda oluşturuluyor…",
+        "restartFailed": "Oturum 5 sn içinde yeniden başlamadı (restartFailed kaydedildi). Evi bitir'e basın, sonra yedeği deneyin.",
+        "roomSaved": "Oda {n} kaydedildi. Sonraki oda, İlk odayı tekrar tara ya da Evi bitir.",
+        "finishingAfterBuild": "Bu oda oluşturulunca bitirilecek…",
+        "finishing": "Yapı oluşturuluyor…",
+        "ended": "Bitti ({reason}): {rooms} oda ({built} oluşturuldu), {structure}. Ölçek testi ya da Kapat.",
+        "scaling": "Ölçek testi çalışıyor…",
+        "scaled": "Ölçek testi bitti ({n} çalıştırma). Hazır olunca Kapat.",
+        "structureOk": "yapı oluşturuldu",
+        "structureFailed": "yapı yok"
+      }
+    }
   }
 }

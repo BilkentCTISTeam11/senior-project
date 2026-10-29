@@ -178,11 +178,32 @@ public class CapabilitiesModule: Module {
       }
     }.runOnQueue(.main)
 
+    #if DEBUG
+    // P3-1 multi-room probe: registered only in Debug builds (docs/tasks/mobile/P3-1-multi-room-probe.md).
+    AsyncFunction("startMultiRoomProbe") { (labels: [String: String], options: [String: String], promise: Promise) in
+      MainActor.assumeIsolated { self.startMultiRoomProbe(labels: labels, options: options, promise: promise) }
+    }.runOnQueue(.main)
+    // Expo's default serial queue: reading run files never blocks the main thread.
+    AsyncFunction("listMultiRoomProbes") { (promise: Promise) in
+      guard let root = try? MultiRoomProbeStore.root() else { promise.resolve([[String: Any]]()); return }
+      promise.resolve(MultiRoomProbeStore.list(in: root))
+    }
+    AsyncFunction("deleteMultiRoomProbes") { (promise: Promise) in
+      guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+      guard let root = try? MultiRoomProbeStore.root() else { promise.resolve(); return }
+      if MultiRoomProbeStore.deleteAll(in: root) == 0 { promise.resolve() }
+      else { promise.reject("NOT_FOUND", "Some probe runs could not be deleted") }
+    }.runOnQueue(.main)
+    #endif
+
     OnDestroy {
       DispatchQueue.main.async {
         self.finishCapture(.failure("INTERRUPTED"))
         self.arPreview?.finish(code: "INTERRUPTED")
         MainActor.assumeIsolated {
+          #if DEBUG
+          self.multiRoomProbe?.interrupt()
+          #endif
           #if !targetEnvironment(simulator)
           self.objectCapture?.interrupt()
           self.reconstruction?.cancel(code: "INTERRUPTED")
@@ -193,6 +214,23 @@ public class CapabilitiesModule: Module {
   }
 
   #if DEBUG
+  private var multiRoomProbe: MultiRoomProbePresenter?
+
+  @MainActor private func startMultiRoomProbe(labels: [String: String], options: [String: String], promise: Promise) {
+    guard permitsCapabilityEntry(activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+    guard RoomCaptureSession.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+    activeOperation = .multiRoomProbe
+    let operation = MultiRoomProbePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
+    multiRoomProbe = operation
+    operation.start(labels: labels, presentFallback: options["presentFallback"] == "1") { [weak self, weak operation] outcome in
+      if let self, self.multiRoomProbe === operation { self.multiRoomProbe = nil; self.activeOperation = nil }
+      switch outcome {
+      case .finished(let result): promise.resolve(result)
+      case .failure(let code): promise.reject(code, code)
+      }
+    }
+  }
+
   private var roomDetectorMode: RoomDetectorMode = .off
   private var roomDetectorClasses: [RoomDetectorClass]?
   private var roomProbeSetup: RoomProbeSetup = .off

@@ -187,6 +187,9 @@ export default function Capture() {
                     {t(`capture.probe.${setup}`)}
                   </Button>
                 ))}
+                <Button testID="capture-multiroom-probe" variant="ghost" disabled={busy} onPress={() => router.push('/dev/multiroom')}>
+                  {t('dev.multiroom.open')}
+                </Button>
               </Card>
             )}
             {__DEV__ && (
