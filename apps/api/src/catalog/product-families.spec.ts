@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   FAMILY_AXES,
   FAMILY_CONSTRAINTS,
   FAMILY_LABEL_PROBLEMS,
+  FAMILY_TRIGGER_MESSAGES,
+  familyConstraintViolation,
   FAMILY_LABEL_MAX_LENGTH,
   familyLabelProblem,
   hasFamilyLabelForbiddenCharacters,
@@ -70,5 +74,57 @@ describe('product family value rules (mirror the database CHECKs)', () => {
     expect(isAcceptableFamilyLabel(decomposed)).toBe(false);
     expect(normalizeFamilyLabel(decomposed)).toBe('Şeftali');
     expect(isAcceptableFamilyLabel(normalizeFamilyLabel(decomposed))).toBe(true);
+  });
+});
+
+describe('family trigger refusals (CV2-05v-2c)', () => {
+  const messages = Object.entries(FAMILY_TRIGGER_MESSAGES);
+
+  it('lists exactly the five trigger-raised constraints, each with its migration message', () => {
+    expect(Object.keys(FAMILY_TRIGGER_MESSAGES).sort()).toEqual(
+      [FAMILY_CONSTRAINTS.objectOnly, FAMILY_CONSTRAINTS.notBundle, FAMILY_CONSTRAINTS.vendorMatch, FAMILY_CONSTRAINTS.productVendorImmutable, FAMILY_CONSTRAINTS.familyVendorImmutable].sort(),
+    );
+    const sql = readFileSync(resolve(__dirname, '../../prisma/migrations/20261029110000_product_families/migration.sql'), 'utf8');
+    for (const [constraint, message] of messages) {
+      expect(sql, constraint).toContain(`RAISE EXCEPTION '${message}'`);
+      expect(sql, constraint).toContain(`CONSTRAINT = '${constraint}'`);
+    }
+  });
+
+  it('identifies a native pg error by its constraint name and by its message', () => {
+    for (const [constraint, message] of messages) {
+      expect(familyConstraintViolation({ code: '23514', constraint, message: 'whatever' })).toBe(constraint);
+      expect(familyConstraintViolation(Object.assign(new Error(message), { code: '23514' }))).toBe(constraint);
+    }
+  });
+
+  it('identifies the Prisma-wrapped shapes: a raw failed COMMIT and a known-request error with the adapter cause', () => {
+    for (const [constraint, message] of messages) {
+      const cause = { originalCode: '23514', originalMessage: message, kind: 'postgres', code: '23514', severity: 'ERROR', message };
+      const commit = Object.assign(new Error(message), { name: 'DriverAdapterError', cause });
+      expect(familyConstraintViolation(commit), constraint).toBe(constraint);
+      const known = Object.assign(new Error('Invalid `prisma.product.update()` invocation'), {
+        code: 'P2039',
+        meta: { modelName: 'Product', driverAdapterError: { name: 'DriverAdapterError', cause } },
+      });
+      expect(familyConstraintViolation(known), constraint).toBe(constraint);
+    }
+  });
+
+  it('leaves everything else alone: unnamed 23514, other SQLSTATE with a family message, other constraints, non-errors', () => {
+    const message = FAMILY_TRIGGER_MESSAGES[FAMILY_CONSTRAINTS.notBundle];
+    expect(familyConstraintViolation({ code: '23514', message: 'new row violates check constraint "products_price_positive"', constraint: 'products_price_positive' })).toBeNull();
+    expect(familyConstraintViolation({ code: '23514', message: 'Product vendor cannot be changed!' })).toBeNull();
+    expect(familyConstraintViolation({ code: '23505', constraint: FAMILY_CONSTRAINTS.notBundle, message })).toBeNull();
+    expect(familyConstraintViolation({ code: '40001', message })).toBeNull();
+    expect(familyConstraintViolation({ code: '23514', constraint: FAMILY_CONSTRAINTS.labelValid, message: 'label' })).toBeNull();
+    expect(familyConstraintViolation({ code: '23514', constraint: 'toString', message: 'x' })).toBeNull();
+    for (const value of [null, undefined, 'x', 42, new Error(message), {}]) expect(familyConstraintViolation(value)).toBeNull();
+  });
+
+  it('survives a cyclic cause chain', () => {
+    const a: Record<string, unknown> = { code: 'P2039' };
+    a.cause = { cause: a };
+    expect(familyConstraintViolation(a)).toBeNull();
   });
 });

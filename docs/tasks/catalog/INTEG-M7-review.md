@@ -96,7 +96,7 @@ frame and structures, which `buildDocument` already accepts the same way `create
 No credentials, tokens, SSH keys, training frames, videos or scan data are present. What is there (repo is private, so I rate it a nit, but it should be
 scrubbed before the visibility ever changes):
 
-- `tools/ops/owner-import/cli.mts:31` hard-codes the owner's real email (`const ownerEmail = 'ulascete12@hotmail.com'`), used as the SQL parameter at `:105`;
+- `tools/ops/owner-import/cli.mts:31` hard-codes the owner's real email (`const ownerEmail = '<owner email>'`), used as the SQL parameter at `:105`;
   `core.mts:7` and `README.md:10,18` hard-code `/Users/ulasctmac/...`. The email is also in every commit's author metadata.
 - `docs/tasks/mobile/M8-18b-training-box.md:9,12`, `M8-18c-labeller-handoff.md:54-55,261`, `M8-18c-codex-to-claude-handoff-20261017.md:23-24,193-194`,
   `M8-18e-server-helper-handoff.md:9`: ai-server LAN IP `192.168.1.114`, Tailscale IP `100.124.194.94`, usernames `ulas`/`utku`, ufw layout.

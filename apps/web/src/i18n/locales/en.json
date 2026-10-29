@@ -29,6 +29,8 @@
     "RATE_LIMITED": "Too many attempts. Wait a moment and try again.",
     "INTERNAL_ERROR": "Something unexpected went wrong. Try again.",
     "SKU_TAKEN": "Another of your products already uses this stock code (SKU).",
+    "FAMILY_MEMBER_NOT_BUNDLE": "A product that is part of a set of options (colour or size) cannot be turned into a bundle.",
+    "FAMILY_CONSTRAINT": "This change would break the rules of the option set this product belongs to. Reload and try again.",
     "QUOTA_EXCEEDED": "Your plan quota is used up. Upgrade your plan to continue.",
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",

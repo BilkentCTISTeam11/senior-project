@@ -17,7 +17,7 @@ all eight required changes are mandatory). Owner authorised (2026-10-24) creatin
 ## Steps
 
 1. `export` — read-only from `keyif_mobile` (Docker `keyif-postgres-1`, user `keyif`): user
-   `ulascete12@hotmail.com` (allowlisted columns, email lowercased), consents (no `text_version`),
+   `<owner email>` (allowlisted columns, email lowercased), consents (no `text_version`),
    non-deleted rooms (no `capture_report`/`capture_status`), designs whose room is copied, product id →
    slug and variant id → (slug, variant name) for every referenced item. Never write to `keyif_mobile`.
 2. `transform` — parse every room document / design scene with main's zod schemas and keep the

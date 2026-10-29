@@ -29,6 +29,8 @@
     "RATE_LIMITED": "Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.",
     "INTERNAL_ERROR": "Beklenmeyen bir hata oluştu. Tekrar dene.",
     "SKU_TAKEN": "Bu stok kodu (SKU) başka bir ürününde kullanılıyor.",
+    "FAMILY_MEMBER_NOT_BUNDLE": "Seçenek grubuna (renk veya ölçü) bağlı bir ürün paket ürüne çevrilemez.",
+    "FAMILY_CONSTRAINT": "Bu değişiklik, ürünün bağlı olduğu seçenek grubunun kurallarını bozar. Sayfayı yenileyip tekrar dene.",
     "QUOTA_EXCEEDED": "Planının kotası doldu. Devam etmek için planını yükselt.",
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
