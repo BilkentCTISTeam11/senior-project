@@ -37,6 +37,7 @@ import {
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { newlyPlacedItems } from './place-events';
 
 /** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
 export interface ProductRecessFields extends RecessResolution {
@@ -256,9 +257,9 @@ export class DesignsService {
       });
     }
 
-    // FR-REC-06: log newly placed products (diff against the previous scene).
-    const before = new Set(storedScene.items.map((i) => i.id));
-    const newlyPlaced = scene.items.filter((i) => !before.has(i.id) && dims.has(i.productId));
+    // FR-REC-06: log newly placed products (diff against the previous scene by (item id, product id), so a swap to a
+    // family sibling under the same item id is a placement of the new product; CV2-05v-2c).
+    const newlyPlaced = newlyPlacedItems(storedScene.items, scene.items, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.design.update({
