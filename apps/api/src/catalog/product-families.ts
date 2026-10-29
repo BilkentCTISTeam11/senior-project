@@ -96,8 +96,13 @@ export function familyAxisHeading(axis: FamilyAxisName): string {
   return parts.length > 0 ? parts.join(' · ') : 'Seçenekler';
 }
 
-/** The ordinal fallback label `Seçenek <n>` (a member that no word label tells apart); the UI shows such a member's own photo. */
-const ORDINAL_LABEL = /^Seçenek [1-9][0-9]*$/u;
+/**
+ * The ordinal fallback label `Seçenek <n>` (a member that no word label tells apart); the UI shows such a member's own photo.
+ * A photo-chip member whose mount differs from its anchor's carries the mount phrase: `Seçenek <n> · <mount phrase>`
+ * (CV2-05v-6b; parity with `isOrdinalOptionLabel` in `@keyif/catalog-manifest/variant-labels`, asserted by its test).
+ */
+export const ORDINAL_MOUNT_PHRASES = ['Zemin', 'Duvara monte', 'Tavana monte', 'Yüzey üstü'] as const;
+const ORDINAL_LABEL = new RegExp(`^Seçenek [1-9][0-9]*(?: · (?:${ORDINAL_MOUNT_PHRASES.join('|')}))?$`, 'u');
 export function isOrdinalLabel(label: string): boolean {
   return ORDINAL_LABEL.test(label);
 }
