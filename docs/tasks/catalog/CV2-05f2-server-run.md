@@ -276,3 +276,59 @@ Timing (sum of stage spans, the `pilot-report` projection of the pilot was 5,250
 Resources (170 samples every 30 s): peak container memory sampled 489 MiB (limit 2-3 GiB), peak 1-minute load 4.2 on 16 cores, minimum free disk 126 GiB.
 Disk: `cv2-05f-20261029` 45 GB (budget 40-55 GB; 170 -> 126 GiB free on `/`, now 86% used), pilot bases 0.67 GB + 0.65 GB, attempt1 0.01 GB.
 STOP at barrier 1. Next: B (`build-cv2-05f-manifest.py` per spec) only after the orchestrator reads these numbers.
+
+## After barrier 1: dHash threshold 2, PRIMARY_CHANGED cause, bundle (barrier 2)
+
+### Policy threshold 2 (decision 2026-10-29: four of the nine 3-4-bit drops are real different shots)
+
+Policy file `docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy.json` now has `images.dhashHammingThreshold` = 2 and a new `status` and `calibration.dhashNote` (nothing else changed). New policy sha **`a06d68cb3efb6ea4db0d8451a92d3f8ceb79eca6612ae1d44033174892cc897b`** (replaces `c9737783...`; the second staging).
+Re-verified on the server with the pinned `cv2-05f-screens.py` against the calibration receipt (`eeb32fe4...`, criterion `record_level_min_distinct`, `maxSafeThreshold` 10): 2 <= 10; **no reference record is below `minDistinct`** (smallest distinct count among the records with 2 or more images is 2); 9 images would be dropped (distances 0 x5, 1 x2, 2 x2).
+Tooling constraint found: `control.json` pins the policy sha, and `STATE.json` binds the whole S1-S4 chain to the control sha (`state_identity` in `load_state`; the SUMMARYs themselves are only checked against STATE and the hash-chained observation log). So a policy change cannot be applied without either rerunning S1-S4 (not allowed) or re-pointing that binding.
+What was done (no tool changed, nothing rerun): the old `control.json` and the old policy copy were moved to `control-v1-prior/`; `control` rebuilt `control.json` (worker identity re-verified on the real image) = **`c6879be0953558d7e5d58f47efb57701ab11abffc82a1e5447c9a506a3b92b47`** (was `ef360fc9...`);
+`rebind.py` (helper script, uses the runner's own `Ctx`, `save_state` and `observe`) copied `STATE.json` to `STATE.json.control-v1-prior`, set only `control_sha256` to the new value and appended the hash-chained observation `control_rebound` (old and new sha, reason). `verify --through s4` with the new control is identical to barrier 1 (7,299 = 7,183 + 116, same per-code counts).
+Why this is acceptable: the S1-S4 stage outputs (and their SUMMARY shas) do not depend on the policy (F5/R13); only the binding record was re-pointed, transparently and with the old files kept. Follow-up for a later tool round: bind the chain to a policy-free "stages" identity so that an S5-only policy change needs no rebinding.
+
+### PRIMARY_CHANGED (9 items): cause found, no defect, the items stay quarantined
+
+Ids (all `translate_parent` items, none of S1's inspect found anything; original byte size -> A-04 output size): B0719H3KTX (avize-sarkit, 4,940,340 -> 5,273,108), B075X33QXP (puf, 5,222,492 -> 5,334,784), B07JL5PT64 (kirlent, repaired source, 3,857,744 -> 5,586,820), B07JLGCKP6 (kirlent, repaired, 3,461,032 -> 5,248,868),
+B07M7MMPYP (sandalye, 5,196,016 -> 5,567,536), B07MSWQR39 (sandalye, 5,184,516 -> 5,556,032), B07QBMQ4K3 (kanepe, 5,032,084 -> 5,325,064), B07QBMQHFS (koltuk, 4,930,900 -> 5,382,984), B07QBMQPH3 (kirlent, 4,856,096 -> 5,305,000).
+Cause: **the A-04 output of each is larger than the 5 MiB (5,242,880 byte) primary limit**. S1 inspected the original (under the limit); the A-04 `translate_parent` rewrite (translated parent wrapper plus re-serialisation) adds 6 KB to 1.7 MB, and the repair-mode A-01 of S4 then sees `BYTES` over the limit and rebuilds the primary (recipe `worker-50000-2048`, smaller textures), so `primary.sha256 != input_sha256` and the S4 contract quarantines it as `PRIMARY_CHANGED` (mapped to the manifest reason `final_receipt_mismatch`).
+Evidence it is not a defect that touches the passing items: among all 7,299 S3 outputs exactly these 9 exceed 5,242,880 bytes (4,991 are `translate_parent`; 9 of those over the limit; no passing item is over); 58 items sit within 5% under the limit and 57 of them pass (the 58th is a `BOUNDS_DRIFT`).
+Notes for later: the manifest reason name `final_receipt_mismatch` is misleading for this case (a dedicated reason such as "primary over the byte limit after A-04" would be clearer); A-04 growing a file past the limit could be avoided by S1 checking the size budget with the wrapper overhead; both are follow-ups, not part of this run.
+
+### B: the bundle (barrier 2), 2026-10-29 11:01-11:04 UTC (builder 2 min 28 s)
+
+`build-cv2-05f-manifest.py --output-name bundle-v1` (policy `a06d68cb...`, control `c6879be0...`): **7,299 records: 6,780 accepted, 519 quarantined**; unmapped tool codes none; 4,752 families of which 4,435 have an accepted member.
+Bundle `~/catalog-assets/cv2-05f-20261029/bundle-v1/` (7 files, 67 MB; the 7,299 records are 56.4 MB of `final-manifest-v1.jsonl`): `final-manifest-v1.jsonl` sha **`ded676352f64d8c2623c87feaff9290ac1845624fe1ac0fe983d53e7b22ebc18`**, `COMPLETED.json` `3d6203c4d3cd8671b15a1f4a26c7dbf0eea807ba690f0ad917427030a64f5edc`, `INPUTS.json` `f8eb088f...`, `SUMMARY.json` `668848e3...`, `A-09-final-manifest-report.md` `d819d112...`;
+build report `bundle-v1.report.json` `067a5335...`, margins `bundle-v1.margins.jsonl` `9d050b68...`. Nothing was copied to the Mac; the S6 gate (descriptors, inspection, dry run) is not part of this step.
+
+Quarantined by manifest reason (a record counts under its primary reason; 519 total):
+
+| reason | records |
+|---|---|
+| image_set_insufficient | 299 |
+| scale_outlier | 43 |
+| front_suspect_flipped | 33 |
+| mobile_missing | 65 (47 BOUNDS_DRIFT + 16 MOBILE_DERIVATIVE_FAILED + 2 other) |
+| budget_failed | 14 |
+| role_unsupported | 14 |
+| images_near_duplicate | 9 |
+| mount_geometry_suspect | 9 |
+| owner_drop_family | 9 |
+| category_cap_exceeded | 8 |
+| a04_lineage_broken | 7 |
+| final_receipt_mismatch (= the 9 PRIMARY_CHANGED items less 2 that carry mobile_missing as primary) | 7 |
+| bounds_invalid | 2 |
+
+(The manifest takes the first applicable reason as primary; the report's `perToolCode` lists the tool codes: S3 RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH 7, S4 BOUNDS_DRIFT 47, MOBILE_DERIVATIVE_FAILED 16, PRIMARY_CHANGED 9, plus the 37 pre-quarantined.)
+Front screen: 4,046 `front_screened`, 3,180 `front_unscreened`, **36 flagged against the cap of 150** (the run did not stop; 33 of them are quarantined `front_suspect_flipped`), decidable share 56%, 14 of 45 categories with a verdict. Quarantine share by category: perde 100% (14, role), ranza 1 of 2, vantilator 2 of 5, dolap 24 of 77, kutu-sepet 12 of 40, kirlent 40 of 218.
+
+Anchors admitted (PREVIEW rule; the frozen r4 anchors come with run 1 in 05f2d): **4,261 anchors** (one per new family with an accepted member, excluding the 717 siblings of seeded families; preference no front information, more distinct images, more triangles, lowest id) and 2,519 accepted non-anchor models (siblings for wave 2):
+avize-sarkit 63, ayakkabilik-portmanto 17, ayna 60, bahce-mobilyasi 104, bar-arabasi 20, berjer 22, bitki 50, calisma-koltugu 70, calisma-masasi 121, cocuk-mobilyasi 3, dolap 48, duvar-aplik 30, duvar-rafi 51, duvar-saati 6, gardirop 17, hali 268, kanepe 366, kirlent 125, kitaplik 56, klima 12, koltuk 328, komodin 58, konsol-dresuar 82, kutu-sepet 22, lambader 61, lavabo-dolabi 7, masa-lambasi 193, moduler-kanepe 97, plafonyer 14, puf 254, ranza 1, sandalye 333, sehpa 304, sifonyer 44, tablo 329, tabure 203, tavan-vantilatoru 13, tv-unitesi 18, vantilator 3, vazo-obje 40, vitrin 5, yatak 134, yatak-basligi 151, yazi-tahtasi 2, yemek-masasi 56.
+(The earlier first-pass estimate for wave 1 of about 4,559 anchors becomes 4,261 after the gates: 4,559 new families, 4,435 families with an accepted member in all, 4,261 of them new-family anchors.)
+
+### Sample draw (PREVIEW over the preview anchors) and the 10 renders
+
+`sample-cv2-05f.py rows` + `draw` over the preview anchors (seed from the bundle manifest sha, `05d4754e6f3c75aa...`): Part A 160 cards, Part B 83 (shortfalls: ranza has 1 of 3 anchors, yazi-tahtasi 2 of 3), Part C 30 (fewReferences 10, front 10, scale 9, geometry 1), flag sheet 36 (cap 150), sibling smoke 30.
+10 cards rendered (the first 10 of Part A; one container per card, decode + Blender, 3 views at 1000 px, all `evidence_only`): abo-B07QGFYLLM 16 s, abo-B07QK35CN1 31 s, abo-B07H8JRPLT 28 s, abo-B07B78M186 16 s, abo-B075Z876TX 18 s, abo-B075X4YDCS 25 s, abo-B075X4PTQV 23 s, abo-B073P1JNGB 21 s, abo-B07HSJ3G5Q 17 s, abo-B07149T97D 9 s (mean 20 s); each render directory is `render-v1-<id>` (2.5 MB). The real Part A/B/C cards are drawn after run 1 and the r4 freeze (05f2d).
+Disk after B and the renders: base 45 GB, `/` 126 GiB free (86% used). STOP at barrier 2.

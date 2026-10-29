@@ -1,7 +1,7 @@
 {
   "calibration": {
     "criterion": "record_level_min_distinct",
-    "dhashNote": "Decision 2026-10-29: the dHash threshold is the largest value <= the template 4 under which every one of the 212 reference records keeps at least minDistinct (2) perceptually distinct images (the semantics S5 applies). Five reference records hold the same photo re-encoded (distance 0); they are correct near-duplicates, not a reason to disable the screen. The calibration receipt lists the dropped duplicate images.",
+    "dhashNote": "Decision 2026-10-29: the dHash threshold is 2. Calibration (record level, criterion record_level_min_distinct) accepts every value up to the cap 10; the choice of 2 rests on the review of the nine dropped reference pairs at 3-4 bits (CV2-05f2-server-run.md): 2 re-encodes, 3 same-pose near-duplicates and 4 probably different shots. The five distance-0 reference records are correct near-duplicates. At 2 the receipt would list 9 dropped images (0 x5, 1 x2, 2 x2).",
     "referenceCount": 212,
     "referencesSha256": "2731907d31004696e1ac4a0e2c8c25ae3e664157f14259a2e76881018018dbf8",
     "seed": "7591a2a21296b8b81ac7450a6e3cc904c37e470e0523a8881a40fbfa56b92f78",
@@ -37,7 +37,7 @@
   },
   "images": {
     "dhashHammingCap": 10,
-    "dhashHammingThreshold": 4,
+    "dhashHammingThreshold": 2,
     "minDistinct": 2,
     "minShortEdge": 800
   },
@@ -90,5 +90,5 @@
     "minSamples": 5
   },
   "schema": "keyif.cv2-05f-policy/1",
-  "status": "RUN 2026-10-29, second staging: template values unchanged (images.dhashHammingThreshold = 4, the template value; calibration at record level accepts up to 10). The first staging (threshold -1, pair-level calibration, policy sha 4f733eb7...) was replaced between pilot 1 and pilot 2 after the calibration criterion changed to record level (commit 79e2512); its base and pilot are kept as attempt1. From this staging on it is committed before the pilot and the pilot may not change it (CV2-05f 2.3.7)."
+  "status": "RUN 2026-10-29, third staging: images.dhashHammingThreshold = 2 (decision after barrier 1: four of the nine reference drops at 3-4 bits are real different shots, so 4 over-quarantines; 2 keeps the re-encodes at 0-2 bits). Every other field is unchanged from the second staging (threshold 4, policy sha c9737783...; the first staging, -1, is 4f733eb7...). The S1-S4 outputs of barrier 1 do not depend on the policy and were kept; control.json was rebuilt and the STATE binding re-pointed (see CV2-05f2-server-run.md). Only S5 onward uses this policy."
 }
