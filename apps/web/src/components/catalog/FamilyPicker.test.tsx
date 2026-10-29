@@ -196,3 +196,27 @@ it('treats an unavailable member as disabled with the generic reason', async () 
   expect(mor.getAttribute('aria-disabled')).toBe('true');
   expect(container.textContent).toContain('Şu an yok');
 });
+
+it('keeps the full label (with the mount phrase) as the accessible name of a photo chip', async () => {
+  const label = 'Seçenek 6 · Duvara monte';
+  const { container } = await mount({
+    family: {
+      ...FAMILY,
+      members: [
+        FAMILY_MEMBERS[0]!,
+        member({
+          productId: 'p6',
+          slug: 'p6',
+          label,
+          axis: 'OTHER',
+          chip: 'photo',
+          colourHex: null,
+        }),
+      ],
+    },
+  });
+  const chip = radios(container).find((r) => r.dataset.chip === 'photo')!;
+  expect(chip.getAttribute('aria-label')).toBe(label);
+  expect(chip.querySelector('img')).not.toBeNull();
+  expect(chip.textContent).toContain(label);
+});
