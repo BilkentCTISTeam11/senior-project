@@ -1,8 +1,8 @@
 {
   "derivedFrom": {
-    "defaultsSha256": "b4d3493530285d86e5502c0e2897b8042f8a0588d0619c34d26999b8e7cd5ed0",
+    "defaultsSha256": "e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c",
     "gateSha256": "b157702469abf2d35f393ce79f54bf754b199a6b11687bbf02f9fbaa79eb5d7a",
-    "manifestPartSha256": "6e0d79d8fc8ff35ce80d28e33c9cda9262bf1c119d5ff3e2577e7a6ea6bfdb71",
+    "manifestPartSha256": "ae6c5911760be40a8069178fb850f337e117851652c97d02841fdd1e10cb0d0d",
     "manifestsSha256": "2d1b38d1ba0c937a4b6d85bb49b8de68f2b9465c77da8a24b3e168c8ce2eb749",
     "registrySha256": "caa0e1c074bc0a1d872929a4c34a91f61f8b59170486e885a1d3b4ff8b05a5dd",
     "reportSha256": "7c15cbcd527a3d01d014ae2b2e13e7e1c50f864bb08304829ee0b8e01d01dde9",
@@ -110,7 +110,7 @@
         "height": 0.2287249118089676,
         "width": 0.3931860327720642
       },
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "ids": {
         "assetId": "e530df37-9ff3-5ac9-913c-2d8d90dfa7d9",
         "imageIds": ["8704fb3e-ea73-5678-839f-16dcaddae85e","08755d05-f013-51dc-b7f9-0fc6136b4dcd"],
@@ -3644,7 +3644,7 @@
         "height": 0.35529273141564444,
         "width": 1.3203898072242737
       },
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "ids": {
         "assetId": "d27592be-8cba-557d-8e9a-787fac770e28",
         "imageIds": ["8ef5cf26-ebcf-5710-bacb-bda1aae21651","864fb3b0-46ff-58bc-bcb8-74a159206aee"],
@@ -7823,7 +7823,7 @@
     },
     {
       "anchorType": "FLOOR",
-      "categorySlug": "yatak-basligi",
+      "categorySlug": "yatak",
       "dimensions": {
         "depth": 2.154817223548889,
         "height": 1.5748931169509888,
@@ -7893,7 +7893,7 @@
       "modelId": "B07DBCFNFR",
       "modelKey": "abo:model:B07DBCFNFR",
       "mount": "floor",
-      "price": 10100,
+      "price": 37950,
       "primary": {
         "bounds": {
           "max": [0.8180291652679443,1.5748931169509888,1.0773171186447144],
@@ -8567,7 +8567,7 @@
     },
     {
       "anchorType": "FLOOR",
-      "categorySlug": "yatak-basligi",
+      "categorySlug": "yatak",
       "dimensions": {
         "depth": 2.1417763233184814,
         "height": 1.329720139503479,
@@ -8637,7 +8637,7 @@
       "modelId": "B07B4YXNRL",
       "modelKey": "abo:model:B07B4YXNRL",
       "mount": "floor",
-      "price": 4600,
+      "price": 17650,
       "primary": {
         "bounds": {
           "max": [0.8613545894622803,1.329720139503479,1.0708881616592407],
@@ -9497,7 +9497,7 @@
     },
     {
       "anchorType": "FLOOR",
-      "categorySlug": "yatak-basligi",
+      "categorySlug": "yatak",
       "dimensions": {
         "depth": 2.5065929889678955,
         "height": 1.4411556720733643,
@@ -9567,7 +9567,7 @@
       "modelId": "B07B4SCPPX",
       "modelKey": "abo:model:B07B4SCPPX",
       "mount": "floor",
-      "price": 6350,
+      "price": 24200,
       "primary": {
         "bounds": {
           "max": [0.870725691318512,1.4411556720733643,1.2532964944839478],
@@ -9590,7 +9590,7 @@
     },
     {
       "anchorType": "FLOOR",
-      "categorySlug": "yatak-basligi",
+      "categorySlug": "yatak",
       "dimensions": {
         "depth": 1.9967410564422607,
         "height": 1.5713968816942832,
@@ -9660,7 +9660,7 @@
       "modelId": "B07QBQD99G",
       "modelKey": "abo:model:B07QBQD99G",
       "mount": "floor",
-      "price": 3550,
+      "price": 13800,
       "primary": {
         "bounds": {
           "max": [0.6306428172588567,1.5713968816942832,0.9983705282211304],
@@ -11828,7 +11828,7 @@
         "height": 0.17725639045238495,
         "width": 0.35485194623470306
       },
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "ids": {
         "assetId": "ba41e18c-eab8-508e-9db5-c43f6f4d21b4",
         "imageIds": ["e2403a60-51e7-5125-86b7-d10e978d38db","714f9066-3576-50db-9cbb-1cf3a62725e5"],
@@ -14525,7 +14525,7 @@
         "height": 0.3815370202064514,
         "width": 1.693709373474121
       },
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "ids": {
         "assetId": "42553b3b-3e8b-5ae0-9bbc-f5b9c60edd86",
         "imageIds": ["694965e1-cd78-53b7-b764-f7fff1ad279b","a375b782-27ae-5e5a-9b63-1b6c82cbca3f"],
@@ -15170,7 +15170,7 @@
     },
     {
       "anchorType": "FLOOR",
-      "categorySlug": "yatak-basligi",
+      "categorySlug": "yatak",
       "dimensions": {
         "depth": 2.2753440141677856,
         "height": 1.331444628060339,
@@ -15240,7 +15240,7 @@
       "modelId": "B07QFRSM5D",
       "modelKey": "abo:model:B07QFRSM5D",
       "mount": "floor",
-      "price": 2550,
+      "price": 10150,
       "primary": {
         "bounds": {
           "max": [0.9619885342043342,1.331444628060339,1.1376720070838928],
@@ -15269,7 +15269,7 @@
         "height": 0.10196000754161993,
         "width": 0.3545948520139513
       },
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "ids": {
         "assetId": "b4ddb4ec-ad4d-5181-b4d7-d7134614e3db",
         "imageIds": ["7258e25c-431c-5c8e-93bc-7ca301888a8f","6363afb8-adeb-55ed-8441-7bf93995a022"],
