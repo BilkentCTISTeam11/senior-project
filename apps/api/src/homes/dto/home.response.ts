@@ -1,0 +1,73 @@
+import { ApiProperty } from '@nestjs/swagger';
+import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
+import { ConnectionKind, RoomType, SpaceKind } from '../../generated/prisma/client';
+import type {
+  HomeConnectionView,
+  HomeDetailView,
+  HomeLevelView,
+  HomeSpaceRoomView,
+  HomeSpaceView,
+  HomeSummaryView,
+} from '../homes.service';
+
+export class HomeSummaryResponse implements HomeSummaryView {
+  @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
+  @ApiProperty() levelCount!: number;
+  @ApiProperty({ description: 'Live spaces (rooms not deleted)' }) spaceCount!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'Lowest level, then earliest space' }) primaryRoomId!: string | null;
+  @ApiProperty({ format: 'date-time' }) updatedAt!: string;
+}
+
+export class HomeLevelResponse implements HomeLevelView {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Stacking order, 0 = lowest' }) sortOrder!: number;
+  @ApiProperty({ description: 'Floor elevation in the home frame, metres' }) elevation!: number;
+}
+
+export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }) floorPolygon!: Vec2[];
+  @ApiProperty() ceilingHeight!: number;
+  @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) openings!: RoomDocument['openings'];
+  @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } })
+  structureOpenings!: NonNullable<RoomDocument['structureOpenings']>;
+  @ApiProperty({ description: 'True when the stored room document could not be read; geometry and openings are then empty' })
+  invalid!: boolean;
+}
+
+export class HomeSpaceResponse implements HomeSpaceView {
+  @ApiProperty() id!: string;
+  @ApiProperty() levelId!: string;
+  @ApiProperty({ enum: SpaceKind, enumName: 'SpaceKind' }) kind!: SpaceKind;
+  @ApiProperty({ enum: RoomType, enumName: 'RoomType', nullable: true }) roomType!: RoomType | null;
+  @ApiProperty({ description: 'Room local frame → home frame, metres' }) x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+  @ApiProperty({ description: 'Floor offset relative to the level, metres' }) elevation!: number;
+  @ApiProperty({ type: HomeSpaceRoomResponse }) room!: HomeSpaceRoomResponse;
+}
+
+export class HomeConnectionResponse implements HomeConnectionView {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ConnectionKind, enumName: 'ConnectionKind' }) kind!: ConnectionKind;
+  @ApiProperty() spaceAId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'null = to outside (entrance)' }) spaceBId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) openingAId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) openingBId!: string | null;
+  @ApiProperty({ description: 'An opening it referenced was removed by a room edit' }) stale!: boolean;
+  @ApiProperty({ type: 'object', additionalProperties: true, nullable: true }) params!: Record<string, unknown> | null;
+}
+
+export class HomeDetailResponse implements HomeDetailView {
+  @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The stored name; null = follows the primary room' }) customName!: string | null;
+  @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
+  @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
+  @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ format: 'date-time', description: 'Send as baseUpdatedAt to guard a write' }) updatedAt!: string;
+}

@@ -478,3 +478,5 @@ export * from './taxonomy';
 export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
+
+export * from './home';

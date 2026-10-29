@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../config/app-config.service';
 import { validateEnv, type Env } from '../config/env.schema';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
+import type { HomesService } from '../homes/homes.service';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
@@ -149,7 +150,7 @@ function world(opts: { enabled: boolean; assets?: Row[]; defaultDepth?: number |
   return {
     prisma,
     products: new ProductsService(db, cfg),
-    designs: new DesignsService(db, {} as EntitlementsService, cfg),
+    designs: new DesignsService(db, {} as EntitlementsService, cfg, {} as HomesService),
   };
 }
 

@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { RoomsService } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 const document = RoomDocumentSchema.parse({
@@ -49,6 +50,7 @@ const tx = {
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
+const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
 let service: RoomsService;
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -57,6 +59,7 @@ beforeEach(async () => {
       RoomsService,
       { provide: PrismaService, useValue: prisma },
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
+      { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
     ],
@@ -67,6 +70,8 @@ beforeEach(async () => {
   tx.room.updateMany.mockResolvedValue({ count: 1 });
   tx.room.findUniqueOrThrow.mockImplementation(async () => ({ ...record, ...tx.room.updateMany.mock.calls.at(-1)?.[0].data }));
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  homes.lockRoomHome.mockResolvedValue(null);
+  homes.createForRoom.mockResolvedValue({ homeId: 'home', spaceId: 'space' });
 });
 it('Nest wiring resolves the room-capture queue; rename never enqueues', async () => {
   await service.update('owner', 'room', { name: 'renamed' });
@@ -235,4 +240,18 @@ it('a pre-M8 scan without a status is still checked while it has scanned objects
   await service.update('owner', 'room', { ceilingHeight: 2.8 });
   expect(queue.add).toHaveBeenCalledTimes(1);
   expect(tx.room.updateMany.mock.calls[0]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
+});
+it('P3-0: a geometry update takes the home lock before the room write and reports the origin shift', async () => {
+  const space = { id: 'space', homeId: 'home', x: 0, z: 0, rotationY: 0 };
+  const order: string[] = [];
+  homes.lockRoomHome.mockImplementation(async () => { order.push('lock'); return space; });
+  tx.room.updateMany.mockImplementation(async () => { order.push('room'); return { count: 1 }; });
+  homes.afterRoomDocument.mockImplementation(async () => { order.push('hook'); });
+  tx.room.findFirst.mockResolvedValue({ ...record, source: RoomSource.CONFIGURATOR_POLYGON, document: { ...document, source: 'CONFIGURATOR_POLYGON' } });
+  await service.update('owner', 'room', { floorPolygon: [[-1, 0], [4, 0], [4, 4], [-1, 4]] });
+  expect(order).toEqual(['lock', 'room', 'hook']);
+  const [, passedSpace, shift, doc] = homes.afterRoomDocument.mock.calls[0]!;
+  expect(passedSpace).toBe(space);
+  expect(shift).toEqual([-1, 0]);
+  expect(doc.floorPolygon[0]).toEqual([0, 0]);
 });

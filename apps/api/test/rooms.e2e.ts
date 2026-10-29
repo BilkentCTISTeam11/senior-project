@@ -470,4 +470,18 @@ describe('rooms and designs', () => {
       .set(bearer(other.accessToken))
       .expect(404);
   });
+
+  it('P3-0: a new room answers with its one-room home and space; its design and list rows carry the same home', async () => {
+    const user = await registerUser(t);
+    const room = await t.http().post('/api/v1/rooms/rect').set(bearer(user.accessToken))
+      .send({ name: 'Home room', width: 3, depth: 3, ceilingHeight: 2.6 }).expect(201);
+    expect(room.body).toMatchObject({ homeId: expect.any(String), spaceId: expect.any(String) });
+    const listed = await t.http().get('/api/v1/rooms').set(bearer(user.accessToken)).expect(200);
+    expect(listed.body[0]).toMatchObject({ id: room.body.id, homeId: room.body.homeId, spaceId: room.body.spaceId });
+    const design = await t.http().post('/api/v1/designs').set(bearer(user.accessToken))
+      .send({ roomId: room.body.id, name: 'D' }).expect(201);
+    expect(design.body.homeId).toBe(room.body.homeId);
+    const designs = await t.http().get('/api/v1/designs').set(bearer(user.accessToken)).expect(200);
+    expect(designs.body[0].homeId).toBe(room.body.homeId);
+  });
 });

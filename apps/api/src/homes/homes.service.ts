@@ -1,0 +1,610 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import {
+  compensateOriginShift,
+  RoomOpeningSchema,
+  StructureOpeningSchema,
+  Vec2Schema,
+  type RoomDocument,
+  type Vec2,
+} from '@keyif/scene-schema';
+import { z } from 'zod';
+import {
+  type ConnectionKind,
+  type HomeConnection,
+  type HomeLevel,
+  type Prisma,
+  type RoomType,
+  type SpaceKind,
+} from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  connectionShapeError,
+  DEFAULT_LEVEL_NAME,
+  HOME_LIMITS,
+  openingIdsOf,
+  prunedOpenings,
+  reorderLevels,
+} from './homes.rules';
+
+type Tx = Prisma.TransactionClient;
+
+export interface HomeSummaryView {
+  id: string;
+  name: string;
+  levelCount: number;
+  spaceCount: number;
+  primaryRoomId: string | null;
+  updatedAt: string;
+}
+
+export interface HomeLevelView {
+  id: string;
+  name: string;
+  sortOrder: number;
+  elevation: number;
+}
+
+export interface HomeSpaceRoomView {
+  id: string;
+  name: string;
+  floorPolygon: Vec2[];
+  ceilingHeight: number;
+  openings: RoomDocument['openings'];
+  structureOpenings: NonNullable<RoomDocument['structureOpenings']>;
+  /** True when the stored room document could not be read; geometry and openings are then empty. */
+  invalid: boolean;
+}
+
+export interface HomeSpaceView {
+  id: string;
+  levelId: string;
+  kind: SpaceKind;
+  roomType: RoomType | null;
+  x: number;
+  z: number;
+  rotationY: number;
+  elevation: number;
+  room: HomeSpaceRoomView;
+}
+
+export interface HomeConnectionView {
+  id: string;
+  kind: ConnectionKind;
+  spaceAId: string;
+  spaceBId: string | null;
+  openingAId: string | null;
+  openingBId: string | null;
+  stale: boolean;
+  params: Record<string, unknown> | null;
+}
+
+export interface HomeDetailView {
+  id: string;
+  name: string;
+  customName: string | null;
+  levels: HomeLevelView[];
+  spaces: HomeSpaceView[];
+  connections: HomeConnectionView[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What a room-side hook needs about the room's space, taken under the home lock (§5.3). */
+export interface LockedSpace {
+  id: string;
+  homeId: string;
+  x: number;
+  z: number;
+  rotationY: number;
+}
+
+const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
+const limit = (what: string, max: number) =>
+  new UnprocessableEntityException({ code: 'HOME_LIMIT', message: `A home holds at most ${max} ${what}.`, details: { limit: max } });
+/** A space is live while its room is (§3 invariants: limits and level emptiness count live spaces only). */
+const LIVE_SPACE = { room: { deletedAt: null } } as const;
+
+/**
+ * The slice of a room document a home read needs, read with JSON operators instead of loading and parsing every
+ * full document (captured objects, areas, …). A malformed slice degrades that one space, never the whole home.
+ */
+const RoomGeometrySchema = z.object({
+  floorPolygon: z.array(Vec2Schema).min(3),
+  openings: z.array(RoomOpeningSchema).nullish().transform((v) => v ?? []),
+  structureOpenings: z.array(StructureOpeningSchema).nullish().transform((v) => v ?? []),
+});
+type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
+
+async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
+  if (roomIds.length === 0) return new Map();
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown }[]>`
+    SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
+           document->'structureOpenings' AS structure_openings
+      FROM rooms WHERE id = ANY(${roomIds}::text[])`;
+  return new Map(rows.map((r) => {
+    const parsed = RoomGeometrySchema.safeParse({ floorPolygon: r.floor_polygon, openings: r.openings, structureOpenings: r.structure_openings });
+    return [r.id, parsed.success ? parsed.data : null];
+  }));
+}
+
+/**
+ * P3-0 home model (docs/tasks/mobile/P3-0-home-model.md). Every home write starts with the same row-locking
+ * statement on the home (§5.1); the room-side hooks (§5.3) take that lock inside the room's own transaction.
+ */
+@Injectable()
+export class HomesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ───────────────────────── creation and sweep ─────────────────────────
+
+  /** A fresh one-room home for a room just created in `tx` (§5.2). */
+  async createForRoom(tx: Tx, room: { id: string; userId: string; createdAt?: Date }): Promise<{ homeId: string; spaceId: string }> {
+    const home = await tx.home.create({ data: { userId: room.userId } });
+    const level = await tx.homeLevel.create({ data: { homeId: home.id, name: DEFAULT_LEVEL_NAME, sortOrder: 0, elevation: 0 } });
+    const space = await tx.homeSpace.create({ data: { homeId: home.id, levelId: level.id, roomId: room.id } });
+    return { homeId: home.id, spaceId: space.id };
+  }
+
+  /**
+   * Idempotent sweep (§4.5): returns the room's space, creating a one-room home when a live, non-template room of
+   * `userId` has none (rooms written by the old API during a deploy, or inserted directly by fixtures). It acts only on
+   * the caller's own rooms (another user's or an unknown room returns null). The space row is read FOR SHARE so a
+   * concurrent move (which updates it) is waited for. Designs of the room still without a home (written by the old API
+   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms.
+   */
+  async ensureHome(tx: Tx, userId: string, roomId: string): Promise<{ homeId: string; spaceId: string } | null> {
+    const existing = await this.spaceForShare(tx, userId, roomId);
+    // The existing branch does not check deleted_at/is_template: callers must have verified the room is live.
+    if (existing) {
+      await tx.design.updateMany({ where: { roomId, homeId: null }, data: { homeId: existing.homeId } });
+      return existing;
+    }
+    const rooms = await tx.$queryRaw<{ user_id: string | null; is_template: boolean; deleted_at: Date | null }[]>`
+      SELECT user_id, is_template, deleted_at FROM rooms WHERE id = ${roomId} AND user_id = ${userId} FOR UPDATE`;
+    const room = rooms[0];
+    if (!room || room.is_template || room.user_id !== userId || room.deleted_at !== null) return null;
+    const again = await this.spaceForShare(tx, userId, roomId);
+    const result = again ?? (await this.createForRoom(tx, { id: roomId, userId }));
+    await tx.design.updateMany({ where: { roomId, homeId: null }, data: { homeId: result.homeId } });
+    return result;
+  }
+
+  /** `ensureHome` in its own transaction. */
+  ensureHomeNow(userId: string, roomId: string): Promise<{ homeId: string; spaceId: string } | null> {
+    return this.prisma.$transaction((tx) => this.ensureHome(tx, userId, roomId));
+  }
+
+  private async spaceForShare(tx: Tx, userId: string, roomId: string): Promise<{ homeId: string; spaceId: string } | null> {
+    const rows = await tx.$queryRaw<{ id: string; home_id: string }[]>`
+      SELECT s.id, s.home_id FROM home_spaces s JOIN rooms r ON r.id = s.room_id
+       WHERE s.room_id = ${roomId} AND r.user_id = ${userId} FOR SHARE OF s`;
+    return rows[0] ? { homeId: rows[0].home_id, spaceId: rows[0].id } : null;
+  }
+
+  /**
+   * Sweeps the user's rooms without a space into one-room homes (sequentially: one short transaction at a time), and
+   * soft-deletes live homes left without any live space (e.g. a room soft-deleted around the API), so reads never
+   * show an empty home.
+   */
+  async sweepUser(userId: string): Promise<void> {
+    const missing = await this.prisma.room.findMany({
+      where: { userId, isTemplate: false, deletedAt: null, space: null },
+      select: { id: true },
+    });
+    for (const room of missing) await this.ensureHomeNow(userId, room.id);
+    await this.prisma.home.updateMany({
+      where: { userId, deletedAt: null, spaces: { none: LIVE_SPACE } },
+      data: { deletedAt: new Date() },
+    });
+  }
+
+  // ───────────────────────── lock (§5.1) ─────────────────────────
+
+  /**
+   * The first statement of every home write. Count 0 means 404, or 409 HOME_CHANGED when `baseUpdatedAt` was given
+   * and the home exists but changed. The row lock it takes serialises the check-then-insert rules.
+   */
+  async lock(tx: Tx, userId: string, homeId: string, baseUpdatedAt?: string): Promise<void> {
+    const base = baseUpdatedAt === undefined ? undefined : new Date(baseUpdatedAt);
+    if (base && Number.isNaN(base.getTime()))
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'baseUpdatedAt is not a date.' });
+    const result = await tx.home.updateMany({
+      where: { id: homeId, userId, deletedAt: null, ...(base ? { updatedAt: base } : {}) },
+      data: { updatedAt: new Date() },
+    });
+    if (result.count === 1) return;
+    if (base) {
+      const exists = await tx.home.count({ where: { id: homeId, userId, deletedAt: null } });
+      if (exists) throw new ConflictException({ code: 'HOME_CHANGED', message: 'The home changed. Reload and try again.' });
+    }
+    throw notFound();
+  }
+
+  // ───────────────────────── room-side hooks (§5.3) ─────────────────────────
+
+  /**
+   * Takes the home lock for a room write, before the room row is written (lock order home → room, as in every home
+   * write). Returns null when the room has no space yet (nothing to keep consistent).
+   */
+  async lockRoomHome(tx: Tx, roomId: string): Promise<LockedSpace | null> {
+    const space = await tx.homeSpace.findUnique({ where: { roomId }, select: { homeId: true } });
+    if (!space) return null;
+    await tx.home.updateMany({ where: { id: space.homeId }, data: { updatedAt: new Date() } });
+    const locked = await tx.homeSpace.findUnique({
+      where: { roomId },
+      select: { id: true, homeId: true, x: true, z: true, rotationY: true },
+    });
+    // A concurrent move switched the space to another home between the read and the lock.
+    if (!locked || locked.homeId !== space.homeId)
+      throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    return locked;
+  }
+
+  /**
+   * After a room's document was rebuilt: B4 moves the space so the room stays still in the home frame when the
+   * polygon was re-anchored, B5 clears (and marks stale) connection openings that no longer exist.
+   */
+  async afterRoomDocument(tx: Tx, space: LockedSpace, originShift: Vec2, document: RoomDocument): Promise<void> {
+    if (originShift[0] !== 0 || originShift[1] !== 0) {
+      const moved = compensateOriginShift(space, [0, 0], originShift);
+      await tx.homeSpace.update({ where: { id: space.id }, data: { x: moved.x, z: moved.z } });
+    }
+    const connections = await tx.homeConnection.findMany({
+      where: { OR: [{ spaceAId: space.id }, { spaceBId: space.id }] },
+      select: { id: true, spaceAId: true, spaceBId: true, openingAId: true, openingBId: true },
+    });
+    for (const p of prunedOpenings(space.id, connections, openingIdsOf(document))) {
+      await tx.homeConnection.update({
+        where: { id: p.id },
+        data: { stale: true, ...(p.clearA ? { openingAId: null } : {}), ...(p.clearB ? { openingBId: null } : {}) },
+      });
+    }
+  }
+
+  /**
+   * Room delete (§5.3): the room's connections are hard-deleted; its space stays with the soft-deleted room; the
+   * home is soft-deleted when no other live space remains. Call after `lockRoomHome`, in the same transaction.
+   */
+  async afterRoomDeleted(tx: Tx, space: LockedSpace, now: Date): Promise<void> {
+    await tx.homeConnection.deleteMany({ where: { OR: [{ spaceAId: space.id }, { spaceBId: space.id }] } });
+    const others = await tx.homeSpace.count({ where: { homeId: space.homeId, id: { not: space.id }, ...LIVE_SPACE } });
+    if (others === 0) await tx.home.update({ where: { id: space.homeId }, data: { deletedAt: now } });
+  }
+
+  // ───────────────────────── read (§5.4) ─────────────────────────
+
+  async list(userId: string): Promise<HomeSummaryView[]> {
+    await this.sweepUser(userId);
+    const homes = await this.prisma.home.findMany({
+      where: { userId, deletedAt: null, spaces: { some: LIVE_SPACE } },
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        _count: { select: { levels: true, spaces: { where: LIVE_SPACE } } },
+        spaces: {
+          where: LIVE_SPACE,
+          select: { createdAt: true, level: { select: { sortOrder: true } }, room: { select: { id: true, name: true } } },
+        },
+      },
+    });
+    return homes.map((h) => {
+      const primary = [...h.spaces].sort(
+        (a, b) => a.level.sortOrder - b.level.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
+      )[0];
+      return {
+        id: h.id,
+        name: h.name ?? primary?.room.name ?? '',
+        levelCount: h._count.levels,
+        spaceCount: h._count.spaces,
+        primaryRoomId: primary?.room.id ?? null,
+        updatedAt: h.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async get(userId: string, id: string, db: Tx = this.prisma): Promise<HomeDetailView> {
+    const home = await db.home.findFirst({
+      where: { id, userId, deletedAt: null, spaces: { some: LIVE_SPACE } },
+      include: {
+        levels: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+        spaces: {
+          where: LIVE_SPACE,
+          orderBy: { createdAt: 'asc' },
+          include: { level: { select: { sortOrder: true } }, room: { select: { id: true, name: true, ceilingHeight: true } } },
+        },
+        connections: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!home) throw notFound();
+    const spaces = [...home.spaces].sort(
+      (a, b) => a.level.sortOrder - b.level.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const geometry = await roomGeometries(db, spaces.map((s) => s.room.id));
+    return {
+      id: home.id,
+      name: home.name ?? spaces[0]?.room.name ?? '',
+      customName: home.name,
+      levels: home.levels.map(levelView),
+      spaces: spaces.map((s) => {
+        const doc = geometry.get(s.room.id) ?? null;
+        return {
+          id: s.id,
+          levelId: s.levelId,
+          kind: s.kind,
+          roomType: s.roomType,
+          x: s.x,
+          z: s.z,
+          rotationY: s.rotationY,
+          elevation: s.elevation,
+          room: {
+            id: s.room.id,
+            name: s.room.name,
+            floorPolygon: doc?.floorPolygon ?? [],
+            ceilingHeight: s.room.ceilingHeight,
+            openings: doc?.openings ?? [],
+            structureOpenings: doc?.structureOpenings ?? [],
+            invalid: doc === null,
+          },
+        };
+      }),
+      connections: home.connections.map(connectionView),
+      createdAt: home.createdAt.toISOString(),
+      updatedAt: home.updatedAt.toISOString(),
+    };
+  }
+
+  // ───────────────────────── write (§5.5) ─────────────────────────
+
+  async rename(userId: string, id: string, name: string | null, baseUpdatedAt?: string): Promise<HomeDetailView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, baseUpdatedAt);
+      await tx.home.update({ where: { id }, data: { name } });
+      return this.get(userId, id, tx);
+    });
+  }
+
+  async addLevel(userId: string, id: string, input: { name: string; elevation: number; baseUpdatedAt?: string }): Promise<HomeDetailView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const levels = await tx.homeLevel.findMany({ where: { homeId: id }, select: { sortOrder: true } });
+      if (levels.length >= HOME_LIMITS.levels) throw limit('levels', HOME_LIMITS.levels);
+      const next = levels.reduce((max, l) => Math.max(max, l.sortOrder + 1), 0);
+      await tx.homeLevel.create({ data: { homeId: id, name: input.name, elevation: input.elevation, sortOrder: next } });
+      return this.get(userId, id, tx);
+    });
+  }
+
+  async updateLevel(
+    userId: string,
+    id: string,
+    levelId: string,
+    input: { name?: string; elevation?: number; sortOrder?: number; baseUpdatedAt?: string },
+  ): Promise<HomeDetailView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const levels = await tx.homeLevel.findMany({ where: { homeId: id } });
+      if (!levels.some((l) => l.id === levelId)) throw notFound('Level');
+      await tx.homeLevel.update({
+        where: { id: levelId },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
+        },
+      });
+      if (input.sortOrder !== undefined) await this.writeOrder(tx, levels, reorderLevels(levels, levelId, input.sortOrder));
+      return this.get(userId, id, tx);
+    });
+  }
+
+  async removeLevel(userId: string, id: string, levelId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id);
+      const levels = await tx.homeLevel.findMany({ where: { homeId: id } });
+      if (!levels.some((l) => l.id === levelId)) throw notFound('Level');
+      const live = await tx.homeSpace.count({ where: { levelId, ...LIVE_SPACE } });
+      if (live > 0) throw new ConflictException({ code: 'LEVEL_NOT_EMPTY', message: 'Move or delete the rooms on this level first.' });
+      const rest = levels.filter((l) => l.id !== levelId).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+      if (rest.length === 0) throw new ConflictException({ code: 'LAST_LEVEL', message: 'A home keeps at least one level.' });
+      // Spaces of deleted rooms stay with their rooms (§5.3); they follow to the lowest remaining level so the
+      // NoAction foreign key allows the delete.
+      await tx.homeSpace.updateMany({ where: { levelId }, data: { levelId: rest[0]!.id } });
+      await tx.homeLevel.delete({ where: { id: levelId } });
+      await this.writeOrder(tx, rest, rest.map((l, i) => ({ id: l.id, sortOrder: i })));
+    });
+  }
+
+  private async writeOrder(tx: Tx, levels: readonly HomeLevel[], order: { id: string; sortOrder: number }[]): Promise<void> {
+    const current = new Map(levels.map((l) => [l.id, l.sortOrder]));
+    for (const { id, sortOrder } of order)
+      if (current.get(id) !== sortOrder) await tx.homeLevel.update({ where: { id }, data: { sortOrder } });
+  }
+
+  async updateSpace(
+    userId: string,
+    id: string,
+    spaceId: string,
+    input: {
+      levelId?: string;
+      kind?: SpaceKind;
+      roomType?: RoomType | null;
+      x?: number;
+      z?: number;
+      rotationY?: number;
+      elevation?: number;
+      baseUpdatedAt?: string;
+    },
+  ): Promise<HomeDetailView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const space = await tx.homeSpace.findFirst({ where: { id: spaceId, homeId: id, ...LIVE_SPACE } });
+      if (!space) throw notFound('Space');
+      if (input.levelId !== undefined && !(await tx.homeLevel.count({ where: { id: input.levelId, homeId: id } })))
+        throw notFound('Level');
+      await tx.homeSpace.update({
+        where: { id: spaceId },
+        data: {
+          ...(input.levelId !== undefined ? { levelId: input.levelId } : {}),
+          ...(input.kind !== undefined ? { kind: input.kind } : {}),
+          ...(input.roomType !== undefined ? { roomType: input.roomType } : {}),
+          ...(input.x !== undefined ? { x: input.x } : {}),
+          ...(input.z !== undefined ? { z: input.z } : {}),
+          ...(input.rotationY !== undefined ? { rotationY: input.rotationY } : {}),
+          ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
+        },
+      });
+      return this.get(userId, id, tx);
+    });
+  }
+
+  /**
+   * Moves a single-room home's room into home `id` (§5.5). Both home rows are locked FOR UPDATE in id order, then the
+   * target takes the usual lock statement (with `baseUpdatedAt`).
+   */
+  async moveSpace(
+    userId: string,
+    id: string,
+    input: { roomId: string; levelId: string; x?: number; z?: number; rotationY?: number; elevation?: number; baseUpdatedAt?: string },
+  ): Promise<HomeDetailView> {
+    const room = await this.prisma.room.findFirst({
+      where: { id: input.roomId, userId, isTemplate: false, deletedAt: null },
+      select: { id: true },
+    });
+    if (!room) throw notFound('Room');
+    // Target ownership before any row lock, so another user's home row is never locked (the lock re-checks it).
+    // A live home without a live space is hidden (list/get) and swept; it is not a valid target either.
+    if (!(await this.prisma.home.findFirst({ where: { id, userId, deletedAt: null, spaces: { some: LIVE_SPACE } }, select: { id: true } })))
+      throw notFound();
+    // Own transaction first: the sweep locks the room row, a home write must not hold a home lock while it does.
+    const swept = await this.ensureHomeNow(userId, room.id);
+    if (!swept) throw notFound('Room');
+    return this.prisma.$transaction(async (tx) => {
+      const source = swept.homeId;
+      if (source === id)
+        throw new ConflictException({ code: 'ALREADY_IN_HOME', message: 'The room is already in this home.' });
+      const [first, second] = [source, id].sort();
+      // FOR NO KEY UPDATE, not FOR UPDATE: a design insert (create/duplicate) holds its space FOR SHARE and then takes
+      // FOR KEY SHARE on the home through the designs.home_id foreign key. FOR UPDATE conflicts with KEY SHARE, so the
+      // move would wait on the design insert while that insert waits on the move's later space update (deadlock,
+      // 40P01). NO KEY UPDATE is what the §5.1 lock statement (an UPDATE of non-key columns) takes anyway.
+      await tx.$queryRaw`SELECT id FROM homes WHERE id IN (${first}, ${second}) AND user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`;
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const space = await tx.homeSpace.findUnique({ where: { roomId: room.id }, include: { room: { select: { deletedAt: true, userId: true } } } });
+      if (!space || space.homeId !== source || space.room.deletedAt !== null || space.room.userId !== userId)
+        throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+      const sourceHome = await tx.home.findFirst({ where: { id: source, userId, deletedAt: null } });
+      if (!sourceHome) throw notFound('Room');
+      const sourceLive = await tx.homeSpace.count({ where: { homeId: source, ...LIVE_SPACE } });
+      if (sourceLive !== 1)
+        throw new ConflictException({ code: 'SOURCE_HOME_NOT_SINGLE', message: 'The room’s home has other rooms.' });
+      if (!(await tx.homeLevel.count({ where: { id: input.levelId, homeId: id } }))) throw notFound('Level');
+      const targetLive = await tx.homeSpace.count({ where: { homeId: id, ...LIVE_SPACE } });
+      // Re-checked under the lock: sweepUser soft-deletes empty homes without the per-home lock.
+      if (targetLive === 0) throw notFound();
+      if (targetLive >= HOME_LIMITS.spaces) throw limit('spaces', HOME_LIMITS.spaces);
+      const now = new Date();
+      // The source home's connections (an entrance) cannot follow: they belong to the old home.
+      await tx.homeConnection.deleteMany({ where: { homeId: source } });
+      // Space first, designs second: a concurrent design create holding the space FOR SHARE is waited for (§5.2).
+      await tx.homeSpace.update({
+        where: { id: space.id },
+        data: {
+          homeId: id,
+          levelId: input.levelId,
+          x: input.x ?? 0,
+          z: input.z ?? 0,
+          rotationY: input.rotationY ?? 0,
+          elevation: input.elevation ?? 0,
+        },
+      });
+      await tx.design.updateMany({ where: { roomId: room.id }, data: { homeId: id } });
+      await tx.home.update({ where: { id: source }, data: { deletedAt: now } });
+      // Levels left without any space (dead ones included) are removed; the rest stay with the soft-deleted home.
+      await tx.homeLevel.deleteMany({ where: { homeId: source, spaces: { none: {} } } });
+      return this.get(userId, id, tx);
+    });
+  }
+
+  async addConnection(
+    userId: string,
+    id: string,
+    input: {
+      kind: ConnectionKind;
+      spaceAId: string;
+      spaceBId?: string | null;
+      openingAId?: string | null;
+      openingBId?: string | null;
+      params?: Record<string, unknown> | null;
+      baseUpdatedAt?: string;
+    },
+  ): Promise<HomeDetailView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const ids = [input.spaceAId, ...(input.spaceBId ? [input.spaceBId] : [])];
+      const spaces = await tx.homeSpace.findMany({
+        where: { id: { in: ids }, homeId: id, ...LIVE_SPACE },
+        select: { id: true, roomId: true },
+      });
+      if (new Set(spaces.map((s) => s.id)).size !== new Set(ids).size) throw notFound('Space');
+      const shape = connectionShapeError(input);
+      if (shape) throw new BadRequestException({ code: 'CONNECTION_INVALID', message: shape });
+      const count = await tx.homeConnection.count({ where: { homeId: id } });
+      if (count >= HOME_LIMITS.connections) throw limit('connections', HOME_LIMITS.connections);
+      const sides: [string, string][] = [];
+      if (input.openingAId) sides.push([input.spaceAId, input.openingAId]);
+      if (input.spaceBId && input.openingBId) sides.push([input.spaceBId, input.openingBId]);
+      const geometry = await roomGeometries(tx, spaces.map((s) => s.roomId));
+      for (const [spaceId, openingId] of sides) {
+        const doc = geometry.get(spaces.find((s) => s.id === spaceId)!.roomId);
+        if (!doc || !openingIdsOf(doc).has(openingId))
+          throw new UnprocessableEntityException({ code: 'OPENING_UNKNOWN', message: 'The opening does not exist in that room.', details: { spaceId, openingId } });
+        const used = await tx.homeConnection.count({
+          where: { OR: [{ spaceAId: spaceId, openingAId: openingId }, { spaceBId: spaceId, openingBId: openingId }] },
+        });
+        if (used > 0)
+          throw new ConflictException({ code: 'OPENING_IN_USE', message: 'The opening already belongs to a connection.', details: { spaceId, openingId } });
+      }
+      await tx.homeConnection.create({
+        data: {
+          homeId: id,
+          kind: input.kind,
+          spaceAId: input.spaceAId,
+          spaceBId: input.spaceBId ?? null,
+          openingAId: input.openingAId ?? null,
+          openingBId: input.spaceBId ? (input.openingBId ?? null) : null,
+          ...(input.params ? { params: input.params as Prisma.InputJsonValue } : {}),
+        },
+      });
+      return this.get(userId, id, tx);
+    });
+  }
+
+  async removeConnection(userId: string, id: string, connectionId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id);
+      const result = await tx.homeConnection.deleteMany({ where: { id: connectionId, homeId: id } });
+      if (result.count === 0) throw notFound('Connection');
+    });
+  }
+}
+
+function levelView(l: HomeLevel): HomeLevelView {
+  return { id: l.id, name: l.name, sortOrder: l.sortOrder, elevation: l.elevation };
+}
+
+function connectionView(c: HomeConnection): HomeConnectionView {
+  return {
+    id: c.id,
+    kind: c.kind,
+    spaceAId: c.spaceAId,
+    spaceBId: c.spaceBId,
+    openingAId: c.openingAId,
+    openingBId: c.openingBId,
+    stale: c.stale,
+    params: (c.params as Record<string, unknown> | null) ?? null,
+  };
+}

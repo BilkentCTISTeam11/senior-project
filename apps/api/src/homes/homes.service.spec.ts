@@ -1,0 +1,46 @@
+import { NotFoundException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import type { PrismaService } from '../prisma/prisma.service';
+import { HomesService } from './homes.service';
+
+const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
+
+function setup() {
+  const tx = {
+    $queryRaw: vi.fn(async () => []),
+    home: { updateMany: vi.fn(async () => ({ count: 0 })), count: vi.fn(async () => 0) },
+  };
+  const prisma = {
+    room: { findFirst: vi.fn(async () => ({ id: 'room' })) },
+    home: { findFirst: vi.fn(async () => ({ id: 'target' })) },
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+  };
+  const service = new HomesService(prisma as unknown as PrismaService);
+  vi.spyOn(service, 'ensureHomeNow').mockResolvedValue({ homeId: 'source', spaceId: 'space' });
+  return { service, prisma, tx };
+}
+
+describe('HomesService.moveSpace locking (review fix 1/2)', () => {
+  it('locks both homes FOR NO KEY UPDATE, only rows of the caller, in id order', async () => {
+    const { service, tx } = setup();
+    // The §5.1 lock then finds nothing (404): enough to stop right after the row locks.
+    await expect(service.moveSpace('user', 'target', { roomId: 'room', levelId: 'level' })).rejects.toBeInstanceOf(NotFoundException);
+    const lock = tx.$queryRaw.mock.calls.map((c) => ({ sql: sqlOf(c as unknown[]), values: (c as unknown[]).slice(1) }))
+      .find((c) => c.sql.includes('FROM homes'));
+    expect(lock).toBeDefined();
+    expect(lock!.sql).toMatch(/FOR NO KEY UPDATE\s*$/);
+    expect(lock!.sql).not.toMatch(/FOR UPDATE/);
+    expect(lock!.sql).toContain('user_id = ?');
+    expect(lock!.values).toEqual(['source', 'target', 'user']);
+  });
+
+  it('checks the target home is the caller’s before taking any lock', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.home.findFirst.mockResolvedValue(null as never);
+    await expect(service.moveSpace('user', 'foreign', { roomId: 'room', levelId: 'level' })).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.home.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'foreign', userId: 'user', deletedAt: null, spaces: { some: expect.anything() } }) }));
+    expect(service.ensureHomeNow).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+});

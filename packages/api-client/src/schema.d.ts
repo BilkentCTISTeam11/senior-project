@@ -2434,6 +2434,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/homes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My homes (live), each with its name, counts and primary room */
+        get: operations["HomesController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home with levels, live spaces (room geometry and openings) and connections */
+        get: operations["HomesController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_rename_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect two spaces (or one to outside) through openings; each opening at most once */
+        post: operations["HomesController_addConnection_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a connection */
+        delete: operations["HomesController_removeConnection_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a level on top of the stacking order (at most 20, 422 HOME_LIMIT) */
+        post: operations["HomesController_addLevel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/levels/{levelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an empty level; 409 LEVEL_NOT_EMPTY with live rooms, 409 LAST_LEVEL for the only one */
+        delete: operations["HomesController_removeLevel_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set elevation or move a level in the stacking order (the others shift) */
+        patch: operations["HomesController_updateLevel_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/spaces/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise) */
+        post: operations["HomesController_move_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/spaces/{spaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Place a space: level, kind, room type and transform into the home frame */
+        patch: operations["HomesController_updateSpace_v1"];
+        trace?: never;
+    };
     "/api/v1/inquiries": {
         parameters: {
             query?: never;
@@ -4542,6 +4680,8 @@ export interface components {
              */
             checkedAt: string;
         };
+        /** @enum {string} */
+        ConnectionKind: "DOOR" | "OPENING" | "STAIR" | "RAMP" | "LIFT";
         ConsentRequirementsResponse: {
             CAPTURE: number;
         };
@@ -4584,6 +4724,24 @@ export interface components {
             /** @description Generated from the name when omitted */
             slug?: string;
         };
+        CreateConnectionDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            kind: components["schemas"]["ConnectionKind"];
+            /** @description Opening id in room A: openings[] or structureOpenings[] */
+            openingAId?: string | null;
+            openingBId?: string | null;
+            /** @description Kind-specific; none accepted in P3-0 */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            spaceAId: string;
+            /** @description null = to outside (entrance) */
+            spaceBId?: string | null;
+        };
         CreateDesignDto: {
             /** @example İlk deneme */
             name: string;
@@ -4598,6 +4756,17 @@ export interface components {
             originClass: "A" | "B" | "C";
             /** @example bedroom-small */
             templateKey: string;
+        };
+        CreateLevelDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor elevation in the home frame, metres */
+            elevation: number;
+            /** @example 1. kat */
+            name: string;
         };
         CreateModuleDto: {
             /** @description Type-specific content, validated per type */
@@ -4887,6 +5056,8 @@ export interface components {
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
+            /** @description P3-0: home of the room's space. */
+            homeId: string | null;
             id: string;
             itemCount: number;
             name: string;
@@ -4903,6 +5074,8 @@ export interface components {
             cost: components["schemas"]["CostResponse"];
             /** Format: date-time */
             createdAt: string;
+            /** @description P3-0: home of the room's space. */
+            homeId: string | null;
             id: string;
             itemCount: number;
             name: string;
@@ -5044,6 +5217,86 @@ export interface components {
             status: "ok";
             /** Format: date-time */
             time: string;
+        };
+        HomeConnectionResponse: {
+            id: string;
+            kind: components["schemas"]["ConnectionKind"];
+            openingAId: string | null;
+            openingBId: string | null;
+            params: {
+                [key: string]: unknown;
+            } | null;
+            spaceAId: string;
+            /** @description null = to outside (entrance) */
+            spaceBId: string | null;
+            /** @description An opening it referenced was removed by a room edit */
+            stale: boolean;
+        };
+        HomeDetailResponse: {
+            connections: components["schemas"]["HomeConnectionResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The stored name; null = follows the primary room */
+            customName: string | null;
+            id: string;
+            levels: components["schemas"]["HomeLevelResponse"][];
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            /** @description Live spaces, lowest level first */
+            spaces: components["schemas"]["HomeSpaceResponse"][];
+            /**
+             * Format: date-time
+             * @description Send as baseUpdatedAt to guard a write
+             */
+            updatedAt: string;
+        };
+        HomeLevelResponse: {
+            /** @description Floor elevation in the home frame, metres */
+            elevation: number;
+            id: string;
+            name: string;
+            /** @description Stacking order, 0 = lowest */
+            sortOrder: number;
+        };
+        HomeSpaceResponse: {
+            /** @description Floor offset relative to the level, metres */
+            elevation: number;
+            id: string;
+            kind: components["schemas"]["SpaceKind"];
+            levelId: string;
+            room: components["schemas"]["HomeSpaceRoomResponse"];
+            roomType: components["schemas"]["RoomType"] | null;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Room local frame → home frame, metres */
+            x: number;
+            z: number;
+        };
+        HomeSpaceRoomResponse: {
+            ceilingHeight: number;
+            floorPolygon: number[][];
+            id: string;
+            /** @description True when the stored room document could not be read; geometry and openings are then empty */
+            invalid: boolean;
+            name: string;
+            openings: {
+                [key: string]: unknown;
+            }[];
+            structureOpenings: {
+                [key: string]: unknown;
+            }[];
+        };
+        HomeSummaryResponse: {
+            id: string;
+            levelCount: number;
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            /** @description Lowest level, then earliest space */
+            primaryRoomId: string | null;
+            /** @description Live spaces (rooms not deleted) */
+            spaceCount: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ImageCreditResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
@@ -5322,6 +5575,23 @@ export interface components {
             note?: string;
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        MoveSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor offset relative to the level, metres */
+            elevation?: number;
+            /** @description Target level in this home */
+            levelId: string;
+            /** @description A room of yours whose home holds only this room */
+            roomId: string;
+            /** @description Radians about +Y */
+            rotationY?: number;
+            x?: number;
+            z?: number;
         };
         NoteDto: {
             /** @description Empty clears the note */
@@ -5886,6 +6156,8 @@ export interface components {
             document: {
                 [key: string]: unknown;
             };
+            /** @description P3-0: home of the room; null for templates and legacy rooms without an owner. */
+            homeId: string | null;
             id: string;
             isTemplate: boolean;
             name: string;
@@ -5893,6 +6165,8 @@ export interface components {
             originClass: "A" | "B" | "C";
             /** @enum {string} */
             source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE";
+            /** @description P3-0: the room's space in its home. */
+            spaceId: string | null;
             templateKey: string | null;
             /** Format: date-time */
             updatedAt: string;
@@ -5960,6 +6234,8 @@ export interface components {
             /** Format: date-time */
             revokedAt: string | null;
         };
+        /** @enum {string} */
+        SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
         StockUpdateDto: {
             items: components["schemas"]["StockUpdateItemDto"][];
         };
@@ -6133,6 +6409,26 @@ export interface components {
             sortOrder?: number;
             /** @enum {string} */
             type?: "SELECT" | "MULTI_SELECT" | "NUMBER_UNIT" | "TEXT";
+        };
+        UpdateHomeDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description null shows the primary room’s name */
+            name: string | null;
+        };
+        UpdateLevelDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            elevation?: number;
+            name?: string;
+            /** @description New stacking position (0 = lowest); the others shift */
+            sortOrder?: number;
         };
         UpdateMeDto: {
             /** @enum {string} */
@@ -6320,6 +6616,22 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+        };
+        UpdateSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor offset relative to the level, metres */
+            elevation?: number;
+            kind?: components["schemas"]["SpaceKind"];
+            levelId?: string;
+            roomType?: components["schemas"]["RoomType"] | null;
+            /** @description Radians about +Y */
+            rotationY?: number;
+            x?: number;
+            z?: number;
         };
         UpdateStoreLocationDto: {
             /** @example Caferağa Mah. Moda Cad. No:12 */
@@ -10139,6 +10451,238 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    HomesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSummaryResponse"][];
+                };
+            };
+        };
+    };
+    HomesController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_rename_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateHomeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_addConnection_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConnectionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_removeConnection_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HomesController_addLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLevelDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_removeLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HomesController_updateLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLevelDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_move_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSpaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_updateSpace_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSpaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
             };
         };
     };

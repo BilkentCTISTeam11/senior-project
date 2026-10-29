@@ -1088,6 +1088,16 @@
         ],
         "type": "object"
       },
+      "ConnectionKind": {
+        "enum": [
+          "DOOR",
+          "OPENING",
+          "STAIR",
+          "RAMP",
+          "LIFT"
+        ],
+        "type": "string"
+      },
       "ConsentRequirementsResponse": {
         "properties": {
           "CAPTURE": {
@@ -1240,6 +1250,58 @@
         ],
         "type": "object"
       },
+      "CreateConnectionDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionKind"
+              }
+            ]
+          },
+          "openingAId": {
+            "description": "Opening id in room A: openings[] or structureOpenings[]",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openingBId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "Kind-specific; none accepted in P3-0",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "spaceAId": {
+            "type": "string"
+          },
+          "spaceBId": {
+            "description": "null = to outside (entrance)",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "spaceAId"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -1277,6 +1339,32 @@
         },
         "required": [
           "templateKey"
+        ],
+        "type": "object"
+      },
+      "CreateLevelDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor elevation in the home frame, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "name": {
+            "example": "1. kat",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "elevation"
         ],
         "type": "object"
       },
@@ -2110,6 +2198,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "homeId": {
+            "description": "P3-0: home of the room's space.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -2143,6 +2238,7 @@
         "required": [
           "id",
           "roomId",
+          "homeId",
           "name",
           "version",
           "itemCount",
@@ -2161,6 +2257,13 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "homeId": {
+            "description": "P3-0: home of the room's space.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "type": "string"
@@ -2198,6 +2301,7 @@
         "required": [
           "id",
           "roomId",
+          "homeId",
           "name",
           "version",
           "itemCount",
@@ -2666,6 +2770,293 @@
           "status",
           "time",
           "capabilities"
+        ],
+        "type": "object"
+      },
+      "HomeConnectionResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionKind"
+              }
+            ]
+          },
+          "openingAId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openingBId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "spaceAId": {
+            "type": "string"
+          },
+          "spaceBId": {
+            "description": "null = to outside (entrance)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "description": "An opening it referenced was removed by a room edit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "spaceAId",
+          "spaceBId",
+          "openingAId",
+          "openingBId",
+          "stale",
+          "params"
+        ],
+        "type": "object"
+      },
+      "HomeDetailResponse": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/HomeConnectionResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "customName": {
+            "description": "The stored name; null = follows the primary room",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/HomeLevelResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "spaces": {
+            "description": "Live spaces, lowest level first",
+            "items": {
+              "$ref": "#/components/schemas/HomeSpaceResponse"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Send as baseUpdatedAt to guard a write",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "customName",
+          "levels",
+          "spaces",
+          "connections",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "HomeLevelResponse": {
+        "properties": {
+          "elevation": {
+            "description": "Floor elevation in the home frame, metres",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "description": "Stacking order, 0 = lowest",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sortOrder",
+          "elevation"
+        ],
+        "type": "object"
+      },
+      "HomeSpaceResponse": {
+        "properties": {
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpaceKind"
+              }
+            ]
+          },
+          "levelId": {
+            "type": "string"
+          },
+          "room": {
+            "$ref": "#/components/schemas/HomeSpaceRoomResponse"
+          },
+          "roomType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "description": "Room local frame → home frame, metres",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "levelId",
+          "kind",
+          "roomType",
+          "x",
+          "z",
+          "rotationY",
+          "elevation",
+          "room"
+        ],
+        "type": "object"
+      },
+      "HomeSpaceRoomResponse": {
+        "properties": {
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "floorPolygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invalid": {
+            "description": "True when the stored room document could not be read; geometry and openings are then empty",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "structureOpenings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "floorPolygon",
+          "ceilingHeight",
+          "openings",
+          "structureOpenings",
+          "invalid"
+        ],
+        "type": "object"
+      },
+      "HomeSummaryResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "levelCount": {
+            "type": "number"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "primaryRoomId": {
+            "description": "Lowest level, then earliest space",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spaceCount": {
+            "description": "Live spaces (rooms not deleted)",
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "levelCount",
+          "spaceCount",
+          "primaryRoomId",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -3857,6 +4248,48 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "MoveSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "levelId": {
+            "description": "Target level in this home",
+            "type": "string"
+          },
+          "roomId": {
+            "description": "A room of yours whose home holds only this room",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "roomId",
+          "levelId"
+        ],
         "type": "object"
       },
       "NoteDto": {
@@ -6219,6 +6652,13 @@
             "additionalProperties": true,
             "type": "object"
           },
+          "homeId": {
+            "description": "P3-0: home of the room; null for templates and legacy rooms without an owner.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -6245,6 +6685,13 @@
             ],
             "type": "string"
           },
+          "spaceId": {
+            "description": "P3-0: the room's space in its home.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "templateKey": {
             "type": [
               "string",
@@ -6268,6 +6715,8 @@
           "document",
           "captureStatus",
           "designCount",
+          "homeId",
+          "spaceId",
           "createdAt",
           "updatedAt"
         ],
@@ -6505,6 +6954,16 @@
           "active"
         ],
         "type": "object"
+      },
+      "SpaceKind": {
+        "enum": [
+          "ROOM",
+          "CORRIDOR",
+          "STAIR_HALL",
+          "OUTDOOR",
+          "OTHER"
+        ],
+        "type": "string"
       },
       "StockUpdateDto": {
         "properties": {
@@ -7153,6 +7612,53 @@
         },
         "type": "object"
       },
+      "UpdateHomeDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "null shows the primary room’s name",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "UpdateLevelDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sortOrder": {
+            "description": "New stacking position (0 = lowest); the others shift",
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "UpdateMeDto": {
         "properties": {
           "locale": {
@@ -7710,6 +8216,56 @@
               "type": "object"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpaceKind"
+              }
+            ]
+          },
+          "levelId": {
+            "type": "string"
+          },
+          "roomType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
           }
         },
         "type": "object"
@@ -14509,6 +15065,434 @@
         "summary": "Live home modules in order (hero, featured vendors, picks, new arrivals, rooms)",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/homes": {
+      "get": {
+        "operationId": "HomesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HomeSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My homes (live), each with its name, counts and primary room",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}": {
+      "get": {
+        "operationId": "HomesController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Home with levels, live spaces (room geometry and openings) and connections",
+        "tags": [
+          "homes"
+        ]
+      },
+      "patch": {
+        "operationId": "HomesController_rename_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHomeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/connections": {
+      "post": {
+        "operationId": "HomesController_addConnection_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnectionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Connect two spaces (or one to outside) through openings; each opening at most once",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/connections/{connectionId}": {
+      "delete": {
+        "operationId": "HomesController_removeConnection_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a connection",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/levels": {
+      "post": {
+        "operationId": "HomesController_addLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLevelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a level on top of the stacking order (at most 20, 422 HOME_LIMIT)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/levels/{levelId}": {
+      "delete": {
+        "operationId": "HomesController_removeLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an empty level; 409 LEVEL_NOT_EMPTY with live rooms, 409 LAST_LEVEL for the only one",
+        "tags": [
+          "homes"
+        ]
+      },
+      "patch": {
+        "operationId": "HomesController_updateLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLevelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, set elevation or move a level in the stacking order (the others shift)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/move": {
+      "post": {
+        "operationId": "HomesController_move_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/{spaceId}": {
+      "patch": {
+        "operationId": "HomesController_updateSpace_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place a space: level, kind, room type and transform into the home frame",
+        "tags": [
+          "homes"
         ]
       }
     },

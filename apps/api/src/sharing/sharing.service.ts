@@ -234,6 +234,7 @@ export class SharingService {
         data: {
           userId,
           roomId: room.id,
+          homeId: room.homeId,
           name: invite.design.name,
           version: 1,
           itemCount: scene.items.length,

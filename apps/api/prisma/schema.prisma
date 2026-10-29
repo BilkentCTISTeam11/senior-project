@@ -52,6 +52,7 @@ model User {
   tokens        UserToken[]
   refreshTokens RefreshToken[]
   rooms         Room[]
+  homes         Home[]
   designs       Design[]
   inquiries     InquiryThread[]
   messages      Message[]
@@ -1156,6 +1157,7 @@ model Room {
   user     User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   openings RoomOpening[]
   designs  Design[]
+  space    HomeSpace?
 
   @@index([userId])
   @@index([isTemplate])
@@ -1197,6 +1199,8 @@ model Design {
   id            String    @id @default(uuid(7))
   userId        String    @map("user_id")
   roomId        String    @map("room_id")
+  /// P3-0: denormalised home of the room's space; always equals it. Nullable until every environment is backfilled.
+  homeId        String?   @map("home_id")
   name          String
   /// scene-schema SceneDocument v1: placed items, floor/wall materials, lighting (NFR-MNT-01).
   scene         Json
@@ -1210,13 +1214,131 @@ model Design {
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  home     Home?     @relation(fields: [homeId], references: [id], onDelete: Cascade)
   messages Message[]
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
 
   @@index([userId])
   @@index([roomId])
+  @@index([homeId])
   @@map("designs")
+}
+
+// ───────────────────────────── Homes (P3-0) ─────────────────────────────
+// A home is a graph of spaces (one per room) placed in one home frame and grouped into levels.
+// docs/tasks/mobile/P3-0-home-model.md. The migration adds two partial unique backstop indexes by hand:
+// (space_a_id, opening_a_id) and (space_b_id, opening_b_id), each WHERE the opening id IS NOT NULL.
+
+model Home {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  /// null = show the primary room's name (no dual write).
+  name      String?
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  levels      HomeLevel[]
+  spaces      HomeSpace[]
+  connections HomeConnection[]
+  designs     Design[]
+
+  @@index([userId])
+  @@map("homes")
+}
+
+model HomeLevel {
+  id        String   @id @default(uuid(7))
+  homeId    String   @map("home_id")
+  name      String
+  /// Stacking order, 0 = lowest; basements are lower levels with elevation < 0.
+  sortOrder Int      @map("sort_order")
+  /// Nominal level floor elevation in the home frame, metres, |e| <= 500.
+  elevation Float
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  home   Home        @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  spaces HomeSpace[]
+
+  @@index([homeId])
+  @@map("home_levels")
+}
+
+enum SpaceKind {
+  ROOM
+  CORRIDOR
+  STAIR_HALL
+  OUTDOOR
+  OTHER
+}
+
+model HomeSpace {
+  id        String    @id @default(uuid(7))
+  homeId    String    @map("home_id")
+  levelId   String    @map("level_id")
+  roomId    String    @unique @map("room_id")
+  /// Topological role.
+  kind      SpaceKind @default(ROOM)
+  /// Function, shared vocabulary with the catalogue.
+  roomType  RoomType? @map("room_type")
+  /// Room local frame -> home frame, metres.
+  x         Float     @default(0)
+  z         Float     @default(0)
+  /// Radians about +Y.
+  rotationY Float     @default(0) @map("rotation_y")
+  /// Floor offset relative to its level (split levels, sunken rooms).
+  elevation Float     @default(0)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  home         Home             @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  /// NoAction (checked at statement end) so the User -> Home cascade still removes levels and spaces; emptiness is a service rule.
+  level        HomeLevel        @relation(fields: [levelId], references: [id], onDelete: NoAction)
+  room         Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  connectionsA HomeConnection[] @relation("connA")
+  connectionsB HomeConnection[] @relation("connB")
+
+  @@index([homeId])
+  @@index([levelId])
+  @@map("home_spaces")
+}
+
+enum ConnectionKind {
+  DOOR
+  OPENING
+  STAIR
+  RAMP
+  LIFT
+}
+
+model HomeConnection {
+  id         String         @id @default(uuid(7))
+  homeId     String         @map("home_id")
+  kind       ConnectionKind
+  spaceAId   String         @map("space_a_id")
+  /// null = to outside (entrance).
+  spaceBId   String?        @map("space_b_id")
+  /// Id in room A's document: openings[] or structureOpenings[].
+  openingAId String?        @map("opening_a_id")
+  openingBId String?        @map("opening_b_id")
+  /// An opening it referenced was removed by a room edit.
+  stale      Boolean        @default(false)
+  /// Kind-specific, zod-validated, <= 4 kB; STAIR params arrive in P3-6.
+  params     Json?
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  home   Home       @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  spaceA HomeSpace  @relation("connA", fields: [spaceAId], references: [id], onDelete: Cascade)
+  spaceB HomeSpace? @relation("connB", fields: [spaceBId], references: [id], onDelete: Cascade)
+
+  @@index([homeId])
+  @@index([spaceAId])
+  @@index([spaceBId])
+  @@map("home_connections")
 }
 
 // ───────────────────────────── Messaging (MSG) ─────────────────────────────

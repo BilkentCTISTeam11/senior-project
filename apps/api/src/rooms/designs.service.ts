@@ -35,6 +35,7 @@ import {
   type ValidationResult,
 } from '@keyif/scene-engine';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { newlyPlacedItems } from './place-events';
@@ -73,6 +74,8 @@ export function blockedDetails(validation: ValidationResult):
 export interface DesignView {
   id: string;
   roomId: string;
+  /** P3-0: the home of the room's space; null only for designs of legacy rooms without an owner. */
+  homeId: string | null;
   name: string;
   version: number;
   itemCount: number;
@@ -98,6 +101,7 @@ export class DesignsService {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
+    private readonly homes: HomesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -138,14 +142,20 @@ export class DesignsService {
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     await this.entitlements.assertUser(userId, 'design.create');
     const scene = emptyScene(roomId);
-    const design = await this.prisma.design.create({
-      data: {
-        userId,
-        roomId,
-        name,
-        scene: scene as unknown as Prisma.InputJsonValue,
-        itemCount: 0,
-      },
+    // P3-0 §5.2: homeId comes from the room's space (swept into existence when missing), read FOR SHARE so a
+    // concurrent move of the room is waited for.
+    const design = await this.prisma.$transaction(async (tx) => {
+      const home = await this.homes.ensureHome(tx, userId, roomId);
+      return tx.design.create({
+        data: {
+          userId,
+          roomId,
+          homeId: home?.homeId ?? null,
+          name,
+          scene: scene as unknown as Prisma.InputJsonValue,
+          itemCount: 0,
+        },
+      });
     });
     return this.view(design);
   }
@@ -311,14 +321,18 @@ export class DesignsService {
   async duplicate(userId: string, id: string): Promise<DesignView> {
     const design = await this.owned(userId, id);
     await this.entitlements.assertUser(userId, 'design.create');
-    const copy = await this.prisma.design.create({
-      data: {
-        userId,
-        roomId: design.roomId,
-        name: `${design.name} (kopya)`,
-        scene: design.scene as Prisma.InputJsonValue,
-        itemCount: design.itemCount,
-      },
+    const copy = await this.prisma.$transaction(async (tx) => {
+      const home = await this.homes.ensureHome(tx, userId, design.roomId);
+      return tx.design.create({
+        data: {
+          userId,
+          roomId: design.roomId,
+          homeId: home?.homeId ?? null,
+          name: `${design.name} (kopya)`,
+          scene: design.scene as Prisma.InputJsonValue,
+          itemCount: design.itemCount,
+        },
+      });
     });
     return this.view(copy);
   }
@@ -451,6 +465,7 @@ export class DesignsService {
     return {
       id: d.id,
       roomId: d.roomId,
+      homeId: d.homeId,
       name: d.name,
       version: d.version,
       itemCount: d.itemCount,

@@ -29,6 +29,10 @@
  *     other seeding migrations would otherwise leave fresh and upgraded databases with different rules. It also proves that the
  *     alignment migration 20261029100000_capture_rules_align_v2 moves only rows that still hold the exact M8-20 values.
  *
+ *  S7 P3-0 homes backfill: migrations before 20261031090000_homes, then rooms/designs/a template/an orphan, then the homes
+ *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
+ *     cascade. S7b: an unlinkable design (owned template room) must make the DO $$ assertion abort the whole migration.
+ *
  * S2 and S5 are skipped (and say so) when no base ref can be resolved, e.g. the first push of a branch.
  */
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -395,6 +399,95 @@ async function s6(freshDb, upgradedDb) {
   record('S6 data parity (fresh vs upgraded)', 'ok', `${fresh.length} categories and rules identical`);
 }
 
+// ───────────────────────────────────────── S7
+// P3-0 homes backfill (20261031090000_homes, docs/tasks/mobile/P3-0-home-model.md §4.2-4.4). The migrations before it are
+// deployed, rooms / designs / a template / an orphan are inserted, then the homes migration runs. S7b proves the DO $$
+// assertion is fail-closed: a design on an owned template room (never in scope) must abort the whole migration.
+const HOMES_MIGRATION = '20261031090000_homes';
+function migrationsBefore(target) {
+  const dir = tempDir('chain-pre');
+  for (const name of directoriesOf(headMigrations)) {
+    if (name >= target) continue;
+    execFileSync('cp', ['-R', join(headMigrations, name), join(dir, name)]);
+  }
+  execFileSync('cp', [join(headMigrations, 'migration_lock.toml'), join(dir, 'migration_lock.toml')]);
+  return dir;
+}
+const ROOM_SQL = (id, userId, { template = false, deleted = false } = {}) =>
+  `INSERT INTO rooms (id, user_id, name, source, is_template, template_key, floor_polygon, ceiling_height, document, created_at, updated_at, deleted_at)
+   VALUES ('${id}', ${userId ? `'${userId}'` : 'NULL'}, '${id}', 'CONFIGURATOR_RECT', ${template}, ${template ? `'${id}'` : 'NULL'},
+           '[[0,0],[4,0],[4,3],[0,3]]'::jsonb, 2.7, '{}'::jsonb, '2026-01-02T03:04:05Z', '2026-02-03T04:05:06Z', ${deleted ? "'2026-03-04T05:06:07Z'" : 'NULL'})`;
+const DESIGN_SQL = (id, userId, roomId) =>
+  `INSERT INTO designs (id, user_id, room_id, name, scene, updated_at) VALUES ('${id}', '${userId}', '${roomId}', '${id}', '{}'::jsonb, now())`;
+const USER_SQL = (id) =>
+  `INSERT INTO users (id, email, password_hash, name, updated_at) VALUES ('${id}', '${id}@chain.local', 'x', '${id}', now())`;
+
+async function s7() {
+  if (!directoriesOf(headMigrations).includes(HOMES_MIGRATION)) { record('S7 homes backfill', 'skip', 'no homes migration'); return; }
+  const pre = migrationsBefore(HOMES_MIGRATION);
+  const name = await createScratch();
+  deploy(name, pre);
+  const client = await connect(name);
+  try {
+    for (const sql of [
+      USER_SQL('chain-hu1'), USER_SQL('chain-hu2'),
+      ROOM_SQL('chain-hr1', 'chain-hu1'), ROOM_SQL('chain-hr2', 'chain-hu1'),
+      ROOM_SQL('chain-hr3', 'chain-hu2', { deleted: true }),
+      ROOM_SQL('chain-htpl', null, { template: true }),
+      ROOM_SQL('chain-horphan', null),
+      DESIGN_SQL('chain-hd1', 'chain-hu1', 'chain-hr1'), DESIGN_SQL('chain-hd2', 'chain-hu1', 'chain-hr1'),
+      DESIGN_SQL('chain-hd3', 'chain-hu2', 'chain-hr3'), DESIGN_SQL('chain-hd4', 'chain-hu2', 'chain-horphan'),
+    ]) await client.query(sql);
+  } finally { await client.end(); }
+  deploy(name, headMigrations);
+  const after = await connect(name);
+  try {
+    const q = async (sql) => (await after.query(sql)).rows;
+    const homes = await q(`SELECT id, user_id, name, created_at, updated_at, deleted_at FROM homes ORDER BY id`);
+    const ids = homes.map((h) => h.id).join(',');
+    if (ids !== 'chain-hr1,chain-hr2,chain-hr3') throw new Error(`homes ${ids}, expected one per owned non-template room (ids reuse rooms.id)`);
+    if (homes.some((h) => h.name !== null) || homes[0].user_id !== 'chain-hu1' || homes[2].user_id !== 'chain-hu2') throw new Error(`home owners/names ${JSON.stringify(homes)}`);
+    // Timestamps are copied from the room (compared in SQL: the columns have no time zone).
+    const copied = (await q(`SELECT count(*)::int AS n FROM homes h JOIN rooms r ON r.id = h.id
+      WHERE h.created_at = r.created_at AND h.updated_at = r.updated_at AND h.deleted_at IS NOT DISTINCT FROM r.deleted_at`))[0].n;
+    if (copied !== 3) throw new Error(`${copied}/3 homes copy created_at/updated_at/deleted_at from their room`);
+    if (homes[0].deleted_at !== null || homes[2].deleted_at === null) throw new Error('deleted_at was not copied from the room');
+    const levels = await q(`SELECT id, home_id, name, sort_order, elevation FROM home_levels ORDER BY id`);
+    if (levels.length !== 3 || levels.some((l) => l.id !== l.home_id || l.name !== 'Zemin kat' || l.sort_order !== 0 || l.elevation !== 0))
+      throw new Error(`levels ${JSON.stringify(levels)}`);
+    const spaces = await q(`SELECT id, home_id, level_id, room_id, kind::text AS kind, room_type, x, z, rotation_y, elevation FROM home_spaces ORDER BY id`);
+    if (spaces.length !== 3 || spaces.some((s) => s.id !== s.room_id || s.home_id !== s.room_id || s.level_id !== s.room_id || s.kind !== 'ROOM' || s.room_type !== null || s.x !== 0 || s.z !== 0 || s.rotation_y !== 0 || s.elevation !== 0))
+      throw new Error(`spaces ${JSON.stringify(spaces)}`);
+    const designs = Object.fromEntries((await q(`SELECT id, home_id FROM designs WHERE id LIKE 'chain-hd%'`)).map((d) => [d.id, d.home_id]));
+    const want = { 'chain-hd1': 'chain-hr1', 'chain-hd2': 'chain-hr1', 'chain-hd3': 'chain-hr3', 'chain-hd4': null };
+    for (const [id, home] of Object.entries(want)) if (designs[id] !== home) throw new Error(`design ${id} has home_id ${designs[id]}, expected ${home}`);
+    const orphans = (await q(`SELECT count(*)::int AS n FROM rooms WHERE user_id IS NULL AND is_template = false`))[0].n;
+    // NoAction level FK: a user hard delete still cascades through homes, levels and spaces.
+    await after.query(`DELETE FROM users WHERE id = 'chain-hu1'`);
+    const left = (await q(`SELECT (SELECT count(*) FROM homes WHERE user_id = 'chain-hu1')::int + (SELECT count(*) FROM home_levels WHERE home_id IN ('chain-hr1','chain-hr2'))::int + (SELECT count(*) FROM home_spaces WHERE home_id IN ('chain-hr1','chain-hr2'))::int AS n`))[0].n;
+    if (left !== 0) throw new Error(`${left} home rows survived a user hard delete`);
+    record('S7 homes backfill', 'ok', `3 homes/levels/spaces, template and ${orphans} orphan room(s) skipped, design home_id set, user cascade clean`);
+  } finally { await after.end(); }
+
+  // S7b: fail-closed assertion.
+  const name2 = await createScratch();
+  deploy(name2, pre);
+  const c2 = await connect(name2);
+  try {
+    for (const sql of [USER_SQL('chain-hu3'), ROOM_SQL('chain-htpl2', 'chain-hu3', { template: true }), DESIGN_SQL('chain-hd5', 'chain-hu3', 'chain-htpl2')]) await c2.query(sql);
+  } finally { await c2.end(); }
+  const cfgDir = tempDir('chain-cfg');
+  const result = prisma(['migrate', 'deploy'], writeConfig(cfgDir, { migrations: headMigrations, database: name2 }));
+  if (result.status === 0) throw new Error('the homes migration accepted a design it could not link');
+  if (!/homes backfill: 1 design\(s\) of owned rooms have no home_id/.test(result.out)) throw new Error(`the homes migration failed for another reason:\n${result.out.slice(-1000)}`);
+  const c3 = await connect(name2);
+  try {
+    const exists = (await c3.query(`SELECT to_regclass('public.homes') AS r`)).rows[0].r;
+    if (exists) throw new Error('the aborted homes migration left its tables behind');
+  } finally { await c3.end(); }
+  record('S7b homes backfill assertion fail-closed', 'ok', 'unlinkable design aborted the migration, nothing applied');
+}
+
 (async () => {
   const base = resolveBase();
   let failed = false;
@@ -413,6 +506,7 @@ async function s6(freshDb, upgradedDb) {
   if (s1Db && s2Db) await run('S6 data parity (fresh vs upgraded)', () => s6(s1Db, s2Db));
   if (base) await run('S2b fail-closed on a violating base row', () => s2b(base));
   await run('S4 drift (migrations vs schema.prisma)', s4);
+  await run('S7 homes backfill', s7);
   if (base) await run('S5 base migrations immutable', () => s5(base));
   else record('S5 base migrations immutable', 'skip', 'no base ref (set CHAIN_BASE_REF)');
   for (const name of created.reverse()) await dropScratch(name).catch((error) => console.error(`could not drop ${name}: ${error.message}`));

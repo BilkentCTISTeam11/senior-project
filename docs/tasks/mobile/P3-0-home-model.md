@@ -292,6 +292,8 @@ migration, then the API.
 ## 8. Decisions left open
 - **Q-A (owner, before P3-2 ships):** what the room and design quotas count once a home has several rooms. The
   options are homes, rooms, or spaces up to a cap per home. Today the free plan is 1 room and 1 design.
+  Owner 2026-10-29: deferred; during testing the owner's test account is put on a premium plan in the local
+  `keyif_roomplan` DB only (no quota code change, no live change).
 - **Q-C (owner, for P3-2):** whether to store an ARWorldMap to resume across sessions. It holds sparse feature points
   derived from camera images, so CON-12 applies (from the P3-1 review).
 

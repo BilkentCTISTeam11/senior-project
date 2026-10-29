@@ -1,0 +1,448 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { emptyScene, RoomDocumentSchema, spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { type Prisma } from '../src/generated/prisma/client';
+import { HomesService } from '../src/homes/homes.service';
+import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+
+/** P3-0 home model (docs/tasks/mobile/P3-0-home-model.md §5, §9). */
+describe('homes', () => {
+  let t: TestApp;
+  const users: string[] = [];
+  const api = '/api/v1';
+
+  type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
+  async function premium(): Promise<User> {
+    const user = await registerUser(t);
+    await t.http().post(`${api}/users/me/plan`).set(bearer(user.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    const row = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
+    users.push(row.id);
+    return { ...user, id: row.id };
+  }
+  const door = (offset = 0.5) => ({ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, offset });
+  async function rect(u: User, name = 'Oda', body: Record<string, unknown> = {}) {
+    const res = await t.http().post(`${api}/rooms/rect`).set(bearer(u.accessToken))
+      .send({ name, width: 4, depth: 3, ceilingHeight: 2.6, ...body }).expect(201);
+    return res.body as { id: string; homeId: string; spaceId: string; document: { openings: { id: string }[]; structureOpenings?: { id: string }[] } };
+  }
+  const home = async (u: User, id: string) => (await t.http().get(`${api}/homes/${id}`).set(bearer(u.accessToken)).expect(200)).body;
+  /** Moves `roomId` into `homeId` on its first level. */
+  async function move(u: User, homeId: string, roomId: string, extra: Record<string, unknown> = {}, status = 200) {
+    const target = await home(u, homeId);
+    const res = await t.http().post(`${api}/homes/${homeId}/spaces/move`).set(bearer(u.accessToken))
+      .send({ roomId, levelId: target.levels[0].id, ...extra }).expect(status);
+    return res.body;
+  }
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    if (t) {
+      await t.prisma.user.deleteMany({ where: { id: { in: users } } });
+      await t.close();
+    }
+  });
+
+  it('gives every create path a one-room home, and designs the home of their room', async () => {
+    const u = await premium();
+    const made = [
+      (await t.http().post(`${api}/rooms/rect`).set(bearer(u.accessToken)).send({ name: 'R', width: 3, depth: 3, ceilingHeight: 2.6 }).expect(201)).body,
+      (await t.http().post(`${api}/rooms/polygon`).set(bearer(u.accessToken))
+        .send({ name: 'P', ceilingHeight: 2.6, floorPolygon: [[1, 1], [5, 1], [5, 4], [1, 4]] }).expect(201)).body,
+      (await t.http().post(`${api}/rooms/from-template`).set(bearer(u.accessToken)).send({ templateKey: 'bedroom-small' }).expect(201)).body,
+      (await t.http().post(`${api}/rooms/capture`).set(bearer(u.accessToken)).send({
+        name: 'C', ceilingHeight: 2.7, floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]], openings: [], capturedObjects: [],
+        consent: true, consentVersion: 3,
+      }).expect(201)).body,
+    ];
+    const homeIds = new Set<string>();
+    for (const room of made) {
+      expect(room.homeId).toEqual(expect.any(String));
+      expect(room.spaceId).toEqual(expect.any(String));
+      homeIds.add(room.homeId);
+      const h = await home(u, room.homeId);
+      expect(h.levels).toEqual([{ id: expect.any(String), name: 'Zemin kat', sortOrder: 0, elevation: 0 }]);
+      expect(h.spaces).toHaveLength(1);
+      expect(h.spaces[0]).toMatchObject({ id: room.spaceId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, room: { id: room.id, name: room.name } });
+      expect(h.name).toBe(room.name);
+      expect(h.customName).toBeNull();
+      const design = (await t.http().post(`${api}/designs`).set(bearer(u.accessToken)).send({ roomId: room.id, name: 'D' }).expect(201)).body;
+      expect(design.homeId).toBe(room.homeId);
+      const listed = (await t.http().get(`${api}/rooms/${room.id}`).set(bearer(u.accessToken)).expect(200)).body;
+      expect(listed).toMatchObject({ homeId: room.homeId, spaceId: room.spaceId });
+    }
+    expect(homeIds.size).toBe(4);
+    const firstDesign = (await t.http().get(`${api}/designs`).set(bearer(u.accessToken)).expect(200)).body[0];
+    const dup = (await t.http().post(`${api}/designs/${firstDesign.id}/duplicate`).set(bearer(u.accessToken)).expect(201)).body;
+    expect(dup.homeId).toBe(firstDesign.homeId);
+    const list = (await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body;
+    expect(list).toHaveLength(4);
+    for (const item of list) expect(item).toMatchObject({ levelCount: 1, spaceCount: 1, primaryRoomId: expect.any(String) });
+    // Templates stay outside homes.
+    const templates = (await t.http().get(`${api}/rooms/templates`).expect(200)).body;
+    expect(templates[0]).toMatchObject({ homeId: null, spaceId: null });
+  });
+
+  it('sweeps a room inserted without a home into a one-room home on GET /rooms (ensureHome)', async () => {
+    const u = await premium();
+    const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [3, 0], [3, 3], [0, 3]], ceilingHeight: 2.6 });
+    const raw = await t.prisma.room.create({
+      data: { userId: u.id, name: 'Raw fixture', source: 'CONFIGURATOR_RECT', floorPolygon: document.floorPolygon, ceilingHeight: 2.6, document: document as unknown as Prisma.InputJsonValue },
+    });
+    const design = await t.prisma.design.create({ data: { userId: u.id, roomId: raw.id, name: 'Raw', scene: emptyScene(raw.id) as unknown as Prisma.InputJsonValue } });
+    expect(await t.prisma.homeSpace.count({ where: { roomId: raw.id } })).toBe(0);
+    const rooms = (await t.http().get(`${api}/rooms`).set(bearer(u.accessToken)).expect(200)).body;
+    const swept = rooms.find((r: { id: string }) => r.id === raw.id);
+    expect(swept.homeId).toEqual(expect.any(String));
+    const space = await t.prisma.homeSpace.findUniqueOrThrow({ where: { roomId: raw.id }, include: { home: true, level: true } });
+    expect(space).toMatchObject({ id: swept.spaceId, homeId: swept.homeId, kind: 'ROOM', x: 0, z: 0, rotationY: 0 });
+    expect(space.home.userId).toBe(u.id);
+    expect(space.level).toMatchObject({ name: 'Zemin kat', sortOrder: 0, elevation: 0 });
+    expect((await t.prisma.design.findUniqueOrThrow({ where: { id: design.id } })).homeId).toBe(swept.homeId);
+    // Idempotent: a second read keeps the same home.
+    const again = (await t.http().get(`${api}/rooms/${raw.id}`).set(bearer(u.accessToken)).expect(200)).body;
+    expect(again.homeId).toBe(swept.homeId);
+    expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(1);
+  });
+
+  it('moves a single-room home’s room into another home; entrances are cleaned and designs follow', async () => {
+    const u = await premium();
+    const a = await rect(u, 'Salon');
+    const b = await rect(u, 'Mutfak', { openings: [door()] });
+    const design = (await t.http().post(`${api}/designs`).set(bearer(u.accessToken)).send({ roomId: b.id, name: 'Mutfak tasarımı' }).expect(201)).body;
+    // An entrance on B's own home (to outside) cannot follow the room.
+    await t.http().post(`${api}/homes/${b.homeId}/connections`).set(bearer(u.accessToken))
+      .send({ kind: 'DOOR', spaceAId: b.spaceId, openingAId: b.document.openings[0]!.id }).expect(201);
+    expect(await t.prisma.homeConnection.count({ where: { homeId: b.homeId } })).toBe(1);
+    const moved = await move(u, a.homeId, b.id, { x: 4, z: 0.5, rotationY: Math.PI / 2 }, 200);
+    expect(moved.spaces.map((s: { id: string }) => s.id).sort()).toEqual([a.spaceId, b.spaceId].sort());
+    expect(moved.spaces.find((s: { id: string }) => s.id === b.spaceId)).toMatchObject({ x: 4, z: 0.5, rotationY: Math.PI / 2, levelId: moved.levels[0].id });
+    expect(moved.name).toBe('Salon'); // primary room: same level, earliest space
+    expect(await t.prisma.homeConnection.count({ where: { homeId: b.homeId } })).toBe(0);
+    const source = await t.prisma.home.findUniqueOrThrow({ where: { id: b.homeId }, include: { levels: true } });
+    expect(source.deletedAt).not.toBeNull();
+    expect(source.levels).toHaveLength(0);
+    await t.http().get(`${api}/homes/${b.homeId}`).set(bearer(u.accessToken)).expect(404);
+    expect((await t.http().get(`${api}/designs/${design.id}`).set(bearer(u.accessToken)).expect(200)).body.homeId).toBe(a.homeId);
+    expect((await t.http().get(`${api}/rooms/${b.id}`).set(bearer(u.accessToken)).expect(200)).body.homeId).toBe(a.homeId);
+    const list = (await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body;
+    expect(list).toEqual([expect.objectContaining({ id: a.homeId, spaceCount: 2, primaryRoomId: a.id })]);
+
+    // The source must hold exactly one live space; a room already in the target is refused.
+    const c = await rect(u, 'Banyo');
+    const twoRoomHome = await move(u, c.homeId, a.id, {}, 409);
+    expect(twoRoomHome.code).toBe('SOURCE_HOME_NOT_SINGLE');
+    expect((await move(u, a.homeId, b.id, {}, 409)).code).toBe('ALREADY_IN_HOME');
+  });
+
+  it('rejects foreign ids with 404 in every path and body field', async () => {
+    const owner = await premium();
+    const other = await premium();
+    const a = await rect(owner, 'A', { openings: [door()] });
+    const b = await rect(owner, 'B', { openings: [door()] });
+    await move(owner, a.homeId, b.id, {}, 200);
+    const h = await home(owner, a.homeId);
+    const conn = (await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(owner.accessToken))
+      .send({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: a.document.openings[0]!.id, openingBId: b.document.openings[0]!.id }).expect(201)).body.connections[0];
+    const mine = await rect(other, 'Mine');
+    const mineHome = await home(other, mine.homeId);
+    const levelId = h.levels[0].id;
+    const as = (u: User) => bearer(u.accessToken);
+    const s404 = async (req: Promise<{ status: number; body: { code: string } }>) => {
+      const res = await req;
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+    };
+    // Path ids of someone else's home.
+    await s404(t.http().get(`${api}/homes/${a.homeId}`).set(as(other)));
+    await s404(t.http().patch(`${api}/homes/${a.homeId}`).set(as(other)).send({ name: 'X' }));
+    await s404(t.http().post(`${api}/homes/${a.homeId}/levels`).set(as(other)).send({ name: 'X', elevation: 3 }));
+    await s404(t.http().patch(`${api}/homes/${a.homeId}/levels/${levelId}`).set(as(other)).send({ name: 'X' }));
+    await s404(t.http().delete(`${api}/homes/${a.homeId}/levels/${levelId}`).set(as(other)));
+    await s404(t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(as(other)).send({ x: 1 }));
+    await s404(t.http().post(`${api}/homes/${a.homeId}/spaces/move`).set(as(other)).send({ roomId: mine.id, levelId }));
+    await s404(t.http().post(`${api}/homes/${a.homeId}/connections`).set(as(other)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }));
+    await s404(t.http().delete(`${api}/homes/${a.homeId}/connections/${conn.id}`).set(as(other)));
+    // Foreign child ids under the caller's own home, in the path.
+    await s404(t.http().patch(`${api}/homes/${mine.homeId}/levels/${levelId}`).set(as(other)).send({ name: 'X' }));
+    await s404(t.http().delete(`${api}/homes/${mine.homeId}/levels/${levelId}`).set(as(other)));
+    await s404(t.http().patch(`${api}/homes/${mine.homeId}/spaces/${a.spaceId}`).set(as(other)).send({ x: 1 }));
+    await s404(t.http().delete(`${api}/homes/${mine.homeId}/connections/${conn.id}`).set(as(other)));
+    // Foreign ids in the body.
+    await s404(t.http().patch(`${api}/homes/${mine.homeId}/spaces/${mine.spaceId}`).set(as(other)).send({ levelId }));
+    await s404(t.http().post(`${api}/homes/${mine.homeId}/spaces/move`).set(as(other)).send({ roomId: b.id, levelId: mineHome.levels[0].id }));
+    await s404(t.http().post(`${api}/homes/${a.homeId}/spaces/move`).set(as(owner)).send({ roomId: mine.id, levelId }));
+    await s404(t.http().post(`${api}/homes/${mine.homeId}/connections`).set(as(other)).send({ kind: 'STAIR', spaceAId: mine.spaceId, spaceBId: a.spaceId }));
+    await s404(t.http().post(`${api}/homes/${mine.homeId}/connections`).set(as(other)).send({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: a.document.openings[0]!.id }));
+    const third = await rect(owner, 'Third');
+    await s404(t.http().post(`${api}/homes/${a.homeId}/spaces/move`).set(as(owner)).send({ roomId: third.id, levelId: mineHome.levels[0].id }));
+    // Unknown ids.
+    await s404(t.http().get(`${api}/homes/${randomUUID()}`).set(as(owner)));
+    await s404(t.http().delete(`${api}/homes/${a.homeId}/connections/${randomUUID()}`).set(as(owner)));
+    // Nothing changed for the owner.
+    const after = await home(owner, a.homeId);
+    expect(after.spaces).toHaveLength(2);
+    expect(after.connections).toHaveLength(1);
+  });
+
+  it('connects through existing, unused openings from openings[] and structureOpenings[]', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A', { width: 5, depth: 3, openings: [door()] });
+    const b = await rect(u, 'B', { openings: [door()] });
+    const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.5, z: 1.5, width: 3, depth: 0.1, rotationY: 0 };
+    await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).send({ structures: [wall] }).expect(200);
+    const withInner = (await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken))
+      .send({ structureOpenings: [{ structureId: 'iw', type: 'DOOR', width: 0.8, height: 2, offset: 0.5 }] }).expect(200)).body;
+    const inner = withInner.document.structureOpenings[0].id as string;
+    const outerA = a.document.openings[0]!.id;
+    const outerB = b.document.openings[0]!.id;
+    await move(u, a.homeId, b.id, {}, 200);
+    const post = (body: Record<string, unknown>) => t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send(body);
+
+    expect((await post({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: 'nope', openingBId: outerB }).expect(422)).body.code).toBe('OPENING_UNKNOWN');
+    // B's opening is not an opening of room A.
+    expect((await post({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: outerB }).expect(422)).body.code).toBe('OPENING_UNKNOWN');
+    expect((await post({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    expect((await post({ kind: 'OPENING', spaceAId: a.spaceId, spaceBId: a.spaceId, openingAId: inner, openingBId: outerA }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { rise: 0.18 } }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+
+    const ok = (await post({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner, openingBId: outerB }).expect(201)).body;
+    expect(ok.connections).toEqual([
+      { id: expect.any(String), kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner, openingBId: outerB, stale: false, params: null },
+    ]);
+    // Each opening at most once, on either side of a connection.
+    expect((await post({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: inner }).expect(409)).body.code).toBe('OPENING_IN_USE');
+    expect((await post({ kind: 'DOOR', spaceAId: b.spaceId, openingAId: outerB }).expect(409)).body.code).toBe('OPENING_IN_USE');
+    const entrance = (await post({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: outerA }).expect(201)).body;
+    expect(entrance.connections).toHaveLength(2);
+    await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(201);
+    // The backstop index refuses a duplicate written around the service.
+    await expect(t.prisma.homeConnection.create({ data: { homeId: a.homeId, kind: 'DOOR', spaceAId: a.spaceId, openingAId: outerA } })).rejects.toThrow();
+
+    // HOME_CHANGED with a stale baseUpdatedAt; the current one passes.
+    const current = await home(u, a.homeId);
+    const stale = new Date(Date.parse(current.updatedAt) - 1000).toISOString();
+    expect((await post({ kind: 'LIFT', spaceAId: a.spaceId, spaceBId: b.spaceId, baseUpdatedAt: stale }).expect(409)).body.code).toBe('HOME_CHANGED');
+    const lifted = (await post({ kind: 'LIFT', spaceAId: a.spaceId, spaceBId: b.spaceId, baseUpdatedAt: current.updatedAt }).expect(201)).body;
+    expect(Date.parse(lifted.updatedAt)).toBeGreaterThan(Date.parse(current.updatedAt));
+    expect((await t.http().patch(`${api}/homes/${a.homeId}`).set(bearer(u.accessToken)).send({ name: 'Ev', baseUpdatedAt: current.updatedAt }).expect(409)).body.code).toBe('HOME_CHANGED');
+
+    // Delete a connection.
+    const id = lifted.connections.find((c: { kind: string }) => c.kind === 'LIFT').id;
+    await t.http().delete(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).expect(204);
+    await t.http().delete(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).expect(404);
+  });
+
+  it('enforces the per-home limits with 422 HOME_LIMIT', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    await move(u, a.homeId, b.id, {}, 200);
+    // Levels: 20.
+    for (let i = 1; i < 20; i++)
+      await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: `${i}. kat`, elevation: i * 3 }).expect(201);
+    const lv = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: 'Çatı', elevation: 61 }).expect(422)).body;
+    expect(lv).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 20 } });
+    // Connections: 600 (written around the API to reach the limit).
+    await t.prisma.homeConnection.createMany({
+      data: Array.from({ length: 600 }, () => ({ homeId: a.homeId, kind: 'LIFT' as const, spaceAId: a.spaceId, spaceBId: b.spaceId })),
+    });
+    const cn = (await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(422)).body;
+    expect(cn).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 600 } });
+    await t.prisma.homeConnection.deleteMany({ where: { homeId: a.homeId } });
+    // Spaces: 200 live spaces (fixture rooms written around the API); a deleted room's space does not count.
+    // Created first: the fixture rooms below count against the room quota.
+    const c = await rect(u, 'C');
+    const d = await rect(u, 'D');
+    const h = await home(u, a.homeId);
+    const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [2, 0], [2, 2], [0, 2]], ceilingHeight: 2.5 });
+    const ids = Array.from({ length: 198 }, () => randomUUID());
+    await t.prisma.room.createMany({
+      data: ids.map((id, i) => ({ id, userId: u.id, name: `Fixture ${i}`, source: 'CONFIGURATOR_RECT' as const, floorPolygon: document.floorPolygon, ceilingHeight: 2.5, document: document as unknown as Prisma.InputJsonValue, deletedAt: i === 0 ? new Date() : null })),
+    });
+    await t.prisma.homeSpace.createMany({ data: ids.map((roomId) => ({ homeId: a.homeId, levelId: h.levels[0].id, roomId })) });
+    // 2 + 197 live = 199: one more fits.
+    await move(u, a.homeId, c.id, {}, 200);
+    const sp = await move(u, a.homeId, d.id, {}, 422);
+    expect(sp).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 200 } });
+    expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body.find((x: { id: string }) => x.id === a.homeId).spaceCount).toBe(200);
+  });
+
+  it('manages levels: next sortOrder, reordering shifts the others, a non-empty level cannot be deleted', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const h0 = await home(u, a.homeId);
+    const ground = h0.levels[0].id;
+    const one = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 3 }).expect(201)).body;
+    const first = one.levels.find((l: { name: string }) => l.name === '1. kat');
+    expect(first.sortOrder).toBe(1);
+    const two = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: 'Bodrum', elevation: -3, baseUpdatedAt: one.updatedAt }).expect(201)).body;
+    const basement = two.levels.find((l: { name: string }) => l.name === 'Bodrum');
+    const reordered = (await t.http().patch(`${api}/homes/${a.homeId}/levels/${basement.id}`).set(bearer(u.accessToken)).send({ sortOrder: 0 }).expect(200)).body;
+    expect(reordered.levels.map((l: { name: string; sortOrder: number }) => [l.name, l.sortOrder])).toEqual([['Bodrum', 0], ['Zemin kat', 1], ['1. kat', 2]]);
+    const conflict = (await t.http().delete(`${api}/homes/${a.homeId}/levels/${ground}`).set(bearer(u.accessToken)).expect(409)).body;
+    expect(conflict.code).toBe('LEVEL_NOT_EMPTY');
+    // Move the room up, then the ground level can go; the rest stays contiguous.
+    const placed = (await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken))
+      .send({ levelId: first.id, kind: 'CORRIDOR', roomType: 'HALLWAY', elevation: -0.2 }).expect(200)).body;
+    expect(placed.spaces[0]).toMatchObject({ levelId: first.id, kind: 'CORRIDOR', roomType: 'HALLWAY', elevation: -0.2 });
+    await t.http().delete(`${api}/homes/${a.homeId}/levels/${ground}`).set(bearer(u.accessToken)).expect(204);
+    const h = await home(u, a.homeId);
+    expect(h.levels.map((l: { name: string; sortOrder: number }) => [l.name, l.sortOrder])).toEqual([['Bodrum', 0], ['1. kat', 1]]);
+    // Validation: bounds and finite values.
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send({ x: 10_001 }).expect(400);
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send({ elevation: 501 }).expect(400);
+    await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '', elevation: 0 }).expect(400);
+    await t.http().patch(`${api}/homes/${a.homeId}`).set(bearer(u.accessToken)).send({ name: 'x'.repeat(81) }).expect(400);
+    const named = (await t.http().patch(`${api}/homes/${a.homeId}`).set(bearer(u.accessToken)).send({ name: 'Yazlık' }).expect(200)).body;
+    expect(named).toMatchObject({ name: 'Yazlık', customName: 'Yazlık' });
+    const unnamed = (await t.http().patch(`${api}/homes/${a.homeId}`).set(bearer(u.accessToken)).send({ name: null }).expect(200)).body;
+    expect(unnamed).toMatchObject({ name: 'A', customName: null });
+  });
+
+  it('B4: a polygon edit that moves the origin (negative X) keeps the room still in the home frame', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    await move(u, a.homeId, b.id, { x: 6, z: 2, rotationY: 0.7, elevation: 0.3 }, 200);
+    const before = await home(u, a.homeId);
+    const sb = before.spaces.find((s: { id: string }) => s.id === b.spaceId);
+    const level = before.levels.find((l: { id: string }) => l.id === sb.levelId).elevation;
+    // Left wall 1 m out (negative X), back wall 0.5 m in: new raw minimum (-1, 0.5) in the old frame.
+    const edited: Vec2[] = [[-1, 0.5], [4, 0.5], [4, 3], [-1, 3]];
+    const expected = edited.map((p) => spaceToHome(sb, level, p));
+    const room = (await t.http().patch(`${api}/rooms/${b.id}`).set(bearer(u.accessToken)).send({ floorPolygon: edited }).expect(200)).body;
+    expect(Math.min(...room.document.floorPolygon.map((p: Vec2) => p[0]))).toBe(0);
+    const after = await home(u, a.homeId);
+    const sa = after.spaces.find((s: { id: string }) => s.id === b.spaceId);
+    const corners = (sa.room.floorPolygon as Vec2[]).map((p) => spaceToHome(sa, level, p));
+    for (const want of expected) {
+      const hit = corners.find((c) => Math.hypot(c.x - want.x, c.z - want.z) < 1e-6);
+      expect(hit, `corner ${JSON.stringify(want)} moved`).toBeDefined();
+      expect(hit!.y).toBeCloseTo(want.y, 9);
+    }
+    expect(Date.parse(after.updatedAt)).toBeGreaterThan(Date.parse(before.updatedAt));
+    // The unaffected room did not move.
+    expect(after.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0 });
+  });
+
+  it('B5: removing an opening clears that side of its connection and marks it stale', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A', { openings: [door(0.5), door(2.5)] });
+    const b = await rect(u, 'B', { openings: [door()] });
+    await move(u, a.homeId, b.id, {}, 200);
+    const [keep, drop] = a.document.openings as { id: string }[];
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken))
+      .send({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: drop!.id, openingBId: b.document.openings[0]!.id }).expect(201);
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken))
+      .send({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: keep!.id }).expect(201);
+    // Re-send only the kept opening (by id): the other one is removed.
+    const kept = (a.document.openings as Record<string, unknown>[])[0]!;
+    await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).send({ openings: [kept] }).expect(200);
+    const h = await home(u, a.homeId);
+    const between = h.connections.find((c: { spaceBId: string | null }) => c.spaceBId === b.spaceId);
+    expect(between).toMatchObject({ openingAId: null, openingBId: b.document.openings[0]!.id, stale: true });
+    expect(h.connections.find((c: { spaceBId: string | null }) => c.spaceBId === null)).toMatchObject({ openingAId: keep!.id, stale: false });
+    // The freed opening id is gone, the kept one is still in use.
+    expect((await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: keep!.id }).expect(409)).body.code).toBe('OPENING_IN_USE');
+  });
+
+  it('room delete: the room’s connections go; the home survives other rooms and is soft-deleted with the last one', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A', { openings: [door()] });
+    const b = await rect(u, 'B', { openings: [door()] });
+    await move(u, a.homeId, b.id, {}, 200);
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken))
+      .send({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: a.document.openings[0]!.id, openingBId: b.document.openings[0]!.id }).expect(201);
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: b.spaceId, spaceBId: a.spaceId }).expect(201);
+    await t.http().delete(`${api}/rooms/${b.id}`).set(bearer(u.accessToken)).expect(204);
+    const h = await home(u, a.homeId);
+    expect(h.spaces.map((s: { id: string }) => s.id)).toEqual([a.spaceId]);
+    expect(h.connections).toEqual([]);
+    expect(await t.prisma.homeSpace.count({ where: { id: b.spaceId } })).toBe(1); // the space stays with its soft-deleted room
+    expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body).toEqual([expect.objectContaining({ id: a.homeId, spaceCount: 1 })]);
+    await t.http().delete(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).expect(204);
+    await t.http().get(`${api}/homes/${a.homeId}`).set(bearer(u.accessToken)).expect(404);
+    expect((await t.prisma.home.findUniqueOrThrow({ where: { id: a.homeId } })).deletedAt).not.toBeNull();
+    expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body).toEqual([]);
+  });
+
+  it('a user hard delete cascades through homes, levels, spaces and connections', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    await move(u, a.homeId, b.id, {}, 200);
+    await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 3 }).expect(201);
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(201);
+    const homeIds = [a.homeId, b.homeId];
+    expect(await t.prisma.homeLevel.count({ where: { homeId: { in: homeIds } } })).toBe(2);
+    await t.prisma.user.delete({ where: { id: u.id } });
+    expect(await t.prisma.home.count({ where: { id: { in: homeIds } } })).toBe(0);
+    expect(await t.prisma.homeLevel.count({ where: { homeId: { in: homeIds } } })).toBe(0);
+    expect(await t.prisma.homeSpace.count({ where: { id: { in: [a.spaceId, b.spaceId] } } })).toBe(0);
+    expect(await t.prisma.homeConnection.count({ where: { homeId: { in: homeIds } } })).toBe(0);
+  });
+
+  // ───────────── review fixes (P3-0-verification.md "Review fixes") ─────────────
+
+  it('S1: a live home without any live space is never returned, and the sweep soft-deletes it', async () => {
+    const u = await premium();
+    const a = await rect(u, 'Kept');
+    const b = await rect(u, 'Gone around the API');
+    // Soft-deleted directly (not through DELETE /rooms), so the home-side hook never ran.
+    await t.prisma.room.update({ where: { id: b.id }, data: { deletedAt: new Date() } });
+    await t.http().get(`${api}/homes/${b.homeId}`).set(bearer(u.accessToken)).expect(404);
+    const list = (await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body;
+    expect(list.map((h: { id: string }) => h.id)).toEqual([a.homeId]);
+    expect((await t.prisma.home.findUniqueOrThrow({ where: { id: b.homeId } })).deletedAt).not.toBeNull();
+    expect((await t.prisma.home.findUniqueOrThrow({ where: { id: a.homeId } })).deletedAt).toBeNull();
+  });
+
+  it('S2: ensureHome fills home_id of a deploy-window design even when the space already exists', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const legacy = await t.prisma.design.create({ data: { userId: u.id, roomId: a.id, name: 'Old API', scene: emptyScene(a.id) as unknown as Prisma.InputJsonValue } });
+    expect(legacy.homeId).toBeNull();
+    const created = (await t.http().post(`${api}/designs`).set(bearer(u.accessToken)).send({ roomId: a.id, name: 'New' }).expect(201)).body;
+    expect(created.homeId).toBe(a.homeId);
+    expect((await t.prisma.design.findUniqueOrThrow({ where: { id: legacy.id } })).homeId).toBe(a.homeId);
+  });
+
+  it('L2: ensureHome acts only on the caller’s own room', async () => {
+    const owner = await premium();
+    const other = await premium();
+    const homes = t.app.get(HomesService);
+    const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [3, 0], [3, 3], [0, 3]], ceilingHeight: 2.6 });
+    const raw = await t.prisma.room.create({
+      data: { userId: owner.id, name: 'Raw', source: 'CONFIGURATOR_RECT', floorPolygon: document.floorPolygon, ceilingHeight: 2.6, document: document as unknown as Prisma.InputJsonValue },
+    });
+    expect(await homes.ensureHomeNow(other.id, raw.id)).toBeNull();
+    expect(await t.prisma.homeSpace.count({ where: { roomId: raw.id } })).toBe(0);
+    const mine = await homes.ensureHomeNow(owner.id, raw.id);
+    expect(mine).toEqual({ homeId: expect.any(String), spaceId: expect.any(String) });
+    // An existing space is not disclosed to another user either.
+    expect(await homes.ensureHomeNow(other.id, raw.id)).toBeNull();
+    expect(await homes.ensureHomeNow(owner.id, raw.id)).toEqual(mine);
+  });
+
+  it('L3: a malformed room document degrades its space instead of failing the whole home', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A', { openings: [door()] });
+    const b = await rect(u, 'B', { openings: [door()] });
+    await move(u, a.homeId, b.id, {}, 200);
+    await t.prisma.room.update({ where: { id: b.id }, data: { document: { floorPolygon: 'broken', openings: 7 } } });
+    const h = await home(u, a.homeId);
+    const sa = h.spaces.find((s: { id: string }) => s.id === a.spaceId);
+    const sb = h.spaces.find((s: { id: string }) => s.id === b.spaceId);
+    expect(sa.room).toMatchObject({ invalid: false, openings: [expect.objectContaining({ id: a.document.openings[0]!.id })] });
+    expect(sa.room.floorPolygon).toHaveLength(4);
+    expect(sb.room).toMatchObject({ id: b.id, name: 'B', invalid: true, floorPolygon: [], openings: [], structureOpenings: [] });
+    // Connections refuse the unreadable room's openings cleanly (422, not 500).
+    const res = await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken))
+      .send({ kind: 'DOOR', spaceAId: b.spaceId, openingAId: b.document.openings[0]!.id }).expect(422);
+    expect(res.body.code).toBe('OPENING_UNKNOWN');
+    expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body[0].spaceCount).toBe(2);
+  });
+});

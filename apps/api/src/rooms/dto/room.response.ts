@@ -39,6 +39,8 @@ export class RoomResponse implements RoomView {
   @ApiProperty({ type: String, enum: ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'], nullable: true }) captureStatus!: CaptureStatus | null;
   @ApiPropertyOptional({ type: CaptureReportResponse, nullable: true, description: 'GET room detail only; at most 50 items, unconfirmed questions first.' }) captureReport?: CaptureReport | null;
   @ApiProperty() designCount!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room; null for templates and legacy rooms without an owner.' }) homeId!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: the room\'s space in its home.' }) spaceId!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -46,6 +48,7 @@ export class RoomResponse implements RoomView {
 export class DesignResponse implements DesignView {
   @ApiProperty() id!: string;
   @ApiProperty() roomId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room\'s space.' }) homeId!: string | null;
   @ApiProperty() name!: string;
   @ApiProperty() version!: number;
   @ApiProperty() itemCount!: number;

@@ -33,6 +33,7 @@ import {
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
@@ -60,9 +61,19 @@ export interface RoomView {
   captureStatus: CaptureStatus | null;
   captureReport?: CaptureReport | null;
   designCount: number;
+  /** P3-0: the room's home and space; null for templates and legacy rooms without an owner. */
+  homeId: string | null;
+  spaceId: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Room row with the live design count and its home space (P3-0 §5.4). */
+const ROOM_INCLUDE = {
+  _count: { select: { designs: { where: { deletedAt: null } } } },
+  space: { select: { id: true, homeId: true } },
+} as const;
+type RoomRow = Room & { _count: { designs: number }; space: { id: string; homeId: string } | null };
 
 /**
  * FR-ROOM-01/02/04/05/06/07/08: rooms are stored as one client-independent document
@@ -74,6 +85,7 @@ export class RoomsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    private readonly homes: HomesService,
     @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
   ) {}
@@ -82,9 +94,12 @@ export class RoomsService {
     const rooms = await this.prisma.room.findMany({
       where: { userId, deletedAt: null },
       orderBy: { updatedAt: 'desc' },
-      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      include: ROOM_INCLUDE,
     });
-    return rooms.map((r) => this.view(r, r._count.designs));
+    // Sequential: each sweep is a short interactive transaction; a list must not open one per room at once.
+    const swept: RoomRow[] = [];
+    for (const r of rooms) swept.push(await this.withSpace(r));
+    return swept.map((r) => this.view(r, r._count.designs));
   }
 
   async listTemplates(): Promise<RoomView[]> {
@@ -96,12 +111,20 @@ export class RoomsService {
   }
 
   async getOwned(userId: string, id: string): Promise<RoomView> {
-    const room = await this.prisma.room.findFirst({
+    const row = await this.prisma.room.findFirst({
       where: { id, userId, deletedAt: null },
-      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      include: ROOM_INCLUDE,
     });
-    if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    const room = await this.withSpace(row);
     return this.view(room, room._count.designs, true);
+  }
+
+  /** §4.5 sweep: a room created without a home (old API, raw fixtures) gets one when it is read. */
+  private async withSpace(room: RoomRow): Promise<RoomRow> {
+    if (room.space || room.isTemplate || room.userId === null) return room;
+    const created = await this.homes.ensureHomeNow(room.userId, room.id);
+    return created ? { ...room, space: { id: created.spaceId, homeId: created.homeId } } : room;
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
@@ -205,7 +228,7 @@ export class RoomsService {
         throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       const room = await this.prisma.room.findFirst({
         where: { id, userId, deletedAt: null },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+        include: ROOM_INCLUDE,
       });
       if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       return this.view(room, room._count.designs);
@@ -255,7 +278,9 @@ export class RoomsService {
           new Set(openings.map((o) => o.id)),
         )
       : (current.structureOpenings ?? []);
-    const document = this.buildDocument(
+    // The stored polygon is anchored at (0,0); `originShift` is where the new polygon's minimum corner sits in that
+    // frame, i.e. how far the room's local origin moves (P3-0 §5.3 B4).
+    const { document, originShift } = this.buildDocument(
       existing.source,
       existing.originClass,
       polygon,
@@ -284,6 +309,8 @@ export class RoomsService {
       scannedByUser &&
       captureFingerprint(current) !== captureFingerprint(document);
     const room = await this.prisma.$transaction(async (tx) => {
+      // Home lock first (lock order home → room, P3-0 §5.1/§5.3).
+      const space = await this.homes.lockRoomHome(tx, id);
       const result = await tx.room.updateMany({
         where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
         data: {
@@ -302,10 +329,8 @@ export class RoomsService {
           data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })),
         });
       }
-      return tx.room.findUniqueOrThrow({
-        where: { id },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
-      });
+      if (space) await this.homes.afterRoomDocument(tx, space, originShift, document);
+      return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
     });
     if (changed) await this.enqueueCapture(room.id);
     return this.view(room, room._count.designs);
@@ -319,7 +344,7 @@ export class RoomsService {
   ): Promise<RoomView> {
     const existing = await this.prisma.room.findFirst({
       where: { id, userId, deletedAt: null },
-      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      include: ROOM_INCLUDE,
     });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     const current = RoomDocumentSchema.parse(existing.document);
@@ -355,10 +380,7 @@ export class RoomsService {
           code: 'ROOM_CHANGED',
           message: 'The room changed. Reload and try again.',
         });
-      return tx.room.findUniqueOrThrow({
-        where: { id },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
-      });
+      return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
     });
     if (existing.source === RoomSource.CAPTURE) await this.enqueueCapture(id);
     this.log.log({
@@ -419,13 +441,14 @@ export class RoomsService {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.design.updateMany({
-        where: { roomId: id, deletedAt: null },
-        data: { deletedAt: now },
-      }),
-      this.prisma.room.update({ where: { id }, data: { deletedAt: now } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      // Home lock first (lock order home → designs/room, as in a move).
+      const space = await this.homes.lockRoomHome(tx, id);
+      await tx.design.updateMany({ where: { roomId: id, deletedAt: null }, data: { deletedAt: now } });
+      const result = await tx.room.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: now } });
+      if (result.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      if (space) await this.homes.afterRoomDeleted(tx, space, now);
+    });
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -443,12 +466,12 @@ export class RoomsService {
     ceilingFrameInput: unknown,
     structuresInput: unknown,
     capturedObjectsInput: CapturedObjectInputDto[] = [],
-    tx: Prisma.TransactionClient = this.prisma,
+    tx?: Prisma.TransactionClient,
     surfaceColors?: RoomDocument['surfaceColors'],
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
-    const document = this.buildDocument(
+    const { document } = this.buildDocument(
       source,
       originClass,
       polygon,
@@ -461,7 +484,13 @@ export class RoomsService {
       structuresInput,
       surfaceColors,
     );
-    const room = await this.persistDocument(tx, userId, name, document, source === RoomSource.CAPTURE);
+    // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
+    const write = async (db: Prisma.TransactionClient) => {
+      const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
+      const home = await this.homes.createForRoom(db, { id: room.id, userId });
+      return { ...room, space: { id: home.spaceId, homeId: home.homeId } };
+    };
+    const room = tx ? await write(tx) : await this.prisma.$transaction(write);
     return this.view(room, 0);
   }
 
@@ -471,13 +500,15 @@ export class RoomsService {
     userId: string,
     room: Room,
     openingIds: Map<string, string>,
-  ): Promise<Room> {
+  ): Promise<Room & { homeId: string }> {
     const document = RoomDocumentSchema.parse(room.document);
-    return this.persistDocument(tx, userId, room.name, {
+    const copy = await this.persistDocument(tx, userId, room.name, {
       ...document,
       capturedObjects: [],
       openings: document.openings.map((o) => ({ ...o, id: openingIds.get(o.id)! })),
     });
+    const home = await this.homes.createForRoom(tx, { id: copy.id, userId }); // P3-0 §5.2: a copy is a new one-room home
+    return { ...copy, homeId: home.homeId };
   }
 
   private persistDocument(
@@ -519,7 +550,7 @@ export class RoomsService {
     surfaceColors?: RoomDocument['surfaceColors'],
     structureOpeningsInput: NonNullable<RoomDocument['structureOpenings']> = [],
     dropOrphanOpenings = false,
-  ): RoomDocument {
+  ): { document: RoomDocument; originShift: Vec2 } {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
     );
@@ -690,7 +721,7 @@ export class RoomsService {
         details: structureOpeningIssues,
       });
     }
-    return document;
+    return { document, originShift: [minX, minZ] };
   }
 
   private buildOpenings(
@@ -744,7 +775,11 @@ export class RoomsService {
     });
   }
 
-  private view(room: Room, designCount: number, includeReport = false): RoomView {
+  private view(
+    room: Room & { space?: { id: string; homeId: string } | null },
+    designCount: number,
+    includeReport = false,
+  ): RoomView {
     const document = RoomDocumentSchema.parse(room.document);
     const poly = document.floorPolygon;
     const area =
@@ -767,6 +802,8 @@ export class RoomsService {
       captureStatus: room.captureStatus ?? null,
       ...(includeReport ? { captureReport: room.captureReport ? captureReportView(room.captureReport as unknown as CaptureReport) : null } : {}),
       designCount,
+      homeId: room.space?.homeId ?? null,
+      spaceId: room.space?.id ?? null,
       createdAt: room.createdAt.toISOString(),
       updatedAt: room.updatedAt.toISOString(),
     };

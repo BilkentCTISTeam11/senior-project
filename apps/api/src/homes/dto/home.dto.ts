@@ -1,0 +1,126 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsEnum,
+  IsInt,
+  IsISO8601,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import { HOME_MAX_ELEVATION, HOME_MAX_OFFSET } from '@keyif/scene-schema';
+import { ConnectionKind, RoomType, SpaceKind } from '../../generated/prisma/client';
+
+const FINITE = { allowNaN: false, allowInfinity: false } as const;
+/** Generous bound on a rotation, radians: finite, and far beyond any meaningful turn. */
+const MAX_ROTATION = 1000;
+
+class BaseUpdatedAtDto {
+  @ApiPropertyOptional({ format: 'date-time', description: 'Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  baseUpdatedAt?: string;
+}
+
+export class UpdateHomeDto extends BaseUpdatedAtDto {
+  @ApiProperty({ type: String, nullable: true, minLength: 1, maxLength: 80, description: 'null shows the primary room’s name' })
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @Length(1, 80)
+  name!: string | null;
+}
+
+export class CreateLevelDto extends BaseUpdatedAtDto {
+  @ApiProperty({ minLength: 1, maxLength: 80, example: '1. kat' }) @IsString() @Length(1, 80) name!: string;
+  @ApiProperty({ description: 'Floor elevation in the home frame, metres', minimum: -HOME_MAX_ELEVATION, maximum: HOME_MAX_ELEVATION })
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_ELEVATION)
+  @Max(HOME_MAX_ELEVATION)
+  elevation!: number;
+}
+
+export class UpdateLevelDto extends BaseUpdatedAtDto {
+  @ApiPropertyOptional({ minLength: 1, maxLength: 80 }) @IsOptional() @IsString() @Length(1, 80) name?: string;
+  @ApiPropertyOptional({ minimum: -HOME_MAX_ELEVATION, maximum: HOME_MAX_ELEVATION })
+  @IsOptional()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_ELEVATION)
+  @Max(HOME_MAX_ELEVATION)
+  elevation?: number;
+  @ApiPropertyOptional({ description: 'New stacking position (0 = lowest); the others shift', minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  sortOrder?: number;
+}
+
+class SpaceTransformDto extends BaseUpdatedAtDto {
+  @ApiPropertyOptional({ minimum: -HOME_MAX_OFFSET, maximum: HOME_MAX_OFFSET })
+  @IsOptional()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_OFFSET)
+  @Max(HOME_MAX_OFFSET)
+  x?: number;
+  @ApiPropertyOptional({ minimum: -HOME_MAX_OFFSET, maximum: HOME_MAX_OFFSET })
+  @IsOptional()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_OFFSET)
+  @Max(HOME_MAX_OFFSET)
+  z?: number;
+  @ApiPropertyOptional({ description: 'Radians about +Y' })
+  @IsOptional()
+  @IsNumber(FINITE)
+  @Min(-MAX_ROTATION)
+  @Max(MAX_ROTATION)
+  rotationY?: number;
+  @ApiPropertyOptional({ description: 'Floor offset relative to the level, metres', minimum: -HOME_MAX_ELEVATION, maximum: HOME_MAX_ELEVATION })
+  @IsOptional()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_ELEVATION)
+  @Max(HOME_MAX_ELEVATION)
+  elevation?: number;
+}
+
+export class UpdateSpaceDto extends SpaceTransformDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() levelId?: string;
+  @ApiPropertyOptional({ enum: SpaceKind, enumName: 'SpaceKind' }) @IsOptional() @IsEnum(SpaceKind) kind?: SpaceKind;
+  @ApiPropertyOptional({ enum: RoomType, enumName: 'RoomType', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsEnum(RoomType)
+  roomType?: RoomType | null;
+}
+
+export class MoveSpaceDto extends SpaceTransformDto {
+  @ApiProperty({ description: 'A room of yours whose home holds only this room' }) @IsUUID() roomId!: string;
+  @ApiProperty({ description: 'Target level in this home' }) @IsUUID() levelId!: string;
+}
+
+export class CreateConnectionDto extends BaseUpdatedAtDto {
+  @ApiProperty({ enum: ConnectionKind, enumName: 'ConnectionKind' }) @IsEnum(ConnectionKind) kind!: ConnectionKind;
+  @ApiProperty() @IsUUID() spaceAId!: string;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'null = to outside (entrance)' })
+  @IsOptional()
+  @IsUUID()
+  spaceBId?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Opening id in room A: openings[] or structureOpenings[]' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 64)
+  openingAId?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(1, 64)
+  openingBId?: string | null;
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true, nullable: true, description: 'Kind-specific; none accepted in P3-0' })
+  @IsOptional()
+  @IsObject()
+  params?: Record<string, unknown> | null;
+}
