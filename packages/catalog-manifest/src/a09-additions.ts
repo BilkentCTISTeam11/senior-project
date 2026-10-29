@@ -51,11 +51,13 @@ export interface BulkReviewedPins {
  * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.
  */
 export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
-  policySha256: null,
-  candidatesSha256: null,
-  siblingOfSeededSha256: null,
-  additionsManifestSha256: null,
-  candidateCount: null,
+  // CV2-05f2 run 2026-10-29 (docs/tasks/catalog/CV2-05f2-server-run.md): policy a06d68cb (dHash threshold 2), candidates-v1, sibling_of_seeded and the
+  // additions bundle `bundle-v1` built over them (6,780 accepted, 519 quarantined, 7,299 records). The r4 shas stay null until the freeze (05f2d).
+  policySha256: 'a06d68cb3efb6ea4db0d8451a92d3f8ceb79eca6612ae1d44033174892cc897b',
+  candidatesSha256: '0381e2ca203cd7a74be1f9f56e024f9864a401f3fbd263d474958d21695286ec',
+  siblingOfSeededSha256: '3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef',
+  additionsManifestSha256: 'ded676352f64d8c2623c87feaff9290ac1845624fe1ac0fe983d53e7b22ebc18',
+  candidateCount: 7299,
   selectionR4BulkSha256: null,
   selectionR4FamiliesSha256: null,
 });

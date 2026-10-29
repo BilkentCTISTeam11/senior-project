@@ -864,12 +864,22 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     );
   }
   const SEL = { selection: 'selection-r3b.json' };
+  /** The state before the CV2-05f2 pin commit: the compiled production pins are now set, so the unset behaviour is tested with this value. */
+  const UNSET_PINS: BulkReviewedPins = {
+    policySha256: null,
+    candidatesSha256: null,
+    siblingOfSeededSha256: null,
+    additionsManifestSha256: null,
+    candidateCount: null,
+    selectionR4BulkSha256: null,
+    selectionR4FamiliesSha256: null,
+  };
 
   it('parses, describes and gates the additions under the bulk profile; strict records stay strict', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const t = await bulkTree();
     const { root, bundle } = t;
-    // a09-parse / a09-descriptors go through runCli: the production pins are unset, so they fail closed.
+    // a09-parse / a09-descriptors go through runCli with the compiled production pins (set by the CV2-05f2 run): they do not match the synthetic bundle, so they fail closed.
     await expect(
       runCli([
         'a09-parse',
@@ -883,7 +893,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
         bundle.completedSha256,
         ...t.additionsArgs,
       ]),
-    ).rejects.toThrow('bulk_pins_unset');
+    ).rejects.toThrow('additions_sibling_pin_mismatch');
     await mkdir(join(root, 'bulk'));
     const args = await dryRunArgs(root, bundle, 'bulk', { ...SEL, extra: t.additionsArgs });
     expect(await runBulkDry(args, root, t.pins)).toBe(0);
@@ -973,7 +983,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       await mkdir(join(t.root, 'q'));
       return runBulkDry(await dryRunArgs(t.root, t.bundle, 'q', { ...SEL, extra }), t.root, pins);
     };
-    await expect(dry(t.additionsArgs, undefined)).rejects.toThrow('bulk_pins_unset');
+    await expect(dry(t.additionsArgs, UNSET_PINS)).rejects.toThrow('bulk_pins_unset');
     await expect(dry(t.additionsArgs, { ...t.pins, policySha256: sha256('x') })).rejects.toThrow(
       'additions_policy_pin_mismatch',
     );
@@ -1128,7 +1138,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     await mkdir(join(t.root, 'e'));
     const args = await dryRunArgs(t.root, t.bundle, 'e', { ...SEL, extra: missingDir });
     // Unset pins fail before the (missing) bundle directory is even listed.
-    await expect(runBulkDry(args, t.root, undefined)).rejects.toThrow('bulk_pins_unset');
+    await expect(runBulkDry(args, t.root, UNSET_PINS)).rejects.toThrow('bulk_pins_unset');
     await rm(join(t.root, 'e'), { recursive: true });
     await mkdir(join(t.root, 'e'));
     await expect(runBulkDry(args, t.root, { ...t.pins, candidateCount: null })).rejects.toThrow(

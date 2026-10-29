@@ -246,9 +246,21 @@ describe('repository wiring', () => {
   });
 });
 
+/** The state before any pin commit; the compiled `BULK_REVIEWED_PINS` is now set (CV2-05f2 run), so the unset behaviour is tested with this constant. */
+const UNSET_PINS = Object.freeze({
+  policySha256: null,
+  candidatesSha256: null,
+  siblingOfSeededSha256: null,
+  additionsManifestSha256: null,
+  candidateCount: null,
+  selectionR4BulkSha256: null,
+  selectionR4FamiliesSha256: null,
+});
+
 describe('pin shape (guards every future pin commit)', () => {
   it('BULK_REVIEWED_PINS is all null or a complete, well-formed set', () => {
     assertBulkPinShape(BULK_REVIEWED_PINS);
+    assertBulkPinShape(UNSET_PINS);
     const full = {
       policySha256: BULK_POLICY_SHA,
       candidatesSha256: BULK_CANDIDATES_SHA,
@@ -271,13 +283,13 @@ describe('pin shape (guards every future pin commit)', () => {
       { ...full, policySha256: 'xyz' },
       { ...full, selectionR4BulkSha256: sha256('a') },
       {
-        ...BULK_REVIEWED_PINS,
+        ...UNSET_PINS,
         selectionR4BulkSha256: sha256('a'),
         selectionR4FamiliesSha256: sha256('b'),
       },
     ])
       expect(() => assertBulkPinShape(bad), JSON.stringify(bad)).toThrow('bulk_pins_invalid');
-    expect(() => assertBulkPinsSet(BULK_REVIEWED_PINS)).toThrow('bulk_pins_unset');
+    expect(() => assertBulkPinsSet(UNSET_PINS)).toThrow('bulk_pins_unset');
     expect(() => assertBulkPinsSet(full)).not.toThrow();
   });
 });
@@ -632,12 +644,11 @@ describe('mergeA09Additions', () => {
   });
   it('refuses to merge while the reviewed pins are unset', () => {
     const s = build();
-    expect(Object.values(BULK_REVIEWED_PINS).every((v) => v === null)).toBe(true);
-    expect(() => parseA09Bundles(s.baseBundle, undefined, { ...s.input, pins: undefined })).toThrow(
-      'bulk_pins_unset',
-    );
     expect(() =>
-      adaptA09Final(s.baseBundle, { ...s.ctx, additions: { ...s.input, pins: undefined } }),
+      parseA09Bundles(s.baseBundle, undefined, { ...s.input, pins: UNSET_PINS }),
+    ).toThrow('bulk_pins_unset');
+    expect(() =>
+      adaptA09Final(s.baseBundle, { ...s.ctx, additions: { ...s.input, pins: UNSET_PINS } }),
     ).toThrow('bulk_pins_unset');
   });
   it('checks every pin and the count', () => {
