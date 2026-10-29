@@ -907,7 +907,7 @@ class StaticData(unittest.TestCase):
             self.assertEqual(v.get('unsupported') == 'role_unsupported', self.roles[c]['role'] != 'object', c)
             self.assertIn(v['a04Anchor'], ('FLOOR', 'WALL', 'CEILING'))
             # surface-only roles emit mount 'surface'; every other default equals the anchor family
-            expected = 'surface' if self.roles[c]['mounts'] == ['surface'] else {'FLOOR': 'floor', 'WALL': 'wall', 'CEILING': 'ceiling'}[v['a04Anchor']]
+            expected = 'surface' if self.roles[c]['mounts'] == ['surface'] or c == 'kirlent' else {'FLOOR': 'floor', 'WALL': 'wall', 'CEILING': 'ceiling'}[v['a04Anchor']]  # kirlent: owner decision 2026-10-29
             self.assertEqual(v['mount'], expected, c)
 
     def test_committed_tools_list_is_current(self):

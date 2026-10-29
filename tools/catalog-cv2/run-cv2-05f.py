@@ -7,6 +7,7 @@ the F8 flags (`--cpu-shares`, `--blkio-weight`); the output cap is raised to 8 M
 Nothing runs on the ai-server from the repo: the owner runs this later through the SSH pane (see CV2-05f1-validation.md).
 """
 import argparse
+import collections
 import contextlib
 import fcntl
 import hashlib
@@ -35,7 +36,7 @@ SCHEMA_CONTROL = 'keyif.cv2-05f-control/1'
 STAGE_ORDER = ['s1', 's1f', 's2', 's3', 's4']
 STAGE_PREV = {'s1': None, 's1f': 's1', 's2': 's1f', 's3': 's2', 's4': 's3'}
 A_TOOL_NAMES = ('prepare.mjs', 'normalize-origin.mjs', 'decode-evidence.mjs', 'render-evidence.py', 'keyif-a01-runtime.json', 'build-a09-final-manifest.py')
-B_TOOL_NAMES = ('run-cv2-05a7.py', 'run-cv2-05f.py', 'front-features.mjs', 'cv2-05f-contracts.py', 'cv2-05f-screens.py', 'build-cv2-05f-manifest.py',
+B_TOOL_NAMES = ('run-cv2-05a7.py', 'run-cv2-05f.py', 'front-features.mjs', 'cv2-05f-contracts.py', 'cv2-05f-screens.py', 'cv2-05f-category-rules.py', 'category-rules.json', 'category-mount-widening.json', 'build-cv2-05f-manifest.py',
                 'sample-cv2-05f.py', 'bulk-mount-defaults.json', 'excluded-families.json', 'reason-codes.json')
 TOOLS_LIST = 'cv2-05f-tools.sha256'
 BATCH_STAGES = ('s1', 's1f', 's2', 's4')
@@ -89,6 +90,7 @@ base.WORKER = WORKER_IMAGE_ID  # our loaded copy only; `container_argv` reads th
 base.MAX_CONTAINER_OUTPUT = OUTPUT_CAP  # our loaded copy only; the stated, tested F2 cap
 contracts = load_sibling('cv2-05f-contracts.py', 'cv2_05f_contracts')
 screens = load_sibling('cv2-05f-screens.py', 'cv2_05f_screens')
+category_rules = load_sibling('cv2-05f-category-rules.py', 'cv2_05f_category_rules')
 
 need, digest, encode, strict, rows_of, safe = base.need, base.digest, base.encode, base.strict, base.rows, base.safe
 ORIG_ARGV = base.container_argv
@@ -146,7 +148,7 @@ def check_tools_list(tools, expected_sha, require_room=False):
             need(pins[name] == base.TOOLS[name], 'a_tool_pin_changed')
     need(pins['run-cv2-05a7.py'] == BASE05A7_SHA, 'base_runner_pin_changed')
     need(digest(base.read(__file__)) == pins['run-cv2-05f.py'], 'runner_self_hash_mismatch')
-    for name in ('cv2-05f-contracts.py', 'cv2-05f-screens.py'):  # imported from HERE: must be the pinned bytes wherever the runner was started
+    for name in ('cv2-05f-contracts.py', 'cv2-05f-screens.py', 'cv2-05f-category-rules.py'):  # imported from HERE: must be the pinned bytes wherever the runner was started
         need(digest(base.read(HERE / name)) == pins[name], 'sibling_module_mismatch')
     need({f.name for f in tools.iterdir()} == set(pins) | {TOOLS_LIST} and all(f.is_file() for f in tools.iterdir()), 'tools_file_set_mismatch')
     return digest(raw)
@@ -178,15 +180,16 @@ class Hooks:
 
 class BaseCtx:
     """Everything a container call needs (no control file yet): used by `calibrate` and, extended, by every stage."""
-    def __init__(self, basedir, tools_sha, execute=None, hooks=None, concurrency=2, policy=None, blkio=False):
+    def __init__(self, basedir, tools_sha, execute=None, hooks=None, concurrency=2, policy=None, blkio=False, tools_dir=None, verify_tools=True):
         self.base = safe(basedir)
-        self.tools = self.base / 'tools-reviewed-v1'
+        self.tools = safe(tools_dir) if tools_dir else self.base / 'tools-reviewed-v1'
         self.control_dir = self.base / 'control-v1'
         self.tools_sha = base.pin_required(tools_sha)
         self.roots = base.declared_roots(self.base)
         self.execute = execute or base.bounded_execute
         self.hooks = hooks or Hooks()
-        check_tools_list(self.tools, tools_sha)
+        if verify_tools:      # False only for the read-only view of the previous tools in `rebind`
+            check_tools_list(self.tools, tools_sha)
         need(1 <= concurrency <= 4, 'concurrency_range')
         self.concurrency, self.blkio, self.policy = concurrency, bool(blkio), policy
         need(policy is None or policy['limits']['outputCapBytes'] == OUTPUT_CAP, 'policy_output_cap_mismatch')
@@ -195,8 +198,8 @@ class BaseCtx:
 
 
 class Ctx(BaseCtx):
-    def __init__(self, basedir, tools_sha, control_path, control_sha, execute=None, hooks=None, concurrency=None):
-        super().__init__(basedir, tools_sha, execute, hooks)
+    def __init__(self, basedir, tools_sha, control_path, control_sha, execute=None, hooks=None, concurrency=None, tools_dir=None, verify_tools=True):
+        super().__init__(basedir, tools_sha, execute, hooks, tools_dir=tools_dir, verify_tools=verify_tools)
         control_path = safe(control_path)
         need(control_path.parent == self.control_dir, 'control_location')
         raw = base.read(control_path, base.pin_required(control_sha))
@@ -208,11 +211,13 @@ class Ctx(BaseCtx):
         need(identity.get('image') == WORKER_IMAGE_ID and identity.get('revision') == WORKER_REVISION and identity.get('glbSha256') == WORKER_GLB_SHA256
              and identity.get('exports') == len(WORKER_EXPORTS), 'worker_identity_not_attested')
         self.control_sha = control_sha
-        pins = {'candidates-v1.jsonl': c['candidatesSha256'], 'shards-v1.json': c['shardsSha256'], 'cv2-05f-policy.json': c['policySha256'],
+        self.candidates_name = c.get('candidatesFile', 'candidates-v1.jsonl')   # candidates-v2.jsonl after the category corrections
+        need(re.fullmatch(r'candidates-v[0-9]+\.jsonl', self.candidates_name), 'control_candidates_file')
+        pins = {self.candidates_name: c['candidatesSha256'], 'shards-v1.json': c['shardsSha256'], 'cv2-05f-policy.json': c['policySha256'],
                 'calibration-v1.json': c['calibrationSha256'], 'excluded-families.json': c['excludedFamiliesSha256'], 'sibling_of_seeded.json': c['siblingOfSeededSha256']}
         self.pins = {self.control_dir / name: base.pin_required(sha) for name, sha in pins.items()}
         self.rehash_controls()
-        self.candidates = {r['id']: r for r in rows_of(base.read(self.control_dir / 'candidates-v1.jsonl'))}
+        self.candidates = {r['id']: r for r in rows_of(base.read(self.control_dir / self.candidates_name))}
         self.shards = strict(base.read(self.control_dir / 'shards-v1.json'))['shards']
         self.policy = strict(base.read(self.control_dir / 'cv2-05f-policy.json'))
         need(self.policy['limits']['outputCapBytes'] == OUTPUT_CAP, 'policy_output_cap_mismatch')
@@ -598,7 +603,7 @@ def stage_s2(ctx, state, index):
     for cid in active:
         sid = source_id(cid)
         try:
-            row, mount = contracts.build_contract(sid, ctx.candidates[cid]['slug'], s1_receipt(items[sid]), items[sid]['receipts']['s1'], items[sid]['receipts']['s1f'], ctx.reviewer, ctx.defaults)
+            row, mount = contracts.build_contract(sid, ctx.candidates[cid]['slug'], s1_receipt(items[sid]), items[sid]['receipts']['s1'], items[sid]['receipts']['s1f'], ctx.reviewer, ctx.defaults, ctx.candidates[cid].get('mountOverride'))
         except ValueError as error:
             if str(error) != 'category_missing_from_mount_defaults':
                 raise
@@ -863,7 +868,7 @@ def discover(base_dir, abo_root, catalog_root, *, execute=base.bounded_execute, 
                 abo_metadata_candidates=sorted(set(found))[:50], note='read-only discovery; nothing was written, downloaded or hashed beyond the listed files')
 
 
-def compute_candidates(mapped, families, seeded_ids, final_abo_ids, roles, manifest_by_id, retry_by_id, stat_file, mount_defaults=None, expect=None, shard_size=250, abo_root='', catalog_root=''):
+def compute_candidates(mapped, families, seeded_ids, final_abo_ids, roles, manifest_by_id, retry_by_id, stat_file, mount_defaults=None, expect=None, shard_size=250, abo_root='', catalog_root='', rules=None, widened_roles=None, mount_defaults_by_category=None):
     """S0 as pure set arithmetic over pinned lists (never typed): E = ABO ids of final-v1 u seeded ids, C = mapped \\ E."""
     ids = [r['id'] for r in mapped]
     need(len(ids) == len(set(ids)), 'mapped_duplicate_id')
@@ -882,7 +887,9 @@ def compute_candidates(mapped, families, seeded_ids, final_abo_ids, roles, manif
     for cid in sorted(i for i in ids if i not in excluded):
         row = by_id[cid]
         entry = dict(id=cid, item_id=row['item_id'], slug=row['slug'], family=family_of[cid], name=row['name'], pt=row.get('pt'), ext=row['ext'], source_class='ok', prequarantine=None, primary=None, images=[], siblingOfSeeded=cid in sibling_ids)
-        role = roles.get(row['slug'])
+        if rules is not None:      # category corrections (owner decisions 2026-10-29): the corrected slug drives the role check and every later stage
+            category_rules.apply_to_candidate(rules, entry, widened_roles, mount_defaults_by_category)
+        role = roles.get(entry['slug'])
         manifest = manifest_by_id.get(cid)
         if cid in dropped:
             entry['prequarantine'] = 'owner_drop_family'
@@ -973,7 +980,11 @@ def select(base_dir, abo_root, catalog_root, inputs, *, expect=EXPECTED_COUNTS, 
             retry[row['id']] = strict(base.read(receipt))
     manifest = {r['id']: r for r in rows_of(base.read(safe(abo_root) / 'out/manifest.jsonl'))}
     committed = strict(base.read(HERE / 'excluded-families.json'))
-    result = compute_candidates(mapped, families, seeded, final, strict(pin('roles')), manifest, retry, stat_file, expect=expect, shard_size=shard_size, abo_root=str(safe(abo_root)), catalog_root=str(safe(catalog_root)))
+    rules = category_rules.compile_rules(base.read(HERE / 'category-rules.json'))
+    roles_doc = strict(pin('roles'))
+    widened = category_rules.widen_roles(roles_doc, base.read(HERE / 'category-mount-widening.json'))
+    defaults = {k: v['mount'] for k, v in strict(base.read(HERE / 'bulk-mount-defaults.json'))['categories'].items()}
+    result = compute_candidates(mapped, families, seeded, final, roles_doc, manifest, retry, stat_file, expect=expect, shard_size=shard_size, abo_root=str(safe(abo_root)), catalog_root=str(safe(catalog_root)), rules=rules, widened_roles=widened, mount_defaults_by_category=defaults)
     return write_select(base_dir, result, committed, shard_size, pilot)
 
 
@@ -1299,25 +1310,124 @@ def pilot_report(ctx, risky_ids=(), horizon=7299, bound_seconds=3 * 86400):
                 criteria='pass-through >= 70%, container failure rate < 1%, no OOM suspect, projected wall time <= 3 days', pauses=sum(1 for e in obs if e['event'] == 'pause'))
 
 
-def make_control(base_dir, tools_sha, concurrency, blkio, inputs, execute=base.bounded_execute):
+def make_control(base_dir, tools_sha, concurrency, blkio, inputs, execute=base.bounded_execute, candidates_file='candidates-v1.jsonl', name='control.json'):
     """control-v1/control.json: the only human-typed pins (tools list, candidates, shards, policy, calibration, ...)."""
     base_dir = safe(base_dir)
     control = base_dir / 'control-v1'
     check_tools_list(base_dir / 'tools-reviewed-v1', tools_sha)
     identity = worker_identity(execute)  # Y3: control.json (required by every stage) exists only after the replacement worker has been verified
     sha = lambda name: digest(base.read(control / name))
-    value = dict(schema=SCHEMA_CONTROL, toolsListSha256=tools_sha, candidatesSha256=sha('candidates-v1.jsonl'), shardsSha256=sha('shards-v1.json'), policySha256=sha('cv2-05f-policy.json'),
+    need(re.fullmatch(r'candidates-v[0-9]+\.jsonl', candidates_file), 'control_candidates_file')
+    value = dict(schema=SCHEMA_CONTROL, toolsListSha256=tools_sha, candidatesFile=candidates_file, candidatesSha256=sha(candidates_file), shardsSha256=sha('shards-v1.json'), policySha256=sha('cv2-05f-policy.json'),
                  calibrationSha256=sha('calibration-v1.json'), excludedFamiliesSha256=sha('excluded-families.json'), siblingOfSeededSha256=sha('sibling_of_seeded.json'),
                  workerImage=WORKER_IMAGE_ID, workerIdentity=identity, blenderImage=base.BLENDER, concurrency=concurrency, blkio=bool(blkio), inputs=inputs)
-    base.new_file(control / 'control.json', encode(value))
-    return dict(sha256=digest(base.read(control / 'control.json')))
+    need(re.fullmatch(r'control(-v[0-9]+)?\.json', name), 'control_name')
+    base.new_file(control / name, encode(value))
+    return dict(sha256=digest(base.read(control / name)))
+
+
+# ----------------------------------------------------------------------------- category corrections (owner decisions 2026-10-29)
+
+RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'mountRule'}
+
+
+def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json'):
+    """Applies the pinned `category-rules.json` to an existing candidates file: writes `<target>` exclusively and returns the before -> after table.
+
+    Only `slug`, `slugMapped` and `categoryRule` may differ from the source rows, a family must stay in one category, and a corrected slug must not be
+    an opening (perde) category. Nothing else (primary hashes, images, shard) is touched, so S1 and S1f outputs stay valid."""
+    base_dir = safe(base_dir)
+    check_tools_list(base_dir / 'tools-reviewed-v1', tools_sha)
+    control = base_dir / 'control-v1'
+    tools = base_dir / 'tools-reviewed-v1'
+    rules = category_rules.compile_rules(base.read(tools / 'category-rules.json'))
+    widened = category_rules.widen_roles(strict(base.read(roles_path, base.pin_required(roles_sha))), base.read(tools / 'category-mount-widening.json'))
+    defaults = {k: v['mount'] for k, v in strict(base.read(tools / 'bulk-mount-defaults.json'))['categories'].items()}
+    rows = rows_of(base.read(control / source, base.pin_required(candidates_sha)))
+    need(all('slugMapped' not in r for r in rows), 'candidates_already_recategorised')
+    changed, by_rule, mount_changed, family_slugs, out = collections.Counter(), collections.Counter(), collections.Counter(), collections.defaultdict(set), []
+    for row in rows:
+        new = category_rules.apply_to_candidate(rules, dict(row), widened, defaults)
+        need({k for k in set(new) | set(row) if new.get(k) != row.get(k)} <= RECATEGORISE_FIELDS, 'recategorise_changed_other_fields')
+        need(new['slug'] != 'perde' or row['slug'] == 'perde', 'recategorise_into_opening')
+        if new['categoryRule']:
+            changed[f"{row['slug']} -> {new['slug']}"] += 1
+            by_rule[new['categoryRule']] += 1
+        if new['mountOverride']:
+            mount_changed[f"{new['slug']}: {defaults[new['slug']]} -> {new['mountOverride']}"] += 1
+            by_rule[new['mountRule']] += 1
+        family_slugs[row['family']].add(new['slug'])
+        out.append(new)
+    split = sorted(f for f, slugs in family_slugs.items() if len(slugs) > 1)
+    need(not split, f'recategorise_family_split_{len(split)}')
+    raw = b''.join(encode(r) for r in out)
+    base.new_file(control / target, raw)
+    roles_raw = encode(widened)
+    base.new_file(control / roles_target, roles_raw)
+    return dict(rows=len(out), changed=sum(changed.values()), table=dict(sorted(changed.items())), byRule=dict(sorted(by_rule.items())), mountOverrides=dict(sorted(mount_changed.items())), target=target, sha256=digest(raw),
+                widenedRoles=dict(file=roles_target, sha256=digest(roles_raw)),
+                shardsTouched=len({r['shard'] for r in out if r['categoryRule']}), shards=len({r['shard'] for r in out}))
+
+
+def rebind(base_dir, tools_sha, old_control_path, old_control_sha, new_control_path, new_control_sha, old_tools_dir, old_tools_sha, execute=None):
+    """Re-points STATE.json at a rebuilt control (recategorised candidates), after verifying the whole chain under the OLD control.
+
+    The NEW control may differ from the old one only in the candidates file/sha and the recorded worker identity, and its candidates must differ from
+    the old ones only in the recategorisation fields. No SUMMARY is changed; the step is one hash-chained observation (`control_rebound`)."""
+    # the OLD control belongs to the previous tools list: its directory is only read (no tool is run), identified by the digest of its list
+    old_tools_dir = safe(old_tools_dir)
+    need(digest(base.read(old_tools_dir / TOOLS_LIST)) == base.pin_required(old_tools_sha), 'rebind_old_tools_identity')
+    old = Ctx(base_dir, old_tools_sha, old_control_path, old_control_sha, execute=execute, tools_dir=old_tools_dir, verify_tools=False)
+    new = Ctx(base_dir, tools_sha, new_control_path, new_control_sha, execute=execute)
+    with exclusive(old):
+        verify_chain(old, 's4')
+        diff = {k for k in set(old.control) | set(new.control) if old.control.get(k) != new.control.get(k)}
+        need(diff <= {'candidatesFile', 'candidatesSha256', 'workerIdentity', 'inputs', 'toolsListSha256'}, 'rebind_control_differs_beyond_candidates')
+        need({k for k in set(old.control['inputs']) | set(new.control['inputs']) if old.control['inputs'].get(k) != new.control['inputs'].get(k)} <= {'roles'}, 'rebind_inputs_differ_beyond_roles')
+        need(set(old.candidates) == set(new.candidates), 'rebind_candidate_set_differs')
+        for cid, row in old.candidates.items():
+            other = new.candidates[cid]
+            need({k for k in set(row) | set(other) if row.get(k) != other.get(k)} <= RECATEGORISE_FIELDS, 'rebind_candidate_fields_differ')
+        state = load_state(old)
+        need(state['control_sha256'] == old_control_sha, 'rebind_state_not_under_old_control')
+        shutil.copy2(state_path(old), state_path(old).with_name('STATE.json.control-prior-' + old_control_sha[:12]))
+        save_state(new, dict(state, control_sha256=new_control_sha))
+        observe(new, 'control_rebound', old_control_sha256=old_control_sha, new_control_sha256=new_control_sha, changed=sorted(diff))
+        verify_chain(new, 's4')
+    return dict(rebound=True, old=old_control_sha, new=new_control_sha, changed=sorted(diff))
+
+
+def supersede(ctx, from_stage, ids):
+    """Moves the stage outputs of every shard that contains one of `ids`, from `from_stage` on, to `*-superseded-N` (never deleted) and drops them from STATE,
+    so that the next `drive` recomputes exactly those stages. One `stage_superseded` observation per (stage, shard)."""
+    need(from_stage in STAGE_ORDER and from_stage != 's1', 'supersede_stage')
+    index_of = {cid: s['index'] for s in ctx.shards for cid in s['ids']}
+    need(ids and all(cid in index_of for cid in ids), 'supersede_unknown_id')
+    shards = sorted({index_of[cid] for cid in ids})
+    moved = []
+    with exclusive(ctx):
+        verify_chain(ctx, 's4')
+        state = load_state(ctx)
+        for index in shards:
+            for stage in STAGE_ORDER[STAGE_ORDER.index(from_stage):]:
+                path = stage_dir(ctx, stage, index)
+                if path.exists():
+                    n = 1
+                    while path.with_name(path.name + f'-superseded-{n}').exists():
+                        n += 1
+                    path.rename(path.with_name(path.name + f'-superseded-{n}'))
+                    moved.append((stage, index, n))
+                if state['stages'].get(stage, {}).pop(str(index), None) is not None:
+                    observe(ctx, 'stage_superseded', stage=stage, shard=index, reason=f'recategorised from {from_stage}')
+        save_state(ctx, state)
+    return dict(shards=shards, moved=moved)
 
 
 # ----------------------------------------------------------------------------- CLI
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['tools-list', 'discover', 'select', 'references', 'calibrate', 'control', 'repair', 'pilot-report', 'preflight', *STAGE_ORDER, 'drive', 'render-sample', 'verify'])
+    parser.add_argument('command', choices=['tools-list', 'discover', 'select', 'references', 'calibrate', 'control', 'recategorise', 'rebind', 'supersede', 'repair', 'pilot-report', 'preflight', *STAGE_ORDER, 'drive', 'render-sample', 'verify'])
     parser.add_argument('--base', type=Path)
     parser.add_argument('--tools-list-sha256')
     parser.add_argument('--control', type=Path)
@@ -1339,13 +1449,22 @@ def main(argv=None):
     parser.add_argument('--risky-ids')
     parser.add_argument('--pilot-seed')
     parser.add_argument('--seed')
+    parser.add_argument('--candidates-sha256')
+    parser.add_argument('--candidates-file', default='candidates-v1.jsonl')
+    parser.add_argument('--control-name', default='control.json')
+    parser.add_argument('--new-control', type=Path)
+    parser.add_argument('--new-control-sha256')
+    parser.add_argument('--from-stage')
+    parser.add_argument('--ids-file')
+    parser.add_argument('--old-tools-dir', type=Path)
+    parser.add_argument('--old-tools-sha256')
     for key in ('mapped', 'families', 'selection', 'roles'):
         parser.add_argument('--' + key)
         parser.add_argument('--' + key + '-sha256')
     args = parser.parse_args(argv)
     stack = contextlib.ExitStack()
     try:
-        if args.command in (*STAGE_ORDER, 'drive', 'repair', 'calibrate', 'render-sample'):
+        if args.command in (*STAGE_ORDER, 'drive', 'repair', 'calibrate', 'render-sample', 'recategorise', 'rebind', 'supersede'):
             stack.enter_context(locked(safe(args.base)))     # single instance, before anything else is read
         if args.command == 'tools-list':
             sys.stdout.write(make_tools_list(safe(args.a_tools)))
@@ -1370,12 +1489,19 @@ def main(argv=None):
             bctx = BaseCtx(args.base, args.tools_list_sha256, policy=policy, concurrency=args.concurrency or 2)
             value = calibrate(bctx, args.references, args.references_sha256, base.pin_required(args.seed))
         elif args.command == 'control':
-            value = make_control(args.base, args.tools_list_sha256, args.concurrency or 2, args.blkio, strict(Path(args.inputs_json).read_bytes()) if args.inputs_json else {})
+            value = make_control(args.base, args.tools_list_sha256, args.concurrency or 2, args.blkio, strict(Path(args.inputs_json).read_bytes()) if args.inputs_json else {},
+                                 candidates_file=args.candidates_file, name=args.control_name)
+        elif args.command == 'recategorise':
+            value = recategorise(args.base, args.tools_list_sha256, args.candidates_sha256, args.roles, args.roles_sha256)
+        elif args.command == 'rebind':
+            value = rebind(args.base, args.tools_list_sha256, args.control, args.control_sha256, args.new_control, args.new_control_sha256, args.old_tools_dir, args.old_tools_sha256)
         else:
             ctx = Ctx(args.base, args.tools_list_sha256, args.control, args.control_sha256, concurrency=args.concurrency)
             shards = None if args.all_shards or not args.shard else args.shard
             if args.command == 'repair':
                 value = dict(actions=repair(ctx))
+            elif args.command == 'supersede':
+                value = supersede(ctx, args.from_stage, [l.strip() for l in Path(args.ids_file).read_text().splitlines() if l.strip()])
             elif args.command == 'pilot-report':
                 risky = [l.strip() for l in Path(args.risky_ids).read_text().splitlines() if l.strip()] if args.risky_ids else []
                 value = pilot_report(ctx, risky)

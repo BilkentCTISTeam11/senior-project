@@ -128,7 +128,7 @@ class Build:
         role = self.roles.get(c['slug'])
         reasons, flags = set(), []
         try:
-            anchor, mount, _ = self.r.contracts.anchor_for(self.ctx.defaults, sid, c['slug'])
+            anchor, mount, _ = self.r.contracts.anchor_for(self.ctx.defaults, sid, c['slug'], c.get('mountOverride'))
         except ValueError:      # a slug missing from the mount table is a quarantine, not a stop
             reasons.add('category_not_canonical_leaf')
             mount = role['defaultMount'] if role else 'floor'
@@ -233,7 +233,7 @@ class Build:
         if self.front['verdicts'].get(sid) == 'front_suspect_flipped':
             reasons.add('front_suspect_flipped')
             self.flag_effective.add(sid)
-        self.margins.append(dict(id=sid, category=c['slug'], mount=mount, family=c['family'], siblingOfSeeded=bool(c.get('siblingOfSeeded')), refCount=sum(1 for r in self.cal['references'] if r['category'] == c['slug']),
+        self.margins.append(dict(id=sid, category=c['slug'], slugMapped=c.get('slugMapped', c['slug']), categoryRule=c.get('categoryRule'), mountRule=c.get('mountRule'), mount=mount, family=c['family'], siblingOfSeeded=bool(c.get('siblingOfSeeded')), refCount=sum(1 for r in self.cal['references'] if r['category'] == c['slug']),
                                  margins=dict(front=self.front_margin(sid, c), scale=sc.scale_margin(sc.largest_dimension(c['ext']), pool['largest'], pol), geometry=sc.geometry_margin(size, pool['height'], pool['depth'], pol))))
 
     def front_margin(self, sid, c):
@@ -296,7 +296,7 @@ def build(runner, ctx, a, store, base_inputs_raw, mapped_sha, flag_decisions_spe
     need(sorted(p['kind'] for p in base_pins if p['kind'] in ('abo_mapped', 'fixtures_base', 'fixtures_fix', 'fixtures_fix2')) == ['abo_mapped', 'fixtures_base', 'fixtures_fix', 'fixtures_fix2'], 'base_inputs_incomplete')
     need(next(p for p in base_pins if p['kind'] == 'abo_mapped')['sha256'] == mapped_sha, 'abo_mapped_pin_mismatch')
     bulk = []
-    for key, name, kind in (('policy', 'cv2-05f-policy.json', BULK_KINDS['policy']), ('candidates', 'candidates-v1.jsonl', BULK_KINDS['candidates']), ('sibling', 'sibling_of_seeded.json', BULK_KINDS['sibling'])):
+    for key, name, kind in (('policy', 'cv2-05f-policy.json', BULK_KINDS['policy']), ('candidates', ctx.candidates_name, BULK_KINDS['candidates']), ('sibling', 'sibling_of_seeded.json', BULK_KINDS['sibling'])):
         ref, size = b.pin(ctx.control_dir / name, kind)
         bulk.append(dict(ref, bytes=size, kind=kind))
     if flag_decisions_spec:
@@ -305,7 +305,7 @@ def build(runner, ctx, a, store, base_inputs_raw, mapped_sha, flag_decisions_spe
     # provenance pins of the run itself (spec 4.3): shards, excluded families, calibration, mount table, reason mapping, tool list, control, S4 summaries
     extras = [(ctx.control_dir / 'shards-v1.json', 'bulk_shards'), (ctx.control_dir / 'excluded-families.json', 'bulk_excluded_families'), (ctx.control_dir / 'calibration-v1.json', 'bulk_calibration'),
               (ctx.control_dir / 'control.json', 'bulk_control'), (ctx.tools / 'bulk-mount-defaults.json', 'bulk_mount_defaults'), (ctx.tools / 'reason-codes.json', 'bulk_reason_codes'),
-              (ctx.tools / runner.TOOLS_LIST, 'bulk_tools_list')] + [(runner.summary_path(ctx, 's4', i), 'bulk_s4_summary') for i in range(len(ctx.shards))]
+              (ctx.tools / runner.TOOLS_LIST, 'bulk_tools_list'), (ctx.tools / 'category-rules.json', 'bulk_category_rules'), (ctx.tools / 'category-mount-widening.json', 'bulk_mount_widening')] + [(runner.summary_path(ctx, 's4', i), 'bulk_s4_summary') for i in range(len(ctx.shards))]
     for path, kind in extras:
         ref, size = b.pin(path, kind)
         bulk.append(dict(ref, bytes=size, kind=kind))
@@ -361,7 +361,11 @@ def report(b, records, items, table):
         if not item['passed']:
             for code in item.get('codes') or [item.get('reason') or item['status']]:
                 per_tool[f"{item['last_stage']}:{code}"] += 1
-    return dict(schema='keyif.cv2-05f-build-report/1', candidates=len(records), perToolCode=dict(sorted(per_tool.items())), mobileWarnings=dict(sorted(b.mobile_warnings.items())),
+    corrections = [c for c in b.ctx.candidates.values() if c.get('categoryRule')]
+    mount_rules = [c for c in b.ctx.candidates.values() if c.get('mountOverride')]
+    return dict(schema='keyif.cv2-05f-build-report/1', candidates=len(records),
+                categoryCorrections=dict(rules=sorted(collections.Counter(c['categoryRule'] for c in corrections).items()), table=sorted(collections.Counter(f"{c['slugMapped']} -> {c['slug']}" for c in corrections).items()), count=len(corrections)),
+                mountOverrides=dict(rules=sorted(collections.Counter(c['mountRule'] for c in mount_rules).items()), table=sorted(collections.Counter(f"{c['slug']}: {b.ctx.defaults['categories'][c['slug']]['mount']} -> {c['mountOverride']}" for c in mount_rules).items()), count=len(mount_rules)), perToolCode=dict(sorted(per_tool.items())), mobileWarnings=dict(sorted(b.mobile_warnings.items())),
                 notes=['images_near_duplicate is a re-encode/resize screen (9x8 difference hash); a zero count does not mean there are no crops of one photo',
                        'perToolCode counts the raw tool code behind each non-passed item by the stage that produced it; perPrimaryReason counts the mapped manifest reason'], accepted=len(records) - quarantined, quarantined=quarantined, perPrimaryReason=dict(sorted(per_primary.items())),
                 perCategory={k: dict(v) for k, v in sorted(per_category.items())}, families=dict(total=len(families), withAccepted=sum(1 for t, ok in families.values() if ok)),

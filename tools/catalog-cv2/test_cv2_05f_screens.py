@@ -233,7 +233,7 @@ class Contracts(unittest.TestCase):
         self.assertNotEqual(reviewer, contracts.reviewer_for('a' * 64, 'c' * 64))
 
     def test_anchor_table(self):
-        for category, anchor, mount in (('tablo', 'WALL', 'wall'), ('avize-sarkit', 'CEILING', 'ceiling'), ('masa-lambasi', 'FLOOR', 'surface'), ('kirlent', 'FLOOR', 'floor'), ('yatak-basligi', 'FLOOR', 'floor')):
+        for category, anchor, mount in (('tablo', 'WALL', 'wall'), ('avize-sarkit', 'CEILING', 'ceiling'), ('masa-lambasi', 'FLOOR', 'surface'), ('kirlent', 'FLOOR', 'surface'), ('yatak-basligi', 'FLOOR', 'floor')):
             self.assertEqual(contracts.anchor_for(self.defaults, 'abo-X', category)[:2], (anchor, mount))
         self.assertTrue(contracts.anchor_for(self.defaults, 'abo-X', 'masa-lambasi')[2])
         self.assertEqual(contracts.anchor_for(self.defaults, 'abo-B07K7NYB8K', 'dolap')[:2], ('WALL', 'wall'))
