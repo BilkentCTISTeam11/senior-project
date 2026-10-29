@@ -1,0 +1,104 @@
+"""Pilot preparation (pilot outputs are discarded). Builds <B>/pilot-base-v1/control-v1 from the main candidates + the Y1 comparison ids.
+Not a pinned tool: it only calls functions of the pinned run-cv2-05f.py. Prints the chosen ids."""
+import hashlib, importlib.util, json, os, statistics, sys
+from pathlib import Path
+B = Path(os.path.expanduser('~/catalog-assets/cv2-05f-20261029'))
+I = Path(os.path.expanduser('~/catalog-assets/cv2-05f-incoming-v1'))
+C = Path(os.path.expanduser('~/catalog-assets'))
+P = C / 'cv2-05f-20261029-pilot'
+T = P / 'tools-reviewed-v1'
+spec = importlib.util.spec_from_file_location('r05f', T / 'run-cv2-05f.py')
+R = importlib.util.module_from_spec(spec); spec.loader.exec_module(R)
+base = R.base
+sha = lambda raw: hashlib.sha256(raw).hexdigest()
+rank = lambda label, cid: sha(f'cv2-05f-pilot|{label}|{cid}'.encode())
+
+mapped = R.strict(base.read(I / 'abo-mapped.json', '0cfd7fb1154101e6a4500e1bae71fdafc9f657ea35c9741bd1f203b5f4492da6'))
+families = R.strict(base.read(I / 'abo-families.json', '9c937870a06b6b4514bc6a2fa18e71b3fb62a344c79cf74b2e5228de01e462ec'))
+roles = R.strict(base.read(I / 'category-roles.json', '2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9'))
+by_id = {m['id']: m for m in mapped}
+main_rows = [json.loads(l) for l in (B / 'control-v1/candidates-v1.jsonl').read_text().splitlines() if l.strip()]
+live = [r for r in main_rows if not r['prequarantine']]
+
+# ---- risky ids from abo-mapped `ext` only (no candidate results are looked at): scale outliers and geometry suspects
+cats = {}
+for r in live:
+    cats.setdefault(r['slug'], []).append(r)
+def largest(r): return max(r['ext'])
+scale = []
+for slug, rows in cats.items():
+    vals = sorted(largest(r) for r in rows)
+    med = statistics.median(vals) if len(vals) >= 5 else None
+    for r in rows:
+        v = largest(r)
+        if v > 4.5 or v < 0.03:
+            scale.append((10.0, r['id'], slug, v))
+        elif med and (v > 4 * med or v < med / 4):
+            scale.append((max(v / med, med / v), r['id'], slug, v))
+scale.sort(reverse=True)
+geom = []
+def pct(vals, q):
+    vals = sorted(vals); k = (len(vals) - 1) * q / 100; lo = int(k); hi = min(lo + 1, len(vals) - 1)
+    return vals[lo] + (vals[hi] - vals[lo]) * (k - lo)
+for slug, rows in cats.items():
+    if len(rows) < 20: continue
+    for axis, name in ((1, 'height'), (2, 'depth')):
+        vals = [r['ext'][axis] for r in rows]
+        lo, hi = pct(vals, 1) / 2, pct(vals, 99) * 2
+        for r in rows:
+            v = r['ext'][axis]
+            if v < lo or v > hi:
+                geom.append((max(v / hi, lo / v if v else 99), r['id'], slug, f'{name}={v:.3f}'))
+geom.sort(reverse=True)
+risky = []
+for _, cid, slug, why in scale:
+    if cid not in risky and len([x for x in risky if x[1] == 'scale']) < 5: risky.append((cid, 'scale', slug, why))
+for _, cid, slug, why in geom:
+    if cid not in [x[0] for x in risky] and len([x for x in risky if x[1] == 'geometry']) < 5: risky.append((cid, 'geometry', slug, why))
+print('risky', json.dumps(risky))
+
+# ---- Y1 ids: final-v1 ABO records produced by the 05a7-era image (accepted, with mobile, mount equal to the bulk table)
+final_rows, _ = base.load_base(C)
+table = R.strict(base.read(T / 'bulk-mount-defaults.json'))['categories']
+cands = []
+for sid, rec in final_rows.items():
+    if rec.get('source') != 'abo' or rec['status'] != 'accepted' or not rec.get('selectedSeed') or not rec.get('primary') or not rec.get('mobile'): continue
+    if any(m['kind'].startswith('a05') for m in rec['modifications']): continue   # A's hand edits (brand-mark texture replacement) cannot be reproduced by the pipeline
+    cid = rec['modelId']
+    m = by_id.get(cid)
+    if not m or rec['categorySlug'] != m['slug'] or table.get(m['slug'], {}).get('mount') != rec['mount']: continue
+    cands.append((rec['mount'], rank('y1', cid), cid, m['slug']))
+cands.sort()
+quota = dict(floor=8, wall=3, ceiling=2, surface=1)
+y1, used = [], set()
+for mount, _, cid, slug in cands:
+    if quota.get(mount, 0) and slug not in used:
+        y1.append((cid, mount, slug)); used.add(slug); quota[mount] -= 1
+print('y1', json.dumps(y1), 'unfilled quota', quota)
+(B / 'logs/pilot-y1-ids.txt').write_text('\n'.join(c for c, _, _ in y1) + '\n')
+(B / 'logs/pilot-risky-ids.txt').write_text('\n'.join(c for c, *_ in risky) + '\n')
+
+# ---- Y1 candidate rows (hashed now), merged with the main rows
+y1_ids = [c for c, _, _ in y1]
+fam_f = {}
+for key, members in families.items():
+    keep = [m for m in members if m in y1_ids]
+    if keep: fam_f[key] = keep
+res_y1 = R.compute_candidates([by_id[c] for c in y1_ids], fam_f, [], [], roles, {r['id']: r for r in R.rows_of(base.read(Path.home() / 'seed-abo/out/manifest.jsonl')) if r['id'] in y1_ids}, {}, R.stat_server,
+                              expect=None, abo_root=str(Path.home() / 'seed-abo'), catalog_root=str(C))
+extra = res_y1['candidates']
+for e in extra: e['pilotY1'] = True
+assert all(not e['prequarantine'] for e in extra), [e['id'] for e in extra if e['prequarantine']]
+rows = {r['id']: r for r in main_rows}
+assert not set(rows) & set(y1_ids)
+merged = sorted([*main_rows, *extra], key=lambda r: r['id'])
+committed = R.strict(base.read(T / 'excluded-families.json'))
+main_excl = R.strict(base.read(B / 'control-v1/excluded-families.json'))
+sib = R.strict(base.read(B / 'control-v1/sibling_of_seeded.json'))
+result = dict(candidates=merged, shards=None, excludedFamilies=main_excl['families'], siblings=sib['modelIds'], counts={}, droppedMembers=[])
+pilot = dict(size=100 + len(y1_ids), risky=[c for c, *_ in risky] + y1_ids, seed=sha(b'cv2-05f-pilot-v1'))
+out = R.write_select(P, result, committed, pilot=pilot)
+print('pilot select', json.dumps(out))
+chosen = [json.loads(l) for l in (P / 'control-v1/candidates-v1.jsonl').read_text().splitlines()]
+import collections
+print('pilot items', len(chosen), 'categories', len({c['slug'] for c in chosen}), 'y1', sum(1 for c in chosen if c.get('pilotY1')), 'shards', len(set(c['shard'] for c in chosen)))

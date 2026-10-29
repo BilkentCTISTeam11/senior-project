@@ -1,0 +1,39 @@
+// Card composer (not a pinned tool): photo | front (+Z) | 3/4 view, 420 px panels, a scale bar baked into each view. Runs in the worker image (sharp), no text (the image has no fonts).
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+const sharp = createRequire('/app/worker/dist/glb.js')('sharp');
+const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const W = 420, H = 420, GAP = 6, BAR_CHOICES = [0.05, 0.1, 0.25, 0.5, 1, 2];
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const fit = (input) => sharp(input).rotate().flatten({ background: '#ffffff' }).resize(W, H, { fit: 'contain', background: '#ffffff' }).png().toBuffer();
+const out = [];
+for (const card of job.cards) {
+  try {
+    const receipt = JSON.parse(fs.readFileSync(card.receipt, 'utf8'));
+    const byLabel = Object.fromEntries(receipt.views.map((v) => [v.label, v]));
+    const panels = [await fit(card.photo)];
+    for (const label of ['coordinate-plus-Z-front', 'coordinate-front-right']) {
+      const view = byLabel[label];
+      if (!view) throw new Error('view_missing:' + label);
+      const viewPath = card.remap ? view.path.replace(card.remap[0], card.remap[1]) : view.path;
+      let img = await sharp(viewPath).flatten({ background: '#f4f4f4' }).resize(W, H, { fit: 'contain', background: '#f4f4f4' }).png().toBuffer();
+      // the view is orthographic: ortho_scale metres span the 1000 px square, scaled to 420 px here
+      const pxPerM = (W / view.width) * (view.width / view.ortho_scale);
+      const metres = [...BAR_CHOICES].reverse().find((m) => m * pxPerM <= W * 0.4) ?? BAR_CHOICES[0];
+      const barPx = Math.round(metres * pxPerM);
+      const bar = await sharp({ create: { width: barPx, height: 8, channels: 3, background: '#111111' } }).png().toBuffer();
+      img = await sharp(img).composite([{ input: bar, left: 12, top: H - 20 }]).png().toBuffer();
+      byLabel[label].barMetres = metres;
+      panels.push(img);
+    }
+    const sheet = await sharp({ create: { width: W * 3 + GAP * 2, height: H, channels: 3, background: '#cccccc' } })
+      .composite(panels.map((input, i) => ({ input, left: i * (W + GAP), top: 0 }))).png().toBuffer();
+    const file = path.join(job.outDir, card.name + '.png');
+    fs.writeFileSync(file, sheet, { flag: 'wx' });
+    out.push({ name: card.name, file, sha256: sha(sheet), bytes: sheet.length, barMetres: [byLabel['coordinate-plus-Z-front'].barMetres, byLabel['coordinate-front-right'].barMetres], photoSha256: card.photoSha256, receiptSha256: sha(fs.readFileSync(card.receipt)) });
+  } catch (e) { out.push({ name: card.name, error: String(e.message) }); }
+}
+fs.writeFileSync(path.join(job.outDir, 'composed.json'), JSON.stringify(out), { flag: 'wx' });
+console.log(JSON.stringify({ cards: out.length, errors: out.filter((o) => o.error).length }));
