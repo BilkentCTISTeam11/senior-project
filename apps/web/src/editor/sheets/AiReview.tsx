@@ -423,6 +423,7 @@ function ReviewBody() {
             {review.unplaced.map((entry, index) => (
               <li key={`${entry.slotId}-${entry.itemId ?? index}`}>
                 {entry.category} · {t(`editor.ai.unplaced.${entry.reason}`, { defaultValue: t('editor.ai.unplaced.generic') })}
+                {entry.cause ? ` — ${t(`editor.ai.unplacedCause.${entry.cause}`, { defaultValue: '' })}` : ''}
               </li>
             ))}
           </ul>

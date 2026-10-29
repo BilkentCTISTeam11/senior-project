@@ -86,6 +86,16 @@ describe('parseProposal (contract fixture)', () => {
     expect(old.slots.every((s) => s.target === undefined)).toBe(true);
   });
 
+  it('keeps the NO_MATCH cause of an unplaced slot and still parses an entry without one (receipts stored before it)', () => {
+    const full = proposalOf();
+    expect(full.unplaced.map((u) => [u.category, u.reason, u.cause])).toEqual([['berjer', 'NO_MATCH', 'CATEGORY_EMPTY']]);
+    const raw = clone(fixture.response) as { unplaced: { cause?: string }[] };
+    delete raw.unplaced[0]!.cause;
+    const old = parseProposal(raw);
+    expect(old?.unplaced[0]).toMatchObject({ category: 'berjer', reason: 'NO_MATCH' });
+    expect(old?.unplaced[0]?.cause).toBeUndefined();
+  });
+
   it('keeps a null unit price and rejects a broken body', () => {
     const raw = clone(fixture.response) as { slots: { unitPrice: number | null }[] };
     raw.slots[0]!.unitPrice = null;

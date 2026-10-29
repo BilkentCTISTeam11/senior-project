@@ -3349,6 +3349,10 @@
         "QUOTA_ITEMS": "Left out because of the plan's item limit",
         "generic": "Could not be placed"
       },
+      "unplacedCause": {
+        "CATEGORY_EMPTY": "no product in this category yet",
+        "PRICE_WINDOW": "products exist, but none in this price range"
+      },
       "groupOff": "Remove all",
       "groupOn": "Add all",
       "mode": {

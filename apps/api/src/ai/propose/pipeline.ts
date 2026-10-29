@@ -9,7 +9,7 @@ import { openingFits } from '../candidate-fit';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from '../candidate-query.types';
 import type { CatalogSnapshot } from '../../rooms/designs.service';
 import {
-  candidateOf, enforceBudget, minimumTotal, proposalTotal, surfaceAreaOf, surfaceUnitWindow, unitBudgets, unitPriceOf, variantIdOf,
+  candidateOf, enforceBudget, minimumTotal, proposalTotal, RELAXED_UNIT_FACTOR, surfaceAreaOf, surfaceUnitWindow, unitBudgets, unitPriceOf, variantIdOf,
   type Pick, type UnitBudget,
 } from './budget';
 import { composeFinishes } from './compose';
@@ -80,6 +80,8 @@ export interface PipelineInput {
 }
 
 const CANDIDATE_LIMIT = 8;
+/** The relaxed query reads this many rows (the service maximum) so the nearest-to-budget ones can be chosen before the limit. */
+const RELAXED_POOL = 20;
 const CANDIDATE_CONCURRENCY = 4;
 const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'NO_SUPPORT', 'NO_WINDOW', 'INVALID_RELATION']);
 const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
@@ -94,6 +96,37 @@ function targetOf(slot: PlanSlot): { target?: SlotTarget } {
   };
   return Object.keys(target).length > 0 ? { target } : {};
 }
+
+/**
+ * The strict price window of one slot (AI-07 seam S1, behaviour-neutral for callers). Objects: 0.3x to 1.25x the unit budget.
+ * Surfaces: no floor, ceiling from `surfaceUnitWindow`.
+ */
+export function candidateSlotFor(slot: PlanSlot, budget: UnitBudget, room: RoomDocument, roomType: Brief['roomType'] | undefined): CandidateSlot {
+  const window = slot.kind === 'SURFACE'
+    ? surfaceUnitWindow(budget.slotBudget, surfaceAreaOf(slot, room))
+    : { min: 0.3 * budget.unitBudget, max: 1.25 * budget.unitBudget };
+  return {
+    slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
+    priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
+    ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
+    ...(roomType ? { roomType } : {}),
+  };
+}
+
+/**
+ * The one relaxed query of an object slot whose strict window was empty: no floor, ceiling `min(available, 4 x unitBudget)`.
+ * Null when that is not wider than the strict window (nothing new could be found). Every other filter is kept.
+ */
+export function relaxedSlotFor(strict: CandidateSlot, budget: UnitBudget, available: number): CandidateSlot | null {
+  if (strict.kind !== 'OBJECT') return null;
+  const priceMax = Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget));
+  if ((strict.priceMin ?? 0) <= 0 && priceMax <= strict.priceMax) return null;
+  return { ...strict, priceMin: 0, priceMax };
+}
+
+/** Candidates nearest to the unit budget first (ties: cheaper, then id), so the limit keeps the ones closest to the plan. */
+const nearestToBudget = (candidates: readonly CompactCandidate[], unitBudget: number): CompactCandidate[] =>
+  [...candidates].sort((a, b) => Math.abs(a.price - unitBudget) - Math.abs(b.price - unitBudget) || a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 interface Instance {
   alias: string;
@@ -156,12 +189,12 @@ export class ProposalPipeline {
     // ── A3 candidates ─────────────────────────────────────────────────────────────────────────────────────────────
     const available = Math.max(0, input.priceBand.max - pinnedTotal);
     const budgets = unitBudgets(plan.slots, plan.share, available);
-    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType);
+    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available);
     const eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[] = [];
     for (const slot of plan.slots) {
       const result = found.get(slot.slotId);
       if (result && result.candidates.length > 0) eligible.push({ slot, candidates: result.candidates });
-      else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH' });
+      else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH', ...(result?.emptyCause ? { cause: result.emptyCause } : {}) });
     }
     if (mode !== 'PLACE_ONLY' && eligible.length === 0 && input.pinned.length === 0) throw new AiProposalFailedException('NO_CANDIDATES');
 
@@ -230,7 +263,8 @@ export class ProposalPipeline {
       } else {
         scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
       }
-      if (placedIds.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
+      // Owner decision (AI-07): finishes alone are a proposal; the unplaced objects are listed with their reason and cause.
+      if (placedIds.length === 0 && surfaceAndOpening.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
     }
 
     // ── final validation (code) ───────────────────────────────────────────────────────────────────────────────────
@@ -269,9 +303,13 @@ export class ProposalPipeline {
 
   // ── A3 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** One `candidatesFor` per slot, at most 4 in flight, the whole phase bounded: slots not finished in time are `NO_MATCH`. */
+  /**
+   * One strict `candidatesFor` per slot, at most 4 in flight, the whole phase bounded: slots not finished in time are `NO_MATCH`.
+   * An object slot whose strict window is empty (and whose category is not empty) gets exactly one relaxed query, inside the
+   * same deadline; `candidatesFor` itself never relaxes anything.
+   */
   private async fetchCandidates(
-    slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined,
+    slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
   ): Promise<Map<string, CandidateResult>> {
     const out = new Map<string, CandidateResult>();
     const queue = [...slots];
@@ -281,17 +319,17 @@ export class ProposalPipeline {
         const slot = queue.shift();
         if (!slot || this.clock.now() >= deadline) return;
         const budget = budgets.get(slot.slotId) ?? { slotBudget: 0, unitBudget: 0 };
-        const window = slot.kind === 'SURFACE'
-          ? surfaceUnitWindow(budget.slotBudget, surfaceAreaOf(slot, room))
-          : { min: 0.3 * budget.unitBudget, max: 1.25 * budget.unitBudget };
-        const candidateSlot: CandidateSlot = {
-          slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
-          priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
-          ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
-          ...(roomType ? { roomType } : {}),
-        };
+        const candidateSlot = candidateSlotFor(slot, budget, room, roomType);
         const ctx: CandidateContext = { room, limit: CANDIDATE_LIMIT, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
-        out.set(slot.slotId, await this.ports.candidates.candidatesFor(candidateSlot, ctx));
+        let result = await this.ports.candidates.candidatesFor(candidateSlot, ctx);
+        if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && this.clock.now() < deadline) {
+          const relaxed = relaxedSlotFor(candidateSlot, budget, available);
+          if (relaxed) {
+            const wide = await this.ports.candidates.candidatesFor(relaxed, { ...ctx, limit: RELAXED_POOL });
+            result = { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
+          }
+        }
+        out.set(slot.slotId, result);
       }
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -575,7 +613,7 @@ export class ProposalPipeline {
       const base = { slotId: slot.slotId, layer: slot.layer, category: slot.category };
       if (!pick) {
         slots.push({ ...base, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
-        unplaced.push({ slotId: slot.slotId, itemId: null, category: slot.category, reason: gone?.reason ?? 'NO_MATCH', issueCodes: [] });
+        unplaced.push({ slotId: slot.slotId, itemId: null, category: slot.category, reason: gone?.reason ?? 'NO_MATCH', ...(gone?.cause ? { cause: gone.cause } : {}), issueCodes: [] });
         continue;
       }
       const c = candidateOf(pick);
@@ -588,7 +626,7 @@ export class ProposalPipeline {
     for (const dropSlot of s.dropped.values()) {
       if (slots.some((x) => x.slotId === dropSlot.slotId)) continue;
       slots.push({ slotId: dropSlot.slotId, layer: dropSlot.layer, category: dropSlot.category, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
-      unplaced.push({ slotId: dropSlot.slotId, itemId: null, category: dropSlot.category, reason: dropSlot.reason, issueCodes: [] });
+      unplaced.push({ slotId: dropSlot.slotId, itemId: null, category: dropSlot.category, reason: dropSlot.reason, ...(dropSlot.cause ? { cause: dropSlot.cause } : {}), issueCodes: [] });
     }
     for (const u of s.preSolveUnplaced) unplaced.push({ slotId: u.slotId, itemId: u.itemId, category: u.category, reason: u.reason, issueCodes: u.issueCodes });
     for (const u of s.result?.unplaced ?? []) {

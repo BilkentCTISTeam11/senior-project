@@ -171,6 +171,8 @@ const ProposalGuard = z.object({
         itemId: z.string().nullable().default(null),
         category: z.string().default(''),
         reason: z.string(),
+        /** Why a `NO_MATCH` found nothing; absent on proposals stored before it existed. Unknown values are kept as text. */
+        cause: z.string().optional(),
         issueCodes: z.array(z.string()).default([]),
       }),
     )

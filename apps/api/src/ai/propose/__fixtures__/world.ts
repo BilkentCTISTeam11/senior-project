@@ -47,31 +47,32 @@ const obj = (name: string, category: string, price: number, dims: [number, numbe
 });
 const variant = (name: string, delta: number) => ({ id: id(), name, delta });
 
+/** Prices follow the e2e catalogue (a sofa is 58 900 TRY, a parquet 180 - 205 TRY/m2), not a toy price list. */
 export function worldCatalogue(): WorldProduct[] {
   next = 100;
   return [
-    { id: id(), name: 'Meşe Parke', category: 'parke', kind: 'SURFACE', price: 380, surface: { targets: ['FLOOR'], unit: 'M2' } },
-    { id: id(), name: 'Ceviz Parke', category: 'parke', kind: 'SURFACE', price: 650, surface: { targets: ['FLOOR'], unit: 'M2' } },
-    { id: id(), name: 'Lüks Parke', category: 'parke', kind: 'SURFACE', price: 1400, surface: { targets: ['FLOOR'], unit: 'M2' } },
-    { id: id(), name: 'Mat Boya Beyaz', category: 'boya', kind: 'SURFACE', price: 250, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#f4f1ea' } },
-    { id: id(), name: 'Mat Boya Gri', category: 'boya', kind: 'SURFACE', price: 420, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#a6a6a6' } },
-    obj('Kanepe Basic', 'kanepe', 9000, [2.1, 0.9, 0.85], { variants: [variant('Gri', 0), variant('Lacivert', 600)] }),
-    obj('Kanepe Konfor', 'kanepe', 17000, [2.2, 0.95, 0.85], { variants: [variant('Gri', 0), variant('Yeşil', 1200)] }),
-    obj('Kanepe Premium', 'kanepe', 38000, [2.3, 1, 0.85]),
-    obj('TV Ünitesi Sade', 'tv-unitesi', 4500, [1.6, 0.4, 0.5]),
-    obj('TV Ünitesi Geniş', 'tv-unitesi', 9500, [2.0, 0.45, 0.55]),
-    obj('Halı Düz', 'hali', 2500, [2.0, 1.4, 0.02]),
-    obj('Halı Desenli', 'hali', 6500, [2.4, 1.7, 0.02]),
-    obj('Orta Sehpa', 'sehpa', 3000, [1.0, 0.6, 0.4]),
-    obj('Sehpa Mermer', 'sehpa', 8000, [1.1, 0.65, 0.42]),
-    obj('Lambader Düz', 'lambader', 1800, [0.4, 0.4, 1.6], { fixtureType: 'FLOOR_LAMP' }),
-    obj('Avize Modern', 'avize-sarkit', 5200, [0.6, 0.6, 0.5], { anchor: 'CEILING', allowed: ['CEILING'], fixtureType: 'PENDANT' }),
-    obj('Perde Keten', 'perde', 2800, [2.5, 0.1, 2.4], { anchor: 'WALL', allowed: ['WALL'] }),
-    obj('Perde Kadife', 'perde', 5600, [2.5, 0.1, 2.4], { anchor: 'WALL', allowed: ['WALL'] }),
-    obj('İç Kapı Beyaz', 'kapi', 3500, [1.0, 0.1, 2.1], { opening: { type: 'DOOR', width: 1.0, height: 2.1 } }),
-    obj('İç Kapı Ceviz', 'kapi', 7200, [1.0, 0.1, 2.1], { opening: { type: 'DOOR', width: 1.0, height: 2.1 } }),
-    obj('PVC Pencere', 'pencere', 6000, [2.4, 0.1, 1.35], { opening: { type: 'WINDOW', width: 2.4, height: 1.35 } }),
-    obj('Alüminyum Pencere', 'pencere', 11000, [2.4, 0.1, 1.35], { opening: { type: 'WINDOW', width: 2.4, height: 1.35 } }),
+    { id: id(), name: 'Meşe Parke', category: 'parke', kind: 'SURFACE', price: 180, surface: { targets: ['FLOOR'], unit: 'M2' } },
+    { id: id(), name: 'Ceviz Parke', category: 'parke', kind: 'SURFACE', price: 192, surface: { targets: ['FLOOR'], unit: 'M2' } },
+    { id: id(), name: 'Lüks Parke', category: 'parke', kind: 'SURFACE', price: 205, surface: { targets: ['FLOOR'], unit: 'M2' } },
+    { id: id(), name: 'Mat Boya Beyaz', category: 'boya', kind: 'SURFACE', price: 330, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#f4f1ea' } },
+    { id: id(), name: 'Mat Boya Gri', category: 'boya', kind: 'SURFACE', price: 520, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#a6a6a6' } },
+    obj('Kanepe Konfor', 'kanepe', 58_900, [2.2, 0.95, 0.85], { variants: [variant('Gri', 0), variant('Yeşil', 1200)] }),
+    obj('Kanepe Premium', 'kanepe', 82_900, [2.3, 1, 0.85], { variants: [variant('Gri', 0), variant('Lacivert', 2400)] }),
+    obj('TV Ünitesi Sade', 'tv-unitesi', 14_900, [1.6, 0.4, 0.5]),
+    obj('TV Ünitesi Geniş', 'tv-unitesi', 26_500, [2.0, 0.45, 0.55]),
+    obj('Halı Düz', 'hali', 21_400, [2.0, 1.4, 0.02]),
+    obj('Halı Desenli', 'hali', 38_900, [2.4, 1.7, 0.02]),
+    obj('Orta Sehpa', 'sehpa', 17_500, [1.0, 0.6, 0.4]),
+    obj('Sehpa Mermer', 'sehpa', 28_900, [1.1, 0.65, 0.42]),
+    obj('Lambader Düz', 'lambader', 24_500, [0.4, 0.4, 1.6], { fixtureType: 'FLOOR_LAMP' }),
+    obj('Avize Modern', 'avize-sarkit', 18_600, [0.6, 0.6, 0.5], { anchor: 'CEILING', allowed: ['CEILING'], fixtureType: 'PENDANT' }),
+    obj('Avize Cam', 'avize-sarkit', 27_900, [0.7, 0.7, 0.55], { anchor: 'CEILING', allowed: ['CEILING'], fixtureType: 'PENDANT' }),
+    obj('Perde Keten', 'perde', 4_900, [2.5, 0.1, 2.4], { anchor: 'WALL', allowed: ['WALL'] }),
+    obj('Perde Kadife', 'perde', 9_800, [2.5, 0.1, 2.4], { anchor: 'WALL', allowed: ['WALL'] }),
+    obj('İç Kapı Beyaz', 'kapi', 9_500, [1.0, 0.1, 2.1], { opening: { type: 'DOOR', width: 1.0, height: 2.1 } }),
+    obj('İç Kapı Ceviz', 'kapi', 16_800, [1.0, 0.1, 2.1], { opening: { type: 'DOOR', width: 1.0, height: 2.1 } }),
+    obj('PVC Pencere', 'pencere', 14_500, [2.4, 0.1, 1.35], { opening: { type: 'WINDOW', width: 2.4, height: 1.35 } }),
+    obj('Alüminyum Pencere', 'pencere', 26_000, [2.4, 0.1, 1.35], { opening: { type: 'WINDOW', width: 2.4, height: 1.35 } }),
   ];
 }
 
@@ -124,16 +125,21 @@ export class World {
   candidates = {
     candidatesFor: async (slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> => {
       this.candidateCalls.push({ slot, ctx });
-      const found = this.products
+      const inCategory = this.products
         .filter((p) => p.category === slot.category && p.kind === slot.kind)
-        .filter((p) => p.price <= slot.priceMax && p.price >= (slot.priceMin ?? 0))
         .filter((p) => !slot.surfaceTarget || p.surface?.targets.includes(slot.surfaceTarget))
-        .filter((p) => !ctx.openingKind || p.opening?.type === ctx.openingKind)
+        .filter((p) => !ctx.openingKind || p.opening?.type === ctx.openingKind);
+      const found = inCategory
+        .filter((p) => p.price <= slot.priceMax && p.price >= (slot.priceMin ?? 0))
         .sort((a, b) => a.price - b.price)
         .slice(0, ctx.limit ?? 10)
         .map(toCandidate);
       for (const c of found) this.shown.add(c.id);
-      return { slotId: slot.slotId, candidates: found, scanned: found.length, truncated: false, ...(found.length ? {} : { emptyReason: 'NO_MATCH' as const }) };
+      // Like the real service: an empty NO_MATCH says whether the category has nothing at all or only nothing in the window.
+      return {
+        slotId: slot.slotId, candidates: found, scanned: found.length, truncated: false,
+        ...(found.length ? {} : { emptyReason: 'NO_MATCH' as const, emptyCause: inCategory.length > 0 ? 'PRICE_WINDOW' as const : 'CATEGORY_EMPTY' as const }),
+      };
     },
   };
 

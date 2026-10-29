@@ -131,8 +131,17 @@ export class CandidateQueryService {
     const result: CandidateResult = { slotId: slot.slotId, candidates, scanned: examined, truncated: examined < total };
     if (candidates.length === 0) {
       result.emptyReason = examined === 0 ? 'NO_MATCH' : fit > 0 ? 'NO_FIT' : unusable > 0 ? 'NO_USABLE_ASSET' : 'NO_MATCH';
+      // Diagnostics only (the result stays empty): one cheap count without the price window tells a missing category from a window miss.
+      if (result.emptyReason === 'NO_MATCH') result.emptyCause = await this.anyAtAnyPrice(base) ? 'PRICE_WINDOW' : 'CATEGORY_EMPTY';
     }
     return result;
+  }
+
+  /** True when the query's other filters match at least one public product if the price window is dropped. */
+  private async anyAtAnyPrice(base: ProductQueryDto): Promise<boolean> {
+    const { priceMin: _priceMin, priceMax: _priceMax, ...unpriced } = base;
+    const listed = await this.products.list({ ...unpriced, page: 1, pageSize: 1 }, { skipFacets: true });
+    return listed.total > 0;
   }
 
   /**

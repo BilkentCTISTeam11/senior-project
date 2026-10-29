@@ -136,12 +136,18 @@ export function unitBudgets(slots: readonly PlanSlot[], share: Record<BudgetKey,
   return out;
 }
 
-/** Surface price window in per-unit terms: M2 products divide by the area, LITRE products by area x coats / coverage. */
+/**
+ * Surface price window in per-unit terms: M2 products divide by the area, LITRE products by area x coats / coverage. There is
+ * no floor: a real parquet (180 TRY/m2) sits below the 30% floor a small budget share creates, and `enforceBudget` already
+ * keeps the total inside the band, so a floor only ever hid products.
+ */
 export function surfaceUnitWindow(slotBudget: number, area: number): { min: number; max: number } {
-  const perM2 = slotBudget / Math.max(area, 1e-6);
   const perLitre = slotBudget / Math.max((area * 2) / 10, 1e-6);
-  return { min: 0.3 * perM2, max: 1.25 * perLitre };
+  return { min: 0, max: 1.25 * perLitre };
 }
+
+/** How far above the unit budget the one relaxed object query reaches. */
+export const RELAXED_UNIT_FACTOR = 4;
 
 export interface Downgrade { slotId: string; fromProductId: string; toProductId: string; savedTry: number }
 

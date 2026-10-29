@@ -16,6 +16,10 @@ export const UNPLACED_CODES = [
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 
+/** Why a `NO_MATCH` slot found nothing: the category has no eligible product at all, or the price window excluded the ones it has. */
+export const UNPLACED_CAUSES = ['CATEGORY_EMPTY', 'PRICE_WINDOW'] as const;
+export type UnplacedCause = (typeof UNPLACED_CAUSES)[number];
+
 const LAYERS = ['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW', 'LIGHTING', 'APPLIANCE', 'TEXTILE', 'FURNITURE'] as const;
 
 /** Where a slot's finish goes. Optional on every slot: receipts stored before AI-06 have no `target`. */
@@ -61,6 +65,8 @@ export const ProposalResponseSchema = z.object({
   }).strict()),
   unplaced: z.array(z.object({
     slotId: z.string(), itemId: z.string().nullable(), category: z.string(), reason: z.enum(UNPLACED_CODES), issueCodes: z.array(z.string()),
+    /** Present for a `NO_MATCH` slot; absent on receipts stored before it existed. */
+    cause: z.enum(UNPLACED_CAUSES).optional(),
   }).strict()),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()) }).strict()),
   unlitFixtureItemIds: z.array(z.string()),

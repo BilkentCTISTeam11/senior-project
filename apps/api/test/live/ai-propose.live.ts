@@ -99,7 +99,7 @@ describeLive('live Haiku: one FULL_ROOM proposal', () => {
       out = await pipeline.run({
         roomId, userId: 'live-user', designId: uuid(2), baseVersion: 1, operationId, lease, startedAt: started, mode: 'FULL_ROOM',
         brief: 'Sakin, açık tonlarda modern bir salon. TV karşısında kanepe, halı, sehpa ve perde olsun.',
-        priceBand: { min: 30_000, max: 90_000 }, allowMoveManual: false, pinned: [], room: world.room, working: scene, stored: scene,
+        priceBand: { min: 30_000, max: 200_000 }, allowMoveManual: false, pinned: [], room: world.room, working: scene, stored: scene,
         maxNewItems: 15, styles: DEFAULT_STYLE_VOCABULARY,
       });
     } finally { await lease.release(); }

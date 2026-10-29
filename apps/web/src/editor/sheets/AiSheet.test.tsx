@@ -309,6 +309,25 @@ describe('review', () => {
     expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeNull(); // no dim layer
   });
 
+  it('lists an unplaced slot with its old reason and the new cause, and without a cause when the proposal has none', async () => {
+    render();
+    await toReview();
+    const row = q('[data-testid="ai-group-unplaced"]')!;
+    expect(row.textContent).toContain('berjer');
+    expect(row.textContent).toContain('editor.ai.unplaced.NO_MATCH');
+    expect(row.textContent).toContain('editor.ai.unplacedCause.CATEGORY_EMPTY');
+  });
+
+  it('an unplaced slot from before the cause existed shows the reason alone', async () => {
+    render();
+    await toReview((p) => {
+      delete (p as unknown as { unplaced: { cause?: string }[] }).unplaced[0]!.cause;
+    });
+    const row = q('[data-testid="ai-group-unplaced"]')!;
+    expect(row.textContent).toContain('editor.ai.unplaced.NO_MATCH');
+    expect(row.textContent).not.toContain('unplacedCause');
+  });
+
   it('renders a rationale note as plain text', async () => {
     render();
     await toReview((p) => {

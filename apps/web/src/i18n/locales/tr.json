@@ -3347,6 +3347,10 @@
         "QUOTA_ITEMS": "Plan ürün sınırı nedeniyle çıkarıldı",
         "generic": "Yerleştirilemedi"
       },
+      "unplacedCause": {
+        "CATEGORY_EMPTY": "bu kategoride henüz ürün yok",
+        "PRICE_WINDOW": "ürünler var ama bu fiyat aralığında yok"
+      },
       "groupOff": "Tümünü kaldır",
       "groupOn": "Tümünü ekle",
       "mode": {

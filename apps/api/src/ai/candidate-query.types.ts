@@ -73,6 +73,11 @@ export type CandidateResult = {
   /** Unexamined list results remain; a bounded search, not a claim that the catalogue has no more. */
   truncated: boolean;
   emptyReason?: 'NO_MATCH' | 'NO_USABLE_ASSET' | 'NO_FIT';
+  /**
+   * Set with `emptyReason: 'NO_MATCH'` only. `CATEGORY_EMPTY`: no eligible product in the category at any price (the other
+   * filters still apply); `PRICE_WINDOW`: such products exist but the slot's price window excluded them.
+   */
+  emptyCause?: 'CATEGORY_EMPTY' | 'PRICE_WINDOW';
 };
 
 export type PinnedRejectReason = 'NOT_AVAILABLE' | 'UNSUPPORTED_KIND' | 'NO_USABLE_ASSET' | 'NO_FIT';

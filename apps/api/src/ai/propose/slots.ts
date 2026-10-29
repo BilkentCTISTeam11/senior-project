@@ -1,7 +1,7 @@
 import { roomOpenings, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
 import type { Brief } from './stages/brief';
-import type { UnplacedCode } from './propose.types';
+import type { UnplacedCause, UnplacedCode } from './propose.types';
 import {
   BUDGET_KEYS, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
 } from './vocabulary';
@@ -27,7 +27,7 @@ export interface PlanSlot {
   pinnedProductId?: string;
 }
 
-export interface DroppedSlot { slotId: string; category: string; layer: Layer; reason: UnplacedCode }
+export interface DroppedSlot { slotId: string; category: string; layer: Layer; reason: UnplacedCode; cause?: UnplacedCause }
 
 export interface SlotPlan { slots: PlanSlot[]; dropped: DroppedSlot[]; share: Record<BudgetKey, number> }
 

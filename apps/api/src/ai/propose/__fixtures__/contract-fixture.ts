@@ -23,18 +23,18 @@ const ROOM_ID = 'room-1';
 const REQUEST_KEY = 'req-key-0001';
 const OPERATION_ID = 'prop-0123456789ab';
 const BASE_VERSION = 3;
-const PRICE_BAND = { min: 0, max: 60_000 };
+const PRICE_BAND = { min: 0, max: 190_000 };
 const BRIEF = 'Sade ve sıcak bir oturma odası';
 
 const slot = (category: string, surfaceTarget: string, priority: number, mustHave = true) => ({ category, surfaceTarget, count: 1, priority, mustHave });
 
-/** Every layer the review shows: floor, default and accent wall, ceiling, window, door, furniture, lighting, textile. */
+/** Every layer the review shows: floor, default and accent wall, ceiling, window, door, furniture, lighting, textile; the berjer has no product (an unplaced slot with cause CATEGORY_EMPTY). */
 const brief = () => ({
   roomType: 'LIVING', style: ['sade', 'sıcak'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.04, openings: 0.2, lighting: 0.12, furniture: 0.3, appliance: 0, textile: 0.14 },
   slots: [
     slot('parke', 'FLOOR', 5), slot('boya', 'NONE', 4), slot('boya', 'ACCENT_WALL', 3), slot('boya', 'CEILING', 3), slot('pencere', 'NONE', 3), slot('kapi', 'NONE', 3),
-    slot('kanepe', 'NONE', 5), slot('sehpa', 'NONE', 4), slot('lambader', 'NONE', 3), slot('avize-sarkit', 'NONE', 3), slot('perde', 'NONE', 2, false), slot('hali', 'NONE', 2, false),
+    slot('kanepe', 'NONE', 5), slot('sehpa', 'NONE', 4), slot('lambader', 'NONE', 3), slot('berjer', 'NONE', 3, false), slot('perde', 'NONE', 2, false), slot('hali', 'NONE', 2, false),
   ],
   summary: 'Sade ve sıcak oturma odası',
 });

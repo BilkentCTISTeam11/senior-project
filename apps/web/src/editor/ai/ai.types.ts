@@ -49,6 +49,8 @@ export interface AiUnplaced {
   itemId: string | null;
   category: string;
   reason: string;
+  /** `CATEGORY_EMPTY` (nothing in the category at all) or `PRICE_WINDOW` (products exist, none in the price window). */
+  cause?: string;
   issueCodes: string[];
 }
 

@@ -36,7 +36,7 @@ describe('totals are summarizeCost over a scratch scene', () => {
     const door = make('kapi', { slotId: 's9-o1', layer: 'DOOR', openingId: 'door-main', openingKind: 'DOOR' });
     const r = proposalTotal(roomId, room, [sofa, door]);
     expect(r.unpriced).toEqual([]);
-    expect(r.total).toBe(2 * 38000 + 7200);
+    expect(r.total).toBe(2 * 82_900 + 16_800);
   });
 });
 
@@ -55,9 +55,9 @@ describe('unitBudgets', () => {
     expect(b.get('s3')!.slotBudget).toBeCloseTo(100_000 * share.floor / used);
     expect([...b.values()].reduce((n, x) => n + x.slotBudget, 0)).toBeCloseTo(100_000);
   });
-  it('surface windows cover M2 products from the lower and LITRE products from the upper bound', () => {
+  it('surface windows have no floor and cover LITRE products up to the upper bound', () => {
     const win = surfaceUnitWindow(10_000, 20);
-    expect(win.min).toBeCloseTo(0.3 * 500);
+    expect(win.min).toBe(0);
     expect(win.max).toBeCloseTo(1.25 * 2500);
   });
 });
@@ -79,7 +79,7 @@ describe('enforceBudget', () => {
     if (!r.ok) return;
     expect(r.downgrades).toHaveLength(1);
     expect(r.downgrades[0]).toMatchObject({ slotId: 's2' });
-    expect(r.downgrades[0]!.savedTry).toBe(4000);
+    expect(r.downgrades[0]!.savedTry).toBe(17_500);
     expect(r.total).toBeLessThanOrEqual(start - 1);
   });
   it('is deterministic and never touches pinned picks', () => {
@@ -101,14 +101,14 @@ describe('enforceBudget', () => {
   });
   it('minimumTotal is pinned plus every mustHave slot at its cheapest', () => {
     const must = [make('kanepe', { slotId: 's1', mustHave: true }), make('tv-unitesi', { slotId: 's3', mustHave: true })];
-    expect(minimumTotal(roomId, room, [], must)).toBe(9000 + 4500);
-    expect(minimumTotal(roomId, room, [make('lambader', { slotId: 'p1' }, true)], must)).toBe(9000 + 4500 + 1800);
+    expect(minimumTotal(roomId, room, [], must)).toBe(58_900 + 14_900);
+    expect(minimumTotal(roomId, room, [make('lambader', { slotId: 'p1' }, true)], must)).toBe(58_900 + 14_900 + 24_500);
   });
   it('choicesOf orders every (candidate, variant) pair cheapest first', () => {
     const list = w.products.filter((p) => p.category === 'kanepe').map(toCandidate);
     const c = choicesOf(list);
     expect(c.map((x) => x.unitPrice)).toEqual([...c.map((x) => x.unitPrice)].sort((a, b) => a - b));
-    expect(c.length).toBe(1 + 2 + 1 + 2 + 1);
+    expect(c.length).toBe((1 + 2) + (1 + 2));
   });
   describe('S5: a surface slot with mixed M2 and LITRE candidates is compared by TRY total', () => {
     const paint = w.products.filter((p) => p.category === 'boya').map(toCandidate)[1]!;

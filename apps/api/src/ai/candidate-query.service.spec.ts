@@ -87,9 +87,32 @@ describe('CandidateQueryService query forwarding', () => {
   it('never relaxes filters when nothing matches', async () => {
     const h = harness({ pages: [[]], total: 0 });
     const r = await h.service.candidatesFor(objectSlot(), ctx());
-    expect(r).toEqual({ slotId: 's1', candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH' });
-    expect(h.list).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ slotId: 's1', candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY' });
+    // The strict query, plus one count-only probe without the price window (a diagnostic; its rows are never returned).
+    expect(h.list).toHaveBeenCalledTimes(2);
     expect(h.editorBatch).not.toHaveBeenCalled();
+  });
+
+  it('tells an empty price window from an empty category with one probe that drops only the price filters', async () => {
+    const h = harness({ pages: [[]], total: 0 });
+    h.list.mockImplementation(async (q: { page?: number; priceMax?: number }) => ({
+      items: [], page: 1, pageSize: 60, total: q.priceMax === undefined ? 3 : 0, facets: { colours: [], materials: [], styles: [], cities: [] },
+    }));
+    const r = await h.service.candidatesFor(objectSlot({ priceMin: 1000, roomType: 'LIVING' }), ctx());
+    expect(r).toMatchObject({ candidates: [], emptyReason: 'NO_MATCH', emptyCause: 'PRICE_WINDOW' });
+    const probe = h.list.mock.calls[1]![0] as Record<string, unknown>;
+    expect(probe).not.toHaveProperty('priceMin');
+    expect(probe).not.toHaveProperty('priceMax');
+    expect(probe).toMatchObject({ kind: 'OBJECT', category: 'koltuk', roomType: 'LIVING', has3d: true, pageSize: 1, page: 1 });
+    expect(h.list.mock.calls[1]![1]).toEqual({ skipFacets: true });
+  });
+
+  it('gives no cause when the empty result is NO_FIT or NO_USABLE_ASSET (no probe is made)', async () => {
+    const h = harness({ pages: [['a']], rows: [objectRow('a', { currentValidatedAsset: null })] });
+    const r = await h.service.candidatesFor(objectSlot(), ctx());
+    expect(r.emptyReason).toBe('NO_USABLE_ASSET');
+    expect(r).not.toHaveProperty('emptyCause');
+    expect(h.list).toHaveBeenCalledTimes(1);
   });
 });
 
