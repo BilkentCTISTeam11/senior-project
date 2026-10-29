@@ -5,6 +5,11 @@ import {
   A09_REVIEWED_PINS,
   a09ExpectedRefs,
   adaptA09Final,
+  anchorRows,
+  assertBulkPinsSet,
+  BULK_GATE_PROFILE,
+  BULK_REVIEWED_PINS,
+  bulkGateOptions,
   canonicalLeaves,
   dictionary,
   CategoryRolesSchema,
@@ -15,6 +20,8 @@ import {
   loadCategoryOverrides,
   loadSamEquivalents,
   loadPinnedSelectionRevision3,
+  loadSelectionR4Bulk,
+  loadSelectionR4Families,
   parseStrictJson,
   ProcessedFactsSchema,
   SelectionSchema,
@@ -24,12 +31,14 @@ import {
   validateA09Aliases,
   type ArtifactSchema,
   type A09ReviewedPins,
+  type BulkReviewedPins,
 } from '@keyif/catalog-manifest';
 import { normalizedPath, writeOutputs } from './inspect.js';
 import { descriptorJsonl } from './descriptors.js';
 import {
   a09Descriptors,
   a09InputSha256,
+  A09_LARGE_READ_CAP,
   parseA09FinalDir,
   readA09Input,
   verificationReport,
@@ -41,7 +50,12 @@ export interface A09CliContext {
   root: string;
   take: (key: string, optional?: boolean) => string;
   finishFlags: () => void;
-  load: (path: string, kind?: Artifact['kind']) => Promise<{ bytes: Buffer; artifact: Artifact }>;
+  /** `readCap` defaults to 32 MiB; the run-1 report and the facts of ~7,300 records need `A09_LARGE_READ_CAP`. */
+  load: (
+    path: string,
+    kind?: Artifact['kind'],
+    readCap?: number,
+  ) => Promise<{ bytes: Buffer; artifact: Artifact }>;
 }
 
 /** K5: inspector output; its input artifact must be the descriptor file B regenerates now. */
@@ -57,6 +71,23 @@ const factsFlag = {
   'renoda-fixture': '--facts-fixtures',
   'renoda-sam3d': '--facts-sam',
 } as const;
+const additionsSummary = (info: {
+  manifestSha256: string;
+  completedSha256: string;
+  policySha256: string;
+  candidatesSha256: string;
+  count: number;
+  statuses: Record<string, number>;
+  siblingModelIds: string[];
+}) => ({
+  manifestSha256: info.manifestSha256,
+  completedSha256: info.completedSha256,
+  policySha256: info.policySha256,
+  candidatesSha256: info.candidatesSha256,
+  count: info.count,
+  statuses: info.statuses,
+  siblingsOfSeeded: info.siblingModelIds.length,
+});
 const strict = (bytes: Uint8Array) => parseStrictJson(Buffer.from(bytes).toString('utf8'));
 
 export async function runA09Mode(
@@ -64,6 +95,8 @@ export async function runA09Mode(
   cli: A09CliContext,
   /** Reviewed pins; only tests pass another set. cli.ts never does and no flag can change it. */
   pins: A09ReviewedPins = A09_REVIEWED_PINS,
+  /** CV2-05f1b: reviewed bulk pins (all unset until a reviewed commit fills them); tests inject synthetic ones. */
+  bulkPins: BulkReviewedPins = BULK_REVIEWED_PINS,
 ): Promise<number> {
   const { root, take } = cli;
   const finalDir = normalizedPath(root, take('--final'));
@@ -79,12 +112,33 @@ export async function runA09Mode(
         expectations: take('--supplement-expectations'),
       }
     : undefined;
+  // CV2-05f1b: the bulk additions bundle; `--profile bulk-abo-1` is required with it and forbidden without
+  // it (strict stays the default, an unknown profile fails closed).
+  const additionsDir = take('--additions', true);
+  const profile = take('--profile', true);
+  if (additionsDir) {
+    if (!profile) throw new Error('profile_required');
+    if (profile !== BULK_GATE_PROFILE) throw new Error('gate_profile_unknown');
+  } else if (profile === BULK_GATE_PROFILE) throw new Error('profile_requires_additions');
+  else if (profile && profile !== 'strict') throw new Error('gate_profile_unknown');
+  // Fail closed before a single file of the bundle is read.
+  if (additionsDir) assertBulkPinsSet(bulkPins);
+  const additions = additionsDir
+    ? {
+        finalDir: normalizedPath(root, additionsDir),
+        manifestSha256: take('--additions-manifest-sha256'),
+        completedSha256: take('--additions-completed-sha256'),
+        siblingOfSeeded: take('--additions-sibling-of-seeded'),
+        pins: bulkPins,
+      }
+    : undefined;
   const bundleOptions = {
     root,
     finalDir,
     manifestSha256,
     completedSha256,
     ...(supplement ? { supplement } : {}),
+    ...(additions ? { additions } : {}),
   };
   if (mode === 'a09-parse') {
     // K9: read-only structural check of the real final directory; no alias, asset or output.
@@ -109,6 +163,7 @@ export async function runA09Mode(
         sources,
         statuses,
         supplement: parsed.supplement,
+        ...(parsed.additions ? { additions: additionsSummary(parsed.additions) } : {}),
         flags,
         reasons,
         inputPins: parsed.inputs.length,
@@ -126,6 +181,7 @@ export async function runA09Mode(
   };
   const aliases = validateA09Aliases(aliasInput, { finalDir });
   if (supplement) validateA09Aliases(aliasInput, { finalDir: supplement.finalDir });
+  if (additions) validateA09Aliases(aliasInput, { finalDir: additions.finalDir });
   const verifyOptions = { ...bundleOptions, aliases };
   if (mode === 'a09-descriptors') {
     const outDir = take('--out-dir');
@@ -156,6 +212,9 @@ export async function runA09Mode(
         sources,
         statuses,
         supplement: verified.parsed.supplement,
+        ...(verified.parsed.additions
+          ? { additions: additionsSummary(verified.parsed.additions) }
+          : {}),
         references: verified.rows.length,
         failedReferences: failed,
       }).trim(),
@@ -176,6 +235,15 @@ export async function runA09Mode(
   const overridesSha256 = take('--category-overrides-sha256');
   const equivalentsPath = take('--equivalents');
   const equivalentsSha256 = take('--equivalents-sha256');
+  // CV2-05f1b: the frozen revision-4 selection (run 2); both files, their pins and run 1's report.
+  const r4Path = take('--selection-r4', true);
+  const r4Sha256 = take('--selection-r4-sha256', true);
+  const r4FamiliesPath = take('--selection-r4-families', true);
+  const r4FamiliesSha256 = take('--selection-r4-families-sha256', true);
+  const dryRunReportPath = take('--dry-run-report', true);
+  const r4Flags = [r4Path, r4Sha256, r4FamiliesPath, r4FamiliesSha256, dryRunReportPath];
+  if (r4Flags.some(Boolean) && (!r4Flags.every(Boolean) || !additions))
+    throw new Error('selection_r4_flags_invalid');
   const ratio = take('--reference-deviation-ratio', true);
   const revision = take('--revision');
   const manifestOut = take('--manifest-out');
@@ -189,8 +257,8 @@ export async function runA09Mode(
   if (equivalentsSha256 !== pins.samEquivalentsSha256)
     throw new Error('sam_equivalents_pin_mismatch');
   const loaded = new Map<string, { bytes: Buffer; artifact: Artifact }>();
-  const load = async (path: string, kind?: Artifact['kind']) => {
-    const file = await cli.load(path, kind);
+  const load = async (path: string, kind?: Artifact['kind'], readCap?: number) => {
+    const file = await cli.load(path, kind, readCap);
     const old = loaded.get(file.artifact.path);
     if (old && old.artifact.sha256 !== file.artifact.sha256) throw new Error('file_changed');
     if (!old) loaded.set(file.artifact.path, file);
@@ -210,17 +278,55 @@ export async function runA09Mode(
   const leaves = canonicalLeaves(strict(categoriesFile.bytes), roles);
   // C2: the selection in use is the pinned revision 3 and must follow from its pinned revision-2 base.
   if (selectionFile.artifact.sha256 !== selectionSha256) throw new Error('selection_pin_mismatch');
-  const selection = loadPinnedSelectionRevision3(
+  const selectionR3 = loadPinnedSelectionRevision3(
     selectionFile.bytes,
     SelectionSchema.parse(strict(baseFile.bytes)),
     pins.selection,
   );
   // K4: every artifact the selection cites is read in this run and must match its digest.
-  for (const artifact of selection.sourceArtifacts) {
-    const file = await load(artifact.path, artifact.kind);
-    if (file.artifact.sha256 !== artifact.sha256) throw new Error('selection_artifact_mismatch');
-  }
+  const loadCited = async (cited: typeof selectionR3) => {
+    for (const artifact of cited.sourceArtifacts) {
+      const file = await load(artifact.path, artifact.kind);
+      if (file.artifact.sha256 !== artifact.sha256) throw new Error('selection_artifact_mismatch');
+    }
+  };
+  await loadCited(selectionR3);
   const verified = await verifyA09Final(verifyOptions);
+  // CV2-05f1b: with `--selection-r4` the frozen r4 bulk selection (pinned, over the pinned r3) is the
+  // selection in use; run 1 (no r4 flags) keeps r3 so per-record admission is independent of r4.
+  let selection = selectionR3;
+  let r4Files: { families: Buffer; dryRunReportSha256: string } | undefined;
+  if (r4Path && verified.parsed.additions) {
+    if (r4Sha256 !== bulkPins.selectionR4BulkSha256 || !bulkPins.selectionR4BulkSha256)
+      throw new Error('selection_r4_pin_mismatch');
+    if (
+      r4FamiliesSha256 !== bulkPins.selectionR4FamiliesSha256 ||
+      !bulkPins.selectionR4FamiliesSha256
+    )
+      throw new Error('selection_r4_families_pin_mismatch');
+    const r4File = await load(r4Path, 'selection');
+    selection = loadSelectionR4Bulk(
+      r4File.bytes,
+      bulkPins.selectionR4BulkSha256,
+      selectionR3,
+      selectionFile.artifact.sha256,
+      new Set(verified.parsed.additions.siblingModelIds),
+    );
+    await loadCited(selection);
+    const familiesFile = await load(r4FamiliesPath, 'selection');
+    // The run-1 report (about 30 MB at 7.3k synthetic records) is bound by content: it must be this
+    // bundle's report (same additions manifest and policy), not a stale one.
+    const reportFile = await load(dryRunReportPath, undefined, A09_LARGE_READ_CAP);
+    const run1 = (strict(reportFile.bytes) as { adapter?: { bulk?: Record<string, unknown> } })
+      .adapter?.bulk;
+    if (
+      !run1 ||
+      run1.manifestSha256 !== verified.parsed.additions.manifestSha256 ||
+      run1.policySha256 !== verified.parsed.additions.policySha256
+    )
+      throw new Error('selection_r4_report_mismatch');
+    r4Files = { families: familiesFile.bytes, dryRunReportSha256: reportFile.artifact.sha256 };
+  }
   // A must have built from exactly B's identity inputs; the role table is B's current authority.
   for (const [kind, file] of [
     ['abo_mapped', mapped],
@@ -246,7 +352,7 @@ export async function runA09Mode(
   const factsArtifacts: Artifact[] = [];
   for (const [source, path] of factsPaths) {
     if (!path) continue;
-    const file = await load(path, 'processed_facts');
+    const file = await load(path, 'processed_facts', A09_LARGE_READ_CAP);
     const parsed = FactsFile.parse(strict(file.bytes));
     const expected = sha256(descriptorJsonl(descriptors.filter((row) => row.source === source)));
     if (parsed.inputArtifact.sha256 !== expected) throw new Error('facts_descriptor_mismatch');
@@ -278,6 +384,7 @@ export async function runA09Mode(
     fixtureKinds,
     aliases,
     verification: verified.verification,
+    ...(verified.additions ? { additions: verified.additions } : {}),
     processedFacts: facts,
     ...(retired ? { retiredNominal: strict(retired.bytes) } : {}),
     ...(ratio ? { referenceDeviationGrossRatio: Number(ratio) } : {}),
@@ -291,7 +398,28 @@ export async function runA09Mode(
     roles,
     leaves,
     verified.parsed.hashes.files['final-manifest-v1.jsonl'],
+    // The profile belongs to the additions bundle: only its ids are evaluated `bulk-abo-1`.
+    report.bulk ? bulkGateOptions(report.bulk) : undefined,
   );
+  // CV2-05f1b: the families side file must reconcile with this run's gate verdicts and the pinned rule.
+  const additionIds = new Set(verified.parsed.additions?.gateIds ?? []);
+  const r3AboIds = new Set(
+    selectionR3.records.filter((r) => r.source === 'abo').map((r) => r.modelId),
+  );
+  const selectionFamilies =
+    r4Files && verified.parsed.additions
+      ? loadSelectionR4Families(r4Files.families, bulkPins.selectionR4FamiliesSha256!, {
+          bulk: selection,
+          r3: selectionR3,
+          siblingModelIds: new Set(verified.parsed.additions.siblingModelIds),
+          candidatesSha256: verified.parsed.additions.candidatesSha256,
+          dryRunReportSha256: r4Files.dryRunReportSha256,
+          // Universe of the families file: every additions model plus the selected r3 ABO models.
+          rows: anchorRows(manifests, gate).filter(
+            (row) => additionIds.has(`abo:${row.modelId}`) || r3AboIds.has(row.modelId),
+          ),
+        })
+      : undefined;
   const output = {
     gate,
     adapter: report,
@@ -300,6 +428,16 @@ export async function runA09Mode(
         a09InputSha256(verified.parsed, 'category_roles') === rolesFile.artifact.sha256,
     },
     processedFacts: factsArtifacts,
+    ...(selectionFamilies
+      ? {
+          selectionR4: {
+            bulkSha256: sha256(stableJson(selection)),
+            familiesSha256: bulkPins.selectionR4FamiliesSha256,
+            families: selectionFamilies.families.length,
+            staged: selectionFamilies.staged.length,
+          },
+        }
+      : {}),
   };
   await writeOutputs([
     { path: registryOut, content: stableJson(registry) },
@@ -318,6 +456,9 @@ export async function runA09Mode(
       blocked: gate.blocked,
       selectedCount: gate.selectedCount,
       seedAdmissible: gate.seedAdmissible,
+      ...(report.bulk
+        ? { profile: BULK_GATE_PROFILE, bulkRecords: report.bulk.numericGateOnly.records }
+        : {}),
     }).trim(),
   );
   return gate.seedAdmissible ? 0 : 2;

@@ -2,6 +2,9 @@ import { derivePublicName, hasBrandToken } from './names';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { z } from 'zod';
 import {
+  FRONT_SCREEN_BASIS,
+  FRONT_SCREEN_RECEIPT_KIND,
+  HashSchema,
   ManifestSchema,
   SelectionSchema,
   CategoryRolesSchema,
@@ -137,6 +140,29 @@ export const SAM_PHOTO_LICENCES: readonly string[] = Object.freeze(['CC-BY-4.0',
 export const SAM_MODEL_LICENCE_ID = 'LicenseRef-Meta-SAM';
 export const SAM_ENDPOINT = 'fal-ai/sam-3/3d-objects';
 
+/**
+ * CV2-05f1b: gate profiles. `strict` is the only default and the only profile of the seed; `bulk-abo-1`
+ * is a property of the additions bundle (never of a record) and applies only to the ids named in
+ * `GateOptions.bulkIds`. Anything else fails closed.
+ */
+export const GATE_PROFILES = ['strict', 'bulk-abo-1'] as const;
+export type GateProfile = (typeof GATE_PROFILES)[number];
+export const BULK_GATE_PROFILE = 'bulk-abo-1' as const satisfies GateProfile;
+export interface GateOptions {
+  /** Default `'strict'`. An unknown string throws `gate_profile_unknown`. */
+  profile?: string;
+  /** `source:modelId` of every record of the additions bundle (required, non-empty, ABO only, for bulk). */
+  bulkIds?: Iterable<string>;
+  /** Digest of the pinned bulk policy; every bulk record's `numeric_gate_only` marker must carry it. */
+  policySha256?: string;
+}
+/** Evidence the gate's `evidencePolicy` reports for the bulk profile's records (CV2-05f §4.1.3). */
+export const BULK_ATTESTED: readonly string[] = Object.freeze([
+  'front: numeric screen, not viewed',
+  'appearance: not reviewed',
+  'source scale basis',
+]);
+
 export function evaluateGate(
   input: CatalogManifest[],
   inputSelection: Selection,
@@ -144,7 +170,21 @@ export function evaluateGate(
   inputRoles: CategoryRoles,
   canonicalLeaves: readonly string[],
   handoffSha256: string,
+  options: GateOptions = {},
 ) {
+  const profile = options.profile ?? 'strict';
+  if (!(GATE_PROFILES as readonly string[]).includes(profile))
+    throw new Error('gate_profile_unknown');
+  const bulkIds = new Set(options.bulkIds ?? []);
+  const policySha256 = options.policySha256;
+  if (profile === 'strict' ? bulkIds.size > 0 || policySha256 !== undefined : !bulkIds.size)
+    throw new Error('gate_profile_options_invalid');
+  if (profile !== 'strict') {
+    if (!HashSchema.safeParse(policySha256).success)
+      throw new Error('gate_profile_options_invalid');
+    if ([...bulkIds].some((id) => !id.startsWith('abo:')))
+      throw new Error('gate_bulk_source_invalid');
+  }
   const manifests = input.map((m) => ManifestSchema.parse(m));
   const selection = SelectionSchema.parse(inputSelection);
   const limits = LimitsSchema.parse(inputLimits);
@@ -213,6 +253,14 @@ export function evaluateGate(
       // CV2-05a5: records adapted from A's final manifest carry their own re-hashed receipts; their
       // attestations bind to those receipts instead of the CV2-03 handoff.
       const a09 = record.receipts !== undefined;
+      // CV2-05f1b: only ids of the additions bundle are evaluated under the bulk profile.
+      const bulk = bulkIds.has(id);
+      const frontView = record.receipts?.frontView;
+      const frontKind = frontView
+        ? record.sourceArtifacts?.find(
+            (a) => a.path === frontView.path && a.sha256 === frontView.sha256,
+          )?.kind
+        : undefined;
       // S2: a binding must name one of this record's own re-hashed references (its
       // `sourceArtifacts` hold only what B verified), not any digest elsewhere in the run.
       const bound = (ref: { path: string; sha256: string } | undefined, hash: string | undefined) =>
@@ -270,13 +318,40 @@ export function evaluateGate(
       }
       const provenance = record.modelProvenance;
       if (!provenance) fail('model_provenance_missing');
-      if (
-        !provenance?.appearance ||
-        (a09
-          ? !bound(record.receipts?.visualLedger, provenance.appearance.artifactSha256)
-          : !handoffHashes.has(provenance.appearance.artifactSha256))
-      )
-        fail('appearance_attestation_missing');
+      if (bulk) {
+        // CV2-05f1b: bulk records carry no visual evidence at all, only the numeric-gate marker.
+        if (!a09) fail('profile_bulk_record_not_a09');
+        if (
+          provenance?.appearance ||
+          record.receipts?.visualLedger ||
+          record.receipts?.a03.length ||
+          record.sourceArtifacts?.some((a) => a.kind === 'render_receipt')
+        )
+          fail('profile_evidence_mixed');
+        if (
+          !record.information?.some(
+            (i) =>
+              i.code === 'numeric_gate_only' &&
+              i.profile === BULK_GATE_PROFILE &&
+              i.policySha256 === policySha256,
+          )
+        )
+          fail('numeric_gate_marker_missing');
+      } else {
+        if (
+          !provenance?.appearance ||
+          (a09
+            ? !bound(record.receipts?.visualLedger, provenance.appearance.artifactSha256)
+            : !handoffHashes.has(provenance.appearance.artifactSha256))
+        )
+          fail('appearance_attestation_missing');
+        // Numeric-gate evidence is never valid outside the bulk profile.
+        if (
+          record.information?.some((i) => i.code === 'numeric_gate_only') ||
+          record.sourceArtifacts?.some((a) => a.kind === FRONT_SCREEN_RECEIPT_KIND)
+        )
+          fail('profile_evidence_mixed');
+      }
       if (
         provenance &&
         record.source === 'abo' &&
@@ -343,12 +418,18 @@ export function evaluateGate(
         if (
           !asset.front ||
           asset.front.value !== '+Z' ||
-          (a09
-            ? !bound(record.receipts?.frontView, asset.front.artifactSha256) ||
+          (bulk
+            ? asset.front.basis !== FRONT_SCREEN_BASIS ||
+              frontKind !== FRONT_SCREEN_RECEIPT_KIND ||
+              !bound(record.receipts?.frontView, asset.front.artifactSha256) ||
               !bound(record.receipts?.a04, asset.front.lineageSha256)
-            : !handoffHashes.has(asset.front.artifactSha256))
+            : a09
+              ? !bound(record.receipts?.frontView, asset.front.artifactSha256) ||
+                !bound(record.receipts?.a04, asset.front.lineageSha256)
+              : !handoffHashes.has(asset.front.artifactSha256))
         )
           fail('front_attestation_missing');
+        if (!bulk && asset.front?.basis !== undefined) fail('profile_evidence_mixed');
         const size = boundsSize(asset);
         if (record.dimensions && !dimsMatch(size, record.dimensions, limits))
           fail(`${role}_dimensions_mismatch`);
@@ -430,6 +511,7 @@ export function evaluateGate(
         identity: planIdentity(record),
       });
     }
+  for (const id of bulkIds) if (!seen.has(id)) throw new Error('gate_bulk_record_missing');
   for (const id of selected)
     if (!seen.has(id))
       results.push({
@@ -484,6 +566,16 @@ export function evaluateGate(
         'imageDimensions',
       ],
       attested: ['front +Z', 'source scale basis', 'appearance not independently verified'],
+      ...(bulkIds.size
+        ? {
+            bulkProfile: {
+              profile,
+              policySha256: policySha256!,
+              records: bulkIds.size,
+              attested: BULK_ATTESTED,
+            },
+          }
+        : {}),
       nearDuplicateImagesDetected: false,
       scaleRemediation:
         'A should scale uniformly; regenerate rather than stretch when proportions differ by more than 10%. Importer never rescales geometry.',

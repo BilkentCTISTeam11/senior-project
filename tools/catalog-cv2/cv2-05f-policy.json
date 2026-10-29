@@ -1,0 +1,47 @@
+{
+  "schema": "keyif.cv2-05f-policy/1",
+  "status": "TEMPLATE: thresholds are reviewed defaults; step C (calibration on the 212 reference models) may change them before the policy sha is committed and pinned, and the pilot may not (CV2-05f 2.3.7)",
+  "profile": "bulk-abo-1",
+  "changeNotice": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+  "scale": { "absoluteMinM": 0.03, "absoluteMaxM": 4.5, "categoryFactor": 4, "minSamples": 5 },
+  "geometry": { "percentileLow": 1, "percentileHigh": 99, "factor": 2, "minSamples": 20 },
+  "categoryCaps": {
+    "sehpa": { "maxHeightM": 1.1 },
+    "kirlent": { "maxDepthM": 0.35 }
+  },
+  "frontScreen": {
+    "version": "numeric_front_screen_v1",
+    "minAbsC": 0.05,
+    "consensusFraction": 0.85,
+    "minReferences": 3,
+    "minInformative": 10,
+    "calibrationMinInformative": 4,
+    "reviewListCap": 150,
+    "controlFraction": 0.1,
+    "controlMinRecall": 0.9,
+    "referenceFlagRateMax": 0.05
+  },
+  "images": { "minShortEdge": 800, "minDistinct": 2, "dhashHammingThreshold": 4, "dhashHammingCap": 10 },
+  "sampling": {
+    "version": "cv2-05f-sample-v1",
+    "partA": 160,
+    "minPerCategory": 3,
+    "minWallDefault": 10,
+    "minCeilingDefault": 5,
+    "minTablo": 30,
+    "minHali": 20,
+    "partCPerBucket": 10,
+    "secondDraw": 100,
+    "flagSheetCap": 150,
+    "siblingSmoke": 30,
+    "blockingSecondDrawAt": 3,
+    "blockingHoldAt": 4,
+    "blockingSecondDrawCombinedHold": 5,
+    "softHold": 35,
+    "softCategoryHold": 3,
+    "softCategoryMinCards": 4,
+    "blockingClasses": ["front", "broken", "scale", "brand", "mount"],
+    "softClasses": ["category", "photo", "other"]
+  },
+  "limits": { "shardSize": 250, "concurrencyStart": 2, "freeDiskMinGiB": 80, "loadMaxFraction": 0.7, "outputCapBytes": 8388608, "maxPauseSeconds": 21600, "pauseLogEverySeconds": 600, "containerRetries": 1 }
+}

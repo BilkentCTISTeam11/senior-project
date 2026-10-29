@@ -55,9 +55,10 @@ async function execute(argv: string[]): Promise<number> {
   const load = async (
     argument: string,
     kind: z.infer<typeof ArtifactSchema>['kind'] = 'source_list',
+    readCap = 32 * 1024 * 1024,
   ) => {
     const path = normalizedPath(root, argument);
-    const bytes = await readUnderRoot(root, path, { hardReadCap: 32 * 1024 * 1024 });
+    const bytes = await readUnderRoot(root, path, { hardReadCap: readCap });
     return { bytes, artifact: ArtifactSchema.parse({ path, sha256: sha256(bytes), kind }) };
   };
   if (mode === 'descriptors') {

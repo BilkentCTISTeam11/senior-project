@@ -14,7 +14,6 @@ All commands run on the ai-server in the deployment checkout, by the owner or in
 cd /srv/renoda/app
 c() { docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production "$@"; }
 BK=$HOME/backups; mkdir -p "$BK"; chmod 700 "$BK"
-umask 077
 set -o pipefail      # a failing left side of `cmd | tee file` must not look like success
 set -o noclobber     # `> file` refuses to overwrite an existing dump or evidence file (use a new name, never `>|`)
 stamp() { date -u +%Y%m%dT%H%M%SZ; }
@@ -34,6 +33,8 @@ precheck() {
   echo "precheck=ok"
 }
 ```
+
+**No `umask 077` in the preamble (changed 2026-10-29).** An earlier revision set `umask 077` once per shell. Under that shell `git checkout` and `infra/deploy.sh` wrote the tracked files with mode 600, so the importer's operator uid could not read `package.json` inside the image. Do not put a restrictive umask in the shell that runs git, deploy or build steps. Private files are protected by the 700 directories (`$BK`, `$SCRATCH_DIR`); if one more private file is needed outside them, create it in a subshell `( umask 077; ... )` or `chmod 600` it explicitly, never for the whole shell.
 
 `c` is the helper of `docs/ops/deploy-ai-server.md` §5. Secrets stay in `infra/.env.production`; no command below prints them. `precheck` runs the reviewed read-only
 `apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql` (the same predicates as the migration preflight of `20261027213000_surface_integrity_on_specs`; a unit test compares the texts), so a pass is a printed

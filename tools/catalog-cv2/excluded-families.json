@@ -1,0 +1,29 @@
+{
+  "schema": "keyif.cv2-05f-excluded-families/1",
+  "note": "Families of owner-dropped or failed ABO ids of final-v1 that are not seeded (CV2-05f F10); their members are quarantined owner_drop_family. B0754KHKCX is in a seeded family and is handled as a sibling of a seeded family. `select` re-derives this from the pinned inputs and refuses a difference.",
+  "droppedModelIds": [
+    "B07B4Z9BS4",
+    "B07WBYQQ8F",
+    "B0857JPHNF"
+  ],
+  "families": {
+    "bahce-mobilyasi|amazonbasics garden tool collection collapsible folding outdoor garden utility w": [
+      "B07W4JBRTM",
+      "B07W6NTK71",
+      "B07WBYQQ84",
+      "B07WBYQQ8F"
+    ],
+    "plafonyer|beam schoolhouse semi flush mount ceiling fixture with light bulb and clear glas": [
+      "B07B4VSTG2",
+      "B07B4Z9BS4"
+    ],
+    "tabure|beam beech wishbone counter height barstool": [
+      "B0857JM2Q3",
+      "B0857JNJ51",
+      "B0857JNJ57",
+      "B0857JPHNF",
+      "B0857JXC9D",
+      "B0857JYVBP"
+    ]
+  }
+}

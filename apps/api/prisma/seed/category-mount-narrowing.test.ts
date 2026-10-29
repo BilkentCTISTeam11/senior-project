@@ -88,7 +88,6 @@ describe('CV2-12a mount narrowing v2 (no database)', () => {
     const migrations = readdirSync(resolve(__dirname, '../migrations')).filter((name) =>
       /^\d/.test(name),
     );
-    expect('20261028150000_catalog_mount_narrowing' > '20261028120000_product_families').toBe(true);
     expect(migrations).toContain('20261028150000_catalog_mount_narrowing');
   });
 

@@ -1,0 +1,202 @@
+{
+  "schema": "keyif.cv2-05f-bulk-mount-defaults/1",
+  "note": "Reviewed against A's build-a04-cohort-contracts.py tables (CEILING, WALL, SURFACE_HINT, one per-item override) and packages/catalog-manifest/data/category-roles.json. yatak-basligi is FLOOR on purpose: A's four reviewed headboards were floor items and the role table's wall default (owner widening 2026-10-27) would quarantine ~3% of the pool by construction. SURFACE hint categories keep A-04 anchor FLOOR (bottom-centre origin is identical) and carry the hint in the rationale; the builder emits mount 'surface' when the role allows only surface.",
+  "categories": {
+    "avize-sarkit": {
+      "a04Anchor": "CEILING",
+      "mount": "ceiling"
+    },
+    "ayakkabilik-portmanto": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "ayna": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "bahce-mobilyasi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "bar-arabasi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "berjer": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "bitki": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "calisma-koltugu": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "calisma-masasi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "cocuk-mobilyasi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "dolap": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "duvar-aplik": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "duvar-rafi": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "duvar-saati": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "gardirop": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "hali": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "kanepe": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "kirlent": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor",
+      "surfaceHint": true
+    },
+    "kitaplik": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "klima": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "koltuk": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "komodin": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "konsol-dresuar": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "kutu-sepet": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor",
+      "surfaceHint": true
+    },
+    "lambader": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "lavabo-dolabi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "masa-lambasi": {
+      "a04Anchor": "FLOOR",
+      "mount": "surface",
+      "surfaceHint": true
+    },
+    "moduler-kanepe": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "perde": {
+      "a04Anchor": "WALL",
+      "mount": "wall",
+      "unsupported": "role_unsupported"
+    },
+    "plafonyer": {
+      "a04Anchor": "CEILING",
+      "mount": "ceiling"
+    },
+    "puf": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "ranza": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "sandalye": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "sehpa": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "sifonyer": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "tablo": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "tabure": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "tavan-vantilatoru": {
+      "a04Anchor": "CEILING",
+      "mount": "ceiling"
+    },
+    "tv-unitesi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "vantilator": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "vazo-obje": {
+      "a04Anchor": "FLOOR",
+      "mount": "surface",
+      "surfaceHint": true
+    },
+    "vitrin": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "yatak": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "yatak-basligi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    },
+    "yazi-tahtasi": {
+      "a04Anchor": "WALL",
+      "mount": "wall"
+    },
+    "yemek-masasi": {
+      "a04Anchor": "FLOOR",
+      "mount": "floor"
+    }
+  },
+  "itemOverrides": {
+    "abo-B07K7NYB8K": {
+      "a04Anchor": "WALL",
+      "mount": "wall",
+      "reason": "wall-hung coat panel (A visual check 2026-10-25)"
+    }
+  }
+}
