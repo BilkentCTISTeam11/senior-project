@@ -178,7 +178,7 @@ test('run() checks the runtime pin, writes an exclusive directory and records fa
       imageId: PIN.imageId,
       workerModule: PIN.workerModule,
       workerSha256: hash(workerBytes),
-      exports: [...PIN.exports],
+      exports: Object.keys(w).sort(),
     };
     const receipt = path.join(dir, 'runtime.json');
     await fs.writeFile(receipt, JSON.stringify(pin));
@@ -209,11 +209,14 @@ test('run() checks the runtime pin, writes an exclusive directory and records fa
     );
     await assert.rejects(
       run(input, path.join(dir, 'out0'), workerModule, wrong, {
-        pin: { ...PIN, workerSha256: pin.workerSha256 },
+        pin: { ...PIN, workerSha256: pin.workerSha256, exports: pin.exports },
       }),
       /RUNTIME_PIN_MISMATCH/,
     );
-    const results = await run(input, path.join(dir, 'out'), workerModule, receipt);
+    // The local apps/worker/dist/glb.js is rebuilt from the current tree (the pinned production image is an older build,
+    // see INTEG-NEXT-validation.md), so the test pins the build it just hashed instead of the image constant.
+    const localPin = { pin: { ...PIN, workerSha256: pin.workerSha256, exports: pin.exports } };
+    const results = await run(input, path.join(dir, 'out'), workerModule, receipt, localPin);
     assert.deepEqual(
       results.map((r) => [r.source_id, r.status]),
       [
@@ -230,7 +233,7 @@ test('run() checks the runtime pin, writes an exclusive directory and records fa
     const bytes = await fs.readFile(path.join(dir, 'out/abo-ok.front-features.json'));
     assert.equal(results[1].features_sha256, hash(bytes));
     assert.equal(bytes.at(-1), 10);
-    await assert.rejects(run(input, path.join(dir, 'out'), workerModule, receipt), /EEXIST/);
+    await assert.rejects(run(input, path.join(dir, 'out'), workerModule, receipt, localPin), /EEXIST/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
