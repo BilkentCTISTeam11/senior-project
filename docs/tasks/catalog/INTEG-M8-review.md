@@ -171,3 +171,26 @@ branches, so the replace sheet opens on a real branch. The retired `masa-sandaly
 3. Findings 2 and 4 as follow-ups or in the same fix commit; finding 5 is a prettier run.
 
 CHANGES REQUIRED
+
+## Verification of the fixes (0a42671; fix commit c71953d)
+
+Date 2026-10-29. Same worktree, same scratch-resource rules (database `keyif_rev_m8_e2e`, Redis 15, bucket `keyif-rev-m8`, my worker; all removed afterwards).
+
+| Finding | Status | Evidence |
+| --- | --- | --- |
+| 1 anchor model in `replaceCaptured` | Fixed | `capturedReplaceRefusal` (`editor.store.ts`) now requires `allowedAnchorsOf(product).includes(effectiveAnchor(object))`; the item is built with the scanned anchor (`{ ...product, anchorType: anchor }`). `CatalogSheet` shows the specific key (`editor.replaceAnchorRefused`, `editor.placementLimit`, `editor.no3dModel`, `editor.surface.bundleRefused`, `editor.mount.*`), falling back to `common.error` only when the object is gone. New store tests: SURFACE-default TV with `allowedAnchors [WALL, SURFACE]` replaces a WALL scan; floor-only product refused; quota, bundle, no model, unknown id. The old `anchor` UI test now expects `editor.replaceAnchorRefused` instead of `common.error`. |
+| 2 wall-mount refusal | Fixed | For a WALL scan the helper calls `wallMountRefusal` with the local ceiling at the scan; tests cover `noWall`, `tooDeep`, `needsVariant`. Same function and no `hasWallVariant`, exactly as main's `addItem`. |
+| 4 share copy checks | Fixed | `rooms.service.ts` `scannedByUser = captureStatus !== null \|\| capturedObjects.length > 0`; unit tests: a copy (no status, no objects) queues nothing and does not set `PENDING`; a pre-M8 scan with objects is still checked. The e2e still passes. |
+| 5 formatting | Fixed for the cited lines | The comment now sits on its own line and the call is wrapped. `prettier --check` still warns for the whole file (M7's version was clean; the other M8 additions in it are not). Not in CI, cosmetic. |
+| 3 live rehearsal | Coordinator's | Not part of this verification. |
+
+Checks run: `vitest src/editor` (66 files, 771 passed), `vitest src/rooms` in the api (4 files, 32 passed), web and api typecheck clean, eslint over the touched web/api paths clean, api e2e `capture`, `rooms`, `room-edit-guard`, `captured-edits`, `sharing`, `room-capture-validation` on a fresh seeded scratch database (all pass; `room-edit-guard` needs the worker running, as in CI).
+
+### Is `needsVariant` for a SURFACE-default television replacing a WALL scan right? Yes
+`WALL_VARIANT_CATEGORIES = {televizyon, monitor}` in `packages/scene-engine/src/wallMount.ts` records owner decision 2 of CV2-12: "the TV with its stand visible is never hung on a wall". The refusal applies to products whose own `anchorType` is not WALL, and a product that is itself a WALL product (a stand-less variant) is never refused. Replacing a scanned wall TV must not be a way around that rule, and `addItem` refuses the same product with the same key and message ("no wall-mountable (stand-less) version yet; for now you can only put it on top of a unit"). The scan being on a wall does not change what the product is. So the behaviour is consistent with main, the message is specific, and a stand-less TV with `anchorType: WALL` replaces fine.
+Residual (not blocking, product polish): the sheet still lists the stand TVs for a wall TV scan (the server filter is `allowsAnchor=WALL`), so the user can pick one and be told no. Passing `mountable` or hiding the `needsVariant` category in replace mode would avoid the dead end; it can wait for the MOUNT product family (CV2-12g).
+Note: main's `replaceItem` of an already placed wall TV does not run `wallMountRefusal`, so replacing a placed wall TV by a stand TV is allowed while replacing a scan is not. That asymmetry is in main, not introduced here.
+
+No new issues found in the fix commit. The residual items (live-data rehearsal, picker dead end) do not block.
+
+APPROVE
