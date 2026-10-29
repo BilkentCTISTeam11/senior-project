@@ -101,6 +101,7 @@ class FakeDocker:
         self.world, self.calls, self.fail_on = world, [], fail_on
         self.fail_code, self.fail_stderr = fail_code, fail_stderr
         self.runs = []
+        self.dhash_override = {}                                                            # image path -> forced 16-hex dHash
         self.probe = dict(sha256=base.WORKER_SHA, exports=sorted(runner.WORKER_EXPORTS), versions=dict(node='22.0.0', v8='12.4', openssl='3.0.0'))   # what the worker image reports about glb.js
         self.revision = runner.WORKER_REVISION                                              # its org.opencontainers.image.revision label
 
@@ -189,7 +190,7 @@ class FakeDocker:
             features = dict(schema='keyif.cv2-05f-front-features/1', version='cv2-05f-front-features-v1', source_id=sid, input_sha256=row['input_sha256'], c=c, c_top=c, c_bottom=c, triangles=12, area=1.0, depth=0.5, height=0.5, profile_z=[0.125] * 8)
             hashes = []
             for image in row.get('images', []):
-                dhash = '0' * 16 if scenario.get('dup') else sha(image['path'].encode())[:16]
+                dhash = self.dhash_override.get(image['path']) or ('0' * 16 if scenario.get('dup') else sha(image['path'].encode())[:16])
                 hashes.append(dict(path=image['path'], sha256=image['sha256'], dhash=dhash))
             fb = (json.dumps(features, sort_keys=True) + '\n').encode()
             hb = (json.dumps(dict(schema='keyif.cv2-05f-image-hashes/1', version='cv2-05f-front-features-v1', source_id=sid, images=hashes), sort_keys=True) + '\n').encode()

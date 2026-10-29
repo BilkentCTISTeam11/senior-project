@@ -185,6 +185,30 @@ class Images(unittest.TestCase):
         self.assertEqual(screens.max_safe_dhash_threshold([], 10), 10)
         self.assertEqual(screens.hamming('0' * 16, 'f' * 16), 64)
 
+    def test_record_level_threshold_steps_down_and_dropped_duplicates_are_listed(self):
+        p = copy.deepcopy(POLICY)
+        a = dict(sha256='a', dhash='0' * 16, width=1200, height=1200)
+        a2 = dict(sha256='a2', dhash='0' * 16, width=1200, height=1200)             # the same photo re-encoded (distance 0)
+        b = dict(sha256='b', dhash='f' * 16, width=1200, height=1200)
+        c3 = dict(sha256='c', dhash='0' * 15 + '7', width=1200, height=1200)       # 3 bits from a
+        cap = p['images']['dhashHammingCap']
+        # a record with a re-encode but one more distinct image never blocks, whatever the threshold; the PAIR rule would refuse every threshold >= 0
+        self.assertEqual(screens.record_level_safe_threshold([[a, a2, b]], p, cap), cap)
+        self.assertEqual(screens.max_safe_dhash_threshold([[0, 64, 64]], cap), -1)
+        # a record whose only two images are 3 bits apart blocks from threshold 3 on
+        self.assertEqual(screens.record_level_safe_threshold([[a, c3]], p, cap), 2)
+        # the minimum over records decides
+        self.assertEqual(screens.record_level_safe_threshold([[a, a2, b], [a, c3]], p, cap), 2)
+        # a record with fewer than minDistinct sha-distinct images is not this screen's business
+        self.assertEqual(screens.record_level_safe_threshold([[a]], p, cap), cap)
+        p['images']['dhashHammingThreshold'] = 4
+        dropped = screens.dropped_duplicates({'R1': [a, a2, b], 'R2': [a, c3]}, p)
+        self.assertEqual([(d['record'], d['distance']) for d in dropped], [('R1', 0), ('R2', 3)])
+        p['images']['dhashHammingThreshold'] = 2
+        self.assertEqual([(d['record'], d['distance']) for d in screens.dropped_duplicates({'R1': [a, a2, b], 'R2': [a, c3]}, p)], [('R1', 0)])
+        p['images']['dhashHammingThreshold'] = -1
+        self.assertEqual(screens.dropped_duplicates({'R1': [a, a2, b]}, p), [])
+
 
 class Contracts(unittest.TestCase):
     defaults = json.loads((HERE / 'bulk-mount-defaults.json').read_text())

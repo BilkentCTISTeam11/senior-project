@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -579,7 +580,7 @@ class Misc(WorldCase):
         self.assertGreaterEqual(value['dhash']['maxSafeThreshold'], self.w.policy['images']['dhashHammingThreshold'])
         self.assertEqual(sorted(value['ptSlugs']), ['TABLE'])
 
-    def calibrate_refs(self, mutate):
+    def calibrate_refs(self, mutate, dhashes=None, threshold=None):
         if not (self.w.base / 'control-v1/candidates-v1.jsonl').exists():
             self.w.select()
         control = self.w.base / 'control-v1'
@@ -597,7 +598,13 @@ class Misc(WorldCase):
         raw = b''.join(base.encode(r) for r in refs)
         (control / 'references-v1.jsonl').write_bytes(raw)
         (control / 'cv2-05f-policy.json').write_bytes(base.encode(self.w.policy))
-        bctx = runner.BaseCtx(self.w.base, self.w.tools_sha, execute=kit.FakeDocker(self.w), hooks=self.w.hooks(), policy=self.w.policy)
+        docker = kit.FakeDocker(self.w)
+        docker.dhash_override = {str(self.w.abo / 'out/img' / f'ref{n}-{k}.jpg'): h for (n, k), h in (dhashes or {}).items()}
+        policy = copy.deepcopy(self.w.policy)
+        if threshold is not None:
+            policy['images']['dhashHammingThreshold'] = threshold
+        (control / 'cv2-05f-policy.json').write_bytes(base.encode(policy))
+        bctx = runner.BaseCtx(self.w.base, self.w.tools_sha, execute=docker, hooks=self.w.hooks(), policy=policy)
         return runner.calibrate(bctx, control / 'references-v1.jsonl', kit.sha(raw), 'seed'), json.loads((control / 'calibration-v1.json').read_text())
 
     def test_calibration_dhash_ignores_byte_identical_and_sub_800_px_images(self):
@@ -614,6 +621,31 @@ class Misc(WorldCase):
             self.w.base.joinpath('calibration-work-v1').rename(self.w.base / 'calibration-work-old')
             os.remove(self.w.base / 'control-v1/calibration-v1.json')
             self.calibrate_refs(lambda refs: refs[0]['images'][0].pop('width'))
+
+    def test_calibration_is_record_level_a_re_encoded_pair_no_longer_fails_and_is_listed(self):
+        # 3 images; ref0-0 and ref0-1 are the same photo re-encoded (distance 0), ref0-2 differs: the pair-level rule failed here, the record-level rule passes
+        def mutate(refs):
+            refs[0]['images'].append(dict(refs[0]['images'][0], path=str(self.w.abo / 'out/img/ref0-2.jpg'), sha256=kit.sha(kit.jpeg('ref0-2'))))
+            (self.w.abo / 'out/img/ref0-2.jpg').write_bytes(kit.jpeg('ref0-2'))
+        out, value = self.calibrate_refs(mutate, dhashes={(0, 0): '0' * 16, (0, 1): '0' * 16, (0, 2): 'f' * 16}, threshold=4)
+        self.assertEqual(value['dhash']['criterion'], 'record_level_min_distinct')
+        self.assertEqual(value['dhash']['pairLevelMaxSafeThreshold'], -1)           # the old rule would have refused everything but -1
+        self.assertGreaterEqual(value['dhash']['maxSafeThreshold'], 4)
+        self.assertEqual(len(value['dhash']['droppedDuplicates']), 1)
+        dropped = value['dhash']['droppedDuplicates'][0]
+        self.assertEqual((dropped['record'], dropped['distance']), ('R0', 0))
+        self.assertNotEqual(dropped['sha256'], dropped['keptSha256'])
+
+    def test_calibration_steps_the_threshold_down_for_a_record_that_would_fall_below_two(self):
+        # R0 has two images 3 bits apart: distinct at threshold <= 2, one image from 3 on. The template value 4 must be refused, and 2 accepted
+        dh = {(0, 0): '0' * 16, (0, 1): '0' * 15 + '7'}
+        with self.assertRaisesRegex(ValueError, 'dhash_threshold_breaks_reference_record_largest_safe_2'):
+            self.calibrate_refs(lambda refs: None, dhashes=dh, threshold=4)
+        os.remove(self.w.base / 'control-v1/calibration-v1.json') if (self.w.base / 'control-v1/calibration-v1.json').exists() else None
+        shutil.rmtree(self.w.base / 'calibration-work-v1')
+        out, value = self.calibrate_refs(lambda refs: None, dhashes=dh, threshold=2)
+        self.assertEqual(value['dhash']['maxSafeThreshold'], 2)
+        self.assertEqual(value['dhash']['droppedDuplicates'], [])                    # nothing is dropped at 2
 
     def test_calibration_uses_its_own_min_informative_and_reports_verdict_coverage(self):
         out, value = self.calibrate_refs(lambda refs: None)

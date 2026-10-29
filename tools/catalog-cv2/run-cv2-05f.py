@@ -1180,13 +1180,16 @@ def _calibrate(bctx, references_path, references_sha, seed):
     args = [str(bctx.tools / 'front-features.mjs'), '--input', str(rows_file), '--output', str(out), '--worker-module', base.WORKER_MODULE, '--runtime-receipt', str(bctx.runtime)]
     run_c(bctx, 'node', args, work / 'work', [rows_file, bctx.runtime, *image_dirs, *sorted({str(Path(r['primary']['path']).parent) for r in refs_in})], stage='s1f', items=len(rows))
     results = {r['source_id']: r for r in rows_of(base.read(out / 'results.jsonl'))}
-    references, distance_sets, closest = [], [], None
+    references, distance_sets, closest, record_images = [], [], None, {}
     for r in refs_in:
         entry = results['ref-' + r['id']]
         need(entry['status'] == 'features_ready', 'reference_features_failed')
         features = strict(base.read(out / f'ref-{r["id"]}.front-features.json'))
         references.append(dict(id=r['id'], category=r['category'], family=r.get('family'), c=features['c'], ext=r['ext'], pt=r.get('pt')))
         hashes = strict(base.read(out / f'ref-{r["id"]}.image-hashes.json'))['images']
+        by_sha = {h['sha256']: h['dhash'] for h in hashes}
+        need(all(i['sha256'] in by_sha for i in r['images']), 'reference_image_hash_missing')
+        record_images[r['id']] = [dict(sha256=i['sha256'], dhash=by_sha[i['sha256']], width=i['width'], height=i['height']) for i in r['images']]
         distances = [screens.hamming(x['dhash'], y['dhash']) for n, x in enumerate(hashes) for y in hashes[n + 1:]]
         distance_sets.append(distances)
         if distances and (closest is None or min(distances) < closest['distance']):
@@ -1194,8 +1197,13 @@ def _calibrate(bctx, references_path, references_sha, seed):
     table = screens.consensus_table([], references, policy, policy['frontScreen']['calibrationMinInformative'])
     control = screens.shuffled_sign_control(references, [], policy, seed, table=table)
     flag = screens.reference_flag_rate(references, table, policy)
-    safe_threshold = screens.max_safe_dhash_threshold(distance_sets, policy['images']['dhashHammingCap'])
-    need(policy['images']['dhashHammingThreshold'] <= safe_threshold, 'dhash_threshold_merges_reference_images')
+    # Record-level criterion (owner/coordinator decision 2026-10-29, the semantics S5 applies): the threshold is safe when every reference record keeps at least
+    # minDistinct perceptually distinct images. Pair-level safety (every PAIR distinct) is reported but is not required: five reference records hold the same photo re-encoded.
+    cap = policy['images']['dhashHammingCap']
+    pair_safe = screens.max_safe_dhash_threshold(distance_sets, cap)
+    safe_threshold = screens.record_level_safe_threshold(list(record_images.values()), policy, cap)
+    need(policy['images']['dhashHammingThreshold'] <= safe_threshold, f'dhash_threshold_breaks_reference_record_largest_safe_{safe_threshold}')
+    duplicates = screens.dropped_duplicates(record_images, policy)
     pt = {}
     for r in references:
         if r.get('pt'):
@@ -1203,7 +1211,8 @@ def _calibrate(bctx, references_path, references_sha, seed):
             pt[r['pt']][r['category']] += 1
     coverage = dict(categories=len(table), withVerdict=sum(1 for t in table.values() if t['consensus']), referencesInVerdictCategories=sum(t['models'] for t in table.values() if t['consensus']))
     value = dict(schema='keyif.cv2-05f-calibration/1', version=contracts.FEATURE_VERSION, seed=seed, references=references, table=table, coverage=coverage, shuffledSignControl=control, referenceFlagRate=flag,
-                 ptSlugs=pt, dhash=dict(maxSafeThreshold=safe_threshold, policyThreshold=policy['images']['dhashHammingThreshold'], pairs=sum(len(d) for d in distance_sets), closestPair=closest, excludedImages=excluded_images),
+                 ptSlugs=pt, dhash=dict(criterion='record_level_min_distinct', maxSafeThreshold=safe_threshold, pairLevelMaxSafeThreshold=pair_safe, policyThreshold=policy['images']['dhashHammingThreshold'], pairs=sum(len(d) for d in distance_sets), closestPair=closest, excludedImages=excluded_images,
+                           droppedDuplicates=duplicates),
                  note='reference-only; consensus on the candidate pool is recomputed at S5; the control tests the rule on injected flips, not real flips')
     base.new_file(bctx.control_dir / 'calibration-v1.json', encode(value))
     return dict(references=len(references), coverage=coverage, control=control, referenceFlagRate=flag, dhash=value['dhash'], sha256=digest(base.read(bctx.control_dir / 'calibration-v1.json')))
