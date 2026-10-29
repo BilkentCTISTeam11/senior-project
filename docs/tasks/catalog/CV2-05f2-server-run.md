@@ -42,3 +42,22 @@ live-deploy builds created today (`f63e42ff2bc5` 07:33Z, `0a42671919f9` 07:08Z, 
 (a hardened older deploy build, module `/app/worker/dist/glb.js` sha `0efd1ec8...b5a9`) was most likely removed by a deploy-time image cleanup. All six pinned A tools and `run-cv2-05a7.py` pin this image
 id (`keyif-a01-runtime.json` carries `imageId`); `front-features.mjs` has the same PIN. M7's `glb.ts` change (sha `9743a3cb...`) means a current deploy image is not interchangeable with `0efd1ec8...`.
 No container was started, no image was pulled or built, nothing was written outside `~/catalog-assets/cv2-05f-incoming-v1/`. The run stops here for an owner/architect decision.
+
+## Re-pin check requested by the coordinator (2026-10-29): `renoda/api:7f7b5ede87c6`
+
+Throwaway containers only (`docker run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges ... --entrypoint sha256sum|node`), no compose service touched, no tag added, nothing pulled or built.
+Script `imgcheck.sh` (read-only), log in `~/catalog-assets/cv2-05f-incoming-v1/logs/imgcheck.log`.
+
+| item | pinned (05a7/05f, A's runtime receipt) | `renoda/api:7f7b5ede87c6` (id `sha256:bda129d2...3855`, revision label `7f7b5ede87c6`, created 2026-10-29 05:57Z) |
+|---|---|---|
+| `/app/worker/dist/glb.js` sha256 | `0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9` | **`b87cb5404694948394760844624c64a01e9a941bd73d36b9dd4700b3e21f411b` (DIFFERS)** |
+| export list of glb.js | buildMobileDerivative, buildParametricBox, computeBounds, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb | same 9 names (equal) |
+
+Read-only side check of the other two live images (same method): `renoda/api:0a42671919f9` and `renoda/api:f63e42ff2bc5` both have glb.js sha `9743a3cbcb87cc2fcfeeed37baa1148f6a131ace53130586b08095e7cc4379e8` (the M7 build named in INTEG-NEXT-validation), also different.
+A's runtime receipt on the server (`a03-20261023/tools-reviewed-e3/keyif-a01-runtime.json`) names the original image as `imageTag: renoda/api:e1190a9fed86`, id `sha256:84202a62...`; that tag no longer exists on the server.
+
+### STOP 2: no existing image matches the pinned module hash
+
+Per the coordinator rule (any hash differs: stop and report, do not rebuild) the run stops. No re-pin commit was made, no image was tagged, R1b/C/P did not run.
+Where the old id is pinned if a re-pin is later decided: `front-features.mjs` `PIN.imageId`/`workerSha256` (listed tool), `run-cv2-05a7.py` lines 23 and 26 (`WORKER`, `WORKER_SHA`, listed tool and bytes pinned as `BASE05A7_SHA` in `run-cv2-05f.py`),
+`keyif-a01-runtime.json` (A-owned, server only, listed tool pin `5a1d3857...`, fields `imageId`, `workerSha256`), `fit-explicit-scale.mjs:236`, `stage-cv2-05a7c.py:36` and `test_explicit_scale.mjs:364` (05a7 tools, not in the 05f list), and `cv2-05f-tools.sha256`.
