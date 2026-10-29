@@ -6,4 +6,4 @@
  * - `family-read@1` (05v-2a): cards, detail, lazy family route and editor batch carry the family contract.
  * - `family-collapse@1` (05v-2b): listings, home, vendor page and counts show one card per family.
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1'];

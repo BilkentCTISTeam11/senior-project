@@ -7,7 +7,8 @@ describe('CATALOG_CAPABILITIES', () => {
     for (const key of CATALOG_CAPABILITIES) expect(key).toMatch(/^[a-z][a-z0-9-]*@[1-9][0-9]*$/);
   });
 
-  it('reports the family read contract of 05v-2a', () => {
+  it('reports the family read contract of 05v-2a and the one-card-per-family collapse of 05v-2b', () => {
     expect(CATALOG_CAPABILITIES).toContain('family-read@1');
+    expect(CATALOG_CAPABILITIES).toContain('family-collapse@1');
   });
 });

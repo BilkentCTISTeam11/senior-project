@@ -127,8 +127,11 @@ describe('product family read contract (CV2-05v-2a)', () => {
 
   describe('cards', () => {
     let a1: Json;
+    // After the 2b collapse a listing shows one member per family: a price window of exactly one member selects it as the card.
+    const priceOf: Record<string, number> = { a3: 150, a5: 130 };
     const card = async (query: string, key: string): Promise<Json> => {
-      const res = await get(`/products?category=${categorySlug}&pageSize=60${query}`).expect(200);
+      const only = priceOf[key] !== undefined ? `&priceMin=${priceOf[key]}&priceMax=${priceOf[key]}` : '';
+      const res = await get(`/products?category=${categorySlug}&pageSize=60${query}${only}`).expect(200);
       const found = (res.body.items as Json[]).find((c) => c.id === ids[key]);
       expect(found, `card ${key} is listed`).toBeDefined();
       return found!;

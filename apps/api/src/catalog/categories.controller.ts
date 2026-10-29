@@ -5,6 +5,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { CategoryResponse } from './dto/category.response';
 import { PrismaService } from '../prisma/prisma.service';
+import { categoryGroupCounts } from './product-families.query';
 
 export interface CategoryNode {
   id: string;
@@ -32,11 +33,8 @@ export class CategoriesController {
   async tree(): Promise<CategoryNode[]> {
     const [allRows, counts] = await Promise.all([
       this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
-      this.prisma.product.groupBy({
-        by: ['categoryId'],
-        where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
-        _count: { _all: true },
-      }),
+      // CV2-05v-2b: standalone products per category plus the distinct families present in each (a node counts cards, not rows).
+      categoryGroupCounts(this.prisma),
     ]);
     const byId = new Map(allRows.map((r) => [r.id, r]));
     const children = new Map<string, string[]>();
@@ -73,10 +71,9 @@ export class CategoriesController {
       }
       return Object.values(RoomType).filter((tag) => tags.has(tag));
     };
-    const countBy = new Map(counts.map((c) => [c.categoryId, c._count._all]));
     const nodes = new Map<string, CategoryNode>();
     for (const r of rows) {
-      nodes.set(r.id, { id: r.id, name: r.name, nameEn: r.nameEn, slug: r.slug, depth: r.depth, productCount: countBy.get(r.id) ?? 0, roomTypes: effective(r.id), children: [] });
+      nodes.set(r.id, { id: r.id, name: r.name, nameEn: r.nameEn, slug: r.slug, depth: r.depth, productCount: counts.singles.get(r.id) ?? 0, roomTypes: effective(r.id), children: [] });
     }
     const roots: CategoryNode[] = [];
     for (const r of rows) {
@@ -84,10 +81,18 @@ export class CategoriesController {
       if (r.parentId && nodes.has(r.parentId)) nodes.get(r.parentId)!.children.push(node);
       else roots.push(node);
     }
-    // Roll counts up so a parent chip shows everything beneath it.
-    const rollUp = (n: CategoryNode): number => {
-      n.productCount += n.children.reduce((sum, c) => sum + rollUp(c), 0);
-      return n.productCount;
+    // Roll counts up so a parent chip shows everything beneath it: standalone products add up, families are a set union so a
+    // family split across leaves counts once at the parent (never the sum of the children).
+    const rollUp = (n: CategoryNode): { singles: number; families: Set<string> } => {
+      let singles = n.productCount;
+      const families = new Set(counts.families.get(n.id));
+      for (const child of n.children) {
+        const below = rollUp(child);
+        singles += below.singles;
+        for (const familyId of below.families) families.add(familyId);
+      }
+      n.productCount = singles + families.size;
+      return { singles, families };
     };
     roots.forEach(rollUp);
     return roots;

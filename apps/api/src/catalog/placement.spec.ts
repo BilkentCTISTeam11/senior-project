@@ -104,7 +104,6 @@ describe('placement product responses and SQL filters', () => {
       },
     });
     expect(batch[0]).toMatchObject(fields);
-    prisma.product.findMany.mockResolvedValueOnce([]);
     const detail = await service.detailBySlug('tv');
     expect(detail).toMatchObject(fields);
     expect(prisma.product.findFirst.mock.calls[0]?.[0]).toMatchObject({
@@ -133,7 +132,6 @@ describe('placement product responses and SQL filters', () => {
     prisma.product.findFirst.mockResolvedValue(product as never);
     expect((await service.cardsByIds(['tv']))[0]?.carriesItems).toBe(false);
     expect((await service.editorBatch(['tv']))[0]?.carriesItems).toBe(false);
-    prisma.product.findMany.mockResolvedValueOnce([]);
     expect((await service.detailBySlug('tv')).carriesItems).toBe(false);
   });
 

@@ -65,9 +65,9 @@ describe('metadata/public selection boundaries', () => {
   it('retains an approved map vendor without products when no category is requested', async () => {
     const findMany = vi.fn(async ({ where }) => where.vendor.products ? [] : [{
       id: 'location', name: 'Store', address: 'Address', city: 'City', latitude: 1, longitude: 2,
-      vendor: { id: 'vendor', slug: 'vendor', companyName: 'Empty vendor', _count: { products: 0 } },
+      vendor: { id: 'vendor', slug: 'vendor', companyName: 'Empty vendor' },
     }]);
-    const controller = new VendorsPublicController(orm({ storeLocation: { findMany } }), {} as ProductsService);
+    const controller = new VendorsPublicController(orm({ storeLocation: { findMany }, $queryRaw: vi.fn().mockResolvedValue([]) }), {} as ProductsService);
     expect((await controller.locations()).map(p => p.vendor.productCount)).toEqual([0]);
     expect(await controller.locations(undefined, 'category')).toEqual([]);
   });

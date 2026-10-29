@@ -2,6 +2,7 @@ import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { ConflictException, Logger } from '@nestjs/common';
 import { Prisma, type AnchorType } from '../generated/prisma/client';
 import { type PrismaService } from '../prisma/prisma.service';
+import { ProductSort } from './dto/product-query.dto';
 import { hasRequiredPlacement, isObjectProduct } from './object-product';
 import { PLACEMENT_CATEGORY_SELECT } from './placement';
 import {
@@ -14,7 +15,7 @@ import {
   isPickerMember,
   type FamilyAxisName,
 } from './product-families';
-import { PUBLIC_PRODUCT_INPUT, publicWhere } from './public-where';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE, publicWhere } from './public-where';
 
 /** The only Prisma surface the preflight needs; satisfied by PrismaService and by a transaction client. */
 export type ProductFamilyDb = Pick<Prisma.TransactionClient, 'productFamilyMember'>;
@@ -354,3 +355,192 @@ export async function editorFamilyInfo(db: FamilyReadDb, ids: readonly string[])
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// CV2-05v-2b: one card per family
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** `m.product_id IS NULL OR picker(m.axis)`: a standalone product or a picker member; a non-picker member is never a card. */
+const CARD_MEMBER_FILTER = Prisma.sql`(m.product_id IS NULL OR ${pickerAxisSql('m.axis')})`;
+
+/** Grouping id of a product row: its family, else the product itself. */
+const GID = Prisma.sql`coalesce(m.family_id, p.id)`;
+
+export interface CollapseOptions {
+  /** The finished list predicate over `p` and `v` (PUBLIC_WHERE included). */
+  where: Prisma.Sql;
+  sort: ProductSort;
+  /** The trimmed search query, when one is set. */
+  query?: string;
+  limit: number;
+  offset: number;
+}
+
+/**
+ * Ids of one page of the collapsed listing (spec 4.5). Filters run per member first; the result is then reduced to one
+ * representative per `gid = coalesce(family_id, product id)` and ordered by the representative's own columns (`newest` by
+ * the family age instead). Every ordering ends in the member id, so OFFSET paging is stable. With no family rows every group
+ * is one product and the order equals the pre-family listing exactly.
+ */
+export function collapsedIdsSql(o: CollapseOptions): Prisma.Sql {
+  const ranked = o.sort === ProductSort.RELEVANCE && !!o.query;
+  const newest = o.sort === ProductSort.NEWEST;
+  const rankColumn = ranked ? Prisma.sql`, ts_rank_cd(p."searchVector", keyif_search_query(${o.query}))::float8 AS rank` : Prisma.empty;
+  const ageColumn = newest ? Prisma.sql`, coalesce(fa.family_created_at, p.created_at) AS family_created_at` : Prisma.empty;
+  const ageJoin = newest
+    ? Prisma.sql`LEFT JOIN (
+        SELECT m2.family_id, min(p2.created_at) AS family_created_at
+          FROM product_family_members m2 JOIN products p2 ON p2.id = m2.product_id JOIN vendor_profiles v2 ON v2.id = p2.vendor_id
+         WHERE ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} GROUP BY m2.family_id) fa ON fa.family_id = m.family_id`
+    : Prisma.empty;
+  const defaultFirst = Prisma.sql`is_default DESC, member_order ASC, id ASC`;
+  const repOrder =
+    o.sort === ProductSort.PRICE_ASC
+      ? Prisma.sql`price ASC, ${defaultFirst}`
+      : o.sort === ProductSort.PRICE_DESC
+        ? Prisma.sql`price DESC, ${defaultFirst}`
+        : ranked
+          ? Prisma.sql`rank DESC, ${defaultFirst}`
+          : defaultFirst;
+  const finalOrder =
+    o.sort === ProductSort.PRICE_ASC
+      ? Prisma.sql`price ASC, created_at DESC, id ASC`
+      : o.sort === ProductSort.PRICE_DESC
+        ? Prisma.sql`price DESC, created_at DESC, id ASC`
+        : newest
+          ? Prisma.sql`family_created_at DESC, gid ASC, id ASC`
+          : ranked
+            ? Prisma.sql`rank DESC, created_at DESC, id ASC`
+            : Prisma.sql`place_count DESC, view_count DESC, created_at DESC, id ASC`;
+  return Prisma.sql`
+    WITH matched AS (
+      SELECT p.id, ${GID} AS gid, coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order,
+             p.price, p.created_at, p.place_count, p.view_count${rankColumn}${ageColumn}
+        FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        LEFT JOIN product_family_members m ON m.product_id = p.id
+        ${ageJoin}
+       WHERE ${o.where} AND ${CARD_MEMBER_FILTER}
+    ), reps AS (
+      SELECT DISTINCT ON (gid) * FROM matched ORDER BY gid, ${repOrder}
+    )
+    SELECT id FROM reps ORDER BY ${finalOrder} LIMIT ${o.limit} OFFSET ${o.offset}`;
+}
+
+/** `total` of the collapsed listing: distinct groups among the members that match. */
+export function collapsedCountSql(where: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`
+    SELECT count(DISTINCT ${GID})::bigint AS count
+      FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+      LEFT JOIN product_family_members m ON m.product_id = p.id
+     WHERE ${where} AND ${CARD_MEMBER_FILTER}`;
+}
+
+export interface FamilyAgeOptions {
+  /** Extra predicate over `p` (vendor page: `p.vendor_id = ...`). */
+  extra?: Prisma.Sql;
+  /** Only groups whose family age (min created_at over all visible members) is at or after this instant (home NEW_ARRIVALS). */
+  since?: Date;
+  limit: number;
+}
+
+/**
+ * Representative ids of the newest groups by FAMILY age = min(created_at) over every visible picker member of the family
+ * (attaching fresh siblings to an old anchor never makes the family new). The representative is the default member.
+ * Ordered by age, group id, member id.
+ */
+export function newestGroupsSql(o: FamilyAgeOptions): Prisma.Sql {
+  const extra = o.extra ?? Prisma.sql`TRUE`;
+  if (o.since) {
+    // Windowed: a group is in the window only when ALL its visible members are, so start from the recent products and
+    // drop the groups that have an older visible member (the common case stays an index range scan on created_at).
+    const since = o.since.toISOString();
+    return Prisma.sql`
+      WITH recent AS (
+        SELECT p.id, ${GID} AS gid, p.created_at, coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order
+          FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+          LEFT JOIN product_family_members m ON m.product_id = p.id
+         WHERE ${PUBLIC_WHERE} AND ${extra} AND p.created_at >= ${since}::timestamp AND ${CARD_MEMBER_FILTER}
+           AND (m.family_id IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM product_family_members m2 JOIN products p2 ON p2.id = m2.product_id JOIN vendor_profiles v2 ON v2.id = p2.vendor_id
+                  WHERE m2.family_id = m.family_id AND ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} AND p2.created_at < ${since}::timestamp))
+      ), aged AS (
+        SELECT gid, min(created_at) AS family_created_at FROM recent GROUP BY gid
+      ), reps AS (
+        SELECT DISTINCT ON (gid) gid, id FROM recent ORDER BY gid, is_default DESC, member_order ASC, id ASC
+      )
+      SELECT reps.id FROM reps JOIN aged ON aged.gid = reps.gid ORDER BY aged.family_created_at DESC, reps.gid ASC, reps.id ASC LIMIT ${o.limit}`;
+  }
+  return Prisma.sql`
+    WITH visible AS (
+      SELECT p.id, ${GID} AS gid, p.created_at, coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order
+        FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        LEFT JOIN product_family_members m ON m.product_id = p.id
+       WHERE ${PUBLIC_WHERE} AND ${extra} AND ${CARD_MEMBER_FILTER}
+    ), aged AS (
+      SELECT gid, min(created_at) AS family_created_at FROM visible GROUP BY gid
+    ), reps AS (
+      SELECT DISTINCT ON (gid) gid, id FROM visible ORDER BY gid, is_default DESC, member_order ASC, id ASC
+    )
+    SELECT reps.id FROM reps JOIN aged ON aged.gid = reps.gid ORDER BY aged.family_created_at DESC, reps.gid ASC, reps.id ASC LIMIT ${o.limit}`;
+}
+
+/** Ids of the newest groups (see `newestGroupsSql`), in order. */
+export async function newestGroupIds(db: FamilyReadDb, o: FamilyAgeOptions): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>(newestGroupsSql(o));
+  return rows.map((r) => r.id);
+}
+
+/** "Other from vendor": the vendor's most placed groups, one representative each, excluding the given product's own family. */
+export async function otherFromVendorIds(db: FamilyReadDb, vendorId: string, productId: string, limit: number): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+    WITH own AS (SELECT coalesce((SELECT family_id FROM product_family_members WHERE product_id = ${productId}), ${productId}) AS gid),
+    visible AS (
+      SELECT p.id, ${GID} AS gid, p.place_count, coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order
+        FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        LEFT JOIN product_family_members m ON m.product_id = p.id
+       WHERE ${PUBLIC_WHERE} AND p.vendor_id = ${vendorId} AND ${CARD_MEMBER_FILTER}
+         AND ${GID} <> (SELECT gid FROM own)
+    ), reps AS (
+      SELECT DISTINCT ON (gid) * FROM visible ORDER BY gid, is_default DESC, member_order ASC, id ASC
+    )
+    SELECT id FROM reps ORDER BY place_count DESC, id ASC LIMIT ${limit}`);
+  return rows.map((r) => r.id);
+}
+
+/** Distinct card groups of each vendor's visible products (vendor page and map `productCount`), independent of any card limit. */
+export async function groupCountByVendor(db: FamilyReadDb, vendorIds: readonly string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (vendorIds.length === 0) return out;
+  const rows = await db.$queryRaw<{ vendorId: string; count: bigint }[]>(Prisma.sql`
+    SELECT p.vendor_id AS "vendorId", count(DISTINCT ${GID})::bigint AS count
+      FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+      LEFT JOIN product_family_members m ON m.product_id = p.id
+     WHERE ${PUBLIC_WHERE} AND p.vendor_id = ANY(${[...vendorIds]}::text[]) AND ${CARD_MEMBER_FILTER}
+     GROUP BY p.vendor_id`);
+  for (const r of rows) out.set(r.vendorId, Number(r.count));
+  return out;
+}
+
+/**
+ * Category tree inputs: standalone products counted per category, and the distinct family groups present in each category.
+ * A node's count is the standalone products of its subtree plus the UNION of its subtree's family sets (a family split across
+ * leaves counts once at the parent), computed by the caller.
+ */
+export async function categoryGroupCounts(db: FamilyReadDb): Promise<{ singles: Map<string, number>; families: Map<string, string[]> }> {
+  const [singleRows, familyRows] = await Promise.all([
+    db.$queryRaw<{ categoryId: string; count: bigint }[]>(Prisma.sql`
+      SELECT p.category_id AS "categoryId", count(*)::bigint AS count
+        FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        LEFT JOIN product_family_members m ON m.product_id = p.id
+       WHERE ${PUBLIC_WHERE} AND m.product_id IS NULL GROUP BY p.category_id`),
+    db.$queryRaw<{ categoryId: string; familyId: string }[]>(Prisma.sql`
+      SELECT DISTINCT p.category_id AS "categoryId", m.family_id AS "familyId"
+        FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        JOIN product_family_members m ON m.product_id = p.id
+       WHERE ${PUBLIC_WHERE} AND ${pickerAxisSql('m.axis')}`),
+  ]);
+  const singles = new Map(singleRows.map((r) => [r.categoryId, Number(r.count)]));
+  const families = new Map<string, string[]>();
+  for (const r of familyRows) families.set(r.categoryId, [...(families.get(r.categoryId) ?? []), r.familyId]);
+  return { singles, families };
+}

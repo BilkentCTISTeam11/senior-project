@@ -6,7 +6,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
-import { type ProductCardFamily, editorFamilyInfo, familiesForCards, familyForDetail, familyForProductId } from './product-families.query';
+import {
+  type ProductCardFamily,
+  collapsedCountSql,
+  collapsedIdsSql,
+  editorFamilyInfo,
+  familiesForCards,
+  familyForDetail,
+  familyForProductId,
+  otherFromVendorIds,
+} from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { assembleRecess, currentValidatedAssetOf } from './recess';
 
@@ -123,25 +132,12 @@ export class ProductsService {
 
     const where = Prisma.join(conditions, ' AND ');
     const sort = q.sort ?? ProductSort.RELEVANCE;
-    // `p.id` closes every ordering: seeded/imported rows share created_at and place/view counts, and
-    // without a total order OFFSET paging returns some rows twice and never reaches others.
-    const orderBy =
-      sort === ProductSort.PRICE_ASC
-        ? Prisma.sql`p.price ASC, p.created_at DESC, p.id ASC`
-        : sort === ProductSort.PRICE_DESC
-          ? Prisma.sql`p.price DESC, p.created_at DESC, p.id ASC`
-          : sort === ProductSort.NEWEST
-            ? Prisma.sql`p.created_at DESC, p.id ASC`
-            : query
-              ? Prisma.sql`ts_rank_cd(p."searchVector", keyif_search_query(${query})) DESC, p.created_at DESC, p.id ASC`
-              : Prisma.sql`p.place_count DESC, p.view_count DESC, p.created_at DESC, p.id ASC`;
 
     const [idRows, countRows, facetRows] = await Promise.all([
-      this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
-        SELECT p.id FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
-        WHERE ${where} ORDER BY ${orderBy} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
-      this.prisma.$queryRaw<{ count: bigint }[]>(Prisma.sql`
-        SELECT count(*)::bigint AS count FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id WHERE ${where}`),
+      // CV2-05v-2b: filters run per member, then the page is one representative per family (collapsedIdsSql orders it; every order
+      // ends in the member id so OFFSET paging is stable) and `total` counts families once.
+      this.prisma.$queryRaw<{ id: string }[]>(collapsedIdsSql({ where, sort, query, limit: pageSize, offset: (page - 1) * pageSize })),
+      this.prisma.$queryRaw<{ count: bigint }[]>(collapsedCountSql(where)),
       this.prisma.$queryRaw<
         { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]
       >(Prisma.sql`
@@ -443,13 +439,9 @@ export class ProductsService {
     });
     if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
-    const others = await this.prisma.product.findMany({
-      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
-      orderBy: { placeCount: 'desc' },
-      take: 6,
-      select: { id: true },
-    });
-    const [otherCards, family] = await Promise.all([others.length ? this.cardsByIds(others.map((o) => o.id)) : [], familyForDetail(this.prisma, p.id)]);
+    // CV2-05v-2b: one card per family, never the product's own family.
+    const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
+    const [otherCards, family] = await Promise.all([others.length ? this.cardsByIds(others) : [], familyForDetail(this.prisma, p.id)]);
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
     void this.prisma.product
