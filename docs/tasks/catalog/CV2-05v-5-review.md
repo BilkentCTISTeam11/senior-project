@@ -101,3 +101,39 @@ Spec section 8: "prefer the name tail". Code: `COLOUR_SOURCE_ORDER = ['listing',
 ## 4. Before 05v-6b freezes `variant-labels-r1.json`
 
 Fix F1, F2, F3, F4 (small), answer F5, re-run the coverage report (numbers will change slightly) and update `CV2-05v-5-validation.md`. The remaining points are optional.
+
+## Verification of the fixes (2cb7a9a)
+
+Date 2026-10-29. Re-run on `2cb7a9a`: package build 0 errors; `catalog-manifest` 383 passed (4 skipped); `@keyif/api` unit 500 passed (49 files); typecheck (catalog-manifest, api) and
+`pnpm lint` clean. The `Something went wrong on our side` line in the api test output is an expected logged error of a passing spec. Probes on the rebuilt `dist/variant-labels.cjs`:
+
+| finding | result |
+|---|---|
+| F1 size word boundary | FIXED. `Set 2 Ink Blue`, `Cushion 3 Individual`, `Rug 5 inside` give no size; `24 in`, `30 in.`, `12 IN`, `55 inch`, `120cm`, `8x10 ft`, `5' 3"` and `16" x 20"` still parse. |
+| F2 slug | FIXED. `Kırmızı` gives `modern-sofa-kirmizi-...`, `Açık gri · Yün` gives `acik-gri-yun`, `Kırık beyaz` gives `kirik-beyaz`; `seedSlug` is untouched (and the test pins `seedSlug('Kırmızı')` = `k-rm-z`, so the 267 seeded slugs cannot move). |
+| F3 duplicate label | FIXED. `slate brown` is `Kahve-gri`; a colour's key is now its label, and a `dark|light` modifier that yields the label of an explicit entry returns that entry (`dark medium grey` gives `Koyu gri`). The probe family `Blue, Dark Brown, Slate Brown` gives `Mavi, Koyu kahverengi, Kahve-gri`. Uniqueness tests cover colour, material (TR and EN) and mount labels. |
+| F4 price | FIXED. `band` is required and validated (`price_band_invalid` for missing, below 1, inverted); 40 TL at half area gives 100 with band 100-900 and 50 with band 1-900; the result is never below one step. |
+| F5 colour order | RESOLVED by amending the spec (rev 3a, "coordinator instruction") and the validation record; the code is unchanged. The origin of that instruction is the coordinator, not the owner; acceptable, but the owner should see the sentence at gate G-L. |
+| parity test | FIXED (compares `FAMILY_PICKER_AXES`). |
+| duplicate parts | FIXED (`Ahşap` once; `Keten rengi · Keten` stays, two different words). |
+| Turkish casing | FIXED (`İnci`, `Koyu inci`, no combining dot test). |
+| doc comment | FIXED. |
+
+The coverage numbers were re-measured by the implementer (67 families, 130 chip members, 4 held families); I did not re-run the report (it needs the private inputs).
+
+### Mount phrase for a photo chip: separate field or label?
+
+Judgement: acceptable for this pure layer, but only as a recorded decision for 05v-6b, not as the final answer.
+
+- Why the label cannot simply carry it today: `Seçenek n` is a contract. `isOrdinalLabel` in the API (and the UI chip detection that depends on it) is a strict `^Seçenek [1-9][0-9]*$`; the label also becomes the sibling's public name tail and its slug. A label such as `Seçenek 3 · Duvara monte` would stop being recognised as a chip until the API regex, the parity test and the UI are changed together.
+- Why the field alone is not enough: `product_family_members` has no column for it, so after the importer writes the member the phrase is gone from everything the public sees (it survives only in the private `notes` of the plan). The owner's answer Q9 says the LABEL gets the mount phrase; for word-labelled members that is met, for a chip member it is not.
+- Why it is not blocking: the bulk pipeline gives one mount per category, so today no family mixes mounts (0 in the real report); a mount-differing sibling that is also a chip needs two coincidences. The probe shows the case behaves (`Seçenek 1`, `Seçenek 2`, both with `mountPhrase = Duvara monte`, distinct photos).
+- Required follow-up (put it in the 6b spec): choose one of (a) extend the ordinal label to `Seçenek n · <mount phrase>` and make `isOrdinalLabel` (API), the parity test and the UI accept that suffix, or (b) have the planner treat "chip and mount-differing" as a hold with a clear note until (a) exists. I recommend (a): the owner asked for it in the label, and it is a one-regex change with the label still under 40 characters.
+
+### One small regression (non-blocking)
+
+A letter unit directly followed by the separator `x` is no longer read: `Panel 10cmx20cm` now gives `20 cm` (before the fix `10 × 20 cm`). The implementer's test pins `7 cmx` as "not a size" on purpose, but `cmx`/`inx` followed by a digit is a dimension chain. Using `(?![a-wyz])` instead of `(?![a-z])` after the letter units (so `x` may follow) keeps `Ink`, `Individual`, `inside` rejected and restores `10cmx20cm`; add the test. Rare in ABO names (they write `30 cm x 40 cm`), so I would not hold the merge for it.
+
+### Verdict
+
+APPROVE (05v-1b and the fixed 05v-5). Carry two items into 05v-6b: the chip-plus-mount label decision above, and the optional `cmx` boundary tweak.
