@@ -12,6 +12,7 @@ import { AiUsageService } from './ai-usage.service';
 import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
 import { inlineLayoutRunner, ProposalPipeline } from './propose/pipeline';
+import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
 import { StyleVocabularyService } from './propose/style-vocabulary.service';
@@ -23,7 +24,7 @@ import { RoomDraftService } from './room-draft/room-draft.service';
   controllers: [AiProposeController, RoomDraftController],
   providers: [
     AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
-    StyleVocabularyService, AiProposeService, RoomDraftService,
+    StyleVocabularyService, AiProposeService, AiAlternativesService, RoomDraftService,
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
     {
       provide: ProposalPipeline,

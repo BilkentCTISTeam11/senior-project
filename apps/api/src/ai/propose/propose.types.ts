@@ -18,6 +18,16 @@ export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 
 const LAYERS = ['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW', 'LIGHTING', 'APPLIANCE', 'TEXTILE', 'FURNITURE'] as const;
 
+/** Where a slot's finish goes. Optional on every slot: receipts stored before AI-06 have no `target`. */
+const SlotTargetSchema = z.object({
+  surfaceTarget: z.enum(['FLOOR', 'WALL', 'CEILING']).optional(),
+  /** Set for an accent-wall slot; absent for the default wall. */
+  accentWallIndex: z.number().int().min(0).optional(),
+  /** Set for DOOR / WINDOW slots. */
+  openingId: z.string().min(1).optional(),
+}).strict();
+export type SlotTarget = z.infer<typeof SlotTargetSchema>;
+
 const CostSummarySchema = z.object({
   currency: z.string(),
   surfaceLines: z.array(z.record(z.string(), z.unknown())),
@@ -47,6 +57,7 @@ export const ProposalResponseSchema = z.object({
     slotId: z.string(), layer: z.enum(LAYERS), category: z.string(), status: z.enum(['PLACED', 'PICKED', 'FINISH', 'UNPLACED']),
     productId: z.string().nullable(), variantId: z.string().nullable(), itemIds: z.array(z.string()), unitPrice: z.number().nullable(),
     rationale: z.object({ reason: z.enum(RATIONALE_REASONS), note: z.string().nullable() }).strict().nullable(),
+    target: SlotTargetSchema.optional(),
   }).strict()),
   unplaced: z.array(z.object({
     slotId: z.string(), itemId: z.string().nullable(), category: z.string(), reason: z.enum(UNPLACED_CODES), issueCodes: z.array(z.string()),

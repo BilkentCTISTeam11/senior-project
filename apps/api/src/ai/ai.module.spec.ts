@@ -23,6 +23,7 @@ import { AiUsageService } from './ai-usage.service';
 import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
 import { ProposalPipeline } from './propose/pipeline';
+import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
 import { StyleVocabularyService } from './propose/style-vocabulary.service';
@@ -92,7 +93,7 @@ describe('AiModule dependency graph (S6)', () => {
   it('resolves the propose service, its pipeline and every provider it needs', () => {
     for (const token of [
       AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService,
-      StyleVocabularyService, RoomDraftService,
+      StyleVocabularyService, RoomDraftService, AiAlternativesService,
     ]) {
       expect(moduleRef.get(token, { strict: false }), String(token)).toBeDefined();
     }

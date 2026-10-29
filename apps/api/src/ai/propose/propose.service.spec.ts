@@ -91,6 +91,23 @@ describe('AiProposeService.propose', () => {
     expect(again.entitlements.assertUser).not.toHaveBeenCalled();
   });
 
+  it('S1: a receipt stored before slots[].target (no target key) still replays; a stored target is returned as is', async () => {
+    const first = make({ run: async () => ({
+      ...core(),
+      slots: [
+        { slotId: 's1', layer: 'FLOOR', category: 'parke', status: 'FINISH', productId: uuid(5), variantId: null, itemIds: [], unitPrice: 380, rationale: null },
+        { slotId: 's2', layer: 'WALL', category: 'boya', status: 'FINISH', productId: uuid(6), variantId: null, itemIds: [], unitPrice: 250, rationale: null, target: { surfaceTarget: 'WALL', accentWallIndex: 1 } },
+      ],
+    }) });
+    await first.service.propose('u1', designId, dto());
+    const again = make({ receipt: () => first.receipts[0] });
+    const out = await again.service.propose('u1', designId, dto());
+    expect(out.replayed).toBe(true);
+    expect('target' in out.slots[0]!).toBe(false);
+    expect(out.slots[1]!.target).toEqual({ surfaceTarget: 'WALL', accentWallIndex: 1 });
+    expect(again.pipeline.run).not.toHaveBeenCalled();
+  });
+
   it('a new key with a stale baseVersion is VERSION_CONFLICT with zero spend; the same key with another body is the entitlement 409', async () => {
     const h = make({ design: { version: 5 } });
     await expect(h.service.propose('u1', designId, dto())).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT', details: { currentVersion: 5 } } });
@@ -256,6 +273,24 @@ describe('AiProposeService.accept', () => {
     await expect(h.service.accept('u1', designId, 'key-1')).resolves.toEqual({ ok: true });
     h.prisma.interactionEvent.create.mockRejectedValueOnce(new Error('db down'));
     await expect(h.service.accept('u1', designId, 'key-1')).rejects.toThrow('db down');
+  });
+  it('S3: stores the applied counts in the event metadata; without applied the proposal-level counts stay', async () => {
+    const h = make();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
+    await h.service.accept('u1', designId, 'key-1', { itemCount: 7, totalTry: 1234.5 });
+    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 7, totalTry: 1234.5 });
+    await h.service.accept('u1', designId, 'key-1', { itemCount: 0, totalTry: 0 });
+    expect(h.prisma.interactionEvent.create.mock.calls[1]![0].data.metadata).toMatchObject({ itemCount: 0, totalTry: 0 });
+    await h.service.accept('u1', designId, 'key-1');
+    expect(h.prisma.interactionEvent.create.mock.calls[2]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 0, totalTry: 50 });
+  });
+  it('S3: a repeat accept with applied is still one event (the receipt id is the key; a unique violation is success)', async () => {
+    const h = make();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
+    await h.service.accept('u1', designId, 'key-1', { itemCount: 3, totalTry: 10 });
+    h.prisma.interactionEvent.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
+    await expect(h.service.accept('u1', designId, 'key-1', { itemCount: 9, totalTry: 99 })).resolves.toEqual({ ok: true });
+    expect(h.prisma.interactionEvent.create.mock.calls.every((c) => c[0].data.id === 'r1')).toBe(true);
   });
   it('is 404 for another design, an unknown key, or someone else\'s design', async () => {
     const h = make();

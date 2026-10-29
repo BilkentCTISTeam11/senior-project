@@ -5,6 +5,7 @@ import { FakeAi, FakeUsage, World, uuid, type Responder } from './__fixtures__/w
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
 import { resolvePinned, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
+import { ProposalResponseSchema } from './propose.types';
 import { DEFAULT_OPTIONS, type Clock, type PipelineOptions } from './stage-runner';
 
 const briefOut = (over: Record<string, unknown> = {}) => ({
@@ -204,6 +205,38 @@ describe('budget and feasibility', () => {
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
     expect(out.unplaced.some((u) => u.reason === 'STALE_PRODUCT')).toBe(true);
     expect(r.ai.calls.filter((c) => c.feature === 'selection')).toHaveLength(1);
+  });
+});
+
+describe('AI-06 S1 slots[].target', () => {
+  it('is filled for floor, default wall, accent wall, ceiling, door and window slots, and absent for object slots', async () => {
+    const slot = (category: string, surfaceTarget: string) => ({ category, surfaceTarget, count: 1, priority: 5, mustHave: true });
+    const brief = briefOut({
+      budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.05, openings: 0.1, lighting: 0, furniture: 0.6, appliance: 0, textile: 0.05 },
+      slots: [slot('parke', 'FLOOR'), slot('boya', 'NONE'), slot('boya', 'ACCENT_WALL'), slot('boya', 'CEILING'), slot('kapi', 'NONE'), slot('pencere', 'NONE'), slot('kanepe', 'NONE')],
+    });
+    const r = rig({ brief: () => brief, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: relationsResponder });
+    const out = await r.pipeline.run(r.input({ mode: 'PICK_ONLY', priceBand: { min: 30_000, max: 200_000 } }));
+    const targets = out.slots.filter((s) => s.status === 'FINISH').map((s) => ({ layer: s.layer, category: s.category, target: s.target }));
+    expect(targets).toEqual(expect.arrayContaining([
+      { layer: 'FLOOR', category: 'parke', target: { surfaceTarget: 'FLOOR' } },
+      { layer: 'WALL', category: 'boya', target: { surfaceTarget: 'WALL' } },
+      { layer: 'WALL', category: 'boya', target: { surfaceTarget: 'WALL', accentWallIndex: 1 } },
+      { layer: 'CEILING', category: 'boya', target: { surfaceTarget: 'CEILING' } },
+      { layer: 'DOOR', category: 'kapi', target: { openingId: 'door-main' } },
+      { layer: 'WINDOW', category: 'pencere', target: { openingId: 'window-main' } },
+    ]));
+    expect(targets).toHaveLength(6);
+    const sofa = out.slots.find((s) => s.category === 'kanepe')!;
+    expect(sofa.status).toBe('PICKED');
+    expect('target' in sofa).toBe(false);
+    expect(ProposalResponseSchema.shape.slots.element.strict().safeParse({ ...sofa }).success).toBe(true);
+  });
+
+  it('an object slot placed by a full run has no target either', async () => {
+    const r = rig(happy());
+    const out = await r.pipeline.run(r.input());
+    for (const s of out.slots.filter((x) => x.status === 'PLACED')) expect('target' in s).toBe(false);
   });
 });
 

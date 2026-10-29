@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
+  ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 
@@ -33,6 +33,31 @@ export class ProposeDto {
   @IsOptional() @IsObject() scene?: Record<string, unknown>;
 }
 
+export class AppliedDto {
+  @ApiProperty({ description: 'Items the user kept when applying the proposal (0..200).' }) @IsInt() @Min(0) @Max(200) itemCount!: number;
+  @ApiProperty({ description: 'TRY total of the applied selection.' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) totalTry!: number;
+}
+
 export class AcceptDto {
   @ApiProperty() @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
+
+  @ApiPropertyOptional({ type: AppliedDto, description: 'What the user actually applied; absent = the proposal-level counts.' })
+  @IsOptional() @ValidateNested() @Type(() => AppliedDto) applied?: AppliedDto;
+}
+
+/** `POST /designs/:id/ai/alternatives`: authorised by the caller's stored proposal receipt only. */
+export class AlternativesDto {
+  @ApiProperty({ description: 'The key of a stored proposal of this user for this design.' })
+  @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
+
+  @ApiProperty({ description: 'A slot of that proposal; pinned slots (p1, p2...) are refused.' })
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) slotId!: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Product ids already shown; never returned again.' })
+  @IsOptional() @ArrayMaxSize(40) @IsUUID('all', { each: true }) exclude?: string[];
+
+  @ApiPropertyOptional({ description: 'TRY per-unit price cap (object and opening slots).' })
+  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @IsPositive() @Max(10_000_000) maxUnitPrice?: number;
+
+  @ApiPropertyOptional({ description: '1..4, default 3' }) @IsOptional() @IsInt() @Min(1) @Max(4) limit?: number;
 }

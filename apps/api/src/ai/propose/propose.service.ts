@@ -175,9 +175,10 @@ export class AiProposeService {
 
   /**
    * Records `AI_ACCEPT` once per accepted proposal. The event id is the receipt id, so a repeat is a primary-key violation
-   * (P2002), which is success: no lock, no migration, no race.
+   * (P2002), which is success: no lock, no migration, no race. `applied` (AI-06 S3) records what the user actually kept;
+   * without it the proposal-level counts are stored as before. The first call wins.
    */
-  async accept(userId: string, designId: string, requestKey: string): Promise<{ ok: true }> {
+  async accept(userId: string, designId: string, requestKey: string, applied?: { itemCount: number; totalTry: number }): Promise<{ ok: true }> {
     await this.designs.owned(userId, designId);
     const receipt = await this.prisma.aiProposalReceipt.findUnique({ where: { userId_requestKey: { userId, requestKey } } });
     const parsed = receipt ? StoredProposalSchema.safeParse(receipt.proposalJson) : null;
@@ -189,7 +190,7 @@ export class AiProposeService {
       await this.prisma.interactionEvent.create({
         data: {
           id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
-          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: p.aiItemIds.length, totalTry: p.band.proposalTotal },
+          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.band.proposalTotal },
         },
       });
     } catch (error) {

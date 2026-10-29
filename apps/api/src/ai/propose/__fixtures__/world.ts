@@ -148,7 +148,7 @@ export class World {
         variants: (p.variants ?? []).map((v) => ({ id: v.id, available: true, priceDelta: v.delta, name: v.name })),
         currentValidatedAsset: p.kind === 'OBJECT' ? { version: p.assetVersion } : null,
         surface: p.surface ? {
-          productId: p.id, targets: p.surface.targets, priceUnit: p.surface.unit, repeatWidth: 0.6, repeatHeight: 0.6, colorMapUrl: 'maps/c.jpg',
+          productId: p.id, targets: p.surface.targets, priceUnit: p.surface.unit, repeatWidth: 0.6, repeatHeight: 0.6, colorMapUrl: p.surface.unit === 'LITRE' ? null : 'maps/c.jpg',
           normalMapUrl: null, roughnessMapUrl: null, paintHex: p.surface.paintHex ?? null, paintCode: null,
           coverageM2PerLitre: p.surface.unit === 'LITRE' ? 10 : null, coats: 2,
         } : null,

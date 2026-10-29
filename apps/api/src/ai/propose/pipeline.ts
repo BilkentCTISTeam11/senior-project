@@ -16,7 +16,7 @@ import { composeFinishes } from './compose';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
 import {
-  type ProposalCore, type ProposeMode, type RationaleReason, type UnplacedCode,
+  type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCode,
 } from './propose.types';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote } from './sanitize';
@@ -84,6 +84,16 @@ const CANDIDATE_CONCURRENCY = 4;
 const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'NO_SUPPORT', 'NO_WINDOW', 'INVALID_RELATION']);
 const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
 const isRepairableReason = (reason: string): boolean => REPAIRABLE.has(reason) || reason.startsWith('DEPENDENCY_');
+
+/** AI-06 S1: `{ target }` for a surface or opening slot (absent keys are omitted), `{}` for an object slot. */
+function targetOf(slot: PlanSlot): { target?: SlotTarget } {
+  const target: SlotTarget = {
+    ...(slot.surfaceTarget !== undefined ? { surfaceTarget: slot.surfaceTarget } : {}),
+    ...(slot.accentWallIndex !== undefined ? { accentWallIndex: slot.accentWallIndex } : {}),
+    ...(slot.openingId !== undefined ? { openingId: slot.openingId } : {}),
+  };
+  return Object.keys(target).length > 0 ? { target } : {};
+}
 
 interface Instance {
   alias: string;
@@ -570,7 +580,7 @@ export class ProposalPipeline {
       }
       const c = candidateOf(pick);
       const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale: s.rationale.get(slot.slotId) ?? null };
-      if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [] }); continue; }
+      if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [], ...targetOf(slot) }); continue; }
       if (mode === 'PICK_ONLY') { slots.push({ ...filled, status: 'PICKED', itemIds: [] }); continue; }
       const itemIds = s.placedBySlot.get(slot.slotId) ?? [];
       slots.push({ ...filled, status: itemIds.length > 0 ? 'PLACED' : 'UNPLACED', itemIds });

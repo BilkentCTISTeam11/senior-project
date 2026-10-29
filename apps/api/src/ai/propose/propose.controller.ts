@@ -7,7 +7,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../../common/decorators/roles.decorator';
 import { AiErrorFilter } from '../ai-http';
 import { AiUserThrottlerGuard } from '../ai-throttle.guard';
-import { AcceptDto, ProposeDto } from './propose.dto';
+import { AiAlternativesService } from './alternatives.service';
+import { AcceptDto, AlternativesDto, ProposeDto } from './propose.dto';
 import { AiProposeService } from './propose.service';
 
 @ApiTags('ai')
@@ -16,7 +17,7 @@ import { AiProposeService } from './propose.service';
 @UseFilters(AiErrorFilter)
 @Controller('designs')
 export class AiProposeController {
-  constructor(private readonly service: AiProposeService) {}
+  constructor(private readonly service: AiProposeService, private readonly alternatives: AiAlternativesService) {}
 
   @Post(':id/ai/propose')
   @HttpCode(200)
@@ -40,6 +41,16 @@ export class AiProposeController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Record that the user accepted a proposal (AI_ACCEPT, once per proposal)' })
   accept(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AcceptDto) {
-    return this.service.accept(user.id, id, dto.requestKey);
+    return this.service.accept(user.id, id, dto.requestKey, dto.applied);
+  }
+
+  @Post(':id/ai/alternatives')
+  @HttpCode(200)
+  @UseGuards(AiUserThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Code-only "başka öner" for one slot of a stored proposal: product ids and prices, no model call, no allowance' })
+  @ApiOkResponse({ description: 'AlternativesResponse (see AI-06)' })
+  alternativesFor(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AlternativesDto) {
+    return this.alternatives.alternatives(user.id, id, dto);
   }
 }
