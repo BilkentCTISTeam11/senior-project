@@ -1,0 +1,30 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderProposalText > is a deterministic snapshot of a World proposal, within 2 500 characters, with no ids or emails 1`] = `
+"BRIEF: Sakin, açık tonlarda modern bir salon.
+BAND: 30000-90000 TRY, proposal total 77882.4 TRY
+ROOM: Salon 5.4x4.2 m, ceiling 2.9 m; openings: DOOR wall 0 N w1 off0.4; WINDOW wall 2 S w2.4 off1.5
+FINISHES: floor "Meşe Parke", walls paint-white, ceiling -, light WARM_EVENING
+GRID (0.3 m per char, top = north):
+.DDDD.............
+..................
+..................
+...............kkk
+t..............kkk
+t..............kkk
+t..............kkk
+t..............kkk
+t..............kkk
+t..............kkk
+...............kkk
+..................
+..................
+.....WWWWWWWWW....
+ITEMS:
+- kanepe "Kanepe Konfor" 58900 TRY 2.2x0.95x0.85 m at (4.9,2.1) rot -90 deg, wall E 0 m, facing W, against; near tv-unitesi 4.7
+- tv-unitesi "TV Ünitesi Sade" 14900 TRY 1.6x0.4x0.5 m at (0.2,2.1) rot 90 deg, wall W 0 m, facing E, against; near kanepe 4.7
+UNPLACED:
+- hali OVER_BUDGET
+- perde OVER_BUDGET
+- kapi OVER_BUDGET"
+`;

@@ -1,0 +1,30 @@
+import type { CandidateContext, CandidateResult, CandidateSlot } from '../../../src/ai/candidate-query.types';
+
+export interface CandidatesPort { candidatesFor(slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> }
+
+export interface RecordedCall {
+  slot: CandidateSlot;
+  /** Everything of the context except the room (kept out of the log; the room is known from the cell). */
+  ctx: Omit<CandidateContext, 'room'>;
+  result: CandidateResult;
+}
+
+/**
+ * Seam S2: a decorator around `ports.candidates`. It records every `(CandidateSlot, CandidateContext, CandidateResult)` the
+ * pipeline asks for, strict and relaxed, and changes nothing. Nothing is re-composed from `candidateSlotFor`, so a lever applied
+ * to the pipeline needs no second implementation in the harness.
+ */
+export class CandidateRecorder implements CandidatesPort {
+  readonly calls: RecordedCall[] = [];
+
+  constructor(private readonly inner: CandidatesPort) {}
+
+  candidatesFor = async (slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> => {
+    const result = await this.inner.candidatesFor(slot, ctx);
+    const { room: _room, ...rest } = ctx;
+    this.calls.push({ slot: { ...slot }, ctx: { ...rest }, result });
+    return result;
+  };
+
+  forSlot(slotId: string): RecordedCall[] { return this.calls.filter((c) => c.slot.slotId === slotId); }
+}

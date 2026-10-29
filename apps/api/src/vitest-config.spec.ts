@@ -9,7 +9,8 @@ function matches(pattern: string, path: string): boolean {
   return re.test(path);
 }
 const includes = (config: { test?: { include?: string[] } }) => config.test?.include ?? [];
-const LIVE_FILES = ['test/live/ai-propose.live.ts', 'test/live/ai-room-draft.live.ts', 'test/live/guard.ts', 'test/live/sub/deep.live.ts'];
+const LIVE_FILES = ['test/live/ai-propose.live.ts', 'test/live/ai-room-draft.live.ts', 'test/live/guard.ts', 'test/live/sub/deep.live.ts',
+  'test/live/eval/eval.live.ts', 'test/live/eval/score.ts', 'test/live/eval/eval-db.ts'];
 
 describe('vitest configs keep paid live tests out of the default runs', () => {
   it('neither the unit nor the e2e include pattern can match a path under test/live/', () => {

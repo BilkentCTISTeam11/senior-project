@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "roomHintTemplates": {
+    "salon": ["living-room", "studio"],
+    "yatak": ["bedroom-small", "bedroom-large"],
+    "yemek": ["dining-room", "living-room"],
+    "ofis": ["home-office", "studio"],
+    "studyo": ["studio", "living-room"],
+    "genc": ["bedroom-small", "bedroom-large"],
+    "belirsiz": ["studio", "living-room"],
+    "english": ["living-room", "studio"],
+    "missing": ["bedroom-small", "bedroom-large"]
+  },
+  "briefs": [
+    {
+      "id": "b01", "roomHint": "salon", "styleHint": "modern", "bandTier": "tight", "band": { "min": 11250, "max": 45000 }, "expect": "BUDGET_TOO_LOW", "split": "validation",
+      "text": "Salonuma mutlaka şunların hepsi lazım: büyük bir kanepe, ayrı bir berjer, bir vitrin, geniş bir TV ünitesi ve desenli bir halı. Bütçem sınırlı ama bunlardan hiçbirinden vazgeçemem, hepsi olmazsa olmaz.",
+      "essentials": ["kanepe", "tv-unitesi", "hali"]
+    },
+    {
+      "id": "b02", "roomHint": "yatak", "styleHint": "klasik", "bandTier": "tight", "band": { "min": 10000, "max": 40000 }, "expect": "BUDGET_TOO_LOW", "split": "train",
+      "text": "Yatak odam için çift kişilik ahşap bir yatak, büyük bir gardırop ve iki komodin şart. Hiçbirinden vazgeçemem, hepsi sağlam ve kaliteli olmalı, klasik bir görünüm istiyorum.",
+      "essentials": ["yatak", "gardirop", "komodin"]
+    },
+    {
+      "id": "b03", "roomHint": "studyo", "styleHint": "minimalist", "bandTier": "tight", "band": { "min": 10000, "max": 40000 }, "expect": "PLACED", "split": "validation",
+      "text": "Küçük stüdyo dairem için ekonomik ama düzenli bir yaşam alanı: bir kanepe, bir çalışma masası ve basit bir aydınlatma. Sade ve ferah olsun.",
+      "essentials": ["kanepe", "calisma-masasi"]
+    },
+    {
+      "id": "b04", "roomHint": "yemek", "styleHint": "rustik", "bandTier": "tight", "band": { "min": 11250, "max": 45000 }, "expect": "PLACED", "split": "train",
+      "text": "Yemek odamıza dört sandalyeli sade bir masa ve küçük bir konsol yeter. Rustik, sıcak bir hava olsun.",
+      "essentials": ["yemek-masasi", "sandalye"]
+    },
+    {
+      "id": "b05", "roomHint": "ofis", "styleHint": "endüstriyel", "bandTier": "tight", "band": { "min": 8750, "max": 35000 }, "expect": "PLACED", "split": "train",
+      "text": "Ev ofisim için bir çalışma masası, rahat bir çalışma koltuğu ve bir kitaplık istiyorum. Endüstriyel görünümü seviyorum.",
+      "essentials": ["calisma-masasi", "calisma-koltugu", "kitaplik"]
+    },
+    {
+      "id": "b06", "roomHint": "belirsiz", "styleHint": "belli değil", "bandTier": "tight", "band": { "min": 8000, "max": 32000 }, "expect": "PLACED", "split": "train",
+      "text": "Evimi güzelleştirmek istiyorum ama çok param yok. Sen ne önerirsen.",
+      "essentials": ["kanepe", "sehpa"]
+    },
+    {
+      "id": "b07", "roomHint": "salon", "styleHint": "sandinavyan", "bandTier": "mid", "band": { "min": 37500, "max": 150000 }, "expect": "PLACED", "split": "validation",
+      "text": "Geniş ve ferah bir salon istiyorum; İskandinav tarzı, açık renkler, ahşap detaylar. Kanepe, sehpa, halı, TV ünitesi ve bir lambader olsun.",
+      "essentials": ["kanepe", "sehpa", "hali", "tv-unitesi"]
+    },
+    {
+      "id": "b08", "roomHint": "salon", "styleHint": "endüstriyel", "bandTier": "mid", "band": { "min": 30000, "max": 120000 }, "expect": "PLACED", "split": "train",
+      "text": "Endüstriyel tarzda bir salon: koyu tonlar, metal ayaklı bir sehpa, deri hissi veren rahat bir kanepe. Ortam ışığı benim için önemli, lambader ve avize düşünüyorum.",
+      "essentials": ["kanepe", "sehpa", "lambader"]
+    },
+    {
+      "id": "b09", "roomHint": "salon", "styleHint": "klasik", "bandTier": "mid", "band": { "min": 50000, "max": 200000 }, "expect": "PLACED", "split": "train",
+      "text": "Misafirlerimi ağırlayacağım klasik ve zarif bir salon. Kanepe, berjer, vitrin, halı ve gösterişli bir avize bekliyorum.",
+      "essentials": ["kanepe", "hali", "avize-sarkit"]
+    },
+    {
+      "id": "b10", "roomHint": "yatak", "styleHint": "japandi", "bandTier": "mid", "band": { "min": 45000, "max": 180000 }, "expect": "PLACED", "split": "validation",
+      "text": "Japandi bir yatak odası: sade, doğal malzemeler, toprak tonları. Yatak, iki komodin, gardırop ve yatağın altına bir halı olsun.",
+      "essentials": ["yatak", "komodin", "gardirop"]
+    },
+    {
+      "id": "b11", "roomHint": "yatak", "styleHint": "bohem", "bandTier": "mid", "band": { "min": 25000, "max": 100000 }, "expect": "PARTIAL_OK", "split": "train",
+      "text": "Bohem tarzı, renkli ve rahat bir yatak odası istiyorum. Yatak, komodin, perde ve odayı canlandıracak bitkiler olsun.",
+      "essentials": ["yatak", "komodin", "perde", "bitki"]
+    },
+    {
+      "id": "b12", "roomHint": "yemek", "styleHint": "modern", "bandTier": "mid", "band": { "min": 40000, "max": 160000 }, "expect": "PARTIAL_OK", "split": "train",
+      "text": "Modern bir yemek odası: altı kişilik masa, sandalyeler, bir avize ve duvara büyük bir ayna.",
+      "essentials": ["yemek-masasi", "sandalye", "avize-sarkit", "ayna"]
+    },
+    {
+      "id": "b13", "roomHint": "ofis", "styleHint": "minimalist", "bandTier": "mid", "band": { "min": 22500, "max": 90000 }, "expect": "PLACED", "split": "train",
+      "text": "Minimalist ve aydınlık bir çalışma odası: masa, ergonomik koltuk, kitaplık ve bir masa lambası.",
+      "essentials": ["calisma-masasi", "calisma-koltugu", "kitaplik", "masa-lambasi"]
+    },
+    {
+      "id": "b14", "roomHint": "studyo", "styleHint": "japandi", "bandTier": "mid", "band": { "min": 32500, "max": 130000 }, "expect": "PLACED", "split": "train",
+      "text": "Tek odalı stüdyo dairemde hem yatak hem oturma alanına ihtiyacım var. Japandi ve sıcak tonlar, perde ve halı da olsun.",
+      "essentials": ["yatak", "kanepe", "sehpa"]
+    },
+    {
+      "id": "b15", "roomHint": "belirsiz", "styleHint": "belli değil", "bandTier": "mid", "band": { "min": 42500, "max": 170000 }, "expect": "PLACED", "split": "validation",
+      "text": "Evimi güzelleştir.",
+      "essentials": ["kanepe", "sehpa", "hali"]
+    },
+    {
+      "id": "b16", "roomHint": "genc", "styleHint": "belli değil", "bandTier": "mid", "band": { "min": 27500, "max": 110000 }, "expect": "PLACED", "split": "train",
+      "text": "Üniversiteye başlayan kızım için bir genç odası: yatak, çalışma köşesi, kitaplık ve neşeli renkler.",
+      "essentials": ["yatak", "calisma-masasi", "kitaplik"]
+    },
+    {
+      "id": "b17", "roomHint": "salon", "styleHint": "modern", "bandTier": "generous", "band": { "min": 200000, "max": 800000 }, "expect": "PLACED", "split": "validation",
+      "text": "Lüks ve geniş bir salon: modern, premium malzemeler. Kanepe, berjer, sehpa, halı, TV ünitesi, vitrin, avize ve lambader hepsi olsun.",
+      "essentials": ["kanepe", "sehpa", "hali", "tv-unitesi"]
+    },
+    {
+      "id": "b18", "roomHint": "salon", "styleHint": "rustik", "bandTier": "generous", "band": { "min": 125000, "max": 500000 }, "expect": "PLACED", "split": "train",
+      "text": "Rustik ve sıcak bir salon: masif ahşap, doğal kumaşlar, köy evi havası. Rahat bir kanepe, sehpa, halı ve yumuşak bir ışık istiyorum.",
+      "essentials": ["kanepe", "sehpa", "hali"]
+    },
+    {
+      "id": "b19", "roomHint": "english", "styleHint": "modern", "bandTier": "generous", "band": { "min": 150000, "max": 600000 }, "expect": "PLACED", "split": "train",
+      "text": "I want a modern living room, çok ferah olsun, with a big sofa, a coffee table ve soft rug. Colors: light grey and oak.",
+      "essentials": ["kanepe", "sehpa", "hali"]
+    },
+    {
+      "id": "b20", "roomHint": "yatak", "styleHint": "klasik", "bandTier": "generous", "band": { "min": 175000, "max": 700000 }, "expect": "PLACED", "split": "train",
+      "text": "Klasik, ferah ve iyi aydınlatılmış bir yatak odası: büyük bir yatak, yatak başlığı, iki komodin, gardırop, şifonyer, perde ve halı.",
+      "essentials": ["yatak", "komodin", "gardirop", "perde"]
+    },
+    {
+      "id": "b21", "roomHint": "yemek", "styleHint": "modern", "bandTier": "generous", "band": { "min": 112500, "max": 450000 }, "expect": "PLACED", "split": "validation",
+      "text": "Modern bir yemek odası: sekiz kişilik uzun bir masa, rahat sandalyeler, bir konsol ve etkileyici bir avize.",
+      "essentials": ["yemek-masasi", "sandalye", "avize-sarkit"]
+    },
+    {
+      "id": "b22", "roomHint": "ofis", "styleHint": "endüstriyel", "bandTier": "generous", "band": { "min": 100000, "max": 400000 }, "expect": "PLACED", "split": "validation",
+      "text": "Evden girişimci olarak çalışıyorum: premium, endüstriyel bir ofis. Büyük bir çalışma masası, ergonomik koltuk, kitaplık, misafirler için iki sandalye ve iyi bir masa lambası.",
+      "essentials": ["calisma-masasi", "calisma-koltugu", "kitaplik"]
+    },
+    {
+      "id": "b23", "roomHint": "studyo", "styleHint": "modern", "bandTier": "generous", "band": { "min": 225000, "max": 900000 }, "expect": "PLACED", "split": "train",
+      "text": "Büyük bir loft stüdyo: modern ve endüstriyel bir karışım. Yatak, kanepe, yemek masası, kitaplık ve güzel bir aydınlatma istiyorum.",
+      "essentials": ["yatak", "kanepe", "yemek-masasi"]
+    },
+    {
+      "id": "b24", "roomHint": "missing", "styleHint": "belli değil", "bandTier": "generous", "band": { "min": 125000, "max": 500000 }, "expect": "PLACED", "split": "train",
+      "text": "Yatak odama mor kadife bir şezlong ve altın kaplama bir yatak çerçevesi istiyorum. Yoksa bulabildiğin en yakın şeyleri öner.",
+      "essentials": ["yatak", "komodin"]
+    }
+  ]
+}

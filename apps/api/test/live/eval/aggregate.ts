@@ -1,0 +1,191 @@
+import { seededRandom } from './hash';
+import type { CellResult } from './cell-types';
+import { LAYERS } from './score';
+
+export const BOOTSTRAP_RESAMPLES = 1000;
+export const BOOTSTRAP_SEED = 20261029;
+
+export const mean = (values: readonly number[]): number => (values.length === 0 ? NaN : values.reduce((a, b) => a + b, 0) / values.length);
+
+/** Sample standard deviation (n - 1). */
+export function sd(values: readonly number[]): number {
+  if (values.length < 2) return 0;
+  const m = mean(values);
+  return Math.sqrt(values.reduce((n, v) => n + (v - m) ** 2, 0) / (values.length - 1));
+}
+
+/** Nearest-rank quantile of an unsorted list. */
+export function quantile(values: readonly number[], q: number): number {
+  if (values.length === 0) return NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))]!;
+}
+
+export interface Interval { mean: number; lo: number; hi: number; n: number }
+
+/** Mean and bootstrap 95% CI (1 000 resamples, fixed seed). Also used for paired differences (resample the per-cell deltas). */
+export function bootstrapMean(values: readonly number[], seed = BOOTSTRAP_SEED, resamples = BOOTSTRAP_RESAMPLES): Interval {
+  const n = values.length;
+  if (n === 0) return { mean: NaN, lo: NaN, hi: NaN, n: 0 };
+  const rand = seededRandom(seed);
+  const means: number[] = [];
+  for (let r = 0; r < resamples; r++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += values[Math.floor(rand() * n)]!;
+    means.push(sum / n);
+  }
+  means.sort((a, b) => a - b);
+  return { mean: mean(values), lo: means[Math.floor(0.025 * resamples)]!, hi: means[Math.min(resamples - 1, Math.floor(0.975 * resamples))]!, n };
+}
+
+const pairId = (c: Pick<CellResult, 'briefId' | 'templateKey'>): string => `${c.briefId}|${c.templateKey}`;
+/** Cells that count for scores, rates and comparisons. */
+export const live = (cells: readonly CellResult[]): CellResult[] => cells.filter((c) => !c.excluded);
+export const scoredCells = (cells: readonly CellResult[]): CellResult[] => live(cells).filter((c) => c.scored && c.score !== null);
+
+export interface Noise { sigmaC: number; sigmaDelta32: number; sigmaDelta16: number; pairs: number }
+
+/**
+ * Per-cell noise from two repeats: `d_i = score(rep1) - score(rep2)` over scored train cells, `sigmaC = sd(d) / sqrt(2)`.
+ * `sigmaDelta(n)` is `sigmaC x sqrt(2/n)` when both runs have one repeat and `sigmaC x sqrt(1.5/n)` when the experiment (one
+ * repeat) is compared with the mean of two baseline repeats. `sigmaDelta32` is the train comparison (two baseline repeats),
+ * `sigmaDelta16` the validation one (the validation baseline runs once). Zero repeats give zero: candidates mode is deterministic.
+ */
+export function noiseFromRepeats(cells: readonly CellResult[], scoreOf: (c: CellResult) => number | null = (c) => c.scoreAdj): Noise {
+  const train = scoredCells(cells).filter((c) => c.split === 'train');
+  const byPair = new Map<string, Map<number, number>>();
+  for (const c of train) {
+    const s = scoreOf(c);
+    if (s === null) continue;
+    const id = pairId(c);
+    byPair.set(id, (byPair.get(id) ?? new Map()).set(c.repeat, s));
+  }
+  const d = [...byPair.values()].filter((m) => m.has(1) && m.has(2)).map((m) => m.get(1)! - m.get(2)!);
+  const sigmaC = d.length < 2 ? 0 : sd(d) / Math.SQRT2;
+  return { sigmaC, sigmaDelta32: sigmaDelta(sigmaC, 32, 2), sigmaDelta16: sigmaDelta(sigmaC, 16, 1), pairs: d.length };
+}
+
+export const sigmaDelta = (sigmaC: number, n: number, baselineRepeats: 1 | 2): number => sigmaC * Math.sqrt((baselineRepeats === 2 ? 1.5 : 2) / n);
+
+/**
+ * Paired difference `candidate - baseline` of one metric over the cells both runs scored. A baseline with several repeats
+ * contributes the mean of them. A pair with an excluded or unscored cell on either side is dropped.
+ */
+export function pairedDifference(
+  baseline: readonly CellResult[], candidate: readonly CellResult[], pick: (c: CellResult) => number | null = (c) => c.scoreAdj,
+  seed = BOOTSTRAP_SEED,
+): { deltas: number[]; interval: Interval; dropped: number } {
+  const collect = (cells: readonly CellResult[]) => {
+    const m = new Map<string, number[]>();
+    const bad = new Set<string>();
+    for (const c of cells) {
+      if (c.excluded || !c.scored) { bad.add(pairId(c)); continue; }
+      const v = pick(c);
+      if (v === null) { bad.add(pairId(c)); continue; }
+      m.set(pairId(c), [...(m.get(pairId(c)) ?? []), v]);
+    }
+    return { m, bad };
+  };
+  const a = collect(baseline);
+  const b = collect(candidate);
+  const ids = new Set([...a.m.keys(), ...b.m.keys(), ...a.bad, ...b.bad]);
+  const deltas: number[] = [];
+  let dropped = 0;
+  for (const id of [...ids].sort()) {
+    const x = a.m.get(id);
+    const y = b.m.get(id);
+    if (a.bad.has(id) || b.bad.has(id) || !x || !y) { dropped++; continue; }
+    deltas.push(mean(y) - mean(x));
+  }
+  return { deltas, interval: bootstrapMean(deltas, seed), dropped };
+}
+
+const group = <T>(items: readonly T[], keyOf: (t: T) => string): Map<string, T[]> => {
+  const m = new Map<string, T[]>();
+  for (const i of items) m.set(keyOf(i), [...(m.get(keyOf(i)) ?? []), i]);
+  return m;
+};
+const nm = (values: readonly number[]): { n: number; mean: number } => ({ n: values.length, mean: mean(values) });
+const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
+
+export interface Aggregates {
+  cells: { total: number; excluded: number; scored: number };
+  overall: { score: number; scoreAdj: number; essentialCoverage: number; essentialCoverageAdj: number; slotCoverage: number; slotCoverageAdj: number; layerCoverage: number; budgetFit: number };
+  perSplit: Record<string, Interval & { scoreAdjMean: number }>;
+  perRoom: Record<string, { n: number; mean: number }>;
+  perTier: Record<string, { n: number; mean: number }>;
+  perRoomTier: Record<string, { n: number; mean: number }>;
+  perLayer: Record<string, { placed: number; requested: number; coverage: number }>;
+  unplacedHistogram: Record<string, number>;
+  noMatchByCause: Record<string, number>;
+  noMatchTopCategories: { category: string; noMatch: number; unplacedReasons: Record<string, number> }[];
+  strictWindowOnly: number;
+  expectMetRate: number | null;
+  failureRate: number;
+  finishesOnlyRate: { overall: number; perTier: Record<string, number> };
+  cheapPickRate: number;
+  requestedInstances: number;
+  cost: { mean: number; p95: number; tokenCostMean: number; total: number; okMean: number };
+  latency: { p50: number; p95: number };
+  hardGateViolations: number;
+}
+
+/** Everything the report and the loop need, from the non-excluded cells only. */
+export function aggregate(allCells: readonly CellResult[]): Aggregates {
+  const cells = live(allCells);
+  const scored = scoredCells(allCells);
+  const m = (pick: (c: CellResult) => number) => mean(scored.map(pick));
+  const perSplit: Aggregates['perSplit'] = {};
+  for (const [split, list] of group(scored, (c) => c.split)) {
+    const adj = list.map((c) => c.scoreAdj ?? 0);
+    perSplit[split] = { ...bootstrapMean(adj), scoreAdjMean: mean(adj) };
+  }
+  const table = (keyOf: (c: CellResult) => string) => Object.fromEntries([...group(scored, keyOf)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, nm(v.map((c) => c.scoreAdj ?? 0))]));
+  const perLayer: Aggregates['perLayer'] = {};
+  for (const layer of LAYERS) {
+    const placed = sum(scored.map((c) => c.coverage.layers[layer]?.placed ?? 0));
+    const requested = sum(scored.map((c) => c.coverage.layers[layer]?.requested ?? 0));
+    perLayer[layer] = { placed, requested, coverage: requested === 0 ? NaN : placed / requested };
+  }
+  const unplacedHistogram: Record<string, number> = {};
+  const noMatchByCause: Record<string, number> = {};
+  const byCat = new Map<string, { noMatch: number; unplacedReasons: Record<string, number> }>();
+  for (const c of cells) {
+    for (const [r, n] of Object.entries(c.unplacedHistogram)) unplacedHistogram[r] = (unplacedHistogram[r] ?? 0) + n;
+    for (const [r, n] of Object.entries(c.noMatch.causeHistogram)) noMatchByCause[r] = (noMatchByCause[r] ?? 0) + n;
+    for (const [cat, reasons] of Object.entries(c.unplacedByCategory)) {
+      const row = byCat.get(cat) ?? { noMatch: 0, unplacedReasons: {} };
+      for (const [r, n] of Object.entries(reasons)) { row.unplacedReasons[r] = (row.unplacedReasons[r] ?? 0) + n; if (r === 'NO_MATCH') row.noMatch += n; }
+      byCat.set(cat, row);
+    }
+  }
+  const expectCells = cells.filter((c) => c.expectMet !== null);
+  const okCells = cells.filter((c) => c.outcome === 'OK');
+  const picks = sum(cells.map((c) => c.cheap.picks));
+  const costs = cells.map((c) => c.costUsd);
+  const finishesByTier = Object.fromEntries([...group(okCells, (c) => c.tier)].map(([tier, list]) => [tier, list.filter((c) => c.finishesOnly).length / list.length]));
+  return {
+    cells: { total: allCells.length, excluded: allCells.length - cells.length, scored: scored.length },
+    overall: {
+      score: m((c) => c.score ?? 0), scoreAdj: m((c) => c.scoreAdj ?? 0), essentialCoverage: m((c) => c.coverage.essentialCoverage), essentialCoverageAdj: m((c) => c.coverage.essentialCoverageAdj),
+      slotCoverage: m((c) => c.coverage.slotCoverage), slotCoverageAdj: m((c) => c.coverage.slotCoverageAdj), layerCoverage: m((c) => c.coverage.layerCoverage), budgetFit: m((c) => c.budgetFit),
+    },
+    perSplit,
+    perRoom: table((c) => c.templateKey),
+    perTier: table((c) => c.tier),
+    perRoomTier: table((c) => `${c.templateKey}|${c.tier}`),
+    perLayer,
+    unplacedHistogram,
+    noMatchByCause,
+    noMatchTopCategories: [...byCat].map(([category, v]) => ({ category, ...v })).filter((r) => r.noMatch > 0).sort((a, b) => b.noMatch - a.noMatch || (a.category < b.category ? -1 : 1)).slice(0, 10),
+    strictWindowOnly: noMatchByCause.STRICT_WINDOW_ONLY ?? 0,
+    expectMetRate: expectCells.length === 0 ? null : expectCells.filter((c) => c.expectMet).length / expectCells.length,
+    failureRate: cells.length === 0 ? 0 : cells.filter((c) => c.failure).length / cells.length,
+    finishesOnlyRate: { overall: okCells.length === 0 ? 0 : okCells.filter((c) => c.finishesOnly).length / okCells.length, perTier: finishesByTier },
+    cheapPickRate: picks === 0 ? 0 : sum(cells.map((c) => c.cheap.cheap)) / picks,
+    requestedInstances: mean(scored.map((c) => c.coverage.requestedInstances)),
+    cost: { mean: mean(costs), p95: quantile(costs, 0.95), tokenCostMean: mean(cells.map((c) => c.tokenCostUsd)), total: sum(costs), okMean: mean(okCells.map((c) => c.costUsd)) },
+    latency: { p50: quantile(cells.map((c) => c.latencyMs), 0.5), p95: quantile(cells.map((c) => c.latencyMs), 0.95) },
+    hardGateViolations: cells.filter((c) => c.hardGateViolation).length,
+  };
+}
