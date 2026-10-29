@@ -1298,7 +1298,11 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
    */
   async function syntheticAttach(
     anchorIndex: number,
-    { siblings = 1, sourceFamily }: { siblings?: number; sourceFamily?: boolean } = {},
+    {
+      siblings = 1,
+      sourceFamily,
+      anchorMember = true,
+    }: { siblings?: number; sourceFamily?: boolean; anchorMember?: boolean } = {},
   ) {
     const anchorId = ids[anchorIndex]!;
     const vendor = await vendorOf(anchorId);
@@ -1330,15 +1334,18 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
     const familyId = randomUUID();
     extra.families.push(familyId);
     await insert(db, 'product_families', { id: familyId, vendor_id: vendor });
-    await insert(db, 'product_family_members', {
-      product_id: anchorId,
-      family_id: familyId,
-      label: 'Standart',
-      axis: 'COLOUR',
-      colour_hex: '#102030',
-      is_default: true,
-      sort_order: 0,
-    });
+    // `anchorMember: false` leaves the anchor without a product_family_members row, so nothing but the retain rule
+    // (and, for a family provenance row, the direct FK) can keep it: the rule is then proven on its own.
+    if (anchorMember)
+      await insert(db, 'product_family_members', {
+        product_id: anchorId,
+        family_id: familyId,
+        label: 'Standart',
+        axis: 'COLOUR',
+        colour_hex: '#102030',
+        is_default: true,
+        sort_order: 0,
+      });
     const members: { productId: string; assetId: string; modelId: string }[] = [];
     for (let i = 1; i <= siblings; i++) {
       const sibling = await foreignProduct(`attach-sibling-${randomUUID()}`, vendor);
@@ -1637,6 +1644,87 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
       ]),
     ).toBe(1);
     await dropAttach(familyOnly);
+    expect((await rollback(db, m)).removed).toEqual([ids[abo]]);
+  });
+
+  it('6a/F3/S1: sibling provenance alone retains the anchor (no membership row, no family row on the anchor)', async () => {
+    const { batchId, planSha256 } = await freshApply();
+    const m = mutation(batchId, planSha256);
+    const abo = await anchorOf('abo');
+    const attach = await syntheticAttach(abo, {
+      siblings: 1,
+      sourceFamily: false,
+      anchorMember: false,
+    });
+    // The only things that point at the anchor besides its own provenance: nothing in the generic reference scan.
+    expect(
+      await num('SELECT count(*) AS n FROM product_family_members WHERE product_id=$1', [ids[abo]]),
+    ).toBe(0);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_families WHERE anchor_product_id=$1', [
+        ids[abo],
+      ]),
+    ).toBe(0);
+    const refs = await referencingColumns(db, 'products');
+    for (const r of refs.filter(
+      (x) =>
+        ![
+          'catalog_source_products',
+          'catalog_source_models',
+          'assets_3d',
+          'product_images',
+        ].includes(x.table),
+    ))
+      expect(
+        await num(`SELECT count(*) AS n FROM "${r.table}" WHERE "${r.column}"=$1`, [ids[abo]]),
+        r.table,
+      ).toBe(0);
+    const result = await rollback(db, m);
+    expect(result.retained).toEqual([ids[abo]]);
+    expect(result.anchorHasSiblings).toEqual([ids[abo]]);
+    expect(result.removed.sort()).toEqual(ids.filter((_, i) => i !== abo).sort());
+    // the sibling's provenance (model, image) and the anchor's own models survive the rollback
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_models WHERE source_product_id=$1', [
+        attach.sourceProductId,
+      ]),
+    ).toBe(2);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_images WHERE source_model_id=$1', [
+        attach.members[0]!.modelId,
+      ]),
+    ).toBe(1);
+    expect(await num('SELECT count(*) AS n FROM products WHERE id=$1', [ids[abo]])).toBe(1);
+    await dropAttach(attach);
+    expect((await rollback(db, m)).removed).toEqual([ids[abo]]);
+  });
+
+  it('6a/F3/S1: a family provenance row alone retains the anchor (no membership row, no sibling)', async () => {
+    const { batchId, planSha256 } = await freshApply();
+    const m = mutation(batchId, planSha256);
+    const abo = await anchorOf('abo');
+    const attach = await syntheticAttach(abo, { siblings: 0, anchorMember: false });
+    expect(attach.members).toEqual([]);
+    expect(
+      await num('SELECT count(*) AS n FROM product_family_members WHERE product_id=$1', [ids[abo]]),
+    ).toBe(0);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_models WHERE source_product_id=$1', [
+        attach.sourceProductId,
+      ]),
+    ).toBe(1);
+    const result = await rollback(db, m);
+    expect(result.retained).toEqual([ids[abo]]);
+    expect(result.anchorHasSiblings).toEqual([ids[abo]]);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_families WHERE batch_id=$1', [
+        attach.batch,
+      ]),
+    ).toBe(1);
+    expect(
+      await num('SELECT count(*) AS n FROM catalog_source_models WHERE product_id=$1', [ids[abo]]),
+    ).toBe(1);
+    await dropAttach(attach);
     expect((await rollback(db, m)).removed).toEqual([ids[abo]]);
   });
 
