@@ -17,7 +17,7 @@ import {
   objectCaptureErrorMessage, reconstructObject, startObjectCapture, useObjectReconstructionProgress,
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
-import { canResumeCapture, canScanVendorProduct, currentModelState, type ScanProduct } from './model';
+import { canResumeCapture, canScanVendorProduct, currentModelState, isScannableProduct, type ScanProduct } from './model';
 import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
 import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture } from './upload';
@@ -265,6 +265,7 @@ function ScanFlow({ vendorId }: { vendorId: string }) {
     setError(null); setFlow({ step: 'tips', meta: { productId: product.id, productName: product.name, vendorId } });
   };
   const shown = [...new Map(products.data?.pages.flatMap((page) => page.items).map((product) => [product.id, product])).values()]
+    .filter(isScannableProduct)
     .filter((product) => product.name.toLocaleLowerCase(i18n.language).includes(search.trim().toLocaleLowerCase(i18n.language)));
   const title = t(`objectCapture.flow.titles.${flow.step}`);
   const copy = (value: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{value}</Text>;
