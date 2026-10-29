@@ -1,0 +1,197 @@
+# INTEG-M8 - merging the M7 integration branch into mobile M8 (validation record)
+
+Date: 2026-10-29. Branch: `integrate/mobile-m8`, created from `feature/mobile-m8` tip `9eab313` (untouched).
+Merged: `integrate/mobile-m7` = origin/main `7f7b5ed` + all of M7 (see `INTEG-M7-validation.md`), merged twice:
+first at `33e7d4f` (the tip when this work started), then again at `b1a211c` after that branch gained the review fix `50699c8`
+(Object Capture picker lists only OBJECT products) and `INTEG-M7-review.md`. The second merge was conflict-free.
+Nothing was pushed and no PR was opened. `feature/mobile-m8` and `integrate/mobile-m7` were not modified.
+
+## 0. Read this first: one open decision (migration order changes seed data)
+
+Schema-wise the migration chain is valid (section 5). Data-wise it is **order dependent** and I stopped short of changing it:
+
+- `20261013150000_capture_categories` (M8-20) inserts categories and `category_placement_rules` rows (create-only, `ON CONFLICT DO NOTHING`,
+  `NOT EXISTS` guards) and sorts **before** the catalogue v2 migrations (`20261022100000` ... `20261028160000`).
+- On a database that is already at the M7 integration state (live path) it is a no-op: categories and rules are identical to a database that
+  never had it (verified, section 5).
+- On an **empty database** (CI, dev, every new environment) it runs first, so its placement-rule rows exist before the v2 placement migrations,
+  which are create-only and keep them. Eight rule rows then differ from the live-path result:
+
+  | category | live path (v2) | fresh database (M8-20 first) |
+  | --- | --- | --- |
+  | batarya | SURFACE | SURFACE, WALL |
+  | firin | FLOOR | FLOOR, WALL |
+  | klima | WALL | WALL, CEILING, FLOOR |
+  | klozet | FLOOR | FLOOR, WALL |
+  | kornis | WALL | WALL, CEILING |
+  | kurutma-makinesi | FLOOR | FLOOR, SURFACE |
+  | mikrodalga | SURFACE | SURFACE, WALL |
+  | televizyon | default SURFACE, allowed WALL+SURFACE | default WALL, allowed WALL+SURFACE |
+
+  The category tree itself (114 rows, names, parents, status) is identical on both paths. The dev seed (`seedPlacementRules`, `skipDuplicates`)
+  does not repair the eight rows. So a dev/CI database and a database upgraded in place disagree about how those eight categories may be mounted.
+- Nothing fails today because no test compares the two paths. The instruction was to stop instead of improvising a schema change, so the
+  migration is untouched. Options for the owner/architect: (a) turn `20261013150000_capture_categories` into a no-op (v2 supersedes it; it was never
+  deployed outside M8 dev databases, so the checksum change only matters there); (b) give it a timestamp after `20261028160000`;
+  (c) keep it and align v2's placement data to it. (a) is the smallest and removes the divergence.
+
+## 1. What each side brought
+
+- origin/main + M7 (`integrate/mobile-m7`): catalogue v2 (#27/#28/#29: category tree, surfaces and openings as products, mount rules, recess,
+  fixture types, importer under `apps/worker/src/catalog*`), editor shell split (`EditorShell`, `editorShortcuts`), design sharing, reviews (#26),
+  M7 mobile capture + AR/USDZ, M7-05 accessibility gate, OPS-01 tooling, ML tooling under `ml/`.
+- M8 (`feature/mobile-m8`; 154 commits after the real M7/M8 fork `87ea079`, 129 after PR #19 `788a057`, which is the merge base git computes):
+  room capture v2 (RoomPlan v2 contract, levels, structures, colours, objects with raw categories and manual marks, DEBUG probes/detector
+  hooks), server-side room check (`RoomCaptureStatus`, report, worker `room-capture`), per-design captured edits and replacement in the web editor,
+  proxy meshes for scanned items, capture categories (M8-20), consent text versions, and the catalogue A-track asset tooling (`tools/catalog-assets`,
+  `seed/proxy-meshes`, A-xx task docs). Four migrations (the fifth listed in the brief, `usdz_source_format`, is M7's and already on M7).
+- M8 has no root `AGENTS.md`/`CLAUDE.md`, so the working-agreement conflict of the M7 merge does not recur (main's root `AGENTS.md` stays).
+  `docs/tasks/mobile/M7-WORKING-AGREEMENT.md` is inherited from M7 unchanged.
+
+Rule applied: main's behaviour wins unless the M8 change is clearly additive; where M7 and M8 both changed mobile code, both are kept.
+
+## 2. Conflicts (44 files) and resolutions
+
+Notation: "HEAD" is M8, "theirs" is the M7 integration branch.
+
+### API and worker
+
+| File | Resolution |
+| --- | --- |
+| `apps/api/package.json` | scripts of both kept (`test:promotion-locks:reviewed`, `test:migration-chain`, `proxy-meshes:import`, `proxy-meshes:convert`) |
+| `apps/worker/package.json` | main/M7 scripts kept; M8's `room-capture:backfill` kept (same hunk) |
+| `apps/worker/src/db.ts` | M8's doc comment (it now also serves the room-capture worker); `usdzUrl` already merged |
+| `apps/worker/src/pipeline.ts` | theirs (imports `assertObjectAssetTarget`, `fullGlbObjectKey`); no M8 change was lost, tests pass |
+| `apps/api/src/admin/admin-product-moderation.service.ts` | theirs: main's SURFACE-aware checks already contain M8's "leaf category" rule |
+| `apps/api/src/rooms/dto/room.dto.ts` | imports of both; capture DTO keeps M8's fields. `CaptureRoomDto.openings` uses `OpeningInputDto` again (see section 3, item 5) |
+| `apps/api/src/rooms/rooms.service.ts` (8 hunks) | `create(..., structures, capturedObjects = [], tx, surfaceColors?)`; `buildDocument(..., surfaceColors?, structureOpenings = [], dropOrphanOpenings = false)`; `update` passes both the colours and the structure openings; `createCapture` keeps M8's consent-version logic and passes `captureIds(raised/ceilingAreas/structures)`; `persistDocument(db, userId, name, document, pendingCapture = false)` sets `captureStatus: PENDING` only for newly captured rooms, so a design-share copy (`copyDocument`) of a capture room does not start in PENDING without a queued job; `view(room, count, includeReport)`; main's `buildStructureOpenings` and M8's `safeParse` + `surfaceColors` both in the document build |
+| `apps/api/prisma/seed/catalog.ts` | theirs (catalogue v2 seed). M8's changes to it are superseded: its category-name table (derived from `seed/catalog.json` in v2), its create-only placement rules (`category-placement.ts`, now unused and removed) and its local `ensureBucket`. The shared `src/storage/ensure-bucket.ts` (used by `importProxyMeshes`) is kept and made R2-tolerant like main's seed (a 501/`NotImplemented` on the bucket policy is logged, not fatal); its policy still allows `products/*` and `proxy-meshes/*` |
+| `seed/catalog.json` | theirs (v2 tree, 114 categories). M8's 77-category variant is superseded; M8's capture mapping is checked against it (section 3, item 3) |
+
+### Shared packages
+
+| File | Resolution |
+| --- | --- |
+| `packages/scene-schema/src/index.ts` | `RoomDocumentSchema` has `structureOpenings` (main) and `surfaceColors` + its `superRefine` (M8) |
+| `packages/scene-engine/src/index.ts` | export lists unioned |
+| `packages/scene-engine/src/validation.test.ts` | imports unioned; M8's "captured floor obstacles" and main's "effective anchors" describes both kept (the shared tail of the file closes the last one) |
+| `packages/api-client/openapi.json`, `src/schema.d.ts` | generated: theirs taken, then regenerated from the merged API (`openapi:export` + `generate`); `check` is clean |
+
+### Web
+
+| File | Resolution |
+| --- | --- |
+| `EditorPage.tsx` | main's slim page (`EditorShell`, share dialog, `editorKeydown`) taken; M8's `useEditorDeepLink(designId, loaded)` added |
+| `EditorShell.tsx` (no textual conflict, hand-ported) | M8's `EditorAnnouncements`, `CapturedObjectToolbar`, `replaceTarget`-driven `CatalogSheet` (`branch` from the captured object's category, `allowsAnchor` from its effective anchor) |
+| `editorShortcuts.ts` (hand-ported) | M8's drag Escape cancel, `handleCapturedKey`, Escape with a selected captured object; all behind main's read-only/picker/delete guards |
+| `editor.store.ts` (20 hunks) | main's store is the base (placement results `{ ok, reason }`, surface pick, recess, catalog branch/session, structure moves). Added from M8: captured selection/edit/replace actions, `replaceTarget` instead of `replaceItemId` (catalog branch/session reset kept for both kinds), `activeOpeningId`, `dragPointerId` + pointer-owned drag + `cancelDrag`, `setDragging(…, pointerId)` merged with main's drag spots/notice, undo/redo and `setRoom` selection repair, `removeItem` unlinks `replacedByItemId` inside main's guest-aware removal. Main's `addItem` placement (wall mount refusal, default mount height) was kept: an auto-merge had silently swapped its item construction for M8's `buildPlacedItem`, which I reverted. `buildPlacedItem` is used only by `replaceCaptured` (it now takes `isHeightAdjustable` from scene-engine) |
+| `sheets/CatalogSheet.tsx` | main's branch/navigation/mountable version; M8's `replaceTarget` (item or captured), captured quota and re-check after the product fetch, `capturedSurfaceNote`, `replaceCaptured` |
+| `sheets/StyleSheets.tsx`, `StructuresTab.tsx` | imports unioned; the openings save sends M8's `baseUpdatedAt` together with main's `structureOpenings` split |
+| `chrome/EditorMenu.tsx` | main's room-name field/status and Share item kept; M8's `HiddenCapturedList` and menu trigger marker added |
+| `FloorPlanView.tsx`, `three/Viewport.tsx` | both state selectors; captured meshes get `editable`, lighting handle keeps main's `!readOnly`, click-to-deselect covers both selection kinds and read-only |
+| `three/PlacedItemMesh.tsx` | the draggable toolbar shell is M8's shared `FloatingSelectionToolbar` (44 px grip); main's new buttons (lit/glow bulb, spot recess, mount switch, surface re-pick) are its children. `ModelErrorBoundary` lives in M8's own file (`RoomShell` import updated). Pointer-up combines main's wall snap on drop with M8's pointer ownership |
+| `pages/admin/AdminPlacementPage.tsx`, `AdminProxyMeshesPage.tsx` | theirs (`isLeaf` from the API) |
+| `i18n/locales/{en,tr}.json` (web, mobile) | 3-way JSON merge against the real base, no conflicts and no duplicate keys (mobile also cross-checked against the textual merge) |
+
+### Mobile
+
+| File | Resolution |
+| --- | --- |
+| `capture.tsx` | M8 consent flow (versions, update-required, re-consent notice) on M7-05's live-region error (`ErrorText`, no toast/`pendingAnnounce`) and the start button's `consentHint` |
+| `capture-review.tsx` | M8 level/colour/structures card; M7-05's hidden canvas wrapper; document build keeps M8's `raisedAreas` and the derived `ceilingAreas` |
+| `scan-summary.tsx` | M8's room-check card, plan scroll targets and building-parts count; M7-05's `maxFontSizeMultiplier` and hidden plan (an inner wrapper, so the `scan-summary-plan` test id stays queryable) |
+| `ui/ListRow.tsx` | M8 `subtitle` (multi-line) + M7-05 `meta`, `metaIsDecorative`, `accessibilityState`; label is "title. subtitle, meta" (label-in-name) |
+| `RoomCaptureHost.swift` | M7's VoiceOver announcement posted right after the processing status text, then M8's DEBUG detector branch / frozen live room (compile not verified, see section 6) |
+| `i18n/locales/{en,tr}.json` | M8 `roomCheck` + M7/main `credits` and the rest |
+| tests | `captureV2Contract.test.ts`: M7's extracted `helpers/captureV2Whitelist.ts` now carries M8's probe/marks checks; `captureFlow.test.tsx` and the new M7 accessibility tests appended after M8's last test (the settings consent row test now expects "..., Withdraw" in the name, label-in-name); `rawScans.test.tsx` uses M8's looser consent-row regex; `ar.test.tsx` has main's required asset fields; `e2e/web/capture.spec.ts` uses `testInfo.outputPath` |
+| `docs/tasks/mobile/M8-qa-status.md` (add/add) | M8's file kept under its name; M7's file (M8-18e ML status) preserved verbatim as `docs/tasks/mobile/M8-18e-qa-status.md` |
+
+## 3. Fixes after the merge (real breakages)
+
+1. `apps/web/src/editor/buildPlacedItem.ts` imported `./heightRules`, which main moved into scene-engine (`isHeightAdjustable({ ...product, anchor })`).
+2. The editor store and `Draggable`: main's `addItem` regression described above; `Draggable.ui.test.tsx` mocks `useFrame` (main's `Draggable` uses it) and
+   its ceiling case follows the new behaviour (ray through the grabbed height, 0.1 m grab offset, footprint kept inside the polygon, dropped-ceiling
+   area at 3.5-4.5 m).
+3. `CAPTURE_CATEGORY_SLUG` (scene-schema) pointed at two categories that catalogue v2 retires: `tables` -> `masa-sandalye` is now `masalar`,
+   `office` -> `calisma-odasi` is now `ofis`. Every mapped slug now exists in the canonical seed (`capture-categories.spec.ts` checks it); a replacement
+   started from a scanned table or office item would otherwise have opened an unknown branch. (`RETIRED_CATEGORY_SUCCESSORS` maps `calisma-odasi` to the desk
+   leaf for products; for the generic "office" capture group the top-level `ofis` is the closer parent. Owner may prefer otherwise.)
+4. Tests that assumed M8-only behaviour and were adapted to main's: `CatalogSheet.test.tsx`/`editor.store.test.ts` (`replaceTarget`),
+   `capturedEdits.ui.test.tsx` (`branch`/`allowsAnchor` props; an unknown start branch keeps its query scope, as on main), `RoomGeometryGuards.test.tsx` (the
+   openings tab now also lists door/window products on mount, so only `/rooms/*` calls follow the scripted queue), `recessGateOff.test.ts` (fixture lacked the
+   required `category` of a captured object), `capture-categories.spec.ts` / `capture-categories.e2e.ts` (the old M8 tree/rule parity is replaced by the
+   mapped-slug check; the migration SQL parity and idempotency tests stay).
+5. Capture API contract: M7's integration made `POST /rooms/capture` reject an opening that carries an `id` (`CaptureOpeningInputDto`). M8's tree has the
+   opposite, deliberate rule with its own test ("an opening may carry an id since PR #19; a new capture room never adopts it", `buildOpenings` regenerates
+   every id). The two contracts cannot both hold; I kept M8's (DTO back to `OpeningInputDto`, OpenAPI and client regenerated, commit `bc1c298`).
+   Capture objects still reject client ids. Say so if the M7 contract should win instead.
+6. Lint: `eslint .` failed on 150+ errors in the standalone Node scripts `tools/catalog-assets/*.mjs` (M8 content, no workspace). Scoped override in
+   `eslint.config.mjs` for that folder only (Node globals; unused-vars, `no-empty`, `preserve-caught-error` off there).
+7. Dev seed bucket policy: see the `seed/catalog.ts` row (shared, R2-tolerant `ensureBucket`).
+
+## 4. Commands and results
+
+Environment: scratch databases `keyif_integ_m8*` in `keyif-postgres-1` (role keyif), Redis DB 14, bucket `keyif-integ-m8` in `keyif-s3-1`, `.env` written
+from the CI step with those values (API 3141 / web 5311 only configured; the e2e suites listen on an ephemeral port). Node v24.19.0, pnpm 12.3.4 (CI: Node 22).
+
+| Step (as in `.github/workflows/ci.yml`) | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | ok (lockfile auto-merged cleanly) |
+| `.env.example` covers the CI env keys | ok (0 missing) |
+| `pnpm --filter './packages/*' build`, `pnpm db:generate` | ok |
+| `pnpm build` (all workspaces) | exit 0 |
+| `pnpm lint` (`eslint . --max-warnings 0`) | exit 0 |
+| `pnpm typecheck` (all workspaces, web incl. e2e config) | exit 0 |
+| `pnpm test` (unit) | exit 0. api-client 13, scene-schema 137 (9 files), scene-engine 622 (36), catalog-manifest 255 (+4 skipped), api 462 (44 files), web 936 (+1 skipped, 92 files), worker 397 (+3 skipped, 32 files + 1 skipped file), mobile jest 1173 (+1 todo, 80 suites); jobs has no tests |
+| `CHAIN_BASE_REF=integrate/mobile-m7 pnpm --filter @keyif/api test:migration-chain` (also with `origin/main`) | S1 empty to head PASS (41), S3 row-level contract PASS (35), S2 base to head PASS (37 to 41, resp. 36 to 41; fixtures unchanged), S2b SKIP (retired), S4 drift PASS, S5 base migrations immutable PASS (37, resp. 36 untouched) |
+| `pnpm db:deploy` on `keyif_integ_m8_e2e` | all 41 applied |
+| `pnpm --filter @keyif/api-client check` | clean (after the DTO commit) |
+| `pnpm seed` | ok (114 categories, 45 products, 40 3D assets, 85 S3 objects, 6 room templates) |
+| `pnpm --filter @keyif/worker dev` in the background + `pnpm --filter @keyif/api test:e2e` | 45 files, 395 passed, 1 skipped (the `TRUNCATE categories` case, which only runs on `keyif_mobile_e2e`). Earlier runs: the recess suites refuse a database not ending in `_e2e` (so the e2e database is `keyif_integ_m8_e2e`), and two real failures (`capture.e2e` client opening id, `capture-categories.e2e` old tree), both fixed above |
+| mobile bundle: `. apps/mobile/.env.example; expo export --platform all` | ios (hbc 10 MB), android (hbc 10 MB), web (7.1 MB) exported |
+
+## 5. Migration order check
+
+- `apps/api/prisma/migrations`: 41 directories = M7 integration's 37 + M8's `20261011120000_consent_text_version` (`user_consents.text_version`),
+  `20261013150000_capture_categories`, `20261013200000_proxy_capture_keys` (`proxy_mesh_templates.capture_keys`) and
+  `20261017120000_room_capture_validation` (`RoomCaptureStatus`, `rooms.capture_status`, `rooms.capture_report`). `usdz_source_format` is shared (M7 = M8 text).
+  `schema.prisma` merged without conflict and equals the migrations (S4).
+- Empty to head: chain S1 and `pnpm db:deploy` on a fresh database, 41 of 41, `migrate status` clean.
+- Restored database at M7 state to head: scratch database migrated with the 37 migrations of `integrate/mobile-m7` (`git archive`), `pg_dump -Fc`, dropped,
+  recreated, `pg_restore`; `prisma migrate status` against the merged tree listed exactly the four M8 migrations as pending; `migrate deploy` applied them,
+  `migrate status` "Database schema is up to date", 41 of 41 finished, `migrate diff --from-config-datasource --to-schema` "No difference detected".
+  `pg_dump -s` of that database vs a database deployed from empty differs in one line only: the parenthesisation of the `surface_spec_ranges` CHECK
+  (pg_restore re-parses the expression; same logic).
+- Data check (the finding in section 0): `categories` and `category_placement_rules` after the late M8 migrations equal a pure 37-migration database exactly;
+  a database deployed from empty differs in the eight rule rows above.
+- Drift (S4) clean, immutability (S5) clean: no existing migration was edited.
+- Not done: `prisma migrate dev` on a database at M7 state would flag the out-of-order M8 migrations (and the out-of-order USDZ one from M7); dev only.
+
+## 6. Not verified / open risks
+
+- The decision in section 0 (fresh vs upgraded placement rules) is open.
+- Web Playwright e2e (`apps/web/e2e`, `apps/mobile/e2e/web`), mobile native builds, Maestro and k6 are not part of CI and were not run. The mobile native
+  modules (RoomPlan capture, Object Capture, AR Quick Look) were not built; `RoomCaptureHost.swift` was merged by hand (one hunk) and never compiled.
+  The Swift detector guard script/test (`DetectorReleaseGuard.sh`, Python test) were not run.
+- Editor behaviour of the combination (captured objects with main's surface pick, recess, shared read-only view, structure moves) is covered only by unit
+  tests; nobody opened the merged editor in a browser. Replacing a captured object places the new item with M8's `buildPlacedItem` (the scan's own pose),
+  not through main's wall-mount refusal and default-height rules in `addItem`.
+- Shared designs: `copyDocument` empties `capturedObjects` while the design scene keeps its `capturedEdits`; M8 loads stale edit links gracefully (its tests),
+  but a copied design's edits point at objects that no longer exist. Not exercised end to end.
+- `usdz-backfill.ts` and the other M7 notes of `INTEG-M7-review.md` (findings 2-6) apply unchanged.
+- `ml/` and `tools/catalog-assets/*.py` (Python) were not run; the `.mjs` tests in `tools/catalog-assets` are linted but not executed. Blender-backed paths
+  (USDZ, `usdz.integration.test.ts`) are skipped without Blender.
+- The scratch e2e run does not compare the worker log with a run on plain main.
+- Format check (`prettier --check`) is not part of CI and was not run.
+
+### Files worth knowing about (nothing blocking)
+
+- No raw scans, training frames, videos, model weights or ai-server data are in M8's diff. Binary additions are `seed/proxy-meshes/*.glb` (34 Kenney CC0
+  templates, sources in `seed/proxy-meshes/sources.json`, licences in `seed/assets/LICENSES.md`) and the A-track evidence docs under `docs/tasks`.
+- `apps/mobile/src/capture/__fixtures__/field/*.json` (from M7, not M8) are two real floor plans of the owner's home, committed with the owner's consent
+  (see their README); `docs/tasks/mobile/M8-18*` carry the ai-server addresses already noted in `INTEG-M7-review.md` finding 4.
+
+## 7. Cleanup
+
+Scratch databases (`keyif_integ_m8`, `_e2e`, `_base`, `_fresh`, `_m7ref`), Redis DB 14, bucket `keyif-integ-m8` and the background worker were removed at the end
+of the run; the worktree `wt-m8` stays for review. The `chain_*` databases are dropped by the runner itself.
