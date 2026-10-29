@@ -178,3 +178,39 @@ i.e. the final primary is not an A-04 derivative of the server's original glb. T
 A cleaner Y1 would swap this id for another `duvar-saati` without an a05/a05c modification; it was not rerun. Stopped here as planned: no driver, no full-pool S1-S4, nothing live.
 
 Deviations summary: pilot base is a sibling of the main base (tool constraint); risky set has no flip suspects; 3 instead of 10 sample renders; dHash threshold -1 provisional (see C); `pilot_prep.py`, `pilot.sh`, `y1_compare.py`, `extra.sh` are helper scripts in `~/catalog-assets/cv2-05f-incoming-v1/` (not pinned tools).
+
+## Coordinator decisions after the pilot (2026-10-29)
+
+**Y1 accepted at 13/14** for the first pilot: B076VG6LF3 differs only because final-v1 carries A's hand-made `a05c` replacement primary (see above). No rerun was required. (The second pilot below used a Y1 set without `a05*` modifications and is 14/14.)
+
+**dHash calibration at record level** (commit 79e2512). `calibrate` now requires that every reference record keeps at least `minDistinct` (2) perceptually distinct images (`record_level_safe_threshold`, the S5 `images_near_duplicate` semantics), refuses a policy threshold above the largest safe one
+(`dhash_threshold_breaks_reference_record_largest_safe_N`, so the operator steps down), reports the pair-level figure only as information (`pairLevelMaxSafeThreshold`) and lists the dropped duplicate images in the receipt (`dhash.droppedDuplicates`).
+`cv2-05f-screens.py` and `run-cv2-05f.py` changed; tools-list digest now **`2ed98d400fcd886de288edf1b618326043271789faa92aec5be53f3d2e823ec3`** (rows: `run-cv2-05f.py` `810faf8f...ff2c`, `cv2-05f-screens.py` `c493e58e...e7d1`). Tests (103, 1 skipped): old pair-level failure case (a re-encoded pair in a 3-image record passes, pair-level safe stays -1),
+record-level pass with the dropped pair listed, and a record whose only two images are 3 bits apart makes the threshold step down (4 refused with `largest_safe_2`, 2 accepted); pure-function tests for the safe threshold and `dropped_duplicates`.
+Server restage: the first base and pilot were renamed, not deleted (`cv2-05f-20261029-attempt1`, `cv2-05f-20261029-pilot-attempt1`); R1b was repeated with the new tools (same counts, same candidate/shard/sibling/excluded shas as before: candidates `0381e2ca...`, shards `d3d1e5fd...`), then `references` (same sha `2731907d...`) and `calibrate` with the **real threshold 4** (the template value; it is the largest allowed by the template, and 10, the cap, is the largest safe one):
+- calibration receipt `calibration-v1.json` sha **`eeb32fe465d114875a90c78bdf0cb92198bb2b773723780a603a08cfcd65767a`**; `maxSafeThreshold` 10, `pairLevelMaxSafeThreshold` -1, policy threshold 4, 1,003 pairs, closest pair distance 0;
+- **18 duplicate images dropped at threshold 4 in 17 of the 212 reference records** (distances: 0 x5, 1 x2, 2 x2, 3 x6, 4 x3), listed with record, dropped sha and kept sha in the receipt; no reference record falls below 2 distinct images;
+- shuffled-sign control 3 of 3 (recall 1.0), reference flag rate 0 of 212 (Wilson 95% 0 to 1.78%), 6 of 46 categories with a consensus (42 of 212 reference models), unchanged.
+Policy committed with the real threshold: `docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy.json`, sha **`276ccb73da2cf6ae87c58fb0f6b76646106a81fdda36233f4330b6ff3f505c17`** (staged as `control-v1/cv2-05f-policy.json`, verified on the server; the earlier -1 policy `4f733eb7...` is obsolete).
+
+**Why only 3 of the planned 10 sample cards were rendered in the first pilot.** It was a choice of mine, not a tool defect: after S4 I wanted the seconds per card and rendered 3 to time them, and I did not go back to the specified 10. Rendering takes 7-31 s per card here, so there was no reason to stop at 3. The second pilot renders the full 10.
+
+**Second pilot on the restaged base** (calibration `eeb32fe4...`, policy `276ccb73...`, control sha `fb224621f3e7ead11f7f867c769abdc5e79e88504554ca4904e2665d2e5a8853`, pilot base `cv2-05f-20261029-pilot`, outputs to be discarded): same 114 items structure (100 + 14 Y1; the Y1 set now skips records with an `a05*` modification, B076VG6LF3 is replaced by the wall clock B073P6DSCK).
+- pass-through 90/90 = 100%, 113 of 114 passed (B075Z9CWQP `BOUNDS_DRIFT` as before), OOM suspects 0, container failures 0, pauses 0; per item S1 0.105 s, S1f 0.026 s, S2 0, S3 0.246 s, S4 0.342 s; projected for 7,299 items **5,250 s = 1.46 h**; whole pilot S1 12 s, S1f 3 s, S3 28 s, S4 39 s; peak container memory sampled 349 MiB, peak container CPU 205%; pilot disk 672 MB.
+- **Y1: 14 of 14 byte-equal** in S3 (A-04 output), S4 primary and S4 mobile (including bytes, triangles and texture sizes) for floor, wall, ceiling and surface items and both A-04 actions.
+- S5 builder on the pilot: 105 accepted, 9 quarantined (scale_outlier 3, bounds_invalid 2, image_set_insufficient 3, mobile_missing 1); `images_near_duplicate` 0 with threshold 4 in this pool.
+- **10 sample renders**: B07J1YW3YT 23 s, B073WJ2J8P 20 s, B07QDL46GB 19 s, B08B8TV5PR 7 s, B07HK8YJ69 8 s, B07HK6B4D7 8 s, B07B4FZHH6 26 s, B0842HCSF6 31 s, B078JGHZT3 18 s, B07YBHC881 19 s (mean 18.9 s; about 2.0 h of Blender for 400 cards of Parts A+B+C and the flag sheet, with 3 views each already included).
+
+## Pacing from the measured times (replaces the assumptions of 3.5)
+
+Measured, concurrency 2, idle server: S1-S4 plus S1f for 7,299 items about **1.5 h** (pilot-based: 5,250 s; pilot per item S3 0.25 s and S4 0.34 s), disk about 41 GB, sample render about 19 s per card (so about 2 h for 400 cards).
+The barriers stay as specified (after S4, after B, after inspection, then the owner sheets); with these times the driver for the whole pool fits in one tmux session and one pane check-in every 20-30 minutes, the bundle build is minutes, and only the authoritative inspection (about 15-20 GB read, assumed about 1 h) and the owner's review take real time.
+Server load matters: other users were active during the pilot; the load guard (70% of 16 cores, 80 GiB free) never paused.
+
+## S5 builder at full scale on a synthetic set
+
+`tools/catalog-cv2/test_cv2_05f_scale.py` (runs with `KEYIF_SCALE=1`, about 2 min; synthetic world of 7,299 candidates with every reason class, fake container executor, no Docker, no server): the whole chain `drive` S1-S4 then `build`:
+- 7,299 records: 7,026 accepted, 273 quarantined, 69 front-flagged (under the review cap of 150), no unmapped tool code;
+- setup + select 8.5 s, drive S1-S4 with the fake executor 72 s, build 19.7 s; peak RSS of the whole test process 452 MiB; bundle (final manifest, report, INPUTS, summaries) 61 MB, below the 136 MB estimate of the plan;
+- 500 records gave 66 MiB and 1.4 s, so growth is about linear. The test passes with `KEYIF_SCALE=1`; without the variable it is skipped.
+The adapter-side scale (parse + adapt + dry-run of 7,300 records) is covered by 05f1b's own scale test and was not repeated here.

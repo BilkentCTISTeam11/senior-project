@@ -1,6 +1,7 @@
 {
   "calibration": {
-    "dhashNote": "calibrate refuses any threshold >= 0 because 5 of the 212 reference records (B073P2WNLJ, B07GFF11HV, B07K7K25ZL, B082JHXMJL, B082XLWY2S) have two sha-distinct catalogue images whose 64-bit dHash is identical (distance 0), so no non-negative threshold keeps every reference PAIR distinct. -1 is the only value the tool accepts and switches the perceptual check off (images_near_duplicate never fires). At RECORD level (what S5 uses: block only when fewer than minDistinct perceptually distinct images remain) no reference record falls below 2 distinct images at any threshold up to 8. An architect decision on the threshold (and on the pair-level calibration criterion) is required before the driver; a policy change reruns S5/S6/S7 only.",
+    "criterion": "record_level_min_distinct",
+    "dhashNote": "Decision 2026-10-29: the dHash threshold is the largest value <= the template 4 under which every one of the 212 reference records keeps at least minDistinct (2) perceptually distinct images (the semantics S5 applies). Five reference records hold the same photo re-encoded (distance 0); they are correct near-duplicates, not a reason to disable the screen. The calibration receipt lists the dropped duplicate images.",
     "referenceCount": 212,
     "referencesSha256": "2731907d31004696e1ac4a0e2c8c25ae3e664157f14259a2e76881018018dbf8",
     "seed": "7591a2a21296b8b81ac7450a6e3cc904c37e470e0523a8881a40fbfa56b92f78",
@@ -36,7 +37,7 @@
   },
   "images": {
     "dhashHammingCap": 10,
-    "dhashHammingThreshold": -1,
+    "dhashHammingThreshold": 4,
     "minDistinct": 2,
     "minShortEdge": 800
   },
@@ -89,5 +90,5 @@
     "minSamples": 5
   },
   "schema": "keyif.cv2-05f-policy/1",
-  "status": "RUN 2026-10-29: template thresholds unchanged except images.dhashHammingThreshold (PROVISIONAL, see calibration.dhashNote). Committed before the pilot; the pilot may not change it (CV2-05f 2.3.7)."
+  "status": "RUN 2026-10-29: template values unchanged (images.dhashHammingThreshold = 4, the largest value allowed by the template cap that calibration at record level accepts). Committed before the pilot; the pilot may not change it (CV2-05f 2.3.7)."
 }
