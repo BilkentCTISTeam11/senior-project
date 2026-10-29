@@ -151,6 +151,22 @@ Notation: "HEAD" is M8, "theirs" is the M7 integration branch.
    shared `record` fixture of that spec now models a normal M8 capture room (`VALIDATED`).
 4. Formatting slip in `capture.e2e.ts` fixed by hand (only those lines, not the whole file).
 
+## 3c. CI failure on PR #31: `structure-openings.e2e` "prices a vendor paint on an interior wall" (expected 200, got 422)
+
+Run 40833545735, job 123313428332: 395 passed, 1 failed, 1 skipped. Not reproducible locally in the first runs, then reproduced and explained:
+
+- **Root cause: the test picked its paint product with an unordered `findFirstOrThrow`.** The seed holds six ACTIVE SURFACE products with a WALL target; one of them
+  (`surface-demo-wallpaper`, "Adacayi duvar kagidi") belongs to a vendor whose status is PENDING. The design save (`designs.service.ts`, `SURFACE_PRODUCT_INVALID`)
+  correctly refuses any surface product whose vendor is not APPROVED. Which row `findFirst` returns is the heap order, and that changes with the
+  order and the updates of the other e2e files (CI ran this file after `surface-parity`, `catalog-surfaces`, `surface-support`, ...; a local run with a warm vitest
+  duration cache ran it in another order). Forcing the wallpaper into the lookup reproduces exactly `expected 200, got 422` locally.
+- It is not caused by the M8 alignment migration, the spec-integrity rules or the seeded placement rules: the 422 comes from the vendor-status rule in the design save, the
+  paint product is valid, and the interior-wall pricing itself works (the test passes with a publishable product in any order).
+- **Fix (the test's selection was wrong, its expectations are unchanged).** The lookup now asks for a publishable product (ACTIVE, not deleted, not taken down, vendor APPROVED)
+  with `orderBy: { slug: 'asc' }`, for the paint and for the floor-only product (so the expected 422 can only come from the missing WALL target, not from an unapproved vendor).
+  The same unordered pattern does not occur in any other e2e file. This is a latent flake that also exists on main; it surfaced here because the larger suite changes the file order.
+- Re-run the CI way (fresh scratch database, `db:deploy`, `seed`, worker, vitest duration cache removed, `CI=true`, `pnpm --filter @keyif/api test:e2e`): 45 files, 396 passed, 1 skipped.
+
 ## 4. Commands and results
 
 Environment: scratch databases `keyif_integ_m8*` in `keyif-postgres-1` (role keyif), Redis DB 14, bucket `keyif-integ-m8` in `keyif-s3-1`, `.env` written
