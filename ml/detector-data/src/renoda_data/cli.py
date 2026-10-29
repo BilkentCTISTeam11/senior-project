@@ -1,0 +1,149 @@
+"""renoda-data Part 1. No error values, generated text, or pixels in console output."""
+
+import argparse
+import getpass
+import json
+import sys
+from pathlib import Path
+
+from . import data
+from .config import load_config
+from .privacy import PrivacyError, PrivateRoot, offline, pipeline_lock
+
+
+def parser():
+    root = argparse.ArgumentParser(prog='renoda-data')
+    commands = root.add_subparsers(dest='command', required=True)
+    init = commands.add_parser('init', allow_abbrev=False)
+    init.add_argument('code')
+    init.add_argument('--site', required=True)
+    init.add_argument('--kind', choices=('home', 'store'), required=True)
+    init.add_argument('--role', choices=('train', 'test', 'calibration'), required=True)
+    for option in ('consent-uses', 'consent-date'):
+        init.add_argument('--' + option, required=True)
+    init.add_argument('--consent-ref-file')
+    ingest = commands.add_parser('ingest')
+    ingest.add_argument('code')
+    ingest.add_argument('files', nargs='+')
+    extract = commands.add_parser('extract')
+    extract.add_argument('code')
+    extract.add_argument('--keyframes', type=int, default=60)
+    models = commands.add_parser('models')
+    models.add_subparsers(dest='model_command', required=True).add_parser('fetch')
+    prelabel = commands.add_parser('prelabel')
+    prelabel.add_argument('code')
+    prelabel.add_argument('--teachers', default='dino,owl')
+    refuse = commands.add_parser('refuse')
+    refuse.add_argument('code')
+    refuse.add_argument('--teachers', default='dino,owl')
+    review = commands.add_parser('review')
+    review.add_argument('code')
+    review.add_argument('--port', type=int, default=8765)
+    public = commands.add_parser('public').add_subparsers(dest='public_command', required=True)
+    public.add_parser('fetch-meta')
+    public.add_parser('prepare').add_argument('config')
+    for command in ('export', 'export-test'):
+        export = commands.add_parser(command)
+        export.add_argument('name')
+        export.add_argument('--config', required=True)
+    era = commands.add_parser('class-era').add_subparsers(dest='era_command', required=True)
+    snapshot = era.add_parser('snapshot')
+    snapshot.add_argument('--tag', choices=('era4',), required=True)
+    snapshot.add_argument('codes', nargs='+')
+    snapshot.add_argument('--config', help='Optional export configuration for the historical M01 override')
+    commands.add_parser('status').add_argument('--json', action='store_true')
+    forget = commands.add_parser('forget')
+    forget.add_argument('code')
+    forget.add_argument('--confirm', required=True)
+    return root
+
+
+def execute(args):
+    if args.command == 'public' and args.public_command == 'fetch-meta':
+        from .public_meta import fetch_meta
+        return fetch_meta()
+    if args.command == 'models':
+        from .models import fetch
+        return fetch()
+    with offline():
+        try:
+            private = PrivateRoot()
+        except (OSError, RuntimeError) as error:
+            raise PrivacyError('EncryptedRootRequired') from error
+        private.startup()
+        config = load_config(private)
+        if args.command == 'public':
+            from .public_meta import prepare
+            return prepare(args.config)
+        if args.command in ('export', 'export-test'):
+            from .export import export_dataset
+            return export_dataset(private, args.name, args.config, test=args.command == 'export-test')
+        if args.command == 'class-era':
+            from .export import snapshot_class_era
+            if args.config:
+                from .public_meta import load_export_config
+                config = load_export_config(args.config)
+            return snapshot_class_era(private, config, args.tag, args.codes)
+        if args.command == 'review':
+            from .review_server import serve
+            data.meta(private, args.code)
+            serve(private, data.home(private, args.code), config['classes'], args.port)
+            return None
+        if args.command == 'status':
+            return data.status(private, config['classes'])
+        with pipeline_lock(private):
+            if args.command == 'init':
+                if args.consent_ref_file:
+                    path = private.path(Path(args.consent_ref_file).expanduser().absolute())
+                    if not path.is_relative_to(private.path('inbox')) or not path.is_file():
+                        raise ValueError('InboxConsentFileRequired')
+                    consent_ref = path.read_text().strip()
+                else:
+                    consent_ref = getpass.getpass('Consent reference: ')
+                return data.init(private, args.code, args.site, args.kind, args.role,
+                                 args.consent_uses, args.consent_date, consent_ref)
+            if args.command == 'ingest':
+                return data.ingest(private, args.code, args.files)
+            if args.command == 'extract':
+                from .pipeline import extract
+                return extract(private, args.code, config, args.keyframes)
+            if args.command == 'prelabel':
+                from .pipeline import prelabel
+                return prelabel(private, args.code, config, args.teachers.split(','))
+            if args.command == 'refuse':
+                from .pipeline import refuse
+                return refuse(private, args.code, config, args.teachers.split(','))
+            if args.command == 'forget':
+                return data.forget(private, args.code, args.confirm)
+    raise ValueError('UnknownCommand')
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        result = execute(args)
+        if args.command == 'status' and not args.json:
+            for category, counts in result['classes'].items():
+                g3 = counts['g3']
+                print(f"{category}: G3 instances={g3['instances']} homes={g3['homes']} pass={g3['pass']}")
+                for code, count in counts['by_home'].items():
+                    print(f"  {code} role={count['role']} instances={count['instances']} reviewed_frames={count['reviewed_frames']}")
+                for role, count in counts['by_role'].items():
+                    print(f"  role={role} instances={count['instances']} reviewed_frames={count['reviewed_frames']}")
+            print('origin_shares=' + json.dumps(result['origin_shares'], separators=(',', ':')))
+        elif result is not None:
+            print(json.dumps(result, separators=(',', ':'), allow_nan=False))
+        return 0
+    except KeyboardInterrupt:
+        return 0 if args.command == 'review' else 130
+    except Exception as error:
+        # Never print exception values, tracebacks, arrays or pixels.
+        result = {'stage': args.command + '_failed', 'error_type': type(error).__name__}
+        if str(error) in ('PipelineBusy', 'ReviewLocked', 'UnreadableExport'):
+            result['error'] = str(error)
+        print(json.dumps(result), file=sys.stderr)
+        return 3 if isinstance(error, PrivacyError) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

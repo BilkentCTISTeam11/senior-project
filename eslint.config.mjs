@@ -17,6 +17,7 @@ export default tseslint.config(
       'apps/api/src/generated/**',
       'infra/data/**',
       'seed/assets/**',
+      'ml/**',
     ],
   },
   eslint.configs.recommended,
@@ -37,6 +38,11 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/consistent-type-imports': 'off',
     },
+  },
+  {
+    // OPS-01 owner export tooling: reads untyped rows from raw pg/JSON dumps, so `any` is deliberate here.
+    files: ['tools/ops/**/*.mts'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {
     // Reviewed Node runner scripts (CommonJS): Node globals, require() allowed.

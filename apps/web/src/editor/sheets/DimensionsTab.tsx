@@ -126,7 +126,7 @@ export function DimensionsTab() {
   const rect = isAxisAlignedRect(initial);
   const xs = initial.map((p) => p[0]);
   const zs = initial.map((p) => p[1]);
-  const [name, setName] = useState(roomQuery.data?.name ?? '');
+  const [name, setName] = useState<string | null>(null);
   const [widthCm, setWidthCm] = useState(cm(Math.max(...xs) - Math.min(...xs)));
   const [depthCm, setDepthCm] = useState(cm(Math.max(...zs) - Math.min(...zs)));
   const [ceilingCm, setCeilingCm] = useState(cm(room?.ceilingHeight ?? 2.7));
@@ -221,7 +221,7 @@ export function DimensionsTab() {
       const result = await update.mutateAsync({
         id: roomId,
         input: {
-          name: name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
+          name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
           ceilingHeight: ceiling,
           floorPolygon,
           raisedAreas,
@@ -242,6 +242,7 @@ export function DimensionsTab() {
             : null,
       );
       setSaved(true);
+      setName(null);
     } catch (error) {
       if (
         isApiError(error) &&
@@ -318,7 +319,7 @@ export function DimensionsTab() {
       <p className="text-xs text-ink-500">{t('editor.dimensionsHint')}</p>
       <Field
         label={t('editor.roomNameLabel')}
-        value={name}
+        value={name ?? roomQuery.data?.name ?? ''}
         maxLength={80}
         placeholder={roomQuery.data?.name ?? ''}
         onChange={(e) => setName(e.target.value)}

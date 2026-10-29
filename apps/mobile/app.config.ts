@@ -1,4 +1,10 @@
 import type { ExpoConfig } from 'expo/config';
+import cameraEnglish from './locales/en.json';
+
+const assetUrl = process.env.EXPO_PUBLIC_ASSET_URL;
+const webUrl = process.env.EXPO_PUBLIC_WEB_URL;
+const arAssetOrigin = assetUrl || (webUrl && new URL(webUrl).protocol === 'http:'
+  ? `http://${new URL(webUrl).hostname}:9000` : undefined);
 
 const config: ExpoConfig = {
   name: 'Renoda',
@@ -8,7 +14,14 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'light',
   ios: {
     bundleIdentifier: 'com.keyif.app',
+    infoPlist: {
+      NSCameraUsageDescription: cameraEnglish.NSCameraUsageDescription,
+      CFBundleAllowMixedLocalizations: true,
+      // Explicit HTTP exception for the configured dev asset origin; HTTPS assets work everywhere.
+      ...(arAssetOrigin ? { KeyifARAssetOrigin: arAssetOrigin } : {}),
+    },
   },
+  locales: { en: './locales/en.json', tr: './locales/tr.json' },
   android: {
     package: 'com.keyif.app',
   },

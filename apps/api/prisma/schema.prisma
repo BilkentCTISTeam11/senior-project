@@ -759,6 +759,7 @@ enum AssetSourceFormat {
   GLTF
   OBJ
   FBX
+  USDZ
   GENERATED
 }
 

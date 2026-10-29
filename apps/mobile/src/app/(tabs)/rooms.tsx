@@ -1,11 +1,12 @@
 import { ApiError, type Design, type Room } from '@keyif/api-client';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { MoreHorizontal, Plus, Sofa } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, Text, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
+import { pruneCaptureSummaries } from '../../capture/summaryStorage';
 import { GuestGate } from '../../auth/GuestGate';
 import { designCost, newRoomDestination, quotaLine, relativeTime, shouldShowRoomsOnboarding } from '../../rooms/model';
 import { ActionSheet, ConfirmDialog, NameDialog, type Action } from '../../rooms/RoomDialogs';
@@ -23,6 +24,12 @@ export default function RoomsScreen() {
   const me = useMe();
   const rooms = useRooms(authenticated);
   const designs = useDesigns(authenticated);
+  const owner = useSession((s) => s.principal?.id);
+  useEffect(() => {
+    if (authenticated && owner && rooms.data && !rooms.isFetching && !rooms.isError) {
+      void pruneCaptureSummaries(owner, rooms.data.map((room) => room.id), rooms.dataUpdatedAt).catch(() => {});
+    }
+  }, [authenticated, owner, rooms.data, rooms.dataUpdatedAt, rooms.isFetching, rooms.isError]);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,6 +68,7 @@ export default function RoomsScreen() {
       const item = target.item;
       return [
       { label: t('rooms.open'), onPress: () => { void openRoom(item); } },
+      ...(item.source === 'CAPTURE' ? [{ label: t('scanSummary.title'), onPress: () => router.push({ pathname: '/rooms/[id]/scan-summary', params: { id: item.id } }) }] : []),
       { label: t('rooms.rename'), onPress: () => setDialog({ type: 'rename', selected: target }) },
       { label: t('rooms.newDesign'), onPress: () => { void newDesign(item); } },
       { label: t('rooms.delete'), destructive: true, onPress: () => setDialog({ type: 'delete', selected: target }) },

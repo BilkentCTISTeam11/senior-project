@@ -19,6 +19,7 @@ test('approved vendor lands on Overview, uses Inbox and More, and cannot mount c
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open the full web panel', exact: true })).toBeVisible();
   await expect(page.getByTestId('vendor-status-banner')).toHaveText('Your account is approved — you can publish your products.');
+  await expect(page.getByTestId('scan-product-entry')).toHaveCount(0);
   const v = await (await vendorResponse).json();
   const unread = await (await unreadResponse).json();
   await expect(page.getByTestId('vendor-active-listings')).toHaveText(`${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`);
@@ -69,6 +70,15 @@ test('customer still sees Discover, My Rooms, Messages and Profile', async ({ pa
     await expect(page.getByRole('tab', { name: label, exact: true })).toBeVisible();
   }
   await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveCount(0);
+  const scanRequests: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/api/v1/vendor/products')) scanRequests.push(request.url()); });
+  for (const route of ['/vendor-scan', '/vendor-scan/status?productId=00000000-0000-4000-8000-000000000002&assetId=00000000-0000-4000-8000-000000000003']) {
+    await page.goto(`${origin}${route}`);
+    await expect(page.getByRole('tab', { name: 'Discover', exact: true })).toBeVisible();
+    await expect(page.getByTestId('object-capture-flow')).toHaveCount(0);
+    await expect(page.getByTestId('object-capture-status')).toHaveCount(0);
+  }
+  expect(scanRequests).toEqual([]);
 });
 
 async function createVendorThread(request: APIRequestContext) {

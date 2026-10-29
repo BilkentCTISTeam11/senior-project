@@ -1,0 +1,74 @@
+# Second training (2026-10-20): 61 classes, all 12 finished stores in training (owner decision); public cap as pilot.
+classes:
+  - refrigerator
+  - oven
+  - hob
+  - range_hood
+  - dishwasher
+  - microwave
+  - washing_machine
+  - dryer
+  - air_conditioner
+  - chandelier
+  - pendant_light
+  - spotlight
+  - floor_lamp
+  - table_lamp
+  - painting_frame
+  - mirror
+  - curtain
+  - rug
+  - potted_plant
+  - tv_unit
+  - television
+  - glass_door
+  - radiator
+  - water_dispenser
+  - sofa
+  - armchair
+  - chair
+  - table
+  - bed
+  - wardrobe
+  - shelf
+  - cabinet
+  - kitchen_units
+  - toilet
+  - sink
+  - bathtub
+  - shower
+  - combi_boiler
+  - water_heater
+  - ceiling_fan
+  - decoration
+  - tv_upper_module
+  - skirting_board
+  - surface_spotlight
+  - track_light
+  - security_camera
+  - cushion
+  - room_divider
+  - trash_can
+  - box
+  - vacuum_cleaner
+  - fan
+  - air_cooler
+  - stool
+  - led_panel
+  - robot_vacuum
+  - small_appliance
+  - smoke_detector
+  - freezer
+  - heater
+  - coat_rack
+owner:
+  codes: all-finished
+  val_codes: []
+  m01_all_frames_rechecked: false
+public:
+  manifest: ~/renoda/data/public/manifest.jsonl
+  train_total_cap: 10000
+  train_per_class_cap: 6000
+  seed: 20261017
+exclude_origins: []
+min_box_px: 4

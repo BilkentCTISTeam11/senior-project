@@ -437,6 +437,171 @@
         ],
         "type": "object"
       },
+      "CaptureOpeningInputDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "offset": {
+            "description": "distance from the wall start, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "default": 0,
+            "type": "number"
+          },
+          "swing": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "DOOR",
+              "WINDOW",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "wallIndex": {
+            "type": "number"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "wallIndex",
+          "type",
+          "width",
+          "height",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "CapturePositionDto": {
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "z"
+        ],
+        "type": "object"
+      },
+      "CaptureRoomDto": {
+        "properties": {
+          "capturedObjects": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedObjectInputDto"
+            },
+            "maxItems": 150,
+            "type": "array"
+          },
+          "ceilingHeight": {
+            "maximum": 6,
+            "minimum": 2,
+            "type": "number"
+          },
+          "consent": {
+            "type": "boolean"
+          },
+          "floorPolygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 40,
+            "minItems": 3,
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureOpeningInputDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "ceilingHeight",
+          "floorPolygon",
+          "openings",
+          "capturedObjects"
+        ],
+        "type": "object"
+      },
+      "CapturedObjectInputDto": {
+        "properties": {
+          "category": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "depth": {
+            "maximum": 10,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "height": {
+            "maximum": 10,
+            "minimum": 0.05,
+            "type": "number"
+          },
+          "position": {
+            "$ref": "#/components/schemas/CapturePositionDto"
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "userCorrected": {
+            "default": false,
+            "type": "boolean"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "width": {
+            "maximum": 10,
+            "minimum": 0.05,
+            "type": "number"
+          }
+        },
+        "required": [
+          "category",
+          "width",
+          "depth",
+          "height",
+          "position",
+          "rotationY",
+          "visible"
+        ],
+        "type": "object"
+      },
       "CatalogCreditsResponse": {
         "properties": {
           "groups": {
@@ -14413,6 +14578,43 @@
         ]
       }
     },
+    "/api/v1/rooms/capture": {
+      "post": {
+        "operationId": "RoomsController_capture_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureRoomDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save normalized room capture with consent and capture entitlement",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/v1/rooms/from-template": {
       "post": {
         "operationId": "RoomsController_createFromTemplate_v1",
@@ -14772,6 +14974,36 @@
           }
         ],
         "summary": "Update current profile name or locale (FR-ACC-06)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/consents/capture/withdraw": {
+      "post": {
+        "operationId": "UsersController_withdrawCapture_v1",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw active room capture consent; existing rooms remain",
         "tags": [
           "users"
         ]
@@ -16842,7 +17074,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload a GLB / glTF / OBJ / FBX scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)",
+        "summary": "Upload a GLB / glTF / OBJ / FBX / USDZ scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)",
         "tags": [
           "vendor"
         ]

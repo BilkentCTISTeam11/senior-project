@@ -1,0 +1,514 @@
+import { footprintCorners, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
+import { RoomDocumentSchema, type Vec3 } from '@keyif/scene-schema';
+import { normalizeCapture } from '../capture/normalizeCapture';
+import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
+import {
+  CaptureNormalizationError,
+  type CaptureResult,
+  type CaptureResultV1,
+  type CaptureRoomInput,
+} from '../capture/types';
+
+function validate(input: CaptureRoomInput) {
+  expect(validatePolygon(input.floorPolygon)).toEqual([]);
+  expect(input.floorPolygon.length).toBeLessThanOrEqual(40);
+  expect(input.ceilingHeight).toBeGreaterThanOrEqual(2);
+  expect(input.ceilingHeight).toBeLessThanOrEqual(6);
+  expect(input.openings.length).toBeLessThanOrEqual(20);
+  expect(input.capturedObjects.length).toBeLessThanOrEqual(150);
+  for (const o of input.openings) {
+    expect(o.width).toBeGreaterThanOrEqual(0.3);
+    expect(o.width).toBeLessThanOrEqual(6);
+    expect(o.height).toBeGreaterThanOrEqual(0.3);
+    expect(o.height).toBeLessThanOrEqual(6);
+    expect(o.sillHeight).toBeGreaterThanOrEqual(0);
+    expect(o.sillHeight).toBeLessThanOrEqual(3);
+    expect(o.offset + o.width).toBeLessThanOrEqual(
+      wallsOf(input.floorPolygon)[o.wallIndex]!.length + 1e-6,
+    );
+  }
+  for (const o of input.capturedObjects) {
+    for (const d of [o.width, o.depth, o.height]) {
+      expect(d).toBeGreaterThanOrEqual(0.05);
+      expect(d).toBeLessThanOrEqual(10);
+    }
+    expect(o.category.length).toBeLessThanOrEqual(40);
+    expect(Object.values(o.position).every(Number.isFinite)).toBe(true);
+    expect(Number.isFinite(o.rotationY)).toBe(true);
+  }
+  expect(
+    RoomDocumentSchema.safeParse({
+      schemaVersion: 1,
+      source: 'CAPTURE',
+      originClass: 'A',
+      ...input,
+      openings: input.openings.map((o, i) => ({ ...o, id: String(i) })),
+      capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
+    }).success,
+  ).toBe(true);
+}
+function rotate(raw: CaptureResult, yaw: number, floorY = 0): CaptureResult {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  const point = (p: Vec3): Vec3 => ({
+    x: c * p.x + s * p.z + 11,
+    y: p.y + floorY,
+    z: -s * p.x + c * p.z - 7,
+  });
+  raw.floors[0]!.transform = captureTransform(11, floorY, -7, yaw);
+  for (const element of [
+    ...raw.walls,
+    ...raw.doors,
+    ...raw.windows,
+    ...raw.openings,
+    ...raw.objects,
+  ]) {
+    const p = point({
+      x: element.transform[12],
+      y: element.transform[13],
+      z: element.transform[14],
+    });
+    const angle = Math.atan2(-element.transform[2], element.transform[0]);
+    element.transform = captureTransform(p.x, p.y, p.z, angle + yaw);
+  }
+  return raw;
+}
+it('normalizes a rectangle, door and two windows to the correct edges', () => {
+  const { input, warnings } = normalizeCapture(sampleScan());
+  validate(input);
+  expect(warnings).toEqual([]);
+  expect(input.floorPolygon).toEqual([
+    [0, 0],
+    [5, 0],
+    [5, 4],
+    [0, 4],
+  ]);
+  expect(input.openings.find((o) => o.type === 'DOOR')).toMatchObject({
+    wallIndex: 0,
+    sillHeight: 0,
+    offset: 0.55,
+  });
+  expect(
+    input.openings
+      .filter((o) => o.type === 'WINDOW')
+      .map((o) => o.wallIndex)
+      .sort(),
+  ).toEqual([1, 2]);
+});
+it('supports an L-shaped floor', () => {
+  const raw = sampleScan();
+  raw.floors[0]!.polygonCorners = [
+    [0, 0],
+    [5, 0],
+    [5, 2],
+    [2, 2],
+    [2, 4],
+    [0, 4],
+  ].map(([x, z]) => ({ x: x!, y: 0, z: z! }));
+  const { input } = normalizeCapture(raw);
+  validate(input);
+  expect(input.floorPolygon).toHaveLength(6);
+});
+it('rotates every centre, opening direction and object yaw in the same frame', () => {
+  const { input } = normalizeCapture(rotate(sampleScan(), 0.63));
+  validate(input);
+  const expected = normalizeCapture(sampleScan()).input;
+  input.floorPolygon.forEach((p, i) =>
+    p.forEach((n, axis) => expect(n).toBeCloseTo(expected.floorPolygon[i]![axis]!)),
+  );
+  expect(input.capturedObjects[0]!.rotationY).toBeCloseTo(0);
+  expect(input.capturedObjects[0]!.position.x).toBeCloseTo(2.5);
+  const corners = footprintCorners({
+    cx: input.capturedObjects[0]!.position.x,
+    cz: input.capturedObjects[0]!.position.z,
+    width: 2,
+    depth: 0.8,
+    rotationY: input.capturedObjects[0]!.rotationY,
+  });
+  expect(corners[0]![1]).toBeCloseTo(corners[1]![1]);
+  expect(input.openings.find((o) => o.type === 'DOOR')!.wallIndex).toBe(0);
+});
+it('opposite raw winding leaves openings on the same physical walls', () => {
+  const raw = rotate(sampleScan(), -0.78),
+    forward = normalizeCapture(raw).input;
+  raw.floors[0]!.polygonCorners.reverse();
+  const reverse = normalizeCapture(raw).input;
+  validate(reverse);
+  for (const o of reverse.openings) {
+    const other = forward.openings.find((p) => p.type === o.type && p.width === o.width)!;
+    const wall = wallsOf(reverse.floorPolygon)[o.wallIndex]!,
+      previous = wallsOf(forward.floorPolygon)[other.wallIndex]!;
+    expect(wall.start[0] + wall.dir[0] * o.offset).toBeCloseTo(
+      previous.start[0] + previous.dir[0] * other.offset,
+    );
+    expect(wall.start[1] + wall.dir[1] * o.offset).toBeCloseTo(
+      previous.start[1] + previous.dir[1] * other.offset,
+    );
+  }
+});
+it('uses a negative floor elevation for sills and furniture bottoms', () => {
+  const { input } = normalizeCapture(rotate(sampleScan(), 0, -1.3));
+  validate(input);
+  expect(input.openings.find((o) => o.type === 'WINDOW')!.sillHeight).toBeCloseTo(1);
+  expect(input.capturedObjects[0]!.position.y).toBeCloseTo(0);
+});
+it('drops openings that do not fit, invalid object sizes, and caps the largest openings', () => {
+  const raw = sampleScan();
+  raw.doors[0]!.dimensions.x = 6;
+  raw.windows = Array.from({ length: 25 }, (_, i) => ({
+    ...raw.windows[0]!,
+    dimensions: { ...raw.windows[0]!.dimensions, x: 0.5 + i * 0.02 },
+  }));
+  raw.objects = Array.from({ length: 160 }, () => ({ ...raw.objects[0]! }));
+  raw.objects.push({ ...raw.objects[0]!, dimensions: { x: 0.01, y: 1, z: 1 } });
+  const { input, warnings } = normalizeCapture(raw);
+  validate(input);
+  expect(warnings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: 'OPENINGS_DROPPED' }),
+      expect.objectContaining({ code: 'OBJECTS_DROPPED' }),
+    ]),
+  );
+  expect(input.openings).toHaveLength(20);
+  expect(input.openings[0]!.width).toBeCloseTo(0.98);
+  expect(input.capturedObjects).toHaveLength(150);
+});
+it('fails without floors and selects the largest of multiple floors with a warning', () => {
+  expect(() => normalizeCapture({ ...sampleScan(), floors: [] })).toThrow(
+    new CaptureNormalizationError('NO_FLOOR'),
+  );
+  const raw = sampleScan();
+  raw.floors.unshift({
+    transform: captureTransform(),
+    polygonCorners: [
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+      { x: 1, y: 0, z: 1 },
+      { x: 0, y: 0, z: 1 },
+    ],
+  });
+  const { input, warnings } = normalizeCapture(raw);
+  expect(warnings).toContainEqual({ code: 'MULTIPLE_FLOORS', params: { count: 2 } });
+  expect(input.floorPolygon).toContainEqual([5, 4]);
+});
+it('simplifies short and collinear edges, warns on uneven floor and clamps median heights', () => {
+  const raw = sampleScan();
+  raw.floors[0]!.polygonCorners.splice(1, 0, { x: 0.01, y: 0, z: 0 }, { x: 2, y: 0, z: 0 });
+  raw.floors[0]!.polygonCorners[0]!.y = 0.04;
+  raw.walls.forEach((w) => {
+    w.dimensions.y = 7;
+  });
+  const { input, warnings } = normalizeCapture(raw);
+  validate(input);
+  expect(input.floorPolygon).toHaveLength(4);
+  expect(input.ceilingHeight).toBe(6);
+  expect(warnings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: 'UNEVEN_FLOOR' }),
+      expect.objectContaining({ code: 'CEILING_CLAMPED' }),
+    ]),
+  );
+});
+it('rejects more than forty corners after simplification and nonfinite geometry', () => {
+  const raw = sampleScan();
+  raw.floors[0]!.polygonCorners = Array.from({ length: 80 }, (_, i) => ({
+    x: (i % 2 ? 4.4 : 4) * Math.cos((i * 2 * Math.PI) / 80),
+    y: 0,
+    z: (i % 2 ? 4.4 : 4) * Math.sin((i * 2 * Math.PI) / 80),
+  }));
+  expect(() => normalizeCapture(raw)).toThrow(new CaptureNormalizationError('TOO_COMPLEX'));
+  raw.floors[0]!.transform[12] = NaN;
+  expect(() => normalizeCapture(raw)).toThrow(new CaptureNormalizationError('INVALID_SCAN'));
+});
+it('seeded random normalized output always satisfies API bounds and room schema', () => {
+  let seed = 70701;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (let i = 0; i < 100; i++) {
+    const raw = sampleScan();
+    const width = 3 + random() * 3,
+      depth = 2 + random();
+    raw.floors[0]!.polygonCorners = [
+      { x: 0, y: 0, z: 0 },
+      { x: width, y: 0, z: 0 },
+      { x: width, y: 0, z: depth },
+      { x: 0, y: 0, z: depth },
+    ];
+    raw.walls.forEach((w) => {
+      w.dimensions.y = 1 + random() * 7;
+    });
+    raw.windows.forEach((w) => {
+      w.dimensions.x = random() * 8;
+      w.transform[13] = random() * 7;
+    });
+    if (random() > 0.5) raw.floors[0]!.polygonCorners.reverse();
+    validate(normalizeCapture(rotate(raw, random() * Math.PI * 2, -random() * 4)).input);
+  }
+});
+
+function bayScan(spacing: number): CaptureResult {
+  const raw = sampleScan();
+  const steps = Math.ceil((Math.PI * 0.5) / spacing);
+  raw.floors[0]!.polygonCorners = [
+    { x: 0, y: 0, z: 0 },
+    { x: 4, y: 0, z: 0 },
+    { x: 4, y: 0, z: 2 },
+    ...Array.from({ length: steps + 1 }, (_, i) => ({
+      x: 2 + 0.5 * Math.cos((i * Math.PI) / steps),
+      y: 0,
+      z: 2 + 0.5 * Math.sin((i * Math.PI) / steps),
+    })),
+    { x: 0, y: 0, z: 2 },
+  ];
+  raw.doors = [];
+  raw.windows = [];
+  raw.objects = [];
+  return raw;
+}
+it.each([0.015, 0.025])(
+  'keeps the semicircular bay as chords at %s m sampling, with at most 2%% area loss',
+  (spacing) => {
+    const raw = bayScan(spacing);
+    const rawArea = polygonArea(raw.floors[0]!.polygonCorners.map((p) => [p.x, p.z]));
+    const { input, warnings } = normalizeCapture(raw);
+    validate(input);
+    expect(input.floorPolygon.some((p) => p[1] > 2.4)).toBe(true);
+    expect(input.floorPolygon.length).toBeGreaterThan(4);
+    expect(Math.abs(polygonArea(input.floorPolygon) - rawArea) / rawArea).toBeLessThanOrEqual(0.02);
+    expect(warnings.map((w) => w.code)).not.toContain('AREA_CHANGED');
+  },
+);
+it.each([0.015, 0.025])('keeps a window on a bay chord at %s m sampling', (spacing) => {
+  const raw = bayScan(spacing);
+  raw.windows = [
+    {
+      identifier: 'bay-window',
+      dimensions: { x: 0.3, y: 1.2, z: 0.1 },
+      transform: captureTransform(2, 1.6, 2.5),
+    },
+  ];
+  const { input } = normalizeCapture(raw);
+  expect(input.openings).toHaveLength(1);
+  const wall = wallsOf(input.floorPolygon)[input.openings[0]!.wallIndex]!;
+  expect(Math.min(wall.start[1], wall.end[1])).toBeGreaterThan(2);
+  validate(input);
+});
+it('warns with an area-change percentage when simplification changes more than 2%', () => {
+  const raw = sampleScan();
+  raw.floors[0]!.polygonCorners = [
+    { x: 0, y: 0, z: 0 },
+    { x: 4, y: 0, z: 0 },
+    ...Array.from({ length: 41 }, (_, i) => ({ x: 4 - i * 0.1, y: 0, z: i % 2 ? 0.18 : 0.2 })),
+  ];
+  const { input, warnings } = normalizeCapture(raw);
+  validate(input);
+  const warning = warnings.find((w) => w.code === 'AREA_CHANGED')!;
+  expect(warning.code).toBe('AREA_CHANGED');
+  if (warning.code === 'AREA_CHANGED') expect(warning.params.percent).toBeGreaterThan(2);
+});
+it('filters hallway openings and other-room objects in a two-floor scan, retaining near-boundary geometry', () => {
+  const raw = sampleScan();
+  raw.floors.push({
+    transform: captureTransform(8, 0, 0),
+    polygonCorners: [
+      { x: 0, y: 0, z: 0 },
+      { x: 2, y: 0, z: 0 },
+      { x: 2, y: 0, z: 3 },
+      { x: 0, y: 0, z: 3 },
+    ],
+  });
+  const door = raw.doors[0]!;
+  raw.doors.push({
+    ...door,
+    identifier: 'hallway',
+    transform: captureTransform(5.6, 1.05, 2, Math.PI / 2),
+  });
+  raw.doors.push({
+    ...door,
+    identifier: 'near-wall',
+    transform: captureTransform(5.3, 1.05, 1, Math.PI / 2),
+  });
+  raw.objects.push({
+    ...raw.objects[0]!,
+    identifier: 'other-room',
+    transform: captureTransform(9, 0.45, 1.5),
+  });
+  raw.objects.push({
+    ...raw.objects[0]!,
+    category: 'near-boundary',
+    transform: captureTransform(5.2, 0.45, 1.5),
+  });
+  const { input, warnings } = normalizeCapture(raw);
+  validate(input);
+  expect(input.openings.filter((o) => o.type === 'DOOR')).toHaveLength(2);
+  expect(input.capturedObjects).toHaveLength(3);
+  expect(input.capturedObjects.some((o) => o.position.x > 5.2)).toBe(false);
+  expect(warnings).toEqual(
+    expect.arrayContaining([
+      { code: 'MULTIPLE_FLOORS', params: { count: 2 } },
+      { code: 'OPENINGS_DROPPED', params: { count: 1 } },
+      { code: 'OBJECTS_DROPPED', params: { count: 1 } },
+    ]),
+  );
+});
+it('keeps a 45° object correctly oriented when a nonzero room alignment does not cancel its yaw', () => {
+  const raw = sampleScan();
+  raw.objects[0]!.transform = captureTransform(2.5, 0.45, 3, Math.PI / 4);
+  const { input } = normalizeCapture(rotate(raw, 0.31));
+  const object = input.capturedObjects[0]!;
+  expect(object.rotationY).toBeCloseTo(Math.PI / 4);
+  const q = Math.SQRT1_2;
+  const expected = [
+    [2.5 - 1.4 * q, 3 + 0.6 * q],
+    [2.5 + 0.6 * q, 3 - 1.4 * q],
+    [2.5 + 1.4 * q, 3 - 0.6 * q],
+    [2.5 - 0.6 * q, 3 + 1.4 * q],
+  ];
+  const corners = footprintCorners({
+    cx: object.position.x,
+    cz: object.position.z,
+    width: object.width,
+    depth: object.depth,
+    rotationY: object.rotationY,
+  });
+  corners.forEach((point, i) =>
+    point.forEach((n, axis) => expect(n).toBeCloseTo(expected[i]![axis]!)),
+  );
+});
+it('returns typed polygon errors without English messages', () => {
+  const raw = sampleScan();
+  raw.floors[0]!.polygonCorners = [
+    { x: 0, y: 0, z: 0 },
+    { x: 2, y: 0, z: 2 },
+    { x: 2, y: 0, z: 0 },
+    { x: 0, y: 0, z: 2 },
+  ];
+  expect(() => normalizeCapture(raw)).toThrow(new CaptureNormalizationError('INVALID_POLYGON'));
+});
+
+it('produces identical geometry and warnings for v2 and the same scan stripped to v1', () => {
+  const raw = sampleScanV2();
+  // Exercise warnings as well as the ordinary geometry path.
+  raw.walls.forEach((wall) => {
+    wall.dimensions.y = 7;
+  });
+  raw.objects.unshift({
+    ...raw.objects[0]!,
+    identifier: 'dropped',
+    dimensions: { x: 0.01, y: 1, z: 1 },
+  });
+  const element = ({
+    identifier,
+    parentIdentifier,
+    transform,
+    dimensions,
+  }: CaptureResultV1['walls'][number]) => ({
+    identifier,
+    ...(parentIdentifier ? { parentIdentifier } : {}),
+    transform,
+    dimensions,
+  });
+  const v1: CaptureResultV1 = {
+    version: 1,
+    walls: raw.walls.map(element),
+    doors: raw.doors.map((door) => ({ ...element(door), isOpen: door.isOpen })),
+    windows: raw.windows.map(element),
+    openings: raw.openings.map(element),
+    objects: raw.objects.map((object) => ({ ...element(object), category: object.category })),
+    floors: raw.floors.map(({ transform, polygonCorners }) => ({ transform, polygonCorners })),
+  };
+  const actual = normalizeCapture(raw);
+  const expected = normalizeCapture(v1);
+  expect(actual.input).toEqual(expected.input);
+  expect(actual.warnings).toEqual(expected.warnings);
+  expect(expected.meta.objects).toEqual([{ sourceId: 'sofa' }, { sourceId: 'table' }]);
+});
+it('keeps metadata parallel after dropping invalid and other-room objects and applying the 150 cap', () => {
+  const raw = sampleScanV2();
+  const sofa = raw.objects[0]!;
+  raw.objects = Array.from({ length: 160 }, (_, i) => ({
+    ...sofa,
+    identifier: `source-${i}`,
+    confidence: i % 2 ? 'low' : 'high',
+    story: i,
+    dimensions: { ...sofa.dimensions, x: 1 + i / 100 },
+    attributes: { sofaType: i % 2 ? 'lShaped' : 'rectangular' },
+  }));
+  raw.objects.splice(1, 0, { ...sofa, identifier: 'invalid', dimensions: { x: 0.01, y: 1, z: 1 } });
+  raw.objects.splice(3, 0, {
+    ...sofa,
+    identifier: 'outside',
+    transform: captureTransform(50, 0.45, 50),
+  });
+  const { input, meta, warnings } = normalizeCapture(raw);
+  expect(input.capturedObjects).toHaveLength(150);
+  expect(meta.objects).toHaveLength(150);
+  meta.objects.forEach((object, i) => {
+    expect(object).toEqual({
+      sourceId: `source-${i}`,
+      confidence: i % 2 ? 'low' : 'high',
+      story: i,
+      attributes: { sofaType: i % 2 ? 'lShaped' : 'rectangular' },
+    });
+    expect(input.capturedObjects[i]!.width).toBe(1 + i / 100);
+  });
+  expect(warnings).toContainEqual({ code: 'OBJECTS_DROPPED', params: { count: 12 } });
+});
+it('omits absent optional object attributes from v2 metadata', () => {
+  const raw = sampleScanV2();
+  delete raw.objects[0]!.attributes;
+  expect(normalizeCapture(raw).meta.objects[0]).toEqual({
+    sourceId: 'sofa',
+    confidence: 'medium',
+    story: 0,
+  });
+});
+it('rejects version 3 with UNSUPPORTED_VERSION', () => {
+  const raw = { ...sampleScanV2(), version: 3 } as unknown as CaptureResult;
+  expect(() => normalizeCapture(raw)).toThrow(new CaptureNormalizationError('UNSUPPORTED_VERSION'));
+});
+it('drops an unknown sofa attribute value without losing the object or adding attributes to meta', () => {
+  const raw = sampleScanV2();
+  raw.objects[0]!.attributes = { sofaType: 'sectional' } as unknown as NonNullable<
+    (typeof raw.objects)[0]
+  >['attributes'];
+  const { input, warnings, meta } = normalizeCapture(raw);
+  expect(input).toEqual(normalizeCapture(sampleScan()).input);
+  expect(warnings).toEqual([]);
+  expect(meta.objects[0]).toEqual({ sourceId: 'sofa', confidence: 'medium', story: 0 });
+  // Sanitizing metadata must not change the raw scan used for explicit sharing.
+  expect(raw.objects[0]!.attributes).toEqual({ sofaType: 'sectional' });
+});
+it('keeps valid attributes while dropping unknown keys, invalid values and non-string values', () => {
+  const raw = sampleScanV2();
+  raw.objects[0]!.attributes = {
+    sofaType: 'sectional',
+    chairType: 'dining',
+    storageType: 'shelf',
+    tableType: 42,
+    chairBackType: null,
+    toString: 'future',
+    material: 'wood',
+  } as unknown as NonNullable<(typeof raw.objects)[0]>['attributes'];
+  expect(normalizeCapture(raw).meta.objects[0]!.attributes).toEqual({
+    chairType: 'dining',
+    storageType: 'shelf',
+  });
+});
+it('preserves recognized values for all eight attribute keys', () => {
+  const raw = sampleScanV2();
+  const attributes = {
+    chairType: 'swivel',
+    chairLegType: 'star',
+    chairArmType: 'existing',
+    chairBackType: 'missing',
+    sofaType: 'lShapedExtension',
+    tableType: 'unidentified',
+    tableShapeType: 'circularElliptic',
+    storageType: 'cabinet',
+  } as const;
+  raw.objects[0]!.attributes = attributes;
+  expect(normalizeCapture(raw).meta.objects[0]!.attributes).toEqual(attributes);
+});

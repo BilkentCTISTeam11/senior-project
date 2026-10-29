@@ -4,11 +4,14 @@ import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { capabilityClass, getCapabilityClass } from '../capabilities';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
+import { useSession } from '../auth/session';
+import { removeCaptureSummary } from '../capture/summaryStorage';
 import { openingInput } from './configurator';
 
 export const roomsKey = ['rooms'] as const;
 export const designsKey = ['designs'] as const;
 export const useRooms = (enabled = true) => useQuery({ queryKey: roomsKey, queryFn: () => unwrap<Room[]>(client.GET('/api/v1/rooms')), enabled });
+export const useRoom = (id: string, enabled = true) => useQuery({ queryKey: [...roomsKey, id], queryFn: () => unwrap<Room>(client.GET('/api/v1/rooms/{id}', { params: { path: { id } } })), enabled: enabled && !!id });
 export const useDesigns = (enabled = true) => useQuery({ queryKey: designsKey, queryFn: () => unwrap<Design[]>(client.GET('/api/v1/designs')), enabled });
 export const useTemplates = () => useQuery({ queryKey: ['room-templates'], queryFn: () => unwrap<Room[]>(client.GET('/api/v1/rooms/templates')), staleTime: 300_000 });
 export async function refreshRooms() {
@@ -45,7 +48,9 @@ export async function renameRoom(id: string, name: string) {
   await refreshRooms();
 }
 export async function deleteRoom(id: string) {
+  const owner = useSession.getState().principal?.id;
   await unwrap(client.DELETE('/api/v1/rooms/{id}', { params: { path: { id } } }));
+  if (owner) await removeCaptureSummary(owner, id).catch(() => {});
   await refreshRooms();
 }
 export async function renameDesign(id: string, name: string) {

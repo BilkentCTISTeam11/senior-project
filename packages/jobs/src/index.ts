@@ -5,7 +5,7 @@
 
 export const ASSET_QUEUE = 'asset-pipeline';
 
-export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'GENERATED';
+export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'USDZ' | 'GENERATED';
 
 /** FR-AST-02: convert (if needed) → validate against CON-06 → store derivatives. */
 export interface ProcessAssetJob {

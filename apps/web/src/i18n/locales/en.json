@@ -15,7 +15,9 @@
     "CONVERSION_FAILED": "The file could not be converted.",
     "PROCESSING_FAILED": "Processing failed on our side. Try again or contact support.",
     "PLACEHOLDER_FAILED": "The placeholder model could not be built. Try again.",
-    "UNKNOWN": "The model did not pass validation."
+    "UNKNOWN": "The model did not pass validation.",
+    "USDZ_SOURCE_UNAVAILABLE": "USDZ uploads need the 3D converter, which is not available here. Upload a GLB instead.",
+    "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
     "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",
@@ -35,7 +37,7 @@
     "ASSET_REVISION_STALE": "This version changed while you were looking at it. Refresh and try again.",
     "RECESS_INVALID": "The recess depth does not fit this model (a rectangular rim and a measured height are required).",
     "RULE_REVISION_STALE": "This category rule changed while you were looking at it. Refresh and try again.",
-    "ASSET_FORMAT": "The model file must be GLB, glTF, OBJ or FBX.",
+    "ASSET_FORMAT": "The model file must be GLB, glTF, OBJ, FBX or USDZ.",
     "IMAGE_REQUIRED": "Add at least one photo before publishing.",
     "IMAGE_INVALID": "The file is not a valid image.",
     "IMAGE_FORMAT": "Images must be JPEG, PNG or WebP.",
@@ -2860,6 +2862,8 @@
     "wallLengthN": "Wall {{n}} (cm)",
     "polygonNote": "Free-form room: adjust each wall length separately.",
     "roomNameLabel": "Room name",
+    "roomNameSaved": "Saved",
+    "roomNameInvalid": "Room name must be 1–80 characters.",
     "raisedArea": {
       "title": "Raised floor area",
       "add": "Add area",

@@ -38,6 +38,9 @@ export default function RootLayout() {
             <Stack.Screen name="plans" />
             <Stack.Screen name="rooms/onboarding" />
             <Stack.Screen name="rooms/new" />
+            <Stack.Screen name="rooms/capture" />
+            <Stack.Screen name="rooms/capture-review" />
+            <Stack.Screen name="rooms/[id]/scan-summary" />
             <Stack.Screen name="rooms/templates" />
             <Stack.Screen name="rooms/configurator" />
             <Stack.Screen name="notifications" />
@@ -57,6 +60,8 @@ export default function RootLayout() {
           </Stack.Protected>
           <Stack.Protected guard={role === 'VENDOR_USER'}>
             <Stack.Screen name="(vendor)" />
+            <Stack.Screen name="vendor-scan/index" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="vendor-scan/status" />
             <Stack.Screen name="vendor-panel" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
           </Stack.Protected>
           <Stack.Protected guard={role === 'ADMIN'}>
@@ -74,6 +79,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings/account" />
           <Stack.Screen name="settings/password" />
           <Stack.Screen name="settings/language" />
+          <Stack.Screen name="settings/raw-scans" />
           <Stack.Protected guard={role !== 'ADMIN'}>
             <Stack.Screen name="messages/[id]" />
           </Stack.Protected>

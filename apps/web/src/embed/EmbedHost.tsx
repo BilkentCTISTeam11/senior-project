@@ -76,8 +76,8 @@ function EmbeddedEditor({ children }: { children: ReactNode }) {
       onHostMessage((message) => {
         if (message.type !== 'host/back') return;
         const store = useEditorStore.getState();
-        if (document.querySelector('[role="menu"]')) {
-          // Open dropdown menus close on Escape (DropdownMenu / EditorMenu listen on window).
+        if (document.querySelector('[role="menu"], [data-editor-menu-open]')) {
+          // Dropdown menus and the editor disclosure close on Escape dispatched to window.
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         } else if (store.sheet) {
           store.openSheet(null);

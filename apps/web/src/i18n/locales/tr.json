@@ -15,7 +15,9 @@
     "CONVERSION_FAILED": "Dosya dönüştürülemedi.",
     "PROCESSING_FAILED": "İşleme bizim tarafımızda başarısız oldu. Tekrar dene veya destekle iletişime geç.",
     "PLACEHOLDER_FAILED": "Yer tutucu model oluşturulamadı. Tekrar dene.",
-    "UNKNOWN": "Model doğrulamadan geçemedi."
+    "UNKNOWN": "Model doğrulamadan geçemedi.",
+    "USDZ_SOURCE_UNAVAILABLE": "USDZ yüklemek için 3D dönüştürücü gerekiyor; burada kullanılamıyor. Bunun yerine GLB yükleyin.",
+    "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
     "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
@@ -35,7 +37,7 @@
     "ASSET_REVISION_STALE": "Bu sürüm sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
     "RECESS_INVALID": "Gömme derinliği bu modele uymuyor (dikdörtgen kenar ve ölçülen yükseklik gerekir).",
     "RULE_REVISION_STALE": "Bu kategori kuralı sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
-    "ASSET_FORMAT": "Model dosyası GLB, glTF, OBJ veya FBX olmalı.",
+    "ASSET_FORMAT": "Model dosyası GLB, glTF, OBJ, FBX veya USDZ olmalı.",
     "IMAGE_REQUIRED": "Yayınlamak için en az bir fotoğraf ekle.",
     "IMAGE_INVALID": "Dosya geçerli bir görsel değil.",
     "IMAGE_FORMAT": "Görsel JPEG, PNG veya WebP olmalı.",
@@ -2860,6 +2862,8 @@
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
+    "roomNameSaved": "Kaydedildi",
+    "roomNameInvalid": "Oda adı 1–80 karakter olmalıdır.",
     "raisedArea": {
       "title": "Yükseltilmiş alan",
       "add": "Alan ekle",

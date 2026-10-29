@@ -28,6 +28,7 @@ export default function LanguageSettings() {
       <Text style={{ color: colors.ink[700] }}>{t('account.languageHint')}</Text>
       <ListGroup>{(['tr', 'en'] as const).map((language) => <ListRow key={language}
         title={t(`settings.languages.${language}`)} meta={i18n.language === language ? '✓' : undefined}
+        metaIsDecorative accessibilityState={{ selected: i18n.language === language }}
         onPress={() => { void choose(language); }} />)}</ListGroup>
     </View>
   </Screen>;

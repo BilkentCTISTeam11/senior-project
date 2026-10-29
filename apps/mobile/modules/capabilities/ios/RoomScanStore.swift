@@ -1,0 +1,239 @@
+import Foundation
+import CryptoKit
+
+enum RoomScanStoreError: Error {
+  case invalidOwner, notFound
+  var code: String { self == .invalidOwner ? "INVALID_OWNER" : "NOT_FOUND" }
+}
+
+/// Geometry JSON only. Serializes main-thread saves with bridge work and utility pruning.
+enum RoomScanStore {
+  private static let lock = NSLock()
+  private static let retentionMillis: Int64 = 14 * 24 * 60 * 60 * 1000
+  private static let futureGraceMillis: Int64 = 24 * 60 * 60 * 1000
+
+  struct FileName {
+    let id: String
+    let epochMillis: Int64
+  }
+  struct Entry {
+    let owner: String
+    let name: String
+    let epochMillis: Int64
+    var key: String { owner + "/" + name }
+  }
+
+  static func validateOwner(_ ownerKey: String) throws {
+    guard matches(ownerKey, "^[A-Za-z0-9_-]{1,64}$") else { throw RoomScanStoreError.invalidOwner }
+  }
+
+  private static func matches(_ value: String, _ pattern: String) -> Bool {
+    value.range(of: pattern, options: .regularExpression) == value.startIndex..<value.endIndex
+  }
+
+  static func parseName(_ name: String) -> FileName? {
+    guard name.hasSuffix(".json") else { return nil }
+    let id = String(name.dropLast(5))
+    guard matches(id, "^[0-9]{13}-[0-9A-F-]{36}$"),
+      UUID(uuidString: String(id.dropFirst(14))) != nil,
+      let epoch = Int64(id.prefix(13)) else { return nil }
+    return FileName(id: id, epochMillis: epoch)
+  }
+
+  static func isExpired(_ epochMillis: Int64, now: Int64) -> Bool {
+    epochMillis < now - retentionMillis || epochMillis > now + futureGraceMillis
+  }
+
+  /// Pure filename-only decision: expiry, then 10 per owner, then 30 per device.
+  static func pruningKeys(_ entries: [Entry], now: Int64) -> Set<String> {
+    let newest = entries.sorted {
+      $0.epochMillis != $1.epochMillis ? $0.epochMillis > $1.epochMillis : $0.key > $1.key
+    }
+    var removed = Set<String>()
+    var ownerCounts: [String: Int] = [:]
+    var deviceCount = 0
+    for entry in newest {
+      if isExpired(entry.epochMillis, now: now) || ownerCounts[entry.owner, default: 0] >= 10 || deviceCount >= 30 {
+        removed.insert(entry.key)
+      } else {
+        ownerCounts[entry.owner, default: 0] += 1
+        deviceCount += 1
+      }
+    }
+    return removed
+  }
+
+  private static func root(create: Bool = false) throws -> URL {
+    let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                             appropriateFor: nil, create: false)
+    var root = support.appendingPathComponent("room-scans", isDirectory: true)
+    guard isCapturePathContained(root, in: support) else { throw RoomScanStoreError.notFound }
+    if create {
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try root.setResourceValues(values)
+    }
+    return root
+  }
+
+  private static func ownerDirectory(_ ownerKey: String, create: Bool = false) throws -> URL {
+    try validateOwner(ownerKey)
+    let root = try root(create: create)
+    let hash = SHA256.hash(data: Data(ownerKey.utf8)).map { String(format: "%02x", $0) }.joined()
+    let folder = root.appendingPathComponent(hash, isDirectory: true)
+    guard isCapturePathContained(folder, in: root) else { throw RoomScanStoreError.notFound }
+    if create {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+        attributes: [.protectionKey: FileProtectionType.complete])
+      try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: folder.path)
+    }
+    return folder
+  }
+
+  private static func file(_ ownerKey: String, id: String) throws -> URL {
+    // Callers hold the lock. Expired files must not be shared even if removal failed.
+    pruneLocked()
+    guard let name = parseName(id + ".json"),
+      !isExpired(name.epochMillis, now: Int64(Date().timeIntervalSince1970 * 1000)) else {
+      throw RoomScanStoreError.notFound
+    }
+    let folder = try ownerDirectory(ownerKey)
+    let url = folder.appendingPathComponent(id + ".json")
+    guard isCapturePathContained(url, in: folder),
+      (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+      throw RoomScanStoreError.notFound
+    }
+    return url
+  }
+
+  private static func dateString(_ epoch: Int64) -> String {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.string(from: Date(timeIntervalSince1970: Double(epoch) / 1000))
+  }
+
+  static func save(_ ownerKey: String, json: [String: Any]) throws -> [String: Any] {
+    lock.lock(); defer { lock.unlock() }
+    let folder = try ownerDirectory(ownerKey, create: true)
+    let epoch = Int64(Date().timeIntervalSince1970 * 1000)
+    let id = "\(epoch)-\(UUID().uuidString)"
+    let url = folder.appendingPathComponent(id + ".json")
+    guard isCapturePathContained(url, in: folder) else { throw RoomScanStoreError.notFound }
+    let data = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+    try data.write(to: url, options: [.atomic, .completeFileProtection])
+    DispatchQueue.global(qos: .utility).async { prune() }
+    return ["id": id, "createdAt": dateString(epoch), "bytes": data.count]
+  }
+
+  private static func files(in folder: URL) -> [URL]? {
+    guard let urls = try? FileManager.default.contentsOfDirectory(at: folder,
+      includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: .skipsHiddenFiles) else { return nil }
+    return urls.filter {
+      parseName($0.lastPathComponent) != nil && isCapturePathContained($0, in: folder) &&
+        (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+  }
+
+  private static func directoryNames(_ folder: URL) throws -> [URL] {
+    do {
+      return try FileManager.default.contentsOfDirectory(at: folder,
+        includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+    } catch {
+      let failure = error as NSError
+      if failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileReadNoSuchFile.rawValue { return [] }
+      throw RoomScanStoreError.notFound
+    }
+  }
+
+  private static func snapshot(_ ownerKey: String) throws -> (folder: URL, urls: [URL]) {
+    lock.lock(); defer { lock.unlock() }
+    let folder = try ownerDirectory(ownerKey)
+    return (folder, try directoryNames(folder))
+  }
+
+  static func list(_ ownerKey: String) throws -> [[String: Any]] {
+    let snapshot = try snapshot(ownerKey)
+    // Device-wide maintenance and protected JSON reads happen after releasing the snapshot lock.
+    prune()
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    return snapshot.urls.sorted { $0.lastPathComponent > $1.lastPathComponent }.compactMap { url in
+      guard let name = parseName(url.lastPathComponent), !isExpired(name.epochMillis, now: now),
+        isCapturePathContained(url, in: snapshot.folder),
+        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+      var entry: [String: Any] = [
+        "id": name.id, "createdAt": dateString(name.epochMillis),
+        "bytes": (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0,
+        "version": NSNull(),
+      ]
+      if let data = try? Data(contentsOf: url),
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        if let version = json["version"] as? Int, version == 1 || version == 2 { entry["version"] = version }
+        if let walls = json["walls"] as? [Any], let doors = json["doors"] as? [Any],
+          let windows = json["windows"] as? [Any], let openings = json["openings"] as? [Any],
+          let objects = json["objects"] as? [Any] {
+          entry["summary"] = ["walls": walls.count, "openings": doors.count + windows.count + openings.count, "objects": objects.count]
+        }
+      }
+      return entry
+    }
+  }
+
+  static func fileURL(_ ownerKey: String, id: String) throws -> String {
+    try validateOwner(ownerKey)
+    lock.lock(); defer { lock.unlock() }
+    return try file(ownerKey, id: id).absoluteString
+  }
+
+  static func delete(_ ownerKey: String, id: String) throws {
+    try validateOwner(ownerKey)
+    lock.lock(); defer { lock.unlock() }
+    let url = try file(ownerKey, id: id)
+    guard (try? FileManager.default.removeItem(at: url)) != nil else { throw RoomScanStoreError.notFound }
+  }
+
+  static func deleteAll(_ ownerKey: String, beforeEpochMs: Double?) throws {
+    lock.lock(); defer { lock.unlock() }
+    let folder = try ownerDirectory(ownerKey)
+    if let beforeEpochMs, !beforeEpochMs.isFinite { throw RoomScanStoreError.notFound }
+    let candidates = try directoryNames(folder)
+    var failures: [URL] = []
+    for url in candidates {
+      guard let name = parseName(url.lastPathComponent),
+        isCapturePathContained(url, in: folder),
+        beforeEpochMs.map({ Double(name.epochMillis) < $0 }) ?? true else { continue }
+      guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]) else {
+        failures.append(url); continue
+      }
+      guard let regular = values.isRegularFile else { failures.append(url); continue }
+      guard regular else { continue }
+      if (try? FileManager.default.removeItem(at: url)) == nil { failures.append(url) }
+    }
+    if !failures.isEmpty { throw RoomScanStoreError.notFound }
+  }
+
+  static func prune() {
+    lock.lock(); defer { lock.unlock() }
+    pruneLocked()
+  }
+
+  private static func pruneLocked() {
+    guard let root = try? root(), let folders = try? FileManager.default.contentsOfDirectory(at: root,
+      includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles) else { return }
+    var entries: [Entry] = []
+    var paths: [String: URL] = [:]
+    for folder in folders {
+      guard matches(folder.lastPathComponent, "^[a-f0-9]{64}$"), isCapturePathContained(folder, in: root),
+        (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+      for url in files(in: folder) ?? [] {
+        guard let name = parseName(url.lastPathComponent) else { continue }
+        let entry = Entry(owner: folder.lastPathComponent, name: url.lastPathComponent, epochMillis: name.epochMillis)
+        entries.append(entry)
+        paths[entry.key] = url
+      }
+    }
+    for key in pruningKeys(entries, now: Int64(Date().timeIntervalSince1970 * 1000)) {
+      if let url = paths[key], isCapturePathContained(url, in: root) { try? FileManager.default.removeItem(at: url) }
+    }
+  }
+}

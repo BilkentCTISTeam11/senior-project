@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
-import { Document } from '@gltf-transform/core';
-import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
+import { Document, Primitive } from '@gltf-transform/core';
+import { KHRMeshQuantization } from '@gltf-transform/extensions';
+import { addMissingSmoothNormals, buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
 import { issueReason } from './reason';
 
 describe('glb pipeline', () => {
@@ -107,17 +108,371 @@ describe('glb pipeline', () => {
     doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(primitive)));
 
     const original = await writeGlb(doc);
-    const { buffer: mobile, report } = await buildMobileDerivative(doc, { maxTriangles: 2000, maxTexturePx: 1024 }, original.length);
+    const normalPass = vi.fn((simplified: Document) => {
+      const triangles = simplified.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives())
+        .reduce((sum, prim) => sum + (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION')!.getCount()) / 3, 0);
+      expect(triangles).toBeLessThanOrEqual(2000);
+      expect(triangles).toBeLessThan(indices.length / 3);
+      return addMissingSmoothNormals(simplified);
+    });
+    const { buffer: mobile, report } = await buildMobileDerivative(doc, { maxTriangles: 2000, maxTexturePx: 1024 }, original.length, normalPass);
+    expect(normalPass).toHaveBeenCalledOnce();
     const mobileDoc = await readGlb(mobile);
     expect(report.trianglesBefore).toBeGreaterThan(2000);
     expect(report.trianglesAfter).toBeLessThanOrEqual(2000);
     expect(report.maxTexturePxBefore).toBe(2048);
     expect(report.maxTexturePxAfter).toBeLessThanOrEqual(1024);
-    expect(mobileDoc.getRoot().listMeshes()[0]!.listPrimitives()[0]!.getAttribute('TEXCOORD_0')).toBeTruthy();
+    const mobilePrimitive = mobileDoc.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(mobilePrimitive.getAttribute('TEXCOORD_0')).toBeTruthy();
+    expect(mobilePrimitive.getAttribute('NORMAL')?.getCount()).toBe(mobilePrimitive.getAttribute('POSITION')?.getCount());
+    expect(report.addedNormals).toBe(1);
     expect(mobileDoc.getRoot().listExtensionsUsed().map((e) => e.extensionName)).toContain('EXT_meshopt_compression');
     expect(mobileDoc.getRoot().listExtensionsUsed().map((e) => e.extensionName)).toContain('EXT_texture_webp');
     expect(mobileDoc.getRoot().listTextures()[0]!.getMimeType()).toBe('image/webp');
     expect((await inspectGlb(doc)).maxTextureSize).toBe(2048);
     expect((await inspectGlb(doc)).triangleCount).toBe(report.trianglesBefore);
   });
+});
+
+
+function triangleDocument(positions: number[], indices?: number[]) {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const prim = doc.createPrimitive().setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer));
+  if (indices) prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(indices)).setBuffer(buffer));
+  const node = doc.createNode().setMesh(doc.createMesh().addPrimitive(prim));
+  doc.createScene().addChild(node);
+  return { doc, buffer, prim, node };
+}
+const mobileBudget = { maxTriangles: 25_000, maxTexturePx: 1024 };
+function glbJson(buffer: Buffer) {
+  const length = buffer.readUInt32LE(12);
+  return JSON.parse(buffer.subarray(20, 20 + length).toString());
+}
+
+describe('Scene Viewer indexed full geometry', () => {
+  // Already centred and on the floor: bounds changes here would come from indexing.
+  const positions = [-1, 0, -1, 1, 0, -1, 0, 1, 1, -1, 0, -1, 1, 0, -1, 0, 1, 1];
+
+  it('serializes welded indices without changing triangles or bounds, or generating full-GLB normals', async () => {
+    const { doc, prim } = triangleDocument(positions);
+    const before = await inspectGlb(doc);
+    expect(prim.getIndices()).toBeNull();
+    const bytes = await writeGlb(await normalizeGlb(doc));
+    const out = await readGlb(bytes);
+    const after = await inspectGlb(out);
+    const primitive = out.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(glbJson(bytes).meshes[0].primitives[0].indices).toEqual(expect.any(Number));
+    expect(Array.from(primitive.getIndices()!.getArray()!)).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(primitive.getAttribute('POSITION')!.getCount()).toBe(3);
+    expect(primitive.getAttribute('NORMAL')).toBeNull();
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+    expect(after.hasDefaultScene).toBe(true);
+  });
+
+  it('preserves morph target vertex correspondence with sequential indices', async () => {
+    const { doc, prim, buffer } = triangleDocument(positions);
+    const deltas = positions.map((_, i) => i / 8);
+    prim.addTarget(doc.createPrimitiveTarget().setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(deltas)).setBuffer(buffer)));
+    const before = await inspectGlb(doc);
+    const out = await readGlb(await writeGlb(await normalizeGlb(doc)));
+    const primitive = out.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(Array.from(primitive.getIndices()!.getArray()!)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(Array.from(primitive.getAttribute('POSITION')!.getArray()!)).toEqual(positions);
+    expect(Array.from(primitive.listTargets()[0]!.getAttribute('POSITION')!.getArray()!)).toEqual(deltas);
+    const after = await inspectGlb(out);
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+  });
+
+  it.each([Primitive.Mode.LINES, Primitive.Mode.TRIANGLE_STRIP, Primitive.Mode.TRIANGLE_FAN])('preserves non-TRIANGLES mode %s without indexing', async (mode) => {
+    const { doc, prim } = triangleDocument(positions);
+    prim.setMode(mode);
+    const before = await inspectGlb(doc);
+    const out = await readGlb(await writeGlb(await normalizeGlb(doc)));
+    const primitive = out.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(primitive.getMode()).toBe(mode);
+    expect(primitive.getIndices()).toBeNull();
+    expect(Array.from(primitive.getAttribute('POSITION')!.getArray()!)).toEqual(positions);
+    const after = await inspectGlb(out);
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+  });
+
+  it('logs and skips welding above 500k vertices while retaining indexed topology', async () => {
+    const { doc, prim } = triangleDocument([]);
+    const vertexCount = 500_001;
+    const values = new Float32Array(vertexCount * 3);
+    prim.getAttribute('POSITION')!.setArray(values);
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    doc.setLogger(logger);
+    const before = await inspectGlb(doc);
+    await normalizeGlb(doc);
+    expect(prim.getAttribute('POSITION')!.getArray()).toBe(values);
+    expect(prim.getAttribute('POSITION')!.getCount()).toBe(vertexCount);
+    expect(prim.getIndices()!.getArray()).toBeInstanceOf(Uint32Array);
+    expect(prim.getIndices()!.getCount()).toBe(vertexCount);
+    expect(prim.getIndices()!.getScalar(vertexCount - 1)).toBe(vertexCount - 1);
+    expect(logger.warn).toHaveBeenCalledWith('Skipping triangle welding: 500001 vertices exceeds the 500000 vertex limit; using sequential indices.');
+    const after = await inspectGlb(doc);
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+  });
+});
+
+describe('Scene Viewer indexed mobile geometry', () => {
+  it('welds unindexed triangles before generating normals, retaining triangles and meshopt without changing the source', async () => {
+    const { doc, prim } = triangleDocument([
+      0, 0, 0, 1, 0, 0, 0, 1, 0,
+      1, 0, 0, 1, 1, 0, 0, 1, 0,
+    ]);
+    const original = await writeGlb(doc);
+    const normalPass = vi.fn((indexed: Document) => {
+      const out = indexed.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+      expect(Array.from(out.getIndices()!.getArray()!)).toEqual([0, 1, 2, 1, 3, 2]);
+      expect(out.getAttribute('POSITION')!.getCount()).toBe(4);
+      return addMissingSmoothNormals(indexed);
+    });
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length, normalPass);
+    expect(normalPass).toHaveBeenCalledOnce();
+    expect(result.report).toMatchObject({ indexedPrimitives: 1, trianglesBefore: 2, trianglesAfter: 2, addedNormals: 1 });
+    const out = (await readGlb(result.buffer)).getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(out.getIndices()!.getCount()).toBe(6);
+    expect(out.getAttribute('POSITION')!.getCount()).toBe(4);
+    expect(out.getAttribute('NORMAL')!.getCount()).toBe(4);
+    expect(glbJson(result.buffer).extensionsRequired).toContain('EXT_meshopt_compression');
+    expect(prim.getIndices()).toBeNull();
+    expect(prim.getAttribute('NORMAL')).toBeNull();
+    expect(await writeGlb(doc)).toEqual(original);
+  });
+
+  it('merges identical vertices while retaining different per-face normals at a shared hard edge', async () => {
+    const { doc, prim, buffer } = triangleDocument([
+      0, 0, 0, 1, 0, 0, 0, 1, 0,
+      0, 0, 0, 1, 0, 0, 0, 1, 0,
+      0, 0, 0, 0, 0, 1, 1, 0, 0,
+    ]);
+    const normals = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+    prim.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(normals)).setBuffer(buffer));
+    const original = await writeGlb(doc);
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length, (indexed) => {
+      const out = indexed.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+      expect(Array.from(out.getIndices()!.getArray()!)).toEqual([0, 1, 2, 0, 1, 2, 3, 4, 5]);
+      expect(Array.from(out.getAttribute('NORMAL')!.getArray()!)).toEqual([...normals.slice(0, 9), ...normals.slice(18)]);
+      return addMissingSmoothNormals(indexed);
+    });
+    expect(result.report).toMatchObject({ indexedPrimitives: 1, addedNormals: 0, trianglesBefore: 3, trianglesAfter: 3 });
+    const out = (await readGlb(result.buffer)).getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(out.getAttribute('POSITION')!.getCount()).toBe(6);
+    // Meshopt may reorder vertices/faces; each decoded face must retain its authored normal.
+    const faceNormals: string[] = [];
+    for (let i = 0; i < out.getIndices()!.getCount(); i += 3) {
+      const corners: string[] = [];
+      for (let j = 0; j < 3; j++) {
+        const normal: number[] = [];
+        out.getAttribute('NORMAL')!.getElement(out.getIndices()!.getScalar(i + j), normal);
+        corners.push(normal.join(','));
+      }
+      expect(new Set(corners).size).toBe(1);
+      faceNormals.push(corners[0]!);
+    }
+    expect(faceNormals.sort()).toEqual(['0,0,1', '0,0,1', '0,1,0']);
+    expect(glbJson(result.buffer).extensionsRequired).toContain('EXT_meshopt_compression');
+    expect(await writeGlb(doc)).toEqual(original);
+  });
+
+  it('leaves already-indexed geometry unchanged by the indexing pass', async () => {
+    // Identical vertices are deliberately separate in the authored index stream.
+    const { doc } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0], [3, 1, 2, 0, 1, 2]);
+    const original = await writeGlb(doc);
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length, (indexed) => {
+      const out = indexed.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+      expect(Array.from(out.getIndices()!.getArray()!)).toEqual([3, 1, 2, 0, 1, 2]);
+      expect(out.getAttribute('POSITION')!.getCount()).toBe(4);
+      return addMissingSmoothNormals(indexed);
+    });
+    expect(result.report).toMatchObject({ indexedPrimitives: 0, trianglesBefore: 2, trianglesAfter: 2 });
+    expect(glbJson(result.buffer).extensionsRequired).toContain('EXT_meshopt_compression');
+    expect(await writeGlb(doc)).toEqual(original);
+  });
+
+  it('uses sequential indices for morph targets without compacting their vertex correspondence', async () => {
+    const { doc, prim, buffer } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const deltas = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+    prim.addTarget(doc.createPrimitiveTarget().setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(deltas)).setBuffer(buffer)));
+    const original = await writeGlb(doc);
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length, (indexed) => {
+      const out = indexed.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+      expect(Array.from(out.getIndices()!.getArray()!)).toEqual([0, 1, 2, 3, 4, 5]);
+      expect(out.getAttribute('POSITION')!.getCount()).toBe(6);
+      expect(Array.from(out.listTargets()[0]!.getAttribute('POSITION')!.getArray()!)).toEqual(deltas);
+      return addMissingSmoothNormals(indexed);
+    });
+    expect(result.report).toMatchObject({ indexedPrimitives: 1, trianglesBefore: 2, trianglesAfter: 2 });
+    const out = (await readGlb(result.buffer)).getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(out.getIndices()!.getCount()).toBe(6);
+    expect(out.listTargets()[0]!.getAttribute('POSITION')!.getCount()).toBe(6);
+    expect(glbJson(result.buffer).extensionsRequired).toContain('EXT_meshopt_compression');
+    expect(await writeGlb(doc)).toEqual(original);
+  });
+});
+
+describe('Scene Viewer scene and normals repairs', () => {
+  it('reports gaps without rejecting a full asset, then fixes only the clone', async () => {
+    const { doc } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+    const original = await writeGlb(doc);
+    const before = await inspectGlb(doc);
+    expect(before).toMatchObject({ hasDefaultScene: false, primitivesWithoutNormals: 1 });
+    expect(validateGlb(before, original.length, DEFAULT_ASSET_BUDGET)).toEqual([]);
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length);
+    expect(glbJson(result.buffer).scene).toBe(0);
+    expect(result.report).toMatchObject({ addedDefaultScene: true, addedNormals: 1 });
+    const mobile = await readGlb(result.buffer);
+    const prim = mobile.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(prim.getAttribute('NORMAL')).toBeTruthy();
+    expect(prim.getIndices()?.getCount()).toBe(3);
+    expect(prim.getAttribute('POSITION')?.getCount()).toBe(3);
+    expect(mobile.getRoot().listExtensionsUsed().map((extension) => extension.extensionName)).toContain('EXT_meshopt_compression');
+    expect(await inspectGlb(mobile)).toMatchObject({ hasDefaultScene: true, primitivesWithoutNormals: 0 });
+    expect(await writeGlb(doc)).toEqual(original);
+  });
+  it('creates a default scene from root nodes, keeping children under their parents', async () => {
+    const { doc, node } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+    doc.getRoot().listScenes()[0]!.dispose();
+    const parent = doc.createNode('parent').addChild(node);
+    const other = doc.createNode('other').setMesh(node.getMesh());
+    const result = await buildMobileDerivative(doc, mobileBudget);
+    const json = glbJson(result.buffer);
+    expect(json.scene).toBe(0);
+    const names = json.scenes[0].nodes.map((i: number) => json.nodes[i].name).sort();
+    expect(names).toEqual(['other', 'parent']);
+    expect(node.getParentNode()).toBe(parent);
+    expect(doc.getRoot().getDefaultScene()).toBeNull();
+    expect(doc.getRoot().listScenes()).toHaveLength(0);
+    expect(other.getParentNode()).toBeNull();
+  });
+  it('keeps an existing nonzero default scene and authored normals untouched by the new pass', async () => {
+    const { doc, buffer, prim } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+    const normals = doc.createAccessor().setType('VEC3').setArray(new Float32Array([0.25, 0.5, 0.75, 0.25, 0.5, 0.75, 0.25, 0.5, 0.75])).setBuffer(buffer);
+    prim.setAttribute('NORMAL', normals);
+    const scene = doc.createScene('default').addChild(doc.createNode().setMesh(doc.getRoot().listMeshes()[0]!));
+    doc.getRoot().setDefaultScene(scene);
+    const bytes = Buffer.from(normals.getArray()!.buffer.slice(0));
+    expect(addMissingSmoothNormals(doc)).toEqual({ addedNormals: 0, skippedNormalPrimitives: 0 });
+    expect(prim.getAttribute('NORMAL')).toBe(normals);
+    expect(Buffer.from(normals.getArray()!.buffer)).toEqual(bytes);
+    const original = await writeGlb(doc);
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length);
+    expect(result.report).toMatchObject({ addedDefaultScene: false, addedNormals: 0 });
+    expect(glbJson(result.buffer).scene).toBe(1);
+    expect(Buffer.from(normals.getArray()!.buffer)).toEqual(bytes);
+    expect(await writeGlb(doc)).toEqual(original);
+  });
+  it('accumulates area-weighted smooth normals over shared indices without changing vertex or index data', () => {
+    // Shared vertex 0 has contributions +Z with area 1 and +Y with area 3.
+    const { doc, prim } = triangleDocument([0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 3], [0, 1, 2, 0, 3, 1]);
+    const indices = prim.getIndices()!;
+    const positions = prim.getAttribute('POSITION')!;
+    const bytes = Buffer.from(indices.getArray()!.buffer.slice(0));
+    expect(addMissingSmoothNormals(doc)).toEqual({ addedNormals: 1, skippedNormalPrimitives: 0 });
+    const normal: number[] = [];
+    prim.getAttribute('NORMAL')!.getElement(0, normal);
+    expect(normal[0]).toBeCloseTo(0);
+    expect(normal[1]).toBeCloseTo(3 / Math.sqrt(10));
+    expect(normal[2]).toBeCloseTo(1 / Math.sqrt(10));
+    expect(prim.getIndices()).toBe(indices);
+    expect(Buffer.from(indices.getArray()!.buffer)).toEqual(bytes);
+    expect(prim.getAttribute('POSITION')).toBe(positions);
+    expect(positions.getCount()).toBe(4);
+    expect(addMissingSmoothNormals(doc)).toEqual({ addedNormals: 0, skippedNormalPrimitives: 0 });
+  });
+  it('handles unindexed triangles and degenerate vertices with finite unit normals', () => {
+    const { doc, prim } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(addMissingSmoothNormals(doc)).toEqual({ addedNormals: 1, skippedNormalPrimitives: 0 });
+    expect(prim.getIndices()).toBeNull();
+    const values = prim.getAttribute('NORMAL')!.getArray();
+    expect(Array.from(values!)).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  });
+  it.each([Primitive.Mode.TRIANGLE_STRIP, Primitive.Mode.TRIANGLE_FAN])('does not rewrite unsupported draw mode %s', (mode) => {
+    const { doc, prim } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], [0, 1, 2, 3]);
+    prim.setMode(mode);
+    const indices = prim.getIndices();
+    expect(addMissingSmoothNormals(doc)).toEqual({ addedNormals: 0, skippedNormalPrimitives: 0 });
+    expect(prim.getMode()).toBe(mode);
+    expect(prim.getIndices()).toBe(indices);
+    expect(prim.getAttribute('NORMAL')).toBeNull();
+  });
+  it('keeps indexed vertex counts and compressed bytes within 1.3x of a representative normal-less source', async () => {
+    const positions: number[] = [], indices: number[] = [];
+    const side = 32;
+    for (let z = 0; z <= side; z++) for (let x = 0; x <= side; x++) positions.push(x / side, Math.sin(x / 4) * Math.cos(z / 4) * 0.02, z / side);
+    for (let z = 0; z < side; z++) for (let x = 0; x < side; x++) {
+      const a = z * (side + 1) + x;
+      indices.push(a, a + side + 1, a + 1, a + 1, a + side + 1, a + side + 2);
+    }
+    const { doc, prim } = triangleDocument(positions, indices);
+    const original = await writeGlb(doc);
+    const result = await buildMobileDerivative(doc, mobileBudget, original.length);
+    const mobile = await readGlb(result.buffer);
+    const out = mobile.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(result.report.addedNormals).toBe(1);
+    expect(out.getIndices()?.getCount()).toBe(indices.length);
+    expect(out.getAttribute('POSITION')?.getCount()).toBe(prim.getAttribute('POSITION')!.getCount());
+    expect(out.getAttribute('NORMAL')?.getCount()).toBe(prim.getAttribute('POSITION')!.getCount());
+    expect(result.buffer.length).toBeLessThanOrEqual(original.length * 1.3);
+    expect(glbJson(result.buffer).extensionsRequired).toContain('EXT_meshopt_compression');
+  });
+  it.each([false, true])('normalizes full GLBs with a default scene, including missing scenes=%s', async (removeScene) => {
+    const { doc } = triangleDocument([2, 2, 2, 3, 2, 2, 2, 3, 2], [0, 1, 2]);
+    if (removeScene) doc.getRoot().listScenes()[0]!.dispose();
+    await normalizeGlb(doc);
+    expect(glbJson(await writeGlb(doc)).scene).toBe(0);
+    expect((await inspectGlb(doc)).bounds.min[1]).toBeCloseTo(0);
+  });
+});
+
+
+it('decodes normalized int16 POSITION with KHR_mesh_quantization before computing normals', async () => {
+  const { doc, prim, buffer } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+  doc.createExtension(KHRMeshQuantization).setRequired(true);
+  prim.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Int16Array([
+    -32768, 0, 0, 0, 32767, 0, 0, 0, 16384,
+  ])).setNormalized(true).setBuffer(buffer));
+  const decoded = await readGlb(await writeGlb(doc));
+  const out = decoded.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+  expect(out.getAttribute('POSITION')!.getArray()).toBeInstanceOf(Int16Array);
+  expect(out.getAttribute('POSITION')!.getNormalized()).toBe(true);
+  expect(addMissingSmoothNormals(decoded)).toEqual({ addedNormals: 1, skippedNormalPrimitives: 0 });
+  const normal: number[] = [];
+  out.getAttribute('NORMAL')!.getElement(0, normal);
+  const height = 16384 / 32767;
+  const length = Math.hypot(height, -height, -1);
+  expect(normal[0]).toBeCloseTo(height / length, 6);
+  expect(normal[1]).toBeCloseTo(-height / length, 6);
+  expect(normal[2]).toBeCloseTo(-1 / length, 6);
+});
+
+it.each(['index', 'nan', 'infinity'] as const)('skips invalid %s primitives while repairing valid triangles', async (defect) => {
+  const { doc, prim, buffer } = triangleDocument([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+  const bad = doc.createPrimitive()
+    .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array([
+      0, 0, 0, 1, 0, 0, 0, 1, defect === 'nan' ? NaN : defect === 'infinity' ? Infinity : 0,
+    ])).setBuffer(buffer))
+    .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array([0, 1, defect === 'index' ? 99 : 2])).setBuffer(buffer));
+  doc.getRoot().listMeshes()[0]!.addPrimitive(bad);
+  const badIndices = bad.getIndices();
+  const badPositions = bad.getAttribute('POSITION');
+  expect(addMissingSmoothNormals(doc)).toEqual({ addedNormals: 1, skippedNormalPrimitives: 1 });
+  expect(prim.getAttribute('NORMAL')).toBeTruthy();
+  expect(bad.getAttribute('NORMAL')).toBeNull();
+  expect(bad.getIndices()).toBe(badIndices);
+  expect(bad.getAttribute('POSITION')).toBe(badPositions);
+  // The derivative reports the skipped primitive and still produces a meshopt GLB.
+  const result = await buildMobileDerivative(doc, mobileBudget);
+  expect(result.report).toMatchObject({ addedNormals: 0, skippedNormalPrimitives: 1 });
+  expect(glbJson(result.buffer).extensionsRequired).toContain('EXT_meshopt_compression');
+  expect(result.buffer.length).toBeGreaterThan(0);
+  const output = await readGlb(result.buffer);
+  expect(output.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives()).some((primitive) => primitive.getAttribute('NORMAL'))).toBe(true);
 });

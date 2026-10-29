@@ -59,3 +59,17 @@ it('applies and persists a language picked in Settings', async () => {
   await restoreLanguage();
   expect(i18n.language).toBe('tr');
 });
+
+it.each([
+  ['STAIRS', 'Stairs found. They are shown as a box for now.', 'Stairs found. They are shown as boxes for now.'],
+  ['POSSIBLE_BULKHEAD', 'A thin item touching the ceiling was found. It may be a bulkhead, not a cabinet; you can hide it.', '2 thin items touching the ceiling were found. They may be bulkheads, not cabinets; you can hide them.'],
+  ['LOW_CONFIDENCE_OPENINGS', '1 door or window was measured poorly; check its width.', '2 doors or windows were measured poorly; check their widths.'],
+])('uses English singular and plural copy for %s', (code, singular, plural) => {
+  expect(i18n.t(`capture.hints.${code}`, { lng: 'en', count: 1 })).toBe(singular);
+  expect(i18n.t(`capture.hints.${code}`, { lng: 'en', count: 2 })).toBe(plural);
+});
+
+it.each([1, 2])('uses neutral Turkish bulkhead and stair copy with count %s', (count) => {
+  expect(i18n.t('capture.hints.POSSIBLE_BULKHEAD', { lng: 'tr', count })).toBe(`Tavana değen ${count} ince eşya bulundu. Dolap değil kiriş olabilir; gizleyebilirsin.`);
+  expect(i18n.t('capture.hints.STAIRS', { lng: 'tr', count })).toBe('Merdiven bulundu. Şimdilik kutu olarak gösteriliyor.');
+});

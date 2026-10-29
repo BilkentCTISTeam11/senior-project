@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Private detection review</title>
+<style>
+body{font:16px system-ui;margin:20px;background:#f5f6f8;color:#18212b}button,input,select{font:inherit;padding:8px;margin:4px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}button.primary{background:#175aba;color:white;border:0;border-radius:5px}label{display:inline-block}section{background:white;padding:16px;border-radius:8px;margin:12px 0}#workspace{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:16px}#frameColumn{min-width:0}#shortcutToolbar{font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin-bottom:8px}#shortcutToolbar button{font-size:13px;padding:5px 7px;margin:0}#shortcutToolbar .danger{margin-inline-start:8px;border:1px solid #a41120;border-inline-start-width:3px;color:#a41120;background:#fff3f4}#viewport{overflow:auto;max-height:72vh;width:100%}canvas{display:block;box-sizing:border-box;margin-inline:auto;touch-action:none;background:#eee;border:1px solid #aaa}#boxes{max-height:370px;overflow:auto}#boxes button{display:block;width:95%;text-align:left;font-size:14px}.selected{outline:3px solid #175aba}.muted{color:#4b5968}.error{color:#a41120}input[type=number]{width:68px}#objectList{max-height:260px;overflow:auto}#saveStatus{font-weight:600}[hidden]{display:none!important}@media(max-width:950px){#workspace{grid-template-columns:1fr}}
+</style>
+<h1>Private detection review</h1>
+<p>Pixels stay in the encrypted private root. Label the configured classes in each keyframe, including objects the teachers missed. Teacher boxes are suggestions.</p>
+<p id="saveStatus" role="status" aria-live="polite">Loading…</p>
+<section id="inventory">
+<h2>1. List the objects in your home</h2>
+<p>Give each physical object a stable ID, such as <code>ac_living_1</code> or <code>fridge_1</code>. Reuse it across frames. You can add more objects while labelling.</p>
+<label>ID <input id="objectId" placeholder="ac_living_1" maxlength="80"></label>
+<input id="objectClassSearch" type="search" placeholder="Search class (sofa, koltuk…)" aria-label="Search class"> <label>Class <select id="objectClass"></select></label><button id="addObject">Add object</button>
+<div id="objectList"></div><button id="start" class="primary">Save object list and start labelling</button>
+</section>
+<section id="review" hidden>
+<h2>2. Fully label each keyframe</h2>
+<p id="progress"></p><progress id="progressBar" value="0" max="1" aria-label="Reviewed keyframes"></progress>
+<p id="newClassesNotice" hidden>Additional configured classes have suggestions waiting. <button id="newClasses">Review added classes in this frame</button><span id="newClassCount"></span></p>
+<p class="muted">HDR/HLG conversion may look washed out. Check orientation; check the video orientation. Ignore mirror reflections, cut-off objects and doubtful categories. A real mirror itself can be labelled normally.</p>
+<p><label><input id="exhaustive" type="checkbox"> Exhaustive for the current class list (requires reviewed frame)</label></p>
+<p><button id="drawRegion">Draw ignore region (R)</button><button id="clearRegions">Clear ignore regions</button></p>
+<p><label>Drop reason <select id="dropReason"><option value="person">Person</option><option value="private-item">Private item</option></select></label><button id="dropFrame">Drop frame now (X)</button></p>
+<div id="workspace"><div id="frameColumn"><div id="shortcutToolbar" role="toolbar" aria-label="Frame review shortcuts">
+<button id="tbPrev">◀ Prev (P)</button><button id="tbNext">Next (N) ▶</button><button id="tbDraw">Draw box (D)</button><button id="tbRegion">Ignore region (R)</button><button id="tbAccept">Accept (A)</button><button id="tbIgnore">Ignore (I)</button><button id="tbBackground">Background (B)</button><button id="tbLabels">Labels (L)</button><button id="tbDelete">Delete (⌫)</button><button id="tbPrevBox">↑ Prev box</button><button id="tbNextBox">↓ Next box</button>
+<button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit (0)</button><span id="zoomLabel" aria-live="polite">Fit</span>
+<button id="tbSave">Save (⌘S)</button><button id="tbDrop" class="danger">Drop frame (X)</button>
+</div><div id="viewport"><canvas id="canvas" aria-label="Current keyframe and editable boxes"></canvas></div>
+<p><button id="prev">Previous (P)</button><button id="next">Next (N)</button><button id="complete" class="primary">Frame fully labelled</button></p></div>
+<div><label><input type="checkbox" id="showLabels" checked> Show labels (L)</label> <button id="draw">Draw missing box (D)</button><button id="clear">Delete all suggestions in this frame</button><div id="boxes"></div>
+<fieldset id="editor" disabled><legend>Selected box</legend>
+<input id="boxClassSearch" type="search" placeholder="Search class (sofa, koltuk…)" aria-label="Search class"><br><label>Class <select id="boxClass"></select></label><br><label>Set <select id="setChoice"><option value="on">Main set</option><option value="arka">Background (B)</option></select></label> <label><input type="checkbox" id="autoId" checked> Auto ID</label><br><label>Object ID <select id="instance"></select></label>
+<p><label><input id="ignore" type="checkbox"> Ignore (I)</label></p>
+<p><label>Left <input id="x1" type="number" min="0"></label><label>Top <input id="y1" type="number" min="0"></label><label>Right <input id="x2" type="number" min="0"></label><label>Bottom <input id="y2" type="number" min="0"></label></p>
+<p><button id="accept" class="primary">Accept (A)</button><button id="delete">Delete box</button></p>
+</fieldset></div></div>
+<p>Click a box to edit its class, ID or coordinates. In draw mode, drag across an object to add a box. Every non-ignored box needs an ID and acceptance before completing a frame. The toolbar above the frame lists every shortcut. Shortcuts work outside form fields: P/N, D, A, I, B (background), L (labels), Delete/Backspace; ↑/↓ select boxes; +/− zoom, 0 fits; R draws an ignore region; X drops the frame; Ctrl/Cmd+S saves.</p>
+<button id="save">Save now</button><p id="saveNowStatus" role="status"></p><button id="finish" class="primary">Finish all review</button><p id="finishStatus" role="status"></p>
+</section>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let state,manifest,classes,token,revision,index=0,selected=-1,image=new Image(),drawing=false,regionDrawing=false,startPoint=null,preview=null,saveTimer,saveChain=Promise.resolve(),pendingSaves=0,navigating=false,lastActivity=Date.now(),lastTick=Date.now();
+let z=1,gestureScale=null,editGeneration=0;
+const ctx=$('canvas').getContext('2d');
+const keys=['x1','y1','x2','y2'];
+function current(){return state.frames[manifest.keyframes[index]];}
+function meta(){return manifest.frames.find(f=>f.id===manifest.keyframes[index]);}
+function box(){return current()?.boxes[selected];}
+function classLabel(value){return value.replaceAll('_',' ');}
+function options(select,values,blank=false){select.replaceChildren();if(blank)select.add(new Option('Choose an object ID',''));for(const v of values)select.add(new Option(typeof v==='string'?classLabel(v):v.label,typeof v==='string'?v:v.value));}
+function message(text,error=false){$('saveStatus').textContent=text;$('saveStatus').className=error?'error':'';}
+function edited(){editGeneration++;$('saveNowStatus').textContent='';$('saveNowStatus').className='';}
+function saveNow(){const generation=editGeneration;return save().then(()=>{if(generation!==editGeneration)return;$('saveNowStatus').className='';$('saveNowStatus').textContent='Saved. Labels and backup are on the server. · '+new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});},()=>{$('saveNowStatus').className='error';$('saveNowStatus').textContent='Save failed. Keep this page open and retry; changes remain in this tab.';});}
+function queueSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>save().catch(()=>{}),450);message('Unsaved changes');}
+function save(){clearTimeout(saveTimer);saveTimer=null;pendingSaves++;saveChain=saveChain.catch(()=>{}).then(async()=>{const snapshot=structuredClone(state);const response=await fetch('/api/labels',{method:'POST',headers:{'Content-Type':'application/json','X-Review-Token':token},body:JSON.stringify({revision,labels:snapshot})});if(!response.ok){message('Save failed. Keep this page open and retry; changes remain in this tab.',true);saveTimer=true;throw new Error('Save failed');}const result=await response.json();revision=result.revision;if(result.labels){if(JSON.stringify(state)===JSON.stringify(snapshot)){state=result.labels;}else{for(const [key,frame] of Object.entries(state.frames)){const saved=result.labels.frames[key];if(!saved)continue;for(const b of frame.boxes){const prior=saved.boxes.find(x=>x.id===b.id);if(prior){b.origin=prior.origin;b.provenance=prior.provenance;}}}}render();}message('Saved to private labels.json; backup saved too.');}).finally(()=>{pendingSaves--;});saveChain.catch(()=>{$('saveNowStatus').textContent='';$('saveNowStatus').className='';});return saveChain;}
+function changed(){current().exhaustive=false;current().exhaustive_classes=[];current().reviewed=false;state.finished=false;$('finishStatus').textContent='';edited();queueSave();render();}
+function usesOf(id){let n=0;for(const f of Object.values(state.frames))for(const b of [...f.boxes,...(f.pending_boxes||[])])if(b.instance_id===id)n++;return n;}
+function renameObject(object){const next=(prompt('New ID for '+object.id+' (letters, digits, _ and -; starts with a letter):',object.id)||'').trim();if(!next||next===object.id)return;if(!/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(next)||state.objects.some(o=>o.id===next)){message('Use a unique ID starting with a letter (letters, digits, _ and - only).',true);return;}for(const f of Object.values(state.frames))for(const b of [...f.boxes,...(f.pending_boxes||[])])if(b.instance_id===object.id)b.instance_id=next;object.id=next;inventory();if(state.inventory_done)render();edited();queueSave();}
+function deleteObject(object){if(usesOf(object.id)){message('This object is used by boxes. Rename it instead, or remove its boxes first.',true);return;}state.objects=state.objects.filter(o=>o!==object);inventory();if(state.inventory_done)render();edited();queueSave();}
+const TR={refrigerator:'buzdolabı',oven:'fırın',hob:'ocak',range_hood:'davlumbaz',dishwasher:'bulaşık makinesi',microwave:'mikrodalga',washing_machine:'çamaşır makinesi',dryer:'kurutma makinesi',air_conditioner:'klima',chandelier:'avize',pendant_light:'sarkıt',spotlight:'gömme spot',floor_lamp:'lambader',table_lamp:'masa lambası abajur',painting_frame:'tablo çerçeve',mirror:'ayna',curtain:'perde',rug:'halı',potted_plant:'saksı bitkisi çiçek',tv_unit:'tv ünitesi',television:'televizyon',glass_door:'cam kapı',radiator:'radyatör',water_dispenser:'su sebili',sofa:'kanepe koltuk takımı',armchair:'tekli koltuk berjer',chair:'sandalye',table:'masa sehpa',bed:'yatak baza',wardrobe:'gardırop',shelf:'raf kitaplık',cabinet:'dolap komodin büfe vitrin',kitchen_units:'mutfak dolapları',toilet:'klozet',sink:'lavabo',bathtub:'küvet',shower:'duşakabin',combi_boiler:'kombi',water_heater:'şofben termosifon',ceiling_fan:'tavan vantilatörü',decoration:'dekor vazo biblo mumluk',tv_upper_module:'tv ünitesi üst modül',skirting_board:'süpürgelik',surface_spotlight:'sıva üstü spot',track_light:'ray spot',security_camera:'güvenlik kamerası',cushion:'yastık kırlent',room_divider:'bölücü panel paravan',trash_can:'çöp kovası',box:'kutu',vacuum_cleaner:'elektrikli süpürge',fan:'vantilatör',air_cooler:'hava soğutucusu',stool:'tabure',led_panel:'led panel',robot_vacuum:'robot süpürge',small_appliance:'küçük ev aleti',smoke_detector:'yangın alarmı',freezer:'dondurucu',heater:'ısıtıcı',coat_rack:'askılık'};
+function norm(t){return t.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i');}
+function classText(c){return classLabel(c)+(TR[c]?' — '+TR[c].split(' ')[0]+(TR[c].split(' ').length>1?' '+TR[c].split(' ').slice(1).join(' '):''):'');}
+function classMatches(search){const q=norm(search.value.trim());return classes.filter(c=>!q||norm(c+' '+classLabel(c)+' '+(TR[c]||'')).includes(q));}
+function fillClassSelect(select,search,value){const list=classMatches(search);if(value&&!list.includes(value)&&classes.includes(value))list.unshift(value);select.replaceChildren();for(const c of list)select.add(new Option(classText(c),c));if(value&&list.includes(value))select.value=value;}
+function wireClassSearch(select,search,current){search.addEventListener('input',()=>fillClassSelect(select,search,current()));search.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();const m=classMatches(search);if(m.length){fillClassSelect(select,search,m[0]);select.value=m[0];select.dispatchEvent(new Event('change'));}});}
+function autoId(b){const f=current(),prefix=$('setChoice').value+'_'+b.class+'_';const used=new Set(f.boxes.filter(o=>o!==b&&o.instance_id).map(o=>o.instance_id));let n=1;while(used.has(prefix+n))n++;const id=prefix+n;if(!state.objects.some(o=>o.id===id)){state.objects.push({id,class:b.class});inventory();}return id;}
+function inventory(){fillClassSelect($('objectClass'),$('objectClassSearch'),$('objectClass').value||null);$('objectList').replaceChildren();for(const object of state.objects){const row=document.createElement('p');row.append(object.id+' — '+object.class.replaceAll('_',' ')+' ('+usesOf(object.id)+' boxes) ');const r=document.createElement('button');r.textContent='Rename';r.onclick=()=>renameObject(object);const d=document.createElement('button');d.textContent='Delete';d.disabled=usesOf(object.id)>0;d.onclick=()=>deleteObject(object);row.append(r,' ',d);$('objectList').append(row);}}
+function fillIds(){const b=box();options($('instance'),state.objects.filter(o=>o.class===b.class).map(o=>({label:o.id,value:o.id})),true);$('instance').value=b.instance_id||'';}
+function syncToolbar(){
+  const f=current(),hasFrame=!!f,hasSelection=!!box();
+  $('tbPrev').disabled=!hasFrame||$('prev').disabled;$('tbNext').disabled=!hasFrame||$('next').disabled;
+  for(const id of ['tbAccept','tbIgnore','tbBackground','tbDelete'])$(id).disabled=!hasSelection;
+  $('tbPrevBox').disabled=$('tbNextBox').disabled=!f?.boxes.length||!!startPoint;
+  for(const id of ['tbDraw','tbRegion','tbLabels','tbDrop'])$(id).disabled=!hasFrame;
+}
+function render(){if(!manifest.keyframes.length){$('review').hidden=true;$('progress').textContent='No keyframes remain.';syncToolbar();return;}const f=current(),m=meta();$('progressBar').max=manifest.keyframes.length;$('progressBar').value=manifest.keyframes.filter(k=>state.frames[k].reviewed).length;$('exhaustive').checked=f.exhaustive;$('exhaustive').disabled=!f.reviewed;const pending=(f.pending_classes||[]).length>0;$("newClassesNotice").hidden=!pending;$("newClasses").disabled=!!f.new_classes_started;$("newClassCount").textContent=f.new_classes_started?" Suggestions added. Check the added classes, then complete the frame.":" "+(f.pending_boxes||[]).length+" new suggestions waiting.";$('progress').textContent=`Keyframe ${index+1} / ${manifest.keyframes.length} · ${m.time_s.toFixed(1)} s · ${f.reviewed?'Fully labelled':'Needs full review'} · ${manifest.keyframes.filter(k=>state.frames[k].reviewed).length} completed`;$('prev').disabled=index===0;$('next').disabled=index===manifest.keyframes.length-1;$('boxes').replaceChildren();for(let i=0;i<f.boxes.length;i++){const b=f.boxes[i],button=document.createElement('button');button.textContent=`${i+1}. ${b.class.replaceAll('_',' ')} · ${b.ignore?'IGNORE':b.instance_id||'no ID'} · ${b.accepted?'accepted':'proposed'}${b.votes?' · '+b.votes+' teacher vote(s)':''}`;if(i===selected)button.className='selected';button.onclick=()=>{selected=i;render();};$('boxes').append(button);}$('editor').disabled=selected<0||!box();if(box()){const b=box();fillClassSelect($('boxClass'),$('boxClassSearch'),b.class);fillIds();if(b.instance_id)$('setChoice').value=b.instance_id.startsWith('arka_')?'arka':'on';$('ignore').checked=b.ignore;keys.forEach((k,i)=>$(k).value=Math.round(b.box[i]));}syncToolbar();paint();}
+function paint(){const m=meta(),canvas=$('canvas');canvas.width=m.width;canvas.height=m.height;if(image.complete&&image.naturalWidth)ctx.drawImage(image,0,0,canvas.width,canvas.height);for(let i=0;i<current().boxes.length;i++){const b=current().boxes[i];ctx.strokeStyle=b.ignore?'#888':i===selected?'#ffb100':b.accepted?'#00b873':'#e45070';ctx.lineWidth=i===selected?4:2;ctx.strokeRect(b.box[0],b.box[1],b.box[2]-b.box[0],b.box[3]-b.box[1]);if(!$('showLabels').checked&&i!==selected)continue;ctx.font='12px system-ui';const label=`${i+1} ${b.class.replaceAll('_',' ')}${(b.instance_id||'').startsWith('arka_')?' (bg)':''}`;const w=ctx.measureText(label).width;ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(b.box[0],Math.max(0,b.box[1]-15),w+6,15);ctx.fillStyle='white';ctx.fillText(label,b.box[0]+3,Math.max(12,b.box[1]-4));}for(const r of current().ignore_regions){ctx.strokeStyle='#888';ctx.lineWidth=3;ctx.strokeRect(r[0],r[1],r[2]-r[0],r[3]-r[1]);}if(preview){ctx.strokeStyle='#175aba';ctx.lineWidth=4;ctx.strokeRect(preview[0],preview[1],preview[2]-preview[0],preview[3]-preview[1]);}}
+// CSS sizing only: paint() continues to use the original frame bitmap and label font.
+function applyZoom(anchor){
+  if(!manifest?.keyframes.length)return;
+  const canvas=$('canvas'),viewport=$('viewport'),m=meta(),vr=viewport.getBoundingClientRect(),before=canvas.getBoundingClientRect();
+  const x=anchor?.clientX??vr.left+viewport.clientWidth/2,y=anchor?.clientY??vr.top+viewport.clientHeight/2;
+  const u=before.width?(x-before.left)/before.width:0.5,v=before.height?(y-before.top)/before.height:0.5,hadSize=!!canvas.style.width;
+  const fit=Math.min(1,Math.floor($('frameColumn').getBoundingClientRect().width)/m.width,0.72*window.innerHeight/m.height);
+  canvas.style.width=Math.floor(m.width*fit)*z+'px';canvas.style.height=Math.floor(m.height*fit)*z+'px';
+  const after=canvas.getBoundingClientRect(),area=viewport.getBoundingClientRect();
+  const targetX=anchor?.clientX??area.left+viewport.clientWidth/2,targetY=anchor?.clientY??area.top+viewport.clientHeight/2;
+  if(hadSize){viewport.scrollLeft+=after.left+u*after.width-targetX;viewport.scrollTop+=after.top+v*after.height-targetY;}
+  else{viewport.scrollLeft=0;viewport.scrollTop=0;}
+  $('zoomLabel').textContent=z===1?'Fit':'×'+Number(z.toFixed(2));
+  $('zoomOut').disabled=$('zoomFit').disabled=z===1;$('zoomIn').disabled=z===6;
+}
+function zoom(factor,anchor){z=Math.max(1,Math.min(6,z*factor));applyZoom(anchor);}
+function zoomIn(){zoom(1.25);}
+function zoomOut(){zoom(1/1.25);}
+function fitZoom(){if(z===1)return;z=1;applyZoom();}
+$('zoomIn').onclick=zoomIn;$('zoomOut').onclick=zoomOut;$('zoomFit').onclick=fitZoom;
+$('viewport').addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?$('viewport').clientHeight:1);zoom(Math.exp(-pixels*0.002),event);},{passive:false});
+$('viewport').addEventListener('gesturestart',event=>{event.preventDefault();gestureScale=event.scale||1;},{passive:false});
+$('viewport').addEventListener('gesturechange',event=>{event.preventDefault();if(gestureScale===null||!(event.scale>0))return;zoom(event.scale/gestureScale,event);gestureScale=event.scale;},{passive:false});
+$('viewport').addEventListener('gestureend',event=>{event.preventDefault();gestureScale=null;},{passive:false});
+window.addEventListener('resize',()=>applyZoom());
+// Only box-navigation arrows (keyboard or toolbar) reveal a selection; never move the page or focus.
+function revealDelta(start,end,low,high){if(start<low&&end>high)return 0;return start<low?start-low:end>high?end-high:0;}
+function selectBox(delta){
+  const count=current()?.boxes.length||0;if(!count)return;
+  const next=selected<0?(delta>0?0:count-1):Math.max(0,Math.min(count-1,selected+delta));
+  if(next===selected)return;selected=next;render();
+  const list=$('boxes'),button=list.children[selected],lr=list.getBoundingClientRect(),br=button.getBoundingClientRect();
+  list.scrollTop+=revealDelta(br.top,br.bottom,lr.top,lr.top+list.clientHeight);
+  if(z<=1)return;
+  const viewport=$('viewport'),vr=viewport.getBoundingClientRect(),cr=$('canvas').getBoundingClientRect(),m=meta(),b=box().box,margin=8;
+  viewport.scrollLeft+=revealDelta(cr.left+b[0]*cr.width/m.width,cr.left+b[2]*cr.width/m.width,vr.left+margin,vr.left+viewport.clientWidth-margin);
+  viewport.scrollTop+=revealDelta(cr.top+b[1]*cr.height/m.height,cr.top+b[3]*cr.height/m.height,vr.top+margin,vr.top+viewport.clientHeight-margin);
+}
+function loadFrame(){if(!manifest.keyframes.length){render();return;}selected=-1;image=new Image();image.onload=render;image.onerror=()=>message('Frame could not load; keep labels and retry.',true);image.src='/frames/'+encodeURIComponent(meta().file);render();applyZoom();}
+function point(event){const r=$('canvas').getBoundingClientRect(),m=meta();return[Math.max(0,Math.min(m.width,(event.clientX-r.left)*m.width/r.width)),Math.max(0,Math.min(m.height,(event.clientY-r.top)*m.height/r.height))];}
+$('canvas').onpointerdown=event=>{const p=point(event);if(drawing){startPoint=p;syncToolbar();$('canvas').setPointerCapture(event.pointerId);}else{selected=-1;for(let i=current().boxes.length-1;i>=0;i--){const b=current().boxes[i].box;if(p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3]){selected=i;break;}}render();}};
+$('canvas').onpointermove=event=>{if(startPoint){const p=point(event);preview=[Math.min(p[0],startPoint[0]),Math.min(p[1],startPoint[1]),Math.max(p[0],startPoint[0]),Math.max(p[1],startPoint[1])];paint();}};
+$('canvas').onpointerup=event=>{if(!startPoint)return;const p=point(event),bounds=[Math.min(p[0],startPoint[0]),Math.min(p[1],startPoint[1]),Math.max(p[0],startPoint[0]),Math.max(p[1],startPoint[1])];startPoint=null;syncToolbar();preview=null;drawing=false;$('draw').textContent='Draw missing box (D)';if(bounds[2]-bounds[0]>3&&bounds[3]-bounds[1]>3){if(regionDrawing){current().ignore_regions.push(bounds);selected=-1;}else{current().boxes.push({id:crypto.randomUUID(),class:$('boxClass').value||classes[0],box:bounds,instance_id:null,ignore:false,accepted:false,origin:'owner',provenance:[]});selected=current().boxes.length-1;}regionDrawing=false;changed();}else paint();};
+$('canvas').onpointercancel=()=>{startPoint=null;syncToolbar();preview=null;paint();};
+$('draw').onclick=()=>{regionDrawing=false;drawing=!drawing;$('draw').textContent=drawing?'Drag to draw a box…':'Draw missing box (D)';};
+$('boxClass').onchange=()=>{box().class=$('boxClass').value;box().instance_id=null;box().accepted=false;changed();};
+$('setChoice').onchange=()=>{const b=box();if(!b||!b.instance_id||!$('autoId').checked)return;b.instance_id=autoId(b);changed();};
+$('instance').onchange=()=>{box().instance_id=$('instance').value||null;box().accepted=false;changed();};
+$('ignore').onchange=()=>{box().ignore=$('ignore').checked;box().accepted=false;changed();};
+keys.forEach((key,i)=>$(key).onchange=()=>{const b=box(),value=Number($(key).value),maximum=i%2?meta().height:meta().width;if(Number.isFinite(value)&&value>=0&&value<=maximum){const candidate=[...b.box];candidate[i]=value;if(candidate[2]>candidate[0]&&candidate[3]>candidate[1]){b.box=candidate;b.accepted=false;changed();return;}}render();});
+$('accept').onclick=()=>{const b=box();if(!b)return;if(!b.ignore&&!b.instance_id){if($('autoId').checked)b.instance_id=autoId(b);else{message('Choose an object ID, or ignore this box, before accepting.',true);return;}}b.accepted=true;changed();};
+$('delete').onclick=()=>{if(selected<0)return;current().boxes.splice(selected,1);selected=-1;changed();};
+$('clear').onclick=()=>{if(confirm('Delete all unaccepted suggestions in this frame? Accepted and owner-drawn boxes stay.')){current().boxes=current().boxes.filter(b=>b.accepted||b.origin==='owner');selected=-1;changed();}};
+async function move(delta){if(navigating||index+delta<0||index+delta>=manifest.keyframes.length)return;navigating=true;try{await save();index+=delta;loadFrame();}finally{navigating=false;}}
+$('prev').onclick=()=>move(-1).catch(()=>{});$('next').onclick=()=>move(1).catch(()=>{});
+$('exhaustive').onchange=()=>{if(!current().reviewed)return;current().exhaustive=$('exhaustive').checked;current().exhaustive_classes=current().exhaustive?[...classes]:[];edited();queueSave();render();};
+$('drawRegion').onclick=()=>{regionDrawing=true;drawing=true;message('Drag to draw an ignore region.');};
+$('clearRegions').onclick=()=>{current().ignore_regions=[];changed();};
+$('dropFrame').onclick=async()=>{if(!confirm('Permanently delete this frame for privacy?'))return;try{await save();const response=await fetch('/api/drop',{method:'POST',headers:{'Content-Type':'application/json','X-Review-Token':token},body:JSON.stringify({revision,frame_id:manifest.keyframes[index],reason:$('dropReason').value})});if(!response.ok)throw new Error('Drop failed');const result=await response.json();revision=result.revision;state=result.labels;manifest=result.manifest;index=Math.max(0,Math.min(index,manifest.keyframes.length-1));loadFrame();message('Frame deleted; privacy tombstone saved.');}catch{message('Could not drop frame. Retry.',true);}};
+$('newClasses').onclick=()=>{const f=current();if(f.new_classes_started)return;f.boxes.push(...(f.pending_boxes||[]));f.pending_boxes=[];f.new_classes_started=true;selected=-1;changed();};
+$('complete').onclick=async()=>{if((current().pending_classes||[]).length&&!current().new_classes_started){message('Review the added classes before completing this frame.',true);return;}if(current().boxes.some(b=>!b.accepted||(!b.ignore&&!b.instance_id))){message('Accept or delete every suggestion; every non-ignored box needs an ID.',true);return;}current().reviewed=true;current().pending_classes=[];current().new_classes_started=false;edited();queueSave();render();};
+$('addObject').onclick=()=>{const id=$('objectId').value.trim();if(!/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(id)||state.objects.some(o=>o.id===id)){message('Use a unique ID starting with a letter (letters, digits, _ and - only).',true);return;}state.objects.push({id,class:$('objectClass').value});$('objectId').value='';inventory();if(state.inventory_done)render();edited();queueSave();};
+$('start').onclick=async()=>{state.inventory_done=true;edited();try{await save();$('review').hidden=false;loadFrame();}catch{}};
+$('save').onclick=saveNow;
+$('finish').onclick=async()=>{if(manifest.keyframes.some(k=>!state.frames[k].reviewed||(state.frames[k].pending_classes||[]).length)){message('Fully label and complete every keyframe first.',true);return;}if(!confirm('Every instance of all classes is labelled, with stable IDs and ignore flags where needed?'))return;state.finished=true;edited();try{await save();$('finishStatus').textContent='Review finished and backed up.';}catch{state.finished=false;edited();}};
+// Keyboard and toolbar actions delegate to the existing controls, preserving their behavior.
+function previousFrame(){if(!$('prev').disabled)return $('prev').click();}
+function nextFrame(){if(!$('next').disabled)return $('next').click();}
+function drawBox(){return $('draw').click();}
+function drawIgnoreRegion(){return $('drawRegion').click();}
+function acceptBox(){if(box())return $('accept').click();}
+function toggleIgnore(){if(!box())return;$('ignore').checked=!$('ignore').checked;$('ignore').dispatchEvent(new Event('change'));}
+function toggleBackground(){if(!box())return;$('setChoice').value=$('setChoice').value==='arka'?'on':'arka';$('setChoice').onchange();}
+function toggleLabels(){$('showLabels').checked=!$('showLabels').checked;paint();}
+function deleteBox(){if(box())return $('delete').click();}
+function previousBox(){if(!startPoint)selectBox(-1);}
+function nextBox(){if(!startPoint)selectBox(1);}
+function dropFrame(){return $('dropFrame').click();}
+const toolbarActions={tbPrev:previousFrame,tbNext:nextFrame,tbDraw:drawBox,tbRegion:drawIgnoreRegion,tbAccept:acceptBox,tbIgnore:toggleIgnore,tbBackground:toggleBackground,tbLabels:toggleLabels,tbDelete:deleteBox,tbPrevBox:previousBox,tbNextBox:nextBox,tbSave:saveNow,tbDrop:dropFrame};
+for(const [id,action] of Object.entries(toolbarActions))$(id).onclick=action;
+document.addEventListener('keydown',event=>{
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();saveNow();return;}
+  if(['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName)||!state?.inventory_done)return;
+  const key=event.key.toLowerCase();
+  if(!event.ctrlKey&&!event.metaKey&&!event.altKey){
+    if(['+','=','-','0'].includes(event.key)){event.preventDefault();if(event.key==='0')fitZoom();else if(event.key==='-')zoomOut();else zoomIn();return;}
+    if(['ArrowDown','ArrowUp'].includes(event.key)&&!startPoint){event.preventDefault();if(event.key==='ArrowDown')nextBox();else previousBox();return;}
+    if((event.key==='Delete'||event.key==='Backspace')&&box()){event.preventDefault();deleteBox();return;}
+  }
+  if(key==='n')nextFrame();if(key==='p')previousFrame();if(key==='d')drawBox();if(key==='r')drawIgnoreRegion();if(key==='x')dropFrame();
+  if(key==='a')acceptBox();if(key==='b')toggleBackground();if(key==='l')toggleLabels();if(key==='i')toggleIgnore();
+});
+for(const type of ['pointerdown','keydown','change'])document.addEventListener(type,()=>lastActivity=Date.now());
+setInterval(()=>{const now=Date.now();if(state&&!state.finished&&!document.hidden&&now-lastActivity<120000){state.timing[state.inventory_done?'labelling_seconds':'inventory_seconds']+=(now-lastTick)/1000;if(now%30000<5000)queueSave();}lastTick=now;},5000);
+window.addEventListener('beforeunload',event=>{if(saveTimer||pendingSaves){event.preventDefault();event.returnValue='Unsaved labels';}});
+(async()=>{const response=await fetch('/api/state');if(!response.ok)throw new Error('State unavailable');const data=await response.json();({manifest,classes,token,revision}=data);state=data.labels;fillClassSelect($('boxClass'),$('boxClassSearch'),null);wireClassSearch($('boxClass'),$('boxClassSearch'),()=>box()?.class||null);wireClassSearch($('objectClass'),$('objectClassSearch'),()=>$('objectClass').value||null);inventory();message('Private labels loaded.');if(state.inventory_done){$('review').hidden=false;index=Math.max(0,manifest.keyframes.findIndex(k=>!state.frames[k].reviewed||(state.frames[k].pending_classes||[]).length));loadFrame();}})().catch(()=>message('Could not load review state. No frames have been opened; retry.',true));
+</script></html>
