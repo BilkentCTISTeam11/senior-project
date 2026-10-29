@@ -174,7 +174,8 @@ export class AdminProductsController {
       this.moderation.checks(id),
       this.prisma.product.count({ where: { vendorId: product.vendorId, status: 'ACTIVE', deletedAt: null, takenDownAt: null } }),
       this.prisma.adminAuditLog.count({ where: { action: 'product.take_down', metadata: { path: ['vendorId'], equals: product.vendorId } } }),
-      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED } }),
+      // System-rejected AI-08 repair children are not a vendor's rejected uploads.
+      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED, repairSourceAssetId: null } }),
     ]);
     const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, ...rest } = product as typeof product & { searchVector?: unknown };
     // Same rule as the asset detail: no raw model URL before approval; the admin gets a short-lived signed link.

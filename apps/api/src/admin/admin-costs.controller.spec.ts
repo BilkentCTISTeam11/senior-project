@@ -1,0 +1,65 @@
+import { ConflictException } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import { describe, expect, it, vi } from 'vitest';
+import type { AssetJob } from '@keyif/jobs';
+import type { AuditService } from '../audit/audit.service';
+import type { AuthUser } from '../auth/auth.types';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { SettingsService } from '../settings/settings.service';
+import { AdminCostsController } from './admin-costs.controller';
+
+const admin = { id: 'admin' } as AuthUser;
+const product = { id: 'p', kind: 'OBJECT', name: 'Sofa', width: 1, depth: 2, height: 3, anchorType: 'FLOOR', images: [] };
+const root = { id: 'root', productId: 'p', version: 1, tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'FBX', rawObjectKey: 'raw/sofa.fbx', rejectionReason: 'old reason', status: 'FAILED', repairSourceAssetId: null, product };
+// A repair child copies the source's raw key and is stored as GLB (see createRepairChild), so it looks retryable.
+const child = { ...root, id: 'child', version: 2, sourceFormat: 'GLB', repairSourceAssetId: 'root', rejectionReason: 'Scan repair infrastructure failed.' };
+
+function fixture(asset: typeof root | typeof child, claimed = 1) {
+  const updateMany = vi.fn(async () => ({ count: claimed }));
+  const tx = { asset3D: { updateMany, count: vi.fn(async () => 1) } };
+  const prisma = {
+    asset3D: { findUnique: vi.fn(async () => asset), findMany: vi.fn(async () => [{ ...root, product: undefined }, { ...child, product: undefined }]), count: vi.fn(async () => 0), groupBy: vi.fn(async () => []), aggregate: vi.fn(async () => ({ _avg: { processingMs: null } })) },
+    interactionEvent: { count: vi.fn(async () => 0) },
+    vendorAiUsage: { count: vi.fn(async () => 0) },
+    $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+  } as unknown as PrismaService;
+  const record = vi.fn(async () => undefined);
+  const queue = { add: vi.fn(async () => undefined) };
+  const settings = { all: vi.fn(async () => ({ 'cost.visualSearchPer1000': 0, 'cost.aiPer1000': 0, 'cost.modelJob': 0, 'budget.aiMonthly': 0 })) };
+  const controller = new AdminCostsController(prisma, settings as unknown as SettingsService, { record } as unknown as AuditService, queue as unknown as Queue<AssetJob>);
+  return { controller, updateMany, record, queue };
+}
+
+describe('AI-08: admin retry of repair children', () => {
+  it('refuses to retry a repair child: no claim, no audit entry, never a process-asset job', async () => {
+    const f = fixture(child);
+    await expect(f.controller.retry('child', admin)).rejects.toBeInstanceOf(ConflictException);
+    await expect(f.controller.retry('child', admin)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+    expect(f.updateMany).not.toHaveBeenCalled();
+    expect(f.record).not.toHaveBeenCalled();
+    expect(f.queue.add).not.toHaveBeenCalled();
+  });
+
+  it('still retries a failed root upload as process-asset, and the claim cannot match a child row', async () => {
+    const f = fixture(root);
+    expect(await f.controller.retry('root', admin)).toEqual({ id: 'root', status: 'PENDING' });
+    expect(f.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'root', repairSourceAssetId: null, status: 'FAILED' }) }));
+    expect(f.queue.add).toHaveBeenCalledWith('process-asset', expect.objectContaining({ type: 'process-asset', assetId: 'root', rawObjectKey: 'raw/sofa.fbx', sourceFormat: 'FBX' }), expect.anything());
+  });
+
+  it('a child that is retried by a stale client cannot be claimed even if the early check were skipped', async () => {
+    const f = fixture(root, 0); // the claim matches nothing: e.g. the row turned out to be a child between read and write
+    await expect(f.controller.retry('root', admin)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_FAILED' } });
+    expect(f.queue.add).not.toHaveBeenCalled();
+  });
+
+  it('lists a failed child as not retryable and a failed root as retryable', async () => {
+    const f = fixture(root);
+    const overview = await f.controller.overview({});
+    const byId = Object.fromEntries(overview.failed.map((a) => [a.id, a]));
+    expect(byId.root!.retryable).toBe(true);
+    expect(byId.child!.retryable).toBe(false);
+    expect(byId.child).toMatchObject({ repairSourceAssetId: 'root' });
+    expect(JSON.stringify(overview)).not.toContain('raw/sofa.fbx');
+  });
+});

@@ -108,8 +108,10 @@ export class VendorProductsController {
           opening: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-          // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
-          assets: { orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          // The version in use; without one, the newest UPLOAD, so a model in review or turned down shows as such.
+          // AI-08 repair children are system-made versions: they never stand in for the scan the vendor uploaded
+          // (their PENDING/REJECTED/FAILED states say nothing about it) unless an admin approved one as the current model.
+          assets: { where: { OR: [{ isCurrent: true }, { repairSourceAssetId: null }] }, orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
@@ -306,7 +308,8 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
     }
     // V26 publish lock: a scan waiting for admin approval keeps the listing a draft until it is decided.
-    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW } });
+    // An unreviewed AI-08 repair child must not hold the vendor back once the scan they uploaded has been decided.
+    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW, repairSourceAssetId: null } });
     if (inReview > 0) {
       throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }

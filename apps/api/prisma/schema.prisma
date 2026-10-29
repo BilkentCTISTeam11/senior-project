@@ -917,6 +917,12 @@ model Asset3D {
   recessDepth      Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// AI-08: immutable source identity for one automatic repair attempt.
+  repairSourceAssetId String? @map("repair_source_asset_id")
+  repairInputHash String? @map("repair_input_hash")
+  repairAlgorithmVersion String? @map("repair_algorithm_version")
+  repairStrategy String? @map("repair_strategy")
+  repairMetadata Json? @map("repair_metadata")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")
@@ -929,8 +935,12 @@ model Asset3D {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  repairSource Asset3D? @relation("RepairVersions", fields: [repairSourceAssetId], references: [id], onDelete: Restrict)
+  repairChildren Asset3D[] @relation("RepairVersions")
+
   catalogSourceModel CatalogSourceModel?
 
+  @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")

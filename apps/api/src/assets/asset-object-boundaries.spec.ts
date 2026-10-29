@@ -21,7 +21,7 @@ import type { AuthUser } from '../auth/auth.types';
 type Row = Record<string, unknown>;
 type Query = { where?: Row; select?: Row; include?: Row; data?: Row; take?: number; skip?: number };
 const object = (id = 'p'): Row => ({ id, vendorId: 'v', kind: 'OBJECT', name: id, slug: id, width: 1, depth: 2, height: 3, anchorType: 'FLOOR', status: 'DRAFT', deletedAt: null, images: [] });
-const model = (id = 'a', productId = 'p'): Row => ({ id, productId, status: 'ADMIN_REVIEW', version: 1, tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'GLB', rawObjectKey: 'accepted/raw', glbObjectKey: 'accepted/glb', isCurrent: false, rejectionReason: 'old reason', boundsWidth: 1, boundsDepth: 2, boundsHeight: 3 });
+const model = (id = 'a', productId = 'p'): Row => ({ id, productId, status: 'ADMIN_REVIEW', version: 1, tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'GLB', rawObjectKey: 'accepted/raw', glbObjectKey: 'accepted/glb', isCurrent: false, rejectionReason: 'old reason', boundsWidth: 1, boundsDepth: 2, boundsHeight: 3, repairSourceAssetId: null });
 const requestRow = (id = 'r', productId = 'p'): Row => ({ id, productId, vendorId: 'v', status: 'SUBMITTED', deliveredAssetId: null });
 const user = { id: 'u' } as AuthUser;
 const req = { method: 'POST', originalUrl: '/test', res: { status: vi.fn() } } as unknown as Request;
@@ -77,7 +77,7 @@ function fixture() {
       }),
       update: vi.fn(async (q: Query) => { const row = rows.find(r => matches(attach(r), q.where)); if (!row) throw Error('missing fixture'); effects.push(`${resource}.update`); Object.assign(row, q.data); return project(attach(row), q); }),
       create: vi.fn(async (q: Query) => { operations.push(`${resource}.create`); effects.push(`${resource}.create`); const row = { id: `new-${resource}`, ...q.data }; rows.push(row); return project(attach(row), q); }),
-      groupBy: vi.fn(async () => []), aggregate: vi.fn(async () => ({ _avg: { processingMs: null } })),
+      groupBy: vi.fn(async () => []), aggregate: vi.fn(async (q: Query) => ({ _avg: { processingMs: null }, _max: { version: Math.max(0, ...read(q).map(row => Number(row.version ?? 0))) } })),
     };
   }
   const asset3D = repository(assets, 'asset'); const modelRequest = repository(requests, 'request');

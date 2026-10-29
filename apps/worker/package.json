@@ -14,7 +14,7 @@
     "usdz:backfill": "tsx src/usdz-backfill.ts",
     "room-capture:backfill": "tsx src/room-capture-backfill.ts",
     "height-map:backfill": "tsx src/height-map-backfill.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-repair-scripts.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
