@@ -29,7 +29,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -48,12 +48,24 @@
 "shard": 18
 },
 {
+"id": "B07K4YXTZH",
+"name": "Umi. by Amazon - Lámpara de pie, pantalla de tela, cilíndrica, 144,27 cm, beige",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 19
+},
+{
 "id": "B071PDYKYB",
 "name": "Amazon Brand – Stone & Beam Lummi Modern Armless Living Room Accent Chair, 21.6\" W, Shell",
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -67,8 +79,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 13
 },
 {
@@ -82,18 +94,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 24
-},
-{
-"id": "B07JQWN95V",
-"name": "Amazon Basics Tufted Outdoor Square Seat Patio Cushion - Pack of 2, Blue",
-"pt": "PILLOW",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "kirlent",
-"categoryRule": "pillow",
-"mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
-"shard": 19
 },
 {
 "id": "B075YLXVJC",
@@ -139,8 +139,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 14
 },
 {
@@ -252,18 +252,6 @@
 "shard": 7
 },
 {
-"id": "B07HSG73VJ",
-"name": "Amazon Brand – Stone & Beam Candice Slipcover Dining Room Kitchen Chair, 30.5\"H, Tan",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "yemek-masasi",
-"categoryTo": "koltuk",
-"categoryRule": "slipcover-armchair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 16
-},
-{
 "id": "B07JQ4L86P",
 "name": "Amazon Basics Deep Seat Patio Seat and Back Cushion Set - Khaki",
 "pt": "PILLOW",
@@ -293,7 +281,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -331,8 +319,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 14
 },
 {
@@ -485,7 +473,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -526,18 +514,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 10
-},
-{
-"id": "B07JQX8S2X",
-"name": "Amazon Basics Tufted Outdoor Square Seat Patio Cushion - Pack of 2, Red Stripe",
-"pt": "PILLOW",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "kirlent",
-"categoryRule": "pillow",
-"mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
-"shard": 19
 },
 {
 "id": "B07JLZC7FK",
@@ -588,16 +564,16 @@
 "shard": 1
 },
 {
-"id": "B084T7829W",
-"name": "Amazon Brand - Movian Arendsee, Set of 2 Dining chairs, 55 x 48.5 x 85 cm (L x W x H), Grey",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "yemek-masasi",
-"categoryTo": "sandalye",
-"categoryRule": "dining-chair-in-table",
+"id": "B07HK86WG8",
+"name": "Amazon Brand – Stone & Beam Rustic Cone Indoor Outdoor Wall Sconce Fixture With Integrated LED Light - 7 x 9.13 x 10.25 ",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
 "mountFrom": "floor",
-"mountTo": "floor",
+"mountTo": "wall",
 "mountRule": null,
-"shard": 28
+"shard": 15
 },
 {
 "id": "B07B4FZWGR",
@@ -641,7 +617,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -658,6 +634,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 13
+},
+{
+"id": "B07B4W24LB",
+"name": "Rivet Mid-Century Lámpara de trabajo moderna",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "tall-lamp",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 10
 },
 {
 "id": "B07HYYGLZ8",
@@ -682,18 +670,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 5
-},
-{
-"id": "B075X4PRVT",
-"name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Grey",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
 },
 {
 "id": "B079V7M9K4",
@@ -751,21 +727,9 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
-"shard": 5
-},
-{
-"id": "B075X4N551",
-"name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Linen",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
 "mountTo": "floor",
-"mountRule": null,
-"shard": 6
+"mountRule": "seeded-family-follows-anchor",
+"shard": 5
 },
 {
 "id": "B07JQMLVF8",
@@ -816,18 +780,6 @@
 "shard": 18
 },
 {
-"id": "B07TLFBRKD",
-"name": "AmazonBasics LeatherSoft Kids/Youth Recliner with Armrest Storage, 5+ Age Group, Light Pink",
-"pt": "CHAIR",
-"categoryFrom": "cocuk-mobilyasi",
-"categoryTo": "koltuk",
-"categoryRule": "kids-recliner",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 25
-},
-{
 "id": "B071ZLXZQ7",
 "name": "Amazon Brand – Stone & Beam Hoffman Down-Filled Performance Fabric Oversized Arm Chair, 59\"W, Ecru",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -874,18 +826,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 19
-},
-{
-"id": "B084T7DTNJ",
-"name": "Amazon Brand - Movian Arendsee, Set of 2 Dining chairs, 55 x 48.5 x 85 cm (L x W x H), Light grey",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "yemek-masasi",
-"categoryTo": "sandalye",
-"categoryRule": "dining-chair-in-table",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 28
 },
 {
 "id": "B07B4MFR9Q",
@@ -996,6 +936,18 @@
 "shard": 12
 },
 {
+"id": "B07B8VJQG1",
+"name": "Amazon Brand – Rivet Modern Wood Shelf, 3.5\"H, Walnut",
+"pt": "SHELF",
+"categoryFrom": "kitaplik",
+"categoryTo": "duvar-rafi",
+"categoryRule": "wall-shelf-board",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 12
+},
+{
 "id": "B075X4F5DN",
 "name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Indigo",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -1061,7 +1013,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -1260,18 +1212,6 @@
 "shard": 13
 },
 {
-"id": "B07HSKBHBT",
-"name": "Amazon Brand – Rivet Westline Modern Indoor Outdoor Hand Painted Stoneware Planter Flower Pot, 10\"H, Red White Blue Blac",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 17
-},
-{
 "id": "B07JLZ7QDP",
 "name": "Amazon Brand – Stone & Beam Casual Global Throw Pillow - 20 x 20 Inch, Charcoal",
 "pt": "PILLOW",
@@ -1282,6 +1222,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B07GFRY6WF",
+"name": "Amazon Brand - Movian Idro 2-Column Open Wardrobe, 177 x 48 x 200cm, Dark Grey",
+"pt": "DESK",
+"categoryFrom": "calisma-masasi",
+"categoryTo": "gardirop",
+"categoryRule": "wardrobe",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 15
 },
 {
 "id": "B07JKJSJ8G",
@@ -1308,40 +1260,16 @@
 "shard": 7
 },
 {
-"id": "B075X4JJK9",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Berry",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"id": "B07B8NY189",
+"name": "Stone & Beam Modern Wood Wall Hook, 3.8\"H, Walnut and Black",
+"pt": "STORAGE_HOOK",
+"categoryFrom": "ayakkabilik-portmanto",
+"categoryTo": "ayakkabilik-portmanto",
+"categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
-},
-{
-"id": "B075X4PRZ9",
-"name": "Amazon Brand – Stone & Beam Marin Leather Studded Chair, 33\"W, Walnut",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
-},
-{
-"id": "B075X4VWKL",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Steel",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
+"mountTo": "wall",
+"mountRule": "wall-mounted-storage",
+"shard": 12
 },
 {
 "id": "B08568W12Z",
@@ -1464,16 +1392,16 @@
 "shard": 17
 },
 {
-"id": "B07JQX9FPJ",
-"name": "Amazon Basics Tufted Outdoor Square Seat Patio Cushion - Pack of 2, Black Geo",
-"pt": "PILLOW",
+"id": "B082JHBD9S",
+"name": "Amazon Brand – Stone & Beam Contemporary Outdoor Wall Sconce with Frosted Glass Shade, 13.5\"H, Matte Black",
+"pt": "LIGHT_FIXTURE",
 "categoryFrom": "bahce-mobilyasi",
-"categoryTo": "kirlent",
-"categoryRule": "pillow",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
 "mountFrom": "floor",
-"mountTo": "surface",
+"mountTo": "wall",
 "mountRule": null,
-"shard": 19
+"shard": 26
 },
 {
 "id": "B0719WQGYJ",
@@ -1486,6 +1414,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 0
+},
+{
+"id": "B0853P738S",
+"name": "AmazonBasics 60W Waterproof LED Outdoor Motion Sensor Security Light with 3 Adjustable Heads, Up to 240° Detection Angle",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
 },
 {
 "id": "B07C8WYFN6",
@@ -1589,7 +1529,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -1668,6 +1608,18 @@
 "shard": 18
 },
 {
+"id": "B0853PP3GQ",
+"name": "AmazonBasics 40W Waterproof LED Outdoor Motion Sensor Security Light with 3 Adjustable Metal Heads - 5000K Daylight, 360",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
+},
+{
 "id": "B07JLSSYTG",
 "name": "Amazon Brand – Stone & Beam Rustic Stripe Throw Pillow - 17 x 17 Inch, Moonstone",
 "pt": "PILLOW",
@@ -1687,8 +1639,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 18
 },
 {
@@ -1714,18 +1666,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 5
-},
-{
-"id": "B07B4L7RLQ",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 57\"W, Dark Grey",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 9
 },
 {
 "id": "B07B51FDT9",
@@ -1872,6 +1812,18 @@
 "shard": 18
 },
 {
+"id": "B0853PKBRV",
+"name": "AmazonBasics 40W Waterproof LED Outdoor Motion Sensor Security Light with 2 Adjustable Metal Heads - 5000K Daylight, 400",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
+},
+{
 "id": "B07BMTXHZS",
 "name": "Amazon Brand – Stone & Beam Casual Woven Square Decorative Throw Pillow, 17\" x 17\", Ivory",
 "pt": "PILLOW",
@@ -1915,8 +1867,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
 },
 {
@@ -1980,6 +1932,18 @@
 "shard": 18
 },
 {
+"id": "B082JHGQYP",
+"name": "Amazon Brand – Stone & Beam Contemporary Outdoor Flush-Mount Ceiling Light with Clear Seeded Glass Shade, Vintage Edison",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "plafonyer",
+"categoryRule": "outdoor-ceiling-light",
+"mountFrom": "floor",
+"mountTo": "ceiling",
+"mountRule": null,
+"shard": 26
+},
+{
 "id": "B07BMTNH22",
 "name": "Amazon Brand – Rivet Modern Abstract Geometric Decorative Throw Pillow, 20\" x 20\", Purple",
 "pt": "PILLOW",
@@ -2002,18 +1966,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 24
-},
-{
-"id": "B07JQZ87G8",
-"name": "Amazon Basics Tufted Outdoor Square Seat Patio Cushion - Pack of 2, Red",
-"pt": "PILLOW",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "kirlent",
-"categoryRule": "pillow",
-"mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
-"shard": 19
 },
 {
 "id": "B07JXDPKBR",
@@ -2064,6 +2016,18 @@
 "shard": 8
 },
 {
+"id": "B07B4Z9PL9",
+"name": "Stone & Beam Lámpara de pie moderna para sala de estar con luz LED integrada – 9 x 16 x 49 pulgadas, color negro mate",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 11
+},
+{
 "id": "B07HZ7SN4B",
 "name": "Amazon Brand – Stone & Beam Kristin Living-Room Chair, 44\"W, Navy",
 "pt": "CHAIR",
@@ -2100,6 +2064,18 @@
 "shard": 18
 },
 {
+"id": "B073P3WGZZ",
+"name": "Rivet Harper lámpara de pie de mármol y latón de medio siglo, Lámpara para mesa, Antique Brass",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 4
+},
+{
 "id": "B07JM1ZP24",
 "name": "Amazon Brand – Rivet Modern Geometric Throw Pillow - 12 x 24 Inch, Blue",
 "pt": "PILLOW",
@@ -2107,8 +2083,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 18
 },
 {
@@ -2134,18 +2110,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 15
-},
-{
-"id": "B07HZ8N1F5",
-"name": "Amazon Brand – Stone & Beam Clayton Reclining Contemporary Fabric Living-Room Chair, 30\"W, Sandstone",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-sandalye",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 18
 },
 {
 "id": "B07JQX8L6Z",
@@ -2261,7 +2225,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -2412,6 +2376,18 @@
 "shard": 18
 },
 {
+"id": "B075X2XZDD",
+"name": "Iluminación moderna Stone & Beam, Lámpara de pie, Cepillado inoxidable",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
+},
+{
 "id": "B07JKJSHMT",
 "name": "Amazon Brand – Rivet Modern Graphic Outdoor Throw Pillow - 17 x 17 Inch, Acid Green",
 "pt": "PILLOW",
@@ -2434,6 +2410,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B073P2MNHW",
+"name": "Remache 5 brazos latón y mármol Arc lámpara, 89\" de alto, con bombillas",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 4
 },
 {
 "id": "B07M7MMS6W",
@@ -2472,16 +2460,16 @@
 "shard": 6
 },
 {
-"id": "B075X33RZT",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Carbon",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"id": "B07HK86X5V",
+"name": "Amazon Brand – Rivet Mid-Century Mercury Glass Shade Indoor/Outdoor Wall Sconce Light with Bulb, 10.05\"H, Black",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
 "mountFrom": "floor",
-"mountTo": "floor",
+"mountTo": "wall",
 "mountRule": null,
-"shard": 6
+"shard": 15
 },
 {
 "id": "B075X4VWFH",
@@ -2542,18 +2530,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
-},
-{
-"id": "B07HZ6BJZ2",
-"name": "Amazon Brand – Stone & Beam Clayton Reclining Contemporary Fabric Living-Room Chair, 30\"W, Linen",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-sandalye",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 17
 },
 {
 "id": "B07BMT4F21",
@@ -2748,18 +2724,6 @@
 "shard": 9
 },
 {
-"id": "B075X543WY",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Indigo",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 7
-},
-{
 "id": "B078JHPRYY",
 "name": "Amazon Brand – Rivet Modern Concrete Indoor Outdoor Planter Pot With Painted Accents - 5 Inch, Grey and White",
 "pt": "PLANTER",
@@ -2770,6 +2734,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 8
+},
+{
+"id": "B07B8PXSD2",
+"name": "Amazon Brand – Rivet Modern Wood Shelf, 3.5\"H, Walnut",
+"pt": "SHELF",
+"categoryFrom": "kitaplik",
+"categoryTo": "duvar-rafi",
+"categoryRule": "wall-shelf-board",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 12
 },
 {
 "id": "B07B4MG2MD",
@@ -2815,8 +2791,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
 },
 {
@@ -2878,6 +2854,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B07HK67M71",
+"name": "Amazon Brand – Rivet Contemporary Exterior Porch Cylinder Wall Sconce Fixture with Light Bulb - 7 x 7 x 4.25 Inches, Bla",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 15
 },
 {
 "id": "B07B4FZWCN",
@@ -3192,18 +3180,6 @@
 "shard": 26
 },
 {
-"id": "B07DBD9WHX",
-"name": "Amazon Brand – Ravenna Home Armless Tufted Turned Wood Leg Accent Chair, 29\"W, Blue",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 13
-},
-{
 "id": "B07BW8VJ4N",
 "name": "Amazon Brand – Stone & Beam Andover Leather Left-Facing U-Shaped Sectional, 134\"W, Driftwood",
 "pt": "CHAIR",
@@ -3360,6 +3336,18 @@
 "shard": 13
 },
 {
+"id": "B07B51FDV8",
+"name": "Stone & Beam - Trípode de iluminación, Lámpara de pie, Pino",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 11
+},
+{
 "id": "B07Y31Y4KP",
 "name": "AmazonBasics Plastic Stackable Kids Chairs, Black Gorilla, 2-Pack",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -3389,7 +3377,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -3516,18 +3504,6 @@
 "shard": 11
 },
 {
-"id": "B075YNL7PH",
-"name": "Amazon Brand – Stone & Beam Decorative Cork Bulletin Board with Rustic White Wood Frame - 25.5 x 37.5 Inch",
-"pt": "HOME",
-"categoryFrom": "vazo-obje",
-"categoryTo": "vazo-obje",
-"categoryRule": null,
-"mountFrom": "surface",
-"mountTo": "wall",
-"mountRule": "sign-or-wall-art-in-vazo",
-"shard": 7
-},
-{
 "id": "B07QBMQH47",
 "name": "Amazon Brand – Ravenna Home Margaret Modern Living Room Chair, 28\"W, Dark Gray",
 "pt": "CHAIR",
@@ -3538,18 +3514,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 22
-},
-{
-"id": "B07B4M68H9",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 58\"W, Stone",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 9
 },
 {
 "id": "B079TXJV35",
@@ -3636,18 +3600,6 @@
 "shard": 8
 },
 {
-"id": "B075X4PT6K",
-"name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Charcoal",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
-},
-{
 "id": "B07JQX9FRC",
 "name": "Amazon Basics Tufted Outdoor Patio Bench Cushion- 44 x 18 x 4 Inches, Khaki",
 "pt": "PILLOW",
@@ -3677,7 +3629,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -3694,18 +3646,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 19
-},
-{
-"id": "B07HSGSG47",
-"name": "Amazon Brand – Rivet Westline Modern Indoor Outdoor Hand Painted Stoneware Planter Flower Pot, 8\"H, Red White Blue Black",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 16
 },
 {
 "id": "B07BW8PZ2S",
@@ -3768,16 +3708,16 @@
 "shard": 14
 },
 {
-"id": "B075X4QFF5",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Moondust",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"id": "B07QZ77FGN",
+"name": "Marchio Amazon - Movian Arga - Guardaroba, 123/160 x 50 x 182 cm (L x P x A), struttura in colore bianco con tenda grigi",
+"pt": "SHELF",
+"categoryFrom": "kitaplik",
+"categoryTo": "gardirop",
+"categoryRule": "wardrobe",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
-"shard": 6
+"shard": 24
 },
 {
 "id": "B07JM1QT5Y",
@@ -3850,18 +3790,6 @@
 "mountTo": "wall",
 "mountRule": "sign-or-wall-art-in-vazo",
 "shard": 7
-},
-{
-"id": "B075X463FR",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Ash",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
 },
 {
 "id": "B079V39YYF",
@@ -3946,18 +3874,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 8
-},
-{
-"id": "B07B4MRPTG",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 58\"W, Light Blue",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 10
 },
 {
 "id": "B07C8MSZ5T",
@@ -4104,6 +4020,42 @@
 "shard": 18
 },
 {
+"id": "B07RMYYSYT",
+"name": "AmazonBasics - Armario zapatero, 90 x 25 x 113,5 cm, blanco",
+"pt": "TABLE",
+"categoryFrom": "sehpa",
+"categoryTo": "ayakkabilik-portmanto",
+"categoryRule": "shoe-cabinet",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 24
+},
+{
+"id": "B0853P1X94",
+"name": "AmazonBasics 28W Waterproof LED Outdoor Motion Sensor Security Light with 2 Adjustable Metal Heads - 5500K-6500K Cool Wh",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
+},
+{
+"id": "B082JHRRLW",
+"name": "Amazon Brand – Stone & Beam Contemporary Outdoor Wall Sconce, 11.62\"H, Matte Black",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 26
+},
+{
 "id": "B07JLZC56G",
 "name": "Amazon Brand – Rivet Contemporary Shiny Luxe Velvet Throw Pillow - 17 x 17 Inch, Blush",
 "pt": "PILLOW",
@@ -4168,8 +4120,8 @@
 "name": "Amazon Brand – Rivet Adrienne Swivel-Base Contemporary Living Room Chair, 29\"W, Fabric, Cadet",
 "pt": "HOME_FURNITURE_AND_DECOR",
 "categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
+"categoryTo": "sandalye",
+"categoryRule": "override",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -4204,8 +4156,8 @@
 "name": "Amazon Brand – Rivet Adrienne Swivel-Base Contemporary Living Room Chair, 29\"W, Flannel-Colored Fabric",
 "pt": "HOME_FURNITURE_AND_DECOR",
 "categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
+"categoryTo": "sandalye",
+"categoryRule": "override",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -4284,18 +4236,6 @@
 "shard": 22
 },
 {
-"id": "B075X2WP1S",
-"name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Smoky Teal",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
-},
-{
 "id": "B07JM1QT63",
 "name": "Amazon Brand – Stone & Beam Vintage Throw Pillow - 20 x 20 Inch, Multi Color Bright",
 "pt": "PILLOW",
@@ -4342,30 +4282,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 6
-},
-{
-"id": "B084T7PLRY",
-"name": "Amazon Brand - Movian Arendsee, Set of 2 Dining Chairs, 55 x 55 x 85 cm (L x W x H), Grey",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "yemek-masasi",
-"categoryTo": "sandalye",
-"categoryRule": "dining-chair-in-table",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 28
-},
-{
-"id": "B07JM1H7RS",
-"name": "Amazon Brand – Rivet Westline Modern Indoor Outdoor Hand-Painted Stoneware Planter Flower Pot, 10\"H, Yellow White Blue B",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 18
 },
 {
 "id": "B07QBMQCP1",
@@ -4428,6 +4344,30 @@
 "shard": 24
 },
 {
+"id": "B07B4YHYR2",
+"name": "Rivet Mid-Century Modern Task Lamp, 67\"H, with Bulb, Matte Black & Brushed Steel Accents",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "tall-lamp",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 11
+},
+{
+"id": "B07K4YTVKW",
+"name": "Umi. by Amazon, lampada da pavimento, paralume in tessuto, cilindrica, nera, 144,3 cm",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 19
+},
+{
 "id": "B07BMQ657W",
 "name": "Amazon Brand – Rivet Modern and Casual Striped Decorative Throw Pillow, 20\" x 20\", Blue",
 "pt": "PILLOW",
@@ -4450,18 +4390,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 13
-},
-{
-"id": "B07TD5R27D",
-"name": "AmazonBasics Kids/Youth Gaming Recliner with Headrest and Back Pillow, 5+ Age Group, Black and White",
-"pt": "CHAIR",
-"categoryFrom": "cocuk-mobilyasi",
-"categoryTo": "koltuk",
-"categoryRule": "kids-recliner",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 25
 },
 {
 "id": "B075HWDSZY",
@@ -4555,8 +4483,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 13
 },
 {
@@ -4812,18 +4740,6 @@
 "shard": 18
 },
 {
-"id": "B07HZ6SBM5",
-"name": "Amazon Brand – Stone & Beam Clayton Reclining Contemporary Fabric Living-Room Chair, 30\"W, Stone",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-sandalye",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 17
-},
-{
 "id": "B07JQX8PSC",
 "name": "Amazon Basics Tufted Outdoor High Back Patio Chair Cushion- Red Stripe",
 "pt": "PILLOW",
@@ -4834,18 +4750,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 19
-},
-{
-"id": "B07TPMXMBF",
-"name": "AmazonBasics LeatherSoft Kids/Youth Recliner with Armrest Storage, 5+ Age Group, Beige",
-"pt": "CHAIR",
-"categoryFrom": "cocuk-mobilyasi",
-"categoryTo": "koltuk",
-"categoryRule": "kids-recliner",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 25
 },
 {
 "id": "B07DYV7WNN",
@@ -4915,8 +4819,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
 },
 {
@@ -5208,6 +5112,18 @@
 "shard": 7
 },
 {
+"id": "B07HKCRWSY",
+"name": "Amazon Brand – Rivet Modern Frosted Opal Glass Outdoor Wall Mount Sconce with Light Bulb - 5.91 x 6.97 x 14.97 Inches, A",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 16
+},
+{
 "id": "B07JKJP5N6",
 "name": "Amazon Brand – Rivet Contemporary Shiny Luxe Velvet Throw Pillow - 17 x 17 Inch, Sterling",
 "pt": "PILLOW",
@@ -5218,18 +5134,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
-},
-{
-"id": "B075X4N3QK",
-"name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Beige",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
 },
 {
 "id": "B07JKJP7Q9",
@@ -5328,6 +5232,18 @@
 "shard": 19
 },
 {
+"id": "B0853P7JVP",
+"name": "AmazonBasics 22W LED Outdoor Security Light with 2 Adjustable Metal Heads, 1500 Lumen, ETL Certified",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
+},
+{
 "id": "B082QCSFK7",
 "name": "Amazon Brand – Rivet Bigelow Modern Upholstered Chair with Square Legs, 44.1\"W, Light Grey",
 "pt": "CHAIR",
@@ -5350,18 +5266,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 19
-},
-{
-"id": "B07HZ5N1YK",
-"name": "Amazon Brand – Stone & Beam Clayton Reclining Contemporary Fabric Living-Room Chair, 30\"W, Blue",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-sandalye",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 17
 },
 {
 "id": "B07YPV7SN6",
@@ -5479,8 +5383,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 18
 },
 {
@@ -5573,7 +5477,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -5635,8 +5539,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 13
 },
 {
@@ -5688,18 +5592,6 @@
 "shard": 9
 },
 {
-"id": "B07B4FZV6Z",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 58\"W, Beige",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 9
-},
-{
 "id": "B07P6QB29Y",
 "name": "AmazonBasics Classic 70\" Wood TV Stand with Storage Console, Black Oak",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -5710,6 +5602,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 21
+},
+{
+"id": "B07HKFRV55",
+"name": "Amazon Brand – Rivet Modern Cylinder Outdoor Wall Sconce with LED Light Bulb - 4.73 x 4.32 x 9.73 Inches, Antique Bronze",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 16
 },
 {
 "id": "B07XJB28C7",
@@ -5784,6 +5688,18 @@
 "shard": 20
 },
 {
+"id": "B07HK419DX",
+"name": "Amazon Brand – Rivet Modern Frosted Opal Glass Outdoor Wall Mount Sconce with Light Bulb - 5.91 x 6.97 x 14.97 Inches, B",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 15
+},
+{
 "id": "B07MBFDQPK",
 "name": "Amazon Brand – Ravenna Home Casual Striped Throw Pillow, 17 x 17 Inch, Taupe",
 "pt": "PILLOW",
@@ -5849,23 +5765,11 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
 "shard": 1
-},
-{
-"id": "B075X43FHX",
-"name": "Amazon Brand – Stone & Beam Marin Studded Chair, 33\"W, Sandstone",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 6
 },
 {
 "id": "B07GFFQZQ1",
@@ -5878,6 +5782,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 15
+},
+{
+"id": "B075X2XYX1",
+"name": "Amazon Brand - Rivet Boulevard Industrial Studio Lámpara de piso trípode con foco, 60.5 pulgadas de alto, color negro",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
 },
 {
 "id": "B07DBGJ4K3",
@@ -5920,10 +5836,10 @@
 "name": "Amazon Brand – Rivet Vintage Blue Yellow and Green Chairs in Gold Wood Frame, 30\" x 30\"",
 "pt": "HOME",
 "categoryFrom": "puf",
-"categoryTo": "koltuk",
-"categoryRule": "armchair-in-puf-or-sofa",
+"categoryTo": "tablo",
+"categoryRule": "override",
 "mountFrom": "floor",
-"mountTo": "floor",
+"mountTo": "wall",
 "mountRule": null,
 "shard": 4
 },
@@ -5938,6 +5854,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B073P39KQ8",
+"name": "Urban Living Adesso af43388ab lámpara",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "tall-lamp",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 4
 },
 {
 "id": "B0831X7B8V",
@@ -5964,6 +5892,18 @@
 "shard": 18
 },
 {
+"id": "B07HK5CDRQ",
+"name": "Amazon Brand – Stone & Beam Modern Indoor Outdoor Wall Mount Sconce with Light Bulb, 11.75\"H, Black",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 15
+},
+{
 "id": "B088HBRF7Y",
 "name": "AmazonBasics Rounded Corner Shelves - 17-Inch, Espresso, 2-Pack",
 "pt": "SHELF",
@@ -5986,18 +5926,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 15
-},
-{
-"id": "B07JM6HFVP",
-"name": "Amazon Brand – Rivet Westline Modern Indoor Outdoor Hand-Painted Stoneware Planter Flower Pot, 8\"H, Teal White Blue Blac",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 18
 },
 {
 "id": "B07B4DB68P",
@@ -6060,6 +5988,18 @@
 "shard": 5
 },
 {
+"id": "B07K4ZCQC3",
+"name": "Umi. by Amazon Lampe sur pied, abat-jour en tissu, incurvée, beige, 161,29 cm",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 19
+},
+{
 "id": "B078JJG79V",
 "name": "Amazon Brand – Stone & Beam Distressed Decorative Wooden Blanket Ladder, 70.87\"H, White",
 "pt": "HOME",
@@ -6079,8 +6019,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
 },
 {
@@ -6178,6 +6118,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 22
+},
+{
+"id": "B0853P1XBK",
+"name": "AmazonBasics 24W Waterproof LED Outdoor Motion Sensor Security Light with 2 Adjustable Metal Heads - 5000K Daylight, 240",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
 },
 {
 "id": "B07QGSZ4LN",
@@ -6324,18 +6276,6 @@
 "shard": 16
 },
 {
-"id": "B075X4YDCR",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Bear",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 7
-},
-{
 "id": "B07P5LM3KH",
 "name": "Amazon Brand – Stone & Beam Charles Classic Oversized Upholstered Chair, 39\" W, Stone",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -6432,18 +6372,6 @@
 "shard": 7
 },
 {
-"id": "B07QF8RBJ3",
-"name": "Amazon Brand – Rivet Rustic Stoneware Crosshatch Indoor Outdoor Flower Plant Pot, 8.7\"H, Silver",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 22
-},
-{
 "id": "B07JL5PLPD",
 "name": "Amazon Brand – Rivet Industrial Throw Pillow - 17 x 17 Inch, Flax/Hunter Green",
 "pt": "PILLOW",
@@ -6502,6 +6430,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B077HZ23BG",
+"name": "Amazon Brand - Movian Constance - 3-Door Shoe Cabinet/Cupboard/Organizer, 75 x 25 x 128cm, Black & White Paris Print",
+"pt": "DESK",
+"categoryFrom": "calisma-masasi",
+"categoryTo": "ayakkabilik-portmanto",
+"categoryRule": "shoe-cabinet",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 8
 },
 {
 "id": "B07B8FHTJ4",
@@ -6744,18 +6684,6 @@
 "shard": 5
 },
 {
-"id": "B084T7NZNG",
-"name": "Amazon Brand - Movian Arendsee, Set of 2 Dining Chairs, 55 x 48.5 x 85 cm (L x W x H), Black",
-"pt": "HOME_FURNITURE_AND_DECOR",
-"categoryFrom": "yemek-masasi",
-"categoryTo": "sandalye",
-"categoryRule": "dining-chair-in-table",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 28
-},
-{
 "id": "B07B4YVXC7",
 "name": "Amazon Brand – Stone & Beam Modern Plug In Task Flush Mount Wall Sconce Fixture With Light Bulb - 7.5 x 19 x 12.5 Inches",
 "pt": "LAMP",
@@ -6792,6 +6720,18 @@
 "shard": 5
 },
 {
+"id": "B0853PFDPN",
+"name": "AmazonBasics 40W Waterproof LED Outdoor Motion Sensor Security Light with 2 Adjustable Metal Heads, Up to 180° Detection",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 28
+},
+{
 "id": "B07RG6ZCZ5",
 "name": "Amazon Brand - Solimo Newport Leatherette 1 Seater Sofa (Black)",
 "pt": "SOFA",
@@ -6814,18 +6754,6 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 13
-},
-{
-"id": "B07B4D858Z",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 58\"W, Navy",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 9
 },
 {
 "id": "B07BMTXRR1",
@@ -6864,6 +6792,18 @@
 "shard": 18
 },
 {
+"id": "B07RMJPJMX",
+"name": "Marchio Amazon - Movian Argenton - Colonna da bagno, 30 x 27 x 140 cm, colore marrone",
+"pt": "CABINET",
+"categoryFrom": "lavabo-dolabi",
+"categoryTo": "lavabo-dolabi",
+"categoryRule": null,
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": "argenton-bathroom-column",
+"shard": 24
+},
+{
 "id": "B074VLPC1Z",
 "name": "Amazon Brand – Stone & Beam French Laundry Stripe Decorative Throw Pillow, 17\" x 17\", Ivory, Tan",
 "pt": "PILLOW",
@@ -6871,8 +6811,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
 },
 {
@@ -6893,11 +6833,23 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
 "shard": 14
+},
+{
+"id": "B07HK3HJ15",
+"name": "Amazon Brand – Rivet Contemporary Exterior Porch Cylinder Wall Sconce Fixture with Light Bulb - 4.25 x 6.5 x 13 Inches, ",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 15
 },
 {
 "id": "B07Y3254F9",
@@ -6970,6 +6922,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 8
+},
+{
+"id": "B01LWRYSFS",
+"name": "Amazon Brand - Movian Idro 2-Column Open Wardrobe, 177 x 48 x 200cm, Light Brown Oak-Effect",
+"pt": "DESK",
+"categoryFrom": "calisma-masasi",
+"categoryTo": "gardirop",
+"categoryRule": "wardrobe",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 0
 },
 {
 "id": "B07JM1QSLX",
@@ -7092,18 +7056,6 @@
 "shard": 9
 },
 {
-"id": "B075X4YDCS",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Pebble Brown",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 7
-},
-{
 "id": "B07JL5PT1J",
 "name": "Amazon Brand – Rivet Modern OutdoorThrow Pillow, 20\" x 20\", Black and White",
 "pt": "PILLOW",
@@ -7147,9 +7099,21 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
+},
+{
+"id": "B07QTKCH2J",
+"name": "Marchio Amazon - Movian Arga - Guardaroba, 123/160 x 50 x 182 cm (L x P x A), struttura in colore bianco con tenda tonal",
+"pt": "SHELF",
+"categoryFrom": "kitaplik",
+"categoryTo": "gardirop",
+"categoryRule": "wardrobe",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 24
 },
 {
 "id": "B07JLZC567",
@@ -7169,7 +7133,7 @@
 "pt": "CHAIR",
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
-"categoryRule": "side-chair",
+"categoryRule": "armless-accent-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -7200,18 +7164,6 @@
 "shard": 22
 },
 {
-"id": "B07B4SC6PQ",
-"name": "Amazon Brand – Stone & Beam Vintage Bathroom Vanity Fixture With 4 Light Bulbs And Glass Shade - 32.25 x 7 x 11.5 Inches",
-"pt": "LIGHT_FIXTURE",
-"categoryFrom": "plafonyer",
-"categoryTo": "duvar-aplik",
-"categoryRule": "vanity-light",
-"mountFrom": "ceiling",
-"mountTo": "wall",
-"mountRule": null,
-"shard": 10
-},
-{
 "id": "B07B4YC7MT",
 "name": "Amazon Brand – Stone & Beam Katama Slipcover King Headboard, 83\"W, Curious Pearl",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -7224,16 +7176,28 @@
 "shard": 10
 },
 {
-"id": "B07TLFBTNV",
-"name": "AmazonBasics LeatherSoft Kids/Youth Recliner with Armrest Storage, 5+ Age Group, Brown",
-"pt": "CHAIR",
-"categoryFrom": "cocuk-mobilyasi",
-"categoryTo": "koltuk",
-"categoryRule": "kids-recliner",
+"id": "B07HKGY4F2",
+"name": "Amazon Brand – Rivet Modern Concrete Cubic Outdoor Porch Light Wall Sconce with Integrated LED Light - 4.75 x 5.63 x 4.7",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
 "mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 16
+},
+{
+"id": "B073P3HHFV",
+"name": "Rivet Mid Century Lámpara de pie de 3 brazos para sala de estar con bombillas de 69 pulgadas, latón con pantalla negra",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
 "mountTo": "floor",
 "mountRule": null,
-"shard": 25
+"shard": 4
 },
 {
 "id": "B07XMV34PX",
@@ -7320,18 +7284,6 @@
 "shard": 10
 },
 {
-"id": "B07B4L5FPL",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 58\"W, Sand",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 9
-},
-{
 "id": "B07M6PJ4MC",
 "name": "Amazon Brand – Ravenna Home Contemporary Geometric Pattern Throw Pillow - 20 x 20 Inch, Teal and Bronze",
 "pt": "PILLOW",
@@ -7340,6 +7292,18 @@
 "categoryRule": null,
 "mountFrom": "floor",
 "mountTo": "surface",
+"mountRule": null,
+"shard": 19
+},
+{
+"id": "B07K54LSM8",
+"name": "Umi. by Amazon - Lámpara de pie, pantalla de tela, trípode, 152,4 cm, blanco",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
 "mountRule": null,
 "shard": 19
 },
@@ -7424,7 +7388,7 @@
 "categoryRule": null,
 "mountFrom": "floor",
 "mountTo": "wall",
-"mountRule": "wall-mounted-storage",
+"mountRule": "argenton-bathroom-column",
 "shard": 24
 },
 {
@@ -7488,6 +7452,18 @@
 "shard": 19
 },
 {
+"id": "B073P46SHL",
+"name": "Rivet Lámpara de pie ajustable de 3 brazos",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 4
+},
+{
 "id": "B08568W891",
 "name": "Amazon Brand – Rivet Vermont Modern Faux Leather Diamond Accent Dining Chair, 20\"W, Set of 2, Brown",
 "pt": "CHAIR",
@@ -7498,6 +7474,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 28
+},
+{
+"id": "B07K7K4CRV",
+"name": "Amazon Brand - Alkove Hayes Solid Wood 2-Door 1-Drawer Storage Cabinet with 2-Shelves, Wild Oak",
+"pt": "HOME_MIRROR",
+"categoryFrom": "ayna",
+"categoryTo": "dolap",
+"categoryRule": "storage-cabinet-in-ayna",
+"mountFrom": "wall",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 19
 },
 {
 "id": "B07JQZMSF1",
@@ -7572,6 +7560,18 @@
 "shard": 11
 },
 {
+"id": "B0742F79TS",
+"name": "Familia Moderna Adesso hw-f1292bk 5098 Tan - Lámpara de pie, color negro",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 5
+},
+{
 "id": "B07JLST2G7",
 "name": "Amazon Brand – Stone & Beam Modern Striped Throw Pillow - 18 x 18 Inch, Black Multi",
 "pt": "PILLOW",
@@ -7594,18 +7594,6 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 23
-},
-{
-"id": "B075X543WV",
-"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Tan",
-"pt": "CHAIR",
-"categoryFrom": "koltuk",
-"categoryTo": "sandalye",
-"categoryRule": "side-chair",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 7
 },
 {
 "id": "B074VLPBZT",
@@ -7656,30 +7644,6 @@
 "shard": 0
 },
 {
-"id": "B07B4N1RJP",
-"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Loveseat, 58\"W, Grey Linen",
-"pt": "CHAIR",
-"categoryFrom": "sandalye",
-"categoryTo": "kanepe",
-"categoryRule": "sofa-in-puf",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 10
-},
-{
-"id": "B07QHJPNQB",
-"name": "Amazon Brand – Rivet Rustic Stoneware Crosshatch Indoor Outdoor Flower Plant Pot, 7.9\"H, Silver",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 23
-},
-{
 "id": "B07MF1TZFT",
 "name": "Amazon Brand – Ravenna Home Classic Paisley Throw Pillow - 24 x 12 Inch, Aqua",
 "pt": "PILLOW",
@@ -7699,8 +7663,8 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 13
 },
 {
@@ -7711,21 +7675,9 @@
 "categoryTo": "kirlent",
 "categoryRule": null,
 "mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
+"mountTo": "floor",
+"mountRule": "seeded-family-follows-anchor",
 "shard": 5
-},
-{
-"id": "B07JQMLLYJ",
-"name": "Amazon Basics Tufted Outdoor Square Seat Patio Cushion - Pack of 2, Blue Flower",
-"pt": "PILLOW",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "kirlent",
-"categoryRule": "pillow",
-"mountFrom": "floor",
-"mountTo": "surface",
-"mountRule": null,
-"shard": 18
 },
 {
 "id": "B07JKJKH43",
@@ -7812,20 +7764,20 @@
 "shard": 9
 },
 {
-"id": "B07QGDQ1RF",
-"name": "Amazon Brand – Rivet Rustic Stoneware Crosshatch Indoor Outdoor Flower Plant Pot, 7.9\" High, Coral",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
+"id": "B0742GG15D",
+"name": "Rivet - Lámpara de pie con trípode, diseño minimalista, Antique Brass",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
 "mountTo": "floor",
 "mountRule": null,
-"shard": 23
+"shard": 5
 },
 {
-"id": "B07QGDQ1TF",
-"name": "Amazon Brand – Rivet Rustic Stoneware Crosshatch Indoor Outdoor Flower Plant Pot, 8.7\"H, Bronze",
+"id": "B07QGDQ1RF",
+"name": "Amazon Brand – Rivet Rustic Stoneware Crosshatch Indoor Outdoor Flower Plant Pot, 7.9\" High, Coral",
 "pt": "PLANTER",
 "categoryFrom": "bahce-mobilyasi",
 "categoryTo": "bitki",
@@ -7944,18 +7896,6 @@
 "shard": 7
 },
 {
-"id": "B07JM8R7VW",
-"name": "Amazon Brand – Rivet Westline Modern Indoor Outdoor Hand-Painted Stoneware Planter Flower Pot, 8\"H, Yellow White Blue Bl",
-"pt": "PLANTER",
-"categoryFrom": "bahce-mobilyasi",
-"categoryTo": "bitki",
-"categoryRule": "planter",
-"mountFrom": "floor",
-"mountTo": "floor",
-"mountRule": null,
-"shard": 18
-},
-{
 "id": "B0714QGRSL",
 "name": "Amazon Brand – Rivet Andrews Contemporary Top-Grain Leather Chair, 40\"W, Cognac",
 "pt": "OTTOMAN",
@@ -8028,6 +7968,18 @@
 "shard": 28
 },
 {
+"id": "B082JHP3YC",
+"name": "Amazon Brand – Stone & Beam Traditional Barnyard-Style Outdoor Wall Sconce, 11.9\"H, Galvanized Finish",
+"pt": "LIGHT_FIXTURE",
+"categoryFrom": "bahce-mobilyasi",
+"categoryTo": "duvar-aplik",
+"categoryRule": "outdoor-wall-light",
+"mountFrom": "floor",
+"mountTo": "wall",
+"mountRule": null,
+"shard": 26
+},
+{
 "id": "B0814SPW1L",
 "name": "AmazonBasics Stackable Kids Chairs, Plastic, Blue, 4-Pack",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -8050,6 +8002,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 6
+},
+{
+"id": "B0742DJS8J",
+"name": "Rivet - Lámpara de pie para trípode minimalista",
+"pt": "LAMP",
+"categoryFrom": "masa-lambasi",
+"categoryTo": "lambader",
+"categoryRule": "floor-lamp-by-name",
+"mountFrom": "surface",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 5
 },
 {
 "id": "B07HZ763CZ",

@@ -71,6 +71,10 @@ class Build:
         self.unmapped = collections.Counter()
         self.mobile_warnings = collections.Counter()
         self.flag_effective = set()
+        blocking = self.policy['frontScreen'].get('blocking', True)
+        if not isinstance(blocking, bool):
+            raise ValueError('policy_front_blocking_not_boolean')
+        self.front_blocking = blocking
         self.margins = []
 
     # ---------------------------------------------------------------- file helpers
@@ -230,10 +234,14 @@ class Build:
         role = self.roles.get(c['slug'])
         if role is not None and mount not in role['mounts']:
             reasons.add('mount_default_conflict')
-        if self.front['verdicts'].get(sid) == 'front_suspect_flipped':
-            reasons.add('front_suspect_flipped')
+        flipped = self.front['verdicts'].get(sid) == 'front_suspect_flipped'
+        if flipped:
             self.flag_effective.add(sid)
-        self.margins.append(dict(id=sid, category=c['slug'], slugMapped=c.get('slugMapped', c['slug']), categoryRule=c.get('categoryRule'), mountRule=c.get('mountRule'), mount=mount, family=c['family'], siblingOfSeeded=bool(c.get('siblingOfSeeded')), refCount=sum(1 for r in self.cal['references'] if r['category'] == c['slug']),
+            if self.front_blocking:
+                reasons.add('front_suspect_flipped')
+            else:      # information only (owner decision 2026-10-29: 0 of 34 flagged samples had a front problem): the manifest vocabulary's information flag, no quarantine
+                flags.append(dict(code='front_unscreened', detail='numeric screen suspects a flipped front; not blocking in this run (policy frontScreen.blocking=false)'))
+        self.margins.append(dict(id=sid, category=c['slug'], slugMapped=c.get('slugMapped', c['slug']), categoryRule=c.get('categoryRule'), mountRule=c.get('mountRule'), mount=mount, frontFlagged=flipped, family=c['family'], siblingOfSeeded=bool(c.get('siblingOfSeeded')), refCount=sum(1 for r in self.cal['references'] if r['category'] == c['slug']),
                                  margins=dict(front=self.front_margin(sid, c), scale=sc.scale_margin(sc.largest_dimension(c['ext']), pool['largest'], pol), geometry=sc.geometry_margin(size, pool['height'], pool['depth'], pol))))
 
     def front_margin(self, sid, c):
@@ -296,7 +304,7 @@ def build(runner, ctx, a, store, base_inputs_raw, mapped_sha, flag_decisions_spe
     need(sorted(p['kind'] for p in base_pins if p['kind'] in ('abo_mapped', 'fixtures_base', 'fixtures_fix', 'fixtures_fix2')) == ['abo_mapped', 'fixtures_base', 'fixtures_fix', 'fixtures_fix2'], 'base_inputs_incomplete')
     need(next(p for p in base_pins if p['kind'] == 'abo_mapped')['sha256'] == mapped_sha, 'abo_mapped_pin_mismatch')
     bulk = []
-    for key, name, kind in (('policy', 'cv2-05f-policy.json', BULK_KINDS['policy']), ('candidates', ctx.candidates_name, BULK_KINDS['candidates']), ('sibling', 'sibling_of_seeded.json', BULK_KINDS['sibling'])):
+    for key, name, kind in (('policy', ctx.policy_name, BULK_KINDS['policy']), ('candidates', ctx.candidates_name, BULK_KINDS['candidates']), ('sibling', 'sibling_of_seeded.json', BULK_KINDS['sibling'])):
         ref, size = b.pin(ctx.control_dir / name, kind)
         bulk.append(dict(ref, bytes=size, kind=kind))
     if flag_decisions_spec:
@@ -304,7 +312,7 @@ def build(runner, ctx, a, store, base_inputs_raw, mapped_sha, flag_decisions_spe
         bulk.append(dict(ref, bytes=size, kind=BULK_KINDS['flags']))
     # provenance pins of the run itself (spec 4.3): shards, excluded families, calibration, mount table, reason mapping, tool list, control, S4 summaries
     extras = [(ctx.control_dir / 'shards-v1.json', 'bulk_shards'), (ctx.control_dir / 'excluded-families.json', 'bulk_excluded_families'), (ctx.control_dir / 'calibration-v1.json', 'bulk_calibration'),
-              (ctx.control_dir / 'control.json', 'bulk_control'), (ctx.tools / 'bulk-mount-defaults.json', 'bulk_mount_defaults'), (ctx.tools / 'reason-codes.json', 'bulk_reason_codes'),
+              (ctx.control_path, 'bulk_control'), (Path(ctx.control['inputs']['roles']['path']), 'bulk_roles'), (ctx.tools / 'bulk-mount-defaults.json', 'bulk_mount_defaults'), (ctx.tools / 'reason-codes.json', 'bulk_reason_codes'),
               (ctx.tools / runner.TOOLS_LIST, 'bulk_tools_list'), (ctx.tools / 'category-rules.json', 'bulk_category_rules'), (ctx.tools / 'category-mount-widening.json', 'bulk_mount_widening')] + [(runner.summary_path(ctx, 's4', i), 'bulk_s4_summary') for i in range(len(ctx.shards))]
     for path, kind in extras:
         ref, size = b.pin(path, kind)
@@ -369,7 +377,7 @@ def report(b, records, items, table):
                 notes=['images_near_duplicate is a re-encode/resize screen (9x8 difference hash); a zero count does not mean there are no crops of one photo',
                        'perToolCode counts the raw tool code behind each non-passed item by the stage that produced it; perPrimaryReason counts the mapped manifest reason'], accepted=len(records) - quarantined, quarantined=quarantined, perPrimaryReason=dict(sorted(per_primary.items())),
                 perCategory={k: dict(v) for k, v in sorted(per_category.items())}, families=dict(total=len(families), withAccepted=sum(1 for t, ok in families.values() if ok)),
-                frontCoverage=b.front['coverage'], frontFlagged=sorted(b.flag_effective), frontDecidableShare=b.front['decidable_share'], unmappedToolCodes=dict(b.unmapped), policySha256=b.policy_sha)
+                frontCoverage=b.front['coverage'], frontFlagged=sorted(b.flag_effective), frontFlaggedBlocking=b.front_blocking, frontFlaggedAccepted=sum(1 for r in records if r['status'] == 'accepted' and r['sourceId'] in b.flag_effective), frontDecidableShare=b.front['decidable_share'], unmappedToolCodes=dict(b.unmapped), policySha256=b.policy_sha)
 
 
 def main(argv=None):

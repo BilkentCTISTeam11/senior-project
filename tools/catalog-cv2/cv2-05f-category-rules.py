@@ -10,6 +10,7 @@ VERSION = 'cv2-05f-category-rules-v1'
 WIDENING_SCHEMA = 'keyif.cv2-05f-mount-widening/1'
 WIDENING_VERSION = 'cv2-05f-mount-widening-v1'
 MOUNTS = ('floor', 'wall', 'ceiling', 'surface')
+GEOMETRY = ('minHeightM', 'maxHeightM', 'maxDepthM')   # optional size conditions on the row's `ext` = [width, height, depth] in metres (a rule with a size condition never fires on a row without `ext`)
 MOUNT_ANCHOR = dict(floor='FLOOR', wall='WALL', ceiling='CEILING', surface='FLOOR')   # surface keeps the A-04 FLOOR anchor with the SURFACE hint (bottom-centre origin is identical)
 
 
@@ -38,10 +39,12 @@ def compile_rules(raw):
     ids = set()
     rules = []
     for rule in doc['rules']:
-        if set(rule) - {'id', 'to', 'from', 'pt', 'name', 'notName', 'source'} or not {'id', 'to', 'from'} <= set(rule) or rule['id'] in ids or not rule['from']:
+        if set(rule) - {'id', 'to', 'from', 'pt', 'name', 'notName', 'source', *GEOMETRY} or not {'id', 'to', 'from'} <= set(rule) or rule['id'] in ids or not rule['from']:
             fail('category_rule_shape')
-        if rule.get('name') is None and rule.get('pt') is None:
+        if rule.get('name') is None and rule.get('pt') is None and not any(key in rule for key in GEOMETRY):
             fail('category_rule_needs_name_or_pt')
+        if any(key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], (int, float)) or rule[key] <= 0) for key in GEOMETRY):
+            fail('category_rule_geometry')
         ids.add(rule['id'])
         rules.append(dict(rule, _name=_rx(rule.get('name')), _not=_rx(rule.get('notName'))))
     mount_rules = []
@@ -54,11 +57,15 @@ def compile_rules(raw):
     for key, value in overrides.items():
         if not re.fullmatch(r'[A-Za-z0-9]{10}', key) or set(value) != {'to', 'why'}:
             fail('category_override_shape')
-    return dict(rules=rules, mountRules=mount_rules, overrides=overrides, ids=sorted(ids))
+    seeded = doc.get('seededFamilies', {})
+    freeze = seeded.get('mountFreeze', {})
+    if set(seeded) - {'note', 'mountFreeze'} or any(m not in MOUNTS for m in freeze.values()):
+        fail('seeded_families_shape')
+    return dict(rules=rules, mountRules=mount_rules, overrides=overrides, mountFreeze=dict(freeze), ids=sorted(ids))
 
 
 def classify(compiled, row):
-    """(slug, rule id or None) for one candidate row {id, slug, pt, name}; the abo-mapped slug when nothing fires."""
+    """(slug, rule id or None) for one candidate row {id, slug, pt, name, ext}; the abo-mapped slug when nothing fires."""
     override = compiled['overrides'].get(row['id'])
     if override is not None:
         return (override['to'], 'override') if override['to'] != row['slug'] else (row['slug'], None)
@@ -71,6 +78,12 @@ def classify(compiled, row):
             continue
         if rule['_not'] is not None and rule['_not'].search(row['name']):
             continue
+        if any(key in rule for key in GEOMETRY):
+            ext = row.get('ext')
+            if not ext or len(ext) != 3:
+                continue
+            if ('minHeightM' in rule and ext[1] < rule['minHeightM']) or ('maxHeightM' in rule and ext[1] > rule['maxHeightM']) or ('maxDepthM' in rule and ext[2] > rule['maxDepthM']):
+                continue
         return rule['to'], rule['id']
     return row['slug'], None
 
@@ -91,9 +104,19 @@ def classify_mount(compiled, slug, name, allowed, default):
 
 def apply_to_candidate(compiled, entry, roles=None, defaults=None):
     """Corrects `entry['slug']` in place (keeping the mapped value in `slugMapped` and the rule id in `categoryRule`) and, when the widened `roles` and the mount
-    `defaults` (category -> default mount) are given, picks the per-item mount (`mountOverride`, `mountRule`; null = the category default)."""
+    `defaults` (category -> default mount) are given, picks the per-item mount (`mountOverride`, `mountRule`; null = the category default).
+
+    A sibling of a seeded (live) anchor is frozen: it keeps its category and, where the category default changed in this run (`mountFreeze`), the seeded
+    anchor's mount, so that a family never splits between the live seed and the bulk run."""
     mapped = entry['slug']
-    slug, rule = classify(compiled, dict(id=entry['id'], slug=mapped, pt=entry.get('pt'), name=entry.get('name') or ''))
+    if entry.get('siblingOfSeeded'):
+        entry['slugMapped'] = mapped
+        entry['categoryRule'] = None
+        frozen = compiled['mountFreeze'].get(mapped)
+        entry['mountOverride'] = frozen if roles is not None and frozen and frozen != (defaults or {}).get(mapped) else None
+        entry['mountRule'] = 'seeded-family-follows-anchor' if entry['mountOverride'] else None
+        return entry
+    slug, rule = classify(compiled, dict(id=entry['id'], slug=mapped, pt=entry.get('pt'), name=entry.get('name') or '', ext=entry.get('ext')))
     entry['slugMapped'] = mapped
     entry['categoryRule'] = rule
     entry['slug'] = slug
@@ -121,3 +144,42 @@ def widen_roles(roles, widening_raw):
             role['mounts'] = [*role['mounts'], mount]
             role['originRules'] = dict(role.get('originRules') or {}, **{mount: dict(widening['origin'][mount])})
     return out
+
+
+def derive_rows(compiled, rows, roles, defaults):
+    """The one derivation of the corrected candidates (used by `recategorise` and re-run by `rebind`): returns (new rows, per-rule counts).
+
+    Stops when the rows are already corrected, when a rule or mount target is unknown to the mount table or the role table, when a row moves into
+    or out of the opening category, when a sibling of a seeded anchor would change, or when a family would end up in two categories or two mounts."""
+    for rule in compiled['rules']:
+        if rule['to'] not in defaults or rule['to'] not in roles:
+            fail('category_rule_target_unknown')
+    for rule in compiled['mountRules']:
+        if rule['mount'] not in MOUNTS:
+            fail('mount_rule_target_unknown')
+    for override in compiled['overrides'].values():
+        if override['to'] not in defaults or override['to'] not in roles:
+            fail('category_override_target_unknown')
+    families, out, counts = {}, [], {}
+    for row in rows:
+        if 'slugMapped' in row:
+            fail('candidates_already_recategorised')
+        new = apply_to_candidate(compiled, dict(row), roles, defaults)
+        if (new['slug'] == 'perde') != (row['slug'] == 'perde'):
+            fail('recategorise_opening_category')
+        if row.get('siblingOfSeeded') and (new['categoryRule'] or new['slug'] != row['slug']):
+            fail('recategorise_seeded_sibling_moved')
+        if new['mountOverride'] and new['mountOverride'] not in roles[new['slug']]['mounts']:
+            fail('recategorise_mount_not_allowed')
+        families.setdefault(row['family'], set()).add((new['slug'], new['mountOverride'] or defaults[new['slug']]))
+        for key in (new['categoryRule'], new['mountRule']):
+            if key:
+                counts[key] = counts.get(key, 0) + 1
+        out.append(new)
+    split = sorted(f for f, values in families.items() if len({v[0] for v in values}) > 1)
+    if split:
+        fail(f'recategorise_family_split_{len(split)}')
+    mixed = sorted(f for f, values in families.items() if len({v[1] for v in values}) > 1)
+    if mixed:
+        fail(f'recategorise_family_mount_split_{len(mixed)}')
+    return out, counts

@@ -18,16 +18,110 @@ ROLES = json.loads((HERE.parent.parent / 'packages/catalog-manifest/data/categor
 WIDENED = rules_mod.widen_roles(ROLES, (HERE / 'category-mount-widening.json').read_bytes())
 DEFAULTS = {k: v['mount'] for k, v in json.loads((HERE / 'bulk-mount-defaults.json').read_text())['categories'].items()}
 RULES = rules_mod.compile_rules((HERE / 'category-rules.json').read_bytes())
-CASES = json.loads((HERE / 'category-rules-cases.json').read_text())  # [id, product type, abo-mapped slug, name, expected slug ('__unchanged__' = keeps the mapped slug), expected per-item mount or null = category default]
+CARDS = json.loads((HERE / 'owner-review-cards.json').read_text())   # the 337 reviewed sample cards (Parts A, B, C, the flag sheet and the sibling smoke): decision, problems, note, category and mount as shown
+
+# Decisions the owner (or the coordinator for him) recorded AFTER or ABOUT the card notes. Each entry: category (final), mount (final default or per-item), source.
+LATER = {
+    'B082VLJR5V': dict(category='berjer', source="owner 2026-10-29 after the cards: 'berjer kategorisinde kalsin' (overrides the card note 'koltuk, berjer degil')"),
+    'B0746H7RL8': dict(category='berjer', source='same decision: wingback chairs stay berjer'),
+    'B075X467QG': dict(category='berjer', source='same decision: wingback chairs stay berjer'),
+    'B07QB8L1TK': dict(category='bitki', source="owner leaves planters to us: 'Planters stay in bitki'"),
+    'B07B78G1BW': dict(category='konsol-dresuar', source='owner: the buffet / bar cabinet stays konsol-dresuar'),
+    'B07QFB1L2P': dict(category='dolap', mount='floor', source='coordinator: filing cabinet stays dolap, unchanged'),
+    'B07HSMVFJX': dict(category='bar-arabasi', mount='floor', source='unsure card, nothing to change'),
+    'B07B8NY189': dict(category='ayakkabilik-portmanto', mount='wall', source='coordinator Part B/review: wall hook stays, WALL mount'),
+    'B088HBRF7Y': dict(category='duvar-rafi', mount='wall', source='coordinator Part C: corner shelves are wall shelves, WALL'),
+    'B07RMJPJMX': dict(category='lavabo-dolabi', mount='wall', source='coordinator: same treatment as B07RMJPJM6 (WALL default, FLOOR allowed)'),
+    'B07RMJPJM6': dict(category='lavabo-dolabi', mount='wall', source='card B07RMJPJM6: wall-mounted bathroom cabinet'),
+    'B075HWX46K': dict(category='vazo-obje', mount='surface', allowed=('surface', 'floor'), source='card note: vases may stand on a surface or on the floor'),
+    'B07QC8CB15': dict(category='vazo-obje', mount='surface', allowed=('surface', 'floor'), source='card note: vases may stand on a surface or on the floor'),
+    'B07HSK7RLZ': dict(category='vazo-obje', mount='wall', allowed=('wall', 'surface'), source='card note: decorative sign hangs on the wall or stands on a surface'),
+    'B07B8FHTJ4': dict(category='dolap', mount='wall', allowed=('floor', 'wall'), source='card note: wall-mounted storage cabinet with doors, WALL allowed'),
+    'B07B4W24JT': dict(category='duvar-aplik', mount='wall', source='card note asks ceiling or wall: coordinator decided vanity fixtures are wall lights'),
+    'B07B4YVX5Q': dict(category='duvar-aplik', mount='wall', source='same decision as B07B4W24JT'),
+    'B07B4SCB53': dict(category='yatak-basligi', mount='floor', source="card flagged 'mount' but its note names the category (yatak basligi grubu); the headboard default FLOOR stays (A's table)"),
+    'B07QJX1JYR': dict(category='sandalye', source="card note 'bence bu sandalye sinifina girer'; coordinator: item override like B07DW16RH2"),
+    'B07DW16RH2': dict(category='sandalye', source="card note 'sandalye bence'"),
+    'B07B7DKRW4': dict(category='calisma-masasi', mount='floor', source="flag-sheet card: the owner would also accept 'table'; coordinator: a Desk stays calisma-masasi (accepted)"),
+    'B07B8P1JCT': dict(category='duvar-rafi', mount='wall', source="sibling-smoke card: 'bence duvara asiliyodur'; rule wall-shelf-board (a free item moves; as a sibling of a seeded anchor it is frozen and listed for the live seed correction)"),
+    'B08DW4FPM7': dict(category='calisma-masasi', mount='floor', source='sibling-smoke card, unsure: the rolling cart / desk extender stays (coordinator)'),
+    'B07MBFDJWL': dict(category='sehpa', mount='floor', source="sibling-smoke card 'table diyelim': End Table stays sehpa (yan sehpa = side or end table; coordinator)"),
+}
+# Cards the owner accepted but which a LATER rule of the owner / coordinator moves on purpose (the rule wins; reported in the review doc so the owner can object).
+ACCEPTED_BUT_MOVED = {
+    'B07HZ7HP3W': dict(category='koltuk', source="card accepted as sandalye, but the owner's list says living-room chair and recliner are koltuk (card B07HZ72LZ9 Dalton Living-Room Chair)"),
+    'B07TJWWPJS': dict(category='koltuk', source="card accepted as cocuk-mobilyasi, but the owner decided on B07DYV7WN2 that kids recliners are single armchairs (koltuk)"),
+    'B07JPGPBL2': dict(category='kirlent', source='coordinator: patio seat, bench and lounger cushions go to kirlent (kept)'),
+}
+# Targets the notes name explicitly (category problems); the test also checks that the category really moved away from the one shown.
+TARGETS = {
+    'B071ZLXZQ7': 'koltuk', 'B072FVHSZQ': 'sandalye', 'B075YMY27C': 'sandalye', 'B075Z93N8N': 'sifonyer', 'B07DYV7WNN': 'tv-unitesi', 'B07GFRWJS7': 'yatak', 'B07HZ72LZ9': 'koltuk',
+    'B07JL5PLPK': 'kirlent', 'B07P5LM3KH': 'koltuk', 'B07RG6ZCZ5': 'koltuk', 'B082JHXMHL': 'avize-sarkit', 'B082QD9P8H': 'koltuk', 'B08568W12Z': 'sandalye', 'B07B4SCB53': 'yatak-basligi',
+    'B07B4YC7MT': 'yatak-basligi', 'B07B4YXRGY': 'yatak-basligi', 'B07DYV7WN2': 'koltuk', 'B07HSKB7M9': 'koltuk', 'B078JLC1L8': 'bitki', 'B07B4Z2WDQ': 'sifonyer', 'B07BWMSLWY': 'moduler-kanepe',
+    'B073P2MNHW': 'lambader', 'B075X2XZDD': 'lambader', 'B07B4Z9PL9': 'lambader', 'B07K54LSM8': 'lambader', 'B075Z8THYY': 'sifonyer', 'B07B4SC7DG': 'sifonyer', 'B077HZ23BG': 'ayakkabilik-portmanto',
+    'B07K7K4CRV': 'dolap', 'B07QTKCH2J': 'gardirop', 'B07QZ77FGN': 'gardirop', 'B07Y33F9KX': 'cocuk-mobilyasi',
+}
+MOUNT_TARGETS = {'B074VLRN76': 'surface', 'B07BMQ657W': 'surface', 'B07BMTXJ6B': 'surface', 'B07JKJSM2S': 'surface', 'B07JL5PLPK': 'surface', 'B07N6RT9SM': 'floor', 'B07YPV3KTC': 'floor', 'B07YPXCY4Q': 'floor',
+                 'B07N6PKKWJ': 'floor', 'B07N6Q9JB1': 'floor', 'B07N6RTLP7': 'floor', 'B07YPV3KSY': 'floor', 'B07YPV7SN6': 'floor', 'B07XGQ9QJF': 'surface', 'B07XJB28C7': 'surface', 'B07XMV34PX': 'surface',
+                 'B073P2MNHW': 'floor', 'B075X2XZDD': 'floor', 'B07B4Z9PL9': 'floor', 'B07K54LSM8': 'floor', 'B07K7K4CRV': 'floor', 'B07JLZJFVL': 'surface'}
+
+
+def outcome(card):
+    entry = rules_mod.apply_to_candidate(RULES, dict(id=card['id'], slug=card['mappedSlug'], pt=card['pt'], name=card['name'], ext=card['ext']), WIDENED, DEFAULTS)
+    return entry['slug'], entry['mountOverride'] or DEFAULTS[entry['slug']], entry
 
 
 class Rules(unittest.TestCase):
-    def test_every_owner_reviewed_card_gets_the_owner_decision(self):
-        for cid, pt, slug, name, expected, mount in CASES:
-            entry = rules_mod.apply_to_candidate(RULES, dict(id=cid, slug=slug, pt=pt, name=name), WIDENED, DEFAULTS)
-            self.assertEqual(entry['slug'], slug if expected == '__unchanged__' else expected, f'{cid} {name}')
-            self.assertEqual(entry['mountOverride'], mount, f'{cid} {name}')
-            self.assertIn(entry['mountOverride'] or DEFAULTS[entry['slug']], WIDENED[entry['slug']]['mounts'], cid)
+    def test_every_reviewed_card_gets_the_owner_decision_derived_from_the_decision_files(self):
+        self.assertEqual(len(CARDS), 337)
+        ids = {c['id'] for c in CARDS}
+        self.assertTrue(set(LATER) <= ids and set(TARGETS) <= ids and set(MOUNT_TARGETS) <= ids and set(ACCEPTED_BUT_MOVED) <= ids)
+        for card in CARDS:
+            cid, slug, mount, entry = card['id'], *outcome(card)
+            later = LATER.get(cid)
+            label = f"{cid} {card['name'][:60]} ({card['decision']} {card['problems']}) -> {slug}/{mount}"
+            if later:
+                self.assertEqual(slug, later['category'], label)
+                if 'mount' in later:
+                    self.assertEqual(mount, later['mount'], label)
+                for allowed in later.get('allowed', ()):
+                    self.assertIn(allowed, WIDENED[slug]['mounts'], label)
+            elif cid in ACCEPTED_BUT_MOVED:
+                self.assertEqual(slug, ACCEPTED_BUT_MOVED[cid]['category'], label)
+            elif card['decision'] == 'ok':
+                self.assertEqual((slug, mount), (card['shownCategory'], card['shownMount']), 'an accepted card must not change: ' + label)
+            if card['decision'] == 'problem' and 'category' in card['problems'] and cid not in LATER:
+                self.assertNotEqual(slug, card['shownCategory'], 'a category problem must move: ' + label)
+            if card['decision'] == 'problem' and 'mount' in card['problems'] and cid not in LATER and cid not in MOUNT_TARGETS:
+                self.assertNotEqual(mount, card['shownMount'], 'a mount problem must move: ' + label)
+            if cid in TARGETS and cid not in LATER:
+                self.assertEqual(slug, TARGETS[cid], label)
+            if cid in MOUNT_TARGETS:
+                self.assertEqual(mount, MOUNT_TARGETS[cid], label)
+            self.assertIn(mount, WIDENED[slug]['mounts'], label)
+
+    def test_a_card_that_is_neither_ok_nor_covered_by_a_recorded_decision_is_a_test_gap(self):
+        for card in CARDS:
+            if card['decision'] != 'ok':
+                covered = card['id'] in LATER or card['id'] in TARGETS or card['id'] in MOUNT_TARGETS
+                self.assertTrue(covered, f"{card['id']} {card['decision']} {card['problems']} {card['note']}")
+
+    def test_seeded_siblings_are_frozen_and_follow_the_seeded_anchor_mount(self):
+        rule_cases = (dict(id='B000000001', slug='puf', pt='HOME_FURNITURE_AND_DECOR', name='Stone & Beam Hoffman Down-Filled Oversized Arm Chair'),
+                      dict(id='B000000002', slug='bahce-mobilyasi', pt='PILLOW', name='Casual Outdoor Throw Pillow'), dict(id='B000000003', slug='kirlent', pt='PILLOW', name='Modern Striped Throw Pillow'))
+        for case in rule_cases:
+            free = rules_mod.apply_to_candidate(RULES, dict(case), WIDENED, DEFAULTS)
+            frozen = rules_mod.apply_to_candidate(RULES, dict(case, siblingOfSeeded=True), WIDENED, DEFAULTS)
+            self.assertEqual((frozen['slug'], frozen['categoryRule']), (case['slug'], None))
+            self.assertEqual(free['slug'] != case['slug'] or case['slug'] == 'kirlent', True)
+        kirlent = rules_mod.apply_to_candidate(RULES, dict(rule_cases[2], siblingOfSeeded=True), WIDENED, DEFAULTS)
+        self.assertEqual((kirlent['mountOverride'], kirlent['mountRule']), ('floor', 'seeded-family-follows-anchor'))   # the seeded kirlent anchors are live with FLOOR
+        other = rules_mod.apply_to_candidate(RULES, dict(rule_cases[0], siblingOfSeeded=True), WIDENED, DEFAULTS)
+        self.assertEqual((other['mountOverride'], other['mountRule']), (None, None))
+        # derive_rows refuses a seeded sibling that would move, and splits of a family
+        rows = [dict(rule_cases[0], family='f', siblingOfSeeded=False), dict(rule_cases[1], family='f', siblingOfSeeded=False)]
+        with self.assertRaisesRegex(ValueError, 'recategorise_family_split_1'):
+            rules_mod.derive_rows(RULES, [dict(r) for r in rows], WIDENED, DEFAULTS)
 
     def test_the_widening_adds_only_the_approved_mounts_with_origins_and_keeps_defaults(self):
         added = {c: [m for m in WIDENED[c]['mounts'] if m not in ROLES[c]['mounts']] for c in ROLES if WIDENED[c] != ROLES[c]}
@@ -75,6 +169,60 @@ class Rules(unittest.TestCase):
         for label, (pt, slug, name, expected) in moves.items():
             self.assertEqual(rules_mod.classify(RULES, dict(id='B000000000', slug=slug, pt=pt, name=name))[0], expected, label)
 
+    def test_flag_sheet_and_sibling_smoke_rules_cover_the_wording_of_all_four_languages(self):
+        def move(slug, name, ext=None, pt='HOME_FURNITURE_AND_DECOR'):
+            entry = rules_mod.apply_to_candidate(RULES, dict(id='B000000099', slug=slug, pt=pt, name=name, ext=ext), WIDENED, DEFAULTS)
+            return entry['slug'], entry['categoryRule'], entry['mountOverride'] or DEFAULTS[entry['slug']]
+        short = [0.3, 0.5, 0.3]
+        for name in ('Stone & Beam Lámpara de pie moderna', 'Rivet Arc lámpara, 89" de alto', 'Umi lampada da pavimento, paralume', 'Umi Lampe sur pied, abat-jour', 'Lampadaire design', 'Moderne Stehlampe aus Metall', 'Stehleuchte LED', 'Brass Floor Lamp', 'Piantana moderna', 'Arc Lamp with marble base'):
+            self.assertEqual(move('masa-lambasi', name, short)[0::2], ('lambader', 'floor'), name)
+        # a tall table lamp is a floor lamp whatever its name says; a short one stays; a row without a size never fires a size rule
+        self.assertEqual(move('masa-lambasi', 'Rivet Mid-Century Task Lamp', [0.3, 1.43, 0.3])[:2], ('lambader', 'tall-lamp'))
+        self.assertEqual(move('masa-lambasi', 'Rivet Mid-Century Task Lamp', [0.3, 0.99, 0.3])[0], 'masa-lambasi')
+        self.assertEqual(move('masa-lambasi', 'Rivet Mid-Century Task Lamp', None)[0], 'masa-lambasi')
+        self.assertEqual(move('masa-lambasi', 'Ceramic Table Lamp, 16.75"H', [0.3, 0.871, 0.3])[0], 'masa-lambasi')
+        for name in ('Movian Arga - Guardaroba, 123 x 50 x 182 cm', 'Armoire en bois massif', 'Kleiderschrank 2-türig', 'Open Wardrobe, 177 x 48 x 200cm', 'Garde-robe 3 portes'):
+            self.assertEqual(move('kitaplik', name, short)[:2], ('gardirop', 'wardrobe'), name)
+        self.assertEqual(move('sehpa', 'Movian Desna 3-Drawer Wardrobe, 40 x 52 x 50cm', short)[0], 'sehpa')     # a small chest sold as a wardrobe stays
+        for name in ('Movian Constance - 3-Door Shoe Cabinet/Cupboard/Organizer', 'Scarpiera 3 ante', 'Armario zapatero, 90 x 25 cm', 'Schuhschrank weiss', 'Meuble à chaussures'):
+            self.assertEqual(move('calisma-masasi', name, short)[0], 'ayakkabilik-portmanto', name)
+        self.assertEqual(move('ayna', 'Alkove Hayes Solid Wood 2-Door 1-Drawer Storage Cabinet', short), ('dolap', 'storage-cabinet-in-ayna', 'floor'))
+        self.assertEqual(move('ayna', 'Bathroom Mirror Cabinet', short)[0], 'ayna')
+        self.assertEqual(move('ayna', 'Wall Mirror with Jewelry Cabinet', short)[0], 'ayna')
+        # chest of drawers and dresser (the wording of the owner's cards) and a desk
+        self.assertEqual(move('yatak', 'Rivet A8910 Chest of Drawers', short)[:2], ('sifonyer', 'dresser'))
+        self.assertEqual(move('yatak', 'Stone & Beam Bateman Casual Rustic Wood Bedroom Dresser, 55 Inch Wide', short)[:2], ('sifonyer', 'dresser'))
+        self.assertEqual(move('calisma-masasi', 'Stone & Beam Anne Farmhouse French Wood Desk, 62"W', short)[:2], ('calisma-masasi', None))
+        # kids chairs and the end table of the sibling smoke
+        self.assertEqual(move('puf', 'AmazonBasics Plastic Stackable Kids Chairs, Black Horse, 2-Pack', short)[:2], ('cocuk-mobilyasi', 'kids-chair'))
+        self.assertEqual(move('sehpa', 'Ravenna Home Traditional Solid Pine End Table, 15.75"W', short)[:2], ('sehpa', None))
+        self.assertEqual(move('calisma-masasi', 'AmazonBasics Multipurpose Rolling Cart, Desk Extender - Black', short)[:2], ('calisma-masasi', None))
+
+    def test_the_wall_shelf_rule_needs_a_board_geometry_and_never_takes_bookcases_ladders_or_units(self):
+        def move(name, ext):
+            entry = rules_mod.apply_to_candidate(RULES, dict(id='B000000098', slug='kitaplik', pt='HOME_FURNITURE_AND_DECOR', name=name, ext=ext), WIDENED, DEFAULTS)
+            return entry['slug'], entry['mountOverride'] or DEFAULTS[entry['slug']]
+        self.assertEqual(move('Amazon Brand - Rivet Modern Metal Shelf, 24"W, Black', [0.605, 0.053, 0.102]), ('duvar-rafi', 'wall'))
+        self.assertEqual(move('Rivet Modern Wood Shelf, 3.5"H, Walnut', [0.61, 0.09, 0.15]), ('duvar-rafi', 'wall'))
+        self.assertEqual(move('Iris Shelf Unit', [0.35, 0.6, 0.29])[0], 'kitaplik')                             # tall: not a board
+        self.assertEqual(move('Davenport Contemporary Shelf, 34"W', [0.87, 1.8, 0.39])[0], 'kitaplik')
+        self.assertEqual(move('Stone & Beam 5-Shelf Bookcase', [0.5, 0.1, 0.1])[0], 'kitaplik')
+        self.assertEqual(move('Ladder Shelf', [0.5, 0.1, 0.1])[0], 'kitaplik')
+        self.assertEqual(move('Etagere Shelf', [0.5, 0.1, 0.1])[0], 'kitaplik')
+        self.assertEqual(move('Modern Metal Shelf', [0.605, 0.053, 0.5])[0], 'kitaplik')                         # deep: not a wall board
+        self.assertEqual(move('Modern Metal Shelf', None)[0], 'kitaplik')
+        # a frozen sibling of a seeded anchor never moves, even when the rule would
+        frozen = rules_mod.apply_to_candidate(RULES, dict(id='B07B8P1JCT', slug='kitaplik', pt='HOME_FURNITURE_AND_DECOR', name='Rivet Modern Metal Shelf, 24"W, Black', ext=[0.605, 0.053, 0.102], siblingOfSeeded=True), WIDENED, DEFAULTS)
+        self.assertEqual((frozen['slug'], frozen['categoryRule']), ('kitaplik', None))
+
+    def test_a_geometry_rule_is_strict(self):
+        doc = json.loads((HERE / 'category-rules.json').read_text())
+        for bad in (dict(minHeightM=0), dict(minHeightM=-1), dict(maxDepthM='0.3'), dict(maxHeightM=True), dict(heightM=1.0)):
+            changed = dict(doc, rules=[dict(r) for r in doc['rules']])
+            changed['rules'][-1] = dict(changed['rules'][-1], **bad)
+            with self.assertRaises(ValueError):
+                rules_mod.compile_rules(json.dumps(changed).encode())
+
     def test_rules_are_data_with_unique_ids_valid_targets_and_known_categories(self):
         roles = json.loads((HERE.parent.parent / 'packages/catalog-manifest/data/category-roles.json').read_text())
         table = json.loads((HERE / 'bulk-mount-defaults.json').read_text())['categories']
@@ -105,12 +253,10 @@ class Rules(unittest.TestCase):
         self.assertIn('floor', roles['kirlent']['mounts'])        # the allowed set stays; only the default moves
         self.assertEqual(rules_mod.classify(RULES, dict(id='B000000000', slug='bahce-mobilyasi', pt='PILLOW', name='Outdoor Throw Pillow'))[0], 'kirlent')
 
-    def test_the_rules_never_change_a_family_split_check_is_in_recategorise(self):
-        self.assertIn('recategorise_family_split', (HERE / 'run-cv2-05f.py').read_text())
 
 
-class Flow(unittest.TestCase):
-    """recategorise -> control-v2 -> rebind -> supersede -> drive again -> build, on the synthetic world (fake executor)."""
+class FlowBase(unittest.TestCase):
+    """Synthetic world with test rules over the synthetic names (fake executor)."""
 
     def setUp(self):
         self.w = kit.World()
@@ -119,7 +265,7 @@ class Flow(unittest.TestCase):
         rules = json.loads((self.w.tools / 'category-rules.json').read_text())
         rules['rules'] = [dict(id='t-a1', to='kanepe', **{'from': ['sehpa']}, name='B0000000A1$'), dict(id='t-a3', to='tablo', **{'from': ['kanepe']}, name='B0000000A3$')]
         rules['itemOverrides'] = {}
-        rules['mountRules'] = [dict(id='t-a4-surface', category=['sehpa'], mount='surface', name='B0000000A4$')]
+        rules['mountRules'] = [dict(id='t-a4-surface', category=['sehpa'], mount='surface', name='B0000000A2$')]
         self.new_rules = (json.dumps(rules) + '\n').encode()
         widening = json.loads((self.w.tools / 'category-mount-widening.json').read_text())
         widening['categories'] = {'sehpa': dict(add=['surface'], source='test')}
@@ -145,6 +291,11 @@ class Flow(unittest.TestCase):
         (self.w.tools / runner.TOOLS_LIST).write_text(runner.make_tools_list(self.w.tools, self.w.tools))
         self.w.tools_sha = kit.sha((self.w.tools / runner.TOOLS_LIST).read_bytes())
 
+
+
+class Flow(FlowBase):
+    """recategorise -> control-v2 -> rebind -> supersede -> drive again -> build."""
+
     def test_the_whole_flow(self):
         ctx = self.w.full()
         runner.drive(ctx, 's4')
@@ -161,7 +312,7 @@ class Flow(unittest.TestCase):
         rows = {r['id']: r for r in base.rows((self.w.base / 'control-v1/candidates-v2.jsonl').read_bytes())}
         self.assertEqual((rows['B0000000A1']['slug'], rows['B0000000A1']['slugMapped'], rows['B0000000A1']['categoryRule']), ('kanepe', 'sehpa', 't-a1'))
         self.assertEqual((rows['B0000000A2']['slug'], rows['B0000000A2']['slugMapped'], rows['B0000000A2']['categoryRule']), ('sehpa', 'sehpa', None))
-        self.assertEqual((rows['B0000000A4']['mountOverride'], rows['B0000000A4']['mountRule']), ('surface', 't-a4-surface'))
+        self.assertEqual((rows['B0000000A2']['mountOverride'], rows['B0000000A2']['mountRule']), ('surface', 't-a4-surface'))
         # the exclusive target cannot be overwritten, and an already recategorised file is refused as a source
         with self.assertRaises(OSError):
             runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles())
@@ -186,7 +337,8 @@ class Flow(unittest.TestCase):
         ctx2 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
         self.assertEqual(ctx2.candidates['B0000000A1']['slug'], 'kanepe')
         # supersede from s2 for the corrected ids: only their shard's s2..s4 move, S1/S1f stay
-        moved = runner.supersede(ctx2, 's2', ['B0000000A1', 'B0000000A3'])
+        moved = runner.supersede(ctx2, 's2')
+        self.assertEqual(moved['items'], 3)                                   # A1, A3 (categories) and A2 (per-item mount): derived from the candidates, no typed ids
         self.assertTrue(moved['moved'])
         self.assertTrue(all(stage in ('s2', 's3', 's4') for stage, _, _ in moved['moved']))
         self.assertTrue(list((self.w.base / 's2-v1').glob('shard-*-superseded-1')))
@@ -201,13 +353,14 @@ class Flow(unittest.TestCase):
         by_id = {r['source_id']: r for r in rows}
         self.assertIn('kanepe: FLOOR anchor', by_id['abo-B0000000A1']['placement_evidence']['rationale'])
         self.assertIn('tablo: WALL anchor', by_id['abo-B0000000A3']['placement_evidence']['rationale'])
-        self.assertEqual(by_id['abo-B0000000A4']['anchor'], 'FLOOR')                                  # per-item mount SURFACE keeps the FLOOR anchor with the hint
-        self.assertIn('hint SURFACE', by_id['abo-B0000000A4']['placement_evidence']['rationale'])
+        self.assertEqual(by_id['abo-B0000000A2']['anchor'], 'FLOOR')                                  # per-item mount SURFACE keeps the FLOOR anchor with the hint
+        self.assertIn('hint SURFACE', by_id['abo-B0000000A2']['placement_evidence']['rationale'])
         events = [e['event'] for e in runner.read_observations(self.w.base)]
         self.assertGreaterEqual(events.count('stage_superseded'), 3)
 
     def test_rebind_refuses_other_differences(self):
         ctx = self.w.full()
+        runner.drive(ctx, 's4')
         self.stage_rules()
         cand_sha = kit.sha((self.w.base / 'control-v1/candidates-v1.jsonl').read_bytes())
         out = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles())
@@ -245,7 +398,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(records['abo-B0000000A1']['categorySlug'], 'kanepe')
         self.assertEqual(records['abo-B0000000A3']['categorySlug'], 'tablo')
         self.assertEqual(records['abo-B0000000A3']['mount'], 'wall')               # the corrected category's mount default
-        self.assertEqual(records['abo-B0000000A4']['mount'], 'surface')            # the per-item mount (allowed by the widened role table the control now points at)
+        self.assertEqual(records['abo-B0000000A2']['mount'], 'surface')            # the per-item mount (allowed by the widened role table the control now points at)
         self.assertEqual(json.loads(json.dumps(report['categoryCorrections'])), dict(count=2, rules=[['t-a1', 1], ['t-a3', 1]], table=[['kanepe -> tablo', 1], ['sehpa -> kanepe', 1]]))
         self.assertEqual(json.loads(json.dumps(report['mountOverrides'])), dict(count=1, rules=[['t-a4-surface', 1]], table=[['sehpa: floor -> surface', 1]]))
         kinds = {p['kind'] for p in base.rows(files['INPUTS.json'] and b'')} if False else {p['kind'] for p in json.loads(files['INPUTS.json'])['artifacts']}
@@ -261,3 +414,169 @@ class Flow(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Safety(FlowBase):
+    """R1-R3 and the crash windows of the review (CATEGORY-CORRECTIONS-CODE-REVIEW.md)."""
+
+    def prepared(self):
+        ctx = self.w.full()
+        runner.drive(ctx, 's4')
+        old_control, old_sha = self.w.base / 'control-v1/control.json', self.w.control_sha
+        self.stage_rules()
+        out = runner.recategorise(self.w.base, self.w.tools_sha, kit.sha((self.w.base / 'control-v1/candidates-v1.jsonl').read_bytes()), *self.roles())
+        return old_control, old_sha, out
+
+    def control_v2(self, out, concurrency=2):
+        return runner.make_control(self.w.base, self.w.tools_sha, concurrency, False, self.new_inputs(out['widenedRoles']['sha256']), execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v2.json')
+
+    def rebind(self, old_control, old_sha, new, tools=None):
+        return runner.rebind(self.w.base, self.w.tools_sha, old_control, old_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], tools or self.old_tools, self.old_tools_sha, execute=kit.FakeDocker(self.w))
+
+    def test_r1_the_bundle_pins_the_active_control_and_the_widened_roles(self):
+        old_control, old_sha, out = self.prepared()
+        new = self.control_v2(out)
+        self.rebind(old_control, old_sha, new)
+        ctx2 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
+        a, store, ctx2, (files, summary, report) = tb.build_world(self.w, ctx2)
+        pins = {p['kind']: p for p in json.loads(files['INPUTS.json'])['artifacts'] if p['kind'].startswith('bulk_')}
+        self.assertEqual(pins['bulk_control']['sha256'], new['sha256'])
+        self.assertNotEqual(pins['bulk_control']['sha256'], old_sha)
+        self.assertTrue(pins['bulk_control']['path'].endswith('control-v2.json'))
+        self.assertEqual(pins['bulk_roles']['sha256'], out['widenedRoles']['sha256'])
+        self.assertEqual(pins['bulk_candidates']['sha256'], json.loads((self.w.base / 'control-v1/control-v2.json').read_text())['candidatesSha256'])
+        self.assertEqual(pins['bulk_tools_list']['sha256'], json.loads((self.w.base / 'control-v1/control-v2.json').read_text())['toolsListSha256'])
+
+    def test_the_front_screen_policy_change_is_rebindable_but_nothing_else_in_the_policy(self):
+        old_control, old_sha, out = self.prepared()
+        old_policy = json.loads((self.w.base / 'control-v1/cv2-05f-policy.json').read_text())
+
+        def control_with(policy, name):
+            (self.w.base / 'control-v1' / name).write_bytes(base.encode(policy))
+            return runner.make_control(self.w.base, self.w.tools_sha, 2, False, self.new_inputs(out['widenedRoles']['sha256']), execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v2.json', policy_file=name)
+        # a policy that changes a limit the S1-S4 stages read is refused
+        bad = copy.deepcopy(old_policy)
+        bad['images']['dhashHammingThreshold'] = 3
+        new = control_with(bad, 'cv2-05f-policy-v2.json')
+        with self.assertRaisesRegex(ValueError, 'rebind_policy_differs_beyond_allowed'):
+            self.rebind(old_control, old_sha, new)
+        (self.w.base / 'control-v1/control-v2.json').unlink()
+        good = copy.deepcopy(old_policy)
+        good['status'] = 'fourth staging: front screen not blocking'
+        good['frontScreen']['blocking'] = False
+        good.setdefault('calibration', {})['frontScreenNote'] = 'owner evidence 0 of 34'
+        new = control_with(good, 'cv2-05f-policy-v3.json')
+        result = self.rebind(old_control, old_sha, new)
+        self.assertTrue({'policyFile', 'policySha256'} <= set(result['changed']))
+        ctx2 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
+        self.assertEqual((ctx2.policy_name, ctx2.policy['frontScreen']['blocking']), ('cv2-05f-policy-v3.json', False))
+        self.assertTrue((self.w.base / 'control-v1/cv2-05f-policy.json').exists())          # the old policy stays for the old control
+        with self.assertRaisesRegex(ValueError, 'control_policy_file'):
+            runner.make_control(self.w.base, self.w.tools_sha, 2, False, {}, execute=kit.FakeDocker(self.w), policy_file='../x.json')
+
+    def test_r2_rebind_refuses_a_hand_edited_candidates_file(self):
+        old_control, old_sha, out = self.prepared()
+        path = self.w.base / 'control-v1/candidates-v2.jsonl'
+        rows = base.rows(path.read_bytes())
+        for row in rows:
+            if row['id'] == 'B0000000A2':
+                row['slug'] = 'perde'                       # keeps the five allowed field names but is not what the rules derive
+        path.write_bytes(b''.join(base.encode(r) for r in rows))
+        new = self.control_v2(out)
+        with self.assertRaisesRegex(ValueError, 'rebind_candidates_not_the_derivation'):
+            self.rebind(old_control, old_sha, new)
+        self.assertEqual(json.loads((self.w.base / 'STATE.json').read_text())['control_sha256'], old_sha)       # nothing was written
+        self.assertEqual([e['event'] for e in runner.read_observations(self.w.base)].count('control_rebound'), 0)
+
+    def test_r2_derive_rows_refuses_openings_unknown_targets_and_moved_seeded_siblings(self):
+        rows = [dict(id='B000000010', slug='sehpa', pt='TABLE', name='Plain table', family='f1')]
+        compiled = dict(RULES)
+        with self.assertRaisesRegex(ValueError, 'category_rule_target_unknown'):
+            rules_mod.derive_rows(compiled, rows, {k: v for k, v in WIDENED.items() if k != 'kirlent'}, DEFAULTS)
+        moved = rules_mod.compile_rules((HERE / 'category-rules.json').read_bytes())
+        moved['overrides'] = {'B000000010': dict(to='perde', why='x')}
+        with self.assertRaisesRegex(ValueError, 'recategorise_opening_category'):
+            rules_mod.derive_rows(moved, rows, WIDENED, DEFAULTS)
+
+    def test_r3_rebind_verifies_the_old_tools_and_limits_the_tool_list_difference(self):
+        old_control, old_sha, out = self.prepared()
+        new = self.control_v2(out)
+        old_front = self.old_tools / 'front-features.mjs'
+        old_front.write_bytes(old_front.read_bytes() + b'\n// tampered after the list was written\n')
+        with self.assertRaises(ValueError):
+            self.rebind(old_control, old_sha, new)
+        old_front.write_bytes(old_front.read_bytes().replace(b'\n// tampered after the list was written\n', b''))
+        extra = self.old_tools / 'extra.txt'
+        extra.write_text('x')
+        with self.assertRaisesRegex(ValueError, 'rebind_old_tools_file_set'):
+            self.rebind(old_control, old_sha, new)
+        extra.unlink()
+        # a changed tool outside the allow-list in the NEW list (reason-codes.json feeds S4 outcomes) is refused
+        (self.w.tools / 'reason-codes.json').write_text('{}\n')
+        (self.w.tools / runner.TOOLS_LIST).write_text(runner.make_tools_list(self.w.tools, self.w.tools))
+        self.w.tools_sha = kit.sha((self.w.tools / runner.TOOLS_LIST).read_bytes())
+        new2 = runner.make_control(self.w.base, self.w.tools_sha, 2, False, self.new_inputs(out['widenedRoles']['sha256']), execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v3.json')
+        with self.assertRaisesRegex(ValueError, 'rebind_tool_list_differs_beyond_allowed'):
+            runner.rebind(self.w.base, self.w.tools_sha, old_control, old_sha, self.w.base / 'control-v1/control-v3.json', new2['sha256'], self.old_tools, self.old_tools_sha, execute=kit.FakeDocker(self.w))
+
+    def test_rebind_crash_between_the_observation_and_the_state_write_is_resumed_not_repeated(self):
+        old_control, old_sha, out = self.prepared()
+        new = self.control_v2(out)
+        real = runner.save_state
+        calls = []
+
+        def crash(ctx, state):
+            calls.append(1)
+            raise OSError('simulated crash before the STATE write')
+        runner.save_state = crash
+        try:
+            with self.assertRaises(OSError):
+                self.rebind(old_control, old_sha, new)
+        finally:
+            runner.save_state = real
+        self.assertEqual(json.loads((self.w.base / 'STATE.json').read_text())['control_sha256'], old_sha)
+        result = self.rebind(old_control, old_sha, new)
+        self.assertTrue(result['rebound'])
+        self.assertEqual([e['event'] for e in runner.read_observations(self.w.base)].count('control_rebound'), 1)    # logged once
+        again = self.rebind(old_control, old_sha, new)
+        self.assertTrue(again.get('resumed'))
+        self.assertEqual([e['event'] for e in runner.read_observations(self.w.base)].count('control_rebound'), 1)
+
+    def test_supersede_crash_leaves_a_pending_intent_that_blocks_drive_and_a_repeat_finishes(self):
+        old_control, old_sha, out = self.prepared()
+        new = self.control_v2(out)
+        self.rebind(old_control, old_sha, new)
+        ctx2 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
+        real_rename = Path.rename
+        count = []
+
+        def flaky(self_path, target):
+            count.append(1)
+            if len(count) == 2:
+                raise OSError('simulated crash during the second rename')
+            return real_rename(self_path, target)
+        Path.rename = flaky
+        try:
+            with self.assertRaises(OSError):
+                runner.supersede(ctx2, 's2')
+        finally:
+            Path.rename = real_rename
+        state = json.loads((self.w.base / 'STATE.json').read_text())
+        self.assertTrue(state['supersede_pending'])                       # the intent was saved before any rename
+        with self.assertRaisesRegex(ValueError, 'supersede_pending_repeat_supersede'):
+            runner.drive(ctx2, 's4')
+        result = runner.supersede(ctx2, 's2')                                 # the repeat finishes the rest
+        self.assertTrue(result['moved'])
+        self.assertNotIn('supersede_pending', json.loads((self.w.base / 'STATE.json').read_text()))
+        ran = runner.drive(ctx2, 's4')
+        self.assertEqual({stage for stage, _ in ran}, {'s2', 's3', 's4'})
+        self.assertEqual(runner.verify(ctx2, 's4')['items'], len(ctx2.candidates))
+        # nothing is ever deleted: every superseded directory still has its SUMMARY
+        for old_dir in (self.w.base / 's2-v1').glob('*-superseded-*'):
+            self.assertTrue((old_dir / 'SUMMARY.json').exists())
+
+    def test_supersede_needs_corrected_items(self):
+        ctx = self.w.full()
+        runner.drive(ctx, 's4')
+        with self.assertRaisesRegex(ValueError, 'supersede_nothing_corrected'):
+            runner.supersede(ctx, 's2')

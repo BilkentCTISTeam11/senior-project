@@ -1,0 +1,5863 @@
+[
+ {
+  "id": "B07QGFYLLM",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Rivet Jaxon Rustic Side Table, 22\"H, Natural and Black",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.406,
+   0.559,
+   0.406
+  ]
+ },
+ {
+  "id": "B07QK35CN1",
+  "part": "partA-random",
+  "pt": "HEADBOARD",
+  "mappedSlug": "yatak-basligi",
+  "name": "Stone & Beam Canton Queen Button-Tufted Headboard, 64\"W, Iron",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.936,
+   1.577,
+   2.222
+  ]
+ },
+ {
+  "id": "B07H8JRPLT",
+  "part": "partA-random",
+  "pt": "CABINET",
+  "mappedSlug": "konsol-dresuar",
+  "name": "Movian Douro 2-Door 2-Drawer Sideboard Cabinet with additional storage compartments, 120 x 142.5cm, Brown Oak-Effect/White with Black Hardware",
+  "shownCategory": "konsol-dresuar",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.168,
+   1.397,
+   0.473
+  ]
+ },
+ {
+  "id": "B07B78M186",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Stone & Beam Alaina Upholstered Dining Room Kitchen Chairs, 20\"W, Set of 2, Navy Blue",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.508,
+   0.952,
+   0.655
+  ]
+ },
+ {
+  "id": "B075Z876TX",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "konsol-dresuar",
+  "name": "Stone & Beam Coastal Breeze Rustic Farmhouse Console Table, 55.1\"W, Natural and White",
+  "shownCategory": "konsol-dresuar",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.4,
+   0.93,
+   0.45
+  ]
+ },
+ {
+  "id": "B075X4YDCS",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Pebble Brown",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.774,
+   1.016,
+   0.87
+  ]
+ },
+ {
+  "id": "B075X4PTQV",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Rivet Zane Mid-Century Modern Swivel Top-Grain Leather Accent Chair, 28.75\" W, Aged Black",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.738,
+   0.87,
+   0.874
+  ]
+ },
+ {
+  "id": "B073P1JNGB",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Modern Black & White London Street London Street Names Print Wall Art, Black Frame, 18\" x 26\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.462,
+   0.656,
+   0.019
+  ]
+ },
+ {
+  "id": "B07HSJ3G5Q",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Stone & Beam Leonardo Dining Room Kitchen Chair, 41.5 Inch Height, Set of 2, Ivory",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.623,
+   1.165,
+   0.715
+  ]
+ },
+ {
+  "id": "B07149T97D",
+  "part": "partA-random",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "avize-sarkit",
+  "name": "Stone & Beam Industrial Farmhouse Indoor Pendant Ceiling Light with Bulb, Adjustable 15\"- 63\" Cord, Oil-Rubbed Bronze",
+  "shownCategory": "avize-sarkit",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.341,
+   0.849,
+   0.341
+  ]
+ },
+ {
+  "id": "B07B4WH5JB",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Contemporary Striated Jute Rug, 5' 9\" x 3' 9\", Citron",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.758,
+   0.01,
+   1.143
+  ]
+ },
+ {
+  "id": "B073P19TF6",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Canvas Print of Horses Grazing in Desert Southwest, 36\" x 24\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "biraz buğulu gibi",
+  "ext": [
+   0.914,
+   0.61,
+   0.05
+  ]
+ },
+ {
+  "id": "B07HSG5DGP",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "konsol-dresuar",
+  "name": "Rivet Roxmere Mid-Century Modern TV Media Console Center Stand, 59\"W, Acacia Wood &amp; Dark Metal",
+  "shownCategory": "konsol-dresuar",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "tv ünitesine benziyor, eğer bu da konsola giriyorsa gayet iyi duruyor.",
+  "ext": [
+   1.48,
+   0.506,
+   0.454
+  ]
+ },
+ {
+  "id": "B082QCWRTW",
+  "part": "partA-random",
+  "pt": "OTTOMAN",
+  "mappedSlug": "puf",
+  "name": "Rivet Madison Modern Fabric Round Lift-Top Storage Tray Ottoman Pouf, 19.7\"W, Marshmallow",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.496,
+   0.409,
+   0.497
+  ]
+ },
+ {
+  "id": "B075QFCHM9",
+  "part": "partA-random",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "Rivet York Modern Extended Platform Queen Bed, 90.2\"L, Grey",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.84,
+   1.067,
+   2.368
+  ]
+ },
+ {
+  "id": "B071DZHLXH",
+  "part": "partA-random",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "AmazonBasics 5-Shelf Shelving Unit on 4'' Casters, Black",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.762,
+   1.645,
+   0.356
+  ]
+ },
+ {
+  "id": "B07B4CXVB8",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Andover Modern Living Room Accent Chair, 38\"W, Pewter",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.107,
+   0.963,
+   0.959
+  ]
+ },
+ {
+  "id": "B07JL5PLPK",
+  "part": "partA-random",
+  "pt": "PILLOW",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "Rivet Casual Outdoor Throw Pillow - 24 x 12 Inch, Navy",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category",
+   "other"
+  ],
+  "note": "bahçe mobilyası grubuna girmez bu, yastık. Zeminde de durmaz. yüzey üstü olmalı bence.",
+  "ext": [
+   0.608,
+   0.292,
+   0.156
+  ]
+ },
+ {
+  "id": "B07B4M6CFN",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "moduler-kanepe",
+  "name": "Rivet Edgewest Low Back Modern Left L-Sectional, 116\"W, Eclipse Blue",
+  "shownCategory": "moduler-kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.949,
+   0.815,
+   2.007
+  ]
+ },
+ {
+  "id": "B07QJ22WQH",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "komodin",
+  "name": "Stone & Beam Aikins Modern Nightstand, 32\"W, Glazed Mocha",
+  "shownCategory": "komodin",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.775,
+   0.612,
+   0.457
+  ]
+ },
+ {
+  "id": "B082VL45XY",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Shorebrook Deep Leather Accent Chair, 27.6\"W, Brown",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.701,
+   0.909,
+   0.861
+  ]
+ },
+ {
+  "id": "B07BKK336B",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Aiden Tufted Mid-Century Modern Velvet Bench Loveseat Sofa, 74\"W, Hunter Green",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.88,
+   0.772,
+   0.916
+  ]
+ },
+ {
+  "id": "B07H2HXQVC",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Ball & Cast Table",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.631,
+   0.762,
+   0.384
+  ]
+ },
+ {
+  "id": "B084KDB8BQ",
+  "part": "partA-random",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Stone & Beam Vintage Farmhouse Wooden Arched Multipanel Mantel Mirror, 36\"H, Light Stain",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.609,
+   0.915,
+   0.032
+  ]
+ },
+ {
+  "id": "B075ZCLPXP",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "konsol-dresuar",
+  "name": "Stone & Beam Factory Wheel Entertainment Console, 57.9\"W, Natural",
+  "shownCategory": "konsol-dresuar",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.487,
+   0.711,
+   0.467
+  ]
+ },
+ {
+  "id": "B07QB7G5ZZ",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Glazed Ceramic Table Lamp, 18\"H, Gray",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.22,
+   0.475,
+   0.22
+  ]
+ },
+ {
+  "id": "B07HK85S8B",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Rivet Mid-Century Contemporary Table Lamp with Bulb, 21\"H, White - 67095",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.301,
+   0.533,
+   0.301
+  ]
+ },
+ {
+  "id": "B0735V4DZZ",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Sunset Textured Geo Pattern Wool Runner Rug, 2'6\" x 8', Pink",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.435,
+   0.015,
+   0.76
+  ]
+ },
+ {
+  "id": "B075Z6SHLL",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Quarterfoil Wool Area Rug, 8' x 10' 6\", Light Multi",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.2,
+   0.013,
+   2.439
+  ]
+ },
+ {
+  "id": "B00IFHPVEU",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "calisma-koltugu",
+  "name": "AmazonBasics Leather-Padded, Adjustable, Swivel Office Desk Chair with Armrest, Black",
+  "shownCategory": "calisma-koltugu",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.576,
+   0.998,
+   0.641
+  ]
+ },
+ {
+  "id": "B07DTFBDTL",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Rivet Modern Gold Globe Table Lamp 22\" H, Integrated LED Light",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.207,
+   0.559,
+   0.324
+  ]
+ },
+ {
+  "id": "B075X4PT4Q",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Rivet Lawson Modern Angled Ottoman, 27\"W, Smoke",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.686,
+   0.406,
+   0.508
+  ]
+ },
+ {
+  "id": "B075YNL7HD",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Vibrant Horse Photo Framed Wall Art Decor - 13 x 15 Inch Frame, Rustic Brown",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.33,
+   0.381,
+   0.03
+  ]
+ },
+ {
+  "id": "B073P13Q5D",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Contemporary Gold on Brown Mandala Canvas Wall Art Print, 24\" x 24\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.611,
+   0.608,
+   0.042
+  ]
+ },
+ {
+  "id": "B07QB8L1TK",
+  "part": "partA-random",
+  "pt": "PLANTER",
+  "mappedSlug": "bitki",
+  "name": "Stone & Beam Mid-Century Patterned Planter, 10.53\"H, Coral Pink",
+  "shownCategory": "bitki",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "bitki mi vazo mu? Bence aksesuar'a girer bu. Ama içine plant konursa evet potted plant olur.",
+  "ext": [
+   0.266,
+   0.27,
+   0.266
+  ]
+ },
+ {
+  "id": "B07B7DFS3S",
+  "part": "partA-random",
+  "pt": "DESK",
+  "mappedSlug": "calisma-masasi",
+  "name": "Stone & Beam Industrial Metal Office Computer Desk, 60\"W, Power Sit to Standing Table, Brown/Black",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.543,
+   0.725,
+   0.784
+  ]
+ },
+ {
+  "id": "B07DMB75TJ",
+  "part": "partA-random",
+  "pt": "CABINET",
+  "mappedSlug": "dolap",
+  "name": "2L Lifestyle Ashlyn Cabinet White Finish, Large",
+  "shownCategory": "dolap",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.754,
+   1.829,
+   0.39
+  ]
+ },
+ {
+  "id": "B075Z85K2F",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Stone & Beam Culver Reclaimed Industrial Wood Coffee Table, 55.1\"W, Natural and Steel",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.4,
+   0.44,
+   0.8
+  ]
+ },
+ {
+  "id": "B07TKX2NYY",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "calisma-koltugu",
+  "name": "AmazonBasics - Sedia da ufficio con schienale alto e rotelle, in poliuretano Puresoft a costine, bianco",
+  "shownCategory": "calisma-koltugu",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.679,
+   1.149,
+   0.679
+  ]
+ },
+ {
+  "id": "B075HWTLKD",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Abstract Gold Ribbon Print on Canvas Wall Art Decor, 30\" x 30\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.758,
+   0.758,
+   0.044
+  ]
+ },
+ {
+  "id": "B07DBHB6D4",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Ravenna Home Metal Adjustable Pharmacy Table Desk Lamp With LED Light Bulb - 29.75 Inches, Brushed Nickel",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.159,
+   0.708,
+   0.546
+  ]
+ },
+ {
+  "id": "B073P14C82",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Black and Gold Mandala Canvas Print, 24\" x 24\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.612,
+   0.612,
+   0.038
+  ]
+ },
+ {
+  "id": "B07DTLF7DN",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "lambader",
+  "name": "Rivet Modern Gold Globe Floor Lamp 59.25\" H, Integrated LED light",
+  "shownCategory": "lambader",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.249,
+   1.505,
+   0.476
+  ]
+ },
+ {
+  "id": "B07DVSVDTB",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Ravenna Home Kristopher Modern Flared Arm Sofa, 88\"W",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.203,
+   0.976,
+   1.013
+  ]
+ },
+ {
+  "id": "B075X52BH4",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "kanepe",
+  "name": "Stone & Beam Leila Tufted Living Room Sofa Couch, 88\"W, Pewter",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.247,
+   0.806,
+   0.917
+  ]
+ },
+ {
+  "id": "B082VFZD5K",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "Ravenna Home Archer Steel-Framed Outdoor Patio Dining Chairs, Set of 2, 35\"H, Gray",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.575,
+   0.889,
+   0.62
+  ]
+ },
+ {
+  "id": "B07RMYYLWY",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "AmazonBasics - Coffee Table with 1-Sliding Door, 110 x 55 x 40 cm, Brown/Black",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.1,
+   0.4,
+   0.55
+  ]
+ },
+ {
+  "id": "B07NYSKDTB",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Ravenna Home Classic End Table with Side Cutouts, 22\"W, White Wood",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.564,
+   0.646,
+   0.451
+  ]
+ },
+ {
+  "id": "B0719STDHT",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Modern Zebra Print Rug, 4' x 6', Grey",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.827,
+   0.008,
+   1.225
+  ]
+ },
+ {
+  "id": "B07HYYBHNK",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Stone & Beam Westcott Contemporary 93\" Sofa, Fabric, 93\"W, Acorn",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.415,
+   0.867,
+   0.969
+  ]
+ },
+ {
+  "id": "B07QJX1JYR",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "puf",
+  "name": "Rivet Adrienne Swivel-Base Contemporary Living Room Chair, 29\"W, Flannel-Colored Fabric",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "bence bu sandalye sınıfına girer.",
+  "ext": [
+   0.706,
+   0.812,
+   0.715
+  ]
+ },
+ {
+  "id": "B07B4WKMZ3",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Casual Geometric Wool Rug, 5' 9\" x 3' 9\", Latte",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.752,
+   0.006,
+   1.142
+  ]
+ },
+ {
+  "id": "B0853KX8NG",
+  "part": "partA-random",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Rivet Lundberg Contemporary Faux Leather Barstool with Brass Legs, 44.5\"H, Brown",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.463,
+   1.124,
+   0.571
+  ]
+ },
+ {
+  "id": "B075YLPZ37",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Abstract Geometric Triangles Wall Art Decor - 33\" x 33\" Frame, Black",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.823,
+   0.823,
+   0.013
+  ]
+ },
+ {
+  "id": "B07J2R9TVF",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Rivet Brooke Contemporary Mid-Century Modern Tufted Living Room Accent Chair, 35\"W, Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.92,
+   0.799,
+   0.912
+  ]
+ },
+ {
+  "id": "B07K7K7GNK",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Marca Amazon - Alkove - Hayes - Mesa de centro con balda (haya)",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.75,
+   0.45,
+   0.75
+  ]
+ },
+ {
+  "id": "B072M1W86Y",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Stone & Beam Lauren Down-Filled Oversized Sofa Couch with Hardwood Frame, 89\"W, Slate",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.354,
+   0.98,
+   0.962
+  ]
+ },
+ {
+  "id": "B07B4ZQXDG",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Contemporary Striated Jute Runner Rug, 7' 6\" x 2' 3\", Aegean Blue",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.74,
+   0.01,
+   1.135
+  ]
+ },
+ {
+  "id": "B07J2W39LG",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Grover Modern Living Room Accent Chair, 30\"W, Cognac Leather",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.037,
+   0.98,
+   1.034
+  ]
+ },
+ {
+  "id": "B084HV6KDV",
+  "part": "partA-random",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Rivet Modern Round Cutout Hanging Mirror, 22.25\" Diameter, Black",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.565,
+   0.565,
+   0.032
+  ]
+ },
+ {
+  "id": "B07JPGPBL2",
+  "part": "partA-random",
+  "pt": "PILLOW",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "Amazon Basics Outdoor Lounger Patio Cushion - Red",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.582,
+   0.622,
+   1.663
+  ]
+ },
+ {
+  "id": "B07GFRWJS7",
+  "part": "partA-random",
+  "pt": "DESK",
+  "mappedSlug": "calisma-masasi",
+  "name": "Marque Amazon - Movian - Cadre de lit double avec coffre Idro Modern, 190 x 140 x 80, Effet Chêne",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "yatak bu",
+  "ext": [
+   1.4,
+   0.8,
+   1.9
+  ]
+ },
+ {
+  "id": "B07PVBJ7X8",
+  "part": "partA-random",
+  "pt": "DRESSER",
+  "mappedSlug": "sifonyer",
+  "name": "Ameriwood Home Classic 6 Drawer Dresser, Espresso",
+  "shownCategory": "sifonyer",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.36,
+   0.755,
+   0.401
+  ]
+ },
+ {
+  "id": "B075Z93N8N",
+  "part": "partA-random",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "Stone & Beam Bateman Casual Rustic Wood Bedroom Dresser, Brass Hardware, 42 Inch Wide, Brown",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "yatak değil cabinet olur.",
+  "ext": [
+   1.067,
+   1.359,
+   0.438
+  ]
+ },
+ {
+  "id": "B07RGR6XYT",
+  "part": "partA-random",
+  "pt": "BED",
+  "mappedSlug": "ranza",
+  "name": "Max & Finn Twin Floor Bunk Bed, Gray",
+  "shownCategory": "ranza",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.013,
+   1.206,
+   1.105
+  ]
+ },
+ {
+  "id": "B072FVHS9G",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Sloane Mid-Century Modern Sofa with Tufted Back, 79.9\"W, Pebble",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.055,
+   0.873,
+   0.968
+  ]
+ },
+ {
+  "id": "B078JHPRZ3",
+  "part": "partA-random",
+  "pt": "SHELF",
+  "mappedSlug": "duvar-rafi",
+  "name": "Stone & Beam Modern Diamond Floating Wall Mounted Shelves - 30.5 x 24 x 9.25 Inches, Wood and Metal",
+  "shownCategory": "duvar-rafi",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.609,
+   0.774,
+   0.234
+  ]
+ },
+ {
+  "id": "B073P17T1P",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet XO Gold Metalic Print Wall Art in White Wood Frame, 21\" x 15\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.444,
+   0.536,
+   0.02
+  ]
+ },
+ {
+  "id": "B07JGPKY8D",
+  "part": "partA-random",
+  "pt": "DRESSER",
+  "mappedSlug": "sifonyer",
+  "name": "Marca Amazon - Movian Lek - Cómoda con 6 cajones, 65 x 119 x 40 cm (blanco)",
+  "shownCategory": "sifonyer",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.65,
+   1.19,
+   0.4
+  ]
+ },
+ {
+  "id": "B075X463FR",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Ash",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.774,
+   1.014,
+   0.87
+  ]
+ },
+ {
+  "id": "B07QKW6KWK",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "calisma-koltugu",
+  "name": "AmazonCommercial Ergonomic 500-pound Oversized Mesh Chair with Adjustable Armrests and Chrome Base- Black",
+  "shownCategory": "calisma-koltugu",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.712,
+   1.108,
+   0.701
+  ]
+ },
+ {
+  "id": "B07TKY5163",
+  "part": "partA-random",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "Marchio Amazon - Movian Côa - Libreria a 4 ripiani, 80 x 36 x 160 cm, effetto quercia scura invecchiata",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.8,
+   1.7,
+   0.36
+  ]
+ },
+ {
+  "id": "B07QB8K129",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Ravenna Home Vintage Damask Patterned Rug, 2'3\" x 7'3\", Ivory on Warm Grey",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.196,
+   0.011,
+   0.662
+  ]
+ },
+ {
+  "id": "B07FFVJK1V",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Artum Hill UP4-895 Harrison Loveseat, Almond Brown",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.753,
+   0.991,
+   0.991
+  ]
+ },
+ {
+  "id": "B073NZTB8J",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Modern Red and Gold Tulip Print on Canvas, Brown Frame, 13.75\" x 13.75\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.349,
+   0.349,
+   0.038
+  ]
+ },
+ {
+  "id": "B07BTRTC76",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Rivet Ian Modern Wood Dining Kitchen Chairs, 33 Inch Height, Set of 2, Grey",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.548,
+   0.916,
+   0.636
+  ]
+ },
+ {
+  "id": "B07RMZ83ZY",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "AmazonBasics 2-Drawer Beside Table, 45 x 38 x 46 cm, Light Brown with Black Legs/Handles",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.445,
+   0.46,
+   0.38
+  ]
+ },
+ {
+  "id": "B07HSLVMP2",
+  "part": "partA-random",
+  "pt": "DRESSER",
+  "mappedSlug": "sifonyer",
+  "name": "Stone & Beam Rylee Modern Acacia Wood 3-Drawer Sideboard Buffet, 63\"W, Acacia, Gray-Wash Acacia",
+  "shownCategory": "sifonyer",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.602,
+   0.788,
+   0.455
+  ]
+ },
+ {
+  "id": "B07GNF6Q9L",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Pioneer Square Beja Metal Dining Chair with Wood Seat, Set of 2, Coconut White",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.452,
+   0.851,
+   0.521
+  ]
+ },
+ {
+  "id": "B07P5LM3KH",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "puf",
+  "name": "Stone & Beam Charles Classic Oversized Upholstered Chair, 39\" W, Stone",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "puf değil armchair, koltuk sınıfı",
+  "ext": [
+   1.029,
+   0.967,
+   0.966
+  ]
+ },
+ {
+  "id": "B07G2RG94G",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "ROSSINI TIFFANY 3 SEATER",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.017,
+   0.875,
+   0.953
+  ]
+ },
+ {
+  "id": "B071J4VX5C",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Contemporary Speckle Wool Area Rug, 8' x 10' 6\", Grey",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.199,
+   0.036,
+   2.414
+  ]
+ },
+ {
+  "id": "B07JXZRQHL",
+  "part": "partA-random",
+  "pt": "HOME_LIGHTING_AND_LAMPS",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Rustic Faux Wood Finish Lantern with Bulb, 14\"H",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.157,
+   0.331,
+   0.161
+  ]
+ },
+ {
+  "id": "B07HPSSN7H",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand - Alkove Marlow Hand-Crafted Leather Sofa, 2 Seater Maxi, 92 x 190 x 88cm, Colonial",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.914,
+   0.914,
+   1.027
+  ]
+ },
+ {
+  "id": "B07VLFWRFV",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "An Movian Ribe - 2 Seater Sofa - 92L x 170W x 85H cm - Grey",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.7,
+   0.87,
+   0.92
+  ]
+ },
+ {
+  "id": "B07BBWMPJM",
+  "part": "partA-random",
+  "pt": "BED_FRAME",
+  "mappedSlug": "yatak",
+  "name": "Movian Corona Double Bed, 4 ft 6, High Foot End Bed Frame, Solid Pine Wood",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.49,
+   1.1,
+   2.069
+  ]
+ },
+ {
+  "id": "B07DYV7WNN",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "ROCKPOINT TV Stand, 42x16x23.6inch, Walnut Brown",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "sehpa değil ismine göre tv stand diyor. Ama tipi bana cabinet'i anımsattı. ",
+  "ext": [
+   1.067,
+   0.813,
+   0.406
+  ]
+ },
+ {
+  "id": "B07K7NV52J",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Marchio Amazon - Alkove - Hayes - Set da 2 sedie per sala da pranzo in legno massello con seduta imbottita, in faggio",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.475,
+   0.95,
+   0.56
+  ]
+ },
+ {
+  "id": "B082VLJR5V",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "berjer",
+  "name": "Stone & Beam Rosewood Button-Tufted Upholstered Wingback Accent Chair, 30\"W, Cream",
+  "shownCategory": "berjer",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "koltuk, berjer değil",
+  "ext": [
+   0.778,
+   1.079,
+   0.899
+  ]
+ },
+ {
+  "id": "B0825DNRYN",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Rivet Scandinavian Gray-Wood Table Lamp with Gray Shade, LED Bulb Included, 17\"H, Grey",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.229,
+   0.428,
+   0.229
+  ]
+ },
+ {
+  "id": "B07DBG26SH",
+  "part": "partA-random",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Ravenna Home Rosalind Swivel Ladder Back Bar Stool, 43.6\"H, Distressed Gray",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.436,
+   1.042,
+   0.475
+  ]
+ },
+ {
+  "id": "B07374P6MR",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Modern Bedroom Table Desk Lamp With Light Bulb - 8 x 8 x 20.5 Inches, Wood Grain",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.244,
+   0.536,
+   0.244
+  ]
+ },
+ {
+  "id": "B082JHXMHL",
+  "part": "partA-random",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "Stone & Beam Contemporary Outdoor Pendant Light with Clear Glass Shade, Vintage Edison Bulb Included, 15\"H, Matte Black",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "outdoor diyor ama nereye asabilir bunu. Bence sarkıt seçeneğine girer, birden fazla seçenek oluyorsa bahçe mobilyası grubuna da girebilir",
+  "ext": [
+   0.305,
+   1.867,
+   0.304
+  ]
+ },
+ {
+  "id": "B07B4G5RBN",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Varon Modern Lounge Daybed Chaise, 34.2\"W, Dark Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.894,
+   0.859,
+   1.779
+  ]
+ },
+ {
+  "id": "B07TZQZ17B",
+  "part": "partA-random",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Stone & Beam Alaina Contemporary High-Back Swivel Seat Bar Stool, 43\"H, Chalk",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.47,
+   1.092,
+   0.559
+  ]
+ },
+ {
+  "id": "B07JY2KT4G",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Pinebrook Traditional Recliner, Fabric, 39\"W, Linen",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.978,
+   1.061,
+   0.905
+  ]
+ },
+ {
+  "id": "B072FVHSZQ",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Rivet Ashworth Armless Velvet Accent Chair, 21.6\"W, Steel Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "sandalye.",
+  "ext": [
+   0.521,
+   0.806,
+   0.554
+  ]
+ },
+ {
+  "id": "B073P39KQP",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Rivet Theory Edison Bulb 3-Arm Table Lamp, with Bulbs, Black and Brass, 21.5\" x 14\" x 14\"",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.355,
+   0.56,
+   0.368
+  ]
+ },
+ {
+  "id": "B07HZ7HP3W",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Stone & Beam Clayton Reclining Contemporary Leather Living-Room Chair, 30\"W, Adobe",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.762,
+   1.082,
+   1.014
+  ]
+ },
+ {
+  "id": "B07MHMNK1L",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Two-Toned Ceramic Base Table Lamp, Bulb Included, 19.75\"H, Beige",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.212,
+   0.493,
+   0.212
+  ]
+ },
+ {
+  "id": "B072C5SJ8B",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Shaggy Short Rug, 7'7\" x 9'7\", Taupe",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.873,
+   0.05,
+   2.242
+  ]
+ },
+ {
+  "id": "B07DW16RH2",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Ravenna Home Jacobsen Contemporary Nailhead Trim Accent Chair",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "sandalye bence.",
+  "ext": [
+   0.61,
+   0.864,
+   0.737
+  ]
+ },
+ {
+  "id": "B01MG6BPC6",
+  "part": "partA-random",
+  "pt": "DRESSER",
+  "mappedSlug": "sifonyer",
+  "name": "Vida Designs Corona Chest Of Drawers, 4 Drawer, Rustic, Solid Pine Wood.",
+  "shownCategory": "sifonyer",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.8,
+   0.73,
+   0.41
+  ]
+ },
+ {
+  "id": "B07R7XFD22",
+  "part": "partA-random",
+  "pt": "BED_FRAME",
+  "mappedSlug": "yatak",
+  "name": "AmazonBasics Foldable, 18\" Metal Platform Bed Frame with Tool-Free Assembly, No Box Spring Needed - King",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.93,
+   0.559,
+   2.032
+  ]
+ },
+ {
+  "id": "B084DQ4YVX",
+  "part": "partA-random",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Ravenna Home Vintage Arched Whitewashed Wooden Mantel Mirror, 31\"H, Whitewash",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.495,
+   0.787,
+   0.058
+  ]
+ },
+ {
+  "id": "B07B4Y45GY",
+  "part": "partA-random",
+  "pt": "DRESSER",
+  "mappedSlug": "sifonyer",
+  "name": "Stone & Beam Modern Dresser, 60\"W, Weathered Oak",
+  "shownCategory": "sifonyer",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.551,
+   0.856,
+   0.463
+  ]
+ },
+ {
+  "id": "B075YLG1B5",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Modern Hawaiian Coral Print, Wood-Tone Frame, 30\" x 42\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.056,
+   0.761,
+   0.02
+  ]
+ },
+ {
+  "id": "B07HZ6LL7B",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Stone & Beam Kristin Sofa, 88\"W, Indigo",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.391,
+   1.026,
+   0.954
+  ]
+ },
+ {
+  "id": "B0825CLV7M",
+  "part": "partA-random",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "avize-sarkit",
+  "name": "Rivet Scandinavian Blonde-Wood Single-Light Adjustable Pendant, LED Bulb Included, 9\"-71\"H, White",
+  "shownCategory": "avize-sarkit",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.125,
+   1.798,
+   0.125
+  ]
+ },
+ {
+  "id": "B07MF1S1WL",
+  "part": "partA-random",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "duvar-aplik",
+  "name": "Ravenna Home Adjustable Shaded Wall Sconce with LED Light Bulb, 13.75\"H, Brushed Nickel",
+  "shownCategory": "duvar-aplik",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.223,
+   0.381,
+   0.348
+  ]
+ },
+ {
+  "id": "B0732DDNK8",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Modern Geometric Triangle Wool Area Rug, 4 x 6 Foot, Blue Ivory",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.835,
+   0.003,
+   1.206
+  ]
+ },
+ {
+  "id": "B07B78G1BW",
+  "part": "partA-random",
+  "pt": "CABINET",
+  "mappedSlug": "konsol-dresuar",
+  "name": "Rivet Ian Mid-Century Modern Wood Buffet Bar Cabinet Credenza, Brown",
+  "shownCategory": "konsol-dresuar",
+  "shownMount": "floor",
+  "decision": "unsure",
+  "problems": [],
+  "note": "cabinet eğer konsol grubuna giriyorsa doğru.",
+  "ext": [
+   1.363,
+   0.802,
+   0.477
+  ]
+ },
+ {
+  "id": "B07374K536",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "lambader",
+  "name": "Rivet Caden Adjustable Task Floor Lamp with Bulb, 60\"H, Black and Brass",
+  "shownCategory": "lambader",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.235,
+   1.628,
+   0.618
+  ]
+ },
+ {
+  "id": "B073P1BVBS",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Side View Black, White and Gold Floral Canvas Print Wall Art Decor, 24\" x 24\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.61,
+   0.611,
+   0.043
+  ]
+ },
+ {
+  "id": "B07RG6ZCZ5",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Solimo Newport Leatherette 1 Seater Sofa (Black)",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "koltuk olmalı.",
+  "ext": [
+   0.87,
+   0.811,
+   0.794
+  ]
+ },
+ {
+  "id": "B075YLKDM3",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Modern Rustic 8 Whale Print, Grey Frame, 30\" x 42\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.768,
+   1.07,
+   0.02
+  ]
+ },
+ {
+  "id": "B015IPNVFW",
+  "part": "partA-random",
+  "pt": "CABINET",
+  "mappedSlug": "gardirop",
+  "name": "Solutions 14840 203 Revolving Door Wardrobe with 6 Doors, Arctic White/Front Varnished White with Three Schubkästen",
+  "shownCategory": "gardirop",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.0,
+   2.36,
+   0.58
+  ]
+ },
+ {
+  "id": "B075Z8GZ9X",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "komodin",
+  "name": "Stone & Beam Bateman Casual Rustic Wood Bedside Table Nightstand, Brass Hardware, 24 Inch Wide, Brown",
+  "shownCategory": "komodin",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.61,
+   0.61,
+   0.446
+  ]
+ },
+ {
+  "id": "B07HSG2V2Y",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Rivet Tinted-Glass and Metal Round Coffee Table with Storage Shelf, 36.9\"W, Brown, Gold and Walnut Finish",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.938,
+   0.4,
+   0.938
+  ]
+ },
+ {
+  "id": "B07QC861L7",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Rivet Campbell Mid-Century Coffee Table with Tapered Legs, 47\"W, Pale Wood and White",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.194,
+   0.432,
+   0.609
+  ]
+ },
+ {
+  "id": "B07HZ81V76",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "moduler-kanepe",
+  "name": "Stone & Beam Bagley Sectional Component, Left-Facing Corner Sofa, Fabric, 90\"W, Dove",
+  "shownCategory": "moduler-kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.317,
+   0.962,
+   1.061
+  ]
+ },
+ {
+  "id": "B07P5LN16X",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Sloane Modern Leather Loveseat with Tufted Back, 64.2\"W, Caramel",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.651,
+   0.925,
+   0.952
+  ]
+ },
+ {
+  "id": "B07BMQ657W",
+  "part": "partA-random",
+  "pt": "PILLOW",
+  "mappedSlug": "kirlent",
+  "name": "Rivet Modern and Casual Striped Decorative Throw Pillow, 20\" x 20\", Blue",
+  "shownCategory": "kirlent",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "pillow neden zeminde durur olarak işaretli.",
+  "ext": [
+   0.512,
+   0.506,
+   0.178
+  ]
+ },
+ {
+  "id": "B08568W12Z",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Rivet Vermont Modern Faux Leather Diamond Accent Dining Chair, 20\"W, Set of 2, Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "sandalye",
+  "ext": [
+   0.508,
+   0.889,
+   0.587
+  ]
+ },
+ {
+  "id": "B071ZLXZQ7",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "puf",
+  "name": "Stone & Beam Hoffman Down-Filled Performance Fabric Oversized Arm Chair, 59\"W, Ecru",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "armchair yani koltuk grubu (eğeer böyleyse) olcak.",
+  "ext": [
+   1.398,
+   0.915,
+   1.039
+  ]
+ },
+ {
+  "id": "B07BMTXJ6B",
+  "part": "partA-random",
+  "pt": "PILLOW",
+  "mappedSlug": "kirlent",
+  "name": "Rivet Modern Abstract Decorative Throw Pillow, 20\" x 20\", Purple",
+  "shownCategory": "kirlent",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "pillow neden zeminde durur olarak işaretli.",
+  "ext": [
+   0.514,
+   0.513,
+   0.163
+  ]
+ },
+ {
+  "id": "B0853Q71J6",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "yemek-masasi",
+  "name": "Rivet Mid-Century Modern Pine Extendable Dining Table, 39\"–77\"W, Brown",
+  "shownCategory": "yemek-masasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.991,
+   0.754,
+   0.991
+  ]
+ },
+ {
+  "id": "B0825DBW3G",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Traditional Chinoiserie Ceramic Table Lamp, LED Bulb Included, 19.5\"H, Blue Geometric",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.252,
+   0.495,
+   0.252
+  ]
+ },
+ {
+  "id": "B075X3SJ5X",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "puf",
+  "name": "Stone & Beam Marin Upholstered Ottoman, 29\"W, Linen",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.741,
+   0.513,
+   0.584
+  ]
+ },
+ {
+  "id": "B07JX82ZJV",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Movian Crow",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.551,
+   0.793,
+   0.583
+  ]
+ },
+ {
+  "id": "B073G7WN3H",
+  "part": "partA-random",
+  "pt": "OTTOMAN",
+  "mappedSlug": "puf",
+  "name": "Stone & Beam Truve Modern Studded Ottoman, 19\"W, Damask Grey",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.507,
+   0.473,
+   0.497
+  ]
+ },
+ {
+  "id": "B07B4Z3B8H",
+  "part": "partA-random",
+  "pt": "HEADBOARD",
+  "mappedSlug": "yatak-basligi",
+  "name": "Stone & Beam Bridgewater Curved Queen Headboard, 66\"W, Curious Indigo",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.747,
+   1.441,
+   2.507
+  ]
+ },
+ {
+  "id": "B06XZV3F8F",
+  "part": "partA-random",
+  "pt": "DESK",
+  "mappedSlug": "calisma-masasi",
+  "name": "UMI. by Amazon Computer Desk,Modern Simple Study Desk,Folding Laptop Table for Home Office,39.4 * 19.7 * 28.3 Inches",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.015,
+   0.747,
+   0.505
+  ]
+ },
+ {
+  "id": "B0861T22RR",
+  "part": "partA-random",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Ravenna Home Caleb Barhocker, rund, mit Metallbeinen, 61 cm, 2 Stück Fest 17.9\" Lx17.9 Wx24 H schwarz",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.455,
+   0.61,
+   0.455
+  ]
+ },
+ {
+  "id": "B0753P16BL",
+  "part": "partA-random",
+  "pt": "OUTDOOR_LIVING",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "AmazonBasics Outdoor Pyramid Patio Heater, Black",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.533,
+   2.311,
+   0.635
+  ]
+ },
+ {
+  "id": "B075YP4WVQ",
+  "part": "partA-random",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Stone & Beam Sophia Modern Swivel Kitchen Bar Stool, 43.3\"H, Merlot",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.468,
+   1.093,
+   0.562
+  ]
+ },
+ {
+  "id": "B07B4ZPGXL",
+  "part": "partA-random",
+  "pt": "HEADBOARD",
+  "mappedSlug": "yatak-basligi",
+  "name": "Stone & Beam Bridgewater Scalloped King Headboard, 88\"W, Cream Herringbone",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.134,
+   1.524,
+   2.548
+  ]
+ },
+ {
+  "id": "B07B4ZM56C",
+  "part": "partA-random",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "Stone & Beam Prudence Tufted Queen Bed, 66\"W, Curious Pearl",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.696,
+   1.426,
+   2.233
+  ]
+ },
+ {
+  "id": "B0742DR7C7",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Modern Tripod Table Lamp, 27.75\"H, with Bulb, Ivory Shade",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.354,
+   0.709,
+   0.355
+  ]
+ },
+ {
+  "id": "B07B4SC7VT",
+  "part": "partA-random",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "yatak-basligi",
+  "name": "Stone & Beam Katama Slipcover Queen Headboard, 66\"W, Cream Herringbone",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.714,
+   1.33,
+   2.147
+  ]
+ },
+ {
+  "id": "B07PBZVNVK",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Revolve Modern Leather Loveseat Sofa, 56\"W, Chestnut",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.578,
+   0.951,
+   0.909
+  ]
+ },
+ {
+  "id": "B07JKJSM2S",
+  "part": "partA-random",
+  "pt": "PILLOW",
+  "mappedSlug": "kirlent",
+  "name": "Stone & Beam Modern Striped Throw Pillow - 18 x 18 Inch, Olive Multi",
+  "shownCategory": "kirlent",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "kırlent neden zeminde durur olarak görünüyor.",
+  "ext": [
+   0.405,
+   0.406,
+   0.173
+  ]
+ },
+ {
+  "id": "B082QD9P8H",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Rivet Bayard Contemporary Upholstered Living Room Chair with Curved Back and Armrests, 35.5\"W, Dark Grey",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "armchair grubunda bence. bu da koltuğa tekabul ediyor heralde.",
+  "ext": [
+   0.87,
+   0.829,
+   0.851
+  ]
+ },
+ {
+  "id": "B07HZ72LZ9",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Stone & Beam Dalton Living-Room Chair, 41.5\"W, Charcoal",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "armchiar grubu.",
+  "ext": [
+   0.997,
+   0.913,
+   1.043
+  ]
+ },
+ {
+  "id": "B01DN7NFRG",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "calisma-koltugu",
+  "name": "AmazonBasics Big & Tall Executive Chair - Brown",
+  "shownCategory": "calisma-koltugu",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.692,
+   1.194,
+   0.749
+  ]
+ },
+ {
+  "id": "B074VLRN76",
+  "part": "partA-random",
+  "pt": "PILLOW",
+  "mappedSlug": "kirlent",
+  "name": "Rivet Mudcloth-Inspired Decorative Throw Pillow, 17\" x 17\", Spice",
+  "shownCategory": "kirlent",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "kırlent neden zeminde durur olarak görünüyor.",
+  "ext": [
+   0.438,
+   0.429,
+   0.164
+  ]
+ },
+ {
+  "id": "B0824DVF9J",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "lambader",
+  "name": "Ravenna Home Traditional Metal Torchiere Floor Lamp with Reading Light, LED Bulbs Included, 72\"H, Silver",
+  "shownCategory": "lambader",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.425,
+   1.804,
+   0.279
+  ]
+ },
+ {
+  "id": "B07HZ65PW3",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Goodwin Modern Loveseat, 61.8\"W, Light-Gray Fabric",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.582,
+   0.944,
+   0.903
+  ]
+ },
+ {
+  "id": "B07VNL8WXY",
+  "part": "partA-random",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Movian Lina - Divano a 2 posti e mezzo, 82 x 184 x 82 cm (Lu x La x A), colore rame, gambe nere in legno",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.84,
+   0.836,
+   0.82
+  ]
+ },
+ {
+  "id": "B07DTF76PJ",
+  "part": "partA-random",
+  "pt": "LAMP",
+  "mappedSlug": "lambader",
+  "name": "Rivet Mid Century Modern 3 Light Living Room Standing Floor Lamp with Integrated LED Light - 67.5 Inches, Antique Brass Finish",
+  "shownCategory": "lambader",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.737,
+   1.704,
+   0.209
+  ]
+ },
+ {
+  "id": "B075XZN7NV",
+  "part": "partA-random",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "AmazonBasics Faux Leather Upholstered Platform Bed Frame with Wooden Slats, Full",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.469,
+   1.046,
+   2.152
+  ]
+ },
+ {
+  "id": "B07GPF4GDL",
+  "part": "partA-random",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Pioneer Square BT3503-24-SI Counter Stool, 24\", Silver",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.406,
+   0.61,
+   0.406
+  ]
+ },
+ {
+  "id": "B07DMFNXY6",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "2L Lifestyle Carleton Side Table with Drawer Black Finish, Small",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.46,
+   0.61,
+   0.399
+  ]
+ },
+ {
+  "id": "B07HSLXH4W",
+  "part": "partA-random",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Contemporary Area Rug, 5' 3\" x 7' 7\", Off White",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.322,
+   0.014,
+   1.611
+  ]
+ },
+ {
+  "id": "B075YLKCCW",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Modern Gold Foil Sea Fan Print I Framed Wall Art Decor - 24 x 30 Inch Frame, Gold",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.61,
+   0.762,
+   0.038
+  ]
+ },
+ {
+  "id": "B075YNL6YB",
+  "part": "partA-random",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Mid Century Modern Teal and Pink Empire State Building Print Framed Wall Art Decor - 21\" x 27\" Frame, Wood-Tone",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.534,
+   0.686,
+   0.018
+  ]
+ },
+ {
+  "id": "B075Z8KXDK",
+  "part": "partA-random",
+  "pt": "DESK",
+  "mappedSlug": "calisma-masasi",
+  "name": "Stone & Beam Avondale Wood and Metal Office Computer Desk, 60\"W, Walnut",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.538,
+   0.753,
+   0.617
+  ]
+ },
+ {
+  "id": "B07JM71TKN",
+  "part": "partA-random",
+  "pt": "HOME",
+  "mappedSlug": "duvar-rafi",
+  "name": "Rivet Industrial Framed Bathroom Wall Vanity Mirror - 31.34 x 43.34 x 0.81 Inch, Pewter",
+  "shownCategory": "duvar-rafi",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.101,
+   0.795,
+   0.022
+  ]
+ },
+ {
+  "id": "B075YMY27C",
+  "part": "partA-random",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Rivet Malida Mid-Century Modern Open Back Kitchen Dining Room Accent Chair, 33\"H, Canary",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "sandalye olması gerek.",
+  "ext": [
+   0.548,
+   0.849,
+   0.605
+  ]
+ },
+ {
+  "id": "B07HSCRG8T",
+  "part": "partA-random",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Stone & Beam Industrial Round End Pedestal Table, 16.14\"W, Gunmetal",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.502,
+   0.7,
+   0.502
+  ]
+ },
+ {
+  "id": "B073771JBV",
+  "part": "partB-coverage",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "avize-sarkit",
+  "name": "Rivet Modern Satellite 15 Globe Ceiling Pendant Chandelier Fixture With Light Bulbs - 9.75 x 9.75 x 44.75 Inches, Black",
+  "shownCategory": "avize-sarkit",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.468,
+   0.859,
+   0.42
+  ]
+ },
+ {
+  "id": "B07TTYCKJS",
+  "part": "partB-coverage",
+  "pt": "CLOTHES_RACK",
+  "mappedSlug": "ayakkabilik-portmanto",
+  "name": "Iris Ohyama 530469 Perchero/espacio de almacenaje con zapatero de metálico y MDF madera-Garment Rack PI-B1-Roble claro y blanco, 64 x 40 x 150 cm",
+  "shownCategory": "ayakkabilik-portmanto",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.64,
+   1.5,
+   0.4
+  ]
+ },
+ {
+  "id": "B07B8NY189",
+  "part": "partB-coverage",
+  "pt": "STORAGE_HOOK",
+  "mappedSlug": "ayakkabilik-portmanto",
+  "name": "Stone & Beam Modern Wood Wall Hook, 3.8\"H, Walnut and Black",
+  "shownCategory": "ayakkabilik-portmanto",
+  "shownMount": "floor",
+  "decision": "unsure",
+  "problems": [],
+  "note": "askılık bu gruba mı girer?",
+  "ext": [
+   0.554,
+   0.116,
+   0.076
+  ]
+ },
+ {
+  "id": "B07TTYD8YG",
+  "part": "partB-coverage",
+  "pt": "CLOTHES_RACK",
+  "mappedSlug": "ayakkabilik-portmanto",
+  "name": "Movian Garment Metal Rack PI-B2 Iris Ohyama-Perchero/Espacio de almacenaje con 2 estanterias de metálico Madera PI-B2-Roble Claro y Blanco, 64 x 40 x 151.2 cm, MDF",
+  "shownCategory": "ayakkabilik-portmanto",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.64,
+   1.512,
+   0.4
+  ]
+ },
+ {
+  "id": "B07HSKXDVH",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "bar-arabasi",
+  "name": "Stone & Beam Contemporary Rolling Serving Bar Cart, 20.08\"W, Natural & Dark Metal",
+  "shownCategory": "bar-arabasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.581,
+   1.481,
+   0.308
+  ]
+ },
+ {
+  "id": "B075YPTF8N",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "bar-arabasi",
+  "name": "Stone & Beam Industrial Rustic Arced Rolling Wood Metal Kitchen Bar Cart Island with Wheels, 37.2 Inch Height, Storage, Brown, Black",
+  "shownCategory": "bar-arabasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.553,
+   1.001,
+   0.327
+  ]
+ },
+ {
+  "id": "B07HSMVFJX",
+  "part": "partB-coverage",
+  "pt": "BOTTLE_RACK",
+  "mappedSlug": "bar-arabasi",
+  "name": "Stone & Beam Contemporary Farmhouse Standing Floor Wine Rack - 27 Inch, Iron and Wood",
+  "shownCategory": "bar-arabasi",
+  "shownMount": "floor",
+  "decision": "unsure",
+  "problems": [],
+  "note": "bu ne işe yarar bir fikrim yok.",
+  "ext": [
+   0.276,
+   0.68,
+   0.208
+  ]
+ },
+ {
+  "id": "B0746H7RL8",
+  "part": "partB-coverage",
+  "pt": "CHAIR",
+  "mappedSlug": "berjer",
+  "name": "Stone & Beam Deco Mid-Century Modern Leather Wingback Chair, 36\" W, Walnut",
+  "shownCategory": "berjer",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "armchair yani koltuk grubu ",
+  "ext": [
+   0.692,
+   1.048,
+   0.914
+  ]
+ },
+ {
+  "id": "B075X467QG",
+  "part": "partB-coverage",
+  "pt": "CHAIR",
+  "mappedSlug": "berjer",
+  "name": "Stone & Beam Hillsboro Modern Wingback Living Room Accent Chair With Nailhead Trim, 29\"W, Beige",
+  "shownCategory": "berjer",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "koltuk grubu armchair olarak görüyorum.",
+  "ext": [
+   0.737,
+   1.029,
+   0.94
+  ]
+ },
+ {
+  "id": "B07QHKQMY4",
+  "part": "partB-coverage",
+  "pt": "PLANTER",
+  "mappedSlug": "bitki",
+  "name": "Stone & Beam Mid-Century Patterned Planter, 10.53\"H, Berry Purple",
+  "shownCategory": "bitki",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "Vazo ama bitkisi yok, yine de bitki grubuna mı girer? ",
+  "ext": [
+   0.266,
+   0.27,
+   0.266
+  ]
+ },
+ {
+  "id": "B07QB8L7ZC",
+  "part": "partB-coverage",
+  "pt": "PLANTER",
+  "mappedSlug": "bitki",
+  "name": "Rivet Mid-Century Stoneware Planter with Wood Stand, 11.02\"H, Green Ombre",
+  "shownCategory": "bitki",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.222,
+   0.278,
+   0.222
+  ]
+ },
+ {
+  "id": "B07DYV7WN2",
+  "part": "partB-coverage",
+  "pt": "CHAIR",
+  "mappedSlug": "cocuk-mobilyasi",
+  "name": "JC Home Bilbao Kids Recliner with Cup Holder and Headrest, Mocha Brown",
+  "shownCategory": "cocuk-mobilyasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "berjer ya da koltuk grubu olmalı",
+  "ext": [
+   0.61,
+   0.709,
+   0.521
+  ]
+ },
+ {
+  "id": "B07YBHFPWR",
+  "part": "partB-coverage",
+  "pt": "DESK",
+  "mappedSlug": "cocuk-mobilyasi",
+  "name": "AmazonBasics Solid Wood Kid Desk and Chair, White",
+  "shownCategory": "cocuk-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.599,
+   0.673,
+   0.461
+  ]
+ },
+ {
+  "id": "B07TJWWPJS",
+  "part": "partB-coverage",
+  "pt": "CHAIR",
+  "mappedSlug": "cocuk-mobilyasi",
+  "name": "AmazonBasics, Black and Red Kids/Youth Gaming Recliner with Headrest and Back Pillow, 5+ Age Group",
+  "shownCategory": "cocuk-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.62,
+   0.805,
+   0.672
+  ]
+ },
+ {
+  "id": "B07QFB1L2P",
+  "part": "partB-coverage",
+  "pt": "CABINET",
+  "mappedSlug": "dolap",
+  "name": "Stone & Beam Sumner Modern Filing Cabinet, 21.5\"W, White",
+  "shownCategory": "dolap",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "cabinet grubu sanki komodin gibi duruyor.",
+  "ext": [
+   0.544,
+   0.775,
+   0.547
+  ]
+ },
+ {
+  "id": "B07B8FHTJ4",
+  "part": "partB-coverage",
+  "pt": "CABINET",
+  "mappedSlug": "dolap",
+  "name": "Stone & Beam Farmhouse Wall Mounted Cabinet Storage Organzier - 23 x19 x 6 Inch, Natural Wood",
+  "shownCategory": "dolap",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "bu da cabinet yazmış ama hem kapılı açma alanı hem de bir şeyler koymak için yeri var. Ne diyelim buna?",
+  "ext": [
+   0.489,
+   0.59,
+   0.184
+  ]
+ },
+ {
+  "id": "B0828DTSRD",
+  "part": "partB-coverage",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "duvar-aplik",
+  "name": "Ravenna Home Single-Light Swing Arm Wall Sconce with White Linen Shade, LED Bulb Included, 15.5\"H, Brushed Nickel",
+  "shownCategory": "duvar-aplik",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.253,
+   0.842,
+   0.479
+  ]
+ },
+ {
+  "id": "B0737756WD",
+  "part": "partB-coverage",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "duvar-aplik",
+  "name": "Stone & Beam Deco Black Accordion Arm Wall Mount Sconce Light Fixture with Metal Shade - 20 x 28 x 6 Inches, Dark Bronze with Brass Accent",
+  "shownCategory": "duvar-aplik",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.162,
+   0.715,
+   0.499
+  ]
+ },
+ {
+  "id": "B088HFR6VR",
+  "part": "partB-coverage",
+  "pt": "HOME",
+  "mappedSlug": "duvar-rafi",
+  "name": "AmazonBasics Floating Shelves - 16, 20, 24-Inch, Natural Wood, Set of 3",
+  "shownCategory": "duvar-rafi",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.61,
+   0.293,
+   0.14
+  ]
+ },
+ {
+  "id": "B07B8PXTVL",
+  "part": "partB-coverage",
+  "pt": "CLOCK",
+  "mappedSlug": "duvar-saati",
+  "name": "Stone & Beam Round Battery Operated Vintage Decorative Wall Clock - 23 Inch, Black Wood",
+  "shownCategory": "duvar-saati",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.595,
+   0.595,
+   0.029
+  ]
+ },
+ {
+  "id": "B07B8NZMZF",
+  "part": "partB-coverage",
+  "pt": "CLOCK",
+  "mappedSlug": "duvar-saati",
+  "name": "Stone & Beam Vintage Farmhouse Style Decorative Metal Wall Clock - 32 Inches, Black",
+  "shownCategory": "duvar-saati",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.843,
+   0.843,
+   0.025
+  ]
+ },
+ {
+  "id": "B07B8TGC99",
+  "part": "partB-coverage",
+  "pt": "CLOCK",
+  "mappedSlug": "duvar-saati",
+  "name": "Rivet Retro Steel Clock, 12\"H, Copper",
+  "shownCategory": "duvar-saati",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.313,
+   0.313,
+   0.04
+  ]
+ },
+ {
+  "id": "B07QY2XJD6",
+  "part": "partB-coverage",
+  "pt": "SHELF",
+  "mappedSlug": "gardirop",
+  "name": "Movian Arga - Wardrobe",
+  "shownCategory": "gardirop",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.895,
+   0.732,
+   0.396
+  ]
+ },
+ {
+  "id": "B07K89Y3MD",
+  "part": "partB-coverage",
+  "pt": "CABINET",
+  "mappedSlug": "gardirop",
+  "name": "Alveare Home Louisa Locking Jewelry Armoire, Black",
+  "shownCategory": "gardirop",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.444,
+   1.011,
+   0.295
+  ]
+ },
+ {
+  "id": "B07TVYR4SH",
+  "part": "partB-coverage",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "Movian Space Saving Shelf UB-9030 L.Brown/White Iris Ohyama-Meuble de Rangement Petit Espace/Etagere modulable Gain de Place UB-9030-Chêne Clair et Blanc, 30 x 29 x 90 cm, Bois, Beige, 30 cm",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.3,
+   0.9,
+   0.29
+  ]
+ },
+ {
+  "id": "B07YPV3KTC",
+  "part": "partB-coverage",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 550 Square Feet, 12,000 BTU ASHARE / 8000 BTU SACC",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "duvara asılmalık değil bu, yerde hareket eden türden. ",
+  "ext": [
+   0.454,
+   0.7,
+   0.365
+  ]
+ },
+ {
+  "id": "B07N6RT9SM",
+  "part": "partB-coverage",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 450 Square Feet, 12,000 BTU, AC Unit",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bu da duvara asılmalık değil, zeminde duran türden.",
+  "ext": [
+   0.352,
+   0.716,
+   0.369
+  ]
+ },
+ {
+  "id": "B07YPXCY4Q",
+  "part": "partB-coverage",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 700 Square Feet, 13,000 BTU ASHARE / 10,000 BTU SACC",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bu da duvara asılmalık değil, zeminde duran türden.",
+  "ext": [
+   0.478,
+   0.765,
+   0.467
+  ]
+ },
+ {
+  "id": "B075X38PZ7",
+  "part": "partB-coverage",
+  "pt": "TABLE",
+  "mappedSlug": "komodin",
+  "name": "Stone & Beam Newport Nightstand End Table, 22\"W, Toffee Oak",
+  "shownCategory": "komodin",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.586,
+   0.597,
+   0.461
+  ]
+ },
+ {
+  "id": "B07HSMVFKY",
+  "part": "partB-coverage",
+  "pt": "HOME",
+  "mappedSlug": "kutu-sepet",
+  "name": "Rivet Modern Braided Stripe Round Basket Set - Set of 3, Natural",
+  "shownCategory": "kutu-sepet",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.8,
+   0.396,
+   0.363
+  ]
+ },
+ {
+  "id": "B07TX2D4WW",
+  "part": "partB-coverage",
+  "pt": "STORAGE_DRAWER",
+  "mappedSlug": "kutu-sepet",
+  "name": "Marchio Amazon - Movian Cubo portaoggetti modulare in legno MDF con anta, Beige, 34.9 x 29 x 34.4 cm",
+  "shownCategory": "kutu-sepet",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.349,
+   0.344,
+   0.29
+  ]
+ },
+ {
+  "id": "B084HVB15R",
+  "part": "partB-coverage",
+  "pt": "HOME",
+  "mappedSlug": "kutu-sepet",
+  "name": "Rivet Modern Geometric Oval Wire Baskets, Set of 3, 7.25\"H, 6\"H and 5\"H, Silver",
+  "shownCategory": "kutu-sepet",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.246,
+   0.178,
+   0.432
+  ]
+ },
+ {
+  "id": "B07RMJPJM6",
+  "part": "partB-coverage",
+  "pt": "CABINET",
+  "mappedSlug": "lavabo-dolabi",
+  "name": "Amazon Brand - Movian Argenton - Wall-mounted Bathroom Cabinet, 2-Doors 4-Shelves, 30 x 27 x 140 cm, White/Grey",
+  "shownCategory": "lavabo-dolabi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "wall mounted diyor, yani duvara asılı da olabilir zeminde de olabilir. Ama mountable grubnunda olcak.",
+  "ext": [
+   0.3,
+   1.4,
+   0.27
+  ]
+ },
+ {
+  "id": "B07RMJPJMX",
+  "part": "partB-coverage",
+  "pt": "CABINET",
+  "mappedSlug": "lavabo-dolabi",
+  "name": "Marchio Amazon - Movian Argenton - Colonna da bagno, 30 x 27 x 140 cm, colore marrone",
+  "shownCategory": "lavabo-dolabi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "other"
+  ],
+  "note": "bence duvara asılı da olabilir zeminde de olabilir. Ama mountable grubnunda olcak.",
+  "ext": [
+   0.3,
+   1.4,
+   0.27
+  ]
+ },
+ {
+  "id": "B07S4CDHRD",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "lavabo-dolabi",
+  "name": "AmazonBasics 2-Door 2-Drawer Bathroom Storage Cabinet, 60 x 29.6 x 81.5 cm, White/Light Brown Oak-Effect",
+  "shownCategory": "lavabo-dolabi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.6,
+   0.815,
+   0.296
+  ]
+ },
+ {
+  "id": "B073ZSL7Y1",
+  "part": "partB-coverage",
+  "pt": "SOFA",
+  "mappedSlug": "moduler-kanepe",
+  "name": "Rivet Emerly Modern Sectional Sofa, 96\"W, Navy",
+  "shownCategory": "moduler-kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.472,
+   0.988,
+   2.463
+  ]
+ },
+ {
+  "id": "B07B4YVX5Q",
+  "part": "partB-coverage",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "plafonyer",
+  "name": "Stone & Beam Schoolhouse Vanity Fixture With 3 Light Bulbs And Glass Opal Shades - 23.25 x 9.5 x 10 Inches, Matte Black",
+  "shownCategory": "plafonyer",
+  "shownMount": "ceiling",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "tavana monte mi yoksa duvara monte mi?",
+  "ext": [
+   0.587,
+   0.242,
+   0.239
+  ]
+ },
+ {
+  "id": "B07B4W24JT",
+  "part": "partB-coverage",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "plafonyer",
+  "name": "Stone & Beam Schoolhouse Vanity Fixture With 3 Light Bulbs And Clear Glass Shades - 23.25 x 9.5 x 10 Inches, Matte Black",
+  "shownCategory": "plafonyer",
+  "shownMount": "ceiling",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "tavana monte mi yoksa duvara monte mi?",
+  "ext": [
+   0.589,
+   0.242,
+   0.24
+  ]
+ },
+ {
+  "id": "B0828F59QW",
+  "part": "partB-coverage",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "plafonyer",
+  "name": "Ravenna Home 2-Light Semiflush-Mount Ceiling Light with Frosted Glass Shade, 8.3\"H, Dark Bronze",
+  "shownCategory": "plafonyer",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.331,
+   0.212,
+   0.331
+  ]
+ },
+ {
+  "id": "B07HKCJPJ3",
+  "part": "partB-coverage",
+  "pt": "ELECTRIC_FAN",
+  "mappedSlug": "tavan-vantilatoru",
+  "name": "Rivet Modern Remote Control AC Motor Ceiling Flush Mount Fan with 18W LED Light - 52 x 52 x 7.6 Inches, Aged Brass with Maple Finish Blades",
+  "shownCategory": "tavan-vantilatoru",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.416,
+   0.425,
+   1.271
+  ]
+ },
+ {
+  "id": "B082XCMRSM",
+  "part": "partB-coverage",
+  "pt": "ELECTRIC_FAN",
+  "mappedSlug": "tavan-vantilatoru",
+  "name": "Stone & Beam Remote-Controlled 5-Blade Ceiling Fan with Light, 52\" Diameter, Brushed Nickel",
+  "shownCategory": "tavan-vantilatoru",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.321,
+   0.356,
+   1.321
+  ]
+ },
+ {
+  "id": "B082XCPNH5",
+  "part": "partB-coverage",
+  "pt": "ELECTRIC_FAN",
+  "mappedSlug": "tavan-vantilatoru",
+  "name": "Stone & Beam Remote-Controlled 4-Blade Ceiling Fan with Light, 52\" Diameter, Brushed Nickel",
+  "shownCategory": "tavan-vantilatoru",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.321,
+   0.381,
+   1.321
+  ]
+ },
+ {
+  "id": "B07V9RKSGP",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "tv-unitesi",
+  "name": "Marque Amazon - Movian Meuble TV à 1 porte et 1 tiroir, 155 x 40 x 60 cm, Finition effet chêne et vernis bleu pastel",
+  "shownCategory": "tv-unitesi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.55,
+   0.6,
+   0.4
+  ]
+ },
+ {
+  "id": "B005G2WO38",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "tv-unitesi",
+  "name": "Movian Corona TV Cabinet, Solid Pine Wood, 70 x 77.5 x 40 cm",
+  "shownCategory": "tv-unitesi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.851,
+   0.781,
+   0.425
+  ]
+ },
+ {
+  "id": "B07VHNMRY8",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "tv-unitesi",
+  "name": "Movian 2-Door 1-Shelf TV Stand, 176 x 40 x 58 cm, White and Oak Effect",
+  "shownCategory": "tv-unitesi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.76,
+   0.58,
+   0.4
+  ]
+ },
+ {
+  "id": "B07XMV34PX",
+  "part": "partB-coverage",
+  "pt": "ELECTRIC_FAN",
+  "mappedSlug": "vantilator",
+  "name": "AmazonCommercial 18-Inch High Velocity Industrial Fan",
+  "shownCategory": "vantilator",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bu bence yüzey üstü",
+  "ext": [
+   0.555,
+   0.546,
+   0.424
+  ]
+ },
+ {
+  "id": "B07XJB28C7",
+  "part": "partB-coverage",
+  "pt": "ELECTRIC_FAN",
+  "mappedSlug": "vantilator",
+  "name": "AmazonCommercial 6-Inch Table Fan with Power Adapter and USB Cable",
+  "shownCategory": "vantilator",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bu bence yüzey üstü",
+  "ext": [
+   0.209,
+   0.188,
+   0.227
+  ]
+ },
+ {
+  "id": "B07XGQ9QJF",
+  "part": "partB-coverage",
+  "pt": "ELECTRIC_FAN",
+  "mappedSlug": "vantilator",
+  "name": "AmazonCommercial 4-Inch Table Fan with Power Adapter and USB Cable",
+  "shownCategory": "vantilator",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bu bence yüzey üstü",
+  "ext": [
+   0.153,
+   0.152,
+   0.202
+  ]
+ },
+ {
+  "id": "B07QC8CB15",
+  "part": "partB-coverage",
+  "pt": "VASE",
+  "mappedSlug": "vazo-obje",
+  "name": "Stone & Beam Mid-Century Feather Vase, 8.66\"H, Neutral and Gold",
+  "shownCategory": "vazo-obje",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "hem yüzey üstü hem de zemin olabilir.",
+  "ext": [
+   0.172,
+   0.27,
+   0.172
+  ]
+ },
+ {
+  "id": "B07HSK7RLZ",
+  "part": "partB-coverage",
+  "pt": "HOME",
+  "mappedSlug": "vazo-obje",
+  "name": "Stone & Beam Digital Coffee + Tea Decorative Sign - 9.25 x 39 x 1 Inches, Black and White",
+  "shownCategory": "vazo-obje",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "sadece yüzey üstü değil, duvara da asılabilir. ",
+  "ext": [
+   1.001,
+   0.236,
+   0.03
+  ]
+ },
+ {
+  "id": "B075HWX46K",
+  "part": "partB-coverage",
+  "pt": "VASE",
+  "mappedSlug": "vazo-obje",
+  "name": "Stone & Beam Modern Farmhouse Triangle Pattern Stoneware Home Decor Flower Vase - 9 x 6.6 Inches, Ecru White",
+  "shownCategory": "vazo-obje",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "hem yüzey üstü hem de zemin olabilir.",
+  "ext": [
+   0.175,
+   0.23,
+   0.174
+  ]
+ },
+ {
+  "id": "B07B4YC7MT",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "vitrin",
+  "name": "Stone & Beam Katama Slipcover King Headboard, 83\"W, Curious Pearl",
+  "shownCategory": "vitrin",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "yatak başlığı grubu",
+  "ext": [
+   2.119,
+   1.317,
+   2.319
+  ]
+ },
+ {
+  "id": "B07B4YXRGY",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "vitrin",
+  "name": "Stone & Beam Katama Slipcover King Headboard, 83\"W, Curious Charcoal",
+  "shownCategory": "vitrin",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "yatak başlığı grubu",
+  "ext": [
+   1.723,
+   1.33,
+   2.142
+  ]
+ },
+ {
+  "id": "B07B4SCB53",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "vitrin",
+  "name": "Stone & Beam Katama Slipcover Queen Size Headboard, 66\"W, Curious Charcoal",
+  "shownCategory": "vitrin",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "yatak başlığı grubu",
+  "ext": [
+   1.723,
+   1.33,
+   2.142
+  ]
+ },
+ {
+  "id": "B075YLXYY7",
+  "part": "partB-coverage",
+  "pt": "WRITING_BOARD",
+  "mappedSlug": "yazi-tahtasi",
+  "name": "Rivet Mid Century Modern Decorative Dry Erase Wood Framed Memo Board - Dark Gold Frame, 18 x 22 Inch",
+  "shownCategory": "yazi-tahtasi",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.561,
+   0.457,
+   0.029
+  ]
+ },
+ {
+  "id": "B073NZGLT1",
+  "part": "partB-coverage",
+  "pt": "WRITING_BOARD",
+  "mappedSlug": "yazi-tahtasi",
+  "name": "Rivet Modern Next Week Gold Glitter Dry Erase Board, 16\" x 24\"",
+  "shownCategory": "yazi-tahtasi",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.406,
+   0.611,
+   0.026
+  ]
+ },
+ {
+  "id": "B07B78G443",
+  "part": "partB-coverage",
+  "pt": "TABLE",
+  "mappedSlug": "yemek-masasi",
+  "name": "Stone & Beam Jon Casual Farmhouse Expandable Wood Dining Table, 90\"W, Birch",
+  "shownCategory": "yemek-masasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.881,
+   0.768,
+   1.016
+  ]
+ },
+ {
+  "id": "B07HSKB7M9",
+  "part": "partB-coverage",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "yemek-masasi",
+  "name": "Stone & Beam Candice Slipcover Dining Room Kitchen Chair, 30.5\"H, Denim",
+  "shownCategory": "yemek-masasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "berjer ya da armchair",
+  "ext": [
+   0.6,
+   0.771,
+   0.668
+  ]
+ },
+ {
+  "id": "B073P6HGSG",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Photo Print Wall Art of Southwest Desert and Blue Sky Landscape on Wood, 20\" x 16\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.508,
+   0.406,
+   0.013
+  ]
+ },
+ {
+  "id": "B075YLYMJF",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Abstract Blue and Green Ocean Coastal Framed Print Wall Art Decor, 32\"W x 17\"H, Beige Frame",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.812,
+   0.431,
+   0.038
+  ]
+ },
+ {
+  "id": "B075YM2V3Y",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Couple with Red Umbrella Print, Black Frame, 37\" x 47\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.95,
+   1.194,
+   0.053
+  ]
+ },
+ {
+  "id": "B073P1KF8D",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Seagulls Across the Sunset Horizon Canvas Print, 36\" x 24\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.911,
+   0.605,
+   0.037
+  ]
+ },
+ {
+  "id": "B073P5QJ4W",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Tribal Multi-Color Art Print with Oak Hanger, 40\" x 60\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.999,
+   1.533,
+   0.028
+  ]
+ },
+ {
+  "id": "B073P19B2D",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Black and White Eiffel Tower Wall Art Print in Black Frame, 31.75\" x 41.75\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.805,
+   1.062,
+   0.04
+  ]
+ },
+ {
+  "id": "B075YNHLD5",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Modern Hawaiian Waves Print, Wood-Tone Frame, 30\" x 42\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.917,
+   0.626,
+   0.019
+  ]
+ },
+ {
+  "id": "B073P1RD65",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Wooden Dock at The Lake Canvas Print Wall Art, 24\" x 16\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.615,
+   0.41,
+   0.021
+  ]
+ },
+ {
+  "id": "B073P13J9K",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Shades of Grey Watercolor Cityscape Canvas Print Black and White Wall Art, 60\" x 20\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.524,
+   0.509,
+   0.037
+  ]
+ },
+ {
+  "id": "B073NZWZ94",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Be a Little Wild Black and White Word Wall Art in Black Frame, 31.75\" x 41.75\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.806,
+   1.062,
+   0.038
+  ]
+ },
+ {
+  "id": "B073P14BDC",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Modern Pursuit of Happiness Word Art Framed Mirror, Black Frame, 22\" x 32\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.819,
+   0.552,
+   0.015
+  ]
+ },
+ {
+  "id": "B073NZSG11",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Stone & Beam Boho Blue and White Print Wall Art, White Frame, 14\" x 14\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.355,
+   0.355,
+   0.027
+  ]
+ },
+ {
+  "id": "B073P12T8C",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Splattered Grey Wolf Canvas Wall Art, Espresso Frame, 31.75\" x 41.75\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.804,
+   1.061,
+   0.039
+  ]
+ },
+ {
+  "id": "B073P1BVBT",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Gold Foil Plam Leaves Print on White Canvas, 24\" x 36\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.61,
+   0.914,
+   0.037
+  ]
+ },
+ {
+  "id": "B073P14C4F",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Canvas Print of Gold Rhinoceros, 24\" x 16\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.609,
+   0.407,
+   0.038
+  ]
+ },
+ {
+  "id": "B073P1WWQS",
+  "part": "partB-coverage",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Rivet Modern Abstract Puppy Black, White and Pink Print Wall Art in Black Frame, 30.5\" x 40.5\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.774,
+   1.027,
+   0.03
+  ]
+ },
+ {
+  "id": "B075V2GSZ2",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Vania Jute Natural Chevron Rug, 4' x 6', Tan, Navy",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.828,
+   0.008,
+   1.219
+  ]
+ },
+ {
+  "id": "B07B4SDX5G",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Modern Geometric Ruuner Rug, 2' 6\" x 8', Blue, Ivory",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.492,
+   0.007,
+   0.503
+  ]
+ },
+ {
+  "id": "B07B4ZXHCS",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Contemporary Striated Jute Rug, 13' x 9' 3\", Oatmeal",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.778,
+   0.053,
+   2.873
+  ]
+ },
+ {
+  "id": "B072JC6WSD",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Traditional Regal Adornment Rug, 8' x 10', Orange",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.067,
+   0.005,
+   2.454
+  ]
+ },
+ {
+  "id": "B07HSN877K",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Polypropylene Runner Rug, 2' 2\" x 7' 6\", Grey, Orange, Multicolor",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.283,
+   0.016,
+   0.66
+  ]
+ },
+ {
+  "id": "B07HSHPHW2",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Wool Area Rug, 5 x 8 Foot, Grey, White",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.442,
+   0.01,
+   1.546
+  ]
+ },
+ {
+  "id": "B07QB8JPXM",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Contemporary Floral Medallion Wool Rug, 2'6\" x 8', Blue on Blue",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.448,
+   0.012,
+   0.769
+  ]
+ },
+ {
+  "id": "B072PX31T8",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Contemporary Speckle Wool Area Rug, 4 x 6 Foot, Chestnut",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.84,
+   0.013,
+   1.225
+  ]
+ },
+ {
+  "id": "B07HSMN691",
+  "part": "partB-coverage",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Stone & Beam Southwestern Transitional Area Rug, 4 x 6 Foot, Multi",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.847,
+   0.014,
+   1.195
+  ]
+ },
+ {
+  "id": "B07YPV3KSY",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 450 Square Feet, 10,000 BTU ASHARE / 6000 BTU SACC",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "zemin",
+  "ext": [
+   0.454,
+   0.7,
+   0.365
+  ]
+ },
+ {
+  "id": "B07N6RTLP7",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 300 Square Feet, 8,000 BTU, AC Unit",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "zemin",
+  "ext": [
+   0.304,
+   0.606,
+   0.349
+  ]
+ },
+ {
+  "id": "B07YPV7SN6",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Heat Pump - Cools 550 Square Feet, 13,000 BTU ASHARE / 10,000 BTU SACC",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "zemin",
+  "ext": [
+   0.478,
+   0.765,
+   0.467
+  ]
+ },
+ {
+  "id": "B07Y2B3ZXV",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Window-Mounted Air Conditioner with Remote - Cools 550 Square Feet, 12000 BTU, Energy Star",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.503,
+   0.388,
+   0.546
+  ]
+ },
+ {
+  "id": "B07N6Q9JB1",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 550 square feet, 14,000 BTU",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "zemin",
+  "ext": [
+   0.449,
+   0.786,
+   0.414
+  ]
+ },
+ {
+  "id": "B07Y2BTPJ3",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonCommercial Window-Mounted Air Conditioner with Remote - Cools 1500 Square Feet, 25000 BTU, Energy Star",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.673,
+   0.472,
+   0.673
+  ]
+ },
+ {
+  "id": "B07Y2CND3Q",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Window-Mounted Air Conditioner with Remote - Cools 250 Square Feet, 6000 BTU, Energy Star, Energy Star",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.48,
+   0.369,
+   0.4
+  ]
+ },
+ {
+  "id": "B07N6PKKWJ",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonBasics Portable Air Conditioner with Remote - Cools 400 Square Feet, 10,000 BTU",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [],
+  "note": "zemin",
+  "ext": [
+   0.352,
+   0.716,
+   0.369
+  ]
+ },
+ {
+  "id": "B07Y2B738L",
+  "part": "partC-edge",
+  "pt": "AIR_CONDITIONER",
+  "mappedSlug": "klima",
+  "name": "AmazonCommercial Window-Mounted Air Conditioner with Remote - Cools 1000 Square Feet, 18000 BTU, Energy Star",
+  "shownCategory": "klima",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.645,
+   0.455,
+   0.599
+  ]
+ },
+ {
+  "id": "B07HSK72CN",
+  "part": "partC-edge",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "bar-arabasi",
+  "name": "Stone & Beam Rustic Serving Bar Cart with Wheels, 22.83\"W, Black, Natural and Dark Metal",
+  "shownCategory": "bar-arabasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.583,
+   0.857,
+   0.339
+  ]
+ },
+ {
+  "id": "B071H75K71",
+  "part": "partC-edge",
+  "pt": "BED_FRAME",
+  "mappedSlug": "yatak",
+  "name": "Amazon Brand - Movian Aveyron Single Bed Frame, 195 x 100 x 80cm, Grey",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.998,
+   0.805,
+   1.963
+  ]
+ },
+ {
+  "id": "B07TZRJSGN",
+  "part": "partC-edge",
+  "pt": "STOOL_SEATING",
+  "mappedSlug": "tabure",
+  "name": "Stone & Beam Sophia Modern Swivel Kitchen Counter Height Stool, 39.4\"H, Chalk",
+  "shownCategory": "tabure",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.446,
+   1.015,
+   0.543
+  ]
+ },
+ {
+  "id": "B082VMDG18",
+  "part": "partC-edge",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Brooke Contemporary Mid-Century Modern Tufted Velvet Sofa Couch, 82\"W, Teal",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.087,
+   0.789,
+   0.867
+  ]
+ },
+ {
+  "id": "B082VL7BQ1",
+  "part": "partC-edge",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Westview Extra-Deep Down-Filled Leather Accent Chair, 43.3\"W, Dark Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.106,
+   0.807,
+   1.08
+  ]
+ },
+ {
+  "id": "B07QJ2232V",
+  "part": "partC-edge",
+  "pt": "HEADBOARD",
+  "mappedSlug": "yatak-basligi",
+  "name": "Ravenna Home Haraden Modern Curved-Top Queen Bed Headboard with Nailhead Trim, 62\"W, Blue",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.61,
+   1.169,
+   1.872
+  ]
+ },
+ {
+  "id": "B07PBZL4BX",
+  "part": "partC-edge",
+  "pt": "SOFA",
+  "mappedSlug": "koltuk",
+  "name": "Stone & Beam Kristin Mid-Century Wood-Framed Sleeper Armchair, 55.5\"W, Azure",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.41,
+   0.953,
+   0.94
+  ]
+ },
+ {
+  "id": "B075ZHP9V7",
+  "part": "partC-edge",
+  "pt": "CHAIR",
+  "mappedSlug": "calisma-koltugu",
+  "name": "Stone & Beam Nailhead Swivel Office Chair with Wheels, 28.4\"W, Fawn",
+  "shownCategory": "calisma-koltugu",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.645,
+   1.01,
+   0.696
+  ]
+ },
+ {
+  "id": "B082VN4F4K",
+  "part": "partC-edge",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Rivet Brooke Contemporary Mid-Century Modern Tufted Velvet Sofa Couch, 82\"W, Emerald",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.087,
+   0.789,
+   0.867
+  ]
+ },
+ {
+  "id": "B07B4SCPNM",
+  "part": "partC-edge",
+  "pt": "HEADBOARD",
+  "mappedSlug": "yatak-basligi",
+  "name": "Stone & Beam Bridgewater Scalloped Queen Headboard, 71\"W, Spinnsol Iron",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.831,
+   1.297,
+   2.181
+  ]
+ },
+ {
+  "id": "B07VQSWMXP",
+  "part": "partC-edge",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Movian Ribe - Divano a 3 posti, 92 x 200 x 85 cm (Lu x La x A), grigio/blu",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.0,
+   0.87,
+   0.92
+  ]
+ },
+ {
+  "id": "B07SGZNFWT",
+  "part": "partC-edge",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Marque Amazon - Alkove Elvas - Grand module repose-pieds pour canapé modulaire, 93 x 93 cm, Turquoise",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.93,
+   0.33,
+   0.93
+  ]
+ },
+ {
+  "id": "B078JLC1L8",
+  "part": "partC-edge",
+  "pt": "PLANTER",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "Rivet Modern Concrete Indoor Outdoor Planter Pot With Painted Accents - 5 Inch, Grey and White",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "bitkiye girer.",
+  "ext": [
+   0.142,
+   0.149,
+   0.142
+  ]
+ },
+ {
+  "id": "B088HBRF7Y",
+  "part": "partC-edge",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "AmazonBasics Rounded Corner Shelves - 17-Inch, Espresso, 2-Pack",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "unsure",
+  "problems": [],
+  "note": "herhalde duvara asılıyodur bu",
+  "ext": [
+   0.31,
+   0.05,
+   0.31
+  ]
+ },
+ {
+  "id": "B0825D3547",
+  "part": "partC-edge",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "duvar-aplik",
+  "name": "Rivet Mid-Century Modern Wall Sconce with Novelty Bulb, 5.25\"H, Matte Black",
+  "shownCategory": "duvar-aplik",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.059,
+   0.128,
+   0.106
+  ]
+ },
+ {
+  "id": "B07HSF53Y3",
+  "part": "partC-edge",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Polyester Area Rug, 1' 8\" x 2' 10\", Silver, Grey, White",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.639,
+   0.006,
+   0.548
+  ]
+ },
+ {
+  "id": "B07ZT3QBG3",
+  "part": "partC-edge",
+  "pt": "OUTDOOR_LIVING",
+  "mappedSlug": "bahce-mobilyasi",
+  "name": "AmazonBasics Outdoor Patio Garden 3-pc Wicker Rattan Sectional Sofa Lounge Set with Cushions and Ottoman (Grey)",
+  "shownCategory": "bahce-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "bahçe mobilyasını da alt kategorilere ayırmak lazım",
+  "ext": [
+   2.192,
+   0.766,
+   1.662
+  ]
+ },
+ {
+  "id": "B07BWMSLWY",
+  "part": "partC-edge",
+  "pt": "CHAIR",
+  "mappedSlug": "sandalye",
+  "name": "Stone & Beam Andover Leather Left-Facing Sofa-Chaise Sectional, 126\"W, Charcoal",
+  "shownCategory": "sandalye",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "kanepe. Hatta büyük ihtimal modüler bu",
+  "ext": [
+   2.593,
+   0.923,
+   3.46
+  ]
+ },
+ {
+  "id": "B07B4Z2WDQ",
+  "part": "partC-edge",
+  "pt": "STORAGE_BOX",
+  "mappedSlug": "kutu-sepet",
+  "name": "Stone & Beam Bishop Modern Wood Dresser, 64\" W, Weathered Oak",
+  "shownCategory": "kutu-sepet",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "cabinet bence",
+  "ext": [
+   1.628,
+   0.889,
+   0.483
+  ]
+ },
+ {
+  "id": "B07B4WKLLW",
+  "part": "partC-edge",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Rivet Contemporary Striated Jute Rug, 13' x 9' 3\", Seafoam",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   4.078,
+   0.052,
+   2.802
+  ]
+ },
+ {
+  "id": "B075HXHKVF",
+  "part": "partC-edge",
+  "pt": "STORAGE_BOX",
+  "mappedSlug": "kutu-sepet",
+  "name": "Stone & Beam Stoneware Round Decorative Jewelry Box - 3.75 x 4.75 Inches, Sage",
+  "shownCategory": "kutu-sepet",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "bu belki yüzeye de konuyodur.",
+  "ext": [
+   0.123,
+   0.1,
+   0.123
+  ]
+ },
+ {
+  "id": "B07124WCSF",
+  "part": "flag-sheet",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Cheyanne Modern Living Room Accent Arm Chair, 30.7\"W, Denim",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.756,
+   0.916,
+   0.879
+  ]
+ },
+ {
+  "id": "B0713T6W1C",
+  "part": "flag-sheet",
+  "pt": "HOME",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Rivet Beveled Metal Mirror, 24\"H, Iron Finish",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.61,
+   0.61,
+   0.032
+  ]
+ },
+ {
+  "id": "B071J7Q3JM",
+  "part": "flag-sheet",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Modern Tufted Leather Loveseat Sofa Couch, 78.7\"W, Cognac",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.979,
+   0.877,
+   1.042
+  ]
+ },
+ {
+  "id": "B071W5VCVB",
+  "part": "flag-sheet",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Oversized Tufted Accent Arm Chair, 50\"W, Navy",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.405,
+   0.878,
+   1.032
+  ]
+ },
+ {
+  "id": "B0723H8JNN",
+  "part": "flag-sheet",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Loveseat Sofa Couch, 78.7\"W, Hemp",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.988,
+   0.835,
+   1.069
+  ]
+ },
+ {
+  "id": "B0723H8JNR",
+  "part": "flag-sheet",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Oversized Tufted Accent Arm Chair, 50\"W, Hemp",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.405,
+   0.878,
+   1.034
+  ]
+ },
+ {
+  "id": "B07263589M",
+  "part": "flag-sheet",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Loveseat Sofa Couch, 78.7\"W, Navy",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.988,
+   0.833,
+   1.082
+  ]
+ },
+ {
+  "id": "B072M1W7Z2",
+  "part": "flag-sheet",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Cheyanne Living Room Accent Chair, 31\"W, Marshmallow",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.756,
+   0.916,
+   0.879
+  ]
+ },
+ {
+  "id": "B072Q1BNCD",
+  "part": "flag-sheet",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Sofa Couch, 92.9\"W, Navy",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.335,
+   0.836,
+   1.046
+  ]
+ },
+ {
+  "id": "B072Q1BNCQ",
+  "part": "flag-sheet",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Leather Accent Chair, 50\"W, Cognac",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.405,
+   0.878,
+   1.033
+  ]
+ },
+ {
+  "id": "B073P2MNHW",
+  "part": "flag-sheet",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Remache 5 brazos latón y mármol Arc lámpara, 89\" de alto, con bombillas",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bu kadar uzun bir ürün yüzeye konmaz bence. Zeminde durması gerekir. 2.4 m bir üründen bahsediyoruz.",
+  "ext": [
+   1.405,
+   2.423,
+   0.361
+  ]
+ },
+ {
+  "id": "B073WGMTB8",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Rivet Rotating Metal Hanging Wall Mirror, 18.25 Inch Height, Gold Finish",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.47,
+   0.468,
+   0.045
+  ]
+ },
+ {
+  "id": "B073WGMTCB",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Rivet Modern Metal Lattice-Work Round Hanging Wall Mirror, 18 Inch Height, Gold Finish",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.454,
+   0.454,
+   0.043
+  ]
+ },
+ {
+  "id": "B073WGMTCC",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Stone & Beam Industrial Hexagonal Floating Metal Wall Mirror, 13\"H, Black",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.38,
+   0.334,
+   0.119
+  ]
+ },
+ {
+  "id": "B073WGQBPV",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Rivet Modern Metal Lattice-Work Octagonal Hanging Wall Mirror 22.25 Inch Height, Gold Finish",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.417,
+   0.566,
+   0.042
+  ]
+ },
+ {
+  "id": "B073WGSN2W",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Stone & Beam Industrial Square Floating Metal Wall Mirror, 12 Inch Height, Black",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.306,
+   0.303,
+   0.107
+  ]
+ },
+ {
+  "id": "B073WH17GT",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Rivet Modern Metal Lattice-Work Square Hanging Wall Mirror, 16.25 Inch Height, Gold Finish",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.416,
+   0.414,
+   0.046
+  ]
+ },
+ {
+  "id": "B075X2XZDD",
+  "part": "flag-sheet",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Iluminación moderna Stone & Beam, Lámpara de pie, Cepillado inoxidable",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bence bu da 1.2 m olmasından dolayı zemine konuluyodur.",
+  "ext": [
+   0.222,
+   1.25,
+   0.421
+  ]
+ },
+ {
+  "id": "B075Z8THYY",
+  "part": "flag-sheet",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "Amazon Brand – Stone & Beam Bateman Casual Rustic Wood Bedroom Dresser, 55 Inch Wide, Brown",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "yatak değil cabinet bu.",
+  "ext": [
+   1.387,
+   0.892,
+   0.438
+  ]
+ },
+ {
+  "id": "B077HZ23BG",
+  "part": "flag-sheet",
+  "pt": "DESK",
+  "mappedSlug": "calisma-masasi",
+  "name": "Amazon Brand - Movian Constance - 3-Door Shoe Cabinet/Cupboard/Organizer, 75 x 25 x 128cm, Black & White Paris Print",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "cabinet.",
+  "ext": [
+   0.75,
+   1.28,
+   0.25
+  ]
+ },
+ {
+  "id": "B07B4SC7DG",
+  "part": "flag-sheet",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "Rivet A8910 Chest of Drawers",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "cabinet olcak.",
+  "ext": [
+   0.966,
+   1.243,
+   0.48
+  ]
+ },
+ {
+  "id": "B07B4Z9PL9",
+  "part": "flag-sheet",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Stone & Beam Lámpara de pie moderna para sala de estar con luz LED integrada – 9 x 16 x 49 pulgadas, color negro mate",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "zemine konmalı.",
+  "ext": [
+   0.219,
+   1.23,
+   0.418
+  ]
+ },
+ {
+  "id": "B07B7DKRW4",
+  "part": "flag-sheet",
+  "pt": "DESK",
+  "mappedSlug": "calisma-masasi",
+  "name": "Amazon Brand – Stone & Beam Anne Farmhouse French Wood Desk, 62\"W, Blue",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "bence bu çalışma masası değil, table diyebiliriz. çekmeceleri de var. En mantıklısı table demek. Desk diyor ama çalışma masası derse de bir şey diyemem.",
+  "ext": [
+   1.289,
+   0.861,
+   0.63
+  ]
+ },
+ {
+  "id": "B07B8NBQWM",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand – Rivet Modern Glass Mirror, 30\"H, Clear",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.445,
+   0.611,
+   0.058
+  ]
+ },
+ {
+  "id": "B07CF7B5S2",
+  "part": "flag-sheet",
+  "pt": "PLANTER",
+  "mappedSlug": "bitki",
+  "name": "Amazon Brand – Rivet Mid-Century Ceramic Planter with Stand, 14\"H, White",
+  "shownCategory": "bitki",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.263,
+   0.362,
+   0.267
+  ]
+ },
+ {
+  "id": "B07HSG85ZR",
+  "part": "flag-sheet",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "kitaplik",
+  "name": "Amazon Brand – Stone & Beam Arlington Contemporary Bookcase, 31.49\"W, Wood and Dark Metal",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.149,
+   0.712,
+   0.391
+  ]
+ },
+ {
+  "id": "B07K54LSM8",
+  "part": "flag-sheet",
+  "pt": "LAMP",
+  "mappedSlug": "masa-lambasi",
+  "name": "Umi. by Amazon - Lámpara de pie, pantalla de tela, trípode, 152,4 cm, blanco",
+  "shownCategory": "masa-lambasi",
+  "shownMount": "surface",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "zemine konur.",
+  "ext": [
+   0.716,
+   1.524,
+   0.724
+  ]
+ },
+ {
+  "id": "B07K7K4CRV",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand - Alkove Hayes Solid Wood 2-Door 1-Drawer Storage Cabinet with 2-Shelves, Wild Oak",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "problem",
+  "problems": [
+   "category",
+   "mount"
+  ],
+  "note": "bu bir cabinet, duvara asılı da olmaz. Zeminde durmalı.",
+  "ext": [
+   0.8,
+   1.0,
+   0.4
+  ]
+ },
+ {
+  "id": "B07P9BC146",
+  "part": "flag-sheet",
+  "pt": "HEADBOARD",
+  "mappedSlug": "yatak-basligi",
+  "name": "AmazonBasics Functional Bookcase Storage Headboard - Queen, Cappuccino",
+  "shownCategory": "yatak-basligi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.671,
+   1.092,
+   0.279
+  ]
+ },
+ {
+  "id": "B07QTKCH2J",
+  "part": "flag-sheet",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "Marchio Amazon - Movian Arga - Guardaroba, 123/160 x 50 x 182 cm (L x P x A), struttura in colore bianco con tenda tonalità talpa",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "gardırop olcak, bu gardrobe'un özelliği perde taşıması.",
+  "ext": [
+   1.6,
+   1.82,
+   0.5
+  ]
+ },
+ {
+  "id": "B07QZ77FGN",
+  "part": "flag-sheet",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "Marchio Amazon - Movian Arga - Guardaroba, 123/160 x 50 x 182 cm (L x P x A), struttura in colore bianco con tenda grigio scuro",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "gardırop olcak, bu gardrobe'un özelliği perde taşıması.",
+  "ext": [
+   1.6,
+   1.81,
+   0.5
+  ]
+ },
+ {
+  "id": "B07R3TYDHT",
+  "part": "flag-sheet",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Marchio Amazon - Movian Scutari - Divano letto a 3 posti, 182 x 83 x 81 cm, colore caffè",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.82,
+   0.81,
+   1.038
+  ]
+ },
+ {
+  "id": "B084HV148L",
+  "part": "flag-sheet",
+  "pt": "HOME_MIRROR",
+  "mappedSlug": "ayna",
+  "name": "Amazon Brand - Rivet Modern Round Cutout Hanging Mirror, 22.25\" Diameter, Gold",
+  "shownCategory": "ayna",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.565,
+   0.565,
+   0.032
+  ]
+ },
+ {
+  "id": "B0853VQ4BN",
+  "part": "flag-sheet",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Ruzanna Nailhead Leather Glider, 33.5\"W, Marseille Coffee",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.85,
+   0.79,
+   0.87
+  ]
+ },
+ {
+  "id": "B07B4N11P7",
+  "part": "sibling-smoke",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "moduler-kanepe",
+  "name": "Amazon Brand – Stone & Beam Andover Slipcover Right-Facing Sofa-Chaise Sectional, 126\"W, Spa-Colored Fabric",
+  "shownCategory": "moduler-kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.177,
+   0.867,
+   1.622
+  ]
+ },
+ {
+  "id": "B07B4WKMB1",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Brand – Rivet Contemporary Striated Jute Area Rug, 5' 9\" x 3' 9\", Oatmeal",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.792,
+   0.021,
+   1.154
+  ]
+ },
+ {
+  "id": "B07B8P1JCT",
+  "part": "sibling-smoke",
+  "pt": "SHELF",
+  "mappedSlug": "kitaplik",
+  "name": "Amazon Brand – Rivet Modern Metal Shelf, 24\"W, Black",
+  "shownCategory": "kitaplik",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "bence duvara asılıyodur bu.",
+  "ext": [
+   0.605,
+   0.053,
+   0.102
+  ]
+ },
+ {
+  "id": "B07HSHRZWT",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Brand – Stone & Beam Modern Jute Area Rug, 4 x 6 Foot, Nuetral Multicolor",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.021,
+   0.027,
+   1.224
+  ]
+ },
+ {
+  "id": "B07N2Z2WQV",
+  "part": "sibling-smoke",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "AmazonBasics Classic Faux Leather Extra Padded Recliner Chair - Black",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.855,
+   0.992,
+   0.919
+  ]
+ },
+ {
+  "id": "B07DBGHSN7",
+  "part": "sibling-smoke",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Amazon Brand – Ravenna Home Anne Marie Small Curved Leg Shelf Storage Side End Table, 20\"W, White",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.502,
+   0.438,
+   0.451
+  ]
+ },
+ {
+  "id": "B07Q9CTQ2S",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Basics Modern Plush Moroccan Trellis Shag Area Rug - 8x10 (7'10\" x 9'10\"), Beige",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.0,
+   0.026,
+   2.399
+  ]
+ },
+ {
+  "id": "B07Y33F9KX",
+  "part": "sibling-smoke",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "puf",
+  "name": "AmazonBasics Plastic Stackable Kids Chairs, Black Horse, 2-Pack",
+  "shownCategory": "puf",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "çocuk mobilyası kategorisi altında chair",
+  "ext": [
+   0.429,
+   0.612,
+   0.8
+  ]
+ },
+ {
+  "id": "B075X2WNRP",
+  "part": "sibling-smoke",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand – Rivet Aiden Tufted Mid-Century Leather Bench Seat Sofa, Without Side Pillows, 74\"W, Cognac",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.92,
+   0.825,
+   0.924
+  ]
+ },
+ {
+  "id": "B07HZ48ZRY",
+  "part": "sibling-smoke",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Rivet Goodwin Modern Living Room Accent Chair, 32.3\"W x 35.8\"H, Light Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.858,
+   0.957,
+   0.899
+  ]
+ },
+ {
+  "id": "B07B4Z98R6",
+  "part": "sibling-smoke",
+  "pt": "LIGHT_FIXTURE",
+  "mappedSlug": "avize-sarkit",
+  "name": "Amazon Brand – Rivet Mid-Century Modern Glass Globe Ceiling Pendant Chandelier With 6 Light Bulbs - 40.5 x 14 x 6.75 Inches, 6-48 Inch Cord, Matte Black",
+  "shownCategory": "avize-sarkit",
+  "shownMount": "ceiling",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.778,
+   0.362,
+   0.434
+  ]
+ },
+ {
+  "id": "B07XZKQP1Y",
+  "part": "sibling-smoke",
+  "pt": "CHAIR",
+  "mappedSlug": "cocuk-mobilyasi",
+  "name": "AmazonBasics Kids Folding Moon Indoor Papasan Chair for Children - Solid Blue",
+  "shownCategory": "cocuk-mobilyasi",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.52,
+   0.478,
+   0.465
+  ]
+ },
+ {
+  "id": "B07Q9TF1NT",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Basics Modern Plush High-Pile Shag Area Rug - 5x8 (4'11\" x 7'8\"), Grey",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.352,
+   0.025,
+   1.501
+  ]
+ },
+ {
+  "id": "B07TS826VC",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Basics - 8'X10' Plush Diamond Trellis Shag Rug, Ivory",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   3.047,
+   0.029,
+   2.438
+  ]
+ },
+ {
+  "id": "B07G2FRRFX",
+  "part": "sibling-smoke",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "ROSSINI LOUNGE 2 SEATER MAXI",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.901,
+   0.772,
+   0.9
+  ]
+ },
+ {
+  "id": "B07B4ZBPJC",
+  "part": "sibling-smoke",
+  "pt": "BED",
+  "mappedSlug": "yatak",
+  "name": "Amazon Brand – Stone & Beam Tisbury Nailhead Trim King Bed, 84\"W, Classic Cream",
+  "shownCategory": "yatak",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.712,
+   1.443,
+   2.365
+  ]
+ },
+ {
+  "id": "B08DW4FPM7",
+  "part": "sibling-smoke",
+  "pt": "HOME_FURNITURE_AND_DECOR",
+  "mappedSlug": "calisma-masasi",
+  "name": "AmazonBasics Multipurpose Rolling Cart, Desk Extender - Black",
+  "shownCategory": "calisma-masasi",
+  "shownMount": "floor",
+  "decision": "unsure",
+  "problems": [],
+  "note": "bunun kategorisine emin olamadım. raf olabilir.",
+  "ext": [
+   0.521,
+   0.762,
+   0.52
+  ]
+ },
+ {
+  "id": "B07QGG524M",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Brand – Stone & Beam Contemporary Floral Medallion Wool Area Rug, 4' x 6', Blue on Blue",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.829,
+   0.01,
+   1.219
+  ]
+ },
+ {
+  "id": "B082QCY5SV",
+  "part": "sibling-smoke",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Rivet New Luna Upholstered Crescent Mid-Century Accent Chair with Tapered Legs, 31.5\"W, Teal",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.781,
+   0.933,
+   0.888
+  ]
+ },
+ {
+  "id": "B07MBFDJWL",
+  "part": "sibling-smoke",
+  "pt": "TABLE",
+  "mappedSlug": "sehpa",
+  "name": "Amazon Brand – Ravenna Home Traditional Solid Pine End Table, 15.75\"W, Black Finish",
+  "shownCategory": "sehpa",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "category"
+  ],
+  "note": "table diyelim.",
+  "ext": [
+   1.184,
+   0.735,
+   0.459
+  ]
+ },
+ {
+  "id": "B07GG34GWD",
+  "part": "sibling-smoke",
+  "pt": "TABLE",
+  "mappedSlug": "komodin",
+  "name": "Amazon Brand - Movian Kolva 2-Drawer Bedside Table, 47 x 45 x 38 cm, Light Brown Oak-Effect/White",
+  "shownCategory": "komodin",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.442,
+   0.461,
+   0.325
+  ]
+ },
+ {
+  "id": "B07B4YHFYC",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Brand – Rivet Modern Geometric Runner Rug, 2' 6\" x 8', Yellow",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   2.438,
+   0.01,
+   0.775
+  ]
+ },
+ {
+  "id": "B072FVHS93",
+  "part": "sibling-smoke",
+  "pt": "SOFA",
+  "mappedSlug": "kanepe",
+  "name": "Amazon Brand – Rivet Midtown Contemporary Upholstered Loveseat Sofa, 68.5\"W, Cream",
+  "shownCategory": "kanepe",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.776,
+   0.836,
+   0.97
+  ]
+ },
+ {
+  "id": "B073P67KP2",
+  "part": "sibling-smoke",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Amazon Brand – Rivet American Forest Map Wall Art Print in White Wood Frame, 20\" x 20\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.509,
+   0.509,
+   0.04
+  ]
+ },
+ {
+  "id": "B07DBH52YB",
+  "part": "sibling-smoke",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Ravenna Home Eddison Modern Slope Accent Chair, 32\"W, Light Grey",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.689,
+   0.886,
+   0.806
+  ]
+ },
+ {
+  "id": "B07JQTGKS7",
+  "part": "sibling-smoke",
+  "pt": "CHAIR",
+  "mappedSlug": "koltuk",
+  "name": "Amazon Brand – Stone & Beam Nevaeh Contemporary Swivel Chair, Fabric, 31\"W, Stone",
+  "shownCategory": "koltuk",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   0.732,
+   0.993,
+   0.879
+  ]
+ },
+ {
+  "id": "B07QB8K19Z",
+  "part": "sibling-smoke",
+  "pt": "RUG",
+  "mappedSlug": "hali",
+  "name": "Amazon Brand – Rivet Handtufted Diamond-Patterned Cotton and Wool Area Rug, 4' x 6', Cream with Orange and Blue",
+  "shownCategory": "hali",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.829,
+   0.016,
+   1.219
+  ]
+ },
+ {
+  "id": "B07GFL6W6N",
+  "part": "sibling-smoke",
+  "pt": "DRESSER",
+  "mappedSlug": "sifonyer",
+  "name": "Amazon Brand - Movian Kolva Chest of 6 Drawers, 40 x 160 x 76.5cm, Dark Grey/White",
+  "shownCategory": "sifonyer",
+  "shownMount": "floor",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.535,
+   0.79,
+   0.333
+  ]
+ },
+ {
+  "id": "B073P5XJKL",
+  "part": "sibling-smoke",
+  "pt": "WALL_ART",
+  "mappedSlug": "tablo",
+  "name": "Amazon Brand – Rivet 9-Piece Southwest Bison Desert Mural Wall Art on Wood, 48\" x 48\"",
+  "shownCategory": "tablo",
+  "shownMount": "wall",
+  "decision": "ok",
+  "problems": [],
+  "note": "",
+  "ext": [
+   1.221,
+   1.218,
+   0.019
+  ]
+ },
+ {
+  "id": "B07JLZJFVL",
+  "part": "sibling-smoke",
+  "pt": "PILLOW",
+  "mappedSlug": "kirlent",
+  "name": "Amazon Brand – Rivet Mid-Century Graphic Throw Pillow - 17 x 17 Inch, Blue / Red",
+  "shownCategory": "kirlent",
+  "shownMount": "floor",
+  "decision": "problem",
+  "problems": [
+   "mount"
+  ],
+  "note": "yüzey üstü durmalı.",
+  "ext": [
+   0.42,
+   0.41,
+   0.18
+  ]
+ }
+]
