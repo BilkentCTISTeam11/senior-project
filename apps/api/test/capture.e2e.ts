@@ -422,6 +422,24 @@ describe('normalized room capture', () => {
     // room never adopts it: the server generates every id.
     const withClientId = await capture(user.accessToken, { ...body, openings: [{ ...body.openings[0], id: 'client' }], consent: true }).expect(201);
     expect(withClientId.body.document.openings.map((o: { id: string }) => o.id)).not.toContain('client');
+    // Neither the document nor the opening rows ever keep it.
+    const stored = await t.prisma.roomOpening.findMany({ where: { roomId: withClientId.body.id } });
+    expect(stored.map((o) => o.id)).not.toContain('client');
+    expect(stored).toHaveLength(1);
+  });
+  it('never adopts the id of an existing opening, not even one of the same user', async () => {
+    const user = await premium();
+    const first = await capture(user.accessToken, { ...input(), consent: true }).expect(201);
+    const existingId: string = first.body.document.openings[0].id;
+    const second = await capture(user.accessToken, {
+      ...input(),
+      openings: [{ ...input().openings[0], id: existingId }],
+    }).expect(201);
+    const newId: string = second.body.document.openings[0].id;
+    expect(newId).not.toBe(existingId);
+    expect((await t.prisma.roomOpening.findMany({ where: { roomId: second.body.id } })).map((o) => o.id)).toEqual([newId]);
+    // The first room still owns its opening.
+    expect((await t.prisma.roomOpening.findUniqueOrThrow({ where: { id: existingId } })).roomId).toBe(first.body.id);
   });
   it('retains the quota error and rolls back consent on a quota failure', async () => {
     const user = await premium();
