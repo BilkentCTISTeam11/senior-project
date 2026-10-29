@@ -92,6 +92,9 @@ type LayoutResult = {
   unplaced: Array<{itemId: string; reason: UnplacedReason; issueCodes: string[]}>;
   validation: ValidationResult;
   unreachableOpeningIds: string[];
+  // INVALID_INPUT caused by relations: which request/relation each failure belongs to (else []).
+  relationErrors: Array<{ code: string; itemId: string | null;
+    requestIndex: number | null; relationIndex: number | null }>;
   litFixtureItemIds: string[];
   unlitFixtureItemIds: string[];
 };
@@ -101,6 +104,10 @@ type LayoutResult = {
 `ANCHOR_NOT_ALLOWED`, `FIXED_ITEM`, `DEPENDENCY_UNPLACED`, `DEPENDENCY_CYCLE`,
 `NO_SUPPORT`, `NO_WINDOW`, `NO_WALL`, `NO_FIT`, `BLOCKED`, `WALKWAY_BLOCKED`,
 `SEARCH_LIMIT`, `BASELINE_BLOCKED`. Do not return raw model prompts or errors as reason strings.
+A relation error is attributed to the request that caused it: that request gets the specific reason
+(`NO_WINDOW`, `NO_SUPPORT` or `INVALID_RELATION`) and its own codes, every other request gets
+`INVALID_RELATION` with code `RELATION_NOT_EVALUATED`; document-level problems (count, zone outside
+the room) have `itemId`/indexes `null` and fail every request.
 Require all input dimensions finite and positive, all request ids unique, valid positive asset
 versions, and trusted allowed anchors; the caller constructs products with `productDimsOf`.
 Do not mutate any map, room, scene, array or nested object passed to this function.
@@ -123,7 +130,7 @@ const Relation = z.object({
   against: z.object({ wallIndex: WallIndex }).strict().optional(),
   centeredOn: Target.optional(),
   facing: ItemId.optional(),
-  beside: z.object({ itemId: ItemId, side: z.enum(['left', 'right']),
+  beside: z.object({ itemId: ItemId, side: z.enum(['left', 'right']), // viewer-in-front, see below
     gapM: z.number().min(0).max(2).default(0.15) }).strict().optional(),
   under: z.array(ItemId).min(1).max(12).optional(),
   onWindow: ItemId.optional(),
@@ -149,6 +156,14 @@ anchor and a trusted supporting host; `above` requires CEILING; `under` requires
 conflicting positional operators (`beside`, `under`, `onWindow`, `above`, `onSurface`) on one item;
 `facing`, `zone` and compatible `centeredOn` are additional preferences. Do not silently coerce a
 product's anchor to satisfy a relation.
+
+`beside.side` is defined **from the viewer standing in front of the target item and looking at it**
+(not from the point of view of someone using the item). An item's front is local +Z (`rotationY` 0), so
+`right` is the target's local +X and, in world XZ with `rotationY = a`, the direction `(cos a, -sin a)`;
+`left` is the opposite. Worked values for a target at (2, 2), width 1.0, a 0.5 wide neighbour and
+`gapM` 0.1 (centre offset 0.85): `rotationY` 0 gives right (2.85, 2), left (1.15, 2); `rotationY` PI/2
+gives right (2, 1.15), left (2, 2.85). The convention is in the JSDoc and `.describe()` of the schema
+and is tested against these hand-computed coordinates (`solve.test.ts`, "beside left/right").
 
 `onSurface`, `above`, `beside` and `under` establish placement dependencies. Position-centering on an
 item also depends on that item. `facing` is a soft orientation preference: resolve immediately when
@@ -186,14 +201,26 @@ mutual-facing dependency cycle. Hard cycles yield `DEPENDENCY_CYCLE` for their m
    precede guests/rugs/pendants even when their area is smaller. Bound input to 64 requests and
    64 polygon vertices. Bound each item's candidate checks to 512 and the whole solve to 32,768.
    Exceeding bounds produces a typed input/search result; never an unbounded Cartesian search.
+   Budgets (revised after the AI-03 review): the per-item 512 and total 32,768 limits count **fully
+   validated** trials only. Candidate *generation* has its own bound (16,384 tuples per request) and a
+   cheap exact pre-filter (room boundary, solid overlap and captured overlap for FLOOR candidates)
+   rejects most candidates without a validation. A third bound, `LAYOUT_LIMITS.cost` (items squared
+   per validation, plus raster size for a trial that adds a floor obstacle), is a wall-clock proxy for
+   the whole solve. Hitting any of them while the generator still had candidates is `SEARCH_LIMIT`;
+   exhausting the generator is `NO_FIT` (only geometric collisions seen), `WALKWAY_BLOCKED` or `BLOCKED`.
 4. Generate candidates deterministically. Wall samples: centre, relation-projected points and
    0.20 m increments along usable wall extent. Floor samples: zone/room centre, relation-derived
    points and 0.25 m grid cells inside the floor, with quarter-turn rotations plus requested
    relation-facing angles. Deduplicate quantized position/rotation tuples before validation.
+   Floor samples are centred on the preferred point (the zone centre when a zone is named), visit
+   zone cells first and then the whole floor in order of distance from that point, and try the two
+   footprint-distinct quarter turns everywhere before the half-turn mirrors.
    Use `footprintOf`, not listing size alone, to handle WALL rotation conventions.
    - FLOOR against wall: build near-wall OBB candidates and apply `snapFootprintToWalls`, passing
      opening collision context and structure faces. Floor Y uses `floorElevationAt`.
-   - WALL: use the requested wall, or `nearestMountWall` when unspecified, then `wallMountPoint`
+   - WALL: use the requested wall; when unspecified try every wall (the `nearestMountWall` choice
+     first, or the wall whose normal best points at a `facing` target, then by distance and index),
+     skipping walls shorter than the item, then `wallMountPoint`
      and `defaultWallMountHeight`. Keep `wallIndex`; do not rely on stored rotation for WALL facing.
    - SURFACE: resolve `onSurface`, call `surfaceSpot`, set `parentItemId=hostId`, and validate
      against all already accepted guests. If its returned spot is occupied, sample bounded host
@@ -210,14 +237,21 @@ mutual-facing dependency cycle. Hard cycles yield `DEPENDENCY_CYCLE` for their m
    openings on the selected wall as spans and converting its start offset to a centre. It is not
    an obstacle solver. Full item, door and structure checks still decide acceptance. Do not create
    or relocate openings in this task.
-5. For every trial, build a proposed scene and call `validateScene` with walkway enabled and width
-   0.60 m. Discard any candidate with a BLOCK. Additionally reject newly introduced door-swing,
+5. For every trial, build a proposed scene and call `validateScene` with width 0.60 m. Baseline and
+   final results use the validator's own walkway search; per-candidate trials use the same obstacle
+   rule through a shared cached raster (`createWalkwayGrid` in `walkway.ts`), and skip it entirely when
+   the candidate is not a non-rug FLOOR item (it cannot change reachability of an already reachable
+   scene). Discard any candidate with a BLOCK. Additionally reject newly introduced door-swing,
    door-clearance, solid overlap, captured-obstacle overlap and walkway warnings; BLOCK-free alone
    is insufficient. Preserve the validator's allowed table/chair and rug overlap exceptions.
    Explicit `walkwayClearance` must return `[]` using the validator's obstacle rules (non-rug floor
    items, effective captured floor obstacles and structures). Do not treat elevated guests or rugs
-   as floor obstacles. No candidate may newly collide with a fixed manual item.
-6. Rank surviving candidates by a fixed lexicographic score: hard relation satisfaction first;
+   as floor obstacles. No candidate may newly collide with a fixed manual item. A baseline warning is tolerated only while
+   every item it names is still the untouched original object: a requested item that is moved (or any
+   newly placed item) must be warning-free, even if the same pair or door strip warned before the move.
+6. Candidates arrive best-first. Rank surviving candidates by a fixed lexicographic score; a perfect
+   score (zero relation residual, facing error and clearance deficit) is taken immediately, otherwise
+   at most 8 admissible alternatives are compared before the best is taken: hard relation satisfaction first;
    then normalized wall/centering/zone/beside/above/under residual; facing angular error; clearance
    preference up to 0.15 m from neighbours; then sample index. Positional relations required for
    support/window mounting are hard; aesthetic centering/facing are soft. Select the lowest score,

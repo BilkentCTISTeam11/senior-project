@@ -1,0 +1,217 @@
+import { z } from 'zod';
+import { footprintInsidePolygon } from '../geometry';
+import { validatePolygon } from '../polygon';
+import { productKind } from '../validation';
+import type { LayoutInput } from './types';
+
+const ItemId = z.string().min(1).max(128);
+const WallIndex = z.number().int().nonnegative();
+const Target = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('wall'), wallIndex: WallIndex }).strict(),
+  z.object({ type: z.literal('item'), itemId: ItemId }).strict(),
+  z.object({ type: z.literal('zone'), zoneId: ItemId }).strict(),
+]);
+const Relation = z
+  .object({
+    item: ItemId,
+    against: z.object({ wallIndex: WallIndex }).strict().optional(),
+    centeredOn: Target.optional(),
+    facing: ItemId.optional(),
+    /**
+     * Place this item next to `itemId`, flush along the target's own width axis, `gapM` metres apart.
+     *
+     * Left/right convention (fixed, not model-defined): the side is seen by a viewer standing in
+     * front of the target and looking at it, i.e. `right` is the viewer's right hand. The item's front
+     * is +Z in its local frame (rotationY 0), local +X is the viewer's right, so `right` is the target's
+     * local +X side and `left` its local -X side. In world XZ with rotationY = a, `right` is the
+     * direction (cos a, -sin a). The occupant of a bed whose head is at the back wall sees the
+     * opposite hand, so say "left/right as seen from the front of the item".
+     */
+    beside: z
+      .object({
+        itemId: ItemId,
+        side: z
+          .enum(['left', 'right'])
+          .describe(
+            "Seen by a viewer in front of the target looking at it (right = target's local +X, rotationY 0 gives world +X; rotationY PI/2 gives world -Z).",
+          ),
+        gapM: z.number().min(0).max(2).default(0.15),
+      })
+      .strict()
+      .optional(),
+    under: z.array(ItemId).min(1).max(12).optional(),
+    onWindow: ItemId.optional(),
+    above: ItemId.optional(),
+    onSurface: ItemId.optional(),
+    zone: ItemId.optional(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (
+      [r.beside, r.under, r.onWindow, r.above, r.onSurface].filter((v) => v !== undefined).length >
+      1
+    )
+      ctx.addIssue({ code: 'custom', message: 'Conflicting positional operators.' });
+    if (
+      r.against &&
+      r.centeredOn?.type === 'wall' &&
+      r.against.wallIndex !== r.centeredOn.wallIndex
+    )
+      ctx.addIssue({ code: 'custom', message: 'Conflicting walls.' });
+    if (itemReferences(r).includes(r.item))
+      ctx.addIssue({ code: 'custom', message: 'Self reference.' });
+  });
+
+export const LayoutRelationsSchema = z
+  .object({
+    zones: z
+      .array(
+        z
+          .object({
+            id: ItemId,
+            polygon: z
+              .array(z.tuple([z.number().finite(), z.number().finite()]))
+              .min(3)
+              .max(16),
+          })
+          .strict(),
+      )
+      .max(12)
+      .default([]),
+    items: z.array(Relation).max(64),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    for (const [key, entries] of [
+      ['zones', value.zones.map((v) => v.id)],
+      ['items', value.items.map((v) => v.item)],
+    ] as const)
+      if (new Set(entries).size !== entries.length)
+        ctx.addIssue({ code: 'custom', path: [key], message: 'Duplicate id.' });
+    value.zones.forEach((zone, index) => {
+      if (validatePolygon(zone.polygon).length)
+        ctx.addIssue({ code: 'custom', path: ['zones', index], message: 'Invalid zone polygon.' });
+    });
+  });
+
+export type LayoutRelation = z.infer<typeof Relation>;
+export type LayoutRelations = z.infer<typeof LayoutRelationsSchema>;
+
+export function dependenciesOf(r: LayoutRelation): string[] {
+  return [
+    ...new Set(
+      [
+        r.onSurface,
+        r.above,
+        r.beside?.itemId,
+        ...(r.under ?? []),
+        r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined,
+      ].filter((id): id is string => id !== undefined),
+    ),
+  ];
+}
+
+export function itemReferences(
+  r: Omit<LayoutRelation, 'beside'> & { beside?: { itemId: string } },
+): string[] {
+  return [
+    r.onSurface,
+    r.above,
+    r.beside?.itemId,
+    r.facing,
+    ...(r.under ?? []),
+    r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined,
+  ].filter((id): id is string => id !== undefined);
+}
+
+/**
+ * One failed cross reference. `itemId`/`requestIndex` identify the request whose relation caused it,
+ * or are `null` for document-level problems that cannot be attributed to one request (for example a
+ * wrong relation count or a zone outside the room).
+ */
+export interface LayoutRelationError {
+  code: string;
+  itemId: string | null;
+  /** Index into `LayoutInput.requests`, or null when not attributable. */
+  requestIndex: number | null;
+  /** Index into `relations.items`, or null when not attributable. */
+  relationIndex: number | null;
+}
+
+/** Codes only, sorted and unique; kept for callers that do not need attribution. */
+export function validateLayoutRelations(input: LayoutInput, relations: LayoutRelations): string[] {
+  return [...new Set(layoutRelationErrors(input, relations).map((e) => e.code))].sort();
+}
+
+/** Cross references require trusted room/catalogue context; no plan shorthand is expanded. */
+export function layoutRelationErrors(
+  input: LayoutInput,
+  relations: LayoutRelations,
+): LayoutRelationError[] {
+  const errors: LayoutRelationError[] = [];
+  const requestIndexes = new Map(input.requests.map((r, index) => [r.itemId, index]));
+  let at: { itemId: string | null; requestIndex: number | null; relationIndex: number | null } = {
+    itemId: null,
+    requestIndex: null,
+    relationIndex: null,
+  };
+  const report = (code: string) => errors.push({ code, ...at });
+  const requests = new Map(input.requests.map((r) => [r.itemId, r]));
+  const existing = new Map(input.scene.items.map((i) => [i.id, i]));
+  const zones = new Set(relations.zones.map((z) => z.id));
+  const validWall = (index: number) => index < input.room.floorPolygon.length;
+  if (relations.items.length !== requests.size) report('RELATION_COUNT');
+  for (const zone of relations.zones)
+    if (!footprintInsidePolygon(zone.polygon, input.room.floorPolygon)) report('ZONE_OUTSIDE');
+  for (const [relationIndex, r] of relations.items.entries()) {
+    const request = requests.get(r.item);
+    at = { itemId: r.item, requestIndex: requestIndexes.get(r.item) ?? null, relationIndex };
+    if (!request) {
+      report('UNKNOWN_REQUEST');
+      continue;
+    }
+    for (const id of itemReferences(r))
+      if (!requests.has(id) && !existing.has(id)) report('UNKNOWN_ITEM');
+    if (r.against && !validWall(r.against.wallIndex)) report('UNKNOWN_WALL');
+    if (r.centeredOn?.type === 'wall' && !validWall(r.centeredOn.wallIndex)) report('UNKNOWN_WALL');
+    if (r.zone && !zones.has(r.zone)) report('UNKNOWN_ZONE');
+    if (r.centeredOn?.type === 'zone' && !zones.has(r.centeredOn.zoneId)) report('UNKNOWN_ZONE');
+    if (r.onWindow) {
+      if (!input.room.openings.some((o) => o.id === r.onWindow && o.type === 'WINDOW'))
+        report('NO_WINDOW');
+      if (
+        request.anchor !== 'WALL' ||
+        input.products.get(request.productId)?.categorySlug !== 'perde'
+      )
+        report('WINDOW_ANCHOR');
+    }
+    if (r.onSurface) {
+      if (request.anchor !== 'SURFACE') report('SURFACE_ANCHOR');
+      const host = requests.get(r.onSurface) ?? existing.get(r.onSurface);
+      const dims = host && input.products.get(host.productId);
+      const guestDims = input.products.get(request.productId);
+      const saved = existing.get(r.item);
+      const compatibleSaved =
+        saved?.productId === request.productId &&
+        saved.parentItemId === r.onSurface &&
+        existing.get(r.onSurface)?.productId === host?.productId;
+      if (
+        host &&
+        dims &&
+        (!['FLOOR', 'WALL'].includes(host.anchor) ||
+          (!compatibleSaved &&
+            (guestDims?.resolvedRecessDepth ? !dims.acceptsRecessed : !dims.carriesItems)))
+      )
+        report('NO_SUPPORT');
+    } else if (request.anchor === 'SURFACE') report('NO_SUPPORT');
+    if (r.above && request.anchor !== 'CEILING') report('CEILING_ANCHOR');
+    const dims = input.products.get(request.productId);
+    if (
+      r.under &&
+      dims &&
+      (request.anchor !== 'FLOOR' || productKind(dims, request.anchor) !== 'rug')
+    )
+      report('RUG_REQUIRED');
+  }
+  return errors;
+}

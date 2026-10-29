@@ -1,0 +1,62 @@
+import type { AnchorType, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { DeviceTier, FixtureDims } from '../lighting';
+import type { ProductDims, ValidationResult } from '../validation';
+import type { LayoutRelationError } from './relations';
+
+export interface LayoutRequest {
+  itemId: string;
+  productId: string;
+  variantId: string | null;
+  assetVersion: number;
+  anchor: AnchorType;
+}
+
+export interface LayoutInput {
+  room: RoomDocument;
+  scene: SceneDocument;
+  products: ReadonlyMap<string, ProductDims>;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+  requests: LayoutRequest[];
+  relations: unknown;
+  allowMoveManual?: boolean;
+  deviceTier?: DeviceTier;
+}
+
+export type UnplacedReason =
+  | 'INVALID_RELATION'
+  | 'UNKNOWN_PRODUCT'
+  | 'ANCHOR_NOT_ALLOWED'
+  | 'FIXED_ITEM'
+  | 'DEPENDENCY_UNPLACED'
+  | 'DEPENDENCY_CYCLE'
+  | 'NO_SUPPORT'
+  | 'NO_WINDOW'
+  | 'NO_WALL'
+  | 'NO_FIT'
+  | 'BLOCKED'
+  | 'WALKWAY_BLOCKED'
+  | 'SEARCH_LIMIT'
+  | 'BASELINE_BLOCKED';
+
+export interface LayoutResult {
+  status: 'COMPLETE' | 'PARTIAL' | 'INVALID_INPUT' | 'BASELINE_BLOCKED';
+  scene: SceneDocument;
+  placed: PlacedItem[];
+  unplaced: Array<{ itemId: string; reason: UnplacedReason; issueCodes: string[] }>;
+  validation: ValidationResult;
+  unreachableOpeningIds: string[];
+  /** Attributed relation failures when `status` is INVALID_INPUT because of the relations; else empty. */
+  relationErrors: LayoutRelationError[];
+  litFixtureItemIds: string[];
+  unlitFixtureItemIds: string[];
+}
+
+/** Fixed limits are part of the public deterministic contract, not caller overrides. */
+export const LAYOUT_LIMITS = Object.freeze({
+  requests: 64,
+  vertices: 64,
+  perItem: 512,
+  total: 32_768,
+  /** Wall-clock proxy for the whole solve; see `solveLayout` (about 1 unit per microsecond). */
+  cost: 3_000_000,
+});

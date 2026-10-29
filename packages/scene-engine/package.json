@@ -24,7 +24,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@keyif/scene-schema": "workspace:*"
+    "@keyif/scene-schema": "workspace:*",
+    "zod": "4.6.1"
   },
   "devDependencies": {
     "tsup": "8.5.1",
