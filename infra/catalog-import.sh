@@ -147,6 +147,8 @@ prepare_rehearsal() {
     || die "r2_readonly_token_invalid: $RO_TOKEN_FILE must define R2_RO_ACCESS_KEY_ID and R2_RO_SECRET_ACCESS_KEY"
   # The file must hold a DIFFERENT key than the read-write one of the env file: a copy of that token under the read-only name would defeat the barrier.
   rw_access="$(sed -n 's/^S3_ACCESS_KEY_ID=//p' "$env_file" | head -n 1)"
+  # An env file may quote the value ("..." or '...'): strip one pair so the comparison sees the key itself.
+  if [[ "$rw_access" =~ ^\"(.*)\"$ || "$rw_access" =~ ^\'(.*)\'$ ]]; then rw_access="${BASH_REMATCH[1]}"; fi
   [[ -z "$rw_access" || "$rw_access" != "$access" ]] || die "r2_readonly_token_is_readwrite: $RO_TOKEN_FILE holds the access key of $env_file; create a read-only token"
   export DATABASE_URL="$rehearsal_url" S3_ACCESS_KEY_ID="$access" S3_SECRET_ACCESS_KEY="$secret"
 }
@@ -167,6 +169,8 @@ api_image_check() {
 }
 
 main() {
+  # Before the first docker or git call: a leftover project, daemon or context selection must not steer any of them (the project is the compose file's `keyif-prod`).
+  unset COMPOSE_PROJECT_NAME DOCKER_HOST DOCKER_CONTEXT
   local mode="${1:-}"
   [[ -n "$mode" && "$mode" != -h && "$mode" != --help ]] || usage
   shift
@@ -334,8 +338,7 @@ main() {
     die "$env_file has a '\$' in a value the importer reads; compose interpolation would truncate it"
   fi
   unset DATABASE_URL S3_ENDPOINT S3_REGION S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_FORCE_PATH_STYLE \
-    ASSET_PUBLIC_URL CATALOG_IMPORT_LIVE CATALOG_IMPORT_REHEARSAL COMPOSE_PROFILES GIT_SHA \
-    COMPOSE_PROJECT_NAME DOCKER_HOST DOCKER_CONTEXT
+    ASSET_PUBLIC_URL CATALOG_IMPORT_LIVE CATALOG_IMPORT_REHEARSAL COMPOSE_PROFILES GIT_SHA
   local compose=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file "$env_file")
   local profile=live live_switch=(-e CATALOG_IMPORT_LIVE=1)
   if [[ "$rehearsal" -eq 1 ]]; then

@@ -758,3 +758,5 @@ a reference (favorite, design, inquiry) is retained and reported (exit 3). R2 ob
   CREATE work.
 - **`deactivate --wave` on a wave with no batch yet** throws the latch (so an `apply` is refused with `bulk_halted` until `reactivate --wave`) and reports 0 batches.
   `rollback --wave` and `reactivate --wave` on a wave with nothing to act on are `no_matching_batches`.
+- **Read-only modes (`plan`, `report`, `snapshot`), live or rehearsal, run only from a checkout whose HEAD is on `origin/main`**, because they receive the live Postgres role (the wrapper itself enforces main for writes only).
+- **If the canary chunk has no CREATE work (for example all CONFLICT), the wave cannot continue:** every further chunk needs a committed canary batch. Resolve the conflicts, then `plan` again.

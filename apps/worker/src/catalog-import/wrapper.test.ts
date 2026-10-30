@@ -35,6 +35,7 @@ let answer: { status: number; body: string } = { status: 200, body: '{}' };
 
 const dockerStub = `#!/usr/bin/env bash
 # stub docker: image / container questions are answered from the environment; \`compose ... exec\` runs the real node snippet
+if [[ -n "\${COMPOSE_PROJECT_NAME:-}\${DOCKER_HOST:-}\${DOCKER_CONTEXT:-}" ]]; then echo "LEAK: $*" >> "$STUB_LEAK"; fi
 case "$1" in
   run) echo "OFFLINE: $*" >> "$STUB_LOG"; exit 0 ;;
   image) case "$*" in *"{{.Id}}"*) echo "sha256:image-id" ;; *) echo "\${STUB_REVISION:-abc123def456}" ;; esac; exit 0 ;;
@@ -96,6 +97,7 @@ function wrapper(args: string[], env: Record<string, string> = {}) {
   const log = join(root, 'run.log');
   rmSync(log, { force: true });
   rmSync(join(root, 'env.log'), { force: true });
+  rmSync(join(root, 'leak.log'), { force: true });
   return new Promise<{ code: number | null; err: string; ran: string }>((resolve) => {
     const child = spawn('bash', [join(root, 'infra', 'catalog-import.sh'), ...args], {
       env: {
@@ -103,6 +105,7 @@ function wrapper(args: string[], env: Record<string, string> = {}) {
         HOME: root,
         STUB_LOG: log,
         STUB_ENVLOG: join(root, 'env.log'),
+        STUB_LEAK: join(root, 'leak.log'),
         STUB_PORT: String(port),
         ...env,
       },
@@ -765,6 +768,14 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
       expect(r.err).not.toContain(RO_ID);
       expect(r.err).not.toContain('read-write-secret-value');
       expect(r.ran).toBe('');
+      // the env file may quote the value
+      for (const quoted of [`"${RO_ID}"`, `'${RO_ID}'`]) {
+        writeFileSync(file, `${original}S3_ACCESS_KEY_ID=${quoted}\n`);
+        const q = await reh('plan', ['--scratch', sc()]);
+        expect(q.code, quoted).toBe(1);
+        expect(q.err, quoted).toMatch(/r2_readonly_token_is_readwrite/);
+        expect(q.err).not.toContain(RO_ID);
+      }
       // a different read-write key is the normal case
       writeFileSync(file, `${original}S3_ACCESS_KEY_ID=DIFFERENTRWKEY12345\n`);
       expect((await reh('plan', ['--scratch', sc()])).code).toBe(0);
@@ -797,16 +808,31 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
     putToken();
   });
 
-  it("clears leftover project and docker selection variables so the compose project is the file's", async () => {
+  it('clears leftover project and docker selection variables before the first docker call', async () => {
     putToken();
-    const r = await wrapper(['plan', '--kind', 'bulk', '--scratch', sc()], {
+    const leftovers = {
       COMPOSE_PROJECT_NAME: 'other',
       DOCKER_HOST: 'tcp://elsewhere:2375',
       DOCKER_CONTEXT: 'remote',
-    });
-    expect(r.code, r.err).toBe(0);
-    const env = readFileSync(join(root, 'env.log'), 'utf8');
-    expect(env).not.toMatch(/COMPOSE_PROJECT_NAME|DOCKER_HOST|DOCKER_CONTEXT/);
+    };
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    // a database mode (image inspect, compose ps and run), an offline run (image inspect, docker run) and the offline self-check
+    for (const args of [
+      ['plan', '--kind', 'bulk', '--scratch', sc()],
+      ['verify', '--kind', 'bulk', '--scratch', sc()],
+      ['self-check'],
+    ]) {
+      const r = await wrapper(args, leftovers);
+      expect(r.code, `${args.join(' ')}: ${r.err}`).toBe(0);
+      expect(existsSync(join(root, 'leak.log')), `${args.join(' ')} leaked into docker`).toBe(
+        false,
+      );
+      if (args[0] === 'plan') {
+        expect(readFileSync(join(root, 'env.log'), 'utf8')).not.toMatch(
+          /COMPOSE_PROJECT_NAME|DOCKER_HOST|DOCKER_CONTEXT/,
+        );
+      }
+    }
   });
 
   it('a normal live run keeps the read-write settings of .env.production and never sees the rehearsal switch', async () => {
