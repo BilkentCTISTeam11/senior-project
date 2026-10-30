@@ -1,7 +1,7 @@
 import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
-import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf } from '@keyif/scene-engine';
+import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
@@ -960,15 +960,17 @@ describe('repair', () => {
     expect(skipped.warnings.some((w) => w.code === 'REPAIR_SKIPPED')).toBe(true);
   });
 
-  it('AI-07 E9a: observe.layout fires once per proposal, after the repair, with the solve the proposal used; a throwing observer fails nothing', async () => {
-    const base = { brief: () => manySofas, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), ...crowded() };
+  describe('AI-07 E9a observe.layout', () => {
     const failing = (req: Parameters<Responder>[0]) => (JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { failing: { alias: string }[] }).failing.map((f) => f.alias);
-    const run = async (observe: (c: LayoutCapture) => void) => {
+    const run = async (observe: (c: LayoutCapture) => void, responders: Partial<Record<string, Responder>> = {}) => {
       const world = new World();
       const usage = new FakeUsage();
-      const ai = new FakeAi(usage, { ...base, 'layout-repair': (req) => ({ relations: failing(req).map((a) => ({ item: a })) }) });
-      const solves: number[] = [];
-      const layout: LayoutRunner = { run: async (input) => { solves.push(input.requests.length); return inlineLayoutRunner.run(input); } };
+      const ai = new FakeAi(usage, {
+        brief: () => manySofas, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), ...crowded(),
+        'layout-repair': (req) => ({ relations: failing(req).map((a) => ({ item: a })) }), ...responders,
+      });
+      const results: LayoutResult[] = [];
+      const layout: LayoutRunner = { run: async (input) => { const r = await inlineLayoutRunner.run(input); results.push(r); return r; } };
       const pipeline = new ProposalPipeline({
         ai, usage, candidates: world.candidates, products: world.productsPort as never, layout, model: usage.model, catalog: world.catalog, observe: { layout: observe },
       });
@@ -978,19 +980,47 @@ describe('repair', () => {
         roomId: uuid(1), userId: 'u1', designId: uuid(2), baseVersion: 3, operationId: 'prop-0123456789ab', lease, startedAt: Date.now(), mode: 'FULL_ROOM',
         brief: 'x', priceBand: { min: 0, max: 600_000 }, allowMoveManual: false, pinned: [], room: world.room, working: scene, stored: scene, maxNewItems: 15, styles: ['modern'],
       });
-      return { out, solves, ai };
+      return { out, results, ai };
     };
-    const seen: LayoutCapture[] = [];
-    const { out, solves, ai } = await run((c) => seen.push(c));
-    expect(ai.calls.filter((c) => c.feature === 'layout-repair')).toHaveLength(1);
-    expect(solves.length).toBeGreaterThanOrEqual(2);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.result.placed.map((i) => i.id).sort()).toEqual([...out.aiItemIds].sort());
-    expect(seen[0]!.result.search.total).toBeGreaterThan(0);
-    expect(seen[0]!.solveMs).toBeGreaterThanOrEqual(0);
-    expect(seen[0]!.input.requests.map((r) => r.itemId).sort()).toEqual(seen[0]!.result.placed.map((i) => i.id).concat(seen[0]!.result.unplaced.map((u) => u.itemId)).sort());
-    const thrown = await run(() => { throw new Error('observer'); });
-    expect(thrown.out.aiItemIds).toEqual(out.aiItemIds);
+
+    it('fires once per proposal, after a winning repair, with the solve the proposal used; a throwing observer fails nothing', async () => {
+      const seen: LayoutCapture[] = [];
+      const { out, results, ai } = await run((c) => seen.push(c));
+      expect(ai.calls.filter((c) => c.feature === 'layout-repair')).toHaveLength(1);
+      expect(results).toHaveLength(2);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.result).toBe(results[1]);
+      expect(seen[0]!.result.placed.map((i) => i.id).sort()).toEqual([...out.aiItemIds].sort());
+      expect(seen[0]!.result.search.total).toBeGreaterThan(0);
+      expect(seen[0]!.solveMs).toBeGreaterThanOrEqual(0);
+      expect(seen[0]!.input.requests.map((r) => r.itemId).sort()).toEqual(seen[0]!.result.placed.map((i) => i.id).concat(seen[0]!.result.unplaced.map((u) => u.itemId)).sort());
+      const thrown = await run(() => { throw new Error('observer'); });
+      expect(thrown.out.aiItemIds).toEqual(out.aiItemIds);
+    });
+
+    it('captures the first solve when the repair is not better', async () => {
+      const seen: LayoutCapture[] = [];
+      const { out, results } = await run((c) => seen.push(c), { 'layout-repair': () => ({ relations: [] }) });
+      expect(results).toHaveLength(2);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.result).toBe(results[0]);
+      expect(seen[0]!.result.placed.map((i) => i.id).sort()).toEqual([...out.aiItemIds].sort());
+    });
+
+    it('captures the neutralised solve when the relations stay invalid after the repair', async () => {
+      const seen: LayoutCapture[] = [];
+      // Every sofa "under" the next one: valid JSON for the parser, RUG_REQUIRED for the solver, and the repair changes nothing.
+      const under: Responder = (req) => {
+        const items = (JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] }).items;
+        return { relations: items.map((i, k) => (k === 0 ? { item: i.alias, under: [items[1]!.alias] } : { item: i.alias })) };
+      };
+      const { out, results } = await run((c) => seen.push(c), { relations: under, 'layout-repair': () => ({ relations: [] }) });
+      expect(results[0]!.status).toBe('INVALID_INPUT');
+      expect(results).toHaveLength(3);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.result).toBe(results[2]);
+      expect(seen[0]!.result.placed.map((i) => i.id).sort()).toEqual([...out.aiItemIds].sort());
+    });
   });
 
   it('AI-07 E6b: a patch entry trimmed down to { item } leaves the A5 relation in place; one the model sent bare replaces it', async () => {

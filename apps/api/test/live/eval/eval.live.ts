@@ -19,7 +19,7 @@ import { outRoot, runDir } from './out-dir';
 import { FileBriefCache } from './replay-ai';
 import { buildResults, loadBaseline, writeOutputs } from './report';
 import { compareLayout, compareRuns, type RunComparison } from './aggregate';
-import { writeCapture, writeManifest } from './layout-capture';
+import { removeCapture, writeCapture, writeManifest } from './layout-capture';
 import { RENDER_VERSION } from './render-proposal';
 import { runCell, type CellContext } from './run-cell';
 import { CATALOGUE_HASH_KEY, evalRooms, hardProbesHash, loadFixture, roomIdOf, roomSeedProblems, verifyFixtureHash } from './seed-catalogue';
@@ -37,6 +37,7 @@ import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
  * deltas against them (AI-07 E6 non-inferiority against the previous accepted part and against the E6 anchor).
  * AI_EVAL_CAPTURE_LAYOUT=1 (AI-07 E9a) also writes each cell's chosen solve to `out/<runId>/layout-inputs/<cellKey>.json` (atomic)
  * and a `manifest.json` at the end, the corpus of `layout-replay.ts`. It changes nothing a cell does, so it is not in BEHAVIOUR_ENV.
+ * Run the core and the hard capture runs on the same HEAD: the replay refuses to mix manifests of different code states.
  *
  * The mode knob is AI_EVAL_MODE, not MODE: vitest overwrites `process.env.MODE` with `test` before any test file loads.
  * Skipped (never failed) unless RUN_AI_LIVE=1, RUN_AI_EVAL=1 and AI_EVAL_DATABASE_URL are all set; throws at import when CI is set
@@ -166,6 +167,8 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       if (state.done.has(key) || state.aborted) return;
       // The cap is never exceeded: a cell starts only when the pipeline's hard per-proposal ceiling still fits under it.
       if (!mayStartCell(state.spent, plan.cap)) { state.aborted = 'SPEND_CAP'; return; }
+      // A re-run cell (after a resume) must never inherit an earlier capture of its key (review M2).
+      removeCapture(plan.dir, key);
       const out = await runCell(state.ctx!, spec);
       // The capture goes first: a crash before the cell line leaves an orphan the replay ignores, never a cell without its input.
       if (out.layoutCapture) writeCapture(plan.dir, out.layoutCapture);

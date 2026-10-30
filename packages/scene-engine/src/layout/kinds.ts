@@ -100,17 +100,40 @@ export function layoutKinds(
 }
 
 /**
- * When a free-standing item counts as "with its group present" for `floatingRatio` (spec 6.1). An empty list: the item is a
- * group anchor itself (a dining table) or has no group (a plant) and is always exempt. Otherwise another placed FLOOR item of one
- * of these kinds must be in the room. Measurement only (E9a); E9c's group detection does not change it.
+ * Free-standing items with no functional group partner (a dining table is the anchor of its seats, a plant has no group): never
+ * floating in `floatingRatio`. Every other item, free-standing or not, needs a wall, a related item or a group partner nearby.
  */
-export const FREE_STANDING_GROUP: Readonly<Record<string, readonly LayoutKind[]>> = Object.freeze({
-  'yemek-masasi': [],
-  'toplanti-masasi': [],
-  bitki: [],
-  'bahce-mobilyasi': [],
-  sehpa: ['seating'],
-  puf: ['seating', 'table'],
-  'armut-koltuk': ['seating', 'table'],
-  'bar-arabasi': ['seating', 'table'],
-});
+export const FREE_STANDING_ALWAYS: ReadonlySet<string> = new Set([
+  'yemek-masasi',
+  'toplanti-masasi',
+  'bitki',
+  'bahce-mobilyasi',
+]);
+
+type Side = { kinds?: readonly LayoutKind[]; slugs?: readonly string[] };
+/**
+ * The "share a group with" clause of `floatingRatio` (spec 6.1) from the kind tables, symmetric: seats with tables and desks,
+ * nightstands with beds, coffee and side tables (and bar carts) with seating, poufs and armchairs with coffee tables. Measurement
+ * only (E9a); E9c's group detection is a separate solver concern.
+ */
+export const GROUP_PARTNER_RULES: readonly (readonly [Side, Side])[] = Object.freeze([
+  [{ kinds: ['tuckingSeat', 'solidSeat'] }, { kinds: ['table'] }],
+  [{ slugs: ['komodin'] }, { kinds: ['bed'] }],
+  [{ slugs: ['sehpa', 'yan-sehpa', 'bar-arabasi'] }, { kinds: ['seating'] }],
+  [{ slugs: ['puf', 'armut-koltuk', 'koltuk', 'berjer'] }, { slugs: ['sehpa'] }],
+]);
+
+const matches = (side: Side, slug: string, kinds: readonly LayoutKind[]): boolean =>
+  (side.slugs?.includes(slug) ?? false) || (side.kinds?.some((k) => kinds.includes(k)) ?? false);
+
+/** Whether two items are group partners under `GROUP_PARTNER_RULES` (either direction). */
+export function areGroupPartners(
+  a: { slug: string; kinds: readonly LayoutKind[] },
+  b: { slug: string; kinds: readonly LayoutKind[] },
+): boolean {
+  return GROUP_PARTNER_RULES.some(
+    ([x, y]) =>
+      (matches(x, a.slug, a.kinds) && matches(y, b.slug, b.kinds)) ||
+      (matches(y, a.slug, a.kinds) && matches(x, b.slug, b.kinds)),
+  );
+}

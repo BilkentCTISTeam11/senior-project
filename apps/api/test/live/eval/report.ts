@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LAYOUT_LIMITS } from '@keyif/scene-engine';
 import { aggregate, LAYOUT_METRICS, noiseFromRepeats, type Aggregates, type LayoutComparison, type Noise, type RunComparison } from './aggregate';
 import type { CellResult, EvalMode } from './cell-types';
 import type { MergedJudge } from './judge';
@@ -165,8 +166,8 @@ export function renderReport(r: RunResults, expected?: number): string {
     out.push(table(['quantity', 'value'], [
       ['cells with a layout', lay.cells], ['placed / requested', `${lay.placed} / ${lay.requests}`], ['solver unplaced', hist(lay.unplacedHistogram)],
       ['solve ms p50 / p95 / max', `${f(lay.solveMs.p50, 0)} / ${f(lay.solveMs.p95, 0)} / ${f(lay.solveMs.max, 0)}`],
-      ['search cost mean / max (limit 3 000 000)', `${f(lay.search.costMean, 0)} / ${f(lay.search.costMax, 0)}`],
-      ['validations mean / max (limit 32 768)', `${f(lay.search.totalMean, 0)} / ${f(lay.search.totalMax, 0)}`],
+      [`search cost mean / max (limit ${LAYOUT_LIMITS.cost})`, `${f(lay.search.costMean, 0)} / ${f(lay.search.costMax, 0)}`],
+      [`validations mean / max (limit ${LAYOUT_LIMITS.total})`, `${f(lay.search.totalMean, 0)} / ${f(lay.search.totalMax, 0)}`],
     ]), '');
     if (r.layoutComparisons?.length) {
       out.push('### Paired layout deltas (this run - compared run)', '');

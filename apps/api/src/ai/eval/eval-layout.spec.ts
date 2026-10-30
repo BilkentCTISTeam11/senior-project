@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compareLayout, layoutAggregates } from '../../../test/live/eval/aggregate';
 import {
-  deserialiseLayoutInput, LAYOUT_INPUTS_DIR, loadCorpus, MANIFEST_FILE, rebuildCore, renderNamesOf, writeCapture, writeManifest, type LayoutCaptureFile,
+  deserialiseLayoutInput, LAYOUT_INPUTS_DIR, loadCorpus, MANIFEST_FILE, rebuildCore, removeCapture, renderNamesOf, writeCapture, writeManifest,
+  type LayoutCaptureFile,
 } from '../../../test/live/eval/layout-capture';
-import { replayRuns } from '../../../test/live/eval/layout-replay';
+import { gateFailures, replayRuns } from '../../../test/live/eval/layout-replay';
 import { renderProposalText } from '../../../test/live/eval/render-proposal';
 import { buildResults, renderReport } from '../../../test/live/eval/report';
 import { runCell } from '../../../test/live/eval/run-cell';
@@ -106,6 +107,65 @@ describe('AI-07 E9a layout capture (eval only)', () => {
       .toMatchObject({ count: 2, orphans: 1 });
   });
 
+  it('M1: refuses a repeated run, a manifest of another run and a corpus that differs from its manifest; missing captures fail the gate', async () => {
+    const root = tempRoot();
+    const { dir, outputs } = await captureRun(root, 'run-a', ['b01', 'b02']);
+    expect(() => loadCorpus([{ runId: 'run-a', dir }, { runId: 'run-a', dir }])).toThrow(/given twice/);
+    expect(() => loadCorpus([{ runId: 'run-z', dir }])).toThrow(/belongs to run run-a/);
+    // A capture deleted after the manifest was written: the loaded corpus no longer matches it.
+    const second = join(dir, LAYOUT_INPUTS_DIR, `${outputs[1]!.cell.cellKey}.json`);
+    const kept = readFileSync(second);
+    rmSync(second);
+    expect(() => loadCorpus([{ runId: 'run-a', dir }])).toThrow(/has 1 captures .* its manifest 2/);
+    // Re-written manifest: consistent again, but the cell is missing and the gate fails on it.
+    writeManifest(dir, { runId: 'run-a', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' });
+    const summary = replayRuns(['run-a'], {}, { AI_EVAL_OUT: root });
+    expect(summary).toMatchObject({ inputs: 1, identical: 1, missing: 1 });
+    expect(gateFailures(summary, { identical: true })).toEqual(['1 cells report a layout but have no capture']);
+    writeFileSync(second, kept);
+    writeManifest(dir, { runId: 'run-a', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' });
+    expect(gateFailures(replayRuns(['run-a'], {}, { AI_EVAL_OUT: root }), { identical: true })).toEqual([]);
+  });
+
+  it('M2: a stale capture of a re-run cell is removed before the run and never attaches to a cell whose layout differs', async () => {
+    const root = tempRoot();
+    const { dir, outputs } = await captureRun(root, 'run-a', ['b01']);
+    const cell = outputs[0]!.cell;
+    const file = join(dir, LAYOUT_INPUTS_DIR, `${cell.cellKey}.json`);
+    // The resumed run re-ran the cell and it solved differently: its line now disagrees with the old file.
+    writeFileSync(join(dir, 'cells.jsonl'), `${JSON.stringify({ ...cell, layout: { ...cell.layout!, solveMs: cell.layout!.solveMs + 1 } })}\n`);
+    expect(writeManifest(dir, { runId: 'run-a', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' }))
+      .toMatchObject({ count: 0, orphans: 1 });
+    expect(loadCorpus([{ runId: 'run-a', dir }])).toMatchObject({ entries: [], orphans: 1, missing: [cell.cellKey] });
+    removeCapture(dir, cell.cellKey);
+    expect(existsSync(file)).toBe(false);
+    removeCapture(dir, cell.cellKey);
+  });
+
+  it('M5: replay arms report validity and band overrun; a pair with an arm the pipeline would reject is left out of the judge', async () => {
+    const root = tempRoot();
+    const { dir, outputs } = await captureRun(root, 'run-a', ['b01', 'b02']);
+    // Make the captured arm of b01 unshippable by lowering its band below the proposal total.
+    const file = join(dir, LAYOUT_INPUTS_DIR, `${outputs[0]!.cell.cellKey}.json`);
+    const capture = JSON.parse(readFileSync(file, 'utf8')) as LayoutCaptureFile;
+    capture.proposal!.core.band.max = capture.proposal!.core.band.proposalTotal - 1;
+    writeFileSync(file, JSON.stringify(capture));
+    writeManifest(dir, { runId: 'run-a', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' });
+    const out = join(root, 'replay');
+    const summary = replayRuns(['run-a'], { out, render: true }, { AI_EVAL_OUT: root });
+    const row = summary.rows.find((r) => r.briefId === 'b01')!;
+    expect(row.baseline).toMatchObject({ status: 'COMPLETE', ok: true, unreachable: 0, overBand: true, shippable: false });
+    expect(summary.rows.find((r) => r.briefId === 'b02')!.candidate.shippable).toBe(true);
+    expect(summary.unshippable).toEqual({ baseline: 1, candidate: 1, regressed: [] });
+    expect((JSON.parse(readFileSync(join(out, 'judge', 'key.json'), 'utf8')) as { cells: number }).cells).toBe(2);
+    expect(readFileSync(join(out, 'report.md'), 'utf8')).toMatch(/unshippable arms .*baseline 1, candidate 1, regressed 0/);
+    expect(summary.solver.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // A candidate arm rejected where the captured one was shippable fails the gate.
+    expect(gateFailures({ ...summary, unshippable: { ...summary.unshippable, regressed: ['x'] } }, { identical: false })).toEqual([
+      '1 candidate arms the pipeline would reject',
+    ]);
+  });
+
   it('refuses to mix manifests of different code states and captures that do not belong to their manifest', async () => {
     const root = tempRoot();
     const a = await captureRun(root, 'run-a', ['b01']);
@@ -143,7 +203,7 @@ describe('AI-07 E9a layout capture (eval only)', () => {
   });
 
   it('aggregates the layout of live cells and pairs layout metrics by brief, room and repeat', () => {
-    const quality: LayoutQuality = { floorItems: 4, floating: 1, floatingRatio: 0.25, orientationChecked: 2, orientationErrors: 1, relatedItems: 2, nearestRelatedGapM: 0.4, walkwayWidthM: 0.8, densityRatio: 0.3, windowFrontItems: 1 };
+    const quality: LayoutQuality = { floorItems: 4, floating: 1, floatingRatio: 0.25, floatingByCategory: { sehpa: 1 }, orientationChecked: 2, orientationErrors: 1, relatedItems: 2, nearestRelatedGapM: 0.4, walkwayWidthM: 0.8, densityRatio: 0.3, windowFrontItems: 1 };
     const layout = (over: Partial<LayoutQuality> = {}, solveMs = 100) => ({ solveMs, search: { cost: 1000, total: 50 }, requests: 5, placed: 4, unplaced: { NO_FIT: 1 }, quality: { ...quality, ...over } });
     const base = [fakeCell({ briefId: 'b01', layout: layout() }), fakeCell({ briefId: 'b02', layout: layout({ nearestRelatedGapM: null }) }), fakeCell({ briefId: 'b03' })];
     const cand = [

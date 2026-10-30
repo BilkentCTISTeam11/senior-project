@@ -819,6 +819,7 @@ export class ProposalPipeline {
       const again = await solve(neutral, excluded);
       if (again.result.placed.length >= best.result.placed.length) best = again;
     }
+    // `best` is final from here on: nothing below may change its input or result in place (the eval corpus captures them).
     try {
       this.ports.observe?.layout?.({ input: best.solverInput, result: best.result, solveMs: best.solveMs });
     } catch { /* an observer never fails a proposal */ }

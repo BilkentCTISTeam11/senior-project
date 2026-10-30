@@ -9,15 +9,9 @@ import {
 } from '../geometry';
 import { pointInPolygon, wallsOf } from '../polygon';
 import { structureCorners } from '../structures';
-import {
-  CURTAIN_CATEGORIES,
-  footprintOf,
-  isCapturedFloorObstacle,
-  productKind,
-  type ProductDims,
-} from '../validation';
+import { footprintOf, isCapturedFloorObstacle, productKind, type ProductDims } from '../validation';
 import { walkwayClearance } from '../walkway';
-import { FREE_STANDING_GROUP, layoutKinds } from './kinds';
+import { areGroupPartners, FREE_STANDING_ALWAYS, layoutKinds } from './kinds';
 import { itemReferences, LayoutRelationsSchema, type LayoutRelation } from './relations';
 import { angleError } from './scoring';
 import { layoutFloorObstacles } from './solve';
@@ -27,7 +21,7 @@ import type { LayoutInput, LayoutResult } from './types';
 export const QUALITY_LIMITS = Object.freeze({
   /** An item this close to a room wall or a structure face stands against it. */
   wallContactM: 0.12,
-  /** An item this close (edge gap) to an item it has a relation with is not floating. */
+  /** An item this close (edge gap) to an item it has a relation with, or to a group partner, is not floating. */
   relatedGapM: 0.6,
   /** A wall-anchored FLOOR item whose front is further than this off the wall normal is mis-oriented. */
   orientationRad: (10 * Math.PI) / 180,
@@ -50,7 +44,12 @@ export interface LayoutQuality {
   floating: number;
   /** `floating / floorItems`, null without a placed non-rug FLOOR item. */
   floatingRatio: number | null;
-  /** Wall-anchored placed FLOOR items whose orientation was checked. */
+  /** Floating items per category slug (`-` without one), so false positives of the rule are visible in the replay. */
+  floatingByCategory: Record<string, number>;
+  /**
+   * Wall-anchored placed FLOOR items whose orientation was checked. Facing errors (a sofa not facing its TV, chairs not facing
+   * their table) are not measured here; they belong to E9c's `groupCohesion` (review L6).
+   */
   orientationChecked: number;
   orientationErrors: number;
   /** Placed non-rug FLOOR items with a relation edge to another non-rug FLOOR item in the scene. */
@@ -60,6 +59,7 @@ export interface LayoutQuality {
   /** Widest of 0.9/0.8/0.7/0.6 m that keeps every opening reachable; 0 when even 0.6 m does not. */
   walkwayWidthM: number;
   densityRatio: number;
+  /** Non-rug FLOOR furniture taller than the sill within 0.4 m of a window span (window treatments and wall decor never count). */
   windowFrontItems: number;
 }
 
@@ -78,7 +78,9 @@ const isSolidFloor = (item: PlacedItem, products: Dims): boolean => {
 /**
  * Share of the free floor (room polygon minus structures) covered by the union of non-rug FLOOR footprints and captured floor
  * obstacles, on a 10 cm raster. A tucking seat (validator kind `chair`) that overlaps a table counts as part of the table, not
- * twice (spec 5 E9e.1). Measured on a final scene; the pre-solve estimate of E9e builds on it.
+ * twice (spec 5 E9e.1). Measured on a final scene; the pre-solve estimate of E9e builds on it. The tucked chair is dropped
+ * whole, so the part that sticks out of the table is not counted either: a slight under-count to keep in mind when the E9e cap
+ * is calibrated (review L6).
  */
 export function layoutDensity(room: RoomDocument, scene: SceneDocument, products: Dims): number {
   const polygon = room.floorPolygon;
@@ -178,9 +180,15 @@ export function layoutQuality(
   const structures = (room.structures ?? []).map((s) => structureCorners(s));
   const floorItems = result.placed.filter((i) => isSolidFloor(i, products));
   const sceneFloor = scene.items.filter((i) => isSolidFloor(i, products));
+  const groupKey = (i: PlacedItem) => {
+    const d = products.get(i.productId)!;
+    return { slug: d.categorySlug ?? '', kinds: layoutKinds(d, i.anchor) };
+  };
 
-  // floatingRatio and nearestRelatedGapM.
+  // floatingRatio (spec 6.1: near a wall, or within 0.6 m of an item it relates to or shares a group with) and
+  // nearestRelatedGapM (relation edges only, no kind table: S12).
   let floating = 0;
+  const floatingByCategory: Record<string, number> = {};
   const gaps: number[] = [];
   for (const item of floorItems) {
     const own = shapeOf(item);
@@ -194,17 +202,19 @@ export function layoutQuality(
     const nearWall =
       Math.min(...clearanceToWalls(own, polygon)) <= QUALITY_LIMITS.wallContactM ||
       structures.some((s) => polygonDistance(own, s) <= QUALITY_LIMITS.wallContactM);
-    const slug = products.get(item.productId)!.categorySlug ?? '';
-    const group = FREE_STANDING_GROUP[slug];
-    const exempt =
-      group !== undefined &&
-      (group.length === 0 ||
-        sceneFloor.some(
-          (o) =>
-            o.id !== item.id &&
-            layoutKinds(products.get(o.productId)!, o.anchor).some((k) => group.includes(k)),
-        ));
-    if (!nearWall && nearest > QUALITY_LIMITS.relatedGapM && !exempt) floating++;
+    const key = groupKey(item);
+    if (nearWall || nearest <= QUALITY_LIMITS.relatedGapM || FREE_STANDING_ALWAYS.has(key.slug))
+      continue;
+    // The group clause: the nearest group partner (kind tables), not merely one somewhere in the room.
+    const partnerGap = Math.min(
+      Infinity,
+      ...sceneFloor
+        .filter((o) => o.id !== item.id && areGroupPartners(key, groupKey(o)))
+        .map((o) => polygonDistance(own, shapeOf(o))),
+    );
+    if (partnerGap <= QUALITY_LIMITS.relatedGapM) continue;
+    floating++;
+    floatingByCategory[key.slug || '-'] = (floatingByCategory[key.slug || '-'] ?? 0) + 1;
   }
 
   // orientationErrors: a model wall (`against` / `centeredOn wall`), else a wall-hugging or bed kind standing against a wall
@@ -238,7 +248,8 @@ export function layoutQuality(
       errors++;
   }
 
-  // windowFrontItems: non-curtain FLOOR/WALL items overlapping a window's height band within 0.4 m of its span.
+  // windowFrontItems: non-rug FLOOR furniture overlapping a window's height band within 0.4 m of its span (spec 3.3 `windowFront`
+  // is about footprints; a blind, a curtain or a picture on the wall is not "in front of" the window).
   const windows = room.openings.flatMap((o) => {
     const wall = walls[o.wallIndex];
     if (o.type !== 'WINDOW' || !wall) return [];
@@ -259,9 +270,7 @@ export function layoutQuality(
   });
   const windowFrontItems = scene.items.filter((item) => {
     const d = products.get(item.productId);
-    if (!d || (item.anchor !== 'FLOOR' && item.anchor !== 'WALL')) return false;
-    if (CURTAIN_CATEGORIES.has(d.categorySlug ?? '') || productKind(d, item.anchor) === 'rug')
-      return false;
+    if (!d || !isSolidFloor(item, products)) return false;
     return windows.some(
       (w) =>
         item.position.y + d.height > w.bottom + 1e-6 &&
@@ -280,6 +289,9 @@ export function layoutQuality(
     floorItems: floorItems.length,
     floating,
     floatingRatio: floorItems.length ? r4(floating / floorItems.length) : null,
+    floatingByCategory: Object.fromEntries(
+      Object.entries(floatingByCategory).sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
     orientationChecked: checked,
     orientationErrors: errors,
     relatedItems: gaps.length,

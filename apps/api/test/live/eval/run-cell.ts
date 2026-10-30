@@ -104,14 +104,15 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   });
   const recorder = new CandidateRecorder(ctx.candidates);
   const relationsRecorder = new RelationsRecorder();
-  // AI-07 E9a: the chosen solve, kept by reference; measured and serialised only after the cell's latency is taken.
+  // AI-07 E9a: a detached copy of the chosen solve (review L2: a later in-place change of the pipeline's objects cannot reach the
+  // corpus); measured and serialised only after the cell's latency is taken.
   let layoutSeen: LayoutCapture | null = null;
   // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
   const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void; brief(stats: BriefTrimView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
     observe: {
       relations: relationsRecorder.relations, candidates: relationsRecorder.candidates, brief: relationsRecorder.brief,
-      layout: (capture: LayoutCapture) => { layoutSeen = capture; },
+      layout: (capture: LayoutCapture) => { layoutSeen = { input: structuredClone(capture.input), result: structuredClone(capture.result), solveMs: capture.solveMs }; },
     },
   };
   const pipeline = new ProposalPipeline(ports, ctx.options);
