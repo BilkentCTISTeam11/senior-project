@@ -18,6 +18,7 @@ Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 | D5 | Module source | **A Renoda standard module line first.** The user designs with it and sends the same design to several capable vendors for quotes. Vendor-own lines come later. |
 | D6 | Quote reply | **A structured quote card** inside messaging (amount, validity, lead time, site-survey flag, note). No payment, no order. |
 | D7 | Kitchen shapes in v1 | **Straight, L and U** runs on walls. Island and peninsula later. |
+| D9 | Placement quota (2026-10-30) | **One kitchen run counts as one placement**; its modules and slotted appliances are free; run limit 8. Implementation of CV3-01a by Claude implementation agents (no Codex pane in this window). |
 | D8 | Q1–Q9 (§11) | **All recommendations accepted** by the owner ("hepsini onaylıyorum"): 3 vendors per request; capability + il/ilçe matching; reference rates until ≥ 3 vendor rate cards, then a median band; free plan 3 open requests, capability free at launch; appliance supply toggle; legal text before CV3-07/08; ClickUp parent + subtasks; platform vendor row for the Renoda line; stable wall edge ids decided with the roomplan window. |
 
 ## 1. Verified current state (what we build on)

@@ -198,8 +198,8 @@ Worst case: paid plan (200 placements) with 150 captured edits, 60 run-owned ite
 ~250 B. Test that the serialised scene stays under 90 kB of the 100 kB limit; if not, 01a lowers the run-item cap
 or raises the body limit for the design route only, with a reviewed number.
 
-## 9. Owner decision needed before CV3-03
-**Placement quota for kitchens.** The free plan allows 15 placements and every module counts today; one kitchen can
+## 9. Owner decision (2026-10-30): one kitchen run = one placement
+**Placement quota for kitchens — decided: one run counts as one placement.** The free plan allows 15 placements and every module counts today; one kitchen can
 use 20–40 modules. Recommendation: one kitchen run counts as one placement (its modules and slotted appliances are
 free), so a free user can design a full kitchen; run limits (8) still apply.
 
