@@ -1,93 +1,132 @@
 /**
  * CV3-01a Part C guard: a configured module's size lives on the item, so a size read keyed by `productId` (or a
  * `geometricSize` of a product picked for an item) silently uses the template's default size. Every such read must go
- * through `itemDims` / `effectiveProduct` / `itemRootGeometry` (itemDims.ts). This test fails on a NEW product-keyed
- * lookup or `geometricSize` call in the engine or the web editor; the counts below are the reviewed remaining uses. When
- * it fails, route the new read through itemDims.ts, or, for a non-size fact or a catalogue product with no item yet,
- * raise the count here with the reason.
+ * through `itemDims` / `effectiveProduct` / `itemRootGeometry` (itemDims.ts). This test fails on any NEW product-keyed
+ * lookup or `geometricSize` call in the engine, the web editor or the API. The allow-list below names each remaining
+ * line by its text, with the reason it reads no item size. When it fails, route the new read through itemDims.ts, or,
+ * for a non-size fact or a catalogue product with no item yet, add the line here with the reason.
+ *
+ * Recognised lookups: `x[<…productId…>]` (index access, optional chaining and `??` included), `.get(<…productId…>)`,
+ * `.id === <…>.productId` and `productId === <…>.id`. A lookup that is directly the second argument of
+ * `effectiveProduct(item, …)` is sized and exempt; any other lookup on the same line still counts.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const REPO = join(__dirname, '../../..');
-const ROOTS = ['packages/scene-engine/src', 'apps/web/src/editor'];
-/** `products[x.productId]` / `dims.get(x.productId)`; a lookup wrapped in `effectiveProduct(...)` on its line is sized. */
-const KEYED = [/\[[^\][]*\.productId!?\]/g, /\.get\([^()]*\.productId\)/g];
+const ROOTS = ['packages/scene-engine/src', 'apps/web/src/editor', 'apps/api/src'];
+const INDEX = /(?<=[\w$\])])\[[^\][]*\bproductId\b[^\][]*\]/g;
+const KEYED = [INDEX, /\.get\([^()]*\bproductId\b[^()]*\)/g, /\.id === [\w.?!]*\bproductId\b/g, /\bproductId\b === [\w.?!]*\.id\b/g];
 const GEOMETRIC = /\bgeometricSize\(/g;
+/** The text before an index lookup that makes it the second argument of `effectiveProduct(`. */
+const SIZED = /effectiveProduct\(\s*[^,()]+,\s*[\w$.?()]*$/;
 
-/** Reviewed product-keyed lookups that read no size. */
-const KEYED_ALLOWED: Record<string, { count: number; why: string }> = {
-  'packages/scene-engine/src/itemDims.ts': { count: 1, why: 'the resolver itself' },
-  'packages/scene-engine/src/cost.ts': { count: 5, why: 'prices and vendors; configured items are skipped' },
-  'packages/scene-engine/src/recessPlacement.ts': { count: 1, why: 'withRootGeometry; items reach it through itemRootGeometry' },
-  'packages/scene-engine/src/surfaces.ts': { count: 1, why: 'surface material product ids' },
-  'apps/web/src/editor/SurfacePlacementUI.tsx': { count: 1, why: 'host name' },
-  'apps/web/src/editor/capturedAccessibility.tsx': { count: 1, why: 'item name' },
-  'apps/web/src/editor/editor.store.ts': { count: 6, why: 'hostEligible capabilities (3), family swap identity, fixtureType (2)' },
-  'apps/web/src/editor/openings.ts': { count: 1, why: 'door/window finish product' },
-  'apps/web/src/editor/sheets/CostSheet.tsx': { count: 1, why: 'cost line product' },
-  'apps/web/src/editor/sheets/FamilyOptionsSection.tsx': { count: 1, why: 'fetch ids' },
-  'apps/web/src/editor/sheets/StyleSheets.tsx': { count: 5, why: 'fixtureType, names, variants' },
-  'apps/web/src/editor/surfaceProducts.ts': { count: 2, why: 'surface material products' },
-  'apps/web/src/editor/three/SurfacePicker.tsx': { count: 1, why: 'raw store selection, sized with effectiveProduct on the next line' },
-};
-
-/** Reviewed `geometricSize` calls: on an already effective product, or on a catalogue product with no item yet. */
-const GEOMETRIC_ALLOWED: Record<string, { count: number; why: string }> = {
-  'packages/scene-engine/src/geometricSize.ts': { count: 1, why: 'definition' },
-  'packages/scene-engine/src/productDims.ts': { count: 2, why: 'catalogue mappers; items read them through itemDims/itemRootGeometry' },
-  'packages/scene-engine/src/mountRules.ts': { count: 3, why: 'products passed in are effective (pinFixedItems, callers)' },
-  'apps/web/src/editor/FloorPlanView.tsx': { count: 1, why: 'effective product' },
-  'apps/web/src/editor/buildPlacedItem.ts': { count: 1, why: 'a new placement from a catalogue product' },
-  'apps/web/src/editor/editor.store.ts': {
-    count: 14,
-    why: 'effective products (curtains, settle, mount, release, move, anchor, height); new placements (add, bundle, replace, family and captured swaps)',
-  },
-  'apps/web/src/editor/sheets/FamilyOptionsSection.tsx': { count: 1, why: 'a sibling product before the swap' },
-  'apps/web/src/editor/three/MeasurementOverlay.tsx': { count: 2, why: 'effective products' },
-  'apps/web/src/editor/three/MountSwitch.tsx': { count: 1, why: 'effective product from the selection toolbar' },
-  'apps/web/src/editor/three/PlacedItemMesh.tsx': { count: 8, why: 'the effective product Viewport/SurfacePicker pass in' },
-  'apps/web/src/editor/three/fixtureLights.ts': { count: 1, why: 'catalogue map; resolveFixtureLights reads it through itemDims' },
-};
+/** [file, trimmed line, why it reads no item size, occurrences (default 1)]. */
+const ALLOWED: [string, string, string, number?][] = [
+  ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; configured items are skipped"],
+  ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.productId);", "prices and vendors; configured items are skipped"],
+  ["packages/scene-engine/src/cost.ts", "const p = products.get(line.productId)!;", "prices and vendors; configured items are skipped", 2],
+  ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.material.productId);", "prices and vendors; configured items are skipped"],
+  ["packages/scene-engine/src/geometricSize.ts", "export function geometricSize(product: ProductWithBounds): GeometricSize {", "definition"],
+  ["packages/scene-engine/src/itemDims.ts", "const dims = catalogue.get(item.productId);", "the resolver itself"],
+  ["packages/scene-engine/src/mountRules.ts", "return Math.max(0, Math.min(CEILING_EDGE_THICKNESS, geometricSize(subject).height - 0.002));", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
+  ["packages/scene-engine/src/mountRules.ts", "if (rail) return Math.max(0, rail.height - geometricSize(product).height);", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
+  ["packages/scene-engine/src/mountRules.ts", "geometricSize(product).height +", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
+  ["packages/scene-engine/src/productDims.ts", "...geometricSize(source),", "catalogue mappers; items read them through itemDims / itemRootGeometry"],
+  ["packages/scene-engine/src/productDims.ts", "...geometricSize({ width: source.width, depth: source.depth, height: source.height, asset: current }),", "catalogue mappers; items read them through itemDims / itemRootGeometry"],
+  ["packages/scene-engine/src/recessPlacement.ts", "const override = overrides?.get(dims.productId);", "withRootGeometry; items reach it through itemRootGeometry"],
+  ["apps/web/src/editor/FloorPlanView.tsx", "? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']", "selected item name"],
+  ["apps/web/src/editor/FloorPlanView.tsx", "const size = geometricSize(p);", "effective product"],
+  ["apps/web/src/editor/SurfacePlacementUI.tsx", "return host ? s.products[host.productId]?.name : '';", "host name"],
+  ["apps/web/src/editor/buildPlacedItem.ts", "const size = geometricSize(product);", "a new placement from a catalogue product (no item yet)"],
+  ["apps/web/src/editor/capturedAccessibility.tsx", "return item ? s.products[item.productId]?.name : undefined;", "item name"],
+  ["apps/web/src/editor/editor.store.ts", "const hung = curtainOnRail(rail, wall, along, geometricSize(product).height);", "curtain: effective product (hangCurtains, moveItem)"],
+  ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height) or a catalogue product for a new placement (add, bundle, replace)", 7],
+  ["apps/web/src/editor/editor.store.ts", "? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP", "effective products (standOnFloor)", 2],
+  ["apps/web/src/editor/editor.store.ts", "geometricSize(product),", "wall guard: a catalogue product (new placement or swap target) or an effective one (setItemAnchor)", 3],
+  ["apps/web/src/editor/editor.store.ts", "if (product.id === item.productId || !current.familyId || current.familyId !== product.familyId)", "family swap identity"],
+  ["apps/web/src/editor/editor.store.ts", "if (!hd || !hostEligible(host, products[host.productId], guest, gd)) return [];", "host capability (carriesItems / acceptsRecessed)"],
+  ["apps/web/src/editor/editor.store.ts", "return scene.items.some((host) => index.get(host.id) === host && hostEligible(host, products[host.productId], guest, guestDims))", "host capability (carriesItems / acceptsRecessed)"],
+  ["apps/web/src/editor/editor.store.ts", "if (!hostEligible(host, bundleProducts[host.productId], guest, guestDims)) continue;", "host capability (carriesItems / acceptsRecessed)"],
+  ["apps/web/src/editor/editor.store.ts", "const current = freshCurrent ?? (item ? products[item.productId] : undefined);", "family swap identity"],
+  ["apps/web/src/editor/editor.store.ts", "const hung = curtainOnRail(rail, curtainWall, along, geometricSize(product).height);", "curtain: effective product (hangCurtains, moveItem)"],
+  ["apps/web/src/editor/editor.store.ts", "return Boolean(item && state.products[item.productId]?.fixtureType !== 'NONE');", "fixture type"],
+  ["apps/web/src/editor/editor.store.ts", "const fixtureType = products[item.productId]?.fixtureType;", "fixture type"],
+  ["apps/web/src/editor/openings.ts", "const product = finish?.productId ? products[finish.productId] : undefined;", "door/window finish product, not a placed item"],
+  ["apps/web/src/editor/sheets/CostSheet.tsx", "const p = products[l.productId];", "cost line product"],
+  ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "if (member.productId === product.id) return undefined;", "family identity; a sibling product before the swap"],
+  ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "geometricSize(member),", "family identity; a sibling product before the swap"],
+  ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "const current = fresh.find((p) => p.id === item.productId);", "family identity; a sibling product before the swap"],
+  ["apps/web/src/editor/sheets/FamilyOptionsSection.tsx", "const candidate = fresh.find((p) => p.id === member.productId);", "family identity; a sibling product before the swap"],
+  ["apps/web/src/editor/sheets/StyleSheets.tsx", "(i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',", "fixture type and name", 2],
+  ["apps/web/src/editor/sheets/StyleSheets.tsx", "const product = products[fixture.productId]!;", "fixture type and name"],
+  ["apps/web/src/editor/sheets/StyleSheets.tsx", "<span>{products[f.productId]!.name}</span>", "fixture type and name"],
+  ["apps/web/src/editor/sheets/StyleSheets.tsx", "const product = useEditorStore((s) => (item ? s.products[item.productId] : undefined));", "fixture type and name"],
+  ["apps/web/src/editor/sheets/SurfaceCatalog.tsx", "const selected = current.productId === product.id;", "selected surface product"],
+  ["apps/web/src/editor/surfaceProducts.ts", "const candidate = ref.productId ? products[ref.productId] : undefined;", "surface material product, not a placed item"],
+  ["apps/web/src/editor/three/MeasurementOverlay.tsx", "const { width: w, depth: d, height: h } = geometricSize(product);", "effective product (from PlacedItemMesh / itemOutline)"],
+  ["apps/web/src/editor/three/MeasurementOverlay.tsx", "const size = geometricSize(product);", "effective product (from PlacedItemMesh / itemOutline)"],
+  ["apps/web/src/editor/three/MountSwitch.tsx", "const size = geometricSize(product);", "effective product from the selection toolbar"],
+  ["apps/web/src/editor/three/PlacedItemMesh.tsx", "() => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product)) : null),", "the effective product Viewport / SurfacePicker / the toolbar pass in"],
+  ["apps/web/src/editor/three/PlacedItemMesh.tsx", "const size = geometricSize(product);", "the effective product Viewport / SurfacePicker / the toolbar pass in", 7],
+  ["apps/web/src/editor/three/SurfacePicker.tsx", "const raw = useEditorStore((s) => pick && s.products[pick.guest.productId]);", "raw store selection, sized with effectiveProduct on the next line"],
+  ["apps/web/src/editor/three/fixtureLights.ts", "...geometricSize(product),", "catalogue map; resolveFixtureLights reads it through itemDims"],
+  ["apps/api/src/admin/admin-model-requests.controller.ts", "rows.map((r) => ({ ...r, deliveredAsset: r.deliveredAssetId ? (byId.get(`${r.deliveredAssetId}:${r.productId}`) ?? null) : null })),", "delivered asset lookup"],
+  ["apps/api/src/messaging/messaging.service.ts", "currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,", "currency"],
+  ["apps/api/src/messaging/vendor-inbox.service.ts", "(ownLines[0] ? byProduct.get(ownLines[0].productId)?.currency : undefined) ?? snapshot?.currency;", "currency and product name"],
+  ["apps/api/src/messaging/vendor-inbox.service.ts", "const product = byProduct.get(l.productId);", "currency and product name"],
+  ["apps/api/src/reviews/vendor-reviews.service.ts", "const entry = byProduct.get(r.productId) ?? { id: r.product.id, name: r.product.name, ratings: [] };", "review grouping", 2],
+  ["apps/api/src/rooms/designs.service.ts", "const p = surfaceRows.find((p) => p.id === ref.material.productId);", "surface / door-window product validation"],
+  ["apps/api/src/rooms/designs.service.ts", "const p = openingRows.find((row) => row.id === ref.productId);", "surface / door-window product validation"],
+  ["apps/api/src/vendor/vendor-analytics.controller.ts", "if (query.productId && !products.some((p) => p.id === query.productId)) {", "analytics grouping"],
+  ["apps/api/src/vendor/vendor-analytics.controller.ts", "const entry = perProduct.get(row.productId) ?? { id: row.productId, name: names.get(row.productId) ?? '', views: 0, favourites: 0, placements: 0, inquiries: 0 };", "analytics grouping", 2],
+];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sources(path);
-    return /\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')
+    if (entry.isDirectory()) return entry.name === 'generated' ? [] : sources(path);
+    return /\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts') &&
+      entry.name !== 'recessTestKit.ts'
       ? [path]
       : [];
   });
 }
 
-function counts() {
-  const keyed: Record<string, number> = {};
-  const geometric: Record<string, number> = {};
+function found(): string[] {
+  const hits: string[] = [];
   for (const root of ROOTS)
     for (const path of sources(join(REPO, root))) {
       const file = relative(REPO, path).split('\\').join('/');
-      for (const line of readFileSync(path, 'utf8').split('\n')) {
-        if (!line.includes('effectiveProduct('))
-          for (const pattern of KEYED) keyed[file] = (keyed[file] ?? 0) + (line.match(pattern)?.length ?? 0);
-        geometric[file] = (geometric[file] ?? 0) + (line.match(GEOMETRIC)?.length ?? 0);
+      for (const raw of readFileSync(path, 'utf8').split('\n')) {
+        const line = raw.trim();
+        for (const pattern of KEYED)
+          for (const match of raw.matchAll(pattern))
+            if (pattern !== INDEX || !SIZED.test(raw.slice(0, match.index))) hits.push(`${file} | ${line}`);
+        for (const _ of raw.matchAll(GEOMETRIC)) hits.push(`${file} | ${line}`);
       }
     }
-  const nonZero = (record: Record<string, number>) => Object.fromEntries(Object.entries(record).filter(([, n]) => n > 0));
-  return { keyed: nonZero(keyed), geometric: nonZero(geometric) };
+  return hits.sort();
 }
 
-const allowed = (record: Record<string, { count: number }>) =>
-  Object.fromEntries(Object.entries(record).map(([file, { count }]) => [file, count]));
-
 describe('CV3-01a item size guard', () => {
-  const found = counts();
-
-  it('has no new product-keyed lookup outside the reviewed non-size uses', () => {
-    expect(found.keyed).toEqual(allowed(KEYED_ALLOWED));
+  it('has no product-keyed lookup or geometricSize call outside the reviewed lines', () => {
+    const allowed = ALLOWED.flatMap(([file, line, , n = 1]) => Array.from({ length: n }, () => `${file} | ${line}`)).sort();
+    expect(found()).toEqual(allowed);
   });
 
-  it('has no new geometricSize call outside the reviewed effective or catalogue uses', () => {
-    expect(found.geometric).toEqual(allowed(GEOMETRIC_ALLOWED));
+  it('recognises the lookup forms and exempts only the effectiveProduct argument', () => {
+    const hits = (line: string) =>
+      KEYED.flatMap((pattern) => [...line.matchAll(pattern)].filter((m) => pattern !== INDEX || !SIZED.test(line.slice(0, m.index))))
+        .length;
+    expect(hits("products[x?.productId ?? '']")).toBe(1);
+    expect(hits('products[productId]')).toBe(1);
+    expect(hits('dims.get(guest.productId)')).toBe(1);
+    expect(hits('list.find((p) => p.id === item.productId)')).toBe(1);
+    expect(hits('effectiveProduct(item, products[item.productId])')).toBe(0);
+    expect(hits('effectiveProduct(host, useEditorStore.getState().products[host.productId])')).toBe(0);
+    expect(hits('effectiveProduct(item, products[item.productId]) ?? products[other.productId]')).toBe(1);
+    expect(hits('fetchProductsBatch([item.productId])')).toBe(0); // an array literal, not a lookup
   });
 });
