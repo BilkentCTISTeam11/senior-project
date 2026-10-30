@@ -4,9 +4,10 @@ import { hashPassword } from '../src/auth/password';
 import { AppConfigService } from '../src/config/app-config.service';
 import { ConfigLinesService } from '../src/config-lines/config-lines.service';
 import { PLATFORM_LINE_OWNER } from '../src/config-lines/platform-owner';
+import { Refusal } from '../src/bootstrap/refusal';
 import { main, seedInContext } from '../src/config-lines/seed/cli';
 import { loadRenodaStandardLine, type SeedLineData } from '../src/config-lines/seed/line-data';
-import { stableJson, type LineSeedOptions } from '../src/config-lines/seed/line-seed';
+import { runLineSeed, stableJson, type LineSeedOptions } from '../src/config-lines/seed/line-seed';
 import { type AdminRole } from '../src/generated/prisma/client';
 import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_ROOM, perfTemplates, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
 import { bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
@@ -93,7 +94,9 @@ describe('CV3-02c config-line seed', () => {
   describe('refusals before any write', () => {
     it('refuses a database other than --expect-database, and the CLI needs both required flags', async () => {
       const before = await snapshot();
-      await expect(run({ expectDatabase: 'keyif_cv3', apply: true })).rejects.toThrow(`Connected to database "${DATABASE}", expected "keyif_cv3"; nothing was written`);
+      await expect(run({ expectDatabase: 'keyif_cv3', apply: true })).rejects.toThrow(
+        new RegExp(`^Connected to database "${DATABASE}" on (localhost|127\\.0\\.0\\.1):5432, expected "keyif_cv3"; nothing was written$`),
+      );
       expect(await main(['--actor-email', E2E_ADMIN_EMAIL, '--expect-database', 'keyif_cv3', '--apply'])).toBe(1);
       expect(await main(['--actor-email', E2E_ADMIN_EMAIL, '--apply'])).toBe(2);
       expect(await snapshot()).toBe(before);
@@ -177,7 +180,7 @@ describe('CV3-02c config-line seed', () => {
       expect(await snapshot()).toBe(before);
     });
 
-    it('a changed current payload (and size) gets exactly one revision back to the data', async () => {
+    it('an admin-changed seed template is a note by default, and one revision back to the data with --revise-templates', async () => {
       const lines = t.app.get(ConfigLinesService);
       const alt = await t.prisma.productConfigTemplate.findUniqueOrThrow({ where: { lineId_seedKey: { lineId, seedKey: 'alt-dolap' } }, include: { currentRevision: true } });
       const original = alt.currentRevision.payload as { options: Record<string, unknown> };
@@ -185,18 +188,24 @@ describe('CV3-02c config-line seed', () => {
       await lines.createRevision(alt.productId, { baseRev: 1, payload: edited, width: 0.8 }, await actor());
       const before = await snapshot();
 
-      const dry = await run();
+      // Without the flag: reported, nothing written, even with --apply.
+      const kept = await run({ apply: true, activate: true });
+      expect(kept.plan.writes).toEqual([]);
+      expect(kept.plan.notes).toEqual(['template alt-dolap: current revision 2 differs from the data (payload, size); kept (pass --revise-templates to revert it)']);
+      expect(await snapshot()).toBe(before);
+
+      const dry = await run({ reviseTemplates: true });
       expect(dry.plan.writes).toEqual([{ op: 'template.revise', seedKey: 'alt-dolap', productId: alt.productId, baseRev: 2, changes: ['payload', 'size'] }]);
       expect(await snapshot()).toBe(before);
 
-      await run({ apply: true });
+      await run({ apply: true, reviseTemplates: true });
       const after = await t.prisma.productConfigTemplate.findUniqueOrThrow({ where: { productId: alt.productId }, include: { currentRevision: true, product: true } });
       expect(after.currentRev).toBe(3);
       expect(stableJson(after.currentRevision.payload)).toBe(stableJson(original));
       expect(after.product.width).toBe(0.6);
       expect(await t.prisma.productConfigTemplateRev.count({ where: { productId: alt.productId } })).toBe(3);
       expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(19);
-      expect((await run({ apply: true })).plan.writes).toEqual([]);
+      expect((await run({ apply: true, reviseTemplates: true })).plan.writes).toEqual([]);
     });
 
     it('keeps admin edits to the line: an extra option and edited labels are notes, never writes', async () => {
@@ -215,9 +224,110 @@ describe('CV3-02c config-line seed', () => {
       ]);
       expect(await snapshot()).toBe(before);
     });
+
+    it('refuses frozen differences on the published line with nothing written', async () => {
+      const before = await snapshot();
+      const carcass = structuredClone(data);
+      carcass.line.carcassDefaults.panelT = 0.019;
+      const moduleType = structuredClone(data);
+      moduleType.templates[0]!.moduleType = 'BASE_DRAWER';
+      const option = structuredClone(data);
+      option.line.options.frontFinish[1]!.colourHex = '#000000';
+      const cases: [SeedLineData, RegExp][] = [
+        [carcass, /line renoda-standart: carcass defaults differ from the data and are frozen \(status ACTIVE\); write a new line/],
+        [moduleType, /template alt-dolap: module type BASE, the data says BASE_DRAWER \(immutable; write a new template\)/],
+        [option, /option frontFinish\.white-gloss: changed in the data \(colour, material key and tier are frozen; write a new line\)/],
+      ];
+      for (const [lineData, message] of cases) {
+        const refused = run({ apply: true, activate: true, reviseTemplates: true }, lineData);
+        await expect(refused).rejects.toThrow(Refusal);
+        await expect(run({ apply: true, activate: true, reviseTemplates: true }, lineData)).rejects.toThrow(message);
+      }
+      expect(await snapshot()).toBe(before);
+    });
+
+    it('leaves a soft-deleted seed template and a HIDDEN line alone', async () => {
+      const lines = t.app.get(ConfigLinesService);
+      const shelf = await t.prisma.productConfigTemplate.findUniqueOrThrow({ where: { lineId_seedKey: { lineId, seedKey: 'acik-raf' } } });
+      await t.prisma.product.update({ where: { id: shelf.productId }, data: { deletedAt: new Date() } });
+      const line = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } });
+      await lines.updateLine(lineId, { contentVersion: line.contentVersion, status: 'HIDDEN' }, await actor());
+      try {
+        const before = await snapshot();
+        const again = await run({ apply: true, activate: true, reviseTemplates: true });
+        expect(again.plan.writes).toEqual([]);
+        expect(again.plan.notes).toEqual(expect.arrayContaining([
+          'template acik-raf: its product was deleted by an admin; left alone',
+          'line: HIDDEN by an admin; --activate leaves it hidden',
+        ]));
+        expect(await snapshot()).toBe(before);
+        expect((await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } })).status).toBe('HIDDEN');
+      } finally {
+        await t.prisma.product.update({ where: { id: shelf.productId }, data: { deletedAt: null } });
+        const hidden = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } });
+        await lines.updateLine(lineId, { contentVersion: hidden.contentVersion, status: 'ACTIVE' }, await actor());
+      }
+    });
+
+    it('the plan is the contract: a line changed after the plan read stops the run (no further writes)', async () => {
+      const real = t.app.get(ConfigLinesService);
+      const admin = await actor();
+      // An admin PATCH lands between the plan read and the seed's first line write.
+      const racing = Object.create(real) as ConfigLinesService;
+      racing.updateLine = async (id, dto, who) => {
+        const now = await t.prisma.configLine.findUniqueOrThrow({ where: { id } });
+        await real.updateLine(id, { contentVersion: now.contentVersion, name: 'Renoda Standart (admin)' }, admin);
+        return real.updateLine(id, dto, who);
+      };
+      const added = structuredClone(data);
+      added.line.options.frontFinish.push({ id: 'cv3c-new', labelTr: 'Yeni', labelEn: 'New' });
+      const deps = { prisma: t.prisma, lines: racing, databaseUrl: process.env.DATABASE_URL! };
+      const opts = { actorEmail: E2E_ADMIN_EMAIL, expectDatabase: DATABASE, apply: true, activate: true };
+      await expect(runLineSeed(deps, added, opts)).rejects.toThrow(/^The line renoda-standart changed after the plan was read \(409 CONFIG_LINE_VERSION_CONFLICT\); nothing more was written/);
+      const line = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } });
+      expect(line.name).toBe('Renoda Standart (admin)');
+      expect((line.options as { frontFinish: { id: string }[] }).frontFinish.map((o) => o.id)).not.toContain('cv3c-new');
+      await real.updateLine(lineId, { contentVersion: line.contentVersion, name: 'Renoda Standart' }, admin);
+    });
+
+    it('runs through the hand-wired dev services the dev seed uses (dry run)', async () => {
+      const before = await snapshot();
+      const services = devKitchenServices();
+      try {
+        const dry = await runLineSeed(
+          { prisma: services.prisma, lines: services.lines, databaseUrl: services.databaseUrl },
+          data,
+          { actorEmail: E2E_ADMIN_EMAIL, expectDatabase: DATABASE, apply: false, activate: true },
+        );
+        expect(dry.plan.line).toMatchObject({ id: lineId, status: 'ACTIVE' });
+        expect(dry.plan.writes).toEqual([]);
+      } finally {
+        await services.prisma.$disconnect();
+      }
+      expect(await snapshot()).toBe(before);
+    });
   });
 
-  describe('concurrency and the perf design', () => {
+  describe('failure, concurrency and the perf design', () => {
+    it('a failure mid-apply leaves a DRAFT line, releases the lock, and the next run converges', async () => {
+      await purgePlatformOwner();
+      const broken = structuredClone(data);
+      // The 10th template fails the service's write-time registry check (422) after nine were written.
+      broken.templates[9]!.rawPayload.options = { shelves: { values: [99], default: 99 } };
+      await expect(run({ apply: true, activate: true }, broken)).rejects.toMatchObject({ status: 422 });
+      const line = await t.prisma.configLine.findUniqueOrThrow({ where: { slug: 'renoda-standart' }, include: { _count: { select: { templates: true } } } });
+      expect(line.status).toBe('DRAFT');
+      expect(line._count.templates).toBe(9);
+      const held = await t.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+      expect(Number(held[0]!.n)).toBe(0);
+      const next = await run({ apply: true, activate: true });
+      expect(ops(next.plan.writes)).toEqual([...Array(8).fill('template.create'), 'line.activate']);
+      expect(await t.prisma.configLine.findUniqueOrThrow({ where: { slug: 'renoda-standart' }, include: { _count: { select: { templates: true } } } })).toMatchObject({
+        status: 'ACTIVE', _count: { templates: 17 },
+      });
+      expect((await run({ apply: true, activate: true })).plan.writes).toEqual([]);
+    });
+
     it('two concurrent runs create the line and its templates exactly once', async () => {
       await purgePlatformOwner();
       const results = await Promise.all([run({ apply: true, activate: true }), run({ apply: true, activate: true })]);
@@ -258,8 +368,8 @@ describe('CV3-02c config-line seed', () => {
       const services = devKitchenServices();
       try {
         const log: string[] = [];
-        const first = await seedPerfKitchen(services, (l) => log.push(l));
-        const second = await seedPerfKitchen(services, (l) => log.push(l));
+        const first = await seedPerfKitchen(services, 'perf-e2e-password', (l) => log.push(l));
+        const second = await seedPerfKitchen(services, 'perf-e2e-password', (l) => log.push(l));
         expect(second.designId).toBe(first.designId);
         expect(log.filter((l) => l.startsWith('perf design check:'))).toEqual(['perf design check: ok=true, 0 issues (0 BLOCK)', 'perf design check: ok=true, 0 issues (0 BLOCK)']);
         expect(log.at(-1)).toMatch(/^perf design: .+ unchanged \(version 2\)$/);

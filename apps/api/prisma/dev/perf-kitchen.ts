@@ -7,6 +7,9 @@
  * that proves the design passes the server check. Designs belong to customer accounts (`@CustomerOnly`), so the design is
  * owned by a dedicated local END_USER (PERF_EMAIL) on the premium plan (25 placements exceed the free plan's 15), not by
  * the dev admin. Idempotent: the user, room and design are found by e-mail and name and reused.
+ *
+ * Opt-in (review finding 6): the step creates a known-credential account, so it runs only with CV3_PERF_SEED=1 and a
+ * PERF_PASSWORD (no default, never printed), and only against a local `keyif_cv3*` database on localhost:5432.
  */
 import { defaultWallMountHeight } from '@keyif/scene-engine';
 import { emptyScene, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
@@ -186,11 +189,42 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
 export type DevKitchenServices = ReturnType<typeof devKitchenServices>;
 
 /** Creates or reuses the perf user, room and design, and writes the scene once the server check passes. */
+/** Hosts and port the perf step accepts, and the database name prefix (this window's local databases only). */
+const PERF_HOSTS = ['localhost', '127.0.0.1'];
+const PERF_PORT = '5432';
+const PERF_DATABASE_PREFIX = 'keyif_cv3';
+
+/**
+ * Decides whether the dev seed creates the perf design: `skip` (with how to enable it) without `CV3_PERF_SEED=1`;
+ * otherwise the password, or an error when PERF_PASSWORD is missing or the target is not a local `keyif_cv3*` database.
+ */
+export function perfSeedGate(env: NodeJS.ProcessEnv, databaseUrl: string): { run: true; password: string } | { run: false; message: string } {
+  if (env.CV3_PERF_SEED !== '1')
+    return {
+      run: false,
+      message: `perf design: skipped (set CV3_PERF_SEED=1 and PERF_PASSWORD=<password> to create "${PERF_DESIGN_NAME}"; local ${PERF_DATABASE_PREFIX}* databases on localhost:${PERF_PORT} only)`,
+    };
+  const password = env.PERF_PASSWORD ?? '';
+  if (!password.trim()) throw new Error('perf design: CV3_PERF_SEED=1 needs PERF_PASSWORD (there is no default)');
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    throw new Error('perf design: DATABASE_URL does not parse');
+  }
+  const database = url.pathname.replace(/^\//, '');
+  if (!PERF_HOSTS.includes(url.hostname) || (url.port || '5432') !== PERF_PORT || !database.startsWith(PERF_DATABASE_PREFIX))
+    throw new Error(
+      `perf design: refused on ${url.hostname}:${url.port || '5432'}/${database}; only ${PERF_DATABASE_PREFIX}* databases on localhost:${PERF_PORT} (nothing was written by this step)`,
+    );
+  return { run: true, password };
+}
+
 export async function seedPerfKitchen(
   { prisma, rooms, designs, entitlements }: DevKitchenServices,
+  password: string,
   log: (line: string) => void = console.log,
 ): Promise<{ designId: string; userEmail: string }> {
-  const password = process.env.PERF_PASSWORD ?? 'perf12345';
   const existing = await prisma.user.findUnique({ where: { email: PERF_EMAIL }, select: { id: true, role: true } });
   if (existing && existing.role !== 'END_USER') throw new Error(`perf kitchen: ${PERF_EMAIL} exists and is not an END_USER`);
   const user =

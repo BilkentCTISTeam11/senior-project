@@ -1,7 +1,8 @@
 /**
  * Development seed. Idempotent: safe to re-run.
  * Faz 0: plan definitions + admin account. Faz 2 adds categories, vendors, products, rooms.
- * CV3-02c: the Renoda standard kitchen line (activated, the dev admin as actor) and the "CV3 perf — U mutfak" design.
+ * CV3-02c: the Renoda standard kitchen line (activated, the dev admin as actor) and, opt-in (CV3_PERF_SEED=1 with
+ * PERF_PASSWORD, local keyif_cv3* databases only), the "CV3 perf — U mutfak" design.
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashPassword } from '../src/auth/password';
@@ -10,7 +11,7 @@ import { AdminRole, PrismaClient, Role } from '../src/generated/prisma/client';
 import { seedPlans } from '../src/bootstrap/plans';
 import { loadRenodaStandardLine } from '../src/config-lines/seed/line-data';
 import { runLineSeed } from '../src/config-lines/seed/line-seed';
-import { devKitchenServices, seedPerfKitchen } from './dev/perf-kitchen';
+import { devKitchenServices, perfSeedGate, seedPerfKitchen } from './dev/perf-kitchen';
 import { seedCatalog } from './seed/catalog';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
@@ -58,8 +59,12 @@ async function main(): Promise<void> {
 
 /** CV3-02c: the line seed through the real service (as the CLI does), then the 02b performance design (dev only). */
 async function seedKitchenLine(): Promise<void> {
+  // Decided before any write: a refused perf target stops the seed here.
+  const perf = perfSeedGate(process.env, process.env.DATABASE_URL ?? '');
   const services = devKitchenServices();
   try {
+    // Dev only: the expected name comes from the same URL, so this guard only catches a pooler alias mismatch. A live
+    // run must name the database independently (`--expect-database keyif`, CV3-02c-seed-runbook.md); never copy this.
     const database = new URL(services.databaseUrl).pathname.replace(/^\//, '');
     await runLineSeed(
       { prisma: services.prisma, lines: services.lines, databaseUrl: services.databaseUrl },
@@ -67,8 +72,11 @@ async function seedKitchenLine(): Promise<void> {
       { actorEmail: ADMIN_EMAIL, apply: true, activate: true, expectDatabase: database },
       (line) => console.log(line),
     );
-    const { designId, userEmail } = await seedPerfKitchen(services);
-    console.log(`perf design: /editor/${designId} (sign in as ${userEmail})`);
+    if (!perf.run) console.log(perf.message);
+    else {
+      const { designId, userEmail } = await seedPerfKitchen(services, perf.password);
+      console.log(`perf design: /editor/${designId} (sign in as ${userEmail} with PERF_PASSWORD)`);
+    }
   } finally {
     await services.prisma.$disconnect();
   }
