@@ -8,7 +8,15 @@ import { interiorWallFaces } from './structureOpenings';
  * the walls it did not touch. Polygons here are in one frame (the stored one) and counter-clockwise.
  */
 export type MintWallId = () => string;
-export const mintWallId: MintWallId = () => globalThis.crypto.randomUUID();
+/**
+ * A UUID where the platform has one. Hermes (mobile) and insecure browser contexts (LAN testing over
+ * http) lack `crypto.randomUUID`; the fallback still matches `WALL_ID_PATTERN`, and the server re-mints
+ * any sent id that is not already a wall of the room, so a client id never needs to be unguessable.
+ */
+export const mintWallId: MintWallId = () =>
+  typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export interface WallIdReconciliation {
   walls: RoomWall[];
@@ -216,6 +224,8 @@ export type WallRef = { wallId: string } | { structureId: string; side: 'A' | 'B
 /**
  * The wall a reference names now, or null when it is gone. A room wall resolves to its edge; an
  * interior wall's side `A` is `interiorWallFaces(s)[0]` and `B` is `[1]` (indices negative, as there).
+ * For an interior face `index` is positional (it shifts when an earlier interior wall is removed) and
+ * valid only for this room snapshot: callers store `{ structureId, side }`, never the index.
  */
 export function resolveWall(
   room: Pick<RoomDocument, 'floorPolygon' | 'walls' | 'structures'>,

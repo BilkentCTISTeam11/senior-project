@@ -195,6 +195,8 @@ export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
  * CV3-01a: a stable identity for one room wall. `RoomDocument.walls[i]` describes edge
  * `floorPolygon[i] → floorPolygon[i+1]`. Ids are minted by the server, unique per room and kept by
  * room copies; `wallIndex` stays the key of all older wall-keyed data. Template seeds never carry them.
+ * The pattern admits `__proto__`: code that keys anything by wall id uses a `Map` (or
+ * `Object.create(null)`), never a plain object.
  */
 export const WALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const RoomWallSchema = z.object({ id: z.string().regex(WALL_ID_PATTERN) });

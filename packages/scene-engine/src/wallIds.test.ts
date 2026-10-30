@@ -27,6 +27,18 @@ const rect: Vec2[] = [
 const rectWalls = [{ id: 'S' }, { id: 'E' }, { id: 'N' }, { id: 'W' }];
 
 describe('mintWallIds', () => {
+  it('falls back to a pattern-safe id where crypto.randomUUID is missing (Hermes, insecure http)', () => {
+    const original = globalThis.crypto;
+    Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
+    try {
+      const fallback = ids(mintWallIds(3));
+      expect(new Set(fallback).size).toBe(3);
+      fallback.forEach((id) => expect(id).toMatch(/^[A-Za-z0-9_-]{1,64}$/));
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', { value: original, configurable: true });
+    }
+  });
+
   it('mints one id per edge', () => {
     expect(ids(mintWallIds(4, counter()))).toEqual(['n0', 'n1', 'n2', 'n3']);
     const real = ids(mintWallIds(5));
@@ -155,10 +167,40 @@ describe('reconcileWallIds without sent ids', () => {
     const result = reconcileWallIds(rect, rectWalls, notched, undefined, counter());
     expect(ids(result.walls)).toEqual(['S', 'E', 'n0', 'n1', 'n2', 'n3']);
     expect(result.retired).toEqual(['N', 'W']);
-    const tooFar: Vec2[] = notched.map(([x, z]) => [x === 4.001 ? 4.0021 : x, z]);
+    // 2 mm is a value mm rounding really produces, and it is past the ±1 mm tolerance.
+    const tooFar: Vec2[] = notched.map(([x, z]) => [x === 4.001 ? 4.002 : x, z]);
     expect(
       ids(reconcileWallIds(rect, rectWalls, tooFar, undefined, counter()).walls).slice(0, 2),
     ).toEqual(['n0', 'n1']);
+    // Exactly 1 mm off after float noise from a re-anchor still counts as unchanged.
+    const noisy: Vec2[] = notched.map(([x, z]) => [x === 4.001 ? 4.001 + 0.3 - 0.3 : x, z]);
+    expect(
+      ids(reconcileWallIds(rect, rectWalls, noisy, undefined, counter()).walls).slice(0, 2),
+    ).toEqual(['S', 'E']);
+  });
+
+  it('carries an edge turned by exactly 45° (the limit is inclusive)', () => {
+    const turned: Vec2[] = [
+      [0, 0],
+      [4, 0],
+      [1, 3],
+      [0, 3],
+    ];
+    expect(ids(reconcileWallIds(rect, rectWalls, turned, undefined, counter()).walls)).toEqual(
+      ids(rectWalls),
+    );
+  });
+
+  it('does not carry on a tie: a regular octagon turned by half a step mints every id', () => {
+    const ring = (turn: number): Vec2[] =>
+      Array.from({ length: 8 }, (_, i) => {
+        const a = ((i + turn) * Math.PI) / 4;
+        return [3 * Math.cos(a), 3 * Math.sin(a)] as Vec2;
+      });
+    const walls = mintWallIds(8, counter('o'));
+    const result = reconcileWallIds(ring(0), walls, ring(0.5), undefined, counter());
+    expect(result.minted).toHaveLength(8);
+    expect(result.retired).toEqual(ids(walls));
   });
 });
 
