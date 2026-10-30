@@ -37,6 +37,8 @@ describe('CV3-01a scene fields', () => {
     ['depth over 1.2 m', { ...config, depth: 1.3 }],
     ['a zero width', { ...config, width: 0 }],
     ['a fractional revision', { ...config, templateRev: 1.5 }],
+    ['a revision above 999 999 999 (review S1: beyond int4 it was a 500)', { ...config, templateRev: 1_000_000_000 }],
+    ['a revision beyond int4', { ...config, templateRev: 2_147_483_648 }],
     ['an unknown key (strict)', { ...config, scale: 2 }],
     ['an upper-case option id', { ...config, frontFinish: 'Oak' }],
     ['an option id over 40 chars', { ...config, handle: 'a'.repeat(41) }],
@@ -52,6 +54,10 @@ describe('CV3-01a scene fields', () => {
   it.each(['__proto__', 'constructor', 'prototype'])('rejects the option key %s', (key) => {
     const options = JSON.parse(`{"${key}": 1}`) as Record<string, unknown>;
     expect(PlacedItemConfigSchema.safeParse({ ...config, options }).success).toBe(false);
+  });
+
+  it('accepts the highest revision (999 999 999)', () => {
+    expect(PlacedItemConfigSchema.safeParse({ ...config, templateRev: 999_999_999 }).success).toBe(true);
   });
 
   it('accepts 32 options', () => {

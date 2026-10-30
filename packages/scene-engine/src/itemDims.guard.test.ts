@@ -79,6 +79,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/three/SurfacePicker.tsx", "const raw = useEditorStore((s) => pick && s.products[pick.guest.productId]);", "raw store selection, sized with effectiveProduct on the next line"],
   ["apps/web/src/editor/three/fixtureLights.ts", "...geometricSize(product),", "catalogue map; resolveFixtureLights reads it through itemDims"],
   ["apps/api/src/admin/admin-model-requests.controller.ts", "rows.map((r) => ({ ...r, deliveredAsset: r.deliveredAssetId ? (byId.get(`${r.deliveredAssetId}:${r.productId}`) ?? null) : null })),", "delivered asset lookup"],
+  ["apps/api/src/config-lines/config-lines.service.ts", "const key = `${templates.get(productId)!.lineId}:${kind}`;", "template line of a shared config (CV3-01b-2 review S4)"],
   ["apps/api/src/messaging/messaging.service.ts", "currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,", "currency"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "(ownLines[0] ? byProduct.get(ownLines[0].productId)?.currency : undefined) ?? snapshot?.currency;", "currency and product name"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "const product = byProduct.get(l.productId);", "currency and product name"],

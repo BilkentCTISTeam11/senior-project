@@ -6,7 +6,7 @@
  * WARNING only while the count is not above the stored one.
  */
 import type { KitchenRun, SceneDocument } from '@keyif/scene-schema';
-import { configuredItemProblem, type TemplateCatalog } from './templateCatalog';
+import { configuredItemProblem, formatConfigReasons, type TemplateCatalog } from './templateCatalog';
 import type { PlacementIssue, ProductDims } from './validation';
 
 /** Run-owned items in one scene (Part F payload budget). */
@@ -165,10 +165,11 @@ function rawIssues(scene: Scene): RawIssue[] {
 }
 
 /**
- * The stored scene's baseline. CV3-01b §6.1: with the template catalogue of this load, so `validateScene` can check the
- * templates (without one, as in pure structural callers, the template rules are not run).
+ * The stored scene's baseline. CV3-01b §6.1: with the template catalogue of this load, so `validateScene` checks the
+ * templates against it. `templates` is required (review C3): a caller that has no catalogue passes `null` on purpose,
+ * and the template rules are then not run (pure structural callers only; the server and the editor always pass one).
  */
-export function customFurnitureBaselineOf(stored: Scene, templates?: TemplateCatalog): CustomFurnitureBaseline {
+export function customFurnitureBaselineOf(stored: Scene, templates: TemplateCatalog | null): CustomFurnitureBaseline {
   const raw = rawIssues(stored);
   return {
     issues: new Set(raw.filter((r) => !r.limit).map((r) => issueKey(r.issue))),
@@ -254,7 +255,7 @@ export function templateIssues(
           code: problem.code, severity: 'BLOCK', itemIds: [item.id], message: CONFIG_MESSAGES[problem.code],
           ...(problem.code === 'CONFIG_REVISION_STALE' ? { details: { currentRev: problem.currentRev } } : {}),
           ...(problem.code === 'CONFIG_INVALID'
-            ? { details: { reasons: problem.reasons.map((r) => `${r.field}:${r.reason}`).join(',') } }
+            ? { details: { reasons: formatConfigReasons(problem.reasons) } }
             : {}),
         });
     } else if (!kept && templates.has(item.productId))

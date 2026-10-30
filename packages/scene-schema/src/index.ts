@@ -277,10 +277,16 @@ const ConfigOptionsSchema = z
       .refine((o) => Object.keys(o).length <= CONFIG_OPTIONS_MAX),
   );
 
+/**
+ * The highest template revision a config may pin (CV3-01b-2 review S1): it fits the `integer` column with room to spare and
+ * equals the revisions read's 9-digit bound, so a crafted value is a 400, never a database error.
+ */
+export const CONFIG_TEMPLATE_REV_MAX = 999_999_999;
+
 /** A configured module (CV3): its own size in metres within a template revision's ranges (checked by `resolveConfig`). */
 export const PlacedItemConfigSchema = z
   .object({
-    templateRev: z.number().int().positive(),
+    templateRev: z.number().int().positive().max(CONFIG_TEMPLATE_REV_MAX),
     width: z.number().positive().max(CONFIG_DIMENSION_MAX.width),
     height: z.number().positive().max(CONFIG_DIMENSION_MAX.height),
     depth: z.number().positive().max(CONFIG_DIMENSION_MAX.depth),

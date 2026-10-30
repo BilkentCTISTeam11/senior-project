@@ -3,6 +3,7 @@ import { type KitchenRun, type PlacedItem, type RoomDocument, type SceneDocument
 import { summarizeCost, type PricedProduct } from './cost';
 import { customFurnitureBaselineOf, templateIssues } from './customFurniture';
 import {
+  configReasonsOf,
   configuredItemProblem,
   templateCatalogOf,
   templateRevisionPairs,
@@ -77,10 +78,19 @@ describe('CV3-01b templateCatalogOf (§6.1)', () => {
     expect(catalog.get('module')!.lineOptions).toEqual({ frontFinish: [], handle: [], carcass: [], worktop: [] });
   });
 
+  it('a DRAFT line offers no options either, so the API (which reads them) and the editor (which does not) agree (review C6)', () => {
+    const draft = { id: 'module', available: true, configTemplate: ref({ lineStatus: 'DRAFT' }) };
+    const withOptions = templateCatalogOf(source({ products: [draft] }));
+    const withoutOptions = templateCatalogOf(source({ products: [draft], lines: [], revisions: [] }));
+    expect(withOptions).toEqual(withoutOptions);
+  });
+
   it('templateRevisionPairs: pinned and current revisions of template items, once each', () => {
     const templates = new Map([['module', { currentRev: 2 }]]);
     expect(templateRevisionPairs([item('a', 1, { config: config({ templateRev: 1 }) }), item('b', 2, { config: config() }), item('c', 3, { productId: 'sofa' })], templates))
       .toEqual([{ productId: 'module', rev: 2 }, { productId: 'module', rev: 1 }]);
+    // Review S1: a revision outside 1..999 999 999 is never asked for.
+    expect(templateRevisionPairs([item('a', 1, { config: config({ templateRev: 2_147_483_648 }) })], templates)).toEqual([{ productId: 'module', rev: 2 }]);
   });
 });
 
@@ -98,6 +108,16 @@ describe('CV3-01b configuredItemProblem (§6.3)', () => {
     ['current revision missing', item('a', 1, { config: config() }), templateCatalogOf(source({ revisions: [] })), 'CONFIG_TEMPLATE_UNKNOWN'],
   ] as const)('%s', (_label, placed, templates, code) => {
     expect(configuredItemProblem({ productId: placed.productId, config: placed.config! }, templates)?.code ?? null).toBe(code);
+  });
+
+  it('the CONFIG_INVALID issue carries its reasons, read back by configReasonsOf (review C5/S9)', () => {
+    const [issue] = templateIssues(scene([item('h', 1, { config: config({ width: 1.5, frontFinish: 'walnut', options: { doors: 3 } }), runId: 'r1' })]), catalog, dims);
+    expect(configReasonsOf(issue!)).toEqual([
+      { field: 'width', reason: 'out-of-range' },
+      { field: 'options.doors', reason: 'option-value' },
+      { field: 'frontFinish', reason: 'unknown-finish' },
+    ]);
+    expect(configReasonsOf({})).toEqual([]);
   });
 
   it('a stale revision names the current one; an invalid config lists every rejection', () => {

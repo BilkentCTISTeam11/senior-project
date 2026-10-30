@@ -6,6 +6,7 @@
  * through `templateCatalogOf`, so the two sides read the same rows the same way.
  */
 import {
+  CONFIG_TEMPLATE_REV_MAX,
   ConfigLineOptionsSchema,
   configRevisionPayloadSchemaFor,
   type ConfigLineOptions,
@@ -52,8 +53,8 @@ const EMPTY_OPTIONS: ConfigLineOptions = { frontFinish: [], handle: [], carcass:
 /**
  * One catalogue from the reads. A revision whose payload version this build does not know, or that does not parse, is
  * left out (an item pinned to it is then treated as unknown or retired, never guessed); a line catalogue that does not
- * parse offers no finish. Revisions of a DRAFT line are never used (the reads do not serve them either), so an editor
- * and the server agree on them.
+ * parse offers no finish. Revisions and options of a DRAFT line are never used (the reads do not serve them either),
+ * so the same inputs give the editor and the server the same catalogue (review C6).
  */
 export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalog {
   const options = new Map<string, ConfigLineOptions>();
@@ -80,7 +81,7 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
       currentRev: template.currentRev,
       available: product.available,
       revisions: template.lineStatus === 'DRAFT' ? new Map() : (revisions.get(product.id) ?? new Map()),
-      lineOptions: options.get(template.lineId) ?? EMPTY_OPTIONS,
+      lineOptions: template.lineStatus === 'DRAFT' ? EMPTY_OPTIONS : (options.get(template.lineId) ?? EMPTY_OPTIONS),
     });
   }
   return catalog;
@@ -88,14 +89,17 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
 
 /**
  * The `(productId, rev)` pairs a scene needs: each configured item's pinned revision and the current revision of every
- * template product it uses (a new or changed config is checked against the current one).
+ * template product it uses (a new or changed config is checked against the current one). A revision outside
+ * 1..`CONFIG_TEMPLATE_REV_MAX` is never asked for (review S1; the schema already refuses it).
  */
 export function templateRevisionPairs(
   items: readonly Pick<PlacedItem, 'productId' | 'config'>[],
   templates: ReadonlyMap<string, Pick<ProductConfigTemplateRef, 'currentRev'>>,
 ): { productId: string; rev: number }[] {
   const pairs = new Map<string, { productId: string; rev: number }>();
-  const add = (productId: string, rev: number) => pairs.set(`${productId}:${rev}`, { productId, rev });
+  const add = (productId: string, rev: number) => {
+    if (Number.isInteger(rev) && rev >= 1 && rev <= CONFIG_TEMPLATE_REV_MAX) pairs.set(`${productId}:${rev}`, { productId, rev });
+  };
   for (const item of items) {
     const template = templates.get(item.productId);
     if (!template) continue;
@@ -139,4 +143,20 @@ export function configuredItemProblem(
     item.productId,
   );
   return resolved.ok ? null : { code: 'CONFIG_INVALID', reasons: resolved.rejections };
+}
+
+/** How `templateIssues` writes `CONFIG_INVALID` reasons into an issue's details (`field:reason`, comma separated). */
+export const formatConfigReasons = (reasons: readonly ConfigRejection[]): string => reasons.map((r) => `${r.field}:${r.reason}`).join(',');
+
+/**
+ * The reasons of a `CONFIG_INVALID` issue, read back from the issue itself (review C5/S9: the 422 details describe the
+ * item that produced the issue, even when ids repeat). Fields and reasons never contain `,` or `:`.
+ */
+export function configReasonsOf(issue: { details?: Record<string, string | number> }): ConfigRejection[] {
+  const raw = issue.details?.reasons;
+  if (typeof raw !== 'string' || !raw) return [];
+  return raw.split(',').map((part) => {
+    const at = part.lastIndexOf(':');
+    return { field: part.slice(0, at), reason: part.slice(at + 1) as ConfigRejection['reason'] };
+  });
 }

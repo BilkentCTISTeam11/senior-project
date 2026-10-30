@@ -40,7 +40,7 @@ const products = new Map<string, ProductDims>([
   ['module', { productId: 'module', width: 0.6, depth: 0.56, height: 0.72, anchorType: 'FLOOR' }],
 ]);
 const codes = (s: SceneDocument, baseline?: SceneDocument) =>
-  customFurnitureIssues(s, baseline && customFurnitureBaselineOf(baseline)).map((i) => `${i.code}:${i.severity}:${i.details?.reason ?? i.details?.runId ?? ''}`);
+  customFurnitureIssues(s, baseline && customFurnitureBaselineOf(baseline, null)).map((i) => `${i.code}:${i.severity}:${i.details?.reason ?? i.details?.runId ?? ''}`);
 
 describe('CV3-01a custom-furniture cross-item rules', () => {
   it('a consistent kitchen has no issue', () => {
@@ -106,7 +106,7 @@ describe('CV3-01a custom-furniture cross-item rules', () => {
     expect(codes(stored, stored)).toEqual(['RUN_UNKNOWN:WARNING:gone']);
     const changed = scene([item('a1', { runId: 'gone', config }), item('a2', { runId: 'gone2', config })]);
     expect(codes(changed, stored)).toEqual(['RUN_UNKNOWN:WARNING:gone', 'RUN_UNKNOWN:BLOCK:gone2']);
-    const result = validateScene(room, stored, products, { skipWalkway: true, previousCustomFurniture: customFurnitureBaselineOf(stored) });
+    const result = validateScene(room, stored, products, { skipWalkway: true, previousCustomFurniture: customFurnitureBaselineOf(stored, null) });
     expect(result.ok).toBe(true);
     expect(result.issues.find((i) => i.code === 'RUN_UNKNOWN')?.severity).toBe('WARNING');
   });
