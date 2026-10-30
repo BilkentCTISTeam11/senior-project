@@ -18,6 +18,7 @@ export * from './geometricSize';
 export * from './openings';
 export * from './openingProducts';
 export * from './structureOpenings';
+export * from './wallIds';
 export * from './curtainRails';
 export * from './elevation';
 

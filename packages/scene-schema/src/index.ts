@@ -191,6 +191,15 @@ export const StructureOpeningSchema = z.object({
 });
 export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
 
+/**
+ * CV3-01a: a stable identity for one room wall. `RoomDocument.walls[i]` describes edge
+ * `floorPolygon[i] → floorPolygon[i+1]`. Ids are minted by the server, unique per room and kept by
+ * room copies; `wallIndex` stays the key of all older wall-keyed data. Template seeds never carry them.
+ */
+export const WALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const RoomWallSchema = z.object({ id: z.string().regex(WALL_ID_PATTERN) });
+export type RoomWall = z.infer<typeof RoomWallSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -215,7 +224,20 @@ export const RoomDocumentSchema = z.object({
   /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
   structureOpenings: z.array(StructureOpeningSchema).optional(),
   surfaceColors: SurfaceColorsSchema.optional(),
+  /** CV3-01a: one entry per polygon edge, in edge order. Absent on rooms saved before wall ids. */
+  walls: z.array(RoomWallSchema).optional(),
 }).superRefine((room, ctx) => {
+  if (room.walls) {
+    if (room.walls.length !== room.floorPolygon.length) ctx.addIssue({
+      code: 'custom', path: ['walls'],
+      message: 'There must be exactly one wall per polygon edge.',
+    });
+    const ids = new Set<string>();
+    room.walls.forEach(({ id }, index) => {
+      if (ids.has(id)) ctx.addIssue({ code: 'custom', path: ['walls', index, 'id'], message: 'Wall ids must be unique.' });
+      ids.add(id);
+    });
+  }
   const seen = new Set<number>();
   room.surfaceColors?.walls?.forEach(({ wallIndex }, index) => {
     if (seen.has(wallIndex) || wallIndex >= room.floorPolygon.length) ctx.addIssue({
