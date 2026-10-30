@@ -1338,10 +1338,10 @@ POLICY_NAME = r'cv2-05f-policy(-v[0-9]+)?\.json'
 # kirlent category caps (policy v3, owner decision 2026-10-30: patio cushions moved into kirlent exceeded the depth cap).
 REBIND_POLICY_KEYS = (('status',), ('frontScreen', 'blocking'), ('calibration', 'frontScreenNote'),
                       ('categoryCaps', 'kirlent', 'maxDepthM'), ('categoryCaps', 'kirlent', 'maxHeightM'), ('categoryCaps', 'kirlent', 'maxWidthM'))
-RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'mountRule'}
+RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'mountRule', 'family', 'familyMapped'}      # family/familyMapped only for reviewed family detachments (item overrides with a `family`)
 
 
-def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json', rederive=False):
+def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json', rederive=False, families_path=None, families_sha=None, families_target='abo-families-amended.json'):
     """Applies the pinned `category-rules.json` to an existing candidates file: writes `<target>` exclusively and returns the before -> after table.
 
     Only the five correction fields (`slug`, `slugMapped`, `categoryRule`, `mountOverride`, `mountRule`) may differ from the source rows; the derivation
@@ -1350,7 +1350,11 @@ def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, sou
 
     `rederive` (CLI: given `--source-file`) allows a source that is already corrected (a second round, e.g. candidates-v2 -> candidates-v3 with the v2 rules): every row is
     re-derived from its original mapped category `slugMapped`. Without it an already corrected source is refused (`candidates_already_recategorised`). The widened roles
-    file is written exclusively unless it already exists with the same bytes (a later round with an unchanged widening)."""
+    file is written exclusively unless it already exists with the same bytes (a later round with an unchanged widening).
+
+    Reviewed family detachments (item overrides with a `family`, e.g. the Dalton sofa models filed in an ottoman family): the candidates' `family` follows the override, and the
+    run's families file is amended the same way (`category_rules.amend_families`) and written to `families_target` for the control and the A09 gate (`--families`);
+    `families_path`/`families_sha` (the pinned original file) are then required."""
     base_dir = safe(base_dir)
     check_tools_list(base_dir / 'tools-reviewed-v1', tools_sha)
     control = base_dir / 'control-v1'
@@ -1367,13 +1371,22 @@ def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, sou
             changed[f"{new['slugMapped']} -> {new['slug']}"] += 1
         if new['mountOverride']:
             mount_changed[f"{new['slug']}: {defaults[new['slug']]} -> {new['mountOverride']}"] += 1
+    detached = {r['id'] for r in out if r.get('familyMapped')}
+    families_info = None
+    if any('family' in ov for ov in rules['overrides'].values()):
+        need(families_path is not None and families_sha is not None, 'families_input_required')
+        original = strict(base.read(families_path, base.pin_required(families_sha)))
+        amended_raw = encode(category_rules.amend_families(original, rules))
+        if not ((control / families_target).exists() and base.read(control / families_target) == amended_raw):
+            base.new_file(control / families_target, amended_raw)
+        families_info = dict(file=families_target, sha256=digest(amended_raw), detached=sorted(detached))
     raw = b''.join(encode(r) for r in out)
     base.new_file(control / target, raw)
     roles_raw = encode(widened)
     if not ((control / roles_target).exists() and base.read(control / roles_target) == roles_raw):      # a later round with an unchanged widening reuses the file
         base.new_file(control / roles_target, roles_raw)
     return dict(rows=len(out), changed=sum(changed.values()), table=dict(sorted(changed.items())), byRule=dict(sorted(by_rule.items())), mountOverrides=dict(sorted(mount_changed.items())), target=target, sha256=digest(raw),
-                widenedRoles=dict(file=roles_target, sha256=digest(roles_raw)),
+                widenedRoles=dict(file=roles_target, sha256=digest(roles_raw)), families=families_info,
                 shardsTouched=len({r['shard'] for r in out if r['categoryRule']}), shards=len({r['shard'] for r in out}))
 
 
@@ -1431,9 +1444,14 @@ def rebind(base_dir, tools_sha, old_control_path, old_control_sha, new_control_p
         diff = {k for k in set(old.control) | set(new.control) if old.control.get(k) != new.control.get(k)}
         need(diff <= {'candidatesFile', 'candidatesSha256', 'workerIdentity', 'inputs', 'toolsListSha256', 'policyFile', 'policySha256'}, 'rebind_control_differs_beyond_candidates')
         need(policy_difference(old.policy, new.policy) <= set(REBIND_POLICY_KEYS), 'rebind_policy_differs_beyond_allowed')
-        need({k for k in set(old.control['inputs']) | set(new.control['inputs']) if old.control['inputs'].get(k) != new.control['inputs'].get(k)} <= {'roles'}, 'rebind_inputs_differ_beyond_roles')
+        need({k for k in set(old.control['inputs']) | set(new.control['inputs']) if old.control['inputs'].get(k) != new.control['inputs'].get(k)} <= {'roles', 'families'}, 'rebind_inputs_differ_beyond_roles')
         need(set(old.candidates) == set(new.candidates), 'rebind_candidate_set_differs')
         rules = category_rules.compile_rules(base.read(new.tools / 'category-rules.json'))
+        old_fam, new_fam = old.control['inputs'].get('families'), new.control['inputs'].get('families')
+        if old_fam != new_fam:      # only the reviewed family detachments of the pinned rules may change the families input: new file == old file with exactly those moves
+            need(any('family' in ov for ov in rules['overrides'].values()), 'rebind_families_changed_without_detachment')
+            amended = category_rules.amend_families(strict(base.read(old_fam['path'], old_fam['sha256'])), rules)
+            need(encode(amended) == base.read(new_fam['path'], new_fam['sha256']), 'rebind_families_not_the_pinned_amendment')
         old_roles = strict(base.read(old.control['inputs']['roles']['path'], old.control['inputs']['roles']['sha256']))
         widening_raw = base.read(new.tools / 'category-mount-widening.json')
         # Sound for a later round: is_widened() is true only when the old roles input already holds every mount AND origin rule of the pinned widening, and the next line still
@@ -1530,6 +1548,7 @@ def main(argv=None):
     parser.add_argument('--candidates-sha256')
     parser.add_argument('--candidates-file', default='candidates-v1.jsonl')
     parser.add_argument('--source-file')     # recategorise: the candidates file to start from (default candidates-v1.jsonl; an explicit file may be already corrected = a later round)
+    parser.add_argument('--families-target-file')     # recategorise: where the amended families file is written (default abo-families-amended.json), only with family detachments
     parser.add_argument('--target-file')     # recategorise: the candidates file to write (default candidates-v2.jsonl)
     parser.add_argument('--control-name', default='control.json')
     parser.add_argument('--policy-file', default='cv2-05f-policy.json')
@@ -1573,7 +1592,8 @@ def main(argv=None):
                                  candidates_file=args.candidates_file, name=args.control_name, policy_file=args.policy_file)
         elif args.command == 'recategorise':
             value = recategorise(args.base, args.tools_list_sha256, args.candidates_sha256, args.roles, args.roles_sha256, source=args.source_file or 'candidates-v1.jsonl',
-                                 target=args.target_file or 'candidates-v2.jsonl', rederive=bool(args.source_file))
+                                 target=args.target_file or 'candidates-v2.jsonl', rederive=bool(args.source_file), families_path=args.families, families_sha=args.families_sha256,
+                                 families_target=args.families_target_file or 'abo-families-amended.json')
         elif args.command == 'rebind':
             value = rebind(args.base, args.tools_list_sha256, args.control, args.control_sha256, args.new_control, args.new_control_sha256, args.old_tools_dir, args.old_tools_sha256)
         else:

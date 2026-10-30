@@ -23,7 +23,9 @@ full, delta = [], []
 for x, y in zip(a, b):
     om, nm = od[x['slugMapped']], y['mountOverride'] or nd[y['slug']]
     row = dict(id=y['id'], name=y['name'][:120], pt=y['pt'], categoryFrom=y['slugMapped'], categoryTo=y['slug'], categoryRule=y['categoryRule'], mountFrom=om, mountTo=nm, mountRule=y['mountRule'], shard=shard[y['id']])
-    if y['categoryRule'] or y['mountOverride'] or om != nm:
+    if y.get('familyMapped'):
+        row.update(familyFrom=y['familyMapped'], familyTo=y['family'])
+    if y['categoryRule'] or y['mountOverride'] or om != nm or y.get('familyMapped'):
         full.append(row)
     if x['slug'] != y['slug'] or x['mountOverride'] != y['mountOverride']:
         delta.append(dict(row, categoryV1=x['slug'], mountV1=x['mountOverride'] or nd[x['slug']]))

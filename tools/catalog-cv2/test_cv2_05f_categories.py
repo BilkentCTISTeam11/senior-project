@@ -307,7 +307,7 @@ class RulesV2(unittest.TestCase):
         self.assertEqual(v2['rules'][:len(v1['rules'])], v1['rules'])
         self.assertEqual((v2['mountRules'], v2['seededFamilies']), (v1['mountRules'], v1['seededFamilies']))
         self.assertEqual({k: v for k, v in v2['itemOverrides'].items() if k in v1['itemOverrides']}, v1['itemOverrides'])
-        self.assertEqual(sorted(set(v2['itemOverrides']) - set(v1['itemOverrides'])), ['B07DYJVQZZ', 'B08G1VJ34T'])      # salon mat -> hali, Red Hook bench -> puf
+        self.assertEqual(sorted(set(v2['itemOverrides']) - set(v1['itemOverrides'])), ['B072C8Q9JB', 'B072FVHP11', 'B07DYJVQZZ', 'B08G1VJ34T'])      # Dalton sofa models -> kanepe, Red Hook bench -> puf, salon mat -> hali
         self.assertEqual([r['id'] for r in v2['rules'][len(v1['rules']):]], ['bed-foreign', 'bookcase-in-desk-or-table', 'accent-table-in-desk', 'footrest-in-chair', 'desk-in-office-chairs', 'wall-art-in-shelf', 'vanity-set-in-bathroom', 'wide-lounge-chair', 'ottoman-in-chair', 'stool-in-chair'])
         self.assertIn(v1['version'], rules_mod.VERSIONS)
 
@@ -336,11 +336,11 @@ class RulesV2(unittest.TestCase):
             self.assertEqual(got[:2], expected, cid)
             self.assertNotEqual(got[0], by_id[cid]['shownCategory'])
             self.assertEqual(DEFAULTS[by_id[cid]['shownCategory']], DEFAULTS[got[0]])      # the mount default does not change: category label only
-        # owner answers 2026-10-30: the serving tray stays on a surface (no rule); the bath column stays floor and the role table already allows wall; the Dalton "ottoman" is pending
+        # owner answers 2026-10-30: the serving tray stays on a surface (no rule); the bath column stays floor and the role table already allows wall; the Dalton listing is a sofa model: kanepe (owner decision 2026-10-30, family detached)
         self.assertEqual(outcome_v2(by_id['B078JMXRGC'])[:2], ('vazo-obje', 'surface'))
         self.assertEqual(outcome_v2(by_id['B07RMYJWLS'])[:2], ('lavabo-dolabi', 'floor'))
         self.assertIn('wall', WIDENED['lavabo-dolabi']['mounts'])
-        self.assertEqual(outcome_v2(by_id['B072C8Q9JB'])[:2], ('puf', 'floor'))
+        self.assertEqual(outcome_v2(by_id['B072C8Q9JB'])[:2], ('kanepe', 'floor'))      # owner: 'puf degil kanepe'; item override with a family detachment
 
     def test_v2_rules_do_not_catch_look_alikes(self):
         def move(slug, name, ext=None, pt='HOME', sibling=False):
@@ -481,6 +481,65 @@ class SecondRound(unittest.TestCase):
         half = json.loads(json.dumps(WIDENED))
         half[category]['mounts'] = [m for m in half[category]['mounts'] if m != mount]
         self.assertFalse(rules_mod.is_widened(half, widening))
+
+
+class FamilyDetachment(unittest.TestCase):
+    """Reviewed family detachment (owner 2026-10-30): the two Dalton listings whose model is a 2.19 x 0.94 x 2.18 m sofa leave the Dalton ottoman family and become kanepe."""
+
+    KEY = 'puf|beam dalton performance fabric ottoman'
+    NEW = 'kanepe|beam dalton performance fabric sofa charcoal'
+
+    def rows(self):
+        def row(cid, pt, ext, name):
+            return dict(id=cid, item_id=cid, slug='puf', pt=pt, name=name, ext=ext, family=self.KEY, siblingOfSeeded=False)
+        return [row('B072C8Q9JB', 'HOME_FURNITURE_AND_DECOR', [2.189, .939, 2.182], 'Stone & Beam Dalton Performance Fabric Ottoman, 23"W, Charcoal'),
+                row('B071SLGZ3X', 'OTTOMAN', [.848, .508, .611], 'Amazon Brand - Stone & Beam Dalton Performance Fabric Ottoman, 33"W, Stone'),
+                row('B072FVHP11', 'HOME_FURNITURE_AND_DECOR', [2.188, .936, 2.211], 'Stone & Beam Dalton Performance Fabric Ottoman, 23"W, Charcoal'),
+                row('B072635FKJ', 'OTTOMAN', [.848, .482, .611], 'Amazon Brand - Stone & Beam Dalton Performance Fabric Ottoman, 33"W, Sand')]
+
+    def test_the_two_sofa_models_move_to_kanepe_and_get_a_family_of_their_own(self):
+        out, counts = rules_mod.derive_rows(RULES, self.rows(), WIDENED, DEFAULTS)
+        by = {r['id']: r for r in out}
+        for cid in ('B072C8Q9JB', 'B072FVHP11'):
+            self.assertEqual((by[cid]['slug'], by[cid]['slugMapped'], by[cid]['categoryRule'], by[cid]['family'], by[cid]['familyMapped']), ('kanepe', 'puf', 'override', self.NEW, self.KEY))
+        for cid in ('B071SLGZ3X', 'B072635FKJ'):      # the real ottomans stay puf in the old family, unchanged rows
+            self.assertEqual((by[cid]['slug'], by[cid]['family'], 'familyMapped' in by[cid]), ('puf', self.KEY, False))
+        self.assertEqual(DEFAULTS['kanepe'], DEFAULTS['puf'])      # label only: same FLOOR default and anchor
+        # without the family detachment the family-split guard stops the same category move
+        no_family = json.loads((HERE / 'category-rules.json').read_text())
+        for cid in ('B072C8Q9JB', 'B072FVHP11'):
+            no_family['itemOverrides'][cid] = dict(to='kanepe', why='x')
+        with self.assertRaisesRegex(ValueError, 'recategorise_family_split_1'):
+            rules_mod.derive_rows(rules_mod.compile_rules(json.dumps(no_family).encode()), self.rows(), WIDENED, DEFAULTS)
+        # round 1 rules do not know the detachment: a second round re-derives from the original family and the override can be taken back
+        again, _ = rules_mod.derive_rows(RULES, out, WIDENED, DEFAULTS, rederive=True)
+        self.assertEqual(json.dumps(again, sort_keys=True), json.dumps(out, sort_keys=True))
+        back, _ = rules_mod.derive_rows(RULES_V1, out, WIDENED, DEFAULTS, rederive=True)
+        self.assertEqual([(r['slug'], r['family'], 'familyMapped' in r) for r in back], [('puf', self.KEY, False)] * 4)
+
+    def test_amend_families_is_pure_deterministic_and_strict(self):
+        families = {self.KEY: ['B072C8Q9JB', 'B071SLGZ3X', 'B072FVHP11', 'B072635FKJ'], 'sehpa|other': ['B000000002']}
+        amended = rules_mod.amend_families(families, RULES)
+        self.assertEqual(amended, {self.KEY: ['B071SLGZ3X', 'B072635FKJ'], 'sehpa|other': ['B000000002'], self.NEW: ['B072C8Q9JB', 'B072FVHP11']})
+        self.assertEqual(list(amended), [self.KEY, 'sehpa|other', self.NEW])      # new keys are appended
+        self.assertEqual(families[self.KEY][0], 'B072C8Q9JB')                       # the input is not modified
+        no_moves = rules_mod.compile_rules(json.dumps(dict(json.loads((HERE / 'category-rules.json').read_text()), itemOverrides={})).encode())
+        self.assertIs(rules_mod.amend_families(families, no_moves), families)
+        for bad, reason in (({'x|y': ['B000000009']}, 'family_amendment_id_unknown'), (dict(families, **{self.NEW: ['B000000003']}), 'family_amendment_key_exists'),
+                            ({self.KEY: ['B072C8Q9JB', 'B071SLGZ3X'], 'sehpa|o': ['B072FVHP11']}, 'family_amendment_mixed_sources')):
+            with self.assertRaisesRegex(ValueError, reason):
+                rules_mod.amend_families(bad, RULES)
+
+    def test_family_overrides_are_strict_and_never_touch_a_seeded_sibling(self):
+        doc = json.loads((HERE / 'category-rules.json').read_text())
+        for bad in ('nobar', ' kanepe|x', 'kanepe|' + 'x' * 130, '', 7):
+            changed = json.loads(json.dumps(doc))
+            changed['itemOverrides']['B072C8Q9JB']['family'] = bad
+            with self.assertRaisesRegex(ValueError, 'category_override_family'):
+                rules_mod.compile_rules(json.dumps(changed).encode())
+        sibling = dict(self.rows()[0], siblingOfSeeded=True)
+        with self.assertRaisesRegex(ValueError, 'recategorise_seeded_sibling_moved'):
+            rules_mod.derive_rows(RULES, [sibling], WIDENED, DEFAULTS)
 
 
 class FlowBase(unittest.TestCase):
@@ -639,6 +698,43 @@ class Flow(FlowBase):
         self.assertEqual(json.loads((self.w.base / 'STATE.json').read_text())['control_sha256'], c3['sha256'])
         ctx3 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v3.json', c3['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
         self.assertEqual(ctx3.candidates['B0000000A2']['slug'], 'kanepe')
+
+    def test_a_family_detachment_amends_the_families_input_and_rebind_verifies_it(self):
+        ctx = self.w.full()
+        runner.drive(ctx, 's4')
+        old_control, old_sha = self.w.base / 'control-v1/control.json', self.w.control_sha
+        rules = json.loads(self.new_rules)
+        rules['itemOverrides'] = {'B0000000A5': dict(to='kanepe', family='kanepe|detached a5', why='test: a detached family')}
+        self.new_rules = (json.dumps(rules) + '\n').encode()
+        self.stage_rules()
+        cand_sha = kit.sha((self.w.base / 'control-v1/candidates-v1.jsonl').read_bytes())
+        inputs = json.loads((self.w.base / 'inputs.json').read_text())
+        with self.assertRaisesRegex(ValueError, 'families_input_required'):      # the amended families file needs the pinned original
+            runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles())
+        out = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), families_path=inputs['families']['path'], families_sha=inputs['families']['sha256'])
+        self.assertEqual(out['families']['detached'], ['B0000000A5'])
+        amended = json.loads((self.w.base / 'control-v1/abo-families-amended.json').read_text())
+        original = json.loads(Path(inputs['families']['path']).read_text())
+        self.assertEqual(amended['kanepe|detached a5'], ['B0000000A5'])
+        self.assertNotIn('sehpa|B0000000A5', amended)
+        self.assertEqual({k: v for k, v in amended.items() if k != 'kanepe|detached a5'}, {k: v for k, v in original.items() if k != 'sehpa|B0000000A5'})
+        row = {r['id']: r for r in base.rows((self.w.base / 'control-v1/candidates-v2.jsonl').read_bytes())}['B0000000A5']
+        self.assertEqual((row['slug'], row['family'], row['familyMapped'], row['slugMapped']), ('kanepe', 'kanepe|detached a5', 'sehpa|B0000000A5', 'sehpa'))
+        new_inputs = dict(self.new_inputs(out['widenedRoles']['sha256']), families=dict(path=str(self.w.base / 'control-v1/abo-families-amended.json'), sha256=out['families']['sha256']))
+        # a hand-edited families file is refused, the pinned amendment is accepted
+        hand = dict(amended, **{'kanepe|extra': ['B0000000A6']})
+        hand[next(k for k, v in hand.items() if 'B0000000A6' in v and k != 'kanepe|extra')].remove('B0000000A6')
+        (self.w.base / 'control-v1/abo-families-hand.json').write_bytes(base.encode(hand))
+        bad_inputs = dict(new_inputs, families=dict(path=str(self.w.base / 'control-v1/abo-families-hand.json'), sha256=kit.sha((self.w.base / 'control-v1/abo-families-hand.json').read_bytes())))
+        bad = runner.make_control(self.w.base, self.w.tools_sha, 2, False, bad_inputs, execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v9.json')
+        with self.assertRaisesRegex(ValueError, 'rebind_families_not_the_pinned_amendment'):
+            runner.rebind(self.w.base, self.w.tools_sha, old_control, old_sha, self.w.base / 'control-v1/control-v9.json', bad['sha256'], self.old_tools, self.old_tools_sha, execute=kit.FakeDocker(self.w))
+        new = runner.make_control(self.w.base, self.w.tools_sha, 2, False, new_inputs, execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v2.json')
+        result = runner.rebind(self.w.base, self.w.tools_sha, old_control, old_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], self.old_tools, self.old_tools_sha, execute=kit.FakeDocker(self.w))
+        self.assertIn('inputs', result['changed'])
+        ctx2 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
+        self.assertEqual(ctx2.candidates['B0000000A5']['family'], 'kanepe|detached a5')
+        self.assertEqual(ctx2.control['inputs']['families']['sha256'], out['families']['sha256'])
 
     def test_rebind_refuses_other_differences(self):
         ctx = self.w.full()

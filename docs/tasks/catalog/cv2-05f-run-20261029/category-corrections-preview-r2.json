@@ -1644,6 +1644,20 @@
 "shard": 13
 },
 {
+"id": "B072C8Q9JB",
+"name": "Stone & Beam Dalton Performance Fabric Ottoman, 23\"W, Charcoal",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"categoryFrom": "puf",
+"categoryTo": "kanepe",
+"categoryRule": "override",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 1,
+"familyFrom": "puf|beam dalton performance fabric ottoman",
+"familyTo": "kanepe|beam dalton performance fabric sofa charcoal"
+},
+{
 "id": "B075YQ8Q2K",
 "name": "Amazon Brand – Rivet Florence Mid-Century Modern Wide Open-Back Accent Kitchen Dining Chairs, 18.8\"W, Grey, Set of 2",
 "pt": "CHAIR",
@@ -5602,6 +5616,20 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 27
+},
+{
+"id": "B072FVHP11",
+"name": "Stone & Beam Dalton Performance Fabric Ottoman, 23\"W, Charcoal",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"categoryFrom": "puf",
+"categoryTo": "kanepe",
+"categoryRule": "override",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 1,
+"familyFrom": "puf|beam dalton performance fabric ottoman",
+"familyTo": "kanepe|beam dalton performance fabric sofa charcoal"
 },
 {
 "id": "B07PBZ3VCM",

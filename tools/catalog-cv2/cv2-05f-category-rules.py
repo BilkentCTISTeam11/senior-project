@@ -58,8 +58,11 @@ def compile_rules(raw):
         mount_rules.append(dict(rule, _name=_rx(rule['name']), _not=_rx(rule.get('notName'))))
     overrides = doc.get('itemOverrides', {})
     for key, value in overrides.items():
-        if not re.fullmatch(r'[A-Za-z0-9]{10}', key) or set(value) != {'to', 'why'}:
+        if not re.fullmatch(r'[A-Za-z0-9]{10}', key) or set(value) not in ({'to', 'why'}, {'to', 'why', 'family'}):
             fail('category_override_shape')
+        family = value.get('family')
+        if 'family' in value and (not isinstance(family, str) or not family.strip() or family != family.strip() or len(family.encode()) > 128 or '|' not in family):
+            fail('category_override_family')      # a new family key like the registry's ('<slug>|<normalised name>'), at most 128 bytes
     seeded = doc.get('seededFamilies', {})
     freeze = seeded.get('mountFreeze', {})
     if set(seeded) - {'note', 'mountFreeze'} or any(m not in MOUNTS for m in freeze.values()):
@@ -122,6 +125,10 @@ def apply_to_candidate(compiled, entry, roles=None, defaults=None):
         entry['mountRule'] = 'seeded-family-follows-anchor' if entry['mountOverride'] else None
         return entry
     slug, rule = classify(compiled, dict(id=entry['id'], slug=mapped, pt=entry.get('pt'), name=entry.get('name') or '', ext=entry.get('ext')))
+    family = compiled['overrides'].get(entry['id'], {}).get('family')
+    if family is not None and family != entry.get('family'):      # a reviewed family detachment (item override): the mapped family stays in `familyMapped`
+        entry['familyMapped'] = entry.get('family')
+        entry['family'] = family
     entry['slugMapped'] = mapped
     entry['categoryRule'] = rule
     entry['slug'] = slug
@@ -187,6 +194,10 @@ def derive_rows(compiled, rows, roles, defaults, rederive=False):
             if not rederive:
                 fail('candidates_already_recategorised')
             row = dict(row, slug=row['slugMapped'])      # the original mapped category (the five correction fields are overwritten by apply_to_candidate)
+            if 'familyMapped' in row:      # a family detachment of the earlier round is recomputed from the original family
+                row['family'] = row.pop('familyMapped')
+        if row.get('siblingOfSeeded') and 'family' in compiled['overrides'].get(row['id'], {}):
+            fail('recategorise_seeded_sibling_moved')
         new = apply_to_candidate(compiled, dict(row), roles, defaults)
         if (new['slug'] == 'perde') != (row['slug'] == 'perde'):
             fail('recategorise_opening_category')
@@ -194,7 +205,7 @@ def derive_rows(compiled, rows, roles, defaults, rederive=False):
             fail('recategorise_seeded_sibling_moved')
         if new['mountOverride'] and new['mountOverride'] not in roles[new['slug']]['mounts']:
             fail('recategorise_mount_not_allowed')
-        families.setdefault(row['family'], set()).add((new['slug'], new['mountOverride'] or defaults[new['slug']]))
+        families.setdefault(new['family'], set()).add((new['slug'], new['mountOverride'] or defaults[new['slug']]))      # the (possibly detached) family
         for key in (new['categoryRule'], new['mountRule']):
             if key:
                 counts[key] = counts.get(key, 0) + 1
@@ -206,3 +217,25 @@ def derive_rows(compiled, rows, roles, defaults, rederive=False):
     if mixed:
         fail(f'recategorise_family_mount_split_{len(mixed)}')
     return out, counts
+
+
+def amend_families(families, compiled):
+    """The families file of a run with reviewed family detachments: `families` is the pinned {family key: [member ids]} of the run, the item overrides with a `family` move their id
+    to that key. Pure and deterministic (a new key is appended after the existing ones, member lists keep their order; an emptied family disappears). Stops when an id is in
+    no family, when a new key already exists in the file, or when ids of one new key come from different families. No family override: returns the input unchanged."""
+    moves = {cid: ov['family'] for cid, ov in compiled['overrides'].items() if 'family' in ov}
+    if not moves:
+        return families
+    owner = {m: key for key, members in families.items() for m in members}
+    out = {key: list(members) for key, members in families.items()}
+    sources = {}
+    for cid, new_key in sorted(moves.items()):
+        if cid not in owner:
+            fail('family_amendment_id_unknown')
+        if new_key in families:
+            fail('family_amendment_key_exists')
+        if sources.setdefault(new_key, owner[cid]) != owner[cid]:
+            fail('family_amendment_mixed_sources')
+        out[owner[cid]].remove(cid)
+        out.setdefault(new_key, []).append(cid)
+    return {key: members for key, members in out.items() if members}
