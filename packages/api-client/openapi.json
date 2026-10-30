@@ -5112,12 +5112,15 @@
             "type": "string"
           },
           "configTemplate": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ProductConfigTemplateResponse"
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "CV3-01b: set for a configurable template product (absent once it is deleted)."
+            "description": "CV3-01b: set for a configurable template product (absent once it is deleted; null while its line is DRAFT)."
           },
           "currency": {
             "type": "string"
@@ -5487,7 +5490,6 @@
           },
           "lineStatus": {
             "enum": [
-              "DRAFT",
               "ACTIVE",
               "HIDDEN"
             ],
@@ -6405,14 +6407,14 @@
       "PublicShareResponse": {
         "properties": {
           "configLines": {
-            "description": "CV3-01b: option catalogues of their lines (hidden entries flagged).",
+            "description": "CV3-01b: option catalogues of their lines: non-hidden entries plus the hidden ones the shown configs use.",
             "items": {
               "$ref": "#/components/schemas/ConfigLineOptionsReadResponse"
             },
             "type": "array"
           },
           "configRevisions": {
-            "description": "CV3-01b: pinned and current revisions of the shown configured modules.",
+            "description": "CV3-01b: the revisions the shown configured modules pin.",
             "items": {
               "$ref": "#/components/schemas/ConfigRevisionReadResponse"
             },
@@ -6420,6 +6422,14 @@
           },
           "design": {
             "$ref": "#/components/schemas/PublicDesignResponse"
+          },
+          "features": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DesignFeaturesResponse"
+              }
+            ],
+            "description": "CV3-01b-2: the gated features this environment offers (the share view lists configured modules only with customFurniture)."
           },
           "products": {
             "items": {
@@ -6436,7 +6446,8 @@
           "room",
           "products",
           "configRevisions",
-          "configLines"
+          "configLines",
+          "features"
         ],
         "type": "object"
       },
@@ -14867,14 +14878,14 @@
     },
     "/api/v1/config-templates/revisions": {
       "get": {
-        "description": "Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when every pair was found, otherwise `private, no-store`.",
+        "description": "Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when at least one pair was asked for and every pair was found, otherwise `private, no-store`.",
         "operationId": "ConfigLinesController_revisions_v1",
         "parameters": [
           {
-            "description": "Comma-separated productId:rev (at most 100)",
+            "description": "Comma-separated productId:rev (at most 100), given once; missing or empty answers []",
             "in": "query",
             "name": "pairs",
-            "required": true,
+            "required": false,
             "schema": {
               "example": "0190…:1,0190…:2"
             }
@@ -16585,10 +16596,10 @@
         "operationId": "ProductsController_batch_v1",
         "parameters": [
           {
-            "description": "Comma-separated product ids (max 100)",
+            "description": "Comma-separated product ids (max 100), given once",
             "in": "query",
             "name": "ids",
-            "required": true,
+            "required": false,
             "schema": {}
           }
         ],
@@ -16605,6 +16616,16 @@
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "IDS_INVALID (ids repeated or not a string)"
           },
           "default": {
             "content": {

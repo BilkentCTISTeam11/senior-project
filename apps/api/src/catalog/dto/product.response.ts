@@ -157,7 +157,7 @@ export class AssetVersionResponse {
 /** CV3-01b §5: a template product's small mutable facts; the immutable revisions come from `/config-templates/revisions`. */
 export class ProductConfigTemplateResponse {
   @ApiProperty({ type: String }) lineId!: string;
-  @ApiProperty({ enum: ['DRAFT', 'ACTIVE', 'HIDDEN'] }) lineStatus!: string;
+  @ApiProperty({ enum: ['ACTIVE', 'HIDDEN'] }) lineStatus!: string;
   @ApiProperty({ enum: ConfigModuleTypeSchema.options }) moduleType!: string;
   @ApiProperty({ type: Number }) currentRev!: number;
 }
@@ -188,8 +188,11 @@ export class ProductBatchResponse {
   @ApiProperty({ type: String, description: 'Category id (CV3-01b: template slots accept guests by category id).' }) categoryId!: string;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
   @ApiProperty({ type: Boolean, description: 'Placeable now. CV3-01b: a platform template product is available while its line is ACTIVE.' }) available!: boolean;
-  @ApiPropertyOptional({ type: ProductConfigTemplateResponse, description: 'CV3-01b: set for a configurable template product (absent once it is deleted).' })
-  configTemplate?: ProductConfigTemplateResponse;
+  @ApiPropertyOptional({
+    type: ProductConfigTemplateResponse, nullable: true,
+    description: 'CV3-01b: set for a configurable template product (absent once it is deleted; null while its line is DRAFT).',
+  })
+  configTemplate?: ProductConfigTemplateResponse | null;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: BatchVariantResponse, isArray: true }) variants!: BatchVariantResponse[];
   @ApiProperty({ type: BatchAssetResponse, nullable: true }) asset!: BatchAssetResponse | null;

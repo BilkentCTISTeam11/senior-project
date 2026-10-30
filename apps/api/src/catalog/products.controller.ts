@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
 import { ApiDefaultResponse, ApiOkResponse, ApiBadRequestResponse, ApiOperation, ApiParam, ApiQuery, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Response } from 'express';
@@ -41,10 +41,13 @@ export class ProductsController {
   @Public()
   @Get('batch')
   @ApiOperation({ summary: 'Editor lookup: dimensions, price, variants and current 3D asset for a set of product ids' })
-  @ApiQuery({ name: 'ids', description: 'Comma-separated product ids (max 100)' })
+  @ApiQuery({ name: 'ids', required: false, description: 'Comma-separated product ids (max 100), given once' })
   @ApiOkResponse({ type: ProductBatchResponse, isArray: true })
-  batch(@Query('ids') ids = '') {
-    const list = ids
+  @ApiBadRequestResponse({ type: ApiErrorDto, description: 'IDS_INVALID (ids repeated or not a string)' })
+  batch(@Query('ids') raw: unknown = '') {
+    // CV3-01b-2 review S2: Express parses `?ids=a&ids=b` into an array; it is a 400, never a TypeError (500).
+    if (typeof raw !== 'string') throw new BadRequestException({ code: 'IDS_INVALID', message: 'Send ids once, comma-separated.' });
+    const list = raw
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)

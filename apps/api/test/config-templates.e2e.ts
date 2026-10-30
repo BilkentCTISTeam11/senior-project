@@ -155,7 +155,9 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       const batch = (await t.http().get(`${api}/products/batch`).query({ ids: [moduleId, draftModuleId, guest.id].join(',') }).expect(200)).body as Record<string, unknown>[];
       const byId = new Map(batch.map((p) => [p.id, p]));
       expect(byId.get(moduleId)).toMatchObject({ available: true, categoryId: expect.any(String), configTemplate: { lineId, lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 1 } });
-      expect(byId.get(draftModuleId)).toMatchObject({ available: false, configTemplate: { lineId: draftLineId, lineStatus: 'DRAFT' } });
+      // Review S5: a DRAFT line's id and revision are not served.
+      expect(byId.get(draftModuleId)).toMatchObject({ available: false, configTemplate: null });
+      expect(JSON.stringify(byId.get(draftModuleId))).not.toContain(draftLineId);
       expect(byId.get(guest.id)).toMatchObject({ available: true, categoryId: guest.categoryId });
       expect(byId.get(guest.id)).not.toHaveProperty('configTemplate');
     });
@@ -174,7 +176,14 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       expect((await t.http().get(`${api}/config-templates/revisions`).query({ pairs: 'nope' }).set(as).expect(400)).body.code).toBe('PAIRS_INVALID');
       const many = Array.from({ length: 101 }, (_, i) => `${moduleId}:${i + 1}`).join(',');
       expect((await t.http().get(`${api}/config-templates/revisions`).query({ pairs: many }).set(as).expect(400)).body.code).toBe('PAIRS_INVALID');
-      expect((await t.http().get(`${api}/config-templates/revisions`).query({ pairs: '' }).set(as).expect(200)).body).toEqual([]);
+      // Review S8: nothing asked, nothing cached; review S2: a repeated parameter is a 400, never a 500.
+      for (const empty of [await t.http().get(`${api}/config-templates/revisions`).query({ pairs: '' }).set(as).expect(200), await t.http().get(`${api}/config-templates/revisions`).set(as).expect(200)]) {
+        expect(empty.body).toEqual([]);
+        expect(empty.headers['cache-control']).toBe('private, no-store');
+      }
+      const repeated = await t.http().get(`${api}/config-templates/revisions?pairs=${moduleId}:1&pairs=${moduleId}:1`).set(as).expect(400);
+      expect(repeated.body.code).toBe('PAIRS_INVALID');
+      expect((await t.http().get(`${api}/products/batch?ids=${moduleId}&ids=${guest.id}`).expect(400)).body.code).toBe('IDS_INVALID');
     });
 
     it('options: hidden entries flagged, flag-independent; a DRAFT or unknown line is 404', async () => {
@@ -220,7 +229,8 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
         const ovenIn = (key: string, productId = guest.id) => item('g1', 1, { productId, slot: { hostItemId: 'm1', key } });
         const cases: [string, PlacedItem[], string][] = [
           ['not a template', [item('m1', 1, { productId: guest.id, config: config(), runId: 'r1' })], 'CONFIG_TEMPLATE_UNKNOWN'],
-          ['draft line', [item('m1', 1, { productId: draftModuleId, config: config(), runId: 'r1' })], 'CONFIG_LINE_UNAVAILABLE'],
+          // Review S5: a DRAFT line's template is unpublished, so unknown on both sides.
+          ['draft line', [item('m1', 1, { productId: draftModuleId, config: config(), runId: 'r1' })], 'CONFIG_TEMPLATE_UNKNOWN'],
           ['future revision', [item('m1', 1, { config: config({ templateRev: 2 }), runId: 'r1' })], 'CONFIG_REVISION_STALE'],
           ['off range', [item('m1', 1, { config: config({ width: 1.5 }), runId: 'r1' })], 'CONFIG_INVALID'],
           ['hidden finish', [item('m1', 1, { config: config({ frontFinish: 'walnut' }), runId: 'r1' })], 'CONFIG_INVALID'],
@@ -251,6 +261,13 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
             expect(webBlocks[0], label).toBe(expected);
           }
           expect((await d.put(scene)).body.code ?? 'OK', label).toBe(expected);
+        }
+        // Review S1: a revision beyond the schema bound (here beyond int4) is a 400, never a database error (500).
+        for (const templateRev of [2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+          const huge = { ...kitchen(d.roomId, []), items: [item('m1', 1, { config: config(), runId: 'r1' })] };
+          (huge.items[0]!.config as { templateRev: number }).templateRev = templateRev;
+          expect([(await d.check(huge)).status, (await d.check(huge)).body.code]).toEqual([400, 'SCENE_INVALID']);
+          expect((await d.put(huge)).body.code).toBe('SCENE_INVALID');
         }
         const stale = await d.check(kitchen(d.roomId, [item('m1', 1, { config: config({ templateRev: 2 }), runId: 'r1' })]));
         expect(stale.body.details).toEqual({ itemIds: ['m1'], itemId: 'm1', currentRev: 1 });
@@ -288,8 +305,14 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
 
   describe('§7 cost lines in the share and the inquiry snapshot', () => {
     it('the share shows the module (allow-list) with its revisions and line catalogue, quoted not priced; an inquiry snapshot never carries it', async () => {
+      // Review S4: an unused hidden finish never reaches the unauthenticated share; a used one does.
+      const line = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } });
+      await t.http().patch(`${api}/admin/config-lines/${lineId}`).set(bearer(admin)).send({
+        contentVersion: line.contentVersion,
+        options: { frontFinish: [lineOptions.frontFinish[0], { ...lineOptions.frontFinish[1], hidden: true }, { id: 'secret', labelTr: 'Gizli', labelEn: 'Secret', hidden: true }] },
+      }).expect(200);
       const d = await fresh((roomId) => kitchen(roomId, [
-        item('m1', 1, { config: config(), runId: 'r1' }),
+        item('m1', 1, { config: config({ frontFinish: 'walnut' }), runId: 'r1' }),
         item('g1', 1, { productId: guest.id, slot: { hostItemId: 'm1', key: 'oven' } }),
         item('x1', 5, { productId: draftModuleId, config: config(), runId: 'r1' }),
       ]));
@@ -298,8 +321,12 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       // The DRAFT line's module is not shown; the ACTIVE line's is (third allow-list place).
       expect(pub.design.scene.items.map((i: PlacedItem) => i.id)).toEqual(['m1', 'g1']);
       expect(pub.products.map((p: { id: string }) => p.id).sort()).toEqual([moduleId, guest.id].sort());
-      expect(pub.configRevisions.map((r: { productId: string; rev: number }) => `${r.productId}:${r.rev}`).sort()).toEqual([`${moduleId}:1`, `${moduleId}:2`]);
-      expect(pub.configLines).toEqual([expect.objectContaining({ id: lineId, options: expect.any(Object) })]);
+      // Only the pinned revision (rev 2 is current but no shown item pins it), and the line's visible plus used options.
+      expect(pub.configRevisions.map((r: { productId: string; rev: number }) => `${r.productId}:${r.rev}`)).toEqual([`${moduleId}:1`]);
+      expect(pub.configLines).toEqual([expect.objectContaining({ id: lineId })]);
+      expect(pub.configLines[0].options.frontFinish.map((o: { id: string }) => o.id)).toEqual(['oak', 'walnut']);
+      expect(JSON.stringify(pub)).not.toContain('secret');
+      expect(pub.features).toEqual({ customFurniture: false });
       expect(pub.design.cost.configuredLines).toEqual([expect.objectContaining({ itemId: 'm1', productId: moduleId })]);
       expect(pub.design.cost.unpriced).toEqual(['x1']);
       expect(JSON.stringify(pub.design.cost.vendors)).not.toContain(PLATFORM_LINE_OWNER.vendorId);

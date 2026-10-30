@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  CONFIG_FINISH_KINDS,
   CONFIG_MODULE_ANCHOR,
   CONFIG_MODULE_CATEGORY_SLUG,
   CONFIG_PAYLOAD_VERSION,
@@ -17,8 +18,9 @@ import {
   configRevisionPayloadIssues,
   type ConfigContentIssue,
   type ConfigRevisionPayload,
+  type PlacedItemConfig,
 } from '@keyif/scene-schema';
-import { resolveConfig, templateRevisionPairs, type ProductConfigTemplateRef } from '@keyif/scene-engine';
+import { resolveConfig, type ProductConfigTemplateRef } from '@keyif/scene-engine';
 import { type z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
@@ -183,24 +185,44 @@ export class ConfigLinesService {
   }
 
   /**
-   * The revisions and line catalogues a shared scene needs (§5 "share responses include them"): each configured item's
-   * pinned revision and its template's current one, and the option catalogue of every line involved (DRAFT excluded).
+   * The revisions and line catalogues a shared (read-only, unauthenticated) scene needs (§5; review S4): each configured
+   * item's pinned revision only (a share is never edited, so no current revision), and per involved line its non-hidden
+   * options plus the hidden ones the shown configs use. DRAFT lines are never served.
    */
   async sceneReads(
-    items: readonly { productId: string; config?: { templateRev: number } }[],
+    items: readonly { productId: string; config?: PlacedItemConfig }[],
     products: readonly { id: string; configTemplate?: ProductConfigTemplateRef | null }[],
   ): Promise<{ revisions: RevisionRead[]; lines: LineOptionsRead[] }> {
-    const templates = new Map(products.flatMap((p) => (p.configTemplate ? [[p.id, p.configTemplate] as const] : [])));
+    const templates = new Map(products.flatMap((p) => (p.configTemplate && p.configTemplate.lineStatus !== 'DRAFT' ? [[p.id, p.configTemplate] as const] : [])));
     if (!templates.size) return { revisions: [], lines: [] };
-    const lineIds = [...new Set([...templates.values()].filter((t) => t.lineStatus !== 'DRAFT').map((t) => t.lineId))];
-    const [revisions, lines] = await Promise.all([
-      this.revisionsByPairs(templateRevisionPairs(items as Parameters<typeof templateRevisionPairs>[0], templates)),
+    const configured = items.flatMap((item) => (item.config && templates.has(item.productId) ? [{ productId: item.productId, config: item.config }] : []));
+    const pinned = new Map(configured.map(({ productId, config }) => [`${productId}:${config.templateRev}`, { productId, rev: config.templateRev }]));
+    // Finish ids each line's shown configs use, per kind: hidden ones stay visible to the share only when used.
+    const used = new Map<string, Set<string>>();
+    for (const { productId, config } of configured)
+      for (const kind of CONFIG_FINISH_KINDS) {
+        const id = config[kind];
+        const key = `${templates.get(productId)!.lineId}:${kind}`;
+        if (id !== undefined) used.set(key, (used.get(key) ?? new Set<string>()).add(id));
+      }
+    const lineIds = [...new Set([...templates.values()].map((t) => t.lineId))];
+    const [revisions, rows] = await Promise.all([
+      this.revisionsByPairs([...pinned.values()]),
       this.prisma.configLine.findMany({
         where: { id: { in: lineIds }, status: { not: 'DRAFT' } },
         select: { id: true, status: true, contentVersion: true, options: true },
         orderBy: { id: 'asc' },
       }),
     ]);
+    const lines = rows.map((line) => {
+      const parsed = ConfigLineOptionsSchema.safeParse(line.options);
+      const options = parsed.success
+        ? Object.fromEntries(
+            CONFIG_FINISH_KINDS.map((kind) => [kind, parsed.data[kind].filter((o) => !o.hidden || used.get(`${line.id}:${kind}`)?.has(o.id))]),
+          )
+        : {};
+      return { ...line, options: options as Prisma.JsonValue };
+    });
     return { revisions, lines };
   }
 

@@ -2252,7 +2252,7 @@ export interface paths {
         };
         /**
          * Pinned template revisions by (productId, rev); immutable, flag-independent
-         * @description Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when every pair was found, otherwise `private, no-store`.
+         * @description Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when at least one pair was asked for and every pair was found, otherwise `private, no-store`.
          */
         get: operations["ConfigLinesController_revisions_v1"];
         put?: never;
@@ -5843,8 +5843,8 @@ export interface components {
             /** @description Category id (CV3-01b: template slots accept guests by category id). */
             categoryId: string;
             categorySlug: string;
-            /** @description CV3-01b: set for a configurable template product (absent once it is deleted). */
-            configTemplate?: components["schemas"]["ProductConfigTemplateResponse"];
+            /** @description CV3-01b: set for a configurable template product (absent once it is deleted; null while its line is DRAFT). */
+            configTemplate?: components["schemas"]["ProductConfigTemplateResponse"] | null;
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
@@ -5927,7 +5927,7 @@ export interface components {
             currentRev: number;
             lineId: string;
             /** @enum {string} */
-            lineStatus: "DRAFT" | "ACTIVE" | "HIDDEN";
+            lineStatus: "ACTIVE" | "HIDDEN";
             /** @enum {string} */
             moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
         };
@@ -6126,11 +6126,13 @@ export interface components {
             name: string;
         };
         PublicShareResponse: {
-            /** @description CV3-01b: option catalogues of their lines (hidden entries flagged). */
+            /** @description CV3-01b: option catalogues of their lines: non-hidden entries plus the hidden ones the shown configs use. */
             configLines: components["schemas"]["ConfigLineOptionsReadResponse"][];
-            /** @description CV3-01b: pinned and current revisions of the shown configured modules. */
+            /** @description CV3-01b: the revisions the shown configured modules pin. */
             configRevisions: components["schemas"]["ConfigRevisionReadResponse"][];
             design: components["schemas"]["PublicDesignResponse"];
+            /** @description CV3-01b-2: the gated features this environment offers (the share view lists configured modules only with customFurniture). */
+            features: components["schemas"]["DesignFeaturesResponse"];
             products: components["schemas"]["ProductBatchResponse"][];
             room: components["schemas"]["PublicRoomResponse"];
         };
@@ -10263,9 +10265,9 @@ export interface operations {
     };
     ConfigLinesController_revisions_v1: {
         parameters: {
-            query: {
-                /** @description Comma-separated productId:rev (at most 100) */
-                pairs: unknown;
+            query?: {
+                /** @description Comma-separated productId:rev (at most 100), given once; missing or empty answers [] */
+                pairs?: unknown;
             };
             header?: never;
             path?: never;
@@ -11275,9 +11277,9 @@ export interface operations {
     };
     ProductsController_batch_v1: {
         parameters: {
-            query: {
-                /** @description Comma-separated product ids (max 100) */
-                ids: unknown;
+            query?: {
+                /** @description Comma-separated product ids (max 100), given once */
+                ids?: unknown;
             };
             header?: never;
             path?: never;
@@ -11291,6 +11293,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductBatchResponse"][];
+                };
+            };
+            /** @description IDS_INVALID (ids repeated or not a string) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {

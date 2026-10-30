@@ -137,6 +137,8 @@ export class SharingService {
       products,
       configRevisions: config.revisions,
       configLines: config.lines,
+      // Review C2: the share view lists configured modules (as the editor does) only while custom furniture is on.
+      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') },
     };
   }
 

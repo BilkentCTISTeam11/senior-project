@@ -362,7 +362,10 @@ export class ProductsService {
       ...this.toEditorProduct(p, recessOn),
       // CV3-01b §5: a template product carries its small mutable template facts (not once deleted: it is then unknown
       // to the editor, as to the save path); the §3.3 allow-list makes a platform product of an ACTIVE line available.
-      ...(p.configTemplate && !p.deletedAt ? { configTemplate: toTemplateRef(p.configTemplate), available: placeable(p) } : {}),
+      // Review S5: a DRAFT line is unpublished, so its line id and revision are not served (`configTemplate: null`).
+      ...(p.configTemplate && !p.deletedAt
+        ? { configTemplate: p.configTemplate.line.status === 'DRAFT' ? null : toTemplateRef(p.configTemplate), available: placeable(p) }
+        : {}),
       familyId: family.get(p.id)?.familyId ?? null,
       familyAxis: (family.get(p.id)?.familyAxis ?? null) as FamilyAxis | null,
       familyMemberCount: family.get(p.id)?.familyMemberCount ?? 0,

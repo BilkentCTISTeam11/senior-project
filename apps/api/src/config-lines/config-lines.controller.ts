@@ -18,22 +18,29 @@ const PAIR = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9
 
 /** A revision never changes, so a read that found every pair it asked for is cacheable for good (per account). */
 export const REVISIONS_IMMUTABLE_CACHE = 'private, max-age=31536000, immutable';
-/** A read that misses a pair may be answered later (a line leaves DRAFT): never cached. */
+/** A read that misses a pair may be answered later (a line leaves DRAFT), or asked nothing: never cached. */
 export const REVISIONS_PARTIAL_CACHE = 'private, no-store';
 
-/** `productId:rev,…` → pairs (deduplicated); 400 `PAIRS_INVALID` on a malformed entry or more than 100 pairs. */
-export function parseRevisionPairs(raw: string): { productId: string; rev: number }[] {
+const invalidPairs = (message: string) => new BadRequestException({ code: 'PAIRS_INVALID', message });
+
+/**
+ * `productId:rev,…` → pairs (deduplicated); 400 `PAIRS_INVALID` on a malformed entry, more than 100 pairs, or a value
+ * that is not one string (a repeated `pairs` parameter, review S2). Missing is an empty list.
+ */
+export function parseRevisionPairs(raw: unknown): { productId: string; rev: number }[] {
+  if (raw === undefined) return [];
+  if (typeof raw !== 'string') throw invalidPairs('Send pairs once, comma-separated.');
   const parts = raw.split(',').map((part) => part.trim()).filter(Boolean);
   const pairs = new Map<string, { productId: string; rev: number }>();
   for (const part of parts) {
     const match = PAIR.exec(part);
-    if (!match) throw new BadRequestException({ code: 'PAIRS_INVALID', message: 'Pairs are productId:rev, separated by commas.' });
+    if (!match) throw invalidPairs('Pairs are productId:rev, separated by commas.');
     const productId = match[1]!.toLowerCase();
     const rev = Number(match[2]);
     pairs.set(`${productId}:${rev}`, { productId, rev });
   }
   if (pairs.size > REVISION_PAIRS_MAX)
-    throw new BadRequestException({ code: 'PAIRS_INVALID', message: `At most ${REVISION_PAIRS_MAX} pairs per request.` });
+    throw invalidPairs(`At most ${REVISION_PAIRS_MAX} pairs per request.`);
   return [...pairs.values()];
 }
 
@@ -52,16 +59,17 @@ export class ConfigLinesController {
   @ApiOperation({
     summary: 'Pinned template revisions by (productId, rev); immutable, flag-independent',
     description:
-      'Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when every pair ' +
-      'was found, otherwise `private, no-store`.',
+      'Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when at least one ' +
+      'pair was asked for and every pair was found, otherwise `private, no-store`.',
   })
-  @ApiQuery({ name: 'pairs', description: `Comma-separated productId:rev (at most ${REVISION_PAIRS_MAX})`, example: '0190…:1,0190…:2' })
+  @ApiQuery({ name: 'pairs', required: false, description: `Comma-separated productId:rev (at most ${REVISION_PAIRS_MAX}), given once; missing or empty answers []`, example: '0190…:1,0190…:2' })
   @ApiOkResponse({ type: [ConfigRevisionReadResponse] })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: 'PAIRS_INVALID' })
-  async revisions(@Query('pairs') raw = '', @Res({ passthrough: true }) res: Response) {
+  async revisions(@Query('pairs') raw: unknown, @Res({ passthrough: true }) res: Response) {
     const pairs = parseRevisionPairs(raw);
     const rows = await this.lines.revisionsByPairs(pairs);
-    res.setHeader('Cache-Control', rows.length === pairs.length ? REVISIONS_IMMUTABLE_CACHE : REVISIONS_PARTIAL_CACHE);
+    // Review S8: an empty question is not cached as immutable.
+    res.setHeader('Cache-Control', pairs.length > 0 && rows.length === pairs.length ? REVISIONS_IMMUTABLE_CACHE : REVISIONS_PARTIAL_CACHE);
     return rows;
   }
 

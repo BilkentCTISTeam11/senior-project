@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, Max, Min, ValidateIf } from 'class-validator';
 import { ProductBatchResponse } from '../../catalog/dto/product.response';
 import { ConfigLineOptionsReadResponse, ConfigRevisionReadResponse } from '../../config-lines/config-lines.responses';
+import { DesignFeaturesResponse } from '../../rooms/dto/room.response';
 
 export class CreateShareDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 365, description: 'Omitted means no expiry.' })
@@ -87,8 +88,10 @@ export class PublicShareResponse {
   @ApiProperty({ type: PublicDesignResponse }) design!: PublicDesignResponse;
   @ApiProperty({ type: PublicRoomResponse }) room!: PublicRoomResponse;
   @ApiProperty({ type: ProductBatchResponse, isArray: true }) products!: ProductBatchResponse[];
-  @ApiProperty({ type: ConfigRevisionReadResponse, isArray: true, description: 'CV3-01b: pinned and current revisions of the shown configured modules.' })
+  @ApiProperty({ type: ConfigRevisionReadResponse, isArray: true, description: 'CV3-01b: the revisions the shown configured modules pin.' })
   configRevisions!: ConfigRevisionReadResponse[];
-  @ApiProperty({ type: ConfigLineOptionsReadResponse, isArray: true, description: 'CV3-01b: option catalogues of their lines (hidden entries flagged).' })
+  @ApiProperty({ type: ConfigLineOptionsReadResponse, isArray: true, description: 'CV3-01b: option catalogues of their lines: non-hidden entries plus the hidden ones the shown configs use.' })
   configLines!: ConfigLineOptionsReadResponse[];
+  @ApiProperty({ type: DesignFeaturesResponse, description: 'CV3-01b-2: the gated features this environment offers (the share view lists configured modules only with customFurniture).' })
+  features!: DesignFeaturesResponse;
 }

@@ -14,9 +14,14 @@ export interface PlaceableRow {
   configTemplate?: { line: { status: string } } | null;
 }
 
-/** An active, live product of an approved vendor, or a platform template product of an ACTIVE line. */
+/**
+ * An active, live product of an approved vendor, or a platform template product of an ACTIVE line. A template product
+ * whose line is not ACTIVE is never placeable, whoever owns the line (review S7: a future vendor-owned DRAFT or HIDDEN
+ * line must not read as available while the save path refuses it).
+ */
 export function placeable(p: PlaceableRow): boolean {
   if (p.status !== 'ACTIVE' || p.deletedAt || p.takenDownAt) return false;
+  if (p.configTemplate && p.configTemplate.line.status !== 'ACTIVE') return false;
   if (p.vendor.status === 'APPROVED') return true;
   return Boolean(p.vendor.platform) && p.configTemplate?.line.status === 'ACTIVE';
 }

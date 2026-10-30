@@ -67,7 +67,9 @@ const setup = (
   const prisma = {
     productConfigTemplate: { findMany: vi.fn(async () => templates) },
     productConfigTemplateRev: {
-      findMany: vi.fn(async ({ where }: { where: { rev: { in: number[] } } }) => revisions.filter((r) => where.rev.in.includes(r.rev))),
+      // Review S3: the server asks for exact (productId, rev) pairs.
+      findMany: vi.fn(async ({ where }: { where: { OR: { productId: string; rev: number }[] } }) =>
+        revisions.filter((r) => where.OR.some((pair) => pair.productId === r.productId && pair.rev === r.rev))),
     },
     configLine: { findMany: vi.fn(async () => [{ id: 'line', options: lineOptions }]) },
     design: {
@@ -277,7 +279,8 @@ describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
 
   it.each([
     ['a HIDDEN line', { lineStatus: 'HIDDEN' }, {}, 'CONFIG_LINE_UNAVAILABLE', { itemIds: ['m1'] }],
-    ['a DRAFT line', { lineStatus: 'DRAFT' }, {}, 'CONFIG_LINE_UNAVAILABLE', { itemIds: ['m1'] }],
+    // Review S5: a DRAFT line's templates are unpublished, unknown to the editor and to the server catalogue alike.
+    ['a DRAFT line', { lineStatus: 'DRAFT' }, {}, 'CONFIG_TEMPLATE_UNKNOWN', { itemIds: ['m1'] }],
     ['an INACTIVE template product', { productStatus: 'INACTIVE' }, {}, 'CONFIG_LINE_UNAVAILABLE', { itemIds: ['m1'] }],
     ['a retired revision', { currentRev: 2 }, {}, 'CONFIG_REVISION_STALE', { itemIds: ['m1'], itemId: 'm1', currentRev: 2 }],
     ['an off-range width', {}, { width: 1.5 }, 'CONFIG_INVALID', { itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'width', reason: 'out-of-range' }] }],
@@ -287,6 +290,17 @@ describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
     expect(await refusal(save(service, kitchenAt(extra), CV3))).toMatchObject({ code, details });
     expect(await refusal(service.check('u', 'd', kitchenAt(extra), CV3))).toMatchObject({ code, details });
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('the 422 details describe the refused item even when another item shares its id (review C5/S9)', async () => {
+    const { service } = setup(plain, { template: true, custom: true });
+    const scene = { ...kitchen, items: [item('m1', 1, { config, runId: 'r1' }), item('m1', 2, { config: { ...config, width: 1.5 }, runId: 'r1' })] };
+    expect(await refusal(save(service, scene, CV3))).toMatchObject({
+      code: 'CONFIG_INVALID', details: { itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'width', reason: 'out-of-range' }] },
+    });
+    const { service: stale } = setup(plain, { template: true, custom: true, currentRev: 2 });
+    const pinned = { ...kitchen, items: [item('m1', 1, { config: { ...config, templateRev: 2 }, runId: 'r1' }), item('m1', 2, { config, runId: 'r1' })] };
+    expect(await refusal(save(stale, pinned, CV3))).toMatchObject({ code: 'CONFIG_REVISION_STALE', details: { itemId: 'm1', currentRev: 2 } });
   });
 
   it('flag off: a stored kitchen on a retired revision, a hidden finish and a now-hidden line saves and checks (C1 warnings)', async () => {

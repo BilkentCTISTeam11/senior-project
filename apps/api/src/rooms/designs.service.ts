@@ -18,7 +18,7 @@ import {
 } from '@keyif/scene-schema';
 import {
   changedCustomFurniture,
-  configuredItemProblem,
+  configReasonsOf,
   customFurnitureBaselineOf,
   placementCount,
   templateCatalogOf,
@@ -460,8 +460,8 @@ export class DesignsService {
   }
 
   /**
-   * CV3-01b §6.3: a new or changed configured item must name a template (`CONFIG_TEMPLATE_UNKNOWN`) of an ACTIVE line
-   * whose product is placeable (`CONFIG_LINE_UNAVAILABLE`), pin its current revision (`CONFIG_REVISION_STALE
+   * CV3-01b §6.3: a new or changed configured item must name a template (`CONFIG_TEMPLATE_UNKNOWN`; a DRAFT line's
+   * template is unknown, review S5) of an ACTIVE line whose product is placeable (`CONFIG_LINE_UNAVAILABLE`), pin its current revision (`CONFIG_REVISION_STALE
    * {currentRev}`) and resolve against it with non-hidden options (`CONFIG_INVALID {itemId, reasons}`). The shared
    * engine rule (`templateIssues`) decides; unchanged items only warn (`CONFIG_REVISION_RETIRED`, in the validation).
    */
@@ -472,17 +472,16 @@ export class DesignsService {
     const code = CONFIG_REFUSALS.find((c) => blocks.some((issue) => issue.code === c));
     if (!code) return;
     const refused = blocks.filter((issue) => issue.code === code);
-    const itemIds = refused.slice(0, 10).map((issue) => issue.itemIds[0]!);
-    const first = scene.items.find((item) => item.id === itemIds[0])!;
-    const problem = first.config ? configuredItemProblem({ productId: first.productId, config: first.config }, templates) : null;
+    // Review C5/S9: the details come from the refused issue itself (never from another item that shares its id).
+    const first = refused[0]!;
     throw new UnprocessableEntityException({
       code,
-      message: refused[0]!.message,
+      message: first.message,
       details: {
-        itemIds,
-        ...(code === 'CONFIG_REVISION_STALE' || code === 'CONFIG_INVALID' ? { itemId: first.id } : {}),
-        ...(problem?.code === 'CONFIG_REVISION_STALE' ? { currentRev: problem.currentRev } : {}),
-        ...(problem?.code === 'CONFIG_INVALID' ? { reasons: problem.reasons.slice(0, 20) } : {}),
+        itemIds: refused.slice(0, 10).map((issue) => issue.itemIds[0]!),
+        ...(code === 'CONFIG_REVISION_STALE' || code === 'CONFIG_INVALID' ? { itemId: first.itemIds[0] } : {}),
+        ...(code === 'CONFIG_REVISION_STALE' ? { currentRev: first.details?.currentRev } : {}),
+        ...(code === 'CONFIG_INVALID' ? { reasons: configReasonsOf(first).slice(0, 20) } : {}),
       },
     });
   }
@@ -608,23 +607,30 @@ export class DesignsService {
     rows: (Parameters<typeof placeable>[0] & { id: string; kind: string; configTemplate: Parameters<typeof toTemplateRef>[0] | null })[],
     items: SceneDocument['items'],
   ): Promise<TemplateCatalog> {
+    // Review S5: a DRAFT line's templates are unpublished; the batch serves them with `configTemplate: null`, so the
+    // editor does not know them as templates. The server leaves them out of its catalogue too, so both sides agree
+    // (a configured item of a DRAFT line is CONFIG_TEMPLATE_UNKNOWN on both).
     const products = rows.flatMap((p) =>
-      p.kind !== 'SURFACE' && p.configTemplate ? [{ id: p.id, available: placeable(p), configTemplate: toTemplateRef(p.configTemplate) }] : [],
+      p.kind !== 'SURFACE' && p.configTemplate && p.configTemplate.line.status !== 'DRAFT'
+        ? [{ id: p.id, available: placeable(p), configTemplate: toTemplateRef(p.configTemplate) }]
+        : [],
     );
     if (!products.length) return new Map();
     const pairs = templateRevisionPairs(items, new Map(products.map((p) => [p.id, p.configTemplate])));
-    const wanted = new Set(pairs.map((pair) => `${pair.productId}:${pair.rev}`));
     const [revisions, lines] = await Promise.all([
-      this.prisma.productConfigTemplateRev.findMany({
-        where: { productId: { in: [...new Set(pairs.map((pair) => pair.productId))] }, rev: { in: [...new Set(pairs.map((pair) => pair.rev))] } },
-        select: { productId: true, rev: true, payloadVersion: true, payload: true },
-      }),
+      // Review S3: exactly the pairs the catalogue uses (never every revision of every template in the scene).
+      pairs.length
+        ? this.prisma.productConfigTemplateRev.findMany({
+            where: { OR: pairs.map(({ productId, rev }) => ({ productId, rev })) },
+            select: { productId: true, rev: true, payloadVersion: true, payload: true },
+          })
+        : [],
       this.prisma.configLine.findMany({
         where: { id: { in: [...new Set(products.map((p) => p.configTemplate.lineId))] } },
         select: { id: true, options: true },
       }),
     ]);
-    return templateCatalogOf({ products, revisions: revisions.filter((r) => wanted.has(`${r.productId}:${r.rev}`)), lines });
+    return templateCatalogOf({ products, revisions, lines });
   }
 
   /**
