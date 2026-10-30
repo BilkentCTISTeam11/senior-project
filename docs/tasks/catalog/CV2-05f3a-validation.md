@@ -1,0 +1,46 @@
+# CV2-05f3a validation: live placement rules widened for the bulk ABO anchors
+
+Spec: `CV2-05f3a-live-placement-roles.md` (rev 2 plus the review changes recorded in section 7.2/7.3). Branch `feature/cv2-05f3a`, local only (no push, no PR, no live access).
+Everything below ran on this machine against scratch databases `keyif_cv2_05f3a_scratch_*` (all dropped) and the catalogue e2e Redis DB 6; no live, `keyif_catalog` or other named database was touched.
+
+## Pins
+
+| item | sha256 |
+|---|---|
+| `packages/catalog-manifest/data/category-roles.json` (frozen, not edited) | `2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9` |
+| `packages/catalog-manifest/data/category-roles-bulk-r1.json` (`BULK_ROLES_SHA256`, byte-equal to the Python `widen_roles` output) | `4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54` |
+| `tools/catalog-cv2/category-mount-widening.json` (provenance pin `TOOLS_WIDENING_SHA256`) | `93e323259f00d685dda87fe3aa5addb7e50e5df3348dc8b1e508ba8cd64a3b54` |
+| `apps/api/prisma/seed/category-mount-widening-v3.json` | `a33cee378a9e4610450e1d7007e5940867327952ea471995526788d8c5274e6f` |
+| `apps/api/prisma/migrations/20261031090000_catalog_mount_widening_bulk/migration.sql` (after the review header change) | `93cfcb66b0cb6edae351f47a60ce79b551d108aa51066d52e10f6962263c99a1` |
+| `apps/api/test/mount-widening-bulk-fingerprints.sql` | `6fa27feb23946bb51b9063e07168596f005cc25e7ff3c217b4c9abfeff249c88` |
+
+The migration checksum changed once after the first implementation (`b409f3bb...`): only `--` header comments (the inverse SCOPE note). The statement body is unchanged.
+
+## What the runner does (as built, differs from the spec text in places)
+
+- Scratch A: an empty database taken to main's 45-migration chain with the real `prisma migrate deploy` (the new directory left out), plus 16 fixture products (the ten live seed products of spec 3.10, two bulk-like, four control). Not a clone of `keyif_catalog_e2e`: that database is on a different chain (35 migrations, three of them not on main), so it is only read, never migrated.
+- Scratch B: an empty database taken to head in one `migrate deploy`.
+- Counting in the migration uses `INSERT ... RETURNING (xmax = 0) INTO was_inserted` per row, **not** `GET DIAGNOSTICS ROW_COUNT` (deviation from the spec): `ROW_COUNT` cannot tell an inserted rule from an appended anchor.
+- A NO-GO line `F2c ... allowed=-` means the category or its rule row is absent on the copy: investigate, do not proceed.
+- Fingerprints are pure SELECTs, each row hashed before aggregation (bounded memory); every capture command and every runner client pins `TimeZone=UTC`, `DateStyle=ISO,MDY`, `extra_float_digits=1`, and all three files must come from the same client setup (works in a `PGOPTIONS='-c default_transaction_read_only=on ...'` session; `--set=default_transaction_read_only=on` is only a psql variable). F9 needs the one-session sequence and its NOTICE file (spec 7.2).
+
+## Results
+
+| check | command | result |
+|---|---|---|
+| migration, 2 databases | `node apps/api/test/run-mount-widening-bulk.cjs` (with the e2e env) | exit 0, **G-M GO, 110 fingerprint checks** (F0, F1, F2a/b/c, F3-F7, F8a/b, FX catch-all over 62 public tables, F9 second run and its NOTICE); 8 seed products became mountable (klima 2, dolap 3, vazo-obje 3; vantilator stays false); second run NOTICE `0 anchor(s) appended, 0 rule(s) inserted`; guard cases, guarded inverse and idempotence as in 7.3; scratch B rules equal the widened sets, 46 history rows, no history problems, all 93 live rules equal `expectedLiveRules()`; both scratch databases dropped |
+| real psql sequence | PGOPTIONS read-only BEFORE/AFTER captures, one-session `BEGIN; \i migration.sql; \o second.txt; \i fingerprints.sql; \o; ROLLBACK;` on a scratch database through `docker exec ... psql`, then `compare before after second second-notices` | G-M GO (F9 notice matched through psql's `psql:...: NOTICE:` prefix; the session's `current_database()` guard quits before `BEGIN` on any other database, checked with a negative run); without the notices file `compare` prints `FAIL F9 notice` |
+| CI chain | `CHAIN_BASE_REF=origin/main node apps/api/test/run-migration-chain.cjs` | S1 (46 migrations), S3 (35), S2 base `023a85522` 45 -> 46, S6 (207 categories and rules identical), S4, S5 pass; S2b skipped (retired) |
+| API e2e | `NODE_ENV=test pnpm exec vitest run --config vitest.e2e.config.ts test/catalog-placement.e2e.ts` on a scratch database (`migrate deploy` + dev seed), Redis DB 6 | 10/10 passed (6 existing + 4 new: migrated rules, effective anchors and `mountable` before/after per widened category via TS helper, SQL twin and API, mountable listing) |
+| API unit | `cd apps/api && pnpm exec vitest run` | 53 files, 631 tests passed (incl. `category-mount-widening-bulk.test.ts` 20 and `mount-widening-bulk-compare.spec.ts` 24) |
+| catalog-manifest | `cd packages/catalog-manifest && pnpm exec vitest run` | 14 files, 488 passed, 4 skipped |
+| typecheck / lint | `pnpm --filter @keyif/api typecheck`, catalog-manifest and worker typecheck, `pnpm lint` | all clean |
+| Python | `KEYIF_A_TOOLS=<empty dir> python3 -I -B -m unittest discover -p 'test_cv2_05f_categories.py'` | the new byte-equality test and the `Rules`/`RulesV2`/`SecondRound`/`FamilyDetachment` classes pass; 15 `Flow`/`Safety` tests need A's tools, which are not on this machine |
+
+## Section 7.0 pure check (proxy, r4 not frozen yet)
+
+`node apps/api/test/run-mount-widening-bulk.cjs anchors-check <additions manifest> [selection-r4-bulk.json]` over the pinned bundle-v3 additions manifest (`6a3f7b82...8958`, 6,840 accepted records, a superset of the future anchors): **0 outside** the expected post-05f3a live rules. Widened mounts used: klima FLOOR 8, dolap WALL 2, vantilator SURFACE 3, vazo-obje WALL 4, vazo-obje FLOOR 0. The same records against the unwidened table: 17 outside, all in those four categories. Still to do before G-M0: run it with `selection-r4-bulk.json` once the r4 freeze (05f2d) exists.
+
+## Not done here
+
+The restored-live-dump rehearsal (7.2), the live read-only preflight (7.1), the PR and the deploy are owner gates.
