@@ -17,6 +17,7 @@
 --   SET keyif.config_force_orphan = 'yes';
 --
 -- Run prisma/rollbacks/20261030140000_cv3_carcass_freeze.sql first when that migration is applied (CV3-02a).
+-- Run prisma/rollbacks/20261030150000_cv3_template_seed_key.sql before that one when it is applied (CV3-02c).
 --
 -- The kitchen leaf (20261030120100_cv3_kitchen_module_leaf) is NOT rolled back here: the HIDDEN `mutfak-modulu` category
 -- and its rule stay (the hidden template products still reference the category), and that migration stays recorded.

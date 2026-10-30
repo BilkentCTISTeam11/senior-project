@@ -771,6 +771,9 @@ model ProductConfigTemplate {
   lineId     String           @map("line_id")
   moduleType ConfigModuleType @map("module_type")
   currentRev Int              @map("current_rev")
+  /// CV3-02c: set only by the line seed CLI (`config-line:seed`), which finds its templates by `(lineId, seedKey)`; never
+  /// the vendor-facing `sku`. NULL for templates authored in the admin API.
+  seedKey    String?          @map("seed_key")
   createdAt  DateTime         @default(now()) @map("created_at")
   updatedAt  DateTime         @updatedAt @map("updated_at")
 
@@ -778,6 +781,7 @@ model ProductConfigTemplate {
   line            ConfigLine               @relation(fields: [lineId], references: [id], onDelete: Restrict)
   currentRevision ProductConfigTemplateRev @relation(fields: [productId, currentRev], references: [productId, rev], onDelete: NoAction, onUpdate: NoAction)
 
+  @@unique([lineId, seedKey])
   @@index([lineId])
   @@map("product_config_templates")
 }

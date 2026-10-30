@@ -329,7 +329,7 @@ async function s3(name) {
 
 /**
  * CV3-01b: the template, revision, leaf and platform-owner guards of 20261030120000/20261030120100 (fixture rows in
- * chain-head.sql); CV3-02a: the carcass freeze of 20261030140000.
+ * chain-head.sql); CV3-02a: the carcass freeze of 20261030140000; CV3-02c: the template seed key of 20261030150000.
  */
 async function s3ConfigTemplates(client, refused, accepted) {
   const hasConfig = (await client.query("SELECT to_regclass('public.config_lines') AS r")).rows[0].r;
@@ -414,6 +414,26 @@ async function s3ConfigTemplates(client, refused, accepted) {
       set(`carcass_defaults = '{"wallUnitBottom": 1.45, "toeRecess": 0.05, "worktopT": 0.04, "plinthH": 0.1, "backT": 0.008, "panelT": 0.018}'::jsonb, name = 'F2', options = '{"handle": []}'::jsonb, status = 'HIDDEN'`),
     ]);
     await a('a line without templates is deleted', ["DELETE FROM config_lines WHERE id = 'chain-line-f'"]);
+  }
+  // 20261030150000_cv3_template_seed_key (CV3-02c): a seed key is unique per line, shaped like a slug, and optional.
+  if ((await client.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'product_config_templates' AND column_name = 'seed_key'")).rowCount) {
+    const keyed = (pid, key, line = 'chain-line') =>
+      `INSERT INTO product_config_templates (product_id, line_id, module_type, current_rev, seed_key, updated_at) VALUES ('${pid}', '${line}', 'BASE', 1, ${key === null ? 'NULL' : `'${key}'`}, now())`;
+    const keyedLine = "INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, carcass_defaults, options, updated_at) VALUES ('chain-line-k', 'chain-line-k', 'chain-platform', 'PLATFORM', 'K', 'KITCHEN', '{}', '{}', now())";
+    await a('a seed key on an existing template', ["UPDATE product_config_templates SET seed_key = 'alt-dolap' WHERE product_id = 'chain-tpl'"]);
+    await r('the same seed key twice on one line', [product('chain-tpl-k1'), rev('chain-tpl-k1', 1), keyed('chain-tpl-k1', 'alt-dolap')], 'product_config_templates_line_id_seed_key_key');
+    await r('a seed key that is not slug-shaped', [product('chain-tpl-k2'), rev('chain-tpl-k2', 1), keyed('chain-tpl-k2', 'Alt Dolap')], 'product_config_templates_seed_key_valid');
+    await a('the same seed key on another line, and NULL keys repeat', [
+      keyedLine,
+      product('chain-tpl-k3'), rev('chain-tpl-k3', 1), keyed('chain-tpl-k3', 'alt-dolap', 'chain-line-k'),
+      product('chain-tpl-k4'), rev('chain-tpl-k4', 1), keyed('chain-tpl-k4', null),
+      product('chain-tpl-k5'), rev('chain-tpl-k5', 1), keyed('chain-tpl-k5', null),
+    ]);
+    await a('keyed templates go with their products', [
+      "DELETE FROM products WHERE id IN ('chain-tpl-k3', 'chain-tpl-k4', 'chain-tpl-k5')",
+      "DELETE FROM config_lines WHERE id = 'chain-line-k'",
+      "UPDATE product_config_templates SET seed_key = NULL WHERE product_id = 'chain-tpl'",
+    ]);
   }
   return count;
 }
