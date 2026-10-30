@@ -1,7 +1,7 @@
 {
   "schema": "keyif.cv2-05f-category-rules/1",
-  "version": "cv2-05f-category-rules-v1",
-  "note": "Deterministic category corrections for the ABO bulk candidates (owner decisions 2026-10-29 after the review of sample Part A: 17 of 160 cards had a wrong category). Applied at S0 to the abo-mapped category, before any later stage; the seed (267) and the siblings of seeded anchors are never recategorised. First matching rule wins; a rule fires only for a candidate whose abo-mapped slug is in `from`, whose product type `pt` is in `pt` (when given), whose ABO name matches `name` (case-insensitive regular expression) and does not match `notName`. `itemOverrides` are single ids decided by the owner. The rules are data: changing them changes the pinned tools list. `mountRules` choose a per-item mount from the name, only when the mount is allowed for the corrected category in the widened role table and differs from the category default (`category` ['*'] = any category). Rules may also carry a size condition on the row's ext = [width, height, depth] in metres (minHeightM, maxHeightM, maxDepthM; a row without ext never matches one). Flag-sheet and sibling-smoke additions (2026-10-29): floor lamps and tall table lamps -> lambader, wardrobes -> gardirop, shoe cabinets -> ayakkabilik-portmanto, door/drawer cabinets in ayna/tablo/vazo-obje -> dolap, wall shelf boards in kitaplik -> duvar-rafi (wording in English, Spanish, Italian, French and German).",
+  "version": "cv2-05f-category-rules-v2",
+  "note": "Deterministic category corrections for the ABO bulk candidates (owner decisions 2026-10-29 after the review of sample Part A: 17 of 160 cards had a wrong category). Applied at S0 to the abo-mapped category, before any later stage; the seed (267) and the siblings of seeded anchors are never recategorised. First matching rule wins; a rule fires only for a candidate whose abo-mapped slug is in `from`, whose product type `pt` is in `pt` (when given), whose ABO name matches `name` (case-insensitive regular expression) and does not match `notName`. `itemOverrides` are single ids decided by the owner. The rules are data: changing them changes the pinned tools list. `mountRules` choose a per-item mount from the name, only when the mount is allowed for the corrected category in the widened role table and differs from the category default (`category` ['*'] = any category). Rules may also carry a size condition on the row's ext = [width, height, depth] in metres (minHeightM, maxHeightM, maxDepthM; a row without ext never matches one). Flag-sheet and sibling-smoke additions (2026-10-29): floor lamps and tall table lamps -> lambader, wardrobes -> gardirop, shoe cabinets -> ayakkabilik-portmanto, door/drawer cabinets in ayna/tablo/vazo-obje -> dolap, wall shelf boards in kitaplik -> duvar-rafi (wording in English, Spanish, Italian, French and German). Version v2 (2026-10-30, owner review of the new Part A sample of bundle-v2: 149 ok, 10 problem, 1 unsure): the v1 rules, overrides and mount rules are unchanged and keep their meaning; eight rules are appended (they only see items that no v1 rule moved) and two size conditions (minWidthM, minDepthM on ext) are added: Italian/Spanish beds -> yatak, bookcases and shelving units filed as desks or tables -> kitaplik, accent/end/side tables filed as desks -> sehpa, footrests filed as chairs -> tabure, Spanish/Italian/German/French desks filed as office chairs -> calisma-masasi, framed wall art filed as wall shelves -> tablo, bedroom vanity-table sets filed as bathroom vanities -> konsol-dresuar, wide lounge chairs (80 x 80 cm footprint and up) filed as sandalye -> koltuk. No mount rule is added: every target category has the same default mount as its source.",
   "ownerStays": {
     "wingback chairs": "berjer. The owner decided after the cards: 'berjer kategorisinde kalsin' (this overrides his card notes on B082VLJR5V, B0746H7RL8 and B075X467QG)",
     "planters": "bitki (the owner leaves it to us; pt PLANTER outdoor items move to bitki too)",
@@ -435,6 +435,99 @@
       "notName": "\\b(zapatero|colada|cesto)\\b",
       "maxHeightM": 1.5,
       "source": "Coordinator decision 2026-10-29: a Spanish 'armario de N puertas' of 150 cm or less is a cabinet (dolap)"
+    },
+    {
+      "id": "bed-foreign",
+      "to": "yatak",
+      "from": [
+        "kutu-sepet",
+        "dolap",
+        "calisma-masasi",
+        "sandalye",
+        "komodin",
+        "puf",
+        "konsol-dresuar",
+        "sehpa"
+      ],
+      "name": "\\b(letto|cama)\\b",
+      "notName": "\\b(divano|poltrona|sof[aá]s?|sedia|silla|chair|canap[eé]|comodino|mesita|cabecero|testiera|testata|cuna|culla)\\b",
+      "source": "New Part A card B07GFG2XYC (Movian 'letto singolo sollevabile' in calisma-masasi: owner 'yatak'); Italian and Spanish bed wording ('letto', 'cama'); sofa beds, bedside tables, headboards and cots excluded by name"
+    },
+    {
+      "id": "bookcase-in-desk-or-table",
+      "to": "kitaplik",
+      "from": [
+        "calisma-masasi",
+        "sehpa",
+        "konsol-dresuar",
+        "komodin",
+        "dolap"
+      ],
+      "name": "\\b(book ?case|book ?shelf|book ?shelves|shelving unit|etag[eè]re|biblioth[eè]que|librer[ií]a|libreria|b[uü]cherregal|scaffale|estanter[ií]a)\\b",
+      "notName": "\\b(desk|headboard|bed|table|entertainment|tv|media|wall mount(ed)?)\\b",
+      "source": "New Part A card B07QC85X9C (Springdale Modern Bookcase in calisma-masasi: owner 'kitaplik'); ABO labels bookcases of some brands as DESK; a name with desk or headboard in it is never moved"
+    },
+    {
+      "id": "accent-table-in-desk",
+      "to": "sehpa",
+      "from": [
+        "calisma-masasi"
+      ],
+      "name": "\\b(accent|end|side|nesting|coffee|cocktail) tables?\\b",
+      "notName": "\\b(desk|console|writing|computer|laptop)\\b",
+      "source": "New Part A card B07757CQVY (Owen Retro Accent Table in calisma-masasi: owner 'sehpa'); ABO labels small tables of the Ameriwood and Stone & Beam lines as DESK"
+    },
+    {
+      "id": "footrest-in-chair",
+      "to": "tabure",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\b(poggiapiedi|foot ?rests?|reposapi[eé]s|repose[- ]pieds?|fu[sß]hocker|fu[sß]st[uü]tze)\\b",
+      "source": "New Part A card B07VMLFY9W (Movian Galga - Poggiapiedi, a footrest in sandalye: owner 'tabure'); limited to sandalye: footstool ottomans in puf are not touched"
+    },
+    {
+      "id": "desk-in-office-chairs",
+      "to": "calisma-masasi",
+      "from": [
+        "calisma-koltugu"
+      ],
+      "name": "\\b(mesa|escritorio|scrivania|schreibtisch|bureau)\\b",
+      "notName": "\\b(silla|chair|chaise|sedia|stuhl|fauteuil|sill[oó]n|stool|taburete)\\b",
+      "source": "New Part A card B088F76ZDS (Mesa Ordenador Escritorio in calisma-koltugu: owner 'calisma-masasi'); the word must be a desk word and the name must not name a seat"
+    },
+    {
+      "id": "wall-art-in-shelf",
+      "to": "tablo",
+      "from": [
+        "duvar-rafi"
+      ],
+      "name": "\\bwall art\\b",
+      "notName": "\\b(shel(f|ves)|rack|hook|ledge|holder|organi[sz]er|mirror|clock|planter|sign|oar|paddle)\\b",
+      "source": "New Part A card B073P1HZQM (Pink and Grey Triangles Wall Art in duvar-rafi: owner 'tablo'); ABO files framed wall art with product type HOME under duvar-rafi; shelves, mirrors, holders and the canoe oar are excluded by name"
+    },
+    {
+      "id": "vanity-set-in-bathroom",
+      "to": "konsol-dresuar",
+      "from": [
+        "lavabo-dolabi"
+      ],
+      "name": "\\bvanity (table )?set\\b|\\b(vanity|dressing|makeup|make-up) table\\b|\\btocador\\b|\\bcoiffeuse\\b|\\btoeletta\\b|\\bschminktisch\\b|\\bfrisiertisch\\b",
+      "notName": "\\b(bathroom|sink|basin|lavabo|faucet|bagno|salle de bain|waschtisch|light|lighting|fixture|sconce)\\b",
+      "source": "New Part A card B07BL5QBY6 (Classic Grand 3-Piece Mirror Table Vanity Set with Stool in lavabo-dolabi: owner 'bedroom mirror table and stool set, not a bathroom vanity'); owner decision 2026-10-30: such sets go to konsol-dresuar, no new category"
+    },
+    {
+      "id": "wide-lounge-chair",
+      "to": "koltuk",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\bchair\\b",
+      "notName": "\\b(dining|kitchen|bar|counter|desk|office|folding|bed|armless|ottoman|loveseat|love seat|sleeper|sofa|stool|zero gravity|floor chair|bean ?bag|gaming|task|swivel stool|outdoor|patio)\\b",
+      "minWidthM": 0.8,
+      "minDepthM": 0.8,
+      "minHeightM": 0.6,
+      "source": "New Part A card B075X4N4Z5 (Rivet Lawson Modern Angled Chair 33\"W, 86 x 93 x 87 cm in sandalye: owner 'koltuk, yani berjer'); the earlier rule armchair-in-sandalye needs armchair wording, this one takes plain 'Chair' names with a lounge footprint of 80 x 80 cm and up and at least 60 cm high (the 2 cm anti-fatigue salon mat that ABO files as CHAIR is not a chair; dining chairs are never that deep); the owner-accepted dining and accent chairs are all below 70 cm wide"
     }
   ],
   "itemOverrides": {

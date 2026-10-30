@@ -287,6 +287,121 @@ class Rules(unittest.TestCase):
 
 
 
+CARDS_V2 = json.loads((HERE / 'owner-review-cards-v2.json').read_text())   # the 160 cards of the new Part A sample (bundle-v2) with the owner's decisions of 2026-10-30
+RULES_V1 = rules_mod.compile_rules((HERE.parent.parent / 'docs/tasks/catalog/cv2-05f-run-20261029/category-rules-v1.json').read_bytes())
+
+
+def outcome_v2(card, rules=RULES):
+    entry = rules_mod.apply_to_candidate(rules, dict(id=card['id'], slug=card['mappedSlug'], pt=card['pt'], name=card['name'], ext=card['ext'], siblingOfSeeded=card.get('siblingOfSeeded', False)), WIDENED, DEFAULTS)
+    return entry['slug'], entry['mountOverride'] or DEFAULTS[entry['slug']], entry
+
+
+class RulesV2(unittest.TestCase):
+    """Category rules v2 (2026-10-30): appended rules only; the owner's decisions on the new Part A sample."""
+
+    def test_v1_rules_overrides_and_mount_rules_keep_their_meaning(self):
+        v1 = json.loads((HERE.parent.parent / 'docs/tasks/catalog/cv2-05f-run-20261029/category-rules-v1.json').read_text())
+        v2 = json.loads((HERE / 'category-rules.json').read_text())
+        self.assertEqual((v1['version'], v2['version']), ('cv2-05f-category-rules-v1', 'cv2-05f-category-rules-v2'))
+        self.assertEqual(v2['rules'][:len(v1['rules'])], v1['rules'])
+        self.assertEqual((v2['itemOverrides'], v2['mountRules'], v2['seededFamilies']), (v1['itemOverrides'], v1['mountRules'], v1['seededFamilies']))
+        self.assertEqual([r['id'] for r in v2['rules'][len(v1['rules']):]], ['bed-foreign', 'bookcase-in-desk-or-table', 'accent-table-in-desk', 'footrest-in-chair', 'desk-in-office-chairs', 'wall-art-in-shelf', 'vanity-set-in-bathroom', 'wide-lounge-chair'])
+        self.assertIn(v1['version'], rules_mod.VERSIONS)
+
+    def test_the_149_accepted_cards_of_the_new_sample_and_the_266_accepted_older_cards_do_not_move(self):
+        accepted = [c for c in CARDS_V2 if c['decision'] == 'ok']
+        self.assertEqual(len(accepted), 149)
+        for card in accepted:
+            self.assertEqual(outcome_v2(card)[:2], (card['shownCategory'], card['shownMount']), card['id'])
+            self.assertEqual(outcome_v2(card)[:2], outcome_v2(card, RULES_V1)[:2], card['id'])
+        for card in (c for c in CARDS if c['decision'] == 'ok'):      # the older sets: v2 changes nothing against v1
+            self.assertEqual(outcome(card)[:2], outcome_v2(card, RULES_V1)[:2], card['id'])
+
+    def test_the_owner_problems_of_the_new_sample(self):
+        by_id = {c['id']: c for c in CARDS_V2}
+        targets = {'B07GFG2XYC': ('yatak', 'floor'), 'B07VMLFY9W': ('tabure', 'floor'), 'B075X4N4Z5': ('koltuk', 'floor'), 'B07757CQVY': ('sehpa', 'floor'), 'B088F76ZDS': ('calisma-masasi', 'floor'),
+                   'B073P1HZQM': ('tablo', 'wall'), 'B07QC85X9C': ('kitaplik', 'floor'), 'B07BL5QBY6': ('konsol-dresuar', 'floor')}
+        for cid, expected in targets.items():
+            self.assertEqual(by_id[cid]['decision'], 'problem')
+            got = outcome_v2(by_id[cid])
+            self.assertEqual(got[:2], expected, cid)
+            self.assertNotEqual(got[0], by_id[cid]['shownCategory'])
+            self.assertEqual(DEFAULTS[by_id[cid]['shownCategory']], DEFAULTS[got[0]])      # the mount default does not change: category label only
+        # owner answers 2026-10-30: the serving tray stays on a surface (no rule); the bath column stays floor and the role table already allows wall; the Dalton "ottoman" is pending
+        self.assertEqual(outcome_v2(by_id['B078JMXRGC'])[:2], ('vazo-obje', 'surface'))
+        self.assertEqual(outcome_v2(by_id['B07RMYJWLS'])[:2], ('lavabo-dolabi', 'floor'))
+        self.assertIn('wall', WIDENED['lavabo-dolabi']['mounts'])
+        self.assertEqual(outcome_v2(by_id['B072C8Q9JB'])[:2], ('puf', 'floor'))
+
+    def test_v2_rules_do_not_catch_look_alikes(self):
+        def move(slug, name, ext=None, pt='HOME', sibling=False):
+            entry = rules_mod.apply_to_candidate(RULES, dict(id='B000000000', slug=slug, pt=pt, name=name, ext=ext, siblingOfSeeded=sibling), WIDENED, DEFAULTS)
+            return entry['slug'], entry['categoryRule']
+        # desks keep calisma-masasi; a bookcase headboard, a desk with bookshelves, a bookcase table and an entertainment centre are not bookcases
+        self.assertEqual(move('calisma-masasi', 'Rivet Modern Computer Desk with Bookcase Hutch', [1.2, 1.6, .5]), ('calisma-masasi', None))
+        self.assertEqual(move('calisma-masasi', 'AmazonBasics Classic L-Shaped Desk with Open Bookshelves', [1.36, .72, 1.3]), ('calisma-masasi', None))
+        self.assertEqual(move('tv-unitesi', 'Eastport Modern Industrial Entertainment Center Bookcase Table', [1.15, .77, .41]), ('tv-unitesi', None))
+        self.assertEqual(move('sehpa', 'Contemporary Side Table with Bookshelf', [.79, 1.04, .66]), ('sehpa', None))
+        self.assertEqual(move('yatak-basligi', 'Bookcase Headboard, Queen', [1.6, 1.2, .3]), ('yatak-basligi', None))
+        self.assertEqual(move('sehpa', 'Wall Mounted Bookshelf Table', [.5, .5, .2]), ('sehpa', None))
+        self.assertEqual(move('calisma-masasi', 'Modern Bookcase', [.76, 1.87, .36]), ('kitaplik', 'bookcase-in-desk-or-table'))
+        # wall art: shelves, mirrors, holders and the oar stay; a wall shelf and wall art in a vase category are not touched
+        self.assertEqual(move('duvar-rafi', 'Rivet Rustic Mirror Wall Shelf, 24"H, White', [.81, .81, .16]), ('duvar-rafi', None))
+        self.assertEqual(move('duvar-rafi', 'Iron Latticework Decorative Hanging Mirror Wall Art, 39.4 Inch', [.77, .98, .03]), ('duvar-rafi', None))
+        self.assertEqual(move('duvar-rafi', 'Vintage Wooden Canoe Boat Oar Paddle for Wall Art Decor', [.15, 1.56, .04]), ('duvar-rafi', None))
+        self.assertEqual(move('duvar-rafi', 'Wall Art Shelf Set', [.6, .1, .15]), ('duvar-rafi', None))
+        self.assertEqual(move('vazo-obje', 'Rivet Decorative Metal Wall Art', [.6, .6, .03]), ('vazo-obje', None))      # owner Part B: decorative wall signs stay vazo-obje (WALL)
+        self.assertEqual(move('duvar-rafi', 'Palm Tree Wall Art in Silver Frame, 13" x 15"', [.33, .38, .03]), ('tablo', 'wall-art-in-shelf'))
+        # beds: sofa beds, bedside tables, cots and headboards are not beds
+        self.assertEqual(move('sandalye', 'AmazonBasics - Divano letto, 74 x 80 x 61,5 cm', [.74, .62, .8], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Movian Scutari - Sof\u00e1 cama, 77 x 90 x 81', [.77, .81, .9], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('komodin', 'Movian - Comodino, letto accessorio', [.4, .5, .4]), ('komodin', None))
+        self.assertEqual(move('calisma-masasi', 'Movian, letto singolo sollevabile, 190 x 90', [.9, .46, 1.9]), ('yatak', 'bed-foreign'))
+        # desks in the office-chair category: only desk words without a seat word; a gaming chair "Escritorio" stays
+        self.assertEqual(move('calisma-koltugu', 'UMI. Essentials Silla Gaming Escritorio Oficina', [.7, 1.2, .7], pt='CHAIR'), ('calisma-koltugu', None))
+        self.assertEqual(move('calisma-koltugu', 'AmazonBasics Office Desk Chair, Adjustable', [.6, 1.0, .6], pt='CHAIR'), ('calisma-koltugu', None))
+        self.assertEqual(move('calisma-koltugu', 'UMI Mesa Ordenador Escritorio de Oficina', [1.2, .75, .6]), ('calisma-masasi', 'desk-in-office-chairs'))
+        # accent tables: a desk or console that says table stays
+        self.assertEqual(move('calisma-masasi', 'Rivet Industrial Desk Table, 51.18"W', [1.3, .78, .6], pt='TABLE'), ('calisma-masasi', None))
+        self.assertEqual(move('calisma-masasi', 'Hairpin Console Table - Espresso', [.99, .66, .5]), ('calisma-masasi', None))
+        self.assertEqual(move('calisma-masasi', 'Ameriwood Home Owen Retro Accent Table, Espresso', [.5, .56, .5]), ('sehpa', 'accent-table-in-desk'))
+        # footrest only from sandalye; footstool ottomans in puf stay
+        self.assertEqual(move('puf', 'Rivet Audrey Large Ottoman/Footstool', [1.0, .46, 1.0]), ('puf', None))
+        self.assertEqual(move('sandalye', 'Movian Galga - Poggiapiedi, 53 x 53 x 42 cm', [.53, .41, .53], pt='CHAIR'), ('tabure', 'footrest-in-chair'))
+        # vanity: a bathroom vanity and a vanity light stay; the bedroom set moves
+        self.assertEqual(move('lavabo-dolabi', 'Bathroom Vanity with Sink, 30"W', [.76, .85, .46]), ('lavabo-dolabi', None))
+        self.assertEqual(move('lavabo-dolabi', 'Movian Dive - Colonna da bagno, 30 x 27 x 140 cm', [.3, 1.4, .27], pt='CABINET'), ('lavabo-dolabi', None))
+        self.assertEqual(move('lavabo-dolabi', 'AmazonBasics Classic Compact Vanity Table Set with Stool and Mirror - White', [.88, 1.63, 1.21]), ('konsol-dresuar', 'vanity-set-in-bathroom'))
+        # wide lounge chairs: the dining, accent, armless, mat and bed-chair cases stay; the 80 x 80 footprint decides; a seeded sibling stays frozen
+        self.assertEqual(move('sandalye', 'Rivet Fir Mid-Century Velvet Dining Accent Chair', [.68, 1.08, .79], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Rivet Lawson Modern Angled Chair, 33"W', [.86, .93, .87], pt='CHAIR'), ('koltuk', 'wide-lounge-chair'))
+        self.assertEqual(move('sandalye', 'Rivet Lawson Modern Angled Chair, 33"W', [.86, .93, .87], pt='CHAIR', sibling=True), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Amazon Basics Salon & Barber Shop Chair Anti-Fatigue Mat', [1.37, .02, 1.22], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Amazon Basics Bed Chair', [.82, .58, .78], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Stone & Beam Fischer Sleeper Chair, 51"W', [1.38, .95, 1.0], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Rivet Dining Room Chair, Wide', [.85, .95, .85], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Elmore Pillow-Top Armless Chair, 24"W', [.72, 1.05, .91], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Modern Chair', [.7, .9, .9], pt='CHAIR'), ('sandalye', None))      # footprint below 80 cm wide
+
+    def test_size_conditions_minwidth_and_mindepth_are_strict_and_need_ext(self):
+        doc = json.loads((HERE / 'category-rules.json').read_text())
+        for bad in (dict(minWidthM=0), dict(minDepthM=-1), dict(minWidthM='0.8'), dict(minDepthM=True)):
+            changed = dict(doc, rules=[dict(r) for r in doc['rules']])
+            changed['rules'][-1] = dict(changed['rules'][-1], **bad)
+            with self.assertRaises(ValueError):
+                rules_mod.compile_rules(json.dumps(changed).encode())
+        self.assertEqual(rules_mod.classify(RULES, dict(id='B000000000', slug='sandalye', pt='CHAIR', name='Lawson Modern Angled Chair'))[0], 'sandalye')      # no ext: never matches
+        old = json.loads((HERE.parent.parent / 'docs/tasks/catalog/cv2-05f-run-20261029/category-rules-v1.json').read_text())
+        self.assertTrue(rules_mod.compile_rules(json.dumps(old).encode()))      # v1 files still compile
+        with self.assertRaises(ValueError):
+            rules_mod.compile_rules(json.dumps(dict(old, version='cv2-05f-category-rules-v0')).encode())
+
+    def test_the_v2_moves_change_no_mount_default(self):
+        for rule in RULES['rules'][len(RULES_V1['rules']):]:
+            for source in rule['from']:
+                self.assertEqual(DEFAULTS[source], DEFAULTS[rule['to']], f"{rule['id']}: {source} -> {rule['to']}")
+
+
 class FlowBase(unittest.TestCase):
     """Synthetic world with test rules over the synthetic names (fake executor)."""
 

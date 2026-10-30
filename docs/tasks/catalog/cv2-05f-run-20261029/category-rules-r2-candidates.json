@@ -1,0 +1,101 @@
+{
+  "schema": "keyif.cv2-05f-category-rules-candidates/1",
+  "note": "Rules measured on 2026-10-30 as possible additions to category-rules v2 for the same mis-mapping pattern (ABO product types DESK and CHAIR as a fallback sink). They are NOT in tools/catalog-cv2/category-rules.json. Same format as the rules there (append them to a later version after an owner decision); measuredMoves = items that would move over the 7,299 candidates with v2 in place (frozen siblings excluded); every one keeps the mount default of its source category.",
+  "rules": [
+    {
+      "id": "ottoman-in-chair",
+      "to": "puf",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\bottoman\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: ABO files 24 ottomans (Lawson, Andover, Charles of London, Hillman, Bradbury) as CHAIR. CONFLICT: the owner accepted the Lawson ottoman B075X4PT4Q as sandalye in both samples. Needs an owner decision.",
+      "measuredMoves": 24
+    },
+    {
+      "id": "stool-in-chair",
+      "to": "tabure",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\b(taburete|sgabello|tabouret|barstool|bar stool|counter stool|stool)\\b",
+      "notName": "\\b(footstool|foot stool|step stool)\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: Barstools and Taburete stools under sandalye (tabure already holds 318 bar stools). No accepted card is hit.",
+      "measuredMoves": 18
+    },
+    {
+      "id": "desk-chair-in-desk",
+      "to": "calisma-koltugu",
+      "from": [
+        "calisma-masasi"
+      ],
+      "name": "\\bdesk chair\\b|\\boffice\\b.*\\bchair\\b|\\btask chair\\b",
+      "notName": "\\bkids?\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: Desk chairs typed HOME_FURNITURE_AND_DECOR under calisma-masasi (Arendsee, Dubna, Edgemont x2).",
+      "measuredMoves": 4
+    },
+    {
+      "id": "console-table-in-desk",
+      "to": "konsol-dresuar",
+      "from": [
+        "calisma-masasi"
+      ],
+      "name": "\\bconsole table\\b",
+      "notName": "\\bdesk\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: AmazonBasics Retro Hairpin Console Table x2 under calisma-masasi.",
+      "measuredMoves": 2
+    },
+    {
+      "id": "wall-mirror-in-shelf",
+      "to": "ayna",
+      "from": [
+        "duvar-rafi"
+      ],
+      "name": "\\bmirror\\b",
+      "notName": "\\b(shel(f|ves)|wall art)\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: Wall mirrors typed HOME under duvar-rafi (1 more is a frozen sibling). CONFLICT: the owner accepted B07JM71TKN (Industrial Framed Bathroom Wall Vanity Mirror) in duvar-rafi. Needs an owner decision.",
+      "measuredMoves": 14
+    },
+    {
+      "id": "kid-desk-set",
+      "to": "cocuk-mobilyasi",
+      "from": [
+        "calisma-masasi"
+      ],
+      "name": "\\bkids? desk\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: AmazonBasics Solid Wood Kid Desk and Chair (B07YBHVN3Y) under calisma-masasi.",
+      "measuredMoves": 1
+    },
+    {
+      "id": "armadio",
+      "to": "gardirop",
+      "from": [
+        "calisma-masasi"
+      ],
+      "name": "\\barmadio\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: Movian armadio a 2 colonne (B07GFS1VSL, 177 x 200 x 48 cm) under calisma-masasi.",
+      "measuredMoves": 1
+    },
+    {
+      "id": "sofa-bed-in-chair",
+      "to": "kanepe",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\b(divano letto|sof[aá] cama)\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: Italian Divano letto and Spanish Sofa cama filed as sandalye (B07R3TVZRV, B07R3CYQ37).",
+      "measuredMoves": 2
+    },
+    {
+      "id": "dressing-table",
+      "to": "konsol-dresuar",
+      "from": [
+        "sehpa",
+        "dolap"
+      ],
+      "name": "\\bdressing table\\b",
+      "source": "CANDIDATE, not owner-evidenced, not wired: Dressing tables (not sets) filed under sehpa and dolap. The owner asked for sets only; optional.",
+      "measuredMoves": 3
+    }
+  ]
+}

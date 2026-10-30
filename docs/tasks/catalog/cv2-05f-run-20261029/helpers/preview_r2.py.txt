@@ -1,0 +1,42 @@
+# CV2-05f category rules v2 preview generator (scratch tool, reproducible: python3 preview_r2.py <worktree> <assets dir>)
+# Applies category-rules v1 and v2 to the 7,299 bulk candidates (abo-mapped minus the 267 seed and 4 owner-dropped ids, families from abo-families.json) with the
+# same derive_rows that `recategorise` and `rebind` use, and writes the full v2 preview and the v1 -> v2 delta.
+import importlib.util, json, collections, subprocess, sys
+T = sys.argv[1]; A = sys.argv[2]; OUT = sys.argv[3]
+s = importlib.util.spec_from_file_location('r', T + '/tools/catalog-cv2/cv2-05f-category-rules.py'); M = importlib.util.module_from_spec(s); s.loader.exec_module(M)
+m = json.load(open(A + '/abo-mapped.json')); fam = json.load(open(A + '/abo-families.json'))
+sel = json.load(open(T + '/packages/catalog-manifest/data/selection-r3.json'))
+seed = {r['modelId'] for r in sel['records'] if r['source'] == 'abo'}
+E = seed | {'B0754KHKCX', 'B07WBYQQ8F', 'B07B4Z9BS4', 'B0857JPHNF'}
+fo = {mm: k for k, v in fam.items() for mm in v}; sf = {fo[i] for i in seed}
+C = [dict(x, family=fo[x['id']], siblingOfSeeded=fo[x['id']] in sf) for x in m if x['id'] not in E]
+roles = json.load(open(T + '/packages/catalog-manifest/data/category-roles.json'))
+wide = M.widen_roles(roles, open(T + '/tools/catalog-cv2/category-mount-widening.json', 'rb').read())
+nd = {k: v['mount'] for k, v in json.load(open(T + '/tools/catalog-cv2/bulk-mount-defaults.json'))['categories'].items()}
+od = {k: v['mount'] for k, v in json.loads(subprocess.check_output(['git', '-C', T, 'show', '3f16332:tools/catalog-cv2/bulk-mount-defaults.json']).decode())['categories'].items()}
+r1 = M.compile_rules(open(T + '/docs/tasks/catalog/cv2-05f-run-20261029/category-rules-v1.json', 'rb').read())
+r2 = M.compile_rules(open(T + '/tools/catalog-cv2/category-rules.json', 'rb').read())
+a, _ = M.derive_rows(r1, [dict(x) for x in C], wide, nd)
+b, counts = M.derive_rows(r2, [dict(x) for x in C], wide, nd)
+ids = sorted(x['id'] for x in C); shard = {c: i // 250 for i, c in enumerate(ids)}
+full, delta = [], []
+for x, y in zip(a, b):
+    om, nm = od[x['slugMapped']], y['mountOverride'] or nd[y['slug']]
+    row = dict(id=y['id'], name=y['name'][:120], pt=y['pt'], categoryFrom=y['slugMapped'], categoryTo=y['slug'], categoryRule=y['categoryRule'], mountFrom=om, mountTo=nm, mountRule=y['mountRule'], shard=shard[y['id']])
+    if y['categoryRule'] or y['mountOverride'] or om != nm:
+        full.append(row)
+    if x['slug'] != y['slug'] or x['mountOverride'] != y['mountOverride']:
+        delta.append(dict(row, categoryV1=x['slug'], mountV1=x['mountOverride'] or nd[x['slug']]))
+json.dump(full, open(OUT + '/category-corrections-preview-r2.json', 'w'), ensure_ascii=False, indent=0)
+json.dump(delta, open(OUT + '/category-corrections-r2-delta.json', 'w'), ensure_ascii=False, indent=0)
+bc = collections.Counter(x['slug'] for x in C); c1 = collections.Counter(x['slug'] for x in a); c2 = collections.Counter(x['slug'] for x in b)
+print('categories changed v1', sum(1 for x in a if x['categoryRule']), 'v2', sum(1 for x in b if x['categoryRule']), 'rows in full preview', len(full), 'delta', len(delta))
+print('mount default changes v1', sum(1 for x in a if (x['mountOverride'] or nd[x['slug']]) != od[x['slugMapped']]), 'v2', sum(1 for x in b if (x['mountOverride'] or nd[x['slug']]) != od[x['slugMapped']]))
+print('mount delta v1->v2', sum(1 for x, y in zip(a, b) if (x['mountOverride'] or nd[x['slug']]) != (y['mountOverride'] or nd[y['slug']])))
+mt = collections.Counter(y['mountOverride'] or nd[y['slug']] for y in b); print('mount totals v2', dict(mt))
+print('category table (v1 -> v2):')
+for k in sorted(set(c1) | set(c2)):
+    if c1[k] != c2[k]: print(f'  {k}: {c1[k]} -> {c2[k]} ({c2[k]-c1[k]:+d})   [abo-mapped {bc[k]}]')
+print('moves by rule', collections.Counter(d['categoryRule'] for d in delta))
+print('S2-affected (v2 delta) shards', sorted({d['shard'] for d in delta}), len({d['shard'] for d in delta}))
+print('total S2-affected items v2 (category or per-item mount)', sum(1 for y in b if y['categoryRule'] or y['mountOverride']), 'shards', len({shard[y['id']] for y in b if y['categoryRule'] or y['mountOverride']}))

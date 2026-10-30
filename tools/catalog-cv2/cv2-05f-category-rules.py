@@ -6,11 +6,12 @@ import json
 import re
 
 SCHEMA = 'keyif.cv2-05f-category-rules/1'
-VERSION = 'cv2-05f-category-rules-v1'
+VERSION = 'cv2-05f-category-rules-v2'
+VERSIONS = ('cv2-05f-category-rules-v1', VERSION)   # v2 (2026-10-30) only appends rules and the minWidthM/minDepthM size conditions; every v1 rule keeps its meaning
 WIDENING_SCHEMA = 'keyif.cv2-05f-mount-widening/1'
 WIDENING_VERSION = 'cv2-05f-mount-widening-v1'
 MOUNTS = ('floor', 'wall', 'ceiling', 'surface')
-GEOMETRY = ('minHeightM', 'maxHeightM', 'maxDepthM')   # optional size conditions on the row's `ext` = [width, height, depth] in metres (a rule with a size condition never fires on a row without `ext`)
+GEOMETRY = ('minHeightM', 'maxHeightM', 'maxDepthM', 'minWidthM', 'minDepthM')   # optional size conditions on the row's `ext` = [width, height, depth] in metres (a rule with a size condition never fires on a row without `ext`)
 MOUNT_ANCHOR = dict(floor='FLOOR', wall='WALL', ceiling='CEILING', surface='FLOOR')   # surface keeps the A-04 FLOOR anchor with the SURFACE hint (bottom-centre origin is identical)
 
 
@@ -34,7 +35,7 @@ def _rx(value):
 def compile_rules(raw):
     """Strict parse + compile; an unknown field, a bad regular expression or a rule without a target stops."""
     doc = json.loads(raw, object_pairs_hook=_no_duplicates)
-    if doc.get('schema') != SCHEMA or doc.get('version') != VERSION:
+    if doc.get('schema') != SCHEMA or doc.get('version') not in VERSIONS:
         fail('category_rules_schema')
     ids = set()
     rules = []
@@ -83,6 +84,8 @@ def classify(compiled, row):
             if not ext or len(ext) != 3:
                 continue
             if ('minHeightM' in rule and ext[1] < rule['minHeightM']) or ('maxHeightM' in rule and ext[1] > rule['maxHeightM']) or ('maxDepthM' in rule and ext[2] > rule['maxDepthM']):
+                continue
+            if ('minWidthM' in rule and ext[0] < rule['minWidthM']) or ('minDepthM' in rule and ext[2] < rule['minDepthM']):
                 continue
         return rule['to'], rule['id']
     return row['slug'], None
