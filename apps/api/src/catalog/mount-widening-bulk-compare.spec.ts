@@ -26,6 +26,8 @@ F5|users|3:u1
 F6|designs|2:d1
 F7|placement_types|12:t1
 F8a|other-products|257:o1
+FX|all-tables|60:x1
+FX|orders|5:x2
 F8b|dolap|d1|eligible=true|anchors=FLOOR|mountable=false
 F8b|klima|k1|eligible=true|anchors=WALL|mountable=false
 F8b|vantilator|v1|eligible=true|anchors=FLOOR|mountable=false
@@ -49,15 +51,25 @@ F5|users|3:u1
 F6|designs|2:d1
 F7|placement_types|12:t1
 F8a|other-products|257:o1
+FX|all-tables|60:x1
+FX|orders|5:x2
 F8b|dolap|d1|eligible=true|anchors=FLOOR,WALL|mountable=true
 F8b|klima|k1|eligible=true|anchors=FLOOR,WALL|mountable=true
 F8b|vantilator|v1|eligible=true|anchors=FLOOR,SURFACE|mountable=false
 F8b|vazo-obje|z1|eligible=true|anchors=FLOOR,WALL,SURFACE|mountable=true
 CTX|klima|FLOOR|1
 `;
-const run = (after = AFTER, second: string | null = AFTER, before = BEFORE) =>
+const NOTICE =
+  'psql:migration.sql:80: NOTICE:  catalog_mount_widening_bulk: 0 anchor(s) appended, 0 rule(s) inserted\n';
+const run = (
+  after = AFTER,
+  second: string | null = AFTER,
+  before = BEFORE,
+  notices: string | null = NOTICE,
+) =>
   compareFingerprints(parseFingerprints(before), parseFingerprints(after), {
     second: second === null ? null : parseFingerprints(second),
+    secondNotices: notices,
     migrationChecksum: SUM,
   });
 const edit = (text: string, from: string, to: string) => {
@@ -163,6 +175,35 @@ describe('CV2-05f3a fingerprint comparison F0-F9 (pure)', () => {
     );
     const kept = run(after, after, before);
     expect(kept.rows.find((r) => r.fp === 'F2c klima')?.ok).toBe(true);
+  });
+
+  it('F9 is not vacuous: it needs the NOTICE of the second run (0 appended, 0 inserted)', () => {
+    expect(run(AFTER, AFTER, BEFORE, null).ok).toBe(false);
+    expect(run(AFTER, AFTER, BEFORE, '').ok).toBe(false);
+    expect(run(AFTER, AFTER, BEFORE, 'NOTICE:  something else\n').ok).toBe(false);
+    expect(
+      run(
+        AFTER,
+        AFTER,
+        BEFORE,
+        'NOTICE:  catalog_mount_widening_bulk: 5 anchor(s) appended, 0 rule(s) inserted\n',
+      ).ok,
+    ).toBe(false);
+    expect(run(AFTER, AFTER, BEFORE, NOTICE + NOTICE).ok).toBe(false);
+    const result = run(AFTER, AFTER, BEFORE, null);
+    expect(result.rows.find((r) => r.fp === 'F9 notice')?.ok).toBe(false);
+  });
+
+  it('an `absent` table never passes as equal, the catch-all covers every other table', () => {
+    for (const line of ['F5|users|3:u1', 'F7|placement_types|12:t1', 'FX|orders|5:x2']) {
+      const absent = line.split('|').slice(0, 2).join('|') + '|absent';
+      expect(run(edit(AFTER, line, absent), AFTER, edit(BEFORE, line, absent)).ok, line).toBe(
+        false,
+      );
+    }
+    expect(run(edit(AFTER, 'FX|orders|5:x2', 'FX|orders|6:x3')).ok).toBe(false);
+    expect(run(edit(AFTER, 'FX|all-tables|60:x1', 'FX|all-tables|61:x4')).ok).toBe(false);
+    expect(run(AFTER.replace('FX|orders|5:x2\n', '')).ok).toBe(false);
   });
 
   it('F9 needs the second-run file and flags any change in it', () => {

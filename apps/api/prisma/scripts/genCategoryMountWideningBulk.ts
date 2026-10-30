@@ -36,7 +36,10 @@ export const toolsWideningPath = resolve(
 /** `category-roles.json`, frozen: pinned by `SEED_IMPORT_PINS.categoryRolesSha256` and the seed report. */
 export const REPOSITORY_ROLES_SHA256 =
   '2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9';
-/** `tools/catalog-cv2/category-mount-widening.json` (listed in cv2-05f-tools.sha256). */
+/**
+ * `tools/catalog-cv2/category-mount-widening.json` (listed in cv2-05f-tools.sha256). A PROVENANCE pin only: it is written into the migration header and
+ * asserted by the unit test, but nothing is derived from the file here (the widened rows come from the committed, pinned bulk table).
+ */
 export const TOOLS_WIDENING_SHA256 =
   '93e323259f00d685dda87fe3aa5addb7e50e5df3348dc8b1e508ba8cd64a3b54';
 
@@ -184,6 +187,10 @@ export function generateCategoryMountWideningBulk(): string {
     (row) =>
       `(${quote(row.slug)}, ${quote(row.defaultAnchor)}::"AnchorType", ${anchors(row.allowedAnchors)}, ${quote(row.addedAnchor)}::"AnchorType", ${row.carriesItems}, ${anchors(row.preAnchors)})`,
   );
+  const preStates = TARGETS.map(({ slug }) => {
+    const first = rows.find((row) => row.slug === slug)!;
+    return `${slug} allowed ${first.preAnchors.join(',')} default ${first.defaultAnchor}`;
+  }).join('; ');
   const inverse = TARGETS.map(({ slug }) => {
     const slugRows = rows.filter((row) => row.slug === slug);
     const first = slugRows[0]!;
@@ -206,7 +213,11 @@ export function generateCategoryMountWideningBulk(): string {
 -- This body is ONE DO block, i.e. one statement: PostgreSQL executes it atomically, an exception inside it rolls back every row it changed.
 --
 -- Prisma migrations are forward-only here. INVERSE (the lines marked --|; an operator runs them in ONE transaction, only if the owner reverses the decision).
--- Each statement removes the added anchors only while the rule still equals the post-migration value exactly (set compare, unchanged default):
+-- Each statement removes the added anchors only while the rule still equals the post-migration value exactly (set compare, unchanged default).
+-- SCOPE: the inverse restores the pre-migration rule only for a slug whose BEFORE F2c fingerprint line (before.txt of the rehearsal, kept as the evidence)
+-- showed exactly the spec 3.5 pre-state: ${preStates}.
+-- For any other slug SKIP its statement: that rule held something else before this migration (an admin edit, or the anchor already present) and removing
+-- anchors would not restore it.
 ${inverse.join('\n')}
 DO $$
 DECLARE

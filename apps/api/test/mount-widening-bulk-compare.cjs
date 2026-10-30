@@ -21,14 +21,14 @@ const WIDENED = {
   'vazo-obje': { allowed: ['SURFACE', 'FLOOR', 'WALL'], default: 'SURFACE' },
 };
 const ANCHOR_ORDER = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
-const EQUAL_PREFIXES = ['F1|', 'F2a|', 'F2b|', 'F3|', 'F4|', 'F5|', 'F6|', 'F7|', 'F8a|'];
+const EQUAL_PREFIXES = ['F1|', 'F2a|', 'F2b|', 'F3|', 'F4|', 'F5|', 'F6|', 'F7|', 'F8a|', 'FX|'];
 
 /** `F2c|klima|allowed=WALL|...` -> Map(key -> full line value). Keys are the line up to the last `|`-separated value group. */
 function parseFingerprints(text) {
   const lines = new Map();
   for (const raw of String(text).split('\n')) {
     const line = raw.trim();
-    if (!line || !/^(F\d+[a-c]?|CTX)\|/.test(line)) continue;
+    if (!line || !/^(F\d+[a-c]?|FX|CTX)\|/.test(line)) continue;
     const parts = line.split('|');
     let key;
     if (parts[0] === 'F2c') key = `F2c|${parts[1]}`;
@@ -53,10 +53,15 @@ const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]
 /**
  * @param {Map<string,string>} before fingerprints before the migration
  * @param {Map<string,string>} after fingerprints after `migrate deploy`
- * @param {{second?: Map<string,string>|null, migrationChecksum?: string|null}} options second = fingerprints after a second run of the body (F9)
+ * @param {{second?: Map<string,string>|null, secondNotices?: string|null, migrationChecksum?: string|null}} options second = fingerprints after a second run of the body (F9);
+ *   secondNotices = the psql stderr of that run: it must hold the NOTICE `0 anchor(s) appended, 0 rule(s) inserted` (the F9 evidence)
  * @returns {{rows: {fp: string, ok: boolean, expected: string, actual: string}[], ok: boolean, verdict: string}}
  */
-function compareFingerprints(before, after, { second = null, migrationChecksum = null } = {}) {
+function compareFingerprints(
+  before,
+  after,
+  { second = null, secondNotices = null, migrationChecksum = null } = {},
+) {
   const rows = [];
   const add = (fp, ok, expected, actual) => rows.push({ fp, ok: Boolean(ok), expected, actual });
   const keys = (map, prefix) => [...map.keys()].filter((k) => k.startsWith(prefix)).sort();
@@ -92,13 +97,18 @@ function compareFingerprints(before, after, { second = null, migrationChecksum =
     const names = [...new Set([...keys(before, prefix), ...keys(after, prefix)])];
     if (names.length === 0)
       add(`${prefix.slice(0, -1)} present`, false, 'at least one fingerprint line', 'none');
-    for (const key of names)
+    for (const key of names) {
+      const b = before.get(key);
+      const a = after.get(key);
+      // `absent` (a table the fingerprint expected is not there) is never an acceptable "equal": a vacuous pass is a failure.
+      const absent = lineValue(b) === 'absent' || lineValue(a) === 'absent';
       add(
         key.replace('|', ' '),
-        before.get(key) !== undefined && before.get(key) === after.get(key),
-        lineValue(before.get(key)) ?? '(missing)',
-        lineValue(after.get(key)) ?? '(missing)',
+        b !== undefined && b === a && !absent,
+        lineValue(b) ?? '(missing)',
+        absent ? `${lineValue(a) ?? '(missing)'} (absent table)` : (lineValue(a) ?? '(missing)'),
       );
+    }
   }
 
   // F2c: pre ∪ added, append order; the default and updated_at of an untouched rule stay
@@ -194,6 +204,25 @@ function compareFingerprints(before, after, { second = null, migrationChecksum =
   } else {
     add('F9 second run', false, 'a fingerprint file of the second run', '(not provided)');
   }
+  // F9 evidence: the fingerprints of a second run only prove "nothing changed" if the body really ran; its NOTICE says so.
+  const noticeLines = String(secondNotices ?? '')
+    .split('\n')
+    .filter(
+      (line) =>
+        line.includes('catalog_mount_widening_bulk:') && line.includes('anchor(s) appended'),
+    );
+  add(
+    'F9 notice',
+    secondNotices !== null &&
+      noticeLines.length === 1 &&
+      /: 0 anchor\(s\) appended, 0 rule\(s\) inserted\s*$/.test(noticeLines[0]),
+    'exactly one NOTICE "0 anchor(s) appended, 0 rule(s) inserted"',
+    secondNotices === null
+      ? '(no notices file)'
+      : noticeLines.length === 0
+        ? '(no such NOTICE: the body did not run?)'
+        : noticeLines.join(' / '),
+  );
 
   const failed = rows.filter((row) => !row.ok);
   const ok = failed.length === 0;

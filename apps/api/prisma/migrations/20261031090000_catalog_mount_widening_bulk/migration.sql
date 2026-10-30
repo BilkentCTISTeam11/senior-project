@@ -9,7 +9,11 @@
 -- This body is ONE DO block, i.e. one statement: PostgreSQL executes it atomically, an exception inside it rolls back every row it changed.
 --
 -- Prisma migrations are forward-only here. INVERSE (the lines marked --|; an operator runs them in ONE transaction, only if the owner reverses the decision).
--- Each statement removes the added anchors only while the rule still equals the post-migration value exactly (set compare, unchanged default):
+-- Each statement removes the added anchors only while the rule still equals the post-migration value exactly (set compare, unchanged default).
+-- SCOPE: the inverse restores the pre-migration rule only for a slug whose BEFORE F2c fingerprint line (before.txt of the rehearsal, kept as the evidence)
+-- showed exactly the spec 3.5 pre-state: klima allowed WALL default WALL; dolap allowed FLOOR default FLOOR; vantilator allowed FLOOR default FLOOR; vazo-obje allowed SURFACE default SURFACE.
+-- For any other slug SKIP its statement: that rule held something else before this migration (an admin edit, or the anchor already present) and removing
+-- anchors would not restore it.
 --| UPDATE category_placement_rules r SET allowed_anchors = array_remove(r.allowed_anchors, 'FLOOR'::"AnchorType"), updated_at = CURRENT_TIMESTAMP
 --|   FROM categories c WHERE c.id = r.category_id AND c.slug = 'klima'
 --|     AND r.allowed_anchors @> ARRAY['WALL', 'FLOOR']::"AnchorType"[] AND r.allowed_anchors <@ ARRAY['WALL', 'FLOOR']::"AnchorType"[] AND r.default_anchor = 'WALL'::"AnchorType";

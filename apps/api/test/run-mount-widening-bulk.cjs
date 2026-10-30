@@ -4,7 +4,7 @@
  * Reviewed runner for CV2-05f3a (migration 20261031090000_catalog_mount_widening_bulk), pattern of run-mount-narrowing.cjs.
  *
  *   node apps/api/test/run-mount-widening-bulk.cjs                       local rehearsal on scratch databases (below)
- *   node apps/api/test/run-mount-widening-bulk.cjs compare BEFORE AFTER [SECOND]
+ *   node apps/api/test/run-mount-widening-bulk.cjs compare BEFORE AFTER SECOND SECOND_NOTICES
  *                                                                       compare the fingerprint files of a live-copy rehearsal (no database)
  *   node apps/api/test/run-mount-widening-bulk.cjs anchors-check MANIFEST.jsonl [SELECTION_R4_BULK.json]
  *                                                                       spec 7.0: anchors outside the expected post-05f3a live rules (no database)
@@ -66,9 +66,11 @@ const digest = (text) => createHash('sha256').update(text).digest('hex');
 
 // ---- compare mode: no database -------------------------------------------------------------------------------------------------------
 if (process.argv[2] === 'compare') {
-  const [, , , beforePath, afterPath, secondPath] = process.argv;
+  const [, , , beforePath, afterPath, secondPath, noticesPath] = process.argv;
   if (!beforePath || !afterPath) {
-    console.error('usage: run-mount-widening-bulk.cjs compare BEFORE.txt AFTER.txt [SECOND.txt]');
+    console.error(
+      'usage: run-mount-widening-bulk.cjs compare BEFORE.txt AFTER.txt SECOND.txt SECOND_NOTICES.txt',
+    );
     process.exit(2);
   }
   const result = compareFingerprints(
@@ -76,6 +78,7 @@ if (process.argv[2] === 'compare') {
     parseFingerprints(readFileSync(afterPath, 'utf8')),
     {
       second: secondPath ? parseFingerprints(readFileSync(secondPath, 'utf8')) : null,
+      secondNotices: noticesPath ? readFileSync(noticesPath, 'utf8') : null,
       migrationChecksum: digest(migrationSql),
     },
   );
@@ -201,7 +204,7 @@ async function fingerprints(db) {
   for (const result of Array.isArray(results) ? results : [results])
     for (const row of result.rows ?? []) {
       const value = Object.values(row)[0];
-      if (typeof value === 'string' && /^(F\d|CTX)/.test(value)) lines.push(value);
+      if (typeof value === 'string' && /^(F\d|FX|CTX)/.test(value)) lines.push(value);
     }
   return `${lines.join('\n')}\n`;
 }
@@ -525,6 +528,7 @@ async function rolledBack(db, statements, probe) {
     }));
     save('fingerprints-second-run.txt', second.fingerprints);
     evidence.scratchA.secondRunNotices = second.notices;
+    save('second-run-notices.txt', `${second.notices.join('\n')}\n`);
     must(
       second.notices.at(-1) ===
         'catalog_mount_widening_bulk: 0 anchor(s) appended, 0 rule(s) inserted',
@@ -532,6 +536,7 @@ async function rolledBack(db, statements, probe) {
     );
     const verdict = compareFingerprints(parseFingerprints(fpBefore), parseFingerprints(fpAfter), {
       second: parseFingerprints(second.fingerprints),
+      secondNotices: second.notices.join('\n'),
       migrationChecksum: digest(migrationSql),
     });
     save(

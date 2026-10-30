@@ -124,7 +124,8 @@ Same body as `20261027200000_catalog_mount_widening` (`migration.sql:1-31`), dri
   (`20261003180000:95`) cannot fail because nothing is removed.
 - For `vazo-obje` the two rows run in order FLOOR then WALL, so an untouched rule ends `[SURFACE, FLOOR, WALL]` (the widened order). If the rule row is
   missing, the first row inserts the full set and the second is a no-op.
-- `GET DIAGNOSTICS` per row; one `RAISE NOTICE 'catalog_mount_widening_bulk: % anchor(s) appended, % rule(s) inserted'` at the end, and a NOTICE per
+- Counting (as built): `INSERT ... RETURNING (xmax = 0) INTO was_inserted` per row instead of `GET DIAGNOSTICS`, because `ROW_COUNT` cannot tell an inserted rule
+  from an appended anchor; NULL (the `WHERE` skipped the row) counts as neither. One `RAISE NOTICE 'catalog_mount_widening_bulk: % anchor(s) appended, % rule(s) inserted'` at the end, and a NOTICE per
   category whose pre-state differs from section 3.5 (informational: "kept the differing admin rule of %", as `20261024100000:111-121`).
 - Header comment: owner decisions 2026-10-29 with the four source cards, the snapshot and tool shas, "forward-only; documented inverse below", and the
   inverse as `--|` lines (section 6).
@@ -194,9 +195,38 @@ difference is reported to the owner before the deploy (the migration stays corre
 
 ### 7.2 Restored live dump (ai-server, scratch database, runbook `CV2-05h-ops-runbook.md` 1.3-1.5)
 
-Fresh dump, restore into `keyif_restore_rehearsal`, fingerprints F0-F9 (each `md5(string_agg(to_jsonb(t)::text, '|' ORDER BY <pk>))` unless stated), then
-`prisma migrate deploy` against the scratch URL only (the 1.5 guard on the URL), fingerprints again, then the migration body a second time inside
-`BEGIN ... ROLLBACK` with a row-change count. The same set the 5db35a3 deploy rehearsal scripts (steps 10/12/18) compare, plus F2 split and F8:
+Fresh dump, restore into `keyif_restore_rehearsal`, fingerprints F0-F9 (`apps/api/test/mount-widening-bulk-fingerprints.sql`; each table value is
+`count:md5(string_agg(to_jsonb(t)::text, '|' ORDER BY to_jsonb(t)::text))`, pk-independent), then `prisma migrate deploy` against the scratch URL only
+(the 1.5 guard on the URL), fingerprints again, then the migration body a second time inside `BEGIN ... ROLLBACK`. The fingerprint file is pure SELECTs (no
+function or temp object), so the BEFORE and AFTER captures run in a genuinely read-only session. `--set=default_transaction_read_only=on` would only set a
+psql variable and protect nothing; use `PGOPTIONS`:
+
+```bash
+PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal \
+  -f apps/api/test/mount-widening-bulk-fingerprints.sql > before.txt
+# prisma migrate deploy against the SCRATCH url only (runbook 1.5), then the same command > after.txt
+```
+
+**F9 is evidenced by one write session, rolled back**, exactly this sequence (the migration NOTICE goes to stderr; capture it, it is the evidence that the body
+ran and changed nothing):
+
+```bash
+psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal 2> second-notices.txt <<'SQL'
+BEGIN;
+\i apps/api/prisma/migrations/20261031090000_catalog_mount_widening_bulk/migration.sql
+\o second.txt
+\i apps/api/test/mount-widening-bulk-fingerprints.sql
+\o
+ROLLBACK;
+SQL
+node apps/api/test/run-mount-widening-bulk.cjs compare before.txt after.txt second.txt second-notices.txt
+```
+
+`compare` fails F9 unless `second-notices.txt` holds exactly one `catalog_mount_widening_bulk: 0 anchor(s) appended, 0 rule(s) inserted` (a second file
+alone could be a copy of `after.txt`), fails every equal-fingerprint whose value is `absent` (a table that is not there is never "equal"), and prints
+`G-M GO` only when every check holds. Reading a NO-GO: an F2c line with `allowed=-` means the category or its rule row is **absent** on the copy: investigate,
+do not proceed. Keep `before.txt`: the documented inverse (migration header) is valid only for the slugs whose BEFORE F2c line showed exactly the 3.5 pre-state.
+The same set the 5db35a3 deploy rehearsal scripts (steps 10/12/18) compare, plus F2 split, F8 and a catch-all:
 
 | fp | content | expected change |
 |---|---|---|
@@ -211,7 +241,8 @@ Fresh dump, restore into `keyif_restore_rehearsal`, fingerprints F0-F9 (each `md
 | F6 | `designs`, `rooms` | **equal** |
 | F7 | `placement_types`, `category_fields`, `proxy_mesh_templates` | **equal** |
 | F8 | derived: per product, the effective anchor set and `mountable` from the SQL twins (`allowsAnchorSql`/`mountableSql`, as `run-mount-narrowing.cjs` phase 3) | changes **only** for products of the four categories: the 10 seed products of 3.10 gain the added anchors; `mountable` false→true for klima 2, dolap 3, vazo-obje 3 (vantilator stays false: no WALL); no other product changes |
-| F9 | second run of the body | 0 rows changed, `updated_at` of the four rows unchanged |
+| FX | catch-all: every public table except `category_placement_rules` and `_prisma_migrations`, one fingerprint per table plus a summary | **equal** (a table no earlier row lists cannot change unseen) |
+| F9 | second run of the body (one session, rolled back, notices captured) | 0 rows changed, `updated_at` of the four rows unchanged, NOTICE `0 anchor(s) appended, 0 rule(s) inserted` |
 
 The rehearsal output (counts, the F2c and F8 tables, the NOTICE lines) goes to the validation doc; the go line is only "G-M GO" when every row matches.
 
@@ -226,11 +257,16 @@ The rehearsal output (counts, the F2c and F8 tables, the NOTICE lines) goes to t
   `SEED_IMPORT_PINS` is untouched (seed `verifySeedInputs` on the committed pins still passes).
 - Python guard (`tools/catalog-cv2/test_cv2_05f_categories.py`, one new test): `widen_roles(category-roles.json, category-mount-widening.json)` encoded with
   `run-cv2-05a7.py` `encode` is byte-equal to the committed `category-roles-bulk-r1.json` (sha `4adf8758...`).
-- `apps/api/test/run-mount-widening-bulk.cjs` (pattern `run-mount-narrowing.cjs`): e2e preflight, scratch A (clone of e2e + one product per category and
-  anchor) with apply, idempotent rerun, guard cases in rolled-back transactions (admin-edited rule with an extra CEILING keeps it and gets the anchor appended;
-  rule already containing the anchor untouched incl. `updated_at`; rule row deleted → inserted with the full set; category made non-leaf → NOTICE, no write;
-  category missing → NOTICE), documented inverse restores the pre-state exactly; scratch B (clone of local `keyif_catalog`, read only) with the F1-F9
-  fingerprints; e2e `migrate deploy` only if pending.
+- `apps/api/test/run-mount-widening-bulk.cjs` (pattern `run-mount-narrowing.cjs`; as built): scratch A = an empty `keyif_cv2_05f3a_scratch_<hex>_a` database taken
+  to main's 45-migration chain with the real `prisma migrate deploy` (the new directory left out of a temporary migrations folder), plus fixtures (the ten
+  seed products of 3.10, two bulk-like and four control products); fingerprints BEFORE; guard cases in rolled-back transactions (admin-edited rule with an
+  extra CEILING keeps it and gets the anchor appended; admin default kept; rule already containing the anchor untouched incl. `updated_at`; rule row deleted
+  → inserted with the full set; category made non-leaf → NOTICE, no write; category missing → NOTICE; carries/recess flags kept); the real `migrate deploy`
+  of the full folder; fingerprints AFTER; the body again inside `BEGIN ... ROLLBACK` (F9 with its NOTICE); `compare` → G-M GO; the guarded inverse restores
+  the four rules, changes nothing else and does not touch an edited rule; scratch B = empty → head in one deploy: the four rules are the widened sets and
+  all 93 live rules equal `expectedLiveRules()`. It does **not** clone `keyif_catalog` (not touched by this work) and does **not** `migrate deploy` the
+  catalogue e2e database (its chain differs from main's; the runner only reports its history); the API e2e ran on a scratch database built by `migrate deploy`
+  plus the dev seed. `compare` and `anchors-check` (7.0) are database-free modes of the same script.
 - API e2e (`catalog-placement.e2e.ts`): the four categories' effective sets and `mountable` after the migration.
 - Checks: `pnpm --filter api test` scoped files, typecheck, lint, prettier, `git diff --check`.
 
