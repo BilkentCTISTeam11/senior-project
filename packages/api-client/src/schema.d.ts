@@ -4904,6 +4904,28 @@ export interface components {
             cost: components["schemas"]["CostResponse"];
             validation: components["schemas"]["ValidationResponse"];
         };
+        DesignDetailResponse: {
+            cost: components["schemas"]["CostResponse"];
+            /** Format: date-time */
+            createdAt: string;
+            features: components["schemas"]["DesignFeaturesResponse"];
+            id: string;
+            itemCount: number;
+            name: string;
+            roomId: string;
+            scene: {
+                [key: string]: unknown;
+            };
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            validation: components["schemas"]["ValidationResponse"];
+            version: number;
+        };
+        DesignFeaturesResponse: {
+            /** @description CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED). */
+            customFurniture: boolean;
+        };
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
@@ -9716,7 +9738,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DesignSaveResponse"];
+                    "application/json": components["schemas"]["DesignDetailResponse"];
                 };
             };
         };
@@ -9724,7 +9746,10 @@ export interface operations {
     DesignsController_save_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED. */
+                "x-scene-capabilities"?: string;
+            };
             path: {
                 id: string;
             };
@@ -9793,7 +9818,10 @@ export interface operations {
     DesignsController_check_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED. */
+                "x-scene-capabilities"?: string;
+            };
             path: {
                 id: string;
             };

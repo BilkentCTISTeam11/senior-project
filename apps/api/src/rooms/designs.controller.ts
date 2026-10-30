@@ -1,11 +1,21 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { parseSceneCapabilities, SCENE_CAPABILITIES_HEADER } from '@keyif/scene-schema';
 import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
-import { DesignCheckResponse, DesignResponse, DesignSaveResponse } from './dto/room.response';
+import { DesignCheckResponse, DesignDetailResponse, DesignResponse, DesignSaveResponse } from './dto/room.response';
+
+/** CV3-01a Part D: the scene capabilities the client can round-trip; absent means none. Node lower-cases header names. */
+const CAPABILITIES = SCENE_CAPABILITIES_HEADER.toLowerCase();
+const CapabilitiesHeader = () =>
+  ApiHeader({
+    name: CAPABILITIES,
+    required: false,
+    description: 'Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED.',
+  });
 
 class CreateDesignDto {
   @ApiProperty() @IsUUID() roomId!: string;
@@ -51,7 +61,7 @@ export class DesignsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Design with scene, server validation and cost summary (FR-DSN-15/16)' })
-  @ApiOkResponse({ type: DesignSaveResponse })
+  @ApiOkResponse({ type: DesignDetailResponse })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.designs.get(user.id, id);
   }
@@ -59,15 +69,27 @@ export class DesignsController {
   @Put(':id')
   @ApiOperation({ summary: 'Save the scene: validates with FR-DSN-26, bumps the version, returns cost (FR-DSN-11)' })
   @ApiOkResponse({ type: DesignSaveResponse })
-  save(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaveDesignDto) {
-    return this.designs.save(user.id, id, dto);
+  @CapabilitiesHeader()
+  save(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveDesignDto,
+    @Headers(CAPABILITIES) capabilities?: string,
+  ) {
+    return this.designs.save(user.id, id, dto, parseSceneCapabilities(capabilities));
   }
 
   @Post(':id/check')
   @ApiOperation({ summary: 'Validate + price a scene without saving' })
   @ApiCreatedResponse({ type: DesignCheckResponse })
-  check(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CheckDesignDto) {
-    return this.designs.check(user.id, id, dto.scene);
+  @CapabilitiesHeader()
+  check(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CheckDesignDto,
+    @Headers(CAPABILITIES) capabilities?: string,
+  ) {
+    return this.designs.check(user.id, id, dto.scene, parseSceneCapabilities(capabilities));
   }
 
   @Patch(':id')

@@ -1,0 +1,145 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { emptyScene, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { type Prisma } from '../src/generated/prisma/client';
+import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+
+/**
+ * CV3-01a Parts D and E, §9 and the public-share filter against a real database, with CUSTOM_FURNITURE_ENABLED at its
+ * default (off). CV3 content is written straight into the stored scene, as no client can create it yet. Each case uses
+ * a fresh free-plan user (one room, one design, 15 placements).
+ */
+describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
+  let t: TestApp;
+  let productId: string;
+  const users: string[] = [];
+  const path = '/api/v1';
+  const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
+  const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
+  const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w0' }, start: 0, end: 6, fixedEnd: 'START' as const };
+  const item = (id: string, x: number, z: number, extra: Partial<PlacedItem> = {}): PlacedItem => ({
+    id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR',
+    origin: 'MANUAL', ...extra,
+  });
+  const plain = (roomId: string) => SceneDocumentSchema.parse({ ...emptyScene(roomId), items: [item('sofa', 4, 4)] });
+  const kitchen = (roomId: string, modules = 2): SceneDocument =>
+    SceneDocumentSchema.parse({
+      ...emptyScene(roomId),
+      items: Array.from({ length: modules }, (_, i) => item(`m${i}`, 0.5 + (i % 10) * 0.6, 1 + Math.floor(i / 10), { config, runId: 'r1' })),
+      kitchenRuns: [run],
+    });
+
+  /** A new free user with one room and one design whose stored scene is `stored` (written directly). */
+  const fresh = async (stored?: (roomId: string) => SceneDocument) => {
+    const user = await registerUser(t);
+    users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } })).id);
+    const token = user.accessToken;
+    const roomId = (await t.http().post(`${path}/rooms/rect`).set(bearer(token)).send({ name: 'Mutfak', width: 8, depth: 8, ceilingHeight: 2.7 }).expect(201)).body.id as string;
+    const id = (await t.http().post(`${path}/designs`).set(bearer(token)).send({ roomId, name: 'CV3' }).expect(201)).body.id as string;
+    if (stored) {
+      const scene = stored(roomId);
+      await t.prisma.design.update({ where: { id }, data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: scene.items.length } });
+    }
+    const put = (scene: SceneDocument, headers: Record<string, string> = {}, baseVersion = 1) =>
+      t.http().put(`${path}/designs/${id}`).set(bearer(token)).set(headers).send({ scene, baseVersion });
+    const check = (scene: unknown, headers: Record<string, string> = {}) =>
+      t.http().post(`${path}/designs/${id}/check`).set(bearer(token)).set(headers).send({ scene });
+    const version = async () => (await t.prisma.design.findUniqueOrThrow({ where: { id } })).version;
+    return { id, roomId, token, put, check, version };
+  };
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    productId = (await t.prisma.product.findFirstOrThrow({
+      where: {
+        status: 'ACTIVE', deletedAt: null, takenDownAt: null, isBundle: false, kind: 'OBJECT', anchorType: 'FLOOR',
+        vendor: { status: 'APPROVED' }, width: { lte: 1 }, depth: { lte: 1 }, height: { lte: 2 },
+      },
+    })).id;
+  });
+  afterAll(async () => {
+    if (!t) return;
+    await t.prisma.user.deleteMany({ where: { id: { in: users } } });
+    await t.close();
+  });
+
+  it('GET reports features.customFurniture = false by default', async () => {
+    const d = await fresh();
+    const res = await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200);
+    expect(res.body.features).toEqual({ customFurniture: false });
+  });
+
+  it('an ordinary scene saves and checks without the header (old clients)', async () => {
+    const d = await fresh();
+    await d.put(plain(d.roomId)).expect(200);
+    await d.check(plain(d.roomId)).expect(201);
+  });
+
+  it.each(['stored', 'submitted', 'both'])('409 SCENE_CAPABILITY_REQUIRED without the header (%s), nothing written', async (which) => {
+    const d = await fresh(which === 'submitted' ? undefined : (roomId) => kitchen(roomId));
+    const submitted = which === 'stored' ? plain(d.roomId) : kitchen(d.roomId);
+    const before = await d.version();
+    for (const res of [await d.put(submitted), await d.check(submitted)]) {
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['custom-furniture-v1'] } });
+    }
+    expect(await d.version()).toBe(before);
+  });
+
+  it('flag off: new CV3 content is 422 FEATURE_DISABLED', async () => {
+    const d = await fresh();
+    expect((await d.put(kitchen(d.roomId), CV3).expect(422)).body.code).toBe('FEATURE_DISABLED');
+    expect((await d.check(kitchen(d.roomId), CV3).expect(422)).body.code).toBe('FEATURE_DISABLED');
+    expect(await d.version()).toBe(1);
+  });
+
+  it('flag off: unchanged stored CV3 content stays saveable; a changed config is refused', async () => {
+    const d = await fresh((roomId) => kitchen(roomId));
+    const moved = kitchen(d.roomId);
+    moved.items[0]!.position.z = 2;
+    const saved = await d.put(moved, CV3).expect(200);
+    expect(saved.body.scene.kitchenRuns).toEqual([run]);
+    expect(saved.body.scene.items[0].config).toEqual(config);
+    await d.check(moved, CV3).expect(201);
+    const widened = kitchen(d.roomId);
+    widened.items[0]!.config = { ...config, width: 0.9 };
+    expect((await d.put(widened, CV3, saved.body.version).expect(422)).body.code).toBe('FEATURE_DISABLED');
+  });
+
+  it('check parses safely: an invalid scene is 400 SCENE_INVALID', async () => {
+    const d = await fresh();
+    const res = await d.check({ ...emptyScene(d.roomId), kitchenRuns: [{ ...run, start: 7 }] }).expect(400);
+    expect(res.body.code).toBe('SCENE_INVALID');
+  });
+
+  it('§9: a kitchen run counts as one placement on the free plan (15)', async () => {
+    // 20 modules, a slotted appliance and 3 ordinary items: 4 placements, not 24.
+    const scene = (roomId: string) => {
+      const s = kitchen(roomId, 20);
+      s.items.push(item('oven', 0.5, 1, { slot: { hostItemId: 'm0', key: 'oven' } }));
+      for (const x of [3, 4.5, 6]) s.items.push(item(`chair${x}`, x, 6));
+      return s;
+    };
+    const d = await fresh(scene);
+    const res = await d.put(scene(d.roomId), CV3).expect(200);
+    expect(res.body.itemCount).toBe(24);
+  });
+
+  it('the public share drops unpublished modules with their slot guests and emptied runs', async () => {
+    const d = await fresh((roomId) => SceneDocumentSchema.parse({
+      ...emptyScene(roomId),
+      items: [
+        item('gone', 1, 1, { productId: randomUUID(), config, runId: 'r2' }),
+        item('oven', 1, 1, { slot: { hostItemId: 'gone', key: 'oven' } }),
+        item('kept', 3, 1, { config, runId: 'r1' }),
+        item('sofa', 5, 5),
+      ],
+      kitchenRuns: [run, { ...run, id: 'r2' }],
+    }));
+    const share = await t.http().post(`${path}/designs/${d.id}/shares`).set(bearer(d.token)).send({}).expect(201);
+    const res = await t.http().get(`${path}/public/shares/${share.body.token}`).expect(200);
+    expect(res.body.design.scene.items.map((i: PlacedItem) => i.id)).toEqual(['kept', 'sofa']);
+    expect(res.body.design.scene.kitchenRuns).toEqual([run]);
+    expect(SceneDocumentSchema.safeParse(res.body.design.scene).success).toBe(true);
+  });
+});

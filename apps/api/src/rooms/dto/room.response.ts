@@ -3,7 +3,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
-import type { DesignSaveResult, DesignView } from '../designs.service';
+import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
   @ApiProperty({ enum: ['room', 'wall', 'opening', 'object', 'structure', 'raisedArea', 'ceilingArea'] }) kind!: CaptureCheck['target']['kind'];
@@ -74,6 +74,15 @@ export class CostResponse implements CostSummary {
 export class DesignSaveResponse extends DesignResponse implements DesignSaveResult {
   @ApiProperty({ type: ValidationResponse }) validation!: ValidationResponse;
   @ApiProperty({ type: CostResponse }) cost!: CostResponse;
+}
+
+export class DesignFeaturesResponse {
+  @ApiProperty({ description: 'CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).' })
+  customFurniture!: boolean;
+}
+
+export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
+  @ApiProperty({ type: DesignFeaturesResponse }) features!: DesignFeaturesResponse;
 }
 
 export class DesignCheckResponse {

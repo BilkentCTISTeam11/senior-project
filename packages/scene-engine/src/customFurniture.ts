@@ -4,7 +4,7 @@
  * `validateScene` BLOCK issues. An issue already present in the stored scene is only a WARNING (the C1 rule: unchanged
  * stored content stays saveable).
  */
-import type { SceneDocument } from '@keyif/scene-schema';
+import type { KitchenRun, SceneDocument } from '@keyif/scene-schema';
 import type { PlacementIssue } from './validation';
 
 /** Run-owned items in one scene (Part F payload budget). */
@@ -113,4 +113,33 @@ export function placementCount(scene: Scene): number {
     ...scene.items.flatMap((item) => (item.runId !== undefined ? [item.runId] : [])),
   ]);
   return scene.items.filter((item) => item.runId === undefined && item.slot === undefined).length + runs.size;
+}
+
+/** JSON with sorted keys, so two parses of the same content compare equal whatever the key order. */
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+
+const customFieldsOf = (item: SceneDocument['items'][number]) => stable([item.config, item.runId, item.slot]);
+const hasCustomFields = (item: SceneDocument['items'][number]) =>
+  item.config !== undefined || item.runId !== undefined || item.slot !== undefined;
+
+/**
+ * CV3 content of `scene` that is new or differs from `stored` (the feature-flag rule, Part E): items whose
+ * `config` / `runId` / `slot` differ from the stored item with the same id, and runs that differ from the stored run
+ * with the same id. Removing CV3 content, or moving an item without touching those fields, is not a change.
+ */
+export function changedCustomFurniture(stored: Scene, scene: Scene): { items: SceneDocument['items']; runs: KitchenRun[] } {
+  const storedItems = new Map<string, Set<string>>();
+  for (const item of stored.items)
+    if (hasCustomFields(item)) storedItems.set(item.id, (storedItems.get(item.id) ?? new Set()).add(customFieldsOf(item)));
+  const storedRuns = new Map<string, Set<string>>();
+  for (const run of stored.kitchenRuns ?? []) storedRuns.set(run.id, (storedRuns.get(run.id) ?? new Set()).add(stable(run)));
+  return {
+    items: scene.items.filter((item) => hasCustomFields(item) && !storedItems.get(item.id)?.has(customFieldsOf(item))),
+    runs: (scene.kitchenRuns ?? []).filter((run) => !storedRuns.get(run.id)?.has(stable(run))),
+  };
 }

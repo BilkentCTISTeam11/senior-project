@@ -9,7 +9,7 @@ import {
   rectangularRoomPolygon,
 } from '@keyif/scene-schema';
 import { summarizeCost, type PricedProduct } from './cost';
-import { customFurnitureBaselineOf, customFurnitureIssues, placementCount, RUN_ITEM_LIMIT } from './customFurniture';
+import { changedCustomFurniture, customFurnitureBaselineOf, customFurnitureIssues, placementCount, RUN_ITEM_LIMIT } from './customFurniture';
 import { filterSceneItems } from './sceneFilter';
 import { validateScene, type ProductDims } from './validation';
 
@@ -163,5 +163,28 @@ describe('CV3-01a summarizeCost', () => {
     expect(cost.lines.map((l) => l.itemId)).toEqual(['c1']);
     expect(cost.vendors.map((v) => v.itemCount)).toEqual([1]);
     expect(cost.unpriced).toEqual([]);
+  });
+});
+
+describe('CV3-01a changedCustomFurniture (feature-flag rule)', () => {
+  const stored = scene([item('a1', { config, runId: 'r1' }), item('c1')], [run('r1')]);
+  const ids = (s: SceneDocument) => {
+    const changed = changedCustomFurniture(stored, s);
+    return { items: changed.items.map((i) => i.id), runs: changed.runs.map((r) => r.id) };
+  };
+
+  it('unchanged CV3 content, a moved module, removals and ordinary items are no change', () => {
+    expect(ids(stored)).toEqual({ items: [], runs: [] });
+    // Same content parsed with a different key order.
+    const reordered = { ...stored, items: [{ ...stored.items[0]!, config: { options: {}, depth: 0.56, height: 0.72, width: 0.6, templateRev: 1 } }, stored.items[1]!] };
+    expect(ids(reordered)).toEqual({ items: [], runs: [] });
+    expect(ids({ ...stored, items: stored.items.map((i) => ({ ...i, position: { x: 2, y: 0, z: 2 } })) })).toEqual({ items: [], runs: [] });
+    expect(ids(scene([item('c1'), item('c2')]))).toEqual({ items: [], runs: [] });
+  });
+
+  it('new or changed configs, run membership, slots and runs are changes', () => {
+    expect(ids(scene([item('a1', { config: { ...config, width: 0.9 }, runId: 'r1' })], [run('r1')]))).toEqual({ items: ['a1'], runs: [] });
+    expect(ids(scene([item('a1', { config }), item('c1', { slot: { hostItemId: 'a1', key: 'oven' } })], [run('r1')]))).toEqual({ items: ['a1', 'c1'], runs: [] });
+    expect(ids(scene([item('a1', { config, runId: 'r1' })], [run('r1', { end: 3 }), run('r2')]))).toEqual({ items: [], runs: ['r1', 'r2'] });
   });
 });

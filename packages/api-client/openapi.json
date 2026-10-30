@@ -2107,6 +2107,79 @@
         ],
         "type": "object"
       },
+      "DesignDetailResponse": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/CostResponse"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "features": {
+            "$ref": "#/components/schemas/DesignFeaturesResponse"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationResponse"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "scene",
+          "createdAt",
+          "updatedAt",
+          "validation",
+          "cost",
+          "features"
+        ],
+        "type": "object"
+      },
+      "DesignFeaturesResponse": {
+        "properties": {
+          "customFurniture": {
+            "description": "CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customFurniture"
+        ],
+        "type": "object"
+      },
       "DesignResponse": {
         "properties": {
           "createdAt": {
@@ -13857,7 +13930,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DesignSaveResponse"
+                  "$ref": "#/components/schemas/DesignDetailResponse"
                 }
               }
             },
@@ -13928,6 +14001,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED.",
+            "in": "header",
+            "name": "x-scene-capabilities",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13971,6 +14053,15 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED.",
+            "in": "header",
+            "name": "x-scene-capabilities",
+            "required": false,
             "schema": {
               "type": "string"
             }

@@ -16,6 +16,8 @@ export const envSchema = z.object({
   RATE_LIMIT_ENABLED: bool.default(true),
   /** CV2-09 activation gate: while false every product/design read resolves recess depth 0 (inert); turn on per environment only after the editor and renderer shipped. */
   RECESS_ENABLED: bool.default(false),
+  /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
+  CUSTOM_FURNITURE_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

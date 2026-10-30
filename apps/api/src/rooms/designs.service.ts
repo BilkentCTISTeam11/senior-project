@@ -11,11 +11,15 @@ import {
 } from '@nestjs/common';
 import {
   emptyScene,
+  requiredSceneCapabilities,
   RoomDocumentSchema,
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
 import {
+  changedCustomFurniture,
+  customFurnitureBaselineOf,
+  placementCount,
   type CostSummary,
   productPlacement,
   type RecessResolution,
@@ -87,6 +91,11 @@ export interface DesignSaveResult extends DesignView {
   cost: CostSummary;
 }
 
+/** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
+export interface DesignDetail extends DesignSaveResult {
+  features: { customFurniture: boolean };
+}
+
 /**
  * FR-DSN-11/12/15/16/26 server side: designs are versioned scene documents; every save
  * re-runs the deterministic validation with catalog dimensions (never client-supplied)
@@ -108,12 +117,17 @@ export class DesignsService {
     return rows.map((d) => this.view(d));
   }
 
-  async get(userId: string, id: string): Promise<DesignSaveResult> {
+  async get(userId: string, id: string): Promise<DesignDetail> {
     const design = await this.owned(userId, id);
     const scene = SceneDocumentSchema.parse(design.scene);
     // The stored scene is its own baseline: a rule narrowed since the save only warns (CV2-07a C1).
     const { validation, cost } = await this.evaluate(design.roomId, scene, scene);
-    return { ...this.view(design), validation, cost: await this.withInquiryFlags(cost) };
+    return {
+      ...this.view(design),
+      validation,
+      cost: await this.withInquiryFlags(cost),
+      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') },
+    };
   }
 
   /**
@@ -158,6 +172,7 @@ export class DesignsService {
     userId: string,
     id: string,
     input: { scene: unknown; baseVersion: number; name?: string; autosave?: boolean },
+    capabilities: ReadonlySet<string> = new Set(),
   ): Promise<DesignSaveResult> {
     const design = await this.owned(userId, id);
     if (design.version !== input.baseVersion) {
@@ -181,6 +196,9 @@ export class DesignsService {
         code: 'SCENE_ROOM_MISMATCH',
         message: 'Scene belongs to a different room.',
       });
+    const storedScene = SceneDocumentSchema.parse(design.scene);
+    this.assertSceneCapabilities(storedScene, scene, capabilities);
+    this.assertCustomFurniture(storedScene, scene);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
@@ -245,9 +263,9 @@ export class DesignsService {
           });
       }
     }
-    await this.entitlements.assertUser(userId, 'design.place', scene.items.length); // FR-SUB-10 placement quota
+    // FR-SUB-10 placement quota; §9: a kitchen run is one placement, its modules and slotted appliances are free.
+    await this.entitlements.assertUser(userId, 'design.place', placementCount(scene));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
-    const storedScene = SceneDocumentSchema.parse(design.scene);
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene);
     if (!validation.ok) {
       throw new BadRequestException({
@@ -295,10 +313,21 @@ export class DesignsService {
     userId: string,
     id: string,
     scene: unknown,
+    capabilities: ReadonlySet<string> = new Set(),
   ): Promise<{ validation: ValidationResult; cost: CostSummary }> {
     const design = await this.owned(userId, id);
-    const parsed = SceneDocumentSchema.parse(scene);
+    const result = SceneDocumentSchema.safeParse(scene);
+    if (!result.success) {
+      throw new BadRequestException({
+        code: 'SCENE_INVALID',
+        message: 'The scene document is not valid.',
+        details: result.error.issues.slice(0, 10),
+      });
+    }
+    const parsed = result.data;
     const stored = SceneDocumentSchema.parse(design.scene);
+    this.assertSceneCapabilities(stored, parsed, capabilities);
+    this.assertCustomFurniture(stored, parsed);
     const { validation, cost } = await this.evaluate(design.roomId, parsed, stored);
     return { validation, cost };
   }
@@ -329,6 +358,43 @@ export class DesignsService {
   }
 
   // ───────────────────────── internals ─────────────────────────
+
+  /**
+   * CV3-01a Part D: a client may write a scene only when it declared (`X-Scene-Capabilities`) every capability the
+   * stored or the submitted scene needs; otherwise it would drop fields it does not know. 409, nothing written.
+   */
+  private assertSceneCapabilities(stored: SceneDocument, scene: SceneDocument, declared: ReadonlySet<string>): void {
+    const required = new Set([...requiredSceneCapabilities(stored), ...requiredSceneCapabilities(scene)]);
+    const missing = [...required].filter((key) => !declared.has(key)).sort();
+    if (missing.length)
+      throw new ConflictException({
+        code: 'SCENE_CAPABILITY_REQUIRED',
+        message: 'This design uses features this version of the app cannot save. Reload to continue.',
+        details: { missing },
+      });
+  }
+
+  /**
+   * CV3-01a Part E: new or changed custom-furniture content needs `CUSTOM_FURNITURE_ENABLED`; unchanged stored content
+   * stays saveable, so turning the flag off never blocks autosave. With the flag on, a configured module must name a
+   * template revision; none exist before 01b.
+   */
+  private assertCustomFurniture(stored: SceneDocument, scene: SceneDocument): void {
+    const changed = changedCustomFurniture(stored, scene);
+    if (!changed.items.length && !changed.runs.length) return;
+    if (!this.config.get('CUSTOM_FURNITURE_ENABLED'))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Custom furniture is not available yet.',
+      });
+    const configured = changed.items.filter((item) => item.config);
+    if (configured.length)
+      throw new UnprocessableEntityException({
+        code: 'CONFIG_TEMPLATE_UNKNOWN',
+        message: 'This module refers to a template that does not exist.',
+        details: { itemIds: configured.slice(0, 10).map((item) => item.id) },
+      });
+  }
 
   /**
    * Catalog snapshot for the products in a scene: dimensions for validation, prices for the summary.
@@ -436,6 +502,7 @@ export class DesignsService {
     const validation = validateScene(roomDoc, scene, dims, {
       previousAnchors: previousAnchorsOf(stored),
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
+      previousCustomFurniture: customFurnitureBaselineOf(stored),
     });
     const cost = summarizeCost(scene, priced, roomDoc);
     return { validation, cost, dims };

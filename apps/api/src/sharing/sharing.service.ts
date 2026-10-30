@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import { filterSceneItems, placementCount } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -121,7 +122,8 @@ export class SharingService {
     return {
       design: {
         ...toPublicDesign(share.design, cost),
-        scene: { ...scene, items: scene.items.filter((i) => publishedIds.has(i.productId)) },
+        // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
+        scene: filterSceneItems(scene, (i) => publishedIds.has(i.productId)),
       },
       room: toPublicRoom(share.design.room),
       products: await this.products.editorBatch(published.map((p) => p.id)),
@@ -226,7 +228,7 @@ export class SharingService {
       const scene = SceneDocumentSchema.parse(invite.design.scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
-      await this.entitlements.assertUser(userId, 'design.place', scene.items.length, tx);
+      await this.entitlements.assertUser(userId, 'design.place', placementCount(scene), tx); // §9: a kitchen run is one placement
       const document = RoomDocumentSchema.parse(invite.design.room.document);
       const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
       const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
