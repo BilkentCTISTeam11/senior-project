@@ -1,7 +1,8 @@
 # CV3-02 — Parametric carcass geometry, configured item rendering, Renoda line seed, performance gate
 
-ClickUp: `z8tj1hrvfd` (parent `z8tj1hrvfa`). Status: spec rev 2.1, 2026-10-30 (rev 2.1 records the 02a
-implementation deviations and the decisions on its code review, [CV3-02a-code-review.md](CV3-02a-code-review.md), §14).
+ClickUp: `z8tj1hrvfd` (parent `z8tj1hrvfa`). Status: spec rev 2.2, 2026-10-30 (rev 2.1 records the 02a
+implementation deviations and the decisions on its code review, [CV3-02a-code-review.md](CV3-02a-code-review.md), §14; rev 2.2 records the
+02c review decisions in §11).
 Rev 1 had an independent architect review ([CV3-02-architect-review.md](CV3-02-architect-review.md), APPROVE WITH
 CHANGES, F1–F11); all findings are accepted and applied (§13). Plan: [CV3-00](CV3-00-custom-furniture-plan.md) §4.3, §5.1–5.3, §8. Builds on
 [CV3-01a](CV3-01a-contracts.md) rev 2.2 and [CV3-01b](CV3-01b-config-tables.md) rev 2.2. Branch `feature/cv3-01a`
@@ -189,6 +190,13 @@ DB trigger); later changes need a new line. Parity test web/API.
   slugs resolve to ids; options added/hidden only; templates never deleted; concurrent runs safe (advisory lock).
   Dev `prisma/seed.ts` runs it (actor = dev admin) and creates the perf design. Live runs need the owner's go and a
   backup.
+- **Rev 2.2 (02c review, [CV3-02c-review.md](CV3-02c-review.md); runbook [CV3-02c-seed-runbook.md](CV3-02c-seed-runbook.md)):**
+  - Admin edits to a seed template are kept by default. A seed template whose current payload or default size differs from the data is a `note`, and nothing is written for it. Only `--revise-templates` appends one revision per such template back to the data (compare-and-set on the planned `baseRev`). Admin line edits (name, labels, hidden flags, extra options or templates) are always kept.
+  - The plan is the contract: the line PATCHes start from the planned `contentVersion` and write the planned option catalogue. A line changed after the plan read stops the run (`CONFIG_LINE_VERSION_CONFLICT` → refusal, nothing more written).
+  - The advisory lock waits at most 60 s (`lock_timeout`, `55P03` → refusal). A lost lock connection refuses the next write.
+  - The plan and refusals name the server as host:port next to the database name.
+  - The dev perf design is opt-in: `CV3_PERF_SEED=1` with `PERF_PASSWORD` (no default), and only against a `keyif_cv3*` database on localhost:5432. It is owned by the local END_USER `perf@keyif.local`, because designs are customer-only.
+  - The compiled entry requires the data from the installed `@keyif/catalog-manifest` package (exported data file), rather than bundling a copy.
 
 ## 12. Tests and acceptance
 - Engine: envelope rules per type; determinism; exact integer sums; golden snapshots; feasibility (seed data passes,
