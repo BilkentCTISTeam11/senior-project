@@ -12,7 +12,7 @@ Everything below ran on this machine against scratch databases `keyif_cv2_05f3a_
 | `tools/catalog-cv2/category-mount-widening.json` (provenance pin `TOOLS_WIDENING_SHA256`) | `93e323259f00d685dda87fe3aa5addb7e50e5df3348dc8b1e508ba8cd64a3b54` |
 | `apps/api/prisma/seed/category-mount-widening-v3.json` | `a33cee378a9e4610450e1d7007e5940867327952ea471995526788d8c5274e6f` |
 | `apps/api/prisma/migrations/20261031090000_catalog_mount_widening_bulk/migration.sql` (after the review header change) | `93cfcb66b0cb6edae351f47a60ce79b551d108aa51066d52e10f6962263c99a1` |
-| `apps/api/test/mount-widening-bulk-fingerprints.sql` | `614ea90262090c7e1289a58397d6262cddb3ac341a47291e64dd220f8aba211c` |
+| `apps/api/test/mount-widening-bulk-fingerprints.sql` | `6fa27feb23946bb51b9063e07168596f005cc25e7ff3c217b4c9abfeff249c88` |
 
 The migration checksum changed once after the first implementation (`b409f3bb...`): only `--` header comments (the inverse SCOPE note). The statement body is unchanged.
 
@@ -22,14 +22,14 @@ The migration checksum changed once after the first implementation (`b409f3bb...
 - Scratch B: an empty database taken to head in one `migrate deploy`.
 - Counting in the migration uses `INSERT ... RETURNING (xmax = 0) INTO was_inserted` per row, **not** `GET DIAGNOSTICS ROW_COUNT` (deviation from the spec): `ROW_COUNT` cannot tell an inserted rule from an appended anchor.
 - A NO-GO line `F2c ... allowed=-` means the category or its rule row is absent on the copy: investigate, do not proceed.
-- Fingerprints are pure SELECTs (works in a `PGOPTIONS='-c default_transaction_read_only=on'` session; `--set=default_transaction_read_only=on` is only a psql variable). F9 needs the one-session sequence and its NOTICE file (spec 7.2).
+- Fingerprints are pure SELECTs, each row hashed before aggregation (bounded memory); every capture command and every runner client pins `TimeZone=UTC`, `DateStyle=ISO,MDY`, `extra_float_digits=1`, and all three files must come from the same client setup (works in a `PGOPTIONS='-c default_transaction_read_only=on ...'` session; `--set=default_transaction_read_only=on` is only a psql variable). F9 needs the one-session sequence and its NOTICE file (spec 7.2).
 
 ## Results
 
 | check | command | result |
 |---|---|---|
 | migration, 2 databases | `node apps/api/test/run-mount-widening-bulk.cjs` (with the e2e env) | exit 0, **G-M GO, 110 fingerprint checks** (F0, F1, F2a/b/c, F3-F7, F8a/b, FX catch-all over 62 public tables, F9 second run and its NOTICE); 8 seed products became mountable (klima 2, dolap 3, vazo-obje 3; vantilator stays false); second run NOTICE `0 anchor(s) appended, 0 rule(s) inserted`; guard cases, guarded inverse and idempotence as in 7.3; scratch B rules equal the widened sets, 46 history rows, no history problems, all 93 live rules equal `expectedLiveRules()`; both scratch databases dropped |
-| real psql sequence | PGOPTIONS read-only BEFORE/AFTER captures, one-session `BEGIN; \i migration.sql; \o second.txt; \i fingerprints.sql; \o; ROLLBACK;` on a scratch database through `docker exec ... psql`, then `compare before after second second-notices` | G-M GO (F9 notice matched through psql's `psql:...: NOTICE:` prefix); without the notices file `compare` prints `FAIL F9 notice` |
+| real psql sequence | PGOPTIONS read-only BEFORE/AFTER captures, one-session `BEGIN; \i migration.sql; \o second.txt; \i fingerprints.sql; \o; ROLLBACK;` on a scratch database through `docker exec ... psql`, then `compare before after second second-notices` | G-M GO (F9 notice matched through psql's `psql:...: NOTICE:` prefix; the session's `current_database()` guard quits before `BEGIN` on any other database, checked with a negative run); without the notices file `compare` prints `FAIL F9 notice` |
 | CI chain | `CHAIN_BASE_REF=origin/main node apps/api/test/run-migration-chain.cjs` | S1 (46 migrations), S3 (35), S2 base `023a85522` 45 -> 46, S6 (207 categories and rules identical), S4, S5 pass; S2b skipped (retired) |
 | API e2e | `NODE_ENV=test pnpm exec vitest run --config vitest.e2e.config.ts test/catalog-placement.e2e.ts` on a scratch database (`migrate deploy` + dev seed), Redis DB 6 | 10/10 passed (6 existing + 4 new: migrated rules, effective anchors and `mountable` before/after per widened category via TS helper, SQL twin and API, mountable listing) |
 | API unit | `cd apps/api && pnpm exec vitest run` | 53 files, 631 tests passed (incl. `category-mount-widening-bulk.test.ts` 20 and `mount-widening-bulk-compare.spec.ts` 24) |

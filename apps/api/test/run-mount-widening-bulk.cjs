@@ -192,6 +192,9 @@ const scratchA = `${PREFIX}${suffix}_a`;
 const scratchB = `${PREFIX}${suffix}_b`;
 const SCRATCH_RE = /^keyif_cv2_05f3a_scratch_[0-9a-f]{12}_[ab]$/;
 
+/** Same session formats as the PGOPTIONS of the live-copy capture commands (fingerprint rows render timestamps and floats by session). */
+const pinFormats = (db) =>
+  db.query("SET TimeZone = 'UTC'; SET DateStyle = 'ISO,MDY'; SET extra_float_digits = 1");
 const must = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -383,6 +386,7 @@ async function rolledBack(db, statements, probe) {
     must(pre.status === 0, `scratch A pre-state migrate deploy failed (exit ${pre.status})`);
     a = new Client({ connectionString: urlFor(scratchA) });
     await a.connect();
+    await pinFormats(a);
     evidence.scratchA = { fixtures: await insertFixtures(a) };
     const rulesBefore = {};
     for (const slug of Object.keys(ADDED)) rulesBefore[slug] = await ruleOf(a, slug);
@@ -610,6 +614,7 @@ async function rolledBack(db, statements, probe) {
     must(full.status === 0, `scratch B migrate deploy failed (exit ${full.status})`);
     b = new Client({ connectionString: urlFor(scratchB) });
     await b.connect();
+    await pinFormats(b);
     const fresh = {};
     for (const slug of Object.keys(ADDED)) fresh[slug] = await ruleOf(b, slug);
     evidence.scratchB = { freshRules: fresh, migrationRows: (await rows(b, HISTORY_SQL)).length };

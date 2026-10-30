@@ -1,20 +1,33 @@
 -- CV2-05f3a fingerprints F0-F9 of migration 20261031090000_catalog_mount_widening_bulk (spec CV2-05f3a section 7.2).
 -- PURE SELECTs: no function, view, temp object or setting is created, so the file also runs in a read-only session. The per-table
 -- fingerprints use query_to_xml() to run one generated SELECT per table inside an ordinary SELECT.
--- Output: one line per fingerprint, `F<n>|<what>|<value>`, nothing else (use -At). Each table value is `count:md5(string_agg(row, '|'))`, rows ordered
--- by `to_jsonb(t)::text` (pk independent). `absent` means the table does not exist; `compare` fails on it.
+-- Output: one line per fingerprint, `F<n>|<what>|<value>`, nothing else (use -At). Each table value is `count:md5(string_agg(md5(row), '|' ORDER BY md5(row)))`
+-- with row = to_jsonb(t)::text: every row is hashed first (bounded memory on a 7,500-product table) and the order is pk independent and deterministic.
+-- `absent` means the table does not exist; `compare` fails on it.
+--
+-- SESSION FORMATS. to_jsonb(row)::text renders timestamps and floats according to the session. All three files (before, after, second) MUST come from the same
+-- client setup, so every capture command below pins TimeZone, DateStyle and extra_float_digits through PGOPTIONS (the local runner `SET`s the same three on
+-- each pg client). Do not mix captures from different clients or settings.
 --
 -- Capture BEFORE and AFTER (read only; restored live copy / scratch database ONLY, never live). PGOPTIONS makes the SESSION read only; note that
 -- `--set=default_transaction_read_only=on` would only set a psql variable and protects nothing:
---     PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal \
---       -f apps/api/test/mount-widening-bulk-fingerprints.sql > before.txt
+--     PGOPTIONS='-c default_transaction_read_only=on -c TimeZone=UTC -c DateStyle=ISO,MDY -c extra_float_digits=1' \
+--       psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal -f apps/api/test/mount-widening-bulk-fingerprints.sql > before.txt
 --     ... prisma migrate deploy against the SCRATCH url only ...
---     PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal \
---       -f apps/api/test/mount-widening-bulk-fingerprints.sql > after.txt
+--     (the same command with > after.txt)
 --
--- F9, the second run of the body (a WRITE session, rolled back; NOT read only). Exactly this one-session sequence; the NOTICE goes to stderr, so
--- capture it, it is the F9 evidence ("0 anchor(s) appended, 0 rule(s) inserted"):
+-- F9, the second run of the body (a WRITE session, rolled back; NOT read only, same three formats). Run it ONLY after `\conninfo` shows
+-- keyif_restore_rehearsal: the sequence below checks that itself (it quits before BEGIN on any other database) and prints \conninfo. Exactly this one session;
+-- the NOTICE goes to stderr, so capture it, it is the F9 evidence ("0 anchor(s) appended, 0 rule(s) inserted"):
+--     PGOPTIONS='-c TimeZone=UTC -c DateStyle=ISO,MDY -c extra_float_digits=1' \
 --     psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal 2> second-notices.txt <<'SQL'
+--     SELECT current_database() = 'keyif_restore_rehearsal' AS on_scratch \gset
+--     \if :on_scratch
+--     \else
+--     \echo 'STOP: not connected to keyif_restore_rehearsal'
+--     \quit
+--     \endif
+--     \conninfo
 --     BEGIN;
 --     \i apps/api/prisma/migrations/20261031090000_catalog_mount_widening_bulk/migration.sql
 --     \o second.txt
@@ -42,7 +55,7 @@ SELECT 'F0|new|' || CASE WHEN to_regclass('public._prisma_migrations') IS NULL T
 SELECT t.label || '|' ||
   CASE WHEN to_regclass(format('public.%I', t.tbl)) IS NULL THEN 'absent' ELSE
     (xpath('/row/v/text()', query_to_xml(format(
-      'SELECT count(*)::text || '':'' || coalesce(md5(string_agg((%s)::text, ''|'' ORDER BY (%s)::text)), ''-'') AS v FROM public.%I t WHERE %s',
+      'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(md5((%s)::text), ''|'' ORDER BY md5((%s)::text))), ''-'') AS v FROM public.%I t WHERE %s',
       t.cols, t.cols, t.tbl, t.filter), false, true, '')))[1]::text END
 FROM (VALUES
   ('F1|categories', 'categories', 'true', 'to_jsonb(t)'),
@@ -74,7 +87,7 @@ ORDER BY s.slug;
 
 -- F4: media, import provenance, families (every such table that exists)
 SELECT 'F4|' || x.tbl || '|' || (xpath('/row/v/text()', query_to_xml(format(
-  'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(to_jsonb(t)::text, ''|'' ORDER BY to_jsonb(t)::text)), ''-'') AS v FROM public.%I t', x.tbl), false, true, '')))[1]::text
+  'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(md5(to_jsonb(t)::text), ''|'' ORDER BY md5(to_jsonb(t)::text))), ''-'') AS v FROM public.%I t', x.tbl), false, true, '')))[1]::text
 FROM (SELECT tablename AS tbl FROM pg_tables WHERE schemaname = 'public'
   AND (tablename IN ('assets_3d', 'product_images', 'product_families', 'product_family_members')
        OR tablename LIKE 'catalog\_source\_%' OR tablename LIKE 'catalog\_import\_%')) x
@@ -85,7 +98,7 @@ ORDER BY x.tbl;
 WITH per_table AS (
   SELECT tablename AS tbl,
     (xpath('/row/v/text()', query_to_xml(format(
-      'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(to_jsonb(t)::text, ''|'' ORDER BY to_jsonb(t)::text)), ''-'') AS v FROM public.%I t', tablename), false, true, '')))[1]::text AS fp
+      'SELECT count(*)::text || '':'' || coalesce(md5(string_agg(md5(to_jsonb(t)::text), ''|'' ORDER BY md5(to_jsonb(t)::text))), ''-'') AS v FROM public.%I t', tablename), false, true, '')))[1]::text AS fp
   FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('category_placement_rules', '_prisma_migrations')
 )
 SELECT line FROM (

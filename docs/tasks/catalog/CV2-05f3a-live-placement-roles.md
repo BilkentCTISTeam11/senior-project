@@ -196,22 +196,33 @@ difference is reported to the owner before the deploy (the migration stays corre
 ### 7.2 Restored live dump (ai-server, scratch database, runbook `CV2-05h-ops-runbook.md` 1.3-1.5)
 
 Fresh dump, restore into `keyif_restore_rehearsal`, fingerprints F0-F9 (`apps/api/test/mount-widening-bulk-fingerprints.sql`; each table value is
-`count:md5(string_agg(to_jsonb(t)::text, '|' ORDER BY to_jsonb(t)::text))`, pk-independent), then `prisma migrate deploy` against the scratch URL only
+`count:md5(string_agg(md5(to_jsonb(t)::text), '|' ORDER BY md5(to_jsonb(t)::text)))`, pk-independent), then `prisma migrate deploy` against the scratch URL only
 (the 1.5 guard on the URL), fingerprints again, then the migration body a second time inside `BEGIN ... ROLLBACK`. The fingerprint file is pure SELECTs (no
 function or temp object), so the BEFORE and AFTER captures run in a genuinely read-only session. `--set=default_transaction_read_only=on` would only set a
-psql variable and protect nothing; use `PGOPTIONS`:
+psql variable and protect nothing; use `PGOPTIONS`. Timestamps and floats are rendered by the session, so **all three files (before, after, second) must come
+from the same client setup**: every capture command pins `TimeZone`, `DateStyle` and `extra_float_digits` (the local runner `SET`s the same three on each pg
+client). Each row is hashed first (`md5(to_jsonb(t)::text)`) before aggregation, which keeps memory bounded on a 7,500-product table:
 
 ```bash
-PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal \
-  -f apps/api/test/mount-widening-bulk-fingerprints.sql > before.txt
+PGOPTIONS='-c default_transaction_read_only=on -c TimeZone=UTC -c DateStyle=ISO,MDY -c extra_float_digits=1' \
+  psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal -f apps/api/test/mount-widening-bulk-fingerprints.sql > before.txt
 # prisma migrate deploy against the SCRATCH url only (runbook 1.5), then the same command > after.txt
 ```
 
-**F9 is evidenced by one write session, rolled back**, exactly this sequence (the migration NOTICE goes to stderr; capture it, it is the evidence that the body
-ran and changed nothing):
+**F9 is evidenced by one write session, rolled back**, exactly this sequence, run **only after `\conninfo` shows `keyif_restore_rehearsal`** (the sequence
+checks that itself and quits before `BEGIN` on any other database; the migration NOTICE goes to stderr, so capture it, it is the evidence that the body ran
+and changed nothing):
 
 ```bash
+PGOPTIONS='-c TimeZone=UTC -c DateStyle=ISO,MDY -c extra_float_digits=1' \
 psql -X -At -v ON_ERROR_STOP=1 -d keyif_restore_rehearsal 2> second-notices.txt <<'SQL'
+SELECT current_database() = 'keyif_restore_rehearsal' AS on_scratch \gset
+\if :on_scratch
+\else
+\echo 'STOP: not connected to keyif_restore_rehearsal'
+\quit
+\endif
+\conninfo
 BEGIN;
 \i apps/api/prisma/migrations/20261031090000_catalog_mount_widening_bulk/migration.sql
 \o second.txt
