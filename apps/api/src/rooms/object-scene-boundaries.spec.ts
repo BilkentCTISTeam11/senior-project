@@ -21,7 +21,11 @@ function setup(product: unknown) {
   const prisma = {
     product: { findMany: vi.fn().mockResolvedValue([product]), updateMany: vi.fn() },
     room: { findUniqueOrThrow: vi.fn().mockResolvedValue({ document: room }) },
-    design: { findFirst: vi.fn().mockResolvedValue(design), update: vi.fn().mockResolvedValue({ ...design, scene, itemCount: 1, version: 2 }) },
+    design: {
+      findFirst: vi.fn().mockResolvedValue(design),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ ...design, scene, itemCount: 1, version: 2 }),
+    },
     interactionEvent: { createMany: vi.fn() },
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
   };
@@ -43,7 +47,7 @@ describe('furniture scene identity and numeric boundary', () => {
     expect(checked.validation.ok).toBe(false);
     expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: 'UNKNOWN_PRODUCT', severity: 'BLOCK' }));
     await expect(service.save('user', 'design', { scene, baseVersion: 1 })).rejects.toMatchObject({ response: { code: 'PLACEMENT_BLOCKED' } });
-    expect(prisma.design.update).not.toHaveBeenCalled();
+    expect(prisma.design.updateMany).not.toHaveBeenCalled();
     // CV2-03r: a taken-down surface, or one of an unapproved vendor, is still named in an old design but no longer priced as a surface.
     for (const over of [{ takenDownAt: new Date() }, { vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor', status: 'SUSPENDED' } }]) {
       const gone = await setup(surface(over)).service.catalogFor(scene);

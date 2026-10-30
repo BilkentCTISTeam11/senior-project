@@ -51,6 +51,12 @@ export interface ProductRecessFields extends RecessResolution {
   recessAssetVersion: number | null;
 }
 
+/**
+ * Items one save or check may carry (CV3-01a-2): the paid plan's 200 placements, 60 run modules and 60 slotted
+ * appliances fit with room to spare.
+ */
+export const MAX_SCENE_ITEMS = 400;
+
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
 export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
 
@@ -126,8 +132,12 @@ export class DesignsService {
       ...this.view(design),
       validation,
       cost: await this.withInquiryFlags(cost),
-      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') },
+      features: this.features(),
     };
+  }
+
+  private features(): DesignDetail['features'] {
+    return { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') };
   }
 
   /**
@@ -173,7 +183,7 @@ export class DesignsService {
     id: string,
     input: { scene: unknown; baseVersion: number; name?: string; autosave?: boolean },
     capabilities: ReadonlySet<string> = new Set(),
-  ): Promise<DesignSaveResult> {
+  ): Promise<DesignDetail> {
     const design = await this.owned(userId, id);
     if (design.version !== input.baseVersion) {
       throw new ConflictException({
@@ -199,6 +209,7 @@ export class DesignsService {
     const storedScene = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(storedScene, scene, capabilities);
     this.assertCustomFurniture(storedScene, scene);
+    this.assertItemCount(scene);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
@@ -280,8 +291,10 @@ export class DesignsService {
     const newlyPlaced = newlyPlacedItems(storedScene.items, scene.items, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.design.update({
-        where: { id },
+      // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
+      // never overwrite content the capability guard just let through.
+      const written = await tx.design.updateMany({
+        where: { id, version: input.baseVersion, deletedAt: null },
         data: {
           scene: scene as unknown as Prisma.InputJsonValue,
           version: { increment: 1 },
@@ -289,6 +302,15 @@ export class DesignsService {
           ...(input.name ? { name: input.name } : {}),
         },
       });
+      if (written.count !== 1) {
+        const current = await tx.design.findUnique({ where: { id }, select: { version: true } });
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: current?.version ?? null },
+        });
+      }
+      const row = await tx.design.findUniqueOrThrow({ where: { id } });
       if (newlyPlaced.length > 0) {
         await tx.interactionEvent.createMany({
           data: newlyPlaced.map((i) => ({
@@ -305,7 +327,7 @@ export class DesignsService {
       }
       return row;
     });
-    return { ...this.view(updated), validation, cost };
+    return { ...this.view(updated), validation, cost, features: this.features() };
   }
 
   /** Dry run for the editor when it wants the server's opinion without persisting (e.g. before an inquiry). */
@@ -328,6 +350,7 @@ export class DesignsService {
     const stored = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     this.assertCustomFurniture(stored, parsed);
+    this.assertItemCount(parsed);
     const { validation, cost } = await this.evaluate(design.roomId, parsed, stored);
     return { validation, cost };
   }
@@ -371,6 +394,20 @@ export class DesignsService {
         code: 'SCENE_CAPABILITY_REQUIRED',
         message: 'This design uses features this version of the app cannot save. Reload to continue.',
         details: { missing },
+      });
+  }
+
+  /**
+   * CV3-01a-2 (S-F2): a hard cap on the items a save or check may carry, before the quota and the pairwise validation,
+   * so a body near the design limit cannot make the server validate hundreds of items. Not in the schema: a stored scene
+   * always parses.
+   */
+  private assertItemCount(scene: SceneDocument): void {
+    if (scene.items.length > MAX_SCENE_ITEMS)
+      throw new UnprocessableEntityException({
+        code: 'SCENE_ITEM_LIMIT',
+        message: `A design can hold at most ${MAX_SCENE_ITEMS} items.`,
+        details: { count: scene.items.length, limit: MAX_SCENE_ITEMS },
       });
   }
 

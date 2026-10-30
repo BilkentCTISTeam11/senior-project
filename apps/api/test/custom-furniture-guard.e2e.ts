@@ -125,6 +125,44 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     expect(res.body.itemCount).toBe(24);
   });
 
+  it('design save and check take bodies up to 192 kB; other routes keep 100 kB; oversize is a JSON 413', async () => {
+    const d = await fresh();
+    // ~148 kB: over the 100 kB default, refused only by the 400-item cap, so the body was parsed.
+    const big = { ...emptyScene(d.roomId), items: Array.from({ length: 700 }, (_, i) => item(`big-${i}`.padEnd(36, 'x'), 4, 4)) };
+    const bytes = Buffer.byteLength(JSON.stringify({ scene: big, baseVersion: 1 }));
+    expect(bytes).toBeGreaterThan(130 * 1024);
+    expect(bytes).toBeLessThan(192 * 1024);
+    expect((await d.put(big).expect(422)).body.code).toBe('SCENE_ITEM_LIMIT');
+    expect((await d.check(big).expect(422)).body.code).toBe('SCENE_ITEM_LIMIT');
+    // Over 192 kB on the design route; and 150 kB on routes outside it (rename, duplicate).
+    const huge = { ...big, items: [...big.items, ...big.items.map((i) => ({ ...i, id: `${i.id}-2` }))] };
+    const tooLarge = await d.put(huge).expect(413);
+    expect(tooLarge.body).toEqual({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' });
+    expect((await t.http().patch(`${path}/designs/${d.id}`).set(bearer(d.token)).send({ name: 'x', pad: 'y'.repeat(150 * 1024) }).expect(413)).body.code).toBe('PAYLOAD_TOO_LARGE');
+    expect((await t.http().post(`${path}/designs/${d.id}/duplicate`).set(bearer(d.token)).send({ pad: 'y'.repeat(150 * 1024) }).expect(413)).body.code).toBe('PAYLOAD_TOO_LARGE');
+    // Small bodies still parse everywhere (JSON and form encoding).
+    expect((await t.http().patch(`${path}/designs/${d.id}`).set(bearer(d.token)).send({ name: 'Renamed' }).expect(200)).body.name).toBe('Renamed');
+    expect((await t.http().patch(`${path}/designs/${d.id}`).set(bearer(d.token)).type('form').send('name=Formed').expect(200)).body.name).toBe('Formed');
+  });
+
+  it('two saves from one base version: one lands, the other is 409 VERSION_CONFLICT', async () => {
+    const d = await fresh();
+    const [a, b] = await Promise.all([d.put(plain(d.roomId)), d.put(plain(d.roomId))]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect([a, b].find((r) => r.status === 409)!.body.code).toBe('VERSION_CONFLICT');
+    expect(await d.version()).toBe(2);
+  });
+
+  it('flag off: a copy invite of a design with CV3 content is refused with 422 FEATURE_DISABLED', async () => {
+    const d = await fresh((roomId) => kitchen(roomId));
+    const invite = await t.http().post(`${path}/designs/${d.id}/copy-invites`).set(bearer(d.token)).expect(201);
+    const other = await registerUser(t);
+    users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: other.email } })).id);
+    const res = await t.http().post(`${path}/copy-invites/${invite.body.code}/accept`).set(bearer(other.accessToken)).expect(422);
+    expect(res.body.code).toBe('FEATURE_DISABLED');
+    expect(await t.prisma.design.count({ where: { user: { email: other.email } } })).toBe(0);
+  });
+
   it('the public share drops unpublished modules with their slot guests and emptied runs', async () => {
     const d = await fresh((roomId) => SceneDocumentSchema.parse({
       ...emptyScene(roomId),

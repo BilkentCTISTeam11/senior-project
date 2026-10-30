@@ -53,10 +53,12 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
   const prisma = {
     design: {
       findFirst: vi.fn(async () => stored),
-      update: vi.fn(async ({ data }: { data: { scene: SceneDocument } }) => {
+      updateMany: vi.fn(async ({ where, data }: { where: { version: number }; data: { scene: SceneDocument } }) => {
+        if (where.version !== stored.version) return { count: 0 };
         stored = { ...stored, scene: data.scene, version: stored.version + 1 };
-        return stored;
+        return { count: 1 };
       }),
+      findUniqueOrThrow: vi.fn(async () => stored),
     },
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
     vendorProfile: { findMany: vi.fn(async () => []) },

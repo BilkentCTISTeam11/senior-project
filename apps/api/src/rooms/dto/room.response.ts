@@ -76,6 +76,14 @@ export class DesignSaveResponse extends DesignResponse implements DesignSaveResu
   @ApiProperty({ type: CostResponse }) cost!: CostResponse;
 }
 
+/** The API error body (`HttpExceptionFilter`), as the design write routes return it. */
+export class ErrorResponse {
+  @ApiProperty() statusCode!: number;
+  @ApiProperty({ description: 'Stable machine-readable code, e.g. SCENE_CAPABILITY_REQUIRED' }) code!: string;
+  @ApiProperty({ description: 'English, for developers; clients show their own text for the code' }) message!: string;
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true }) details?: Record<string, unknown>;
+}
+
 export class DesignFeaturesResponse {
   @ApiProperty({ description: 'CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).' })
   customFurniture!: boolean;

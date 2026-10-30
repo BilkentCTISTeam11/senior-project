@@ -1,5 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { requiredSceneCapabilities, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { filterSceneItems, placementCount } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
@@ -226,6 +226,12 @@ export class SharingService {
         });
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
       const scene = SceneDocumentSchema.parse(invite.design.scene);
+      // CV3-01a-2 (S-F5): while custom furniture is off, it does not spread into other accounts through a copy.
+      if (!this.config.get('CUSTOM_FURNITURE_ENABLED') && requiredSceneCapabilities(scene).length > 0)
+        throw new UnprocessableEntityException({
+          code: 'FEATURE_DISABLED',
+          message: 'This design uses custom furniture, which is not available yet.',
+        });
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.place', placementCount(scene), tx); // §9: a kitchen run is one placement

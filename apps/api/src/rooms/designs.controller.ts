@@ -1,21 +1,55 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiPayloadTooLargeResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiQuery,
+  ApiTags,
+  ApiUnprocessableEntityResponse,
+} from '@nestjs/swagger';
 import { parseSceneCapabilities, SCENE_CAPABILITIES_HEADER } from '@keyif/scene-schema';
 import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
-import { DesignCheckResponse, DesignDetailResponse, DesignResponse, DesignSaveResponse } from './dto/room.response';
+import { DesignCheckResponse, DesignDetailResponse, DesignResponse, ErrorResponse } from './dto/room.response';
 
 /** CV3-01a Part D: the scene capabilities the client can round-trip; absent means none. Node lower-cases header names. */
 const CAPABILITIES = SCENE_CAPABILITIES_HEADER.toLowerCase();
-const CapabilitiesHeader = () =>
-  ApiHeader({
-    name: CAPABILITIES,
-    required: false,
-    description: 'Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED.',
-  });
+/** The header and the refusals shared by `PUT /designs/:id` and `POST /designs/:id/check` (CV3-01a Parts D–F). */
+const SceneWrite = () =>
+  applyDecorators(
+    ApiHeader({
+      name: CAPABILITIES,
+      required: false,
+      description:
+        'Comma-separated scene capabilities the client can save without loss (e.g. custom-furniture-v1). Absent or empty ' +
+        'means none. Keys are case-sensitive and trimmed; unknown keys are ignored. A request whose stored or submitted ' +
+        'scene needs an undeclared key is refused with 409 SCENE_CAPABILITY_REQUIRED and nothing is written.',
+    }),
+    ApiBadRequestResponse({ type: ErrorResponse, description: 'SCENE_INVALID (details: schema issues), SCENE_ROOM_MISMATCH, PLACEMENT_BLOCKED' }),
+    ApiConflictResponse({
+      type: ErrorResponse,
+      description: 'SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion)',
+    }),
+    ApiUnprocessableEntityResponse({
+      type: ErrorResponse,
+      description:
+        'FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), ' +
+        'CONFIG_TEMPLATE_UNKNOWN (details.itemIds: string[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), ' +
+        'SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID',
+    }),
+    ApiPayloadTooLargeResponse({ type: ErrorResponse, description: 'PAYLOAD_TOO_LARGE: the JSON body is over 192 kB' }),
+  );
 
 class CreateDesignDto {
   @ApiProperty() @IsUUID() roomId!: string;
@@ -68,8 +102,8 @@ export class DesignsController {
 
   @Put(':id')
   @ApiOperation({ summary: 'Save the scene: validates with FR-DSN-26, bumps the version, returns cost (FR-DSN-11)' })
-  @ApiOkResponse({ type: DesignSaveResponse })
-  @CapabilitiesHeader()
+  @ApiOkResponse({ type: DesignDetailResponse })
+  @SceneWrite()
   save(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -82,7 +116,7 @@ export class DesignsController {
   @Post(':id/check')
   @ApiOperation({ summary: 'Validate + price a scene without saving' })
   @ApiCreatedResponse({ type: DesignCheckResponse })
-  @CapabilitiesHeader()
+  @SceneWrite()
   check(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

@@ -2229,63 +2229,6 @@
         ],
         "type": "object"
       },
-      "DesignSaveResponse": {
-        "properties": {
-          "cost": {
-            "$ref": "#/components/schemas/CostResponse"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "itemCount": {
-            "type": "number"
-          },
-          "name": {
-            "type": "string"
-          },
-          "roomId": {
-            "type": "string"
-          },
-          "scene": {
-            "additionalProperties": true,
-            "type": "object"
-          },
-          "thumbnailUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "validation": {
-            "$ref": "#/components/schemas/ValidationResponse"
-          },
-          "version": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "roomId",
-          "name",
-          "version",
-          "itemCount",
-          "thumbnailUrl",
-          "scene",
-          "createdAt",
-          "updatedAt",
-          "validation",
-          "cost"
-        ],
-        "type": "object"
-      },
       "DesignSnapshotLineResponse": {
         "properties": {
           "name": {
@@ -2439,6 +2382,31 @@
           "code",
           "name",
           "period"
+        ],
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "code": {
+            "description": "Stable machine-readable code, e.g. SCENE_CAPABILITY_REQUIRED",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "message": {
+            "description": "English, for developers; clients show their own text for the code",
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "message"
         ],
         "type": "object"
       },
@@ -14003,7 +13971,7 @@
             }
           },
           {
-            "description": "Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED.",
+            "description": "Comma-separated scene capabilities the client can save without loss (e.g. custom-furniture-v1). Absent or empty means none. Keys are case-sensitive and trimmed; unknown keys are ignored. A request whose stored or submitted scene needs an undeclared key is refused with 409 SCENE_CAPABILITY_REQUIRED and nothing is written.",
             "in": "header",
             "name": "x-scene-capabilities",
             "required": false,
@@ -14027,11 +13995,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DesignSaveResponse"
+                  "$ref": "#/components/schemas/DesignDetailResponse"
                 }
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_INVALID (details: schema issues), SCENE_ROOM_MISMATCH, PLACEMENT_BLOCKED"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the JSON body is over 192 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_TEMPLATE_UNKNOWN (details.itemIds: string[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -14058,7 +14066,7 @@
             }
           },
           {
-            "description": "Comma-separated scene capabilities the client supports (e.g. custom-furniture-v1); absent means none. A write whose stored or submitted scene needs one more is refused with 409 SCENE_CAPABILITY_REQUIRED.",
+            "description": "Comma-separated scene capabilities the client can save without loss (e.g. custom-furniture-v1). Absent or empty means none. Keys are case-sensitive and trimmed; unknown keys are ignored. A request whose stored or submitted scene needs an undeclared key is refused with 409 SCENE_CAPABILITY_REQUIRED and nothing is written.",
             "in": "header",
             "name": "x-scene-capabilities",
             "required": false,
@@ -14087,6 +14095,46 @@
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_INVALID (details: schema issues), SCENE_ROOM_MISMATCH, PLACEMENT_BLOCKED"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the JSON body is over 192 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_TEMPLATE_UNKNOWN (details.itemIds: string[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [

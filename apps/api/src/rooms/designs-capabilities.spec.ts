@@ -29,14 +29,25 @@ const kitchen: SceneDocument = {
 };
 const CV3 = new Set(['custom-furniture-v1']);
 
-const setup = (stored: SceneDocument, flags: { custom?: boolean } = {}) => {
+const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean } = {}) => {
   const design = {
     id: 'd', roomId: 'room', userId: 'u', name: 'D', version: 1, scene: stored, itemCount: stored.items.length,
     thumbnailUrl: null, createdAt: new Date(), updatedAt: new Date(),
   };
-  const update = vi.fn(async ({ data }: { data: { scene: SceneDocument } }) => ({ ...design, scene: data.scene, version: 2 }));
+  let current = design;
+  // Compare-and-set: `raced` makes another save land between the read and this write.
+  const update = vi.fn(async ({ where, data }: { where: { version: number }; data: { scene: SceneDocument } }) => {
+    if (flags.raced || where.version !== current.version) return { count: 0 };
+    current = { ...current, scene: data.scene, version: current.version + 1 };
+    return { count: 1 };
+  });
   const prisma = {
-    design: { findFirst: vi.fn(async () => design), update },
+    design: {
+      findFirst: vi.fn(async () => design),
+      updateMany: update,
+      findUnique: vi.fn(async () => ({ version: flags.raced ? 2 : current.version })),
+      findUniqueOrThrow: vi.fn(async () => current),
+    },
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
@@ -125,7 +136,42 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 });
 
+describe('save write and limits (CV3-01a-2 review)', () => {
+  it('writes compare-and-set on the base version: a save that lost the race is 409 VERSION_CONFLICT', async () => {
+    const { service, update } = setup(plain, { raced: true });
+    await expect(save(service, plain)).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT', details: { currentVersion: 2 } } });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'd', version: 1, deletedAt: null } }));
+  });
+
+  it('save returns features too, so the design cache keeps them', async () => {
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false });
+  });
+
+  it('refuses more than 400 items before the quota and validation (save and check)', async () => {
+    const many = { ...plain, items: Array.from({ length: 401 }, (_, i) => item(`i${i}`, 1)) };
+    const { service, assertUser } = setup(plain);
+    await expect(save(service, many)).rejects.toMatchObject({ response: { code: 'SCENE_ITEM_LIMIT', details: { count: 401, limit: 400 } } });
+    expect(await codeOf(service.check('u', 'd', many))).toBe('422 SCENE_ITEM_LIMIT');
+    expect(assertUser).not.toHaveBeenCalled();
+  });
+
+  it('flag off: a product swap or a repeated stored module is changed content (422)', async () => {
+    const swapped = { ...kitchen, items: [{ ...kitchen.items[0]!, productId: 'other' }, kitchen.items[1]!] };
+    expect(await codeOf(save(setup(kitchen).service, swapped, CV3))).toBe('422 FEATURE_DISABLED');
+    const copied = { ...kitchen, items: [...kitchen.items, kitchen.items[0]!] };
+    expect(await codeOf(save(setup(kitchen).service, copied, CV3))).toBe('422 FEATURE_DISABLED');
+  });
+});
+
 describe('placement quota (§9: one kitchen run = one placement)', () => {
+  it('counts invalid slot guests: guests of an unconfigured host or an occupied slot are placements', async () => {
+    const guests = Array.from({ length: 16 }, (_, i) => item(`g${i}`, 1, { slot: { hostItemId: 'sofa', key: `k${i}` } }));
+    const scene = { ...plain, items: [...plain.items, ...guests, item('o1', 1, { slot: { hostItemId: 'm', key: 'a' } })] };
+    const { service, assertUser } = setup(scene);
+    await save(service, scene, CV3).catch(() => undefined);
+    expect(assertUser).toHaveBeenCalledWith('u', 'design.place', 18);
+  });
+
   it('counts a run once and its modules and slotted appliances not at all', async () => {
     const modules = Array.from({ length: 20 }, (_, i) => item(`m${i}`, 0.4 + (i % 7) * 0.6, { config, runId: 'r1' }));
     const big = { ...kitchen, items: [...modules, item('oven', 1, { slot: { hostItemId: 'm0', key: 'oven' } }), item('sofa', 4)] };
