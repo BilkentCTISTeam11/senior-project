@@ -28,7 +28,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
-  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema,
+  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema, WALL_ID_PATTERN,
   type AnchorType, type CapturedObjectSource,
 } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
@@ -233,6 +233,20 @@ export class UpdateRoomDto {
   @ArrayMinSize(3)
   @ArrayMaxSize(40)
   floorPolygon?: [number, number][];
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 40,
+    pattern: WALL_ID_PATTERN.source,
+    description:
+      'CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it ' +
+      'names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit ' +
+      'that adds or removes a corner; without it ids carry over only when the walls clearly stay in place.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(40)
+  @Matches(WALL_ID_PATTERN, { each: true })
+  wallIds?: string[];
   @ApiPropertyOptional({ type: [OpeningInputDto], description: 'Replaces the opening set' })
   @IsOptional()
   @IsArray()

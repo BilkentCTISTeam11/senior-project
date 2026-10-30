@@ -2919,6 +2919,23 @@ export interface paths {
         patch: operations["RoomsController_retypeCapturedObject_v1"];
         trace?: never;
     };
+    "/api/v1/rooms/{id}/wall-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give a room saved before wall ids its ids (idempotent; geometry unchanged); a lost race returns ROOM_CHANGED (409) */
+        post: operations["RoomsController_ensureWallIds_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/{id}": {
         parameters: {
             query?: never;
@@ -6320,6 +6337,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
+            wallIds?: string[];
         };
         UpdateStoreLocationDto: {
             /** @example Caferağa Mah. Moda Cad. No:12 */
@@ -10988,6 +11007,27 @@ export interface operations {
                 "application/json": components["schemas"]["RetypeCapturedObjectDto"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomsController_ensureWallIds_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
