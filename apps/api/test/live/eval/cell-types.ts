@@ -68,5 +68,10 @@ export interface CellResult {
   resizeSuggestions?: number;
   /** Histogram of the server-reported `core.unplaced[].cause` (the harness's own `noMatch` classifier is separate). */
   unplacedCauseHistogram?: Record<string, number>;
+  /**
+   * AI-07 E6d: the candidate phase (A3) from the pipeline's `observe.candidates`: wall time, total `candidatesFor` calls, the slowest
+   * slot and the most queries one slot needed, and slots the 5 s phase cut off. Absent on cells written before it.
+   */
+  candidatePhase?: { phaseMs: number; queries: number; maxSlotMs: number; maxSlotQueries: number; unfinished: number };
   finishedAt: string;
 }

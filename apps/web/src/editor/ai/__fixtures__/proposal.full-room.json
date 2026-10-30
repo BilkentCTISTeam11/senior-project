@@ -1273,6 +1273,12 @@
         "target": {
           "surfaceTarget": "WALL",
           "accentWallIndex": 1
+        },
+        "wish": {
+          "colours": [
+            "gri"
+          ],
+          "matched": true
         }
       },
       {
@@ -1430,6 +1436,9 @@
     ],
     "warnings": [],
     "unlitFixtureItemIds": [],
+    "unmet": [
+      "piyano"
+    ],
     "usage": {
       "replayed": false,
       "calls": 3,
@@ -1824,6 +1833,12 @@
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null
+        },
+        "wish": {
+          "colours": [
+            "gri"
+          ],
+          "matched": true
         }
       },
       {
@@ -1972,6 +1987,9 @@
     ],
     "warnings": [],
     "unlitFixtureItemIds": [],
+    "unmet": [
+      "piyano"
+    ],
     "usage": {
       "replayed": false,
       "calls": 3,

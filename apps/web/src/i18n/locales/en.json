@@ -3353,7 +3353,16 @@
       },
       "unplacedCause": {
         "CATEGORY_EMPTY": "no product in this category yet",
-        "PRICE_WINDOW": "products exist, but none in this price range"
+        "PRICE_WINDOW": "products exist, but none in this price range",
+        "ROOM_TYPE": "no product for this room type"
+      },
+      "wish": {
+        "matched": "Requested colour: {{colours}}",
+        "unmatched": "The requested colour ({{colours}}) was not found in this catalogue/budget"
+      },
+      "unmet": {
+        "title": "Requests the catalogue cannot meet",
+        "hint": "The catalogue has no product group for these requests."
       },
       "groupOff": "Remove all",
       "groupOn": "Add all",

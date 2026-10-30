@@ -105,6 +105,9 @@ function RowView({ row }: { row: ReviewRow }) {
   const total = swap && product ? product.price * (row.itemIds.length || 1) : rowTotal(row, selection);
   const note = row.slot?.rationale?.note?.slice(0, NOTE_MAX);
   const reason = row.slot?.rationale?.reason;
+  // AI-07 E6d: after a "başka öner" swap the server's `matched` no longer describes the shown product (alternatives ignore wishes).
+  const wish = swap ? undefined : row.slot?.wish;
+  const wishColours = wish?.colours.join(', ') ?? '';
   const multi = row.itemIds.length > 1;
   const subtitle = (() => {
     if (row.kind !== 'slot' && row.kind !== 'moved') return null;
@@ -160,7 +163,7 @@ function RowView({ row }: { row: ReviewRow }) {
           ) : null}
         </div>
       </div>
-      {(reason && reason !== 'OTHER') || note || row.pinned || swap ? (
+      {(reason && reason !== 'OTHER') || note || row.pinned || swap || wish ? (
         <div className="mt-1.5 space-y-1 pl-14">
           <div className="flex flex-wrap items-center gap-1.5">
             {row.pinned && (
@@ -173,6 +176,14 @@ function RowView({ row }: { row: ReviewRow }) {
                 {t(`editor.ai.reason.${reason}`)}
               </span>
             )}
+            {wish?.matched && (
+              <span
+                data-testid={`ai-wish-${row.id}`}
+                className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600"
+              >
+                {t('editor.ai.wish.matched', { colours: wishColours })}
+              </span>
+            )}
             {swap && (
               <button
                 type="button"
@@ -183,6 +194,11 @@ function RowView({ row }: { row: ReviewRow }) {
               </button>
             )}
           </div>
+          {wish && !wish.matched && (
+            <p data-testid={`ai-wish-${row.id}`} className="text-xs text-warning-600">
+              {t('editor.ai.wish.unmatched', { colours: wishColours })}
+            </p>
+          )}
           {note && <p className="text-xs text-ink-500">{note}</p>}
         </div>
       ) : null}
@@ -350,6 +366,8 @@ function ReviewBody() {
   const progress = bandMax > 0 ? Math.min(100, Math.max(0, (added / bandMax) * 100)) : 0;
   const hasUnpriced = proposal.slots.some((s) => s.status !== 'UNPLACED' && s.productId && s.unitPrice === null);
   const repairSkipped = proposal.warnings.some((w) => w.code === 'REPAIR_SKIPPED') && proposal.unplaced.length > 0;
+  // AI-07 E6e: server-sanitised display text, rendered as plain React text nodes only; the client clamps again.
+  const unmet = (proposal.unmet ?? []).slice(0, 5).map((text) => text.slice(0, 60)).filter((text) => text.trim() !== '');
   const downgrades = proposal.band.downgrades
     .map((d) => products[d.toProductId]?.name)
     .filter((name): name is string => Boolean(name));
@@ -410,6 +428,20 @@ function ReviewBody() {
               <li key={row.id} className="flex items-center gap-3 rounded-xl bg-white p-2.5 text-sm ring-1 ring-ink-200" data-testid={`ai-review-row-${row.id}`}>
                 <span className="min-w-0 flex-1 truncate">{products[row.productId ?? '']?.name ?? row.slot?.category}</span>
                 <span className="text-xs text-ink-500">{row.unitPrice === null ? t('editor.ai.noPrice') : formatPrice(row.unitPrice)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {unmet.length > 0 && (
+        <section data-testid="ai-group-unmet">
+          <h3 className="mb-1 text-sm font-semibold text-ink-950">{t('editor.ai.unmet.title')}</h3>
+          <p className="mb-1.5 text-xs text-ink-500">{t('editor.ai.unmet.hint')}</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {unmet.map((wishText, index) => (
+              <li key={`${index}-${wishText}`} className="max-w-full break-words rounded-full bg-ink-100 px-2.5 py-1 text-xs text-ink-700">
+                {wishText}
               </li>
             ))}
           </ul>

@@ -5,8 +5,13 @@ import type { CellContext } from '../../../test/live/eval/run-cell';
 import type { EvalBrief } from '../../../test/live/eval/briefs';
 import type { CellResult } from '../../../test/live/eval/cell-types';
 
+/** AI-07 E6d: every brief slot carries `colours`; a fixture slot without them gets `[]`. */
+const withColours = <T extends { slots: unknown }>(brief: T): T => ({
+  ...brief, slots: (brief.slots as Record<string, unknown>[]).map((slot) => ({ colours: [], ...slot })),
+});
+
 /** A brief the scripted model "wrote" for the living-room World. */
-export const briefOut = (over: Record<string, unknown> = {}) => ({
+export const briefOut = (over: Record<string, unknown> = {}) => withColours({
   roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.05, ceiling: 0.02, openings: 0.08, lighting: 0.1, furniture: 0.55, appliance: 0, textile: 0.1 },
   slots: [
@@ -17,7 +22,7 @@ export const briefOut = (over: Record<string, unknown> = {}) => ({
     { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
     { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
   ],
-  summary: 'Açık tonlarda sakin bir salon.', ...over,
+  summary: 'Açık tonlarda sakin bir salon.', unmet: [], ...over,
 });
 
 export const selectionResponder: Responder = (request) => {

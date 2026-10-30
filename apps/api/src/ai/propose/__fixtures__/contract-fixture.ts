@@ -26,17 +26,22 @@ const BASE_VERSION = 3;
 const PRICE_BAND = { min: 0, max: 190_000 };
 const BRIEF = 'Sade ve sıcak bir oturma odası';
 
-const slot = (category: string, surfaceTarget: string, priority: number, mustHave = true) => ({ category, surfaceTarget, count: 1, priority, mustHave });
+const slot = (category: string, surfaceTarget: string, priority: number, mustHave = true, colours: string[] = []) => ({ category, surfaceTarget, count: 1, priority, mustHave, colours });
 
-/** Every layer the review shows: floor, default and accent wall, ceiling, window, door, furniture, lighting, textile; the berjer has no product (an unplaced slot with cause CATEGORY_EMPTY). */
+/**
+ * Every layer the review shows: floor, default and accent wall, ceiling, window, door, furniture, lighting, textile; the berjer has no
+ * product (an unplaced slot with cause CATEGORY_EMPTY). AI-07 E6d/E6e: the accent wall carries a grey colour wish (met) and the
+ * brief one wish the catalogue cannot express (`unmet`).
+ */
 const brief = () => ({
   roomType: 'LIVING', style: ['sade', 'sıcak'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.04, openings: 0.2, lighting: 0.12, furniture: 0.3, appliance: 0, textile: 0.14 },
   slots: [
-    slot('parke', 'FLOOR', 5), slot('boya', 'NONE', 4), slot('boya', 'ACCENT_WALL', 3), slot('boya', 'CEILING', 3), slot('pencere', 'NONE', 3), slot('kapi', 'NONE', 3),
+    slot('parke', 'FLOOR', 5), slot('boya', 'NONE', 4), slot('boya', 'ACCENT_WALL', 3, true, ['gri']), slot('boya', 'CEILING', 3), slot('pencere', 'NONE', 3), slot('kapi', 'NONE', 3),
     slot('kanepe', 'NONE', 5), slot('sehpa', 'NONE', 4), slot('lambader', 'NONE', 3), slot('berjer', 'NONE', 3, false), slot('perde', 'NONE', 2, false), slot('hali', 'NONE', 2, false),
   ],
   summary: 'Sade ve sıcak oturma odası',
+  unmet: ['piyano'],
 });
 
 type Rows = { c: string; priceTry: number; variants: { v: string }[] }[];

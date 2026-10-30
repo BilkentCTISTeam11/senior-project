@@ -141,6 +141,10 @@ describe('runCell in propose mode over the World', () => {
     expect(out.cell.relations).toMatchObject({ truncated: false, retried: false });
     expect(out.cell).toMatchObject({ unmetCount: 0, surfaceWish: { wished: 0, matched: 0 }, resizeSuggestions: 0 });
     expect(out.cell.unplacedCauseHistogram).toBeDefined();
+    // AI-07 E6d: the candidate phase timing from the pipeline's observer.
+    expect(out.cell.candidatePhase).toMatchObject({ unfinished: 0 });
+    expect(out.cell.candidatePhase!.queries).toBeGreaterThan(0);
+    expect(out.cell.candidatePhase!.maxSlotQueries).toBeGreaterThanOrEqual(1);
   });
 
   it('renders the proposal for the judge only on request and never with ids', async () => {

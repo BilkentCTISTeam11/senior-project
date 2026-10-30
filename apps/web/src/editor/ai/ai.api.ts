@@ -162,6 +162,8 @@ const ProposalGuard = z.object({
           openingId: z.string().optional(),
         })
         .optional(),
+      /** AI-07 E6d: a malformed wish is dropped, never the whole proposal. */
+      wish: z.object({ colours: z.array(z.string()), matched: z.boolean() }).optional().catch(undefined),
     }),
   ),
   unplaced: z
@@ -179,6 +181,8 @@ const ProposalGuard = z.object({
     .default([]),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()).default([]) })).default([]),
   unlitFixtureItemIds: z.array(z.string()).default([]),
+  /** AI-07 E6e: display text only; a malformed list is dropped, never the whole proposal. */
+  unmet: z.array(z.string()).optional().catch(undefined),
   allowance: z.object({ remaining: z.number() }),
 });
 

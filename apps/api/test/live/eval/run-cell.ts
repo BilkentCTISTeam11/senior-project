@@ -14,7 +14,7 @@ import type { CellSpec, RoomKey } from './briefs';
 import { type CellResult, type EvalMode } from './cell-types';
 import { cellKeyOf } from './config-hash';
 import { classifyNoMatch, type NoMatchCause } from './classify';
-import { CandidateRecorder, RelationsRecorder, type CandidatesPort, type RelationStatsView } from './recorder';
+import { CandidateRecorder, cellCandidatePhase, RelationsRecorder, type CandidatePhaseView, type CandidatesPort, type RelationStatsView } from './recorder';
 import { EvalStop, ReplayAi, type AiPort, type BriefCache } from './replay-ai';
 import { renderProposalText, type RenderProduct } from './render-proposal';
 import {
@@ -95,9 +95,9 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   const recorder = new CandidateRecorder(ctx.candidates);
   const relationsRecorder = new RelationsRecorder();
   // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
-  const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void } } = {
+  const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
-    observe: relationsRecorder,
+    observe: { relations: relationsRecorder.relations, candidates: relationsRecorder.candidates },
   };
   const pipeline = new ProposalPipeline(ports, ctx.options);
 
@@ -187,7 +187,8 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     finishesOnly: failure.outcome === OK && !!core && placedObjects === 0 && core.slots.some((s) => s.status === 'FINISH'),
     costUsd: stats.costUsd, tokenCostUsd: stats.tokenCostUsd, calls: stats.calls, tokens: stats.tokens, stageCosts: stats.stageCosts, latencyMs,
     downgrades: core?.band.downgrades.length ?? 0, repairUsed: ledger.rows.some((r) => r.feature === 'layout-repair'), warnCodes: histogram(warn),
-    briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core), finishedAt: new Date().toISOString(),
+    briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core),
+    ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}), finishedAt: new Date().toISOString(),
   };
 
   let render: string | undefined;

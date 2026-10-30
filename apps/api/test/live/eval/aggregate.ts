@@ -147,6 +147,8 @@ export interface E6Aggregates {
   surfaceWishMatchRate: number;
   resizeSuggestions: number;
   unplacedCauseHistogram: Record<string, number>;
+  /** AI-07 E6d: candidate phase over cells that report it (NaN without any): mean and max wall time, slowest slot, cut-off slots. */
+  candidatePhase: { cells: number; meanMs: number; maxMs: number; maxSlotMs: number; maxSlotQueries: number; unfinished: number };
 }
 
 /**
@@ -162,6 +164,15 @@ const bareRate = (cells: readonly CellResult[]): number => {
   const items = sum(cells.map((c) => c.relations?.a5Items ?? 0));
   return items === 0 ? NaN : sum(cells.map((c) => c.relations?.bare ?? 0)) / items;
 };
+
+function phaseOf(cells: readonly CellResult[]): E6Aggregates['candidatePhase'] {
+  const phases = cells.flatMap((c) => (c.candidatePhase ? [c.candidatePhase] : []));
+  const max = (values: number[]) => (values.length === 0 ? NaN : Math.max(...values));
+  return {
+    cells: phases.length, meanMs: phases.length === 0 ? NaN : sum(phases.map((p) => p.phaseMs)) / phases.length, maxMs: max(phases.map((p) => p.phaseMs)),
+    maxSlotMs: max(phases.map((p) => p.maxSlotMs)), maxSlotQueries: max(phases.map((p) => p.maxSlotQueries)), unfinished: sum(phases.map((p) => p.unfinished)),
+  };
+}
 
 function e6Aggregates(cells: readonly CellResult[], scored: readonly CellResult[]): E6Aggregates {
   const scoredOk = scored.filter((c) => c.outcome === 'OK');
@@ -181,6 +192,7 @@ function e6Aggregates(cells: readonly CellResult[], scored: readonly CellResult[
     surfaceWishMatchRate: wished === 0 ? NaN : matched / wished,
     resizeSuggestions: sum(cells.map((c) => c.resizeSuggestions ?? 0)),
     unplacedCauseHistogram: causes,
+    candidatePhase: phaseOf(cells),
   };
 }
 

@@ -26,7 +26,13 @@ export interface PlanSlot {
   mustHave: boolean;
   /** A user-pinned product: never asked, never downgraded. */
   pinnedProductId?: string;
+  /** AI-07 E6d: the user's colour wish of a SURFACE slot (closed vocabulary, at most two; absent when none). */
+  wishColours?: string[];
 }
+
+/** At most this many wish colours per surface slot (server clamp; the brief schema has no array bound, review M4). */
+export const MAX_WISH_COLOURS = 2;
+const firstColours = (colours: readonly string[]): string[] => [...new Set(colours)].slice(0, MAX_WISH_COLOURS);
 
 export interface DroppedSlot { slotId: string; category: string; layer: Layer; reason: UnplacedCode; cause?: UnplacedCause }
 
@@ -91,6 +97,7 @@ export function planSlots(input: PlanInput): SlotPlan {
       category: s.category, kind: surface ? 'SURFACE' : 'OBJECT', layer: layerOf(s.category, target), surfaceTarget: target,
       count: surface ? 1 : s.count, priority: s.priority, mustHave: s.mustHave,
       ...(accent ? { accentWallIndex: -1 } : {}),
+      ...(surface && s.colours.length > 0 ? { wishColours: firstColours(s.colours) } : {}),
     };
     const key = `${s.category}|${target ?? ''}|${accent}`;
     const existing = merged.get(key);
@@ -98,6 +105,7 @@ export function planSlots(input: PlanInput): SlotPlan {
       existing.count = Math.min(8, existing.count + (surface ? 0 : draft.count));
       existing.priority = Math.max(existing.priority, draft.priority);
       existing.mustHave = existing.mustHave || draft.mustHave;
+      if (draft.wishColours) existing.wishColours = firstColours([...(existing.wishColours ?? []), ...draft.wishColours]);
     } else {
       merged.set(key, draft);
       drafts.push(draft);

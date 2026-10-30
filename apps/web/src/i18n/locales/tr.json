@@ -3351,7 +3351,16 @@
       },
       "unplacedCause": {
         "CATEGORY_EMPTY": "bu kategoride henüz ürün yok",
-        "PRICE_WINDOW": "ürünler var ama bu fiyat aralığında yok"
+        "PRICE_WINDOW": "ürünler var ama bu fiyat aralığında yok",
+        "ROOM_TYPE": "bu oda tipi için ürün yok"
+      },
+      "wish": {
+        "matched": "İstenen renk: {{colours}}",
+        "unmatched": "İstenen renk ({{colours}}) bu katalogda/bütçede bulunamadı"
+      },
+      "unmet": {
+        "title": "Katalogda karşılığı olmayan istekler",
+        "hint": "Bu istekler için katalogda ürün grubu yok."
       },
       "groupOff": "Tümünü kaldır",
       "groupOn": "Tümünü ekle",

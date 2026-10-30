@@ -51,6 +51,7 @@ export const selectionPrefix = [
   '- Prefer candidates whose tags and colours match the palette and style, whose size suits the room, and whose price is near the slot\'s unitBudgetTry without exceeding it. Choose variant "base" unless a variant is clearly better.',
   '- "reason" is the single best reason for the choice from the enum. "note" is an optional very short Turkish phrase ("" for none); never put prices of other slots, links, contact details or product names in it.',
   '- Do not try to meet the total budget; the server handles money.',
+  '- When a slot lists wishColours the user asked for those colours: choose a candidate whose colour tags include one; give reason COLOUR_MATCH only when it does.',
   UNTRUSTED_CLAUSE,
 ].join('\n');
 
@@ -61,6 +62,8 @@ export interface SelectionSlotInfo {
   count: number;
   unitBudgetTry: number;
   candidates: readonly CompactCandidate[];
+  /** AI-07 E6d: the user's colour wish of a surface slot (closed vocabulary values only, so block 1 stays server data). */
+  wishColours?: readonly string[];
 }
 
 /** Vendor strings are clamped and contact-stripped here, and never leave the untrusted block. */
@@ -70,7 +73,7 @@ export function candidateRow(c: CompactCandidate, index: number) {
     name: promptText(c.name, 120),
     priceTry: c.price,
     style: c.style.map((t) => promptText(t, 40)).filter(Boolean),
-    colour: c.colour.map((t) => promptText(t, 40)).filter(Boolean),
+    colour: c.colour.map((t) => promptText(t, 40)).filter(Boolean).slice(0, 8),
     material: c.material.map((t) => promptText(t, 40)).filter(Boolean),
     variants: c.variants.map((v, i) => ({ v: `v${i + 1}`, name: promptText(v.name, 120), priceTry: v.price })),
   };
@@ -87,7 +90,10 @@ export function selectionMessage(input: {
   return twoBlockMessage(
     {
       task: 'select', style: input.style, palette: input.palette,
-      slots: input.slots.map((s) => ({ slotId: s.slotId, layer: s.layer, category: s.category, count: s.count, unitBudgetTry: s.unitBudgetTry, pinned: false })),
+      slots: input.slots.map((s) => ({
+        slotId: s.slotId, layer: s.layer, category: s.category, count: s.count, unitBudgetTry: s.unitBudgetTry, pinned: false,
+        ...(s.wishColours && s.wishColours.length > 0 ? { wishColours: [...s.wishColours] } : {}),
+      })),
     },
     { candidates: Object.fromEntries(input.slots.map((s) => [s.slotId, s.candidates.map(candidateRow)])) },
   );

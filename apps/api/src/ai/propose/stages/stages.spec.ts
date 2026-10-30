@@ -80,7 +80,7 @@ describe('brief schema', () => {
   const ok = {
     roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'DIM', baseboard: true,
     budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.1, openings: 0.1, lighting: 0.1, furniture: 0.3, appliance: 0.1, textile: 0.1 },
-    slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true }], summary: 'x',
+    slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true, colours: [] as string[] }], summary: 'x', unmet: [] as string[],
   };
   const { zod } = briefStage(styles);
   it('accepts the fixture and rejects unknown keys, categories, styles, counts, shares and lengths', () => {
@@ -98,6 +98,28 @@ describe('brief schema', () => {
     expect(zod.safeParse({ ...ok, summary: 'x'.repeat(201) }).success).toBe(false);
     expect(zod.safeParse({ ...ok, slots: Array.from({ length: 21 }, () => ok.slots[0]) }).success).toBe(false);
     expect(zod.safeParse({ ...ok, palette: { ...ok.palette, accents: ['yok', 'gri'] } }).success).toBe(false);
+  });
+  it('AI-07 E6d: slot colours are required, closed-vocabulary and unbounded in zod (review M4: the server keeps two)', () => {
+    const wall = { category: 'boya', surfaceTarget: 'WALL', count: 1, priority: 4, mustHave: false };
+    expect(zod.safeParse({ ...ok, slots: [{ ...wall, colours: ['yeşil'] }] }).success).toBe(true);
+    expect(zod.safeParse({ ...ok, slots: [{ ...wall, colours: ['pastel yeşil'] }] }).success).toBe(false);
+    expect(zod.safeParse({ ...ok, slots: [{ ...wall, colours: ['yeşil', 'krem', 'gri'] }] }).success).toBe(true);
+    expect(zod.safeParse({ ...ok, slots: [wall] }).success).toBe(false);
+  });
+  it('AI-07 E6e: unmet is required, accepts [] and six entries, and rejects an entry over 60 characters', () => {
+    expect(zod.safeParse({ ...ok, unmet: [] }).success).toBe(true);
+    expect(zod.safeParse({ ...ok, unmet: ['piyano', 'şömine', 'akvaryum', 'sauna', 'bilardo masası', 'jakuzi'] }).success).toBe(true);
+    expect(zod.safeParse({ ...ok, unmet: ['x'.repeat(61)] }).success).toBe(false);
+    const { unmet: _unmet, ...without } = ok;
+    expect(zod.safeParse(without).success).toBe(false);
+  });
+  it('AI-07 E6d/E6e: the prefix states the colour and unmet rules, and the example parses', () => {
+    const prefix = briefPrefix();
+    expect(prefix).toContain('pastel yeşil -> yeşil');
+    expect(prefix).toContain('only "bir duvar" / "tek duvar" means ACCENT_WALL');
+    expect(prefix).toContain('List in "unmet"');
+    const example = JSON.parse(prefix.split('EXAMPLE OUTPUT:\n')[1]!) as unknown;
+    expect(briefStage([]).zod.safeParse(example).success).toBe(true);
   });
   it('the brief and pinned vendor names go only to the untrusted block; block 1 has server values only', () => {
     const msg = briefMessage({
@@ -163,6 +185,19 @@ describe('selection', () => {
   it('candidateRow encodes surfaces with unit and paint', () => {
     const row = candidateRow({ ...candidate('Boya'), kind: 'SURFACE', target: 'WALL', priceUnit: 'LITRE', coverageM2PerLitre: 10, coats: 2, repeatM: [1, 1], paintHex: '#fff' } as never, 2);
     expect(row).toMatchObject({ c: 'c3', unit: 'LITRE', paintHex: '#fff' });
+  });
+  it('AI-07 E6d: block 1 carries wishColours only on slots that have them; the prefix ties COLOUR_MATCH to the wish', () => {
+    const msg = selectionMessage({
+      style: ['modern'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: [] },
+      slots: [
+        { slotId: 's1', layer: 'WALL', category: 'boya', count: 1, unitBudgetTry: 100, candidates: [candidate('Boya')], wishColours: ['yeşil'] },
+        { slotId: 's2', layer: 'FURNITURE', category: 'kanepe', count: 1, unitBudgetTry: 100, candidates: [candidate('Kanepe')] },
+      ],
+    });
+    const block1 = JSON.parse((msg[0]!.content as unknown as { text: string }[])[0]!.text) as { slots: Record<string, unknown>[] };
+    expect(block1.slots[0]).toMatchObject({ slotId: 's1', wishColours: ['yeşil'] });
+    expect(block1.slots[1]).not.toHaveProperty('wishColours');
+    expect(selectionPrefix).toContain('give reason COLOUR_MATCH only when it does');
   });
 });
 

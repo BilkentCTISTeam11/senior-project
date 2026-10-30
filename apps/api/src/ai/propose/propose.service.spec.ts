@@ -108,6 +108,27 @@ describe('AiProposeService.propose', () => {
     expect(again.pipeline.run).not.toHaveBeenCalled();
   });
 
+  it('AI-07 E6d/E6e: a replay keeps unmet and slots[].wish; a receipt stored before them (no keys) still replays', async () => {
+    const wall = { slotId: 's2', layer: 'WALL' as const, category: 'boya', status: 'FINISH' as const, productId: uuid(6), variantId: null, itemIds: [], unitPrice: 250, rationale: null };
+    const first = make({ run: async () => ({ ...core(), slots: [{ ...wall, wish: { colours: ['yeşil'], matched: false } }], unmet: ['piyano'] }) });
+    await first.service.propose('u1', designId, dto());
+    const again = make({ receipt: () => first.receipts[0] });
+    const out = await again.service.propose('u1', designId, dto());
+    expect(out.replayed).toBe(true);
+    expect(out.unmet).toEqual(['piyano']);
+    expect(out.slots[0]!.wish).toEqual({ colours: ['yeşil'], matched: false });
+
+    const old = make({ run: async () => ({ ...core(), slots: [wall] }) });
+    await old.service.propose('u1', designId, dto());
+    const stored = old.receipts[0] as { proposalJson: Record<string, unknown> };
+    const { unmet: _unmet, ...before } = stored.proposalJson;
+    const replay = make({ receipt: () => ({ ...stored, proposalJson: before }) });
+    const out2 = await replay.service.propose('u1', designId, dto());
+    expect(out2.replayed).toBe(true);
+    expect('unmet' in out2).toBe(false);
+    expect('wish' in out2.slots[0]!).toBe(false);
+  });
+
   it('a new key with a stale baseVersion is VERSION_CONFLICT with zero spend; the same key with another body is the entitlement 409', async () => {
     const h = make({ design: { version: 5 } });
     await expect(h.service.propose('u1', designId, dto())).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT', details: { currentVersion: 5 } } });

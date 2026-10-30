@@ -4,7 +4,7 @@ import { AiError } from '../ai.errors';
 import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
-import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type PipelineInput, type RelationStats } from './pipeline';
+import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
@@ -13,7 +13,12 @@ import { ProposalResponseSchema } from './propose.types';
 import { serverZones } from './room-summary';
 import { DEFAULT_OPTIONS, type Clock, type PipelineOptions } from './stage-runner';
 
-const briefOut = (over: Record<string, unknown> = {}) => ({
+/** AI-07 E6d: every brief slot carries `colours`; a fixture slot without them gets `[]`. */
+const withColours = <T extends { slots: unknown }>(brief: T): T => ({
+  ...brief, slots: (brief.slots as Record<string, unknown>[]).map((slot) => ({ colours: [], ...slot })),
+});
+
+const briefOut = (over: Record<string, unknown> = {}) => withColours({
   roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.05, ceiling: 0.02, openings: 0.08, lighting: 0.1, furniture: 0.55, appliance: 0, textile: 0.1 },
   slots: [
@@ -24,7 +29,7 @@ const briefOut = (over: Record<string, unknown> = {}) => ({
     { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
     { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
   ],
-  summary: 'Açık tonlarda sakin bir salon.', ...over,
+  summary: 'Açık tonlarda sakin bir salon.', unmet: [], ...over,
 });
 
 /** Reads block 2 of the selection request and picks per slot with `pick(slotId, rows)`; default: the most expensive row. */
@@ -56,6 +61,8 @@ interface Rig {
   input: (over?: Partial<PipelineInput>) => PipelineInput; finalChecks: string[];
   /** What the optional `observe.relations` port received (AI-07 E6b). */
   stats: RelationStats[];
+  /** What the optional `observe.candidates` port received (AI-07 E6d timing). */
+  phases: CandidatePhaseStats[];
 }
 
 function rig(responders: Partial<Record<string, Responder>>, options: Partial<PipelineOptions> = {}, clock?: Clock): Rig {
@@ -63,16 +70,17 @@ function rig(responders: Partial<Record<string, Responder>>, options: Partial<Pi
   const usage = new FakeUsage();
   const ai = new FakeAi(usage, responders);
   const stats: RelationStats[] = [];
+  const phases: CandidatePhaseStats[] = [];
   const pipeline = new ProposalPipeline({
     ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog,
-    observe: { relations: (st) => stats.push(st) },
+    observe: { relations: (st) => stats.push(st), candidates: (st) => phases.push(st) },
   }, { ...DEFAULT_OPTIONS, ...options }, clock);
   const lease = { subject: 'user:u1', renew: async () => undefined, release: async () => undefined };
   const roomId = uuid(1);
   const scene = emptyScene(roomId);
   const finalChecks: string[] = [];
   return {
-    world, ai, usage, pipeline, finalChecks, stats,
+    world, ai, usage, pipeline, finalChecks, stats, phases,
     input: (over = {}) => ({
       roomId, userId: 'u1', designId: uuid(2), baseVersion: 3, operationId: 'prop-0123456789ab', lease, startedAt: Date.now(),
       mode: 'FULL_ROOM', brief: 'Sakin, açık tonlarda bir salon', priceBand: { min: 30_000, max: 90_000 }, allowMoveManual: false, pinned: [],
@@ -376,14 +384,20 @@ describe('AI-07 E5 roomType retry', () => {
     for (const c of window) expect(c.slot.roomType).toBe('LIVING');
   });
 
-  it('is skipped for surfaces and for a brief without a roomType', async () => {
+  it('AI-07 E6d: a surface hidden by the roomType is retried once without it, in its strict window, and becomes a FINISH', async () => {
     const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
     hideFromRoomType(r, ['parke']);
-    await r.pipeline.run(r.input({ priceBand: { min: 0, max: 100_000 } }));
-    expect(r.world.candidateCalls.filter((c) => c.slot.category === 'parke')).toHaveLength(1);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 100_000 } }));
+    const parke = r.world.candidateCalls.filter((c) => c.slot.category === 'parke');
+    expect(parke).toHaveLength(2);
+    expect(parke[0]!.slot.roomType).toBe('LIVING');
+    expect(parke[1]!.slot).not.toHaveProperty('roomType');
+    expect(parke[1]!.slot).toMatchObject({ kind: 'SURFACE', surfaceTarget: 'FLOOR', priceMin: parke[0]!.slot.priceMin, priceMax: parke[0]!.slot.priceMax });
+    expect(parke[1]!.ctx.limit).toBe(8);
+    expect(out.slots.find((s) => s.category === 'parke')).toMatchObject({ status: 'FINISH' });
   });
 
-  it('roomTypeRetrySlotFor: relaxed window without roomType, null for surfaces and slots without a roomType', () => {
+  it('roomTypeRetrySlotFor: objects get the relaxed window, surfaces their strict one, both without roomType; null without a roomType', () => {
     const room = new World().room;
     const object: PlanSlot = { slotId: 's1', category: 'yatak', kind: 'OBJECT', layer: 'FURNITURE', count: 1, priority: 3, mustHave: true };
     const floor: PlanSlot = { slotId: 's2', category: 'parke', kind: 'SURFACE', layer: 'FLOOR', count: 1, priority: 3, mustHave: false, surfaceTarget: 'FLOOR' };
@@ -393,7 +407,222 @@ describe('AI-07 E5 roomType retry', () => {
     expect(retry).toEqual({ slotId: 's1', category: 'yatak', kind: 'OBJECT', style: [], colour: [], material: [], priceMin: 0, priceMax: 40_000 });
     expect(roomTypeRetrySlotFor(strict, budget, 25_000)).toMatchObject({ priceMin: 0, priceMax: 25_000 });
     expect(roomTypeRetrySlotFor(candidateSlotFor(object, budget, room, undefined), budget, 1_000_000)).toBeNull();
-    expect(roomTypeRetrySlotFor(candidateSlotFor(floor, { slotBudget: 2_000, unitBudget: 2_000 }, room, 'LIVING'), { slotBudget: 2_000, unitBudget: 2_000 }, 1_000_000)).toBeNull();
+    const surface = candidateSlotFor(floor, { slotBudget: 2_000, unitBudget: 2_000 }, room, 'LIVING');
+    const { roomType: _roomType, ...withoutRoomType } = surface;
+    expect(roomTypeRetrySlotFor(surface, { slotBudget: 2_000, unitBudget: 2_000 }, 1_000_000)).toEqual(withoutRoomType);
+    expect(roomTypeRetrySlotFor(candidateSlotFor(floor, { slotBudget: 2_000, unitBudget: 2_000 }, room, undefined), { slotBudget: 2_000, unitBudget: 2_000 }, 1_000_000)).toBeNull();
+  });
+});
+
+describe('AI-07 E6d surface colour wishes and the ROOM_TYPE cause', () => {
+  const wall = (colours: string[]) => ({ category: 'boya', surfaceTarget: 'WALL', count: 1, priority: 4, mustHave: false, colours });
+  const floor = (colours: string[] = []) => ({ ...slotOf('parke', false, 3), colours });
+  const addPaint = (r: Rig, n: number, name: string, price: number, colour: string[]): WorldProduct => {
+    const p: WorldProduct = { id: uuid(n), name, category: 'boya', kind: 'SURFACE', price, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#88aa88' }, tags: { colour } };
+    r.world.products.push(p);
+    r.world.byId.set(p.id, p);
+    return p;
+  };
+  const boyaCalls = (r: Rig) => r.world.candidateCalls.filter((c) => c.slot.category === 'boya');
+  const run = (r: Rig) => r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+
+  it('a green paint exists: one colour query, only green candidates are shown, the wish is matched and sent to selection', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const green = addPaint(r, 801, 'Mat Boya Yeşil', 400, ['yeşil']);
+    const out = await run(r);
+    expect(boyaCalls(r).map((c) => c.slot.colour)).toEqual([['yeşil']]);
+    const slot = out.slots.find((s) => s.category === 'boya')!;
+    expect(slot).toMatchObject({ status: 'FINISH', productId: green.id, wish: { colours: ['yeşil'], matched: true } });
+    const block1 = JSON.parse((r.ai.calls.find((c) => c.feature === 'selection')!.request.messages[0]!.content[0] as { text: string }).text) as { slots: Record<string, unknown>[] };
+    expect(block1.slots.find((x) => x.category === 'boya')).toMatchObject({ wishColours: ['yeşil'] });
+    expect(block1.slots.find((x) => x.category === 'parke')).not.toHaveProperty('wishColours');
+    expect(out.slots.find((s) => s.category === 'parke')).not.toHaveProperty('wish');
+    expect(ProposalResponseSchema.shape.slots.safeParse(out.slots).success).toBe(true);
+  });
+
+  it('no green paint: the colour query is empty, the colour-free list is used, matched is false and no cause is set', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const out = await run(r);
+    expect(boyaCalls(r).map((c) => c.slot.colour)).toEqual([['yeşil'], []]);
+    expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ status: 'FINISH', wish: { colours: ['yeşil'], matched: false } });
+    expect(out.unplaced.find((u) => u.category === 'boya')).toBeUndefined();
+  });
+
+  it('runs the four queries in order (colour, colour without roomType, colour-free, colour-free without roomType) and takes the first non-empty', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      if (slot.category !== 'boya') return original(slot, ctx);
+      r.world.candidateCalls.push({ slot, ctx });
+      if (slot.roomType) return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true };
+      if (slot.colour.length > 0) return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY' };
+      r.world.candidateCalls.pop();
+      return original(slot, ctx);
+    };
+    const out = await run(r);
+    expect(boyaCalls(r).map((c) => [c.slot.roomType ?? null, c.slot.colour])).toEqual([['LIVING', ['yeşil']], [null, ['yeşil']], ['LIVING', []], [null, []]]);
+    expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ status: 'FINISH', wish: { matched: false } });
+  });
+
+  it('stops at the colour query without roomType when that one finds a green paint', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    addPaint(r, 802, 'Mat Boya Yeşil', 400, ['yeşil']);
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      if (slot.category !== 'boya' || !slot.roomType) return original(slot, ctx);
+      r.world.candidateCalls.push({ slot, ctx });
+      return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true };
+    };
+    const out = await run(r);
+    expect(boyaCalls(r).map((c) => [c.slot.roomType ?? null, c.slot.colour])).toEqual([['LIVING', ['yeşil']], [null, ['yeşil']]]);
+    expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ wish: { matched: true } });
+  });
+
+  it('matched follows the chosen product: a green paint downgraded by the budget to a cream one is not a match', async () => {
+    const r = rig({ brief: () => briefOut({ budgetShare: { floor: 0, wall: 1, ceiling: 0, openings: 0, lighting: 0, furniture: 0, appliance: 0, textile: 0 }, slots: [wall(['yeşil'])] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const green = addPaint(r, 803, 'Lüks Boya Yeşil', 9_000, ['yeşil']);
+    const cream = addPaint(r, 804, 'Boya Krem', 300, ['krem']);
+    // A list that holds both (for example tags that changed between list and pick); the server must not trust the query.
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      r.world.candidateCalls.push({ slot, ctx });
+      return { slotId: slot.slotId, candidates: [green, cream].map(toCandidate), scanned: 2, truncated: false };
+    };
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 20_000 } }));
+    expect(out.band.downgrades).toHaveLength(1);
+    expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ productId: cream.id, wish: { colours: ['yeşil'], matched: false } });
+  });
+
+  it('a surface hidden by the roomType whose retry is empty reports ROOM_TYPE; a retry that is a price miss reports PRICE_WINDOW', async () => {
+    for (const [retryCause, expected] of [['CATEGORY_EMPTY', 'ROOM_TYPE'], ['PRICE_WINDOW', 'PRICE_WINDOW']] as const) {
+      const r = rig({ brief: () => briefOut({ slots: [wall([]), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+      const original = r.world.candidates.candidatesFor;
+      r.world.candidates.candidatesFor = async (slot, ctx) => {
+        if (slot.category !== 'parke') return original(slot, ctx);
+        r.world.candidateCalls.push({ slot, ctx });
+        return slot.roomType
+          ? { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true }
+          : { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: retryCause };
+      };
+      const out = await run(r);
+      expect(r.world.candidateCalls.filter((c) => c.slot.category === 'parke')).toHaveLength(2);
+      expect(out.unplaced.find((u) => u.category === 'parke')).toMatchObject({ reason: 'NO_MATCH', cause: expected });
+    }
+  });
+
+  it('an object hidden by the roomType whose retry is empty reports ROOM_TYPE, not CATEGORY_EMPTY', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      if (slot.category !== 'lambader') return original(slot, ctx);
+      r.world.candidateCalls.push({ slot, ctx });
+      return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', ...(slot.roomType ? { hiddenByRoomType: true as const } : {}) };
+    };
+    const out = await run(r);
+    expect(out.unplaced.find((u) => u.category === 'lambader')).toMatchObject({ reason: 'NO_MATCH', cause: 'ROOM_TYPE' });
+  });
+
+  it('the phase deadline passing after the colour query leaves the slot empty: NO_MATCH, no cause, no colour-free query', async () => {
+    let now = 1_000_000;
+    const clock: Clock = { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) };
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder }, { candidatePhaseMs: 5_000 }, clock);
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      const result = await original(slot, ctx);
+      if (slot.category === 'boya') now += 6_000; // the colour query outlives the phase
+      return result;
+    };
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, startedAt: now }));
+    expect(boyaCalls(r).map((c) => c.slot.colour)).toEqual([['yeşil']]);
+    const unplaced = out.unplaced.find((u) => u.category === 'boya')!;
+    expect(unplaced.reason).toBe('NO_MATCH');
+    expect(unplaced).not.toHaveProperty('cause');
+  });
+
+  it('a colour query empty only by price (PRICE_WINDOW): no roomType retry, the colour-free list is used, matched is false', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    addPaint(r, 805, 'Pahalı Boya Yeşil', 1_000_000, ['yeşil']); // exists, but far above the strict window
+    const out = await run(r);
+    const calls = boyaCalls(r);
+    expect(calls.map((c) => [c.slot.roomType ?? null, c.slot.colour])).toEqual([['LIVING', ['yeşil']], ['LIVING', []]]);
+    expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ status: 'FINISH', wish: { matched: false } });
+    expect(out.unplaced.find((u) => u.category === 'boya')).toBeUndefined();
+  });
+
+  it('the colour query without roomType asks for no count probes (diagnostics NONE); the others keep them', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      if (slot.category !== 'boya' || !slot.roomType) return original(slot, ctx);
+      r.world.candidateCalls.push({ slot, ctx });
+      return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true };
+    };
+    await run(r);
+    expect(boyaCalls(r).map((c) => c.ctx.diagnostics ?? 'FULL')).toEqual(['FULL', 'NONE', 'FULL', 'FULL']);
+  });
+
+  it('a roomType retry that finds products without a usable asset reports that reason, not ROOM_TYPE (review item 4)', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const original = r.world.candidates.candidatesFor;
+    r.world.candidates.candidatesFor = async (slot, ctx) => {
+      if (slot.category !== 'lambader') return original(slot, ctx);
+      r.world.candidateCalls.push({ slot, ctx });
+      return slot.roomType
+        ? { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'CATEGORY_EMPTY', hiddenByRoomType: true }
+        : { slotId: slot.slotId, candidates: [], scanned: 3, truncated: false, emptyReason: 'NO_USABLE_ASSET' };
+    };
+    const out = await run(r);
+    const lamp = out.unplaced.find((u) => u.category === 'lambader')!;
+    expect(lamp.reason).toBe('NO_USABLE_ASSET');
+    expect(lamp).not.toHaveProperty('cause');
+  });
+
+  it('matched reads every colour tag of the chosen product, not only the eight the prompt shows (review item 6)', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const many = ['beyaz', 'krem', 'bej', 'gri', 'antrasit', 'kum', 'taş', 'ekru', 'yeşil'];
+    addPaint(r, 806, 'Çok Renkli Boya', 400, many);
+    const out = await run(r);
+    expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ wish: { matched: true } });
+    const block2 = JSON.parse((r.ai.calls.find((c) => c.feature === 'selection')!.request.messages[0]!.content[1] as { text: string }).text.split('\n')[1]!) as { candidates: Record<string, { colour: string[] }[]> };
+    for (const rows of Object.values(block2.candidates)) for (const row of rows) expect(row.colour.length).toBeLessThanOrEqual(8);
+  });
+
+  it('reports the candidate phase to the observer: wall time, queries and time per slot', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [wall(['yeşil']), floor()] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    await run(r);
+    expect(r.phases).toHaveLength(1);
+    const phase = r.phases[0]!;
+    expect(phase.unfinished).toBe(0);
+    expect(phase.phaseMs).toBeGreaterThanOrEqual(0);
+    expect(new Map(phase.slots.map((s) => [s.slotId, s.queries]))).toEqual(new Map([['s1', 2], ['s2', 1]]));
+    for (const s of phase.slots) expect(s.ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a truly empty surface category with a wish stays CATEGORY_EMPTY, from the colour-free query (two queries)', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [{ category: 'fayans', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false, colours: ['gri'] }, wall([])] }), selection: selectionByCategory(dearest), relations: relationsResponder });
+    const out = await run(r);
+    const fayans = r.world.candidateCalls.filter((c) => c.slot.category === 'fayans');
+    expect(fayans.map((c) => c.slot.colour)).toEqual([['gri'], []]);
+    expect(out.unplaced.find((u) => u.category === 'fayans')).toMatchObject({ reason: 'NO_MATCH', cause: 'CATEGORY_EMPTY' });
+    expect(out.slots.find((s) => s.category === 'fayans')).not.toHaveProperty('wish');
+  });
+});
+
+describe('AI-07 E6e unmet', () => {
+  it('returns the sanitised, de-duplicated wishes (at most 5) without planned categories, and never sends them to a later prompt', async () => {
+    const unmet = ['piyano', 'Piyano', 'Kanepe', 'bkz www.satis.com', '<script>x</script>', 'şömine', 'akvaryum', 'sauna', 'bilardo masası', 'jakuzi'];
+    const r = rig({ ...happy(), brief: () => briefOut({ unmet }) });
+    const out = await r.pipeline.run(r.input());
+    expect(out.unmet).toEqual(['piyano', 'şömine', 'akvaryum', 'sauna', 'bilardo masası']);
+    for (const call of r.ai.calls.filter((c) => c.feature !== 'brief')) expect(JSON.stringify(call.request.messages)).not.toMatch(/piyano|şömine/);
+    expect(ProposalResponseSchema.shape.unmet.safeParse(out.unmet).success).toBe(true);
+  });
+
+  it('PLACE_ONLY has no brief and returns []', async () => {
+    const r = rig({ relations: relationsResponder });
+    const sofa = r.world.product('kanepe', 1);
+    const pinned: PinnedProduct[] = [{ id: sofa.id, categorySlug: 'kanepe', candidate: toCandidate(sofa) }];
+    const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', pinned }));
+    expect(out.unmet).toEqual([]);
   });
 });
 
@@ -857,6 +1086,18 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(r.ai.calls.filter((c) => c.feature === 'layout-repair')).toHaveLength(1);
     expect(out.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'INVALID_RELATION', issueCodes: ['WINDOW_ANCHOR'] })]);
     expect(itemsOf(out, 'kanepe').length).toBeGreaterThan(0);
+  });
+
+  it('a curtain wider than a bay wall is not sent to that wall\'s window: WINDOW_FULL, not BLOCKED (hard suite c17)', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+    // Wall 3 is a 1.41 m bay wall with a 0.8 m window; the 2.5 m curtain cannot hang there.
+    Object.assign(r.world.room, { floorPolygon: [[0, 0], [5.4, 0], [5.4, 4.2], [1, 4.2], [0, 3.2]] });
+    r.world.room.openings.push({ id: 'bay-window', wallIndex: 3, type: 'WINDOW', width: 0.8, height: 1.2, sillHeight: 0.9, offset: 0.3, swing: 'NONE' });
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const hung = itemsOf(out, 'perde');
+    expect(hung).toHaveLength(1);
+    expect(hung[0]!.wallIndex).toBe(2);
+    expect(out.unplaced.filter((u) => u.category === 'perde').map((u) => u.reason)).toEqual(['WINDOW_FULL']);
   });
 
   it('every code-placed WINDOW category is a curtain category (the routing and the curtain rules agree)', () => {

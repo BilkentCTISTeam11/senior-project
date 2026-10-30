@@ -144,6 +144,13 @@ describe('AI-07 E6a aggregates, comparisons and the hard-probe report', () => {
     expect(aggregate([fakeCell()]).e6.surfaceWishMatchRate).toBeNaN();
   });
 
+  it('AI-07 E6d: candidate phase timing over the cells that report it; NaN without any', () => {
+    const phase = (phaseMs: number, maxSlotMs: number, maxSlotQueries: number, unfinished = 0) => ({ phaseMs, queries: 10, maxSlotMs, maxSlotQueries, unfinished });
+    const e6 = aggregate([fakeCell({ candidatePhase: phase(1_000, 400, 4) }), fakeCell({ candidatePhase: phase(3_000, 2_500, 2, 1) }), fakeCell()]).e6;
+    expect(e6.candidatePhase).toEqual({ cells: 2, meanMs: 2_000, maxMs: 3_000, maxSlotMs: 2_500, maxSlotQueries: 4, unfinished: 1 });
+    expect(aggregate([fakeCell()]).e6.candidatePhase.meanMs).toBeNaN();
+  });
+
   it('compareRuns: paired deltas per split with sigmaDelta(32) for train and (16) for validation from the baseline repeats', () => {
     const pair = (briefId: string, a: number, b: number) => [fakeCell({ briefId, repeat: 1, scoreAdj: a }), fakeCell({ briefId, repeat: 2, scoreAdj: b })];
     const base = [...pair('b01', 0.6, 0.5), ...pair('b02', 0.5, 0.6), ...pair('b03', 0.9, 0.6), fakeCell({ briefId: 'b04', split: 'validation', scoreAdj: 0.5 })];

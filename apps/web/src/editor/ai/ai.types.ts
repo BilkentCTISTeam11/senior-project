@@ -42,6 +42,8 @@ export interface AiSlot {
   unitPrice: number | null;
   rationale: { reason: AiRationaleReason; note: string | null } | null;
   target?: AiSlotTarget;
+  /** AI-07 E6d: the user's surface colour wish and whether the chosen product meets it. Absent without a wish or on older receipts. */
+  wish?: { colours: string[]; matched: boolean };
 }
 
 export interface AiUnplaced {
@@ -49,7 +51,10 @@ export interface AiUnplaced {
   itemId: string | null;
   category: string;
   reason: string;
-  /** `CATEGORY_EMPTY` (nothing in the category at all) or `PRICE_WINDOW` (products exist, none in the price window). */
+  /**
+   * `CATEGORY_EMPTY` (nothing in the category at all), `PRICE_WINDOW` (products exist, none in the price window) or `ROOM_TYPE`
+   * (products exist, none for this room type). A string: unknown values render without a cause text.
+   */
   cause?: string;
   issueCodes: string[];
 }
@@ -74,6 +79,8 @@ export interface AiProposal {
   unplaced: AiUnplaced[];
   warnings: { code: string; itemIds: string[] }[];
   unlitFixtureItemIds: string[];
+  /** AI-07 E6e: wishes the catalogue cannot express. Server-sanitised display text; always rendered as plain text. */
+  unmet?: string[];
   allowance: { remaining: number };
 }
 

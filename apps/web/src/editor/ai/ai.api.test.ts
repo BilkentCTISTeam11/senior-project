@@ -89,11 +89,27 @@ describe('parseProposal (contract fixture)', () => {
   it('keeps the NO_MATCH cause of an unplaced slot and still parses an entry without one (receipts stored before it)', () => {
     const full = proposalOf();
     expect(full.unplaced.map((u) => [u.category, u.reason, u.cause])).toEqual([['berjer', 'NO_MATCH', 'CATEGORY_EMPTY']]);
-    const raw = clone(fixture.response) as { unplaced: { cause?: string }[] };
+    const raw = clone(fixture.response) as unknown as { unplaced: { cause?: string }[] };
     delete raw.unplaced[0]!.cause;
     const old = parseProposal(raw);
     expect(old?.unplaced[0]).toMatchObject({ category: 'berjer', reason: 'NO_MATCH' });
     expect(old?.unplaced[0]?.cause).toBeUndefined();
+  });
+
+  it('AI-07 E6d/E6e: keeps unmet and slots[].wish; a receipt without them parses; a malformed one drops only that field', () => {
+    const full = proposalOf();
+    expect(full.unmet).toEqual(['piyano']);
+    expect(full.slots.find((s) => s.wish)?.wish).toEqual({ colours: ['gri'], matched: true });
+    const raw = clone(fixture.response) as { unmet?: unknown; slots: { wish?: unknown }[] };
+    delete raw.unmet;
+    for (const slot of raw.slots) delete slot.wish;
+    const old = parseProposal(raw);
+    expect(old?.unmet).toBeUndefined();
+    expect(old?.slots.every((s) => s.wish === undefined)).toBe(true);
+    const bad = parseProposal({ ...clone(fixture.response), unmet: 'piyano', slots: (clone(fixture.response) as { slots: object[] }).slots.map((s) => ({ ...s, wish: { colours: 'gri' } })) });
+    expect(bad).not.toBeNull();
+    expect(bad?.unmet).toBeUndefined();
+    expect(bad?.slots.every((s) => s.wish === undefined)).toBe(true);
   });
 
   it('keeps a null unit price and rejects a broken body', () => {

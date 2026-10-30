@@ -54,8 +54,8 @@ export function worldCatalogue(): WorldProduct[] {
     { id: id(), name: 'Meşe Parke', category: 'parke', kind: 'SURFACE', price: 180, surface: { targets: ['FLOOR'], unit: 'M2' } },
     { id: id(), name: 'Ceviz Parke', category: 'parke', kind: 'SURFACE', price: 192, surface: { targets: ['FLOOR'], unit: 'M2' } },
     { id: id(), name: 'Lüks Parke', category: 'parke', kind: 'SURFACE', price: 205, surface: { targets: ['FLOOR'], unit: 'M2' } },
-    { id: id(), name: 'Mat Boya Beyaz', category: 'boya', kind: 'SURFACE', price: 330, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#f4f1ea' } },
-    { id: id(), name: 'Mat Boya Gri', category: 'boya', kind: 'SURFACE', price: 520, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#a6a6a6' } },
+    { id: id(), name: 'Mat Boya Beyaz', category: 'boya', kind: 'SURFACE', price: 330, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#f4f1ea' }, tags: { colour: ['beyaz'] } },
+    { id: id(), name: 'Mat Boya Gri', category: 'boya', kind: 'SURFACE', price: 520, surface: { targets: ['WALL', 'CEILING'], unit: 'LITRE', paintHex: '#a6a6a6' }, tags: { colour: ['gri'] } },
     obj('Kanepe Konfor', 'kanepe', 58_900, [2.2, 0.95, 0.85], { variants: [variant('Gri', 0), variant('Yeşil', 1200)] }),
     obj('Kanepe Premium', 'kanepe', 82_900, [2.3, 1, 0.85], { variants: [variant('Gri', 0), variant('Lacivert', 2400)] }),
     obj('TV Ünitesi Sade', 'tv-unitesi', 14_900, [1.6, 0.4, 0.5]),
@@ -128,7 +128,9 @@ export class World {
       const inCategory = this.products
         .filter((p) => p.category === slot.category && p.kind === slot.kind)
         .filter((p) => !slot.surfaceTarget || p.surface?.targets.includes(slot.surfaceTarget))
-        .filter((p) => !ctx.openingKind || p.opening?.type === ctx.openingKind);
+        .filter((p) => !ctx.openingKind || p.opening?.type === ctx.openingKind)
+        // Like the real service (`p.colours && $colour`): a colour filter keeps products with any of the colours.
+        .filter((p) => slot.colour.length === 0 || (p.tags?.colour ?? []).some((c) => slot.colour.includes(c)));
       const found = inCategory
         .filter((p) => p.price <= slot.priceMax && p.price >= (slot.priceMin ?? 0))
         .sort((a, b) => a.price - b.price)

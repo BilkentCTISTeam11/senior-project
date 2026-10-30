@@ -328,6 +328,56 @@ describe('review', () => {
     expect(row.textContent).not.toContain('unplacedCause');
   });
 
+  it('AI-07 E6d: shows the ROOM_TYPE cause', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { unplaced: { cause?: string }[] }).unplaced[0]!.cause = 'ROOM_TYPE';
+    });
+    expect(q('[data-testid="ai-group-unplaced"]')!.textContent).toContain('editor.ai.unplacedCause.ROOM_TYPE');
+  });
+
+  it('AI-07 E6d: a met colour wish is a chip', async () => {
+    render();
+    await toReview();
+    expect(q('[data-testid="ai-wish-s3"]')!.textContent).toBe('editor.ai.wish.matched {"colours":"gri"}');
+    expect(q('[data-testid="ai-wish-s2"]')).toBeNull();
+  });
+
+  it('AI-07 E6d: an unmet colour wish is a warning line, hidden after a "başka öner" swap', async () => {
+    render();
+    await toReview((p) => {
+      (p.slots.find((s) => s.slotId === 's3') as unknown as { wish: { matched: boolean } }).wish.matched = false;
+    });
+    const line = q('[data-testid="ai-wish-s3"]')!;
+    expect(line.tagName).toBe('P');
+    expect(line.textContent).toBe('editor.ai.wish.unmatched {"colours":"gri"}');
+    const other = fixture.products.find((x) => x.categorySlug === 'boya' && x.id !== fixture.response.slots.find((s) => s.slotId === 's3')!.productId)!;
+    act(() => ai().setSelection({ ...ai().selection, swaps: { s3: { productId: other.id } } }));
+    expect(q('[data-testid="ai-wish-s3"]')).toBeNull();
+  });
+
+  it('AI-07 E6e: lists unmet wishes above the unplaced group as plain text, and shows nothing without them', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { unmet: string[] }).unmet = ['piyano', '<b>x</b>'];
+    });
+    const section = q('[data-testid="ai-group-unmet"]')!;
+    expect(section.textContent).toContain('editor.ai.unmet.title');
+    expect(section.textContent).toContain('editor.ai.unmet.hint');
+    expect([...section.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['piyano', '<b>x</b>']);
+    expect(section.querySelector('b')).toBeNull();
+    expect(section.compareDocumentPosition(q('[data-testid="ai-group-unplaced"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('AI-07 E6e: a receipt without unmet shows no unmet section', async () => {
+    render();
+    await toReview((p) => {
+      delete (p as unknown as { unmet?: string[] }).unmet;
+    });
+    expect(q('[data-testid="ai-review"]')).toBeTruthy();
+    expect(q('[data-testid="ai-group-unmet"]')).toBeNull();
+  });
+
   it('renders a rationale note as plain text', async () => {
     render();
     await toReview((p) => {

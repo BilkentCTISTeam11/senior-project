@@ -6,10 +6,10 @@ import { normaliseShare, planSlots } from './slots';
 import type { Brief } from './stages/brief';
 
 const room = new World().room;
-const slot = (category: string, over: Record<string, unknown> = {}) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, ...over });
+const slot = (category: string, over: Record<string, unknown> = {}) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, colours: [] as string[], ...over });
 const brief = (slots: ReturnType<typeof slot>[], over: Partial<Brief> = {}): Brief => ({
   roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: [] }, lighting: 'DAYLIGHT', baseboard: true,
-  budgetShare: { floor: 1, wall: 1, ceiling: 1, openings: 1, lighting: 1, furniture: 1, appliance: 1, textile: 1 }, summary: 's',
+  budgetShare: { floor: 1, wall: 1, ceiling: 1, openings: 1, lighting: 1, furniture: 1, appliance: 1, textile: 1 }, summary: 's', unmet: [],
   slots: slots as Brief['slots'], ...over,
 });
 const plan = (b: Brief, over: { pinned?: string[]; max?: number | null } = {}) =>
@@ -68,6 +68,21 @@ describe('planSlots', () => {
   it('surfaces and openings do not count against the item quota', () => {
     const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR' }), slot('kapi'), slot('kanepe', { mustHave: true })]), { max: 1 });
     expect(p.slots).toHaveLength(3);
+  });
+  it('AI-07 E6d: a surface slot keeps the first two wish colours; objects and colour-less surfaces carry none; merged slots unite them', () => {
+    const p = plan(brief([
+      slot('boya', { surfaceTarget: 'WALL', colours: ['yeşil', 'krem', 'gri'] }), slot('parke', { surfaceTarget: 'FLOOR' }), slot('kanepe', { colours: ['gri'] }),
+    ]));
+    expect(p.slots.find((s) => s.category === 'boya')!.wishColours).toEqual(['yeşil', 'krem']);
+    expect(p.slots.find((s) => s.category === 'parke')).not.toHaveProperty('wishColours');
+    expect(p.slots.find((s) => s.category === 'kanepe')).not.toHaveProperty('wishColours');
+    const merged = plan(brief([
+      slot('boya', { surfaceTarget: 'WALL', colours: ['yeşil'] }), slot('boya', { surfaceTarget: 'WALL', colours: ['yeşil', 'krem', 'gri'] }),
+    ]));
+    expect(merged.slots).toHaveLength(1);
+    expect(merged.slots[0]!.wishColours).toEqual(['yeşil', 'krem']);
+    const later = plan(brief([slot('boya', { surfaceTarget: 'WALL' }), slot('boya', { surfaceTarget: 'WALL', colours: ['gri'] })]));
+    expect(later.slots[0]!.wishColours).toEqual(['gri']);
   });
 });
 

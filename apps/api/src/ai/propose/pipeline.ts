@@ -17,10 +17,10 @@ import { composeFinishes } from './compose';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
 import {
-  type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCode,
+  type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
 } from './propose.types';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
-import { promptText, safeNote } from './sanitize';
+import { promptText, safeNote, unmetOf } from './sanitize';
 import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
 import { briefMessage, briefPrefix, briefStage, type Brief } from './stages/brief';
 import {
@@ -53,8 +53,14 @@ export interface PipelinePorts extends StagePorts {
   products: { editorBatch(ids: string[]): Promise<EditorRow[]> };
   layout: LayoutRunner;
   /** Optional observer (the AI-07 eval harness); never part of the response, a no-op in production. */
-  observe?: { relations(stats: RelationStats): void };
+  observe?: { relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void };
 }
+
+/**
+ * AI-07 E6d: the candidate phase as the eval harness sees it: its wall time, and per finished slot the number of
+ * `candidatesFor` calls and their wall time (`ms`). `unfinished` counts slots the phase deadline cut off (they become `NO_MATCH`).
+ */
+export interface CandidatePhaseStats { phaseMs: number; slots: { slotId: string; queries: number; ms: number }[]; unfinished: number }
 
 export interface PipelineInput {
   roomId: string;
@@ -131,15 +137,29 @@ export function relaxedSlotFor(strict: CandidateSlot, budget: UnitBudget, availa
 }
 
 /**
- * AI-07 E5: the one retry of an object slot that came back empty with `CATEGORY_EMPTY` while it carried a roomType filter. A
- * category whose `room_types` do not list the brief's room type (a bed in a studio, a desk in a salon) looks empty only because of
- * that filter. The retry drops the roomType and uses the relaxed price window `[0, min(available, 4 x unitBudget)]`; every other
- * filter is kept. Null for a slot without a roomType and for anything but an object slot.
+ * AI-07 E5: the one retry of a slot that came back empty with `CATEGORY_EMPTY` while it carried a roomType filter. A category whose
+ * `room_types` do not list the brief's room type (a bed in a studio, a tile in a salon) looks empty only because of that filter.
+ * The retry drops the roomType; every other filter is kept. An object slot also gets the relaxed price window
+ * `[0, min(available, 4 x unitBudget)]`; a surface slot (AI-07 E6d) keeps its strict window. Null for a slot without a roomType.
  */
 export function roomTypeRetrySlotFor(strict: CandidateSlot, budget: UnitBudget, available: number): CandidateSlot | null {
-  if (strict.kind !== 'OBJECT' || !strict.roomType) return null;
+  if (!strict.roomType) return null;
   const { roomType: _roomType, ...rest } = strict;
+  if (strict.kind !== 'OBJECT') return rest;
   return { ...rest, priceMin: 0, priceMax: Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget)) };
+}
+
+/** A slot's candidates and, when empty, the cause the response reports (AI-07 E6d adds `ROOM_TYPE`). */
+type SlotCandidates = CandidateResult & { cause?: UnplacedCause };
+
+const folded = (tags: readonly string[]): Set<string> => new Set(tags.map((t) => t.normalize('NFKC').toLocaleLowerCase('tr-TR')));
+/**
+ * AI-07 E6d: true when the product's colour tags include one of the wished colours. The candidate keeps all its colour tags (up to
+ * `COLOUR_TAGS_MAX`, review item 6), not only the eight the selection prompt shows.
+ */
+export function meetsWish(colourTags: readonly string[], wish: readonly string[]): boolean {
+  const tags = folded(colourTags);
+  return [...folded(wish)].some((w) => tags.has(w));
 }
 
 /** Candidates nearest to the unit budget first (ties: cheaper, then id), so the limit keeps the ones closest to the plan. */
@@ -270,7 +290,7 @@ export class ProposalPipeline {
     for (const slot of plan.slots) {
       const result = found.get(slot.slotId);
       if (result && result.candidates.length > 0) eligible.push({ slot, candidates: result.candidates });
-      else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH', ...(result?.emptyCause ? { cause: result.emptyCause } : {}) });
+      else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH', ...(result?.cause ? { cause: result.cause } : {}) });
     }
     if (mode !== 'PLACE_ONLY' && eligible.length === 0 && input.pinned.length === 0) throw new AiProposalFailedException('NO_CANDIDATES');
 
@@ -384,39 +404,79 @@ export class ProposalPipeline {
   /**
    * One strict `candidatesFor` per slot, at most 4 in flight, the whole phase bounded: slots not finished in time are `NO_MATCH`.
    * An object slot whose strict window is empty (and whose category is not empty) gets exactly one relaxed query, inside the
-   * same deadline; `candidatesFor` itself never relaxes anything. An object slot that is empty as `CATEGORY_EMPTY` while it carries
-   * a roomType filter gets exactly one retry without the roomType (AI-07 E5), so a category hidden by `room_types` is still found.
+   * same deadline; `candidatesFor` itself never relaxes anything. A slot that is empty as `CATEGORY_EMPTY` while it carries a
+   * roomType filter gets exactly one retry without the roomType (AI-07 E5; surfaces too since E6d), so a category hidden by
+   * `room_types` is still found.
+   *
+   * AI-07 E6d: a surface slot with a colour wish runs, in this order, and takes the first non-empty result: strict + colour;
+   * without roomType + colour (only when the first was hidden by the roomType); strict without colour; without roomType and
+   * without colour (only when the third was hidden). At most 4 queries. The cause of an empty slot comes from the last
+   * colour-free query only (a colour query says nothing about the category): hidden by the roomType and still empty is
+   * `ROOM_TYPE` (or the retry's `PRICE_WINDOW`), otherwise that query's own `emptyCause`.
    */
   private async fetchCandidates(
     slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
-  ): Promise<Map<string, CandidateResult>> {
-    const out = new Map<string, CandidateResult>();
+  ): Promise<Map<string, SlotCandidates>> {
+    const out = new Map<string, SlotCandidates>();
+    const timing: CandidatePhaseStats['slots'] = [];
     const queue = [...slots];
-    const deadline = this.clock.now() + this.options.candidatePhaseMs;
+    const phaseStart = this.clock.now();
+    const deadline = phaseStart + this.options.candidatePhaseMs;
+    const inTime = () => this.clock.now() < deadline;
     const work = async () => {
       for (;;) {
         const slot = queue.shift();
-        if (!slot || this.clock.now() >= deadline) return;
+        if (!slot || !inTime()) return;
+        const slotStart = this.clock.now();
+        let queries = 0;
+        const query = (s: CandidateSlot, c: CandidateContext) => { queries += 1; return this.ports.candidates.candidatesFor(s, c); };
+        const finish = (result: SlotCandidates) => {
+          out.set(slot.slotId, result);
+          timing.push({ slotId: slot.slotId, queries, ms: this.clock.now() - slotStart });
+        };
         const budget = budgets.get(slot.slotId) ?? { slotBudget: 0, unitBudget: 0 };
         const candidateSlot = candidateSlotFor(slot, budget, room, roomType);
         const ctx: CandidateContext = { room, limit: CANDIDATE_LIMIT, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
-        let result = await this.ports.candidates.candidatesFor(candidateSlot, ctx);
-        if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && this.clock.now() < deadline) {
+        /** The roomType retry: objects read the relaxed pool and keep the candidates nearest to the budget. */
+        const withoutRoomType = async (strict: CandidateSlot, retryCtx: CandidateContext = ctx): Promise<CandidateResult | null> => {
+          const retry = roomTypeRetrySlotFor(strict, budget, available);
+          if (!retry) return null;
+          if (retry.kind !== 'OBJECT') return query(retry, retryCtx);
+          const wide = await query(retry, { ...retryCtx, limit: RELAXED_POOL });
+          return { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
+        };
+
+        if (slot.kind === 'SURFACE' && slot.wishColours && slot.wishColours.length > 0) {
+          const coloured: CandidateSlot = { ...candidateSlot, colour: [...slot.wishColours] };
+          const first = await query(coloured, ctx);
+          if (first.candidates.length > 0) { finish(first); continue; }
+          if (first.hiddenByRoomType && inTime()) {
+            // Its empty diagnostics are never read (only the colour-free queries give the cause): no count probes.
+            const second = await withoutRoomType(coloured, { ...ctx, diagnostics: 'NONE' });
+            if (second && second.candidates.length > 0) { finish(second); continue; }
+          }
+          // Out of time before any colour-free query: empty, and no cause (a colour query cannot tell an empty category).
+          if (!inTime()) {
+            const { emptyCause: _cause, hiddenByRoomType: _hidden, ...empty } = first;
+            finish(empty);
+            continue;
+          }
+        }
+
+        let result: SlotCandidates = await query(candidateSlot, ctx);
+        if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
           const relaxed = relaxedSlotFor(candidateSlot, budget, available);
           if (relaxed) {
-            const wide = await this.ports.candidates.candidatesFor(relaxed, { ...ctx, limit: RELAXED_POOL });
+            const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
             result = { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
           }
         }
-        // A category that is empty only because of the roomType filter (the service says so): one retry without it. A truly empty category costs nothing.
-        if (result.candidates.length === 0 && result.hiddenByRoomType && this.clock.now() < deadline) {
-          const retry = roomTypeRetrySlotFor(candidateSlot, budget, available);
-          if (retry) {
-            const wide = await this.ports.candidates.candidatesFor(retry, { ...ctx, limit: RELAXED_POOL });
-            if (wide.candidates.length > 0) result = { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
-          }
+        if (result.candidates.length === 0) {
+          result = { ...result, ...(result.emptyCause ? { cause: result.emptyCause } : {}) };
+          // A category that is empty only because of the roomType filter (the service says so): one retry without it. A truly empty category costs nothing.
+          if (result.hiddenByRoomType) result = this.afterRoomTypeRetry(result, inTime() ? await withoutRoomType(candidateSlot) : null);
         }
-        out.set(slot.slotId, result);
+        finish(result);
       }
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -425,7 +485,26 @@ export class ProposalPipeline {
     try { await Promise.race([pool, timeout]); } finally { clearTimeout(timer); queue.length = 0; }
     // Late results of a call that outlived the phase must not leak into the proposal.
     pool.catch(() => undefined);
-    return new Map(out);
+    const done = new Map(out);
+    try {
+      this.ports.observe?.candidates?.({
+        phaseMs: this.clock.now() - phaseStart, slots: timing.filter((t) => done.has(t.slotId)).map((t) => ({ ...t })), unfinished: slots.length - done.size,
+      });
+    } catch { /* an observer never fails a proposal */ }
+    return done;
+  }
+
+  /**
+   * The outcome of a slot hidden by the roomType filter (AI-07 E5/E6d review item 4). The retry found products: they are the
+   * result. It found nothing at all (or never ran: the phase deadline): `ROOM_TYPE`. Otherwise the retry's own reason stands,
+   * so a price miss is `PRICE_WINDOW` and products without a usable asset or fit are `NO_USABLE_ASSET` / `NO_FIT` (no cause).
+   */
+  private afterRoomTypeRetry(hidden: SlotCandidates, retry: CandidateResult | null): SlotCandidates {
+    if (retry && retry.candidates.length > 0) return retry;
+    const nothing = !retry || ((retry.emptyReason ?? 'NO_MATCH') === 'NO_MATCH' && retry.emptyCause !== 'PRICE_WINDOW');
+    if (nothing) return { ...hidden, cause: 'ROOM_TYPE' };
+    const { cause: _cause, ...rest } = hidden;
+    return { ...rest, emptyReason: retry.emptyReason, ...(retry.emptyCause ? { cause: retry.emptyCause } : {}) };
   }
 
   // ── A4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -436,6 +515,7 @@ export class ProposalPipeline {
     const slots: SelectionSlotInfo[] = eligible.map((e) => ({
       slotId: e.slot.slotId, layer: e.slot.layer, category: e.slot.category, count: e.slot.count,
       unitBudgetTry: Math.round((budgets.get(e.slot.slotId)?.unitBudget ?? 0) * 100) / 100, candidates: e.candidates,
+      ...(e.slot.wishColours ? { wishColours: e.slot.wishColours } : {}),
     }));
     const aliases = new Map(eligible.map((e) => [e.slot.slotId, e.candidates.map((c) => c.variants.length)]));
     return runner.run({
@@ -571,7 +651,7 @@ export class ProposalPipeline {
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
     const logs: RelationsParse[] = [a5];
     try {
-      this.ports.observe?.relations({
+      this.ports.observe?.relations?.({
         a5Items: a5Instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
         nullItemDrops: a5.nullItemDrops, bare: a5.bare,
       });
@@ -773,7 +853,9 @@ export class ProposalPipeline {
       }
       const c = candidateOf(pick);
       const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale: s.rationale.get(slot.slotId) ?? null };
-      if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [], ...targetOf(slot) }); continue; }
+      // AI-07 E6d: `matched` follows the product actually chosen (after a budget downgrade too), not the query that found it.
+      const wish = slot.kind === 'SURFACE' && slot.wishColours?.length ? { wish: { colours: [...slot.wishColours], matched: meetsWish(c.colour, slot.wishColours) } } : {};
+      if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [], ...targetOf(slot), ...wish }); continue; }
       if (mode === 'PICK_ONLY') { slots.push({ ...filled, status: 'PICKED', itemIds: [] }); continue; }
       const itemIds = s.placedBySlot.get(slot.slotId) ?? [];
       slots.push({ ...filled, status: itemIds.length > 0 ? 'PLACED' : 'UNPLACED', itemIds });
@@ -815,6 +897,8 @@ export class ProposalPipeline {
       unplaced,
       warnings,
       unlitFixtureItemIds: s.result?.unlitFixtureItemIds ?? [],
+      // AI-07 E6e: display text only (sanitised, at most 5); it never reaches a prompt. PLACE_ONLY has no brief: [].
+      unmet: unmetOf(brief, brief?.slots.map((x) => x.category) ?? []),
     };
   }
 }

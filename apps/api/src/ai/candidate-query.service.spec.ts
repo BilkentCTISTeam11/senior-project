@@ -128,6 +128,13 @@ describe('CandidateQueryService query forwarding', () => {
     expect(h.list).toHaveBeenCalledTimes(2);
   });
 
+  it('AI-07 E6d: diagnostics NONE makes no count probe and gives no cause', async () => {
+    const h = harness({ pages: [[]], total: 0 });
+    const r = await h.service.candidatesFor(objectSlot({ roomType: 'STUDY' }), ctx({ diagnostics: 'NONE' }));
+    expect(r).toEqual({ slotId: 's1', candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH' });
+    expect(h.list).toHaveBeenCalledTimes(1);
+  });
+
   it('gives no cause when the empty result is NO_FIT or NO_USABLE_ASSET (no probe is made)', async () => {
     const h = harness({ pages: [['a']], rows: [objectRow('a', { currentValidatedAsset: null })] });
     const r = await h.service.candidatesFor(objectSlot(), ctx());
@@ -294,7 +301,8 @@ describe('CandidateQueryService OBJECT readiness', () => {
     });
     const c = (await h.service.candidatesFor(objectSlot(), ctx())).candidates[0]!;
     expect(c.name).toHaveLength(120);
-    expect(c.colour).toHaveLength(8);
+    // AI-07 E6d: colour tags are kept up to 32 (wish matching reads them all); the selection prompt shows 8 (`candidateRow`).
+    expect(c.colour).toHaveLength(12);
     expect(c.colour.every((t) => t.length <= 40)).toBe(true);
   });
 });

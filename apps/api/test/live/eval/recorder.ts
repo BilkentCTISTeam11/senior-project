@@ -35,6 +35,21 @@ export interface RelationStatsView { a5Items: number; dropped: number; trimmed: 
 /** Seam next to S2: records the pipeline's `relationStats` (the last A5 parse of the proposal); changes nothing. */
 export class RelationsRecorder {
   last: RelationStatsView | null = null;
+  /** AI-07 E6d: the candidate phase timing the pipeline reports through `observe.candidates`. */
+  candidatePhase: CandidatePhaseView | null = null;
 
   relations = (stats: RelationStatsView): void => { this.last = { ...stats }; };
+  candidates = (stats: CandidatePhaseView): void => { this.candidatePhase = { ...stats, slots: stats.slots.map((s) => ({ ...s })) }; };
+}
+
+/** The pipeline's `CandidatePhaseStats` (AI-07 E6d), typed here so the harness does not depend on its declaration. */
+export interface CandidatePhaseView { phaseMs: number; slots: { slotId: string; queries: number; ms: number }[]; unfinished: number }
+
+/** The per-cell summary written to the results (`CellResult.candidatePhase`). */
+export function cellCandidatePhase(view: CandidatePhaseView | null): { phaseMs: number; queries: number; maxSlotMs: number; maxSlotQueries: number; unfinished: number } | undefined {
+  if (!view) return undefined;
+  return {
+    phaseMs: view.phaseMs, queries: view.slots.reduce((n, s) => n + s.queries, 0),
+    maxSlotMs: Math.max(0, ...view.slots.map((s) => s.ms)), maxSlotQueries: Math.max(0, ...view.slots.map((s) => s.queries)), unfinished: view.unfinished,
+  };
 }

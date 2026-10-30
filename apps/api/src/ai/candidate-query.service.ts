@@ -18,6 +18,11 @@ export const CANDIDATE_MAX_VARIANTS = 8;
 const NAME_MAX = 120;
 const TAG_MAX = 40;
 const TAGS_MAX = 8;
+/**
+ * AI-07 E6d: colour tags are kept up to this many so the pipeline can tell whether a chosen product meets a colour wish from all
+ * of its tags (the DB filter matches the full array); the selection prompt still shows at most `TAGS_MAX` (`candidateRow`).
+ */
+export const COLOUR_TAGS_MAX = 32;
 
 /** The only catalogue categories whose products are door/window frames; neither has descendants in the seed tree. */
 export const OPENING_CATEGORY_KIND: Readonly<Record<string, 'DOOR' | 'WINDOW'>> = { kapi: 'DOOR', pencere: 'WINDOW' };
@@ -42,6 +47,7 @@ const contextSchema = z.object({
   openingId: z.string().min(1).max(200).optional(),
   openingKind: z.enum(['DOOR', 'WINDOW']).optional(),
   limit: z.number().int().min(1).max(CANDIDATE_MAX_LIMIT).optional(),
+  diagnostics: z.enum(['FULL', 'NONE']).optional(),
 });
 
 const invalid = (): never => {
@@ -66,8 +72,8 @@ export function displayText(value: string, max: number): string {
   const points = Array.from(clean);
   return points.length > max ? points.slice(0, max).join('').trimEnd() : clean;
 }
-const clampTags = (values: readonly string[]): string[] =>
-  values.map((v) => displayText(v, TAG_MAX)).filter((v) => v !== '').slice(0, TAGS_MAX);
+const clampTags = (values: readonly string[], max = TAGS_MAX): string[] =>
+  values.map((v) => displayText(v, TAG_MAX)).filter((v) => v !== '').slice(0, max);
 const money = (v: number): number => Math.round(v * 100) / 100;
 const mm = (v: number): number => Math.round(v * 1000) / 1000;
 
@@ -77,7 +83,7 @@ export class CandidateQueryService {
 
   /** Bounded, public, usable catalogue choices for one slot. Never relaxes a filter when nothing matches. */
   async candidatesFor(slotInput: CandidateSlot, ctxInput: CandidateContext): Promise<CandidateResult> {
-    const { slot, room, limit, opening } = this.validate(slotInput, ctxInput);
+    const { slot, room, limit, opening, diagnostics } = this.validate(slotInput, ctxInput);
     const base: ProductQueryDto = {
       kind: slot.kind,
       category: slot.category,
@@ -132,7 +138,7 @@ export class CandidateQueryService {
     if (candidates.length === 0) {
       result.emptyReason = examined === 0 ? 'NO_MATCH' : fit > 0 ? 'NO_FIT' : unusable > 0 ? 'NO_USABLE_ASSET' : 'NO_MATCH';
       // Diagnostics only (the result stays empty): one cheap count without the price window tells a missing category from a window miss.
-      if (result.emptyReason === 'NO_MATCH') {
+      if (result.emptyReason === 'NO_MATCH' && diagnostics === 'FULL') {
         result.emptyCause = await this.anyAtAnyPrice(base) ? 'PRICE_WINDOW' : 'CATEGORY_EMPTY';
         // AI-07 E5 diagnostic: a category that is empty only because of the roomType filter (a bed in a studio) is told apart from a truly empty one.
         if (result.emptyCause === 'CATEGORY_EMPTY' && base.roomType) {
@@ -201,7 +207,7 @@ export class CandidateQueryService {
       if (!found || found.type !== ctx.openingKind) return invalid();
       opening = { kind: ctx.openingKind, width: found.width, height: found.height };
     }
-    return { slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT };
+    return { slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT, diagnostics: ctx.diagnostics ?? 'FULL' };
   }
 
   private evaluate(
@@ -225,7 +231,7 @@ export class CandidateQueryService {
       price: money(p.price),
       currency: 'TRY' as const,
       style: clampTags(tagRow.styleTags),
-      colour: clampTags(tagRow.colours),
+      colour: clampTags(tagRow.colours, COLOUR_TAGS_MAX),
       material: clampTags(tagRow.materials),
       variants: variants.emitted,
       variantsTruncated: variants.truncated,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasContactLike, promptText, safeNote, stripContactLike } from './sanitize';
+import { hasContactLike, promptText, safeNote, sanitizeStats, stripContactLike, unmetOf } from './sanitize';
 
 describe('contact-like text', () => {
   it.each([
@@ -26,5 +26,29 @@ describe('contact-like text', () => {
   it('promptText strips vendor contact text and format characters before a prompt', () => {
     expect(promptText('Kanepe​  Pro www.satis.com 0532 123 45 67', 120)).toBe('Kanepe Pro');
     expect(promptText('a'.repeat(300), 120)).toHaveLength(120);
+  });
+});
+
+describe('AI-07 E6e unmetOf', () => {
+  const of = (unmet: string[], planned: string[] = []) => unmetOf({ unmet }, planned);
+  it('drops URLs, e-mails, phone numbers and handles, and counts the drops', () => {
+    const before = { ...sanitizeStats };
+    expect(of(['piyano', 'bkz https://x.com/a', 'a@b.co', 'ara 0532 123 45 67', 'yaz @shop', 'www.sofa.com'])).toEqual(['piyano']);
+    // Each drop is counted once, in its own counter (review item 5).
+    expect(sanitizeStats.unmetDropped - before.unmetDropped).toBe(5);
+    expect(sanitizeStats.notesDropped).toBe(before.notesDropped);
+  });
+  it('rejects markup and other characters outside the allowlist', () => {
+    expect(of(['<script>alert(1)</script>', '<b>x</b>', 'piyano: büyük', '"tırnak"', '-başta tire', 'kuyruklu piyano (siyah)', "çocuk odası için tavan & duvar"]))
+      .toEqual(['kuyruklu piyano (siyah)', 'çocuk odası için tavan & duvar']);
+  });
+  it('removes case-insensitive duplicates and an entry naming a planned category (slug or Turkish name)', () => {
+    expect(of(['Piyano', 'piyano', 'İKLİM', 'iklim', 'Kanepe', 'kanepe', 'Halı'], ['kanepe', 'hali'])).toEqual(['Piyano', 'İKLİM']);
+  });
+  it('accepts six and keeps the first five; clamps to 60 characters; null brief gives []', () => {
+    expect(of(['a1', 'b2', 'c3', 'd4', 'e5', 'f6'])).toEqual(['a1', 'b2', 'c3', 'd4', 'e5']);
+    expect(of(['x'.repeat(80)])[0]).toHaveLength(60);
+    expect(unmetOf(null, [])).toEqual([]);
+    expect(unmetOf({}, [])).toEqual([]);
   });
 });

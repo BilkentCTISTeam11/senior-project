@@ -18,8 +18,11 @@ export const UNPLACED_CODES = [
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 
-/** Why a `NO_MATCH` slot found nothing: the category has no eligible product at all, or the price window excluded the ones it has. */
-export const UNPLACED_CAUSES = ['CATEGORY_EMPTY', 'PRICE_WINDOW'] as const;
+/**
+ * Why a `NO_MATCH` slot found nothing: the category has no eligible product at all, the price window excluded the ones it has, or
+ * (AI-07 E6d) it has products, but none listed for the brief's room type and the retry without the room type found none either.
+ */
+export const UNPLACED_CAUSES = ['CATEGORY_EMPTY', 'PRICE_WINDOW', 'ROOM_TYPE'] as const;
 export type UnplacedCause = (typeof UNPLACED_CAUSES)[number];
 
 const LAYERS = ['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW', 'LIGHTING', 'APPLIANCE', 'TEXTILE', 'FURNITURE'] as const;
@@ -64,6 +67,8 @@ export const ProposalResponseSchema = z.object({
     productId: z.string().nullable(), variantId: z.string().nullable(), itemIds: z.array(z.string()), unitPrice: z.number().nullable(),
     rationale: z.object({ reason: z.enum(RATIONALE_REASONS), note: z.string().nullable() }).strict().nullable(),
     target: SlotTargetSchema.optional(),
+    /** AI-07 E6d: the user's surface colour wish and whether the chosen product's colour tags meet it; absent without a wish. */
+    wish: z.object({ colours: z.array(z.string()).max(2), matched: z.boolean() }).strict().optional(),
   }).strict()),
   unplaced: z.array(z.object({
     slotId: z.string(), itemId: z.string().nullable(), category: z.string(), reason: z.enum(UNPLACED_CODES), issueCodes: z.array(z.string()),
@@ -72,6 +77,11 @@ export const ProposalResponseSchema = z.object({
   }).strict()),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()) }).strict()),
   unlitFixtureItemIds: z.array(z.string()),
+  /**
+   * AI-07 E6e: wishes no catalogue category, colour or style can express. Display text only (sanitised, clamped by `unmetOf`),
+   * never fed into a later prompt; optional for receipts stored before it existed.
+   */
+  unmet: z.array(z.string().max(60)).max(5).optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),

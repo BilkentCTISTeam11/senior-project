@@ -28,6 +28,11 @@ export type CandidateContext = {
   openingKind?: 'DOOR' | 'WINDOW';
   /** Default 10, integer 1..20. */
   limit?: number;
+  /**
+   * AI-07 E6d: `FULL` (default) runs the count probes behind `emptyCause` / `hiddenByRoomType` on an empty `NO_MATCH`; `NONE`
+   * skips them, for a query whose empty diagnostics the caller never reads (the colour query without roomType).
+   */
+  diagnostics?: 'FULL' | 'NONE';
 };
 
 export type CompactCommon = {

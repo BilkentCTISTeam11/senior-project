@@ -131,6 +131,9 @@ export function renderReport(r: RunResults, expected?: number): string {
     ['relationBareRate (model-sent { item }, info)', f(e6.relationBareRate)], ['relationsTruncRate', pct(e6.relationsTruncRate)], ['retryRate', pct(e6.retryRate)], ['unmetCount (sum)', e6.unmetCount],
     ['surfaceWishMatchRate', `${pct(e6.surfaceWishMatchRate)} (${e6.surfaceWish.matched}/${e6.surfaceWish.wished})`], ['resizeSuggestions (sum)', e6.resizeSuggestions],
     ['unplaced causes (server)', hist(e6.unplacedCauseHistogram)],
+    ['candidate phase ms, mean / max (cells)', `${f(e6.candidatePhase.meanMs, 0)} / ${f(e6.candidatePhase.maxMs, 0)} (${e6.candidatePhase.cells})`],
+    ['slowest slot ms / most queries per slot', `${f(e6.candidatePhase.maxSlotMs, 0)} / ${f(e6.candidatePhase.maxSlotQueries, 0)}`],
+    ['slots cut off by the 5 s phase (sum)', e6.candidatePhase.unfinished],
   ]), '');
   out.push('relationDropRate shrinks its denominator once curtains and spots leave A5 (E6c): compare it only within the same side of E6c.', '');
 
