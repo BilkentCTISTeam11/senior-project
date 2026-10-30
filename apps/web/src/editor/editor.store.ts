@@ -607,7 +607,7 @@ export function validateEditorScene(
   products: Record<string, EditorProduct>,
   baseline: PreviousAnchors,
   surfaceBaseline: PreviousSurfaceBindings,
-  customBaseline?: CustomFurnitureBaseline,
+  customBaseline: CustomFurnitureBaseline,
   options: ValidationOptions = {},
 ): ValidationResult {
   return validateScene(room, scene, dimsOf(products), {
@@ -616,6 +616,8 @@ export function validateEditorScene(
     previousAnchors: baseline,
     previousSurfaceBindings: surfaceBaseline,
     previousCustomFurniture: customBaseline,
+    // CV3-01b-2 review C3: the editor always runs the template rules (an empty catalogue when the design has none).
+    templates: customBaseline.templates ?? new Map(),
   });
 }
 
@@ -1514,7 +1516,7 @@ const state: EditorState = {
   products: {},
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
-  customFurnitureBaseline: customFurnitureBaselineOf({ items: [] }),
+  customFurnitureBaseline: customFurnitureBaselineOf({ items: [] }, new Map()),
   templates: new Map(),
   customFurnitureEnabled: false,
   selectedId: null,
@@ -1931,7 +1933,9 @@ const state: EditorState = {
       dragPointerId: null,
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
-      validation: room ? validateScene(room, dragStartScene, dimsOf(products)) : get().validation,
+      validation: room
+        ? validateEditorScene(room, dragStartScene, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
+        : get().validation,
     });
   },
 

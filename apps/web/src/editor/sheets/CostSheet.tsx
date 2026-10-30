@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { type PricedProduct, summarizeCost } from '@keyif/scene-engine';
+import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { useEditorStore } from '../editor.store';
@@ -23,8 +24,11 @@ export function useCostSummary() {
       priced.set(p.id, {
         surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
         opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
-        // CV3-01b: a template product is never priced by its list price or vendor (as on the server).
-        ...(p.configTemplate ? { configTemplate: { lineId: p.configTemplate.lineId } } : {}),
+        // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
+        // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
+        ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
+          ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
+          : {}),
         productId: p.id,
         name: p.name,
         price: p.price,
@@ -56,7 +60,8 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const configured = customFurniture ? (cost.configuredLines ?? []) : [];
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
-      {cost.vendors.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
+      {/* Review C1: a kitchen-only design is not "no products placed". */}
+      {cost.vendors.length === 0 && configured.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
       <div className="space-y-3">
         {cost.vendors.map((v) => (
           <section key={v.vendorId} className="rounded-xl bg-white p-3.5 ring-1 ring-ink-200">

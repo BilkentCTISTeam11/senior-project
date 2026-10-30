@@ -172,24 +172,28 @@ type LineRow = TemplateCatalogSource['lines'][number];
  * CV3-01b §6.1: the editor's template catalogue for a loaded scene, from the §5 reads: the batch's `configTemplate`, the
  * pinned and current revisions (`/config-templates/revisions`, immutable) and each line's option catalogue
  * (`/config-lines/:id/options`). Built with the engine's `templateCatalogOf`, exactly as the server builds its own. A
- * design without template products makes no request.
+ * design without template products makes no request. A DRAFT line is never asked for (its reads answer nothing; review
+ * C7). A failed read never stops the design from opening (review C4): the catalogue simply lacks those revisions or
+ * options, so kept modules only warn, new ones block, and the server re-checks every save.
  */
 export async function fetchTemplateCatalog(
   scene: Pick<SceneDocument, 'items'>,
   products: readonly EditorProduct[],
 ): Promise<TemplateCatalog> {
-  const templates = new Map(products.flatMap((p) => (p.configTemplate ? [[p.id, p.configTemplate] as const] : [])));
+  const templates = new Map(
+    products.flatMap((p) => (p.configTemplate && p.configTemplate.lineStatus !== 'DRAFT' ? [[p.id, p.configTemplate] as const] : [])),
+  );
   if (!templates.size) return new Map();
   const pairs = templateRevisionPairs(scene.items, templates).map((pair) => `${pair.productId}:${pair.rev}`);
   const chunks: string[][] = [];
   for (let i = 0; i < pairs.length; i += REVISION_PAIRS_LIMIT) chunks.push(pairs.slice(i, i + REVISION_PAIRS_LIMIT));
-  // A DRAFT line is never served (its revisions and options answer nothing / 404).
-  const lineIds = [...new Set([...templates.values()].filter((t) => t.lineStatus !== 'DRAFT').map((t) => t.lineId))];
+  const lineIds = [...new Set([...templates.values()].map((t) => t.lineId))];
+  const settled = <T>(results: PromiseSettledResult<T>[]) => results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
   const [revisions, lines] = await Promise.all([
-    Promise.all(chunks.map((chunk) => api<RevisionRow[]>(`/config-templates/revisions?pairs=${encodeURIComponent(chunk.join(','))}`))),
-    Promise.all(lineIds.map((id) => api<LineRow>(`/config-lines/${id}/options`))),
+    Promise.allSettled(chunks.map((chunk) => api<RevisionRow[]>(`/config-templates/revisions?pairs=${encodeURIComponent(chunk.join(','))}`))),
+    Promise.allSettled(lineIds.map((id) => api<LineRow>(`/config-lines/${id}/options`))),
   ]);
-  return templateCatalogOf({ products, revisions: revisions.flat(), lines });
+  return templateCatalogOf({ products, revisions: settled(revisions).flat(), lines: settled(lines) });
 }
 
 /**

@@ -64,6 +64,8 @@ export function SharePage() {
           revisions: share.data.configRevisions ?? [],
           lines: share.data.configLines ?? [],
         }),
+        // Review C2: the share lists configured modules when custom furniture is on (absent on an older API: off).
+        customFurnitureEnabled: share.data.features?.customFurniture ?? false,
       });
   }, [share.data]);
   if (share.isError)

@@ -66,25 +66,41 @@ describe('fetchTemplateCatalog (CV3-01b §5, §6.1)', () => {
     expect([...catalog.get('module')!.revisions.keys()]).toEqual([1, 2]);
   });
 
-  it('asks nothing of a DRAFT line (its reads are never served)', async () => {
+  it('asks nothing of a DRAFT line, neither its options nor its revision pairs (review C7)', async () => {
     api.mockImplementation(reads);
     const draft = { ...template, configTemplate: { ...template.configTemplate!, lineStatus: 'DRAFT' as const } };
-    await fetchTemplateCatalog({ items: [item('m1', { config })] }, [draft]);
-    expect(api.mock.calls.map(([path]) => String(path)).some((path) => path.startsWith('/config-lines/'))).toBe(false);
+    expect((await fetchTemplateCatalog({ items: [item('m1', { config })] }, [draft])).size).toBe(0);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('a failed revisions or options read never stops the design from opening (review C4)', async () => {
+    api.mockImplementation((path: string) => (path.startsWith('/config-templates/') ? Promise.reject(new Error('503')) : reads(path)));
+    const noRevisions = await fetchTemplateCatalog({ items: [item('m1', { config })] }, [template]);
+    expect(noRevisions.get('module')).toMatchObject({ currentRev: 2, revisions: new Map() });
+    expect(noRevisions.get('module')!.lineOptions.frontFinish.map((o) => o.id)).toEqual(['oak']);
+    api.mockImplementation((path: string) => (path.startsWith('/config-lines/') ? Promise.reject(new Error('404')) : reads(path)));
+    const noOptions = await fetchTemplateCatalog({ items: [item('m1', { config })] }, [template]);
+    expect(noOptions.get('module')!.lineOptions).toEqual({ frontFinish: [], handle: [], carcass: [], worktop: [] });
+    expect([...noOptions.get('module')!.revisions.keys()]).toEqual([1, 2]);
   });
 });
 
 describe('the editor validates and prices configured modules like the server (CV3-01b §6.3, §7)', () => {
   let root: Root;
   let container: HTMLDivElement;
-  const load = async (customFurnitureEnabled: boolean) => {
+  const draftModule = product('draft', {
+    configTemplate: null, categorySlug: 'mutfak-modulu', available: false,
+    vendor: { id: 'platform', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri' },
+  });
+  const load = async (customFurnitureEnabled: boolean, withSofa = true) => {
     api.mockImplementation(reads);
-    const scene = { ...emptyScene('r'), items: [item('m1', { config }), item('s1', { productId: 'sofa', position: { x: 4, y: 0, z: 2 } })] };
-    const templates = await fetchTemplateCatalog(scene, [template, product('sofa')]);
-    useEditorStore.getState().load({
-      designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene, products: [template, product('sofa')], templates, customFurnitureEnabled,
-    });
+    const items = [item('m1', { config }), ...(withSofa ? [item('s1', { productId: 'sofa', position: { x: 4, y: 0, z: 2 } })] : [])];
+    const scene = { ...emptyScene('r'), items };
+    const products = [template, product('sofa'), draftModule];
+    const templates = await fetchTemplateCatalog(scene, products);
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene, products, templates, customFurnitureEnabled });
   };
+  const renderCost = () => act(() => root.render(<MemoryRouter><CostSheet onClose={() => {}} /></MemoryRouter>));
   beforeEach(async () => {
     await i18n.changeLanguage('tr');
     container = document.createElement('div');
@@ -104,9 +120,41 @@ describe('the editor validates and prices configured modules like the server (CV
     expect(configIssues()).toEqual(['CONFIG_REVISION_STALE:BLOCK']);
   });
 
+  it('a cancelled drag keeps the template rules (review C3)', async () => {
+    await load(true);
+    const s = useEditorStore.getState();
+    s.setDragging(true, 1);
+    s.cancelDrag();
+    expect(useEditorStore.getState().validation!.issues.filter((i) => i.code.startsWith('CONFIG_')).map((i) => `${i.code}:${i.severity}`)).toEqual([
+      'CONFIG_REVISION_RETIRED:WARNING',
+    ]);
+  });
+
+  it('a kitchen-only design does not say "no products placed" next to its configured modules (review C1)', async () => {
+    await load(true, false);
+    renderCost();
+    expect(container.textContent).toContain('Ölçüye özel (fiyat teklifle)');
+    expect(container.textContent).not.toContain(i18n.t('editor.costEmpty'));
+    await act(async () => load(false, false));
+    expect(container.textContent).toContain(i18n.t('editor.costEmpty'));
+  });
+
+  it('a platform product never gets a store or product link, configured, plain or of a DRAFT line (review S6)', async () => {
+    await load(true);
+    act(() => {
+      const s = useEditorStore.getState();
+      s.commit((scene) => ({ ...scene, items: [...scene.items, item('t1', { position: { x: 1, y: 0, z: 1 } }), item('d1', { productId: 'draft', position: { x: 1, y: 0, z: 3 } })] }));
+    });
+    renderCost();
+    const hrefs = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.some((href) => href.includes('/v/v-sofa'))).toBe(true);
+    expect(hrefs.filter((href) => /renoda-standart-seri|\/p\/(module|draft)\b/.test(href))).toEqual([]);
+    expect(container.textContent).not.toContain('Renoda Standart Seri');
+  });
+
   it('the cost panel lists the module under "Ölçüye özel (fiyat teklifle)" without a price or the platform vendor, only with the flag on', async () => {
     await load(true);
-    act(() => root.render(<MemoryRouter><CostSheet onClose={() => {}} /></MemoryRouter>));
+    renderCost();
     expect(container.textContent).toContain('Ölçüye özel (fiyat teklifle)');
     expect(container.textContent).toContain('90 × 72 × 56 cm');
     expect(container.textContent).not.toContain('Renoda Standart Seri');
