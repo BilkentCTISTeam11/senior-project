@@ -1352,11 +1352,16 @@ describe('selection revision 4 loaders', () => {
     row('B0000000A4', S, { triangles: 99_999 }),
     row('B0000000A6', F2, { admitted: false }),
   ];
+  const AMENDED_FAMILIES_SHA = sha256('amended families');
   const families = (overrides: Partial<SelectionR4Families> = {}): SelectionR4Families => ({
     schemaVersion: 1,
     revision: 'r4-families-synthetic',
     rule: { text: BULK_ANCHOR_RULE_TEXT },
-    derivation: { dryRunReportSha256: sha256('report'), candidatesSha256: BULK_CANDIDATES_SHA },
+    derivation: {
+      dryRunReportSha256: sha256('report'),
+      candidatesSha256: BULK_CANDIDATES_SHA,
+      familiesSha256: AMENDED_FAMILIES_SHA,
+    },
     families: [
       {
         productKey: F1,
@@ -1379,6 +1384,8 @@ describe('selection revision 4 loaders', () => {
     siblingModelIds: siblingIds,
     candidatesSha256: BULK_CANDIDATES_SHA,
     dryRunReportSha256: sha256('report'),
+    familiesSha256: AMENDED_FAMILIES_SHA,
+    reportFamiliesSha256: AMENDED_FAMILIES_SHA,
     rows,
     ...extra,
   });
@@ -1427,6 +1434,26 @@ describe('selection revision 4 loaders', () => {
     ).toThrow('selection_r4_derivation_mismatch');
     expect(load(f, { dryRunReportSha256: sha256('other') })).toThrow(
       'selection_r4_derivation_mismatch',
+    );
+    // CV2-05f3-0c: the derivation names the amended families file; the pin and the report must name the same one.
+    expect(
+      load(
+        mod((x) => {
+          x.derivation.familiesSha256 = sha256('original families');
+        }),
+      ),
+    ).toThrow('selection_r4_families_source_mismatch');
+    expect(load(f, { familiesSha256: sha256('original families') })).toThrow(
+      'selection_r4_families_source_mismatch',
+    );
+    expect(load(f, { reportFamiliesSha256: undefined })).toThrow(
+      'selection_r4_families_source_mismatch',
+    );
+    expect(load(f, { reportFamiliesSha256: sha256('original families') })).toThrow(
+      'selection_r4_families_source_mismatch',
+    );
+    expect(load({ ...f, derivation: { ...f.derivation, familiesSha256: undefined } })).toThrow(
+      'selection_r4_families_invalid',
     );
     expect(load({ ...f, rule: { text: 'bytes ascending' } })).toThrow(
       'selection_r4_families_invalid',

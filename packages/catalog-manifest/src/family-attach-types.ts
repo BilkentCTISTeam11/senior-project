@@ -6,6 +6,7 @@
  * `family-attach-inputs.ts`; both import from here so neither imports the other.
  */
 import { z } from 'zod';
+import { BULK_RUN2_PINS } from './a09-additions';
 import { HashSchema } from './schema';
 import { FIXTURE_TYPES, SEED_KEY_PATTERN, type SeedAnchor } from './seed-import';
 import { VARIANT_AXES, type VariantAxis } from './variant-labels';
@@ -90,14 +91,15 @@ export interface FamilyAttachPins {
   dryRunReportSha256: string | null;
 }
 export const FAMILY_ATTACH_PINS: Readonly<FamilyAttachPins> = Object.freeze({
-  manifestsSha256: null,
-  registrySha256: null,
-  reportSha256: null,
+  // CV2-05f3-0 (Q8): the run-2 shas are the single `BULK_RUN2_PINS`, shared with the wave-1 importer.
+  manifestsSha256: BULK_RUN2_PINS.manifestsSha256,
+  registrySha256: BULK_RUN2_PINS.registrySha256,
+  reportSha256: BULK_RUN2_PINS.reportSha256,
   siblingOfSeededSha256: null,
   selectionR4BulkSha256: null,
   selectionR4FamiliesSha256: null,
   variantLabelsSha256: null,
-  dryRunReportSha256: null,
+  dryRunReportSha256: BULK_RUN2_PINS.dryRunReportSha256,
 });
 /** Throws `bulk_pins_unset` unless every pin is a sha256 hex string (fail closed before any input is read). */
 export function assertAttachPinsSet(pins: FamilyAttachPins = FAMILY_ATTACH_PINS): void {

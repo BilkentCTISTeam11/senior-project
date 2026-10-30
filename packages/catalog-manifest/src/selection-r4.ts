@@ -31,7 +31,15 @@ export const SelectionR4FamiliesSchema = z.strictObject({
   schemaVersion: z.literal(1),
   revision: TextSchema,
   rule: z.strictObject({ text: z.literal(BULK_ANCHOR_RULE_TEXT) }),
-  derivation: z.strictObject({ dryRunReportSha256: HashSchema, candidatesSha256: HashSchema }),
+  /**
+   * `familiesSha256` (CV2-05f3-0c): the amended `abo-families` file the run-1 report names (`adapter.bulk.familiesSha256`). The freeze groups by the report's
+   * `familyKey`, which follows that file; without the binding a freeze from a report made with the original families would put the detached models back.
+   */
+  derivation: z.strictObject({
+    dryRunReportSha256: HashSchema,
+    candidatesSha256: HashSchema,
+    familiesSha256: HashSchema,
+  }),
   families: z.array(
     z.strictObject({
       productKey: ProductKey,
@@ -148,6 +156,10 @@ export interface SelectionR4FamiliesContext {
   candidatesSha256: string;
   /** sha256 of the run-1 `report.json` the file was derived from. */
   dryRunReportSha256: string;
+  /** `BULK_REVIEWED_PINS.familiesSha256`: the amended families file; the derivation must name exactly it. */
+  familiesSha256: string;
+  /** `adapter.bulk.familiesSha256` of the report the caller holds (run 1, or run 2 which names the same file); `undefined` when it names none. */
+  reportFamiliesSha256: string | undefined;
   /**
    * When given (all ABO rows of the families universe: the additions plus the selected r3 models), the file
    * must cover them exactly: `members` = the admitted models, `staged` = the blocked ones, and every new
@@ -175,6 +187,13 @@ export function loadSelectionR4Families(
     file.derivation.candidatesSha256 === ctx.candidatesSha256 &&
       file.derivation.dryRunReportSha256 === ctx.dryRunReportSha256,
     'selection_r4_derivation_mismatch',
+  );
+  // CV2-05f3-0c: the file, the pin and the report all name the one amended families file (the original would split the Dalton sofas off the kanepe family).
+  check(
+    HashSchema.safeParse(ctx.familiesSha256).success &&
+      file.derivation.familiesSha256 === ctx.familiesSha256 &&
+      ctx.reportFamiliesSha256 === ctx.familiesSha256,
+    'selection_r4_families_source_mismatch',
   );
   const keys = file.families.map((f) => f.productKey);
   check(

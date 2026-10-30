@@ -21,6 +21,7 @@ import {
   INPUT_FILES,
   ref,
   R2_IDS,
+  ROLES,
   standardRecords,
   verifyAll,
 } from './a09-synthetic';
@@ -238,6 +239,8 @@ export function pinsFor(
     candidateCount: count,
     selectionR4BulkSha256: null,
     selectionR4FamiliesSha256: null,
+    // CV2-05f3-0a: the synthetic role table (`control/roles.json` of the worker CLI tests is `JSON.stringify(ROLES)`).
+    bulkRolesSha256: sha256(JSON.stringify(ROLES)),
     ...overrides,
   };
 }
@@ -275,6 +278,8 @@ export interface BulkScenarioOptions {
   siblingModelIds?: string[];
   base?: A09Record[];
   pins?: Partial<BulkReviewedPins>;
+  /** Further INPUTS pins of the additions bundle (e.g. `bulk_families`, which `pins.familiesSha256` must then name). */
+  extraInputs?: A09Record['sourceArtifacts'];
   overrides?: Partial<A09AdapterContext>;
 }
 /** Base (strict) + additions (bulk) with clean verification and facts over the merged records. */
@@ -283,7 +288,7 @@ export function bulkScenario(options: BulkScenarioOptions = {}) {
   const additions = options.additions ?? goldenRecords();
   const siblings = siblingBytes(options.siblingModelIds ?? []);
   const baseBundle = bundleFor(base, R2_IDS);
-  const bundle = additionsBundle(additions, siblings);
+  const bundle = additionsBundle(additions, siblings, options.extraInputs);
   const merged = [...base, ...additions];
   const input: A09AdditionsInput = {
     bundle,

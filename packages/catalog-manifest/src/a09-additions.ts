@@ -58,6 +58,11 @@ export interface BulkReviewedPins {
   categoryOverridesBulkSha256?: string | null;
   /** CV2-05f: sha256 of `public-name-overrides.json` (reviewed display names); absent or null: no overrides and the CLI refuses the flag. */
   publicNameOverridesSha256?: string | null;
+  /**
+   * CV2-05f3-0: raw-bytes sha256 of the widened role table (`BULK_ROLES_SHA256`) the bulk run is gated with. A bulk dry run whose `--roles` file differs is refused
+   * (`bulk_roles_pin_mismatch`); a run without a pin is refused too.
+   */
+  bulkRolesSha256?: string | null;
 }
 /**
  * CV2-05f3a: sha256 of `data/category-roles-bulk-r1.json`, the repository role table plus the owner-approved mount widening, byte-identical to the
@@ -85,6 +90,27 @@ export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
   familiesSha256: 'bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c',
   publicNameOverridesSha256: '6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115',
   categoryOverridesBulkSha256: '08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c',
+  bulkRolesSha256: BULK_ROLES_SHA256,
+});
+
+/**
+ * CV2-05f3-0 (Q8): the shas of the run-2 dry run of the bulk bundle, one constant for the wave-1 importer (`BULK_IMPORT_PINS`) and the wave-2 attach
+ * (`FAMILY_ATTACH_PINS`). `dryRunReportSha256` is the run-1 report (re-run at G-0 with this code) the r4 families file was derived from. They do not exist
+ * yet (run 2 is produced by 05f2d), so every value is `null` and both consumers fail closed (`bulk_pins_unset`) until a reviewed commit fills them in.
+ */
+export interface BulkRun2Pins {
+  /** Run-2 `manifests.json`, `registry.json` and `report.json`. */
+  manifestsSha256: string | null;
+  registrySha256: string | null;
+  reportSha256: string | null;
+  /** sha256 of the run-1 `report.json` (`selection-r4-families.json` `derivation.dryRunReportSha256`). */
+  dryRunReportSha256: string | null;
+}
+export const BULK_RUN2_PINS: Readonly<BulkRun2Pins> = Object.freeze({
+  manifestsSha256: null,
+  registrySha256: null,
+  reportSha256: null,
+  dryRunReportSha256: null,
 });
 
 /** Additions bundle plus the pinned side file; `pins` defaults to `BULK_REVIEWED_PINS`. */
@@ -311,7 +337,12 @@ export function additionsArtifacts(info: A09AdditionsInfo) {
   ];
 }
 /** The report block carried by an adapter run that merged additions (absent in strict-only runs). */
-export function bulkReportBlock(info: A09AdditionsInfo, records: readonly A09Record[]) {
+export function bulkReportBlock(
+  info: A09AdditionsInfo,
+  records: readonly A09Record[],
+  /** sha256 of the reviewed public-name overrides of this run (absent: none were used). */
+  publicNameOverridesSha256?: string,
+) {
   const additionIds = new Set(info.sourceIds);
   return {
     profile: BULK_GATE_PROFILE,
@@ -328,6 +359,10 @@ export function bulkReportBlock(info: A09AdditionsInfo, records: readonly A09Rec
     completedSha256: info.completedSha256,
     candidatesSha256: info.candidatesSha256,
     siblingOfSeededSha256: info.siblingOfSeededSha256,
+    // CV2-05f3-0: the reviewed side files a run used are named by the report so r4 freeze, attach and the bulk importer can check them. Absent without them:
+    // a report of a run without detachments or name overrides keeps its earlier bytes.
+    ...(info.familiesSha256 ? { familiesSha256: info.familiesSha256 } : {}),
+    ...(publicNameOverridesSha256 ? { publicNameOverridesSha256 } : {}),
     statuses: info.statuses,
     siblingsOfSeeded: info.siblingModelIds.length,
     ownerDropFamilyCollisions: {
@@ -366,6 +401,7 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
       hash(pins.familiesSha256 ?? null) &&
       hash(pins.publicNameOverridesSha256 ?? null) &&
       hash(pins.categoryOverridesBulkSha256 ?? null) &&
+      hash(pins.bulkRolesSha256 ?? null) &&
       (set === first.length || (pins.familiesSha256 ?? null) === null) &&
       (pins.candidateCount === null ||
         (Number.isSafeInteger(pins.candidateCount) && pins.candidateCount > 0)) &&

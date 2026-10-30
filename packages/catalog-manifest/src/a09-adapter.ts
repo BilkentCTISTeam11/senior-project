@@ -1067,7 +1067,9 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
       : {}),
     samEquivalentsSha256: ctx.samEquivalents?.sha256 ?? null,
     /** CV2-05f1b §4.1.3: present only when the bulk additions bundle was merged. */
-    ...(parsed.additions ? { bulk: bulkReportBlock(parsed.additions, parsed.records) } : {}),
+    ...(parsed.additions
+      ? { bulk: bulkReportBlock(parsed.additions, parsed.records, ctx.publicNameOverrides?.sha256) }
+      : {}),
     /** CV2-05a7b §7.5: which records the supplement replaced and its pins. */
     supplement: parsed.supplement
       ? {
