@@ -72,6 +72,29 @@ is not committed, because it holds the geometry of the owner's home.
 7. **Detection gaps the owner reported:** some doors and items were missed even when shown repeatedly. RoomPlan
    limits; the detector was off.
 
+## 3b. Tape measurements (owner, 2026-10-30) against run 1
+| What | Tape | RoomPlan run 1 | Difference |
+|---|---|---|---|
+| Largest room, storey 1 | 650 × 288 cm | 657 × 292 cm | +7 / +4 cm (≈1 %) |
+| Computer room, storey 1 (opposite the bathroom) | 240 × 360 cm | 246 × 372 cm | +6 / +12 cm (2.5–3 %) |
+| Its door | leaf 66.5 × 192, frame 83–84 × 203 | 74.8 × 201 | between leaf and frame |
+| Ceiling height, largest room | 275 cm | 271 cm | −4 cm (1.5 %) |
+| Large glazed opening, storey 1 (whole opening) | 214 cm | widest element 167 cm | −47 cm (part of the opening missed) |
+| Storey 1 → 2, floor to floor (15 risers × 21 cm) | 315 cm | 274 cm (StructureBuilder story gap) | −41 cm (13 %) |
+
+Findings:
+- **Horizontal sizes are within 1–3 %, with RoomPlan slightly larger.** Heights are within 1.5 %.
+- **Wide glazed openings are split, and part of them is missed.**
+- **StructureBuilder stacks storeys by the room height, ignoring the slab.**
+  - Its 2.74 m storey gap is almost the ceiling height (2.71 m).
+  - The real floor-to-floor height is 3.15 m, which leaves about 40 cm of slab and floor build-up.
+- **P3-2 / P3-6 consequence:** level elevation must not come from StructureBuilder alone. Correct it from:
+  - the stair (riser count × riser height, once stairs are parametric in P3-6), or
+  - ceiling height plus a slab allowance (default 30–40 cm).
+
+  The review screen should let the user correct a level's height. Until then, P3-2 level elevations are about 13 % low per storey.
+- Door positions in run 1's structure use merged identifiers. The 270 cm bathroom → computer room distance is checked on run 2.
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
