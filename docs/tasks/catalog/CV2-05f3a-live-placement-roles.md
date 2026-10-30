@@ -1,6 +1,6 @@
 # CV2-05f3a: live placement rules widened for the bulk ABO anchors
 
-Status: spec rev 1 (2026-10-30), not reviewed. Parent: `CV2-05f-bulk-abo-pipeline.md` (05f3), run log `CV2-05f2-server-run.md` (bundle-v3, S6 dry run,
+Status: spec rev 2 (2026-10-30): architect review APPROVE WITH CHANGES folded in (A1, A3); owner answers recorded in section 10. Parent: `CV2-05f-bulk-abo-pipeline.md` (05f3), run log `CV2-05f2-server-run.md` (bundle-v3, S6 dry run,
 "Correction after review"), corrections review `cv2-05f-run-20261029/CATEGORY-CORRECTIONS-REVIEW.md` ("Allowed-mount widening") and `-R2.md`.
 Precedents: `CV2-05a7d-role-widening.md` (migration `20261027200000_catalog_mount_widening`), `CV2-12-mount-placement-ux.md` 12a
 (migration `20261028150000_catalog_mount_narrowing`, runner `apps/api/test/run-mount-narrowing.cjs`). ClickUp: z8tj1hpghp.
@@ -59,12 +59,15 @@ category placement rules agree with the role table the bulk run was gated with (
    - `vazo-obje`: `[SURFACE]`, default SURFACE (`20261024100000:58`).
 6. **Expected live vs repository table elsewhere** (computed from the migration chain): the only other differences are the CV2-12a narrowings
    `yatak-basligi` live `[FLOOR]` (repo `wall, floor`) and `televizyon` live `[WALL, SURFACE]` (repo `floor, wall, surface`). Neither is widened here.
-7. **Which bulk items need the widening.** Over all 545 corrected rows of round 1+2 (`cv2-05f-run-20261029/category-corrections-preview-r2.json`, 787 rows
-   = every row whose category or mount changed), the rows whose final mount is outside the expected live rule are exactly 19, all in the four categories:
+7. **Which bulk items need the widening.** `cv2-05f-run-20261029/category-corrections-preview-r2.json` holds 787 rows (one per item a rule fired for):
+   770 change category or mount (545 category, 353 mount, overlapping), 17 are `seeded-family-follows-anchor` rows with neither changed. Over those rows the
+   items whose final mount is outside the expected live rule are exactly 19, all in the four categories:
    `klima` floor 8 (`portable-air-conditioner`), `vazo-obje` wall 4 (`sign-or-wall-art-in-vazo`), `vantilator` surface 4 (`table-and-industrial-fan`), `dolap` wall 2
    (`wall-mounted-storage`), `vazo-obje` floor 1 (`ladder-stands-on-the-floor`). Every category default in `tools/catalog-cv2/bulk-mount-defaults.json` lies inside
    the expected live rule (computed: 0 exceptions), and the 6 other `wall-mounted-storage` firings land in categories whose live rule already has WALL
-   (`lavabo-dolabi`, `ayakkabilik-portmanto`). How many of the 19 are wave-1 anchors (vs siblings or quarantined) is counted from the run-2 report in 05f3-1.
+   (`lavabo-dolabi`, `ayakkabilik-portmanto`). How many of the 19 are wave-1 anchors (vs siblings or quarantined) is counted from the run-2 report.
+   Because the preview covers only rows a rule fired for, the authoritative check is the **pure run-2 anchor check of section 7.0** (all anchors, all
+   mounts, against the expected post-migration live rules including the yatak-basligi/televizyon narrowings), run before G-M0.
 8. **Why it matters at run time.** A product's effective anchors are `rule.allowed_anchors ∪ {product.anchor_type}`
    (`packages/scene-engine/src/anchors.ts:31-35`; SQL twin `allowsAnchorSql`, `apps/api/src/catalog/placement.ts:20-24`). A bulk klima item imported with
    `anchor_type = FLOOR` is therefore placeable on the floor even without this migration; the seed planner admits it too, because
@@ -86,17 +89,19 @@ category placement rules agree with the role table the bulk run was gated with (
 
 ## 4. Design
 
-### 4.1 Frozen snapshot and generator (no database access)
+### 4.1 Committed widened table, snapshot and generator (no database access; architect A1)
 
+- **05f3a owns and commits** `packages/catalog-manifest/data/category-roles-bulk-r1.json`: the full widened table, byte-identical to the server's
+  `control-v1/category-roles-widened.json` (raw sha `4adf8758...`), pinned as a constant (`BULK_ROLES_SHA256` in `packages/catalog-manifest`, which 05f3-0
+  exposes as `BULK_REVIEWED_PINS.bulkRolesSha256`). There is **no TypeScript port of `widen_roles` and no TS encoder**: the bytes are produced once by
+  the reviewed Python tool, and the existing Python test path guards the derivation (7.3).
 - `apps/api/prisma/seed/category-mount-widening-v3.json` (third mount-rule revision after widening v1 and narrowing v2): `schemaVersion: 1`,
-  `derivedFrom: { categoryRolesSha256: "2eb2704c...", wideningSha256: "93e32325...", widenedRolesSha256: "4adf8758..." }`, `roles`: the four widened rows
-  exactly as in the widened table (role, carriesItems, mounts in widened order, defaultMount, originRules).
-- `apps/api/prisma/scripts/genCategoryMountWideningBulk.ts` (pattern `genCategoryMountWidening.ts`): exports
-  `widenRolesBulk(roles, wideningBytes)` (a TypeScript port of `widen_roles`, same refusals: unknown category, non-object role, mount already present,
-  mount without an origin rule, schema/version mismatch), `mountWideningBulkRows()` and `generateCategoryMountWideningBulk()`. It reads the repository
-  table and `tools/catalog-cv2/category-mount-widening.json`, asserts both raw shas against `derivedFrom`, recomputes the widened table, asserts that its
-  Python-compatible encoding (`JSON.stringify` of a key-sorted copy, compact separators, non-ASCII kept, trailing newline) hashes to `widenedRolesSha256`,
-  asserts the snapshot rows equal the recomputed rows, and emits one SQL VALUES row **per (category, added anchor)**:
+  `derivedFrom: { categoryRolesSha256: "2eb2704c...", bulkRolesSha256: "4adf8758..." }`, `roles`: the four widened rows exactly as in the committed table.
+- `apps/api/prisma/scripts/genCategoryMountWideningBulk.ts` (pattern `genCategoryMountWidening.ts`) reads the repository table and the committed bulk table,
+  asserts both raw shas, parses both with `CategoryRolesSchema`, **diffs them**: the key sets are equal, exactly the four rows `klima`, `dolap`, `vantilator`,
+  `vazo-obje` differ, and each differs only in `mounts` (the repository mounts are a prefix, the added mounts appended) and `originRules` (the repository
+  rules kept, one rule per added mount); `role`, `carriesItems`, `defaultMount` and every other field equal (`bulk_roles_diff_unexpected` otherwise). It
+  asserts the snapshot rows equal the four committed rows and emits one SQL VALUES row **per (category, added anchor)**:
 
   | slug | default_anchor | full widened allowed set | added_anchor | carries_items |
   |---|---|---|---|---|
@@ -123,8 +128,10 @@ Same body as `20261027200000_catalog_mount_widening` (`migration.sql:1-31`), dri
   category whose pre-state differs from section 3.5 (informational: "kept the differing admin rule of %", as `20261024100000:111-121`).
 - Header comment: owner decisions 2026-10-29 with the four source cards, the snapshot and tool shas, "forward-only; documented inverse below", and the
   inverse as `--|` lines (section 6).
-- No `SET LOCAL lock_timeout`: the statement touches at most four rows of a ~100-row table; the deploy runs it in the `migrate deploy` transaction as
-  every earlier rule migration.
+- Atomicity (architect A3): the whole body is **one `DO` block, i.e. one statement, which PostgreSQL executes atomically**; any exception inside it
+  rolls back every row it changed, and a failed migration leaves Prisma's failed-migration row (P3009 recovery as in `CV2-03c-validation.md`). No claim is
+  made about a wrapping `migrate deploy` transaction. No `SET LOCAL lock_timeout`: the block touches at most four rows of a ~100-row table, like every
+  earlier rule migration.
 
 ### 4.3 Fresh databases and the seed
 
@@ -145,12 +152,11 @@ Same body as `20261027200000_catalog_mount_widening` (`migration.sql:1-31`), dri
 |---|---|
 | repository role table (unchanged) | `packages/catalog-manifest/data/category-roles.json` `2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9` |
 | widening (unchanged) | `tools/catalog-cv2/category-mount-widening.json` `93e323259f00d685dda87fe3aa5addb7e50e5df3348dc8b1e508ba8cd64a3b54` |
-| widened table (bulk run `bulk_roles`) | `4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54` |
+| widened table (bulk run `bulk_roles`), committed by 05f3a | `packages/catalog-manifest/data/category-roles-bulk-r1.json` `4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54` |
 | new snapshot | `apps/api/prisma/seed/category-mount-widening-v3.json` (sha recorded in the validation doc) |
 | new migration | `20261031090000_catalog_mount_widening_bulk` (46th) |
 
-05f3-0 (bulk importer spec) commits the full widened table as `packages/catalog-manifest/data/category-roles-bulk-r1.json` (same bytes, sha `4adf8758...`) for the
-gate recompute; if that lands first, the generator reads it and asserts it equals its own recomputation (one source of truth, two checks).
+The 05f3 importer (05f3-0) and the wave-2 attach use the same committed `category-roles-bulk-r1.json` for their gate recompute: one file, one pin.
 
 ## 6. Rollback
 
@@ -163,6 +169,13 @@ ARRAY['WALL','FLOOR']::"AnchorType"[] AND r.default_anchor = 'WALL'` (one such s
 with such an item get the existing `ANCHOR_NO_LONGER_ALLOWED` warning (C1), never an error. A database restore is not needed for this change.
 
 ## 7. Rehearsal and acceptance
+
+### 7.0 Pure run-2 anchor check (repo, before G-M0; architect B8 of the 05f3 review)
+
+Once run 2 and the r4 freeze exist (05f2d), a pure check over the **full run-2 anchor set** (every r4 anchor record: category, mount, anchor type) against
+the **expected post-05f3a live rule table** (migration chain of section 3.5-3.6 plus this migration, i.e. including `yatak-basligi` `[FLOOR]` and
+`televizyon` `[WALL, SURFACE]`): expected **0** anchors outside. The result (count per category and anchor) goes into the validation doc; any non-zero row
+stops G-M0 for a decision. Implemented as a test helper of 05f3-1 (`expectedLiveRules()` + `anchorsOutside()`), runnable on the committed r4 files.
 
 ### 7.1 Live read-only preflight (owner pane, before the deploy that carries the migration)
 
@@ -204,14 +217,15 @@ The rehearsal output (counts, the F2c and F8 tables, the NOTICE lines) goes to t
 
 ### 7.3 Local tests (no live access)
 
-- `category-mount-widening-bulk.test.ts` (no DB): snapshot = recomputed widening of the repository table; widened full-table encoding sha =
-  `4adf8758...`; the TS port refuses the same five error cases as `widen_roles`; generated SQL = committed migration; exactly five VALUES rows; the
+- `category-mount-widening-bulk.test.ts` (no DB): committed bulk table sha = `4adf8758...`; the diff against the repository table is exactly the four rows,
+  only `mounts`/`originRules`, mounts appended (tamper cases: a fifth row, a changed default, a changed `carriesItems`, a reordered repository prefix, each
+  `bulk_roles_diff_unexpected`); snapshot = the four committed rows; generated SQL = committed migration; exactly five VALUES rows; the
   `ON CONFLICT` clause only appends (no `default_anchor`, `default_fixture`, `carries_items`, `accepts_recessed`, `default_recess_depth`, no
   DELETE/DROP/ALTER/TRUNCATE); the historical snapshots (`category-placement-v1.json`, `category-support-v1.json`, `category-mount-widening-v1.json`,
   `category-mount-narrowing-v2.json`) and their migrations are byte-unchanged; `category-roles.json` sha is still `2eb2704c...` and
   `SEED_IMPORT_PINS` is untouched (seed `verifySeedInputs` on the committed pins still passes).
-- Python parity (`tools/catalog-cv2/test_cv2_05f_categories.py`, one new test): `widen_roles(repo, widening)` encodes to `4adf8758...` (guards the TS port's
-  reference value).
+- Python guard (`tools/catalog-cv2/test_cv2_05f_categories.py`, one new test): `widen_roles(category-roles.json, category-mount-widening.json)` encoded with
+  `run-cv2-05a7.py` `encode` is byte-equal to the committed `category-roles-bulk-r1.json` (sha `4adf8758...`).
 - `apps/api/test/run-mount-widening-bulk.cjs` (pattern `run-mount-narrowing.cjs`): e2e preflight, scratch A (clone of e2e + one product per category and
   anchor) with apply, idempotent rerun, guard cases in rolled-back transactions (admin-edited rule with an extra CEILING keeps it and gets the anchor appended;
   rule already containing the anchor untouched incl. `updated_at`; rule row deleted → inserted with the full set; category made non-leaf → NOTICE, no write;
@@ -227,7 +241,7 @@ The rehearsal output (counts, the F2c and F8 tables, the NOTICE lines) goes to t
 | an admin edited one of the four rules on live | pre-state differs from 3.5 | append-only still correct; NOTICE; 7.1 shows it before the deploy; F2c expectation recomputed from the real pre-state |
 | an admin removed a rule row | migration inserts the full widened rule | same as 05a7d; reported by the NOTICE count |
 | a fifth category later needs widening | not covered | a new widening revision (tools file v2 + snapshot v4 + migration); this snapshot is frozen |
-| the TS port drifts from `widen_roles` | wrong rows | sha `4adf8758...` equality test fails before commit |
+| the committed bulk table drifts from `widen_roles` | wrong rows | Python byte-equality test and the TS diff test fail before commit |
 | deploy order: importer (05f3) applied before this migration | the 19 records BLOCK `placement_anchor_not_allowed` under the strict bulk check | 05f3 plan prints them; nothing written; deploy 3a first |
 | deploy of a branch without this migration after it ran live | Prisma reports an applied migration missing locally | standard: deploy only from `main` (AGENTS) |
 
@@ -235,22 +249,20 @@ The rehearsal output (counts, the F2c and F8 tables, the NOTICE lines) goes to t
 
 1. Implement on a branch from `main` (one commit: snapshot, generator, migration, tests); independent architect review of this spec first, then code review.
 2. Local: e2e + scratch rehearsal (7.3) green, validation doc `CV2-05f3a-validation.md`.
-3. **G-M0 (owner):** the 7.1 read-only preflight on live, output shown; owner confirms the pre-state and accepts the product effect in section 10 Q1.
+3. **G-M0 (owner):** the 7.0 pure anchor check (0 outside) and the 7.1 read-only preflight on live, output shown; owner confirms the pre-state (the product
+   effect of section 10 Q1 is already accepted, 2026-10-30).
 4. PR to `main` (owner authorises push/PR); merge.
 5. **G-M (owner):** manual backup + restore rehearsal + `migrate deploy` rehearsal on the restored copy with F0-F9 (7.2); "G-M GO" line.
 6. Deploy `infra/deploy.sh origin/main` (owner go). After deploy: F2c and F8 on live read-only (same queries), recorded.
 7. This migration can ship alone or in the same deploy as the 05f3 importer image; it must be live before any `BULK_ABO` apply.
 
-## 10. Open questions (with recommendation)
+## 10. Decisions (2026-10-30)
 
-- **Q1 Category-level widening vs per-product placement.** The migration gives the added anchors to *every* product of the four categories: the live
-  split AC indoor unit and window AC (klima) gain FLOOR and become "mountable"; all vases gain FLOOR and WALL; tower fans gain SURFACE. Without the
-  migration the 19 corrected items are still placeable on their own anchor (effective set = rule ∪ own anchor) and the seed planner's OR-branch admits them,
-  but the importer's bulk check must then stay "DB rule OR pinned widened table" and the live rules keep disagreeing with the gate's role table.
-  **Recommendation: migrate (as specified).** It matches the owner's category-level wording on the source cards ("WALL allowed for dolap", "vases: surface +
-  floor", "decorative signs: wall + surface", "FLOOR also allowed" for fans), keeps one role authority for gate, importer and API, and the extra options are
-  user choices, never automatic moves. Revisit with 12d (per-product override) if the owner dislikes "floor" offered for wall ACs.
-- **Q2 Ship with 05f3 or alone.** **Recommendation: alone, first** (small, independent, rehearsable on its own; the 05f3 plan can then be dry-run against the
-  real live rules).
-- **Q3 Also align the repository role table later?** Editing `category-roles.json` would need a new seed report pin chain. **Recommendation: no**; the
-  widened table lives as reviewed bulk data (`category-roles-bulk-r1.json`, 05f3-0) next to the frozen repository table.
+- **Q1 Category-level widening — owner decided: widen at category level, as specified.** The owner accepted the side effects on live seed products: the
+  split AC indoor unit and the window AC (klima) gain FLOOR and become mountable; the vases gain FLOOR and WALL and become mountable; the dolap rows gain
+  WALL; tower fans gain SURFACE. `vazo-obje` keeps +WALL; the alternative of moving the decorative signs to `tablo` is not used.
+- **Q2 Ship alone, first — decided.** 05f3a ships on its own, before the 05f3 importer, so the 05f3 plan is dry-run against the real widened live rules.
+- **Q3 Do not edit `category-roles.json` — decided.** The widened table lives as reviewed data (`category-roles-bulk-r1.json`, committed and pinned by this
+  part) next to the frozen repository table.
+
+Nothing remains open for the owner in this part.
