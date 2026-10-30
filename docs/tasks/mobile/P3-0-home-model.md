@@ -296,6 +296,14 @@ migration, then the API.
   `keyif_roomplan` DB only (no quota code change, no live change).
 - **Q-C (owner, for P3-2):** whether to store an ARWorldMap to resume across sessions. It holds sparse feature points
   derived from camera images, so CON-12 applies (from the P3-1 review).
+  Owner 2026-10-30: **yes, the phone's room map may be stored** so a home scan can resume later. The P3-5 spec
+  defines the details and gets its own architect and privacy review. Defaults until then:
+  - the map stays on the phone, in the app's protected storage, and is excluded from backup;
+  - it is deleted when its home is deleted, when the user deletes it, and at a retention limit;
+  - it is never uploaded or used for training;
+  - the consent text names it.
+
+  Uploading it to the server, for example to resume on another phone, would be a separate owner decision.
 
 ## 9. Tests
 **API e2e** (`apps/api/test/homes.e2e.ts`, plus updates to `rooms.e2e.ts` and `sharing.e2e.ts`):

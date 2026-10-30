@@ -169,3 +169,11 @@ New, from §5 and §7:
 
 7. Onboarding scope: whether onboarding means the introduction screens, the create-a-room routes, or both.
 8. Surroundings: generic only, or real map context as an opt-in. Licence and KVKK apply.
+
+Decided (owner, 2026-10-30):
+- **Resume map (Q-C in P3-0 §8):** the phone's room map (ARWorldMap) may be stored so a scan can resume later.
+  - It stays on the device by default; details are in P3-5.
+- **Garden and outdoor spaces:** the garden should be part of the home (`SpaceKind.OUTDOOR` already exists). RoomPlan
+  targets interiors, so the P3-1 garden trial decides between RoomPlan and another method.
+  - Candidates: plane detection, or tracing the boundary on the plan.
+  - Owner's home for the measurements: 4 storeys, 4+2, 4 bathrooms, a storage room and a garden.
