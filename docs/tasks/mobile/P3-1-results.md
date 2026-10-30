@@ -80,7 +80,7 @@ is not committed, because it holds the geometry of the owner's home.
 | Its door | leaf 66.5 × 192, frame 83–84 × 203 | 74.8 × 201 | between leaf and frame |
 | Ceiling height, largest room | 275 cm | 271 cm | −4 cm (1.5 %) |
 | Large glazed opening, storey 1 (whole opening) | 214 cm | widest element 167 cm | −47 cm (part of the opening missed) |
-| Storey 1 → 2, floor to floor (15 risers, *estimated* at 21 cm each) | ≈ 315 cm (estimate) | 274 cm (StructureBuilder story gap) | ≈ −41 cm, unconfirmed |
+| Storey 1 → 2, floor to floor (15 risers measured one by one, 19.5–22 cm) | 305.5 cm | 274 cm (StructureBuilder story gap) | −31.5 cm (10.3 %) |
 | Storey 2: salon + kitchen, balcony door → kitchen window | 980 cm | salon floor 981 cm long | +1 cm |
 | Storey 2: salon ceiling | 275 cm | wall height 276 cm | +1 cm |
 | Storey 2: kitchen window | 130 cm (may include part of the outer frame, owner) | window 124.6 cm | ≤ −5 cm, likely tape method |
@@ -98,13 +98,14 @@ Findings:
   - Wide glazed openings are split into parts, and some parts are missed (storey 1: −47 cm).
   - Door widths fall between the leaf and the frame size.
   - Heights of door openings can be over-reported.
-- **Storey height is the open question.**
-  - The precisely measured stair (290.5 cm) agrees with StructureBuilder's 2 → 3 gap within 7.5 cm.
-  - The 1 → 2 figure above rests on an estimated riser height. If that stair resembles the measured one (≈ 19.4 cm
-    average), the real 1 → 2 gap is ≈ 290 cm and StructureBuilder's 274 cm is ≈ 16 cm low, not 41 cm.
-  - The earlier "StructureBuilder ignores the slab" reading is withdrawn until the 1 → 2 stair is measured riser by
-    riser.
-- **P3-2 / P3-6 consequence (unchanged in kind, smaller in size):**
+- **Storey height is unreliable, and the error goes both ways.**
+  - Both stairs were measured riser by riser.
+  - Storey 1 → 2: the true height is 305.5 cm; StructureBuilder gives 274 cm, which is 31.5 cm (10 %) low.
+  - Storey 2 → 3: the true height is 290.5 cm; StructureBuilder gives 298 cm, which is 7.5 cm (2.6 %) high.
+  - The sign differs, so the error is not a missing slab. Storey placement is only as good as RoomPlan's vertical
+    tracking through the stairwell, which is the weakest-fitting space (51–67 cm wall-fit RMS).
+  - Plan sizes stay within 0–3 %.
+- **P3-2 / P3-6 consequence:**
   - The review screen should let the user correct a level's height.
   - P3-6 stair parameters (riser count × riser height) become the preferred source for level elevation.
 - Door positions in run 1's structure use merged identifiers. The 270 cm bathroom → computer room distance is checked on
