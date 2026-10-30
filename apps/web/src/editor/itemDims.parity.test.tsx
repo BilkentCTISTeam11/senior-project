@@ -6,6 +6,9 @@ import { type PlacedItem, type RoomDocument, emptyScene, rectangularRoomPolygon 
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { FloorPlanView } from './FloorPlanView';
+import { selectRecessPreview } from './recessSelectors';
+import { itemOutline } from './three/MeasurementOverlay';
+import { modelUrlOf } from './three/PlacedItemMesh';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,5 +81,43 @@ describe('CV3-01a item dims parity (editor)', () => {
     const y = (id: string) => useEditorStore.getState().scene!.items.find((i) => i.id === id)!.position.y;
     expect(y('short')).toBeCloseTo(2.7 - 0.4);
     expect(y('tall')).toBeCloseTo(2.7 - 1.2);
+  });
+  it('the spacing-line outline (measurement overlay) uses the configured width', () => {
+    load([module('narrow', 1, 0.6), module('wide', 3, 0.9)]);
+    const { scene, products } = useEditorStore.getState();
+    const span = (id: string) => {
+      const xs = itemOutline(scene!, products, room.floorPolygon, id)!.map(([x]) => x);
+      return Math.round((Math.max(...xs) - Math.min(...xs)) * 100) / 100;
+    };
+    expect([span('narrow'), span('wide')]).toEqual([0.6, 0.9]);
+  });
+
+  it('the recess preview selector judges a sink against the configured host size, never the template model', () => {
+    // The template's own (strict-current) model is 2 m wide: a configured 0.6 m host must not inherit it.
+    const counter: EditorProduct = {
+      ...template, id: 'counter', width: 2, depth: 0.6, height: 0.9, carriesItems: true, acceptsRecessed: true,
+      currentValidatedAsset: { id: 'c', version: 1, tier: 'T', glbUrl: 'https://example.test/c.glb', boundsWidth: 2, boundsDepth: 0.6, boundsHeight: 0.9 },
+    };
+    const sinkAsset = { id: 's', version: 1, tier: 'T', glbUrl: 'https://example.test/s.glb', boundsWidth: 0.6, boundsDepth: 0.4, boundsHeight: 0.25, recessShape: 'RECTANGLE' };
+    const sink: EditorProduct = {
+      ...template, id: 'sink', width: 0.6, depth: 0.4, height: 0.25, anchorType: 'SURFACE', asset: sinkAsset,
+      currentValidatedAsset: sinkAsset, resolvedRecessDepth: 0.2, recessEligible: true, recessPlacementReason: null,
+    };
+    const preview = (hostWidth: number) => {
+      const host: PlacedItem = { ...module('host', 2, hostWidth), productId: 'counter', config: { ...config(hostWidth, 0.9), depth: 0.6 } };
+      const guest: PlacedItem = { id: 'g', productId: 'sink', variantId: null, assetVersion: 1, position: { x: 2, y: 0.7, z: 1.5 }, rotationY: 0, anchor: 'SURFACE', origin: 'MANUAL', parentItemId: 'host' };
+      const products = { counter, sink };
+      return selectRecessPreview({
+        scene: { items: [host] }, room, products, surfacePick: { preview: guest, reason: null },
+      });
+    };
+    // A 0.6 m sink needs 3 cm margins: it fits a 0.9 m host, not a 0.6 m one.
+    expect(preview(0.6)).toBeNull();
+    expect(preview(0.9)).toMatchObject({ hostId: 'host', cutout: { yMax: expect.closeTo(0.9 + 0.001, 6) } });
+  });
+  it('a configured module draws the proxy box at its size, never the template model (C-F7)', () => {
+    expect(modelUrlOf({ assetVersion: 1 }, { ...template, assetVersions: [] }, false)).toBe('https://example.test/m.glb');
+    expect(modelUrlOf({ assetVersion: 1, config: config(0.9) }, template, false)).toBeNull();
+    expect(modelUrlOf({ assetVersion: 1, config: config(0.9) }, template, true)).toBeNull();
   });
 });

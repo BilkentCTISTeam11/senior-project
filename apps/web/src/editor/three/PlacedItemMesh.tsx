@@ -122,11 +122,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
     setRefusedUrl(refused);
     useEditorStore.setState({ placementNotice: 'editor.recess.renderUnsupported' });
   };
-  const url = recess.participant
-    ? (props.product.currentValidatedAsset?.glbUrl ?? null)
-    : (props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
-      props.product.asset?.glbUrl ??
-      null);
+  const url = modelUrlOf(props.item, props.product, recess.participant);
   const cutouts = recess.cutouts;
   const modelRefused = refusedUrl === url && cutouts.length > 0;
   return (
@@ -749,6 +745,21 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
 function variantColour(p: Props): string | null {
   const v = p.product.variants.find((v) => v.id === p.item.variantId);
   return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
+}
+
+/**
+ * The model drawn for an item, or null for the proxy box: a recess participant's strict-current model, else the
+ * placed asset version's. CV3-01a-2 (review C-F7): a configured module has no model of its own size until 02 builds
+ * its geometry, so it is the proxy box at its configured size, never the template's model.
+ */
+export function modelUrlOf(
+  item: Pick<PlacedItem, 'config' | 'assetVersion'>,
+  product: Pick<EditorProduct, 'currentValidatedAsset' | 'assetVersions' | 'asset'>,
+  recessParticipant: boolean,
+): string | null {
+  if (item.config) return null;
+  if (recessParticipant) return product.currentValidatedAsset?.glbUrl ?? null;
+  return product.assetVersions.find((a) => a.version === item.assetVersion)?.glbUrl ?? product.asset?.glbUrl ?? null;
 }
 
 export function Model({

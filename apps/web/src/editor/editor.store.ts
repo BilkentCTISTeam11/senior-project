@@ -76,6 +76,8 @@ import {
   itemRootGeometry,
   effectiveProduct,
   placementCount,
+  customFurnitureBaselineOf,
+  type CustomFurnitureBaseline,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
@@ -187,6 +189,8 @@ export interface EditorState {
   /** Stored (productId, anchor) per item of the design as loaded or last saved (CV2-07a C1). */
   validationBaseline: PreviousAnchors;
   surfaceValidationBaseline: PreviousSurfaceBindings;
+  /** CV3-01a: the loaded or last saved scene's custom-furniture issues, which stay WARNINGs (as on the server). */
+  customFurnitureBaseline: CustomFurnitureBaseline;
   selectedId: string | null;
   selectedCapturedId: string | null;
   capturedNotice: 'hidden' | null;
@@ -595,6 +599,7 @@ export function validateEditorScene(
   products: Record<string, EditorProduct>,
   baseline: PreviousAnchors,
   surfaceBaseline: PreviousSurfaceBindings,
+  customBaseline?: CustomFurnitureBaseline,
   options: ValidationOptions = {},
 ): ValidationResult {
   return validateScene(room, scene, dimsOf(products), {
@@ -602,6 +607,7 @@ export function validateEditorScene(
     ...options,
     previousAnchors: baseline,
     previousSurfaceBindings: surfaceBaseline,
+    previousCustomFurniture: customBaseline,
   });
 }
 
@@ -749,6 +755,15 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
   return { ...floorItem, position };
 }
 
+/**
+ * CV3-01a-2 (review C-F3): a configured module, a run module or a slotted appliance. Its config describes its own
+ * product, so a replace, family swap or remount would carry it onto another product; refused until 03 defines how a
+ * configured item is swapped.
+ */
+export const isCustomFurnitureItem = (item: Pick<PlacedItem, 'config' | 'runId' | 'slot'>) =>
+  item.config !== undefined || item.runId !== undefined || item.slot !== undefined;
+const CUSTOM_SWAP_REFUSED = 'editor.customFurniture.swapRefused';
+
 /** The anchors a product may be placed on (CV2-07a); older payloads only carry its default. */
 export const allowedAnchorsOf = (product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) =>
   product.allowedAnchors ?? [product.anchorType];
@@ -823,6 +838,7 @@ export function familySwapRefusal(
   const { room, scene } = state;
   const item = scene.items.find((i) => i.id === itemId);
   if (!item || !current) return 'editor.family.swapFailed';
+  if (isCustomFurnitureItem(item)) return CUSTOM_SWAP_REFUSED;
   // `current` must still be the product the item holds NOW: it was fetched before an await, and the item may have been
   // replaced or undone meanwhile (a sibling of its former product could belong to another family).
   if (current.id !== item.productId) return 'editor.family.swapFailed';
@@ -1490,6 +1506,7 @@ const state: EditorState = {
   products: {},
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
+  customFurnitureBaseline: customFurnitureBaselineOf({ items: [] }),
   selectedId: null,
   selectedCapturedId: null,
   capturedNotice: null,
@@ -1549,6 +1566,7 @@ const state: EditorState = {
       : pinned;
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
+    const customFurnitureBaseline = customFurnitureBaselineOf(saved);
     set({
       surfacePick: null,
       placementNotice: null,
@@ -1587,7 +1605,8 @@ const state: EditorState = {
       future: [],
       validationBaseline,
       surfaceValidationBaseline,
-      validation: validateEditorScene(room, scene, map, validationBaseline, surfaceValidationBaseline),
+      customFurnitureBaseline,
+      validation: validateEditorScene(room, scene, map, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline),
       lastSavedAt: Date.now(),
       lastChangeAt: null,
       draftOpeningId: null,
@@ -1885,7 +1904,7 @@ const state: EditorState = {
       // Full validation (including walkway) runs on the settled scene.
       validation:
         room && scene
-          ? validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline)
+          ? validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline)
           : get().validation,
     });
   },
@@ -1925,7 +1944,7 @@ const state: EditorState = {
       // Touch drag updates only need the new position. Validate once on release in setDragging(false).
       validation: deferTouchValidation
         ? get().validation
-        : validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, {
+        : validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline, {
             skipWalkway: dragging || transient,
           }),
     });
@@ -2149,6 +2168,7 @@ const state: EditorState = {
     if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
     const item = scene.items.find((i) => i.id === itemId);
     if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
+    if (isCustomFurnitureItem(item)) return { ok: false, reason: CUSTOM_SWAP_REFUSED };
     // The swap keeps the item where it is, so the new product must allow that placement (D8).
     if (!allowedAnchorsOf(product).includes(item.anchor))
       return { ok: false, reason: 'editor.replaceAnchorRefused' };
@@ -2243,7 +2263,7 @@ const state: EditorState = {
     if (refusal || !item) return { ok: false, reason: refusal ?? 'editor.family.swapFailed' };
     const plan = familySwapPlan(item, product);
     if (plan.kind === 'refused') return { ok: false, reason: plan.reason };
-    const before = validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline);
+    const before = validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline);
     const result: PlacementResult =
       plan.kind === 'remount' ? remountForSwap(item, product, plan.target) : get().replaceItem(itemId, product);
     if (!result.ok) return result;
@@ -2376,6 +2396,10 @@ const state: EditorState = {
     const item = scene.items.find((i) => i.id === itemId);
     const product = item && effectiveProduct(item, products[item.productId]);
     if (!item || !product || item.anchor === anchor) return false;
+    if (isCustomFurnitureItem(item)) {
+      set({ placementNotice: CUSTOM_SWAP_REFUSED });
+      return false;
+    }
     if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL' && item.anchor !== 'SURFACE')
       return false;
     if (!allowedAnchorsOf(product).includes(anchor)) return false;
@@ -2875,7 +2899,7 @@ const state: EditorState = {
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
-      validation: validateEditorScene(room, prev, products, get().validationBaseline, get().surfaceValidationBaseline),
+      validation: validateEditorScene(room, prev, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
   redo: () => {
@@ -2895,7 +2919,7 @@ const state: EditorState = {
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
-      validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline),
+      validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
   markSaved: (version, savedScene, sent) =>
@@ -2903,6 +2927,7 @@ const state: EditorState = {
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;
+      const customFurnitureBaseline = savedScene ? customFurnitureBaselineOf(savedScene) : s.customFurnitureBaseline;
       return {
         version,
         // Anything changed since the request left (a move, a replace, the name) is not on the server yet.
@@ -2910,9 +2935,10 @@ const state: EditorState = {
         lastSavedAt: Date.now(),
         validationBaseline,
         surfaceValidationBaseline,
+        customFurnitureBaseline,
         validation:
           s.room && s.scene
-            ? validateEditorScene(s.room, s.scene, s.products, validationBaseline, surfaceValidationBaseline)
+            ? validateEditorScene(s.room, s.scene, s.products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline)
             : s.validation,
       };
     }),
@@ -2961,7 +2987,7 @@ const state: EditorState = {
         dirty: true,
         lastChangeAt: Date.now(),
         validation: scene
-          ? validateEditorScene(room, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline)
+          ? validateEditorScene(room, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline)
           : s.validation,
       };
     }),
@@ -3069,7 +3095,7 @@ const state: EditorState = {
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftId, null)),
         ...(scene !== s.scene ? { dirty: true, lastChangeAt: Date.now() } : {}),
         validation: scene
-          ? validateEditorScene(withoutDraft, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline)
+          ? validateEditorScene(withoutDraft, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline)
           : s.validation,
       };
     });
@@ -3100,7 +3126,7 @@ const state: EditorState = {
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
         draftOpeningId: null,
         validation: scene
-          ? validateEditorScene(confirmedRoom, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline)
+          ? validateEditorScene(confirmedRoom, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline)
           : s.validation,
       };
     });

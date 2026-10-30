@@ -84,6 +84,8 @@
     "PLACEMENT_BLOCKED": "Bazı ürünler duvara, kapıya veya başka bir ürüne çakışıyor.",
     "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile.",
     "SCENE_CAPABILITY_REQUIRED": "Uygulama güncellendi, sayfayı yenileyin.",
+    "PAYLOAD_TOO_LARGE": "Tasarım kaydedilemeyecek kadar büyük. Birkaç ürünü kaldırıp tekrar kaydet.",
+    "SCENE_ITEM_LIMIT": "Bu tasarımda en fazla 400 ürün olabilir.",
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
     "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
@@ -2693,6 +2695,9 @@
   },
   "editor": {
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
+    "customFurniture": {
+      "swapRefused": "Ölçüye göre yapılan modüller şimdilik değiştirilemez veya taşınamaz."
+    },
     "addProduct": "Ürün ekle",
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",

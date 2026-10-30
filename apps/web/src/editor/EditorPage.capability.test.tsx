@@ -10,7 +10,12 @@ import type * as EditorApi from './editor.api';
 import type * as ReactI18next from 'react-i18next';
 
 /** CV3-01a Part D: the editor declares its scene capabilities and stops saving on SCENE_CAPABILITY_REQUIRED. */
-const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn(), shell: { props: null as null | Record<string, unknown> } }));
+const mocks = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  shell: { props: null as null | Record<string, unknown> },
+  design: {} as { data?: unknown },
+  room: {} as { data?: unknown },
+}));
 vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useNavigate: () => vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
@@ -26,18 +31,25 @@ vi.mock('./useEditorDeepLink', () => ({ useEditorDeepLink: () => undefined }));
 vi.mock('./usePlaceProduct', () => ({ usePlaceProduct: () => ({}) }));
 vi.mock('./editor.api', async (importOriginal) => ({
   ...(await importOriginal<typeof EditorApi>()),
-  fetchProductsBatch: vi.fn(),
-  useDesign: () => ({}),
-  useRoom: () => ({}),
+  fetchProductsBatch: vi.fn(async () => []),
+  useDesign: () => mocks.design,
+  useRoom: () => mocks.room,
   useSaveDesign: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const roomDoc = {
+  schemaVersion: 1 as const, source: 'CONFIGURATOR_RECT' as const, originClass: 'C' as const, floorPolygon: rectangularRoomPolygon(4, 3),
+  ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+};
 
 describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
   let root: ReturnType<typeof createRoot>;
   beforeEach(() => {
     vi.useFakeTimers();
     mocks.mutateAsync.mockReset();
+    mocks.design = {};
+    mocks.room = {};
     useEditorStore.getState().load({
       designId: 'd', roomId: 'r', name: 'D', version: 1, products: [],
       room: {
@@ -68,6 +80,21 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
     expect(mocks.shell.props!.saveError).toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
   });
+  it('413 PAYLOAD_TOO_LARGE stops autosave until a manual save succeeds', async () => {
+    mocks.mutateAsync.mockRejectedValueOnce(new ApiError({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'x' }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.shell.props!.saveError).toBe('apiErrors.PAYLOAD_TOO_LARGE');
+    act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() }));
+    await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    // A manual save is still allowed; once it lands, autosave resumes.
+    mocks.mutateAsync.mockResolvedValue({ version: 2, scene: useEditorStore.getState().scene });
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() + 1 }));
+    await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('design writes declare the scene capabilities', () => {
@@ -75,5 +102,27 @@ describe('design writes declare the scene capabilities', () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders } = await vi.importActual<typeof EditorApi>('./editor.api');
     expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([]);
     expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': '' });
+  });
+});
+
+describe('EditorPage opens a design this build cannot save read-only (C-F10)', () => {
+  it('loads read-only with the reload message and never saves', async () => {
+    mocks.mutateAsync.mockReset();
+    const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w' }, start: 0, end: 2, fixedEnd: 'START' as const };
+    useEditorStore.setState({ designId: null });
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Mutfak', version: 3, scene: { ...emptyScene('r'), kitchenRuns: [run] } } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    vi.mocked((await import('./editor.api')).fetchProductsBatch).mockResolvedValue([]);
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    const state = useEditorStore.getState();
+    expect(state.designId).toBe('d');
+    expect(state.scene!.kitchenRuns).toHaveLength(1);
+    expect(state.readOnly).toBe(true);
+    expect(mocks.shell.props!.saveError).toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 });

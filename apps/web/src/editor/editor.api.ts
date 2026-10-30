@@ -1,7 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { SCENE_CAPABILITIES_HEADER, type RoomDocument, type SceneCapability, type SceneDocument } from '@keyif/scene-schema';
+import {
+  requiredSceneCapabilities,
+  SCENE_CAPABILITIES_HEADER,
+  type RoomDocument,
+  type SceneCapability,
+  type SceneDocument,
+} from '@keyif/scene-schema';
 import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemplate } from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
@@ -95,6 +101,8 @@ export interface DesignView {
 export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
+  /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
+  features?: { customFurniture: boolean };
 }
 
 export interface RoomView {
@@ -169,6 +177,9 @@ export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'd
  */
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
+/** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>) =>
+  requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
 
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
@@ -180,7 +191,8 @@ export function useSaveDesign(id: string | undefined) {
       autosave?: boolean;
     }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
     onSuccess: (data) => {
-      qc.setQueryData(['design', id], data);
+      // Merged, so fields only the read carries (an older API's save had no `features`) stay in the cache.
+      qc.setQueryData<DesignWithEvaluation>(['design', id], (previous) => ({ ...previous, ...data }));
       void qc.invalidateQueries({ queryKey: ['designs'] });
     },
   });

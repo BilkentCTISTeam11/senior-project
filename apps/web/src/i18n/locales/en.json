@@ -84,6 +84,8 @@
     "PLACEMENT_BLOCKED": "Some products overlap a wall, a door or another product.",
     "VERSION_CONFLICT": "The design was changed elsewhere. Refresh the page.",
     "SCENE_CAPABILITY_REQUIRED": "The app was updated. Reload the page.",
+    "PAYLOAD_TOO_LARGE": "This design is too large to save. Remove some items and save again.",
+    "SCENE_ITEM_LIMIT": "A design can hold at most 400 items.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
     "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
@@ -2693,6 +2695,9 @@
   },
   "editor": {
     "replaceAnchorRefused": "This product does not allow the current placement type",
+    "customFurniture": {
+      "swapRefused": "Made-to-measure modules cannot be swapped or remounted yet."
+    },
     "addProduct": "Add product",
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",
