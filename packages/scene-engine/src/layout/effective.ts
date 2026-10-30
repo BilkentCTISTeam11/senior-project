@@ -47,6 +47,8 @@ export const PAIR_OFFSETS = Object.freeze({
   coffeeGap: 0.45,
   /** Any other `facing` without a position: the item's centre this far in front of the target's front edge. */
   frontGap: 1.0,
+  /** Seating facing a TV unit the model placed: edge gap, inside the spec 3.2 viewing band of 1.5-3.5 m (review finding 2). */
+  viewGap: 2.0,
   /** Pitch of the seat positions tried along a table edge. */
   seatPitch: 0.6,
 });
@@ -147,6 +149,12 @@ export function effectiveRelations(
     } else if (isFocal(own) && isSeating(target)) {
       pair = { rule: 'focal', target: id, offsetM: 0 };
       ruleRank = RULE_RANK.focal!;
+    } else if (isSeating(own) && isFocal(target)) {
+      // A free TV unit is placed relative to the seat instead (R1b, below); a placed one sets the viewing distance.
+      const targetRelation = out.get(id);
+      if (targetRelation && free(targetRelation)) continue;
+      pair = { rule: 'front', target: id, offsetM: PAIR_OFFSETS.viewGap + own.dims.depth / 2 };
+      ruleRank = RULE_RANK.focal!;
     } else if (!wallKind && !isFocal(own) && !isSeating(target) && area(own) <= area(target)) {
       // A larger item never waits for a smaller one (R1); seating facing a TV is the inverted rule below.
       pair = { rule: 'front', target: id, offsetM: PAIR_OFFSETS.frontGap };
@@ -158,7 +166,14 @@ export function effectiveRelations(
   }
 
   // R1b: seating that faces a TV unit without a position puts the TV on the wall the seat faces (the seat, larger, goes first).
-  for (const relation of relations.items) {
+  // Several seats facing one TV: the largest footprint, then the smaller id, wins, whatever order the model listed them in.
+  const seatsFirst = [...relations.items].sort((a, b) => {
+    const da = describe(a.item),
+      db = describe(b.item);
+    const delta = (db ? area(db) : 0) - (da ? area(da) : 0);
+    return Math.abs(delta) > 1e-12 ? delta : a.item < b.item ? -1 : a.item > b.item ? 1 : 0;
+  });
+  for (const relation of seatsFirst) {
     if (relation.facing === undefined) continue;
     const seat = describe(relation.item);
     const focal = out.get(relation.facing);

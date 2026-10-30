@@ -14,7 +14,7 @@ import { walkwayClearance } from '../walkway';
 import { hasPositionalField } from './effective';
 import { areGroupPartners, FREE_STANDING_ALWAYS, layoutKinds } from './kinds';
 import { itemReferences, LayoutRelationsSchema } from './relations';
-import { angleError } from './scoring';
+import { angleError, reachesWindow } from './scoring';
 import { layoutFloorObstacles } from './solve';
 import type { LayoutInput, LayoutResult } from './types';
 
@@ -53,6 +53,13 @@ export interface LayoutQuality {
    */
   orientationChecked: number;
   orientationErrors: number;
+  /**
+   * AI-07 E9b gate amendment: `orientationErrors` split by where the wall came from. `Named`: a model-named wall where the solver
+   * fell back to a side-on pose because no back-to-wall pose was admissible (spec E9b.1 keeps that fallback; reported, not gated).
+   * `Default`: a default-wall item (no positional field), gated at 0.
+   */
+  orientationErrorsNamed: number;
+  orientationErrorsDefault: number;
   /** Placed non-rug FLOOR items with a relation edge to another non-rug FLOOR item in the scene. */
   relatedItems: number;
   /** Mean edge gap (m) from each of them to the nearest such item; null when there is none. */
@@ -214,7 +221,8 @@ export function layoutQuality(
   // orientationErrors: a model wall (`against` / `centeredOn wall`), else a wall-hugging or bed kind standing against a wall
   // without any positional field (what E9b's default anchors). The front must face the wall's inward normal.
   let checked = 0,
-    errors = 0;
+    errors = 0,
+    namedErrors = 0;
   const normalAngle = (index: number) =>
     Math.atan2(walls[index]!.inwardNormal[0], walls[index]!.inwardNormal[1]);
   for (const item of floorItems) {
@@ -238,8 +246,10 @@ export function layoutQuality(
       candidates.every(
         (index) => angleError(item.rotationY, normalAngle(index)) > QUALITY_LIMITS.orientationRad,
       )
-    )
+    ) {
       errors++;
+      if (named !== undefined) namedErrors++;
+    }
   }
 
   // windowFrontItems: non-rug FLOOR furniture overlapping a window's height band within 0.4 m of its span (spec 3.3 `windowFront`
@@ -260,15 +270,14 @@ export function layoutQuality(
       [b[0] + n[0] * 1e-3, b[1] + n[1] * 1e-3],
       [a[0] + n[0] * 1e-3, a[1] + n[1] * 1e-3],
     ];
-    return [{ span, bottom: o.sillHeight, top: o.sillHeight + o.height }];
+    return [{ span, opening: o }];
   });
   const windowFrontItems = scene.items.filter((item) => {
     const d = products.get(item.productId);
     if (!d || !isSolidFloor(item, products)) return false;
     return windows.some(
       (w) =>
-        item.position.y + d.height > w.bottom + 1e-6 &&
-        item.position.y < w.top - 1e-6 &&
+        reachesWindow(item.position.y, d.height, w.opening) &&
         polygonDistance(shapeOf(item), w.span) <= QUALITY_LIMITS.windowFrontM,
     );
   }).length;
@@ -288,6 +297,8 @@ export function layoutQuality(
     ),
     orientationChecked: checked,
     orientationErrors: errors,
+    orientationErrorsNamed: namedErrors,
+    orientationErrorsDefault: errors - namedErrors,
     relatedItems: gaps.length,
     nearestRelatedGapM: gaps.length ? r4(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null,
     walkwayWidthM,

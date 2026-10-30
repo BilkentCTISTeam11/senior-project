@@ -3,7 +3,7 @@
 Working-tree solver with E9b against the captured E8 solver on the frozen E9a corpus ($0, no Haiku). Command:
 `pnpm exec tsx test/live/eval/layout-replay.ts e9c0-ta e9c0-tb e9c0-v e9c0-hs --gate --out <dir>` (gate passed, exit 0), and the same
 over the core runs (`e9c0-ta e9c0-tb e9c0-v`, 398 inputs) and the hard suite (`e9c0-hs`, 99 inputs) separately. Two full replays
-gave identical results (solver dist sha256 `96cb03201c6f1db5`). Baseline = captured E8 result; E8 solve times on this machine come
+gave identical results (solver dist sha256 `efc421bdba0ab210`, after the review fixes of `AI-07-E9b-review.md`: findings 1, 2, 3, 7 in code; 5, 6, 8 here). Baseline = captured E8 result; E8 solve times on this machine come
 from a replay of the unchanged solver at `efb380df` (the "baseline" ms column of the report below is the capture pipeline's).
 
 ## Before / after
@@ -14,7 +14,9 @@ from a replay of the unchanged solver at `efb380df` (the "baseline" ms column of
 | floating items / placed non-rug FLOOR | 57 / 1682 | 33 / 1673 (-42%) | 39 / 511 | 24 / 512 (-38%) | 96 / 2193 | 57 / 2185 |
 | orientationErrors | 0.565 | 0.188 | 0.374 | 0.081 | 0.527 | 0.167 |
 | orientation errors / checked | 225 / 839 | 75 / 829 | 37 / 172 | 8 / 173 | 262 / 1011 | 83 / 1002 |
-| nearestRelatedGapM | 0.359 | 0.357 (paired +0.003) | 0.485 | 0.380 | 0.381 | 0.361 |
+| orientationErrorsDefault (gated, = 0) | 0.000 | **0.000** | 0.000 | **0.000** | 0.000 | **0.000** |
+| orientationErrorsNamed (side-on fallbacks, reported) | 0.565 | 0.188 | 0.374 | 0.081 | 0.527 | 0.167 |
+| nearestRelatedGapM | 0.359 | 0.357 (paired +0.003) | 0.485 | 0.381 | 0.381 | 0.361 |
 | walkwayWidthM | 0.810 | 0.822 | 0.819 | 0.821 | 0.812 | 0.822 |
 | densityRatio | 0.224 | 0.219 | 0.174 | 0.176 | 0.214 | 0.211 |
 | windowFrontItems | 0.098 | 0.075 | 0.172 | 0.131 | 0.113 | 0.087 |
@@ -22,30 +24,64 @@ from a replay of the unchanged solver at `efb380df` (the "baseline" ms column of
 | NO_FIT / SEARCH_LIMIT | 34 / 0 | 23 / 0 | 13 / 0 | 9 / 0 | 47 / 0 | 32 / 0 |
 | WALKWAY_BLOCKED / DEPENDENCY_UNPLACED | 44 / 42 | 52 / 47 | 19 / 10 | 18 / 10 | 63 / 52 | 70 / 57 |
 | curtain unplaced | NO_FIT 22 | NO_FIT 11 | NO_FIT 6 | NO_FIT 2 | NO_FIT 28 | NO_FIT 13 |
-| solve ms p50 / p95 / max (same machine) | 11 / 43 / 93 | 10 / 36 / 76 | 13 / 111 / 226 | 14 / 98 / 197 | | 10 / 50 / 197 |
-| search cost mean / max | 3671 / 46019 | 2950 / 30004 | 7744 / 94960 | 6526 / 86470 | 4483 / 94960 | 3663 / 86470 |
+| solve ms p50 / p95 / max (same machine) | 11 / 43 / 93 | 10 / 35 / 74 | 13 / 111 / 226 | 12 / 96 / 193 | | 10 / 49 / 201 |
+| search cost mean / max | 3671 / 46019 | 2952 / 30004 | 7744 / 94960 | 6522 / 86470 | 4483 / 94960 | 3663 / 86470 |
 
 ## Acceptance (spec 6.2)
 
 | criterion | result |
 | --- | --- |
 | two replays byte-identical, validator ok and reachable | met: 497/497 deterministic, unshippable 2 = 2 (the same two INVALID_INPUT relation cells), 0 regressed |
-| orientationErrors = 0 | **not met**: 0.167 per input (83 items). Every remaining error is the spec's side-on fallback on a named wall with no admissible back-to-wall pose: a replay without the fallback gives 0 errors but 83 fewer placed items (NO_FIT 47 -> 108), which breaks the placed and NO_FIT gates. 49 of the 83 are a separately requested headboard (`yatak-basligi`) `against` the bed's wall while the bed stands flush there (owner decision 6); then nightstands 11, beds 9, others 14 |
-| floatingRatio down >= 30% relative | met on the whole corpus (-32%) and on core (-36%); **hard suite -24%** (floating items -38%). The remaining hard-suite floaters are items with no usable relation (zone only, bare, or `centeredOn` a zone away from their sofa), which is E9c's group-default territory |
+| orientationErrors = 0, **amended** (see below) | met as amended: 0 on default-wall items in every split. 83 items (0.167 per input) remain on model-named walls, all side-on fallbacks where no back-to-wall pose is admissible: a replay without the fallback gives 0 errors but placed 2992 -> 2909 (86 fewer than the E9b arm's 2995) and NO_FIT 47 -> 108, which breaks the placed and NO_FIT gates. 49 of the 83 are a separately requested headboard (`yatak-basligi`) `against` the bed's wall while the bed stands flush there (owner decision 6); then nightstands 11, beds 9, others 14 |
+| floatingRatio down >= 30% relative | met on the whole corpus (-32%) and on core (-36%); **hard suite -24%** (floating items -38%). Of the 24 remaining hard-suite floaters, 16 have only a `zone`, `centeredOn` a zone, or no relation (E9c group defaults); 4 are `facing` + `zone` items whose target lies outside their zone (the explicit zone wins, correctly); 3 are `beside` + `zone`; 1 is a bookcase `against` + `zone` pushed off the wall by a window sill |
 | curtain unplaced not up | met: NO_FIT 28 -> 13 |
 | placed count down <= 2% | met: +3 overall (core -2, hard +5) |
 | NO_FIT / SEARCH_LIMIT not up > 1 pp | met: NO_FIT down 15, SEARCH_LIMIT 0 -> 0 |
 | solve time p95 <= 1.5x E8, every input < 2 s | met: p95 36 vs 43 ms (core), 98 vs 111 ms (hard), max 197 ms |
 | no other regression (S2 tolerances) | metrics within tolerance. Unplaced reasons: WALKWAY_BLOCKED +7 and DEPENDENCY_UNPLACED +5 (rugs/side tables of those items). Inspected: small rooms (3.4 x 3.1 m) where a bed now stands head to the wall or a sofa back to the wall instead of side-on, so the next sofa or wardrobe no longer leaves a 0.6 m walkway; honest infeasibility, not a search failure |
 
+## Gate amendment (orientation)
+
+Spec 6.2 reads "E9b `orientationErrors` = 0". Recorded amendment, from the independent review (finding 5): the gate is
+**`orientationErrorsDefault` = 0** (items the solver anchors by default); named-wall side-on fallbacks are reported separately as
+**`orientationErrorsNamed`** and not gated, because the spec's own rule E9b.1 keeps that fallback and removing it breaks the placed
+and NO_FIT gates. `layoutQuality` now returns both counts (`orientationErrors` = their sum), and the eval report and replay list
+them as metrics, so E9c/E9d keep a clean `= 0` gate. The headboard cases stay visible until owner decision 6.
+
+## Cells losing two or more items (track for E9e, review finding 6)
+
+In each case the E8 solver placed the items by turning a named-wall item side-on; E9b puts it back to the wall and the room
+(mostly the 3.4 x 3.1 m templates) then has no 0.6 m walkway or no fit left for the next item. Honest infeasibility, to be handled
+by E9e (density cap, honest drop) rather than by breaking explicit intent.
+
+| cell | run | brief | room | placed E8 -> E9b | unplaced E8 | unplaced E9b |
+| --- | --- | --- | --- | --- | --- | --- |
+| a90bfb8163b8 | e9c0-ta | b09 | home-office | 5 -> 3 | - | DEPENDENCY_UNPLACED:1 NO_FIT:1 |
+| 50c7a8b9b336 | e9c0-tb | b14 | home-office | 4 -> 2 | - | DEPENDENCY_UNPLACED:1 WALKWAY_BLOCKED:1 |
+| 5b0d146663cd | e9c0-tb | b14 | bedroom-small | 4 -> 2 | - | DEPENDENCY_UNPLACED:1 WALKWAY_BLOCKED:1 |
+| a8ce4d255003 | e9c0-tb | b14 | home-office | 5 -> 2 | - | DEPENDENCY_UNPLACED:2 WALKWAY_BLOCKED:1 |
+| c76561d19ad1 | e9c0-tb | b14 | bedroom-small | 4 -> 2 | - | DEPENDENCY_UNPLACED:1 WALKWAY_BLOCKED:1 |
+| ad801e069e51 | e9c0-hs | c31 | c31-misafir-ofis-karma | 6 -> 4 | NO_FIT:1 | DEPENDENCY_UNPLACED:1 WALKWAY_BLOCKED:2 |
+
+## Review fixes in this revision
+
+- Finding 1: when several seats face one free TV unit, the largest seat footprint (then the smaller id) gets it, whatever the
+  order of `relations.items` (test permutes the relations).
+- Finding 2: a seat facing a TV unit the model placed gets a 2.0 m edge gap (inside the 1.5-3.5 m viewing band), not the 1 m
+  generic front rule.
+- Finding 3: a broken model field weighs 2 in `violation`, a missed code default 1; a wall default only samples wall positions
+  inside its model zone, so an explicit zone always wins.
+- Finding 7: one height predicate (`reachesWindow`) for window-span sampling, `windowFront` and `windowFrontItems`.
+- Finding 4 (optional, stalled rounds release every order edge) is not changed.
+
 The full replay report over all four runs follows.
 
 # AI-07 layout replay over e9c0-ta, e9c0-tb, e9c0-v, e9c0-hs
 
-solver dist /Users/ulasctmac/projects/keyif-ai/packages/scene-engine/dist/index.cjs sha256 96cb03201c6f1db5
+solver dist /Users/ulasctmac/projects/keyif-ai/packages/scene-engine/dist/index.cjs sha256 efc421bdba0ab210
 inputs 497, orphans ignored 0, missing captures 0
 unshippable arms (validator not ok, unreachable opening or over the band): baseline 2, candidate 2, regressed 0
-reproduced byte for byte 60/497, deterministic 497/497, items moved > 0.5 m 569
+reproduced byte for byte 60/497, deterministic 497/497, items moved > 0.5 m 573
 
 ## Metrics (baseline = captured solve, candidate = working tree)
 
@@ -53,7 +89,9 @@ reproduced byte for byte 60/497, deterministic 497/497, items moved > 0.5 m 569
 | --- | --- | --- | --- | --- | --- | --- |
 | floatingRatio | 491 | 0.047 | 491 | 0.032 | 491 | -0.0152 |
 | orientationErrors | 497 | 0.527 | 497 | 0.167 | 497 | -0.3602 |
-| nearestRelatedGapM | 448 | 0.381 | 444 | 0.361 | 443 | -0.0125 |
+| orientationErrorsDefault | 497 | 0.000 | 497 | 0.000 | 497 | 0.0000 |
+| orientationErrorsNamed | 497 | 0.527 | 497 | 0.167 | 497 | -0.3602 |
+| nearestRelatedGapM | 448 | 0.381 | 444 | 0.361 | 443 | -0.0122 |
 | walkwayWidthM | 497 | 0.812 | 497 | 0.822 | 497 | 0.0099 |
 | densityRatio | 497 | 0.214 | 497 | 0.211 | 497 | -0.0032 |
 | windowFrontItems | 497 | 0.113 | 497 | 0.087 | 497 | -0.0262 |
@@ -65,7 +103,7 @@ reproduced byte for byte 60/497, deterministic 497/497, items moved > 0.5 m 569
 | placed | 2992 | 2995 |
 | unplaced reasons | DEPENDENCY_UNPLACED:52 INVALID_RELATION:10 NO_FIT:47 NO_SUPPORT:2 WALKWAY_BLOCKED:63 | DEPENDENCY_UNPLACED:57 INVALID_RELATION:10 NO_FIT:32 NO_SUPPORT:2 WALKWAY_BLOCKED:70 |
 | curtain unplaced reasons | INVALID_RELATION:2 NO_FIT:28 | INVALID_RELATION:2 NO_FIT:13 |
-| solve ms p50 / p95 / max | 39 / 155 / 470 | 10 / 50 / 197 |
+| solve ms p50 / p95 / max | 39 / 155 / 470 | 10 / 49 / 201 |
 | search cost mean / max | 4483 / 94960 | 3663 / 86470 |
 | validations mean / max | 93 / 961 | 79 / 891 |
 
@@ -216,7 +254,7 @@ the 1.5x gate, take baseline times from a replay at the capture commit on the sa
 | 2a1e34751561 | b13 | studio | train | NO | yes | COMPLETE / COMPLETE | 4/4 | - | - | - / - | 0 | 931/931 |
 | 2a25fe917440 | b20 | bedroom-large | train | NO | yes | COMPLETE / COMPLETE | 8/8 | - | - | - / - | 2 | 6437/5909 |
 | 2e49719c4c8d | b20 | bedroom-small | train | NO | yes | PARTIAL / PARTIAL | 3/4 | DEPENDENCY_UNPLACED:2 NO_FIT:1 WALKWAY_BLOCKED:2 | DEPENDENCY_UNPLACED:2 WALKWAY_BLOCKED:2 | NO_FIT:1 / - | 1 | 3728/2622 |
-| 2fb1318e6ee6 | b24 | bedroom-small | train | NO | yes | PARTIAL / PARTIAL | 4/4 | WALKWAY_BLOCKED:2 | WALKWAY_BLOCKED:2 | - / - | 1 | 7387/3720 |
+| 2fb1318e6ee6 | b24 | bedroom-small | train | NO | yes | PARTIAL / PARTIAL | 4/4 | WALKWAY_BLOCKED:2 | WALKWAY_BLOCKED:2 | - / - | 1 | 7387/4240 |
 | 311b687e6cbe | b13 | bedroom-large | train | NO | yes | COMPLETE / COMPLETE | 4/4 | - | - | - / - | 0 | 688/688 |
 | 3120d4716fee | b24 | bedroom-large | train | NO | yes | COMPLETE / COMPLETE | 6/6 | - | - | - / - | 1 | 4133/3728 |
 | 314b32f3903d | b23 | studio | train | NO | yes | COMPLETE / COMPLETE | 10/10 | - | - | - / - | 1 | 14818/14014 |
@@ -512,7 +550,7 @@ the 1.5x gate, take baseline times from a replay at the capture commit on the sa
 | ec636f41dd97 | c15 | c15-cok-esya-salon | hard | NO | yes | COMPLETE / COMPLETE | 9/9 | - | - | - / - | 1 | 5672/5180 |
 | eedf35d050c2 | c19 | c19-cm-birim | hard | NO | yes | PARTIAL / COMPLETE | 8/9 | NO_FIT:1 | - | NO_FIT:1 / - | 0 | 4075/4400 |
 | f1728b93056e | c20 | c20-cok-buyuk-salon | hard | NO | yes | COMPLETE / COMPLETE | 15/15 | - | - | - / - | 0 | 27092/27092 |
-| f551f73bf788 | c32 | c32-en-many-items | hard | NO | yes | COMPLETE / COMPLETE | 14/14 | - | - | - / - | 1 | 32629/23909 |
+| f551f73bf788 | c32 | c32-en-many-items | hard | NO | yes | COMPLETE / COMPLETE | 14/14 | - | - | - / - | 5 | 32629/23441 |
 | f6fcd5638dac | c06 | c06-cocuk-ranza | hard | NO | yes | PARTIAL / COMPLETE | 7/9 | DEPENDENCY_UNPLACED:1 WALKWAY_BLOCKED:1 | - | - / - | 2 | 7658/4471 |
 | fc1689f8e722 | c28 | c28-aykiri-renk | hard | NO | yes | COMPLETE / COMPLETE | 5/5 | - | - | - / - | 0 | 675/630 |
 

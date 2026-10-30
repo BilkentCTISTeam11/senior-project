@@ -15,7 +15,13 @@ import { reprojectWallItems } from '../wallReproject';
 import { effectiveRelations } from './effective';
 import { layoutQuality } from './quality';
 import { LayoutRelationsSchema } from './relations';
-import { backToSomeWall, candidateScore, wallFit, windowFrontArea } from './scoring';
+import {
+  backToSomeWall,
+  candidateScore,
+  EXPLICIT_VIOLATION_WEIGHT,
+  wallFit,
+  windowFrontArea,
+} from './scoring';
 import { solveLayout } from './solve';
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
 
@@ -154,7 +160,7 @@ describe('E9b.1: against means back to the wall', () => {
     const backScore = score(back, 0);
     const sideScore = score(side, 0.15);
     expect(backScore[1]).toBe(0);
-    expect(sideScore[1]).toBe(1);
+    expect(sideScore[1]).toBe(EXPLICIT_VIOLATION_WEIGHT);
     expect(backScore.length).toBe(9);
     const result = solveTwice(input);
     expect(result.status).toBe('COMPLETE');
@@ -636,4 +642,147 @@ describe('E9b on anonymised corpus inputs (spec 7 fixtures: c16, c35, c19, c01, 
       expect(quality.orientationErrors).toBeLessThanOrEqual(orientation);
     },
   );
+});
+
+describe('E9b review fixes', () => {
+  const sofaDims = dims('sofa', { width: 2.0, depth: 0.9, height: 0.8, categorySlug: 'kanepe' });
+  const armDims = dims('arm', { width: 0.7, depth: 0.85, height: 0.8, categorySlug: 'berjer' });
+  const tvDims = dims('tv', { width: 1.6, depth: 0.45, height: 0.5, categorySlug: 'tv-unitesi' });
+
+  it('finding 1: with two seats facing one free TV unit, the larger seat wins in every relation order', () => {
+    const room = roomOf(5, 6);
+    const products = new Map([
+      ['sofa', sofaDims],
+      ['arm', armDims],
+      ['tv', tvDims],
+    ]);
+    const items = [
+      { item: 'sofa', against: { wallIndex: 3 }, facing: 'tv' },
+      { item: 'arm', against: { wallIndex: 0 }, facing: 'tv' },
+      { item: 'tv' },
+    ];
+    const orders = [
+      [0, 1, 2],
+      [1, 0, 2],
+      [2, 1, 0],
+      [1, 2, 0],
+    ];
+    const results = orders.map((order) => {
+      const input: LayoutInput = {
+        room,
+        scene: emptyScene('e9b'),
+        products,
+        fixtures: new Map(),
+        requests: [request('sofa'), request('arm'), request('tv')],
+        relations: { items: order.map((k) => items[k]!) },
+      };
+      expect(
+        effectiveRelations(input, LayoutRelationsSchema.parse(input.relations)).get('tv')!.pair,
+      ).toMatchObject({
+        rule: 'focal',
+        target: 'sofa',
+      });
+      return solveTwice(input);
+    });
+    const tv = (r: LayoutResult) => JSON.stringify(at(r, 'tv'));
+    for (const r of results) expect(tv(r)).toBe(tv(results[0]!));
+    // The TV stands on the wall the sofa (back to wall 3, x = 0) faces: wall 1, x = 5.
+    expect(at(results[0]!, 'tv').position.x).toBeCloseTo(5 - 0.225, 2);
+  });
+
+  it('finding 2: an armchair facing a TV unit the model put on a wall sits 1.5-3.5 m from it', () => {
+    const room = roomOf(5, 5);
+    const products = new Map([
+      ['arm', armDims],
+      ['tv', tvDims],
+    ]);
+    const result = solveTwice({
+      room,
+      scene: emptyScene('e9b'),
+      products,
+      fixtures: new Map(),
+      requests: [request('tv'), request('arm')],
+      relations: {
+        items: [
+          { item: 'tv', against: { wallIndex: 1 } },
+          { item: 'arm', facing: 'tv' },
+        ],
+      },
+    });
+    expect(result.status).toBe('COMPLETE');
+    const gap = gapBetween(result, products, room, 'arm', 'tv');
+    expect(gap).toBeGreaterThanOrEqual(1.5);
+    expect(gap).toBeLessThanOrEqual(3.5);
+  });
+
+  it('finding 3: a broken model zone outweighs a missed wall default', () => {
+    // A bare wardrobe whose model zone is the middle of the room: the free-floor pose inside the zone (default missed) must beat
+    // any back-to-wall pose outside it (zone broken).
+    const room = roomOf(6, 6);
+    const wardrobe = dims('wardrobe', {
+      width: 1.2,
+      depth: 0.6,
+      height: 2.0,
+      categorySlug: 'gardirop',
+    });
+    const result = solveTwice({
+      room,
+      scene: emptyScene('e9b'),
+      products: new Map([['wardrobe', wardrobe]]),
+      fixtures: new Map(),
+      requests: [request('wardrobe')],
+      relations: {
+        items: [{ item: 'wardrobe', zone: 'mid' }],
+        zones: [
+          {
+            id: 'mid',
+            polygon: [
+              [2, 2],
+              [4, 2],
+              [4, 4],
+              [2, 4],
+            ],
+          },
+        ],
+      },
+    });
+    const placed = at(result, 'wardrobe');
+    expect(placed.position.x).toBeGreaterThan(2);
+    expect(placed.position.x).toBeLessThan(4);
+    expect(placed.position.z).toBeGreaterThan(2);
+    expect(placed.position.z).toBeLessThan(4);
+    expect(backToSomeWall(placed, wardrobe, room.floorPolygon)).toBe(false);
+  });
+
+  it('gate amendment: orientation errors are split into named-wall fallbacks and default-wall items', () => {
+    const room = roomOf(4, 4);
+    const shelf = dims('shelf', { width: 1.2, depth: 0.4, height: 1.8, categorySlug: 'kitaplik' });
+    const side = placedItem('shelf', {
+      position: { x: 4 - 0.6, y: 0, z: 2 },
+      rotationY: 0,
+      origin: 'AI',
+    });
+    const named = layoutQuality(
+      {
+        room,
+        products: new Map([['shelf', shelf]]),
+        relations: { items: [{ item: 'shelf', against: { wallIndex: 1 } }] },
+      },
+      { scene: { ...emptyScene('e9b'), items: [side] }, placed: [side] },
+    );
+    expect(named).toMatchObject({
+      orientationErrors: 1,
+      orientationErrorsNamed: 1,
+      orientationErrorsDefault: 0,
+    });
+    const bare = layoutQuality(
+      { room, products: new Map([['shelf', shelf]]), relations: { items: [{ item: 'shelf' }] } },
+      { scene: { ...emptyScene('e9b'), items: [side] }, placed: [side] },
+    );
+    expect(bare).toMatchObject({
+      orientationErrors: 1,
+      orientationErrorsNamed: 0,
+      orientationErrorsDefault: 1,
+    });
+  });
 });

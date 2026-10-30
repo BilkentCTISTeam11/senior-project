@@ -68,6 +68,8 @@ export function relationCentre(
 /** AI-07 E9b (spec 3.3): a wall-anchored item counts as flush within this gap and as back to the wall within this angle. */
 export const WALL_FLUSH_M = 0.02;
 export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;
+/** A broken model field outweighs any number of missed code defaults (an item has at most one default: its wall). */
+export const EXPLICIT_VIOLATION_WEIGHT = 2;
 /** Depth of the strip in front of a window span that `windowFront` measures (metres). */
 export const WINDOW_FRONT_M = 0.4;
 
@@ -129,6 +131,20 @@ function clipHalfPlane(points: readonly Vec2[], a: number, b: number, c: number)
 }
 
 /**
+ * Whether an item standing at `baseY` with `height` overlaps a window's height band (above the sill, below the head). The one
+ * test shared by window-span sampling, `windowFront` and the `windowFrontItems` metric (review finding 7).
+ */
+export function reachesWindow(
+  baseY: number,
+  height: number,
+  opening: { sillHeight: number; height: number },
+): boolean {
+  return (
+    baseY + height > opening.sillHeight + 1e-6 && baseY < opening.sillHeight + opening.height - 1e-6
+  );
+}
+
+/**
  * `windowFront` (spec 3.3): m² of a non-rug FLOOR item's footprint within `WINDOW_FRONT_M` of a window span, for an item whose
  * height reaches the window (taller than the sill). Rounded to 0.01 m² so float noise never decides a ranking.
  */
@@ -141,11 +157,7 @@ export function windowFrontArea(input: LayoutInput, item: PlacedItem, dims: Prod
   for (const o of input.room.openings) {
     const wall = walls[o.wallIndex];
     if (o.type !== 'WINDOW' || !wall) continue;
-    if (!(
-      item.position.y + dims.height > o.sillHeight + 1e-6 &&
-      item.position.y < o.sillHeight + o.height - 1e-6
-    ))
-      continue;
+    if (!reachesWindow(item.position.y, dims.height, o)) continue;
     // Wall frame: t along the wall, s into the room.
     let local: Vec2[] = corners.map(([x, z]) => {
       const dx = x - wall.start[0],
@@ -166,8 +178,10 @@ export function windowFrontArea(input: LayoutInput, item: PlacedItem, dims: Prod
 
 /**
  * The single score vector (spec 3.3): `[hard, violation, intrusion, windowFront, comfort, residual, facing, clearance, sample]`,
- * compared lexicographically. `violation` counts broken explicit intent (outside a named zone; not flush to a named or default
- * wall; back not to that wall) and ranks before every code preference. `intrusion` and `comfort` are 0 until E9d.
+ * compared lexicographically. `violation` counts broken intent (outside a named zone; not flush to a named or default wall;
+ * back not to that wall) and ranks before every code preference. A broken model field weighs `EXPLICIT_VIOLATION_WEIGHT`, a missed
+ * code default 1, so an explicit relation always beats a default (spec 3.4, R8; review finding 3). `intrusion` and `comfort`
+ * are 0 until E9d.
  */
 export function candidateScore(
   input: LayoutInput,
@@ -184,7 +198,8 @@ export function candidateScore(
   // The room's bbox diagonal (review S11): `floorPolygon[0]`-`[2]` is a short edge in some L/T rooms.
   const scale = Math.max(1, Math.hypot(box.maxX - box.minX, box.maxZ - box.minZ));
   const distance = (p: Vec2) => Math.hypot(item.position.x - p[0], item.position.z - p[1]) / scale;
-  let violation = 0;
+  let explicit = 0,
+    missedDefault = 0;
   let residual = 0;
   const centre = relationCentre(input, scene, r, relations);
   if (centre) residual += distance(centre);
@@ -197,14 +212,14 @@ export function candidateScore(
     if (r.against) residual += Math.abs(fit.gap) / scale;
     if (r.centeredOn?.type === 'wall') residual += Math.abs(fit.along - wall.length / 2) / scale;
     if (item.anchor === 'FLOOR') {
-      if (Math.abs(fit.gap) > WALL_FLUSH_M) violation++;
-      if (fit.angle > WALL_ANGLE_RAD) violation++;
+      if (Math.abs(fit.gap) > WALL_FLUSH_M) explicit++;
+      if (fit.angle > WALL_ANGLE_RAD) explicit++;
     }
   } else if (r.wallDefault && item.anchor === 'FLOOR' && !backToSomeWall(item, dims, polygon))
-    violation++;
+    missedDefault++;
   const zone = relations.zones.find((z) => z.id === r.zone);
   if (zone && !pointInPolygon([item.position.x, item.position.z], zone.polygon)) {
-    violation++;
+    explicit++;
     residual += distance(polygonCentre(zone.polygon));
   }
   if (r.under) {
@@ -230,7 +245,7 @@ export function candidateScore(
   const nearest = Math.min(0.15, ...(clearance?.neighbours.map((n) => n.distance) ?? []));
   return [
     0,
-    violation,
+    explicit * EXPLICIT_VIOLATION_WEIGHT + missedDefault,
     0,
     windowFrontArea(input, item, dims),
     0,

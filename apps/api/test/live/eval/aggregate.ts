@@ -132,8 +132,11 @@ export interface Aggregates {
   layout: LayoutAggregates;
 }
 
-/** AI-07 E9a: the `layoutQuality` metrics aggregated and paired (spec 6.1); `orientationErrors` and `windowFrontItems` are counts. */
-export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'nearestRelatedGapM', 'walkwayWidthM', 'densityRatio', 'windowFrontItems'] as const;
+/**
+ * AI-07 E9a: the `layoutQuality` metrics aggregated and paired (spec 6.1); `orientationErrors` and `windowFrontItems` are counts.
+ * E9b adds the default/named split of `orientationErrors` (cells captured before it lack the fields and are skipped).
+ */
+export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'orientationErrorsDefault', 'orientationErrorsNamed', 'nearestRelatedGapM', 'walkwayWidthM', 'densityRatio', 'windowFrontItems'] as const;
 export type LayoutMetric = (typeof LAYOUT_METRICS)[number];
 
 export interface LayoutAggregates {
@@ -150,9 +153,9 @@ export interface LayoutAggregates {
 }
 
 /** Mean of each metric over the given qualities, skipping nulls (shared by the report and `layout-replay.ts`). */
-export function layoutMetricMeans(qualities: readonly { [K in LayoutMetric]: number | null }[]): Record<LayoutMetric, { n: number; mean: number }> {
+export function layoutMetricMeans(qualities: readonly { [K in LayoutMetric]?: number | null }[]): Record<LayoutMetric, { n: number; mean: number }> {
   return Object.fromEntries(LAYOUT_METRICS.map((m) => {
-    const values = qualities.map((q) => q[m]).filter((v): v is number => v !== null);
+    const values = qualities.map((q) => q[m]).filter((v): v is number => typeof v === 'number');
     return [m, { n: values.length, mean: mean(values) }];
   })) as Record<LayoutMetric, { n: number; mean: number }>;
 }
@@ -190,7 +193,7 @@ export function compareLayout(label: string, runId: string, baseline: readonly C
   return LAYOUT_METRICS.map((metric) => {
     const deltas = pairs.flatMap((p) => {
       const x = p.base[metric], y = p.cand[metric];
-      return x === null || y === null ? [] : [y - x];
+      return typeof x !== 'number' || typeof y !== 'number' ? [] : [y - x];
     });
     return { label, runId, metric, delta: bootstrapMean(deltas) };
   });

@@ -8,7 +8,7 @@ import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
-import { angleError, besidePoint } from './scoring';
+import { angleError, besidePoint, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf } from '../validation';
@@ -445,7 +445,11 @@ function* generate(
      * Samples along one wall, split into clear positions and positions in front of a window span (only for a FLOOR item that
      * reaches a window's sill; spec 5 E9b.3: those rank last, after the clear positions of every wall).
      */
-    const samplesOn = (wall: WallSegment, alongExtent: number): [number[], number[]] => {
+    const samplesOn = (
+      wall: WallSegment,
+      alongExtent: number,
+      normalExtent: number,
+    ): [number[], number[]] => {
       const free = findFreeOffsetOnWall(
         input.room.openings.filter((o) => o.wallIndex === wall.index),
         wall.length,
@@ -458,17 +462,34 @@ function* generate(
         ...wallSamples(wall, alongExtent, projected),
       ];
       if (request.anchor !== 'FLOOR') return [all, []];
+      // A wall default never trades a model zone for a wall (review finding 3): only wall positions inside the zone.
+      const zonePolygon = wallDefault
+        ? relations.zones.find((entry) => entry.id === relation.zone)?.polygon
+        : undefined;
+      const mountPoint = (along: number) =>
+        wallMountPoint(wall, along, { width: alongExtent * 2, depth: normalExtent * 2 });
+      const inZone = (along: number) => {
+        if (!zonePolygon) return true;
+        const point = mountPoint(along);
+        return pointInPolygon([point.x, point.z], zonePolygon);
+      };
       const windows = input.room.openings.filter(
-        (o) =>
-          o.type === 'WINDOW' && o.wallIndex === wall.index && dims.height > o.sillHeight + 1e-6,
+        (o) => o.type === 'WINDOW' && o.wallIndex === wall.index,
       );
-      const inFront = (along: number) =>
-        windows.some(
+      const inFront = (along: number) => {
+        const covering = windows.filter(
           (o) =>
             along + alongExtent > o.offset + 1e-6 &&
             along - alongExtent < o.offset + o.width - 1e-6,
         );
-      return [all.filter((a) => !inFront(a)), all.filter(inFront)];
+        if (!covering.length) return false;
+        // The same height test as `windowFront`, at the floor elevation of this sample.
+        const point = mountPoint(along);
+        const y = floorElevationAt(input.room, point.x, point.z);
+        return covering.some((o) => reachesWindow(y, dims.height, o));
+      };
+      const kept = all.filter(inZone);
+      return [kept.filter((a) => !inFront(a)), kept.filter(inFront)];
     };
     // Rule E9b.1: every wall with the back to it first; the other angles of a named wall only as a fallback. A wall default
     // goes on to the free floor instead of turning side-on.
@@ -495,7 +516,13 @@ function* generate(
           // With several walls to choose from, one that is shorter than the item cannot host it.
           if (wallIndex === undefined && wall.length + 1e-6 < alongExtent * 2) return [];
           return [
-            { wall, probe, normalExtent, alongExtent, samples: samplesOn(wall, alongExtent) },
+            {
+              wall,
+              probe,
+              normalExtent,
+              alongExtent,
+              samples: samplesOn(wall, alongExtent, normalExtent),
+            },
           ];
         });
       });
