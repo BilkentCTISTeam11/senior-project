@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { JwtService } from '@nestjs/jwt';
 import { emptyScene, SceneDocumentSchema } from '@keyif/scene-schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '../src/auth/password';
@@ -15,6 +16,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
   const stamp = unique('cv3b');
   const started = new Date();
   const emails: string[] = [];
+  const categoryIds: string[] = [];
   let t: TestApp;
   let admin: string;
   let leafId: string;
@@ -25,6 +27,8 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
   let templateId: string;
   let templateSlug: string;
   let templateName: string;
+  let hiddenCategoryId: string;
+  let editor: string;
 
   const api = '/api/v1';
   const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -59,6 +63,12 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
     return loginAs(t, email, 'password123');
   }
 
+  /** Renames the leaf's display name and back (allowed: only slug, parent, status and the rule are fixed). */
+  async function c0(token: string, name: string) {
+    await t.http().patch(`${api}/admin/categories/${leafId}`).set(bearer(token)).send({ name: `Mutfak Modülü ${stamp}` }).expect(200);
+    await t.http().patch(`${api}/admin/categories/${leafId}`).set(bearer(token)).send({ name }).expect(200);
+  }
+
   async function approvedVendor(label: string) {
     const v = await registerVendor(t, `CV3 ${stamp} ${label}`);
     emails.push(v.email);
@@ -76,6 +86,9 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
     leafId = leaf.id;
     kitchenRootId = leaf.parentId!;
     ovenLeafId = (await t.prisma.category.findUniqueOrThrow({ where: { slug: 'firin' } })).id;
+    const hidden = await t.prisma.category.create({ data: { name: `Gizli ${stamp}`, slug: `gizli-${stamp}`, depth: 0, status: 'HIDDEN' } });
+    categoryIds.push(hidden.id);
+    hiddenCategoryId = hidden.id;
   });
 
   afterAll(async () => {
@@ -83,6 +96,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
     try {
       await purgePlatformOwner();
       await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
+      await t.prisma.category.deleteMany({ where: { id: { in: categoryIds } } });
       expect(await t.prisma.platformVendor.count()).toBe(0);
     } finally {
       await t.close();
@@ -91,7 +105,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
 
   describe('admin authoring API', () => {
     it('is reserved to the catalogue area: CONTENT_EDITOR and end users 403, ANALYST read-only, MODERATOR and VENDOR_OPS write', async () => {
-      const editor = await staff('CONTENT_EDITOR');
+      editor = await staff('CONTENT_EDITOR');
       const analyst = await staff('ANALYST');
       const user = await registerUser(t);
       emails.push(user.email);
@@ -101,6 +115,27 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       await t.http().get(`${api}/admin/config-lines`).set(bearer(analyst)).expect(200);
       await t.http().post(`${api}/admin/config-lines`).set(bearer(analyst)).send({ slug: `x-${stamp}`, name: 'X', kind: 'KITCHEN' }).expect(403);
       expect(await t.prisma.platformVendor.count()).toBe(0);
+    });
+
+    it('reserves the platform identity before it exists: no `.invalid` sign-up or invite, no reserved store slug (review S2)', async () => {
+      const squat = await t.http().post(`${api}/auth/register`).send({ name: 'Squat', email: PLATFORM_LINE_OWNER.email, password: 'password123', privacyConsent: true }).expect(400);
+      expect(squat.body.code).toBe('EMAIL_RESERVED');
+      const v = { name: 'Squat', password: 'password123', taxId: '1234567890', privacyConsent: true, location: { name: 'Merkez', address: 'Moda Cad. 1', city: 'İstanbul', district: 'Kadıköy', latitude: 40.98, longitude: 29.03 } };
+      expect((await t.http().post(`${api}/auth/register-vendor`).send({ ...v, email: `x-${stamp}@shop.invalid`, companyName: 'Squat Shop' }).expect(400)).body.code).toBe('EMAIL_RESERVED');
+      // A store named like the platform owner gets another slug; the fixed one stays free for the owner.
+      const email = `${stamp}-renoda@test.local`;
+      emails.push(email);
+      await t.http().post(`${api}/auth/register-vendor`).send({ ...v, email, companyName: 'Renoda Standart Seri' }).expect(201);
+      const squatter = await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email } } });
+      expect(squatter.slug).not.toBe('renoda-standart-seri');
+      expect(squatter.slug).toMatch(/^renoda-standart-seri-\d+$/);
+      // The DB reserves the slug and the address for the fixed ids too.
+      await expect(t.prisma.vendorProfile.update({ where: { id: squatter.id }, data: { slug: 'renoda-standart-seri' } })).rejects.toThrow(/vendor_profiles_platform_owner_slug_reserved|check constraint/i);
+      await expect(t.prisma.user.update({ where: { email }, data: { email: PLATFORM_LINE_OWNER.email } })).rejects.toThrow(/users_platform_owner_email_reserved|check constraint/i);
+      // Team invites refuse `.invalid` addresses (admin team and vendor team).
+      expect((await t.http().post(`${api}/admin/admins/invites`).set(bearer(admin)).send({ email: `a-${stamp}@renoda.invalid`, name: 'Squat', role: 'ANALYST' }).expect(400)).body.code).toBe('EMAIL_RESERVED');
+      const shop = await approvedVendor('team');
+      expect((await t.http().post(`${api}/vendor/team/invites`).set(bearer(shop.token)).send({ email: `b-${stamp}@renoda.invalid`, name: 'Squat' }).expect(400)).body.code).toBe('EMAIL_RESERVED');
     });
 
     it('creates the platform owner lazily and once under two concurrent first requests (SUSPENDED, unusable login)', async () => {
@@ -135,17 +170,24 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       const big = Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, labelTr: 'é'.repeat(80), labelEn: 'x'.repeat(80) }));
       await send({ options: { frontFinish: big, handle: big, carcass: big } }).expect(422);
       await send({ options: { plinth: [] } }).expect(422);
+      // Review: a body nested deeper than 64 levels is a 400 before the handler, never a 500.
+      let deep: unknown = 1;
+      for (let i = 0; i < 1000; i++) deep = { x: deep };
+      expect((await send({ options: { handle: [], deep } }).expect(400)).body.code).toBe('PAYLOAD_TOO_DEEP');
       expect((await send({ carcassDefaults: { panelT: 18 } }).expect(422)).body.code).toBe('CONFIG_CARCASS_INVALID');
     });
 
-    it('PATCH: add or hide only, compare-and-set on contentVersion (one of two racing writes wins), audited before/after', async () => {
+    it('PATCH: add, hide or relabel only, compare-and-set on contentVersion (one of two racing writes wins), audited before/after', async () => {
       const patch = (body: object) => t.http().patch(`${api}/admin/config-lines/${lineId}`).set(bearer(admin)).send(body);
       const removed = await patch({ contentVersion: 1, options: { frontFinish: [options().frontFinish[0]], handle: options().handle } }).expect(422);
       expect(removed.body.details.issues).toEqual([{ path: 'frontFinish.white-matt', code: 'removed' }]);
-      const edited = { ...options(), handle: [{ id: 'bar-steel', labelTr: 'Değişti', labelEn: 'Steel bar' }] };
+      const edited = { ...options(), handle: [{ id: 'bar-steel', labelTr: 'Çelik çubuk', labelEn: 'Steel bar', colourHex: '#888888' }] };
       expect((await patch({ contentVersion: 1, options: edited }).expect(422)).body.details.issues).toEqual([{ path: 'handle.bar-steel', code: 'changed' }]);
       await patch({ contentVersion: 1 }).expect(400);
-      const hidden = { ...options(), frontFinish: [{ ...options().frontFinish[0]!, hidden: true }, options().frontFinish[1]!, { id: 'walnut', labelTr: 'Ceviz', labelEn: 'Walnut' }] };
+      const hidden = {
+        frontFinish: [{ ...options().frontFinish[0]!, hidden: true }, options().frontFinish[1]!, { id: 'walnut', labelTr: 'Ceviz', labelEn: 'Walnut' }],
+        handle: [{ id: 'bar-steel', labelTr: 'Çelik kulp', labelEn: 'Steel bar handle' }],
+      };
       const ok = await patch({ contentVersion: 1, options: hidden, status: 'ACTIVE' }).expect(200);
       expect(ok.body).toMatchObject({ contentVersion: 2, status: 'ACTIVE' });
       expect((await patch({ contentVersion: 1, name: 'Stale' }).expect(409)).body).toMatchObject({ code: 'CONFIG_LINE_VERSION_CONFLICT', details: { contentVersion: 2 } });
@@ -153,8 +195,14 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       const audit = await t.prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'config.line.update', targetId: lineId, metadata: { path: ['contentVersion'], equals: 2 } } });
       expect(audit.metadata).toMatchObject({
         before: { status: 'DRAFT', options: { frontFinish: [{ id: 'oak' }, { id: 'white-matt' }] } },
-        after: { status: 'ACTIVE', options: { frontFinish: [{ id: 'oak', hidden: true }, { id: 'white-matt' }, { id: 'walnut' }] } },
+        after: { status: 'ACTIVE', options: { frontFinish: [{ id: 'oak', hidden: true }, { id: 'white-matt' }, { id: 'walnut' }], handle: [{ id: 'bar-steel', labelTr: 'Çelik kulp' }] } },
       });
+      // Review C10: values equal to the stored ones change nothing (no version bump, no audit row).
+      const current = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } });
+      const audits = await t.prisma.adminAuditLog.count({ where: { action: 'config.line.update', targetId: lineId } });
+      const same = await patch({ contentVersion: current.contentVersion, name: current.name, status: current.status, options: current.options, carcassDefaults: current.carcassDefaults }).expect(200);
+      expect(same.body.contentVersion).toBe(current.contentVersion);
+      expect(await t.prisma.adminAuditLog.count({ where: { action: 'config.line.update', targetId: lineId } })).toBe(audits);
     });
 
     it('validates a revision payload: schema, ranges and steps, slot categories, the default configuration, 32 kB', async () => {
@@ -174,7 +222,14 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       ]);
       expect(await issues({ payload: payload({ options: { hinge: { values: ['left', 'right'] } } }) })).toEqual(['default.options.hinge:missing-option']);
       expect(await issues({ width: 1.3 })).toEqual(['default.width:out-of-range']);
-      expect(await issues({ payload: payload({ layout: { blob: 'x'.repeat(33 * 1024) } }) })).toEqual([':too-large']);
+      // Review C8: slots never accept the reserved leaf or a HIDDEN category.
+      expect(await issues({ payload: payload({ slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: [leafId, hiddenCategoryId] }] }) })).toEqual([
+        `slots.oven.acceptsCategoryIds.${leafId}:category-reserved`, `slots.oven.acceptsCategoryIds.${hiddenCategoryId}:category-hidden`,
+      ]);
+      // `layout` is refused until 02 defines it; the 32 kB cap still holds.
+      expect(await issues({ payload: payload({ layout: { doors: [] } }) })).toEqual(['layout:invalid_type']);
+      const big = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`o${i}`, { values: Array.from({ length: 32 }, (_, j) => `${'v'.repeat(30)}${j}`), default: `${'v'.repeat(30)}0` }]));
+      expect(await issues({ payload: payload({ options: big }) })).toEqual([':too-large']);
       expect(await t.prisma.product.count({ where: { vendorId: PLATFORM_LINE_OWNER.vendorId } })).toBe(0);
     });
 
@@ -213,7 +268,19 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(after.moderatedVersion).toBe(after.contentVersion);
       const history = await t.http().get(`${api}/admin/config-templates/${templateId}/revisions`).set(bearer(admin)).expect(200);
       expect(history.body).toMatchObject({ currentRev: 3, items: [{ rev: 3 }, { rev: 2 }, { rev: 1 }] });
+      expect(history.body.items[0]).toEqual({ rev: 3, payloadVersion: 1, payload: expect.any(Object), createdById: expect.any(String), createdAt: expect.any(String) });
       expect(await t.prisma.adminAuditLog.count({ where: { action: 'config.revision.create', targetId: templateId } })).toBe(2);
+      // Review C6: a revision may move the default size; the product follows in the same transaction, still moderated.
+      const narrower = payload({ params: { ...payload().params, width: { min: 0.3, max: 0.45, step: 0.05 } } });
+      expect((await append(3, narrower).expect(422)).body.details.issues).toEqual([{ path: 'default.width', code: 'out-of-range' }]);
+      const resized = await t.http().post(`${api}/admin/config-templates/${templateId}/revisions`).set(bearer(admin)).send({ baseRev: 3, payload: narrower, width: 0.45 }).expect(201);
+      expect(resized.body).toEqual({ productId: templateId, currentRev: 4, width: 0.45, height: 0.72, depth: 0.56 });
+      const moved = await t.prisma.product.findUniqueOrThrow({ where: { id: templateId } });
+      expect(moved.width).toBe(0.45);
+      expect(moved.moderatedVersion).toBe(moved.contentVersion);
+      expect(await t.prisma.adminAuditLog.findFirst({ where: { action: 'config.revision.create', targetId: templateId, metadata: { path: ['rev'], equals: 4 } } })).toMatchObject({
+        metadata: { before: { width: 0.6 }, after: { width: 0.45 } },
+      });
       // The DB keeps every revision immutable; direct deletes are refused while the product exists.
       await expect(t.prisma.productConfigTemplateRev.deleteMany({ where: { productId: templateId } })).rejects.toThrow();
     });
@@ -235,17 +302,65 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(await t.prisma.userToken.findFirstOrThrow({ where: { userId: PLATFORM_LINE_OWNER.userId } })).toMatchObject({ usedAt: null });
     });
 
+    it('a refresh token of the platform account never rotates into a session (review S3)', async () => {
+      // Minted by hand: no API path issues one (issueTokens refuses the account).
+      const jti = randomBytes(16).toString('hex');
+      const token = await t.app.get(JwtService).signAsync({ sub: PLATFORM_LINE_OWNER.userId, jti, typ: 'refresh' }, { secret: process.env.JWT_REFRESH_SECRET!, expiresIn: 3600 });
+      await t.prisma.refreshToken.create({ data: { id: jti, userId: PLATFORM_LINE_OWNER.userId, tokenHash: sha256Hex(token), expiresAt: new Date(Date.now() + 3_600_000) } });
+      expect((await t.http().post(`${api}/auth/refresh`).send({ refreshToken: token }).expect(401)).body.code).toBe('REFRESH_INVALID');
+      expect(await t.prisma.refreshToken.count({ where: { userId: PLATFORM_LINE_OWNER.userId, revokedAt: null } })).toBe(0);
+    });
+
+    it('the admin users API leaves the platform account alone (review S6)', async () => {
+      const id = PLATFORM_LINE_OWNER.userId;
+      for (const [action, body] of [['warn', { reasonCode: 'SPAM', note: 'Test note' }], ['suspend', { reasonCode: 'SPAM', note: 'Test note' }], ['unsuspend', { note: 'Test note' }]] as const)
+        expect((await t.http().post(`${api}/admin/users/${id}/${action}`).set(bearer(admin)).send(body).expect(409)).body.code).toBe('PLATFORM_ACCOUNT_LOCKED');
+    });
+
     it('refuses vendor status moves and product decisions for the platform owner; the vendor list labels it', async () => {
       for (const action of ['approve', 'reinstate', 'suspend', 'reject', 'reopen'])
         expect((await t.http().post(`${api}/admin/vendors/${PLATFORM_LINE_OWNER.vendorId}/${action}`).set(bearer(admin)).send({ reason: 'Test reason' }).expect(409)).body.code).toBe('PLATFORM_VENDOR_LOCKED');
       for (const action of ['request-changes', 'take-down'])
         expect((await t.http().post(`${api}/admin/products/${templateId}/${action}`).set(bearer(admin)).send({ reasonCode: 'MISLEADING', note: 'Test note' }).expect(409)).body.code).toBe('PLATFORM_PRODUCT_LOCKED');
       const list = await t.http().get(`${api}/admin/vendors`).query({ q: 'Renoda Standart Seri' }).set(bearer(admin)).expect(200);
-      expect(list.body.items).toEqual([expect.objectContaining({ id: PLATFORM_LINE_OWNER.vendorId, isPlatform: true, status: 'SUSPENDED' })]);
+      // The look-alike store registered in the S2 case is listed too, as an ordinary vendor.
+      const rows = list.body.items as { id: string; isPlatform: boolean; status: string }[];
+      expect(rows.filter((r) => r.isPlatform)).toEqual([expect.objectContaining({ id: PLATFORM_LINE_OWNER.vendorId, status: 'SUSPENDED' })]);
       expect((await t.http().get(`${api}/admin/vendors/${PLATFORM_LINE_OWNER.vendorId}`).set(bearer(admin)).expect(200)).body.isPlatform).toBe(true);
       // The DB keeps it SUSPENDED whatever writes the status.
       await expect(t.prisma.vendorProfile.update({ where: { id: PLATFORM_LINE_OWNER.vendorId }, data: { status: 'APPROVED' } })).rejects.toThrow(/platform_vendor_suspended|SUSPENDED/);
       expect((await t.prisma.vendorProfile.findUniqueOrThrow({ where: { id: PLATFORM_LINE_OWNER.vendorId } })).status).toBe('SUSPENDED');
+    });
+
+    it('keeps the reserved leaf and its rule fixed: admin category and placement routes answer 409 (review C1/S1)', async () => {
+      const before = await t.prisma.category.findUniqueOrThrow({ where: { id: leafId }, include: { placementRule: true } });
+      const cats = (token: string) => ({
+        patch: (body: object) => t.http().patch(`${api}/admin/categories/${leafId}`).set(bearer(token)).send(body),
+        create: (body: object) => t.http().post(`${api}/admin/categories`).set(bearer(token)).send(body),
+        remove: () => t.http().delete(`${api}/admin/categories/${leafId}`).set(bearer(token)),
+      });
+      for (const token of [editor, admin]) {
+        const c = cats(token);
+        for (const body of [{ slug: `mutfak-modulu-${stamp}` }, { status: 'ACTIVE' }, { parentId: hiddenCategoryId }, { parentId: null }])
+          expect((await c.patch(body).expect(409)).body.code).toBe('CATEGORY_RESERVED');
+        expect((await c.create({ name: `Alt ${stamp}`, parentId: leafId }).expect(409)).body.code).toBe('CATEGORY_RESERVED');
+        expect((await c.create({ name: `Kopya ${stamp}`, slug: 'mutfak-modulu' }).expect(409)).body.code).toBe('CATEGORY_RESERVED');
+        expect((await c.remove().expect(409)).body.code).toBe('CATEGORY_RESERVED');
+      }
+      // No other category may take the slug.
+      expect((await t.http().patch(`${api}/admin/categories/${hiddenCategoryId}`).set(bearer(editor)).send({ slug: 'mutfak-modulu' }).expect(409)).body.code).toBe('CATEGORY_RESERVED');
+      const rule = { defaultAnchor: 'FLOOR', allowedAnchors: ['FLOOR', 'WALL'], carriesItems: true };
+      expect((await t.http().put(`${api}/admin/placement/rules/${leafId}`).set(bearer(admin)).send(rule).expect(409)).body.code).toBe('CATEGORY_RESERVED');
+      expect((await t.http().delete(`${api}/admin/placement/rules/${leafId}`).set(bearer(admin)).expect(409)).body.code).toBe('CATEGORY_RESERVED');
+      // The DB refuses the same changes whatever writes them.
+      await expect(t.prisma.category.update({ where: { id: leafId }, data: { slug: `x-${stamp}` } })).rejects.toThrow(/reserved for configurable modules/);
+      await expect(t.prisma.categoryPlacementRule.delete({ where: { categoryId: leafId } })).rejects.toThrow(/reserved for configurable modules/);
+      // A display rename stays allowed; then everything is as before.
+      await c0(editor, before.name);
+      expect(await t.prisma.category.findUniqueOrThrow({ where: { id: leafId }, include: { placementRule: true } })).toEqual(before);
+      // The placement overview counts no template product as mismatched (empty rule = the product decides; review C2).
+      const overview = await t.http().get(`${api}/admin/placement`).set(bearer(admin)).expect(200);
+      expect(overview.body.rules.find((r: { categoryId: string }) => r.categoryId === leafId)).toMatchObject({ products: 1, mismatched: 0 });
     });
 
     it('keeps the leaf exclusive: vendor API, CSV import and direct writes refuse an ordinary product there', async () => {
@@ -267,8 +382,8 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       const body = (res: { body: unknown }) => JSON.stringify(res.body);
       const search = await t.http().get(`${api}/products`).query({ q: templateName }).expect(200);
       expect(search.body.total).toBe(0);
-      for (const query of [{ category: 'mutfak-modulu' }, { category: 'mutfak' }, { vendor: 'renoda-standart-seri' }, { pageSize: 100, sort: 'newest' }])
-        expect(body(await t.http().get(`${api}/products`).query(query))).not.toContain(templateId);
+      for (const query of [{ category: 'mutfak-modulu' }, { category: 'mutfak' }, { vendor: 'renoda-standart-seri' }, { pageSize: 60, sort: 'newest' }])
+        expect(body(await t.http().get(`${api}/products`).query(query).expect(200))).not.toContain(templateId);
       await t.http().get(`${api}/products/${templateSlug}`).expect(404);
       await t.http().get(`${api}/products/${templateSlug}/credits`).expect(404);
       expect(body(await t.http().get(`${api}/credits`).expect(200))).not.toContain(templateId);
@@ -323,6 +438,25 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(pub.body.products).toEqual([]);
       expect(pub.body.design.cost).toMatchObject({ lines: [], vendors: [], total: 0 });
       expect(JSON.stringify(pub.body)).not.toContain('renoda-standart-seri');
+      // Review S7: with the flag off a copy of it is refused (a template product is custom furniture even as a plain item).
+      const invite = await t.http().post(`${api}/designs/${design.body.id}/copy-invites`).set(as).expect(201);
+      const other = await registerUser(t);
+      emails.push(other.email);
+      expect((await t.http().post(`${api}/copy-invites/${invite.body.code}/accept`).set(bearer(other.accessToken)).expect(422)).body.code).toBe('FEATURE_DISABLED');
+    });
+  });
+
+  describe('JSON nesting depth (review)', () => {
+    it('PATCH /users/me with a deeply nested body is 400 PAYLOAD_TOO_DEEP, not 500', async () => {
+      const user = await registerUser(t);
+      emails.push(user.email);
+      let deep: unknown = 'x';
+      for (let i = 0; i < 1000; i++) deep = [deep];
+      expect((await t.http().patch(`${api}/users/me`).set(bearer(user.accessToken)).send({ name: 'Deep', extra: deep }).expect(400)).body.code).toBe('PAYLOAD_TOO_DEEP');
+      // 64 levels still parse and reach the pipe (which refuses the unknown property as an ordinary 400).
+      let ok: unknown = 'x';
+      for (let i = 0; i < 62; i++) ok = [ok];
+      expect((await t.http().patch(`${api}/users/me`).set(bearer(user.accessToken)).send({ extra: ok }).expect(400)).body.code).not.toBe('PAYLOAD_TOO_DEEP');
     });
   });
 

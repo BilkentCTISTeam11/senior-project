@@ -1,6 +1,7 @@
 # CV3-01b — Configurable templates: tables, platform line owner, admin API, save-path checks, configured cost lines
 
-ClickUp: `z8tj1hrvfc` (parent `z8tj1hrvfa`). Status: spec rev 2, 2026-10-30. Rev 1 had an independent architect
+ClickUp: `z8tj1hrvfc` (parent `z8tj1hrvfa`). Status: spec rev 2.1, 2026-10-30 (rev 2.1 records the accepted 01b-1
+implementation deviations and review decisions, §13). Rev 1 had an independent architect
 review ([CV3-01b-architect-review.md](CV3-01b-architect-review.md), APPROVE WITH CHANGES, F1–F11); all findings
 are accepted and applied (§12).
 Plan: [CV3-00](CV3-00-custom-furniture-plan.md) §4.1, §5.1, §5.2, D8 (Q8), D9. Builds on
@@ -49,7 +50,8 @@ model ProductConfigTemplateRev { productId /* FK products CASCADE */, rev Int, p
   parent product row is being deleted (the existing delete-guard pattern, so product cascades and e2e cleanup work);
   `current_rev` only moves forward; `line_id`, `module_type` immutable; deferred consistency: a template product has
   `price = 0`, `vendor_id = line.owner_vendor_id`, category `mutfak-modulu`; a PLATFORM line's owner exists in
-  `platform_vendors`. Inserting a revision or moving `current_rev` bumps `products.content_version`; every admin
+  `platform_vendors`. Moving `current_rev` (including the template insert) bumps `products.content_version` once; a revision insert alone
+does not, because it is invisible until the pointer names it (rev 2.1); every admin
   write then sets `moderated_version = content_version` in the same transaction (§4).
 - **Payload** has no `productId`/`rev` (they are the key); `payloadVersion = 1`.
 - **Rollback script** (`prisma/rollbacks/`): first sets the template products to INACTIVE and keeps the platform
@@ -68,7 +70,8 @@ existing leaf categories; payload ≤ 32 kB.
 
 ### 3.2 Line option catalogue
 `options: {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}`,
-≤ 64 entries per kind, ≤ 32 kB. Add or hide only; never remove or re-key (validated against the stored catalogue).
+≤ 64 entries per kind, ≤ 32 kB. Add, hide or relabel only (rev 2.1: `labelTr`/`labelEn` stay editable;
+`colourHex`, `materialKey` and `tier` are immutable); never remove or re-key (validated against the stored catalogue).
 New or changed configs may use only non-hidden options; unchanged items keep hidden ones (C1).
 
 ### 3.3 Platform owner (fail-closed)
@@ -83,14 +86,18 @@ New or changed configs may use only non-hidden options; unchanged items keep hid
   batch `available` flag, the public share item filter, and the config-line/revision reads (§5).
 - Hardening: sign-in and password reset refuse that user; admin `request-changes`/`take-down` on its products is
   refused (authoring goes through §4); admin vendor lists label it "platform" and hide suspend/reinstate actions.
-- Favourites: adding a platform product is refused in 01b (`FAVOURITE_UNAVAILABLE`); 05a revisits it with the flag.
+- Favourites: adding a platform product is refused in 01b as not found (`404 NOT_FOUND`, the existing `APPROVED`
+  predicate; no distinct code, so no existence oracle); an existing favourite is not listed. 05a chooses the code when
+  it opens favourites behind the flag (rev 2.1, review S8).
 
 ### 3.4 Category leaf
 `mutfak-modulu` under `mutfak`, guarded additive migration, created **HIDDEN** (shown from 05a). Placement rule:
 `allowedAnchors []` (product `anchorType` decides), `carriesItems true`, `acceptsRecessed true` (still gated by
 `RECESS_ENABLED`). Exclusive to template products: vendor create/edit, CSV import and the catalogue importer refuse
-the leaf. Update `catalog-v2-tree.json`, the placement seed JSON, `category-roles.json` and their tests, and add the
-slug to `RECESS_WALL_NON_HOSTS`.
+the leaf. Rev 2.1: the leaf and its rule exist only through the migration; `catalog-v2-tree.json` (frozen, regenerates
+an old migration) and the sha-pinned `category-roles.json` / `canonical-leaves.json` (seed import pins) are not
+changed, and a test keeps the slug out of them and `seed/catalog.json`. The slug is in `RECESS_WALL_NON_HOSTS` and
+`DEFAULT_WALL_MOUNT` (1.45 m bottom, like `mutfak-dolabi`). 05a adds the role/rail entry when the leaf becomes visible.
 
 ## 4. Admin API (01b-1)
 `@Roles(ADMIN) @AdminAreas('catalog')` — **decision:** MODERATOR and VENDOR_OPS may author the platform line;
@@ -194,3 +201,24 @@ local commits.
 | F9 admin details | §4 area decision, `baseRev`, CAS, caps, audit before/after; §6.3 visibility rule |
 | F10 configuredLines | §7 snapshot-only, inquiry test, `itemCount` decision |
 | F11 split and tests | §1 split, §9 tests |
+
+## 13. Rev 2.1 — accepted 01b-1 deviations and review decisions (2026-10-30)
+Reviews: [CV3-01b-1-code-review.md](CV3-01b-1-code-review.md) (C1–C10), [CV3-01b-1-api-security-review.md](CV3-01b-1-api-security-review.md) (S1–S8).
+| Item | Decision as implemented |
+|---|---|
+| Relaxed placement CHECK (deviation 1, C4) | `category_placement_rules_default_allowed_check` is `default_anchor = ANY(allowed_anchors) OR cardinality(allowed_anchors) = 0` for the whole table; only the `mutfak-modulu` rule uses the empty list ("the product's anchor decides": a WALL module gets `['WALL']`, not mountable). The admin placement editor still requires default ∈ allowed; A10/A11 and the placement overview treat an empty list as "no mismatch". |
+| Leaf outside the frozen/pinned JSONs (deviation 2) | §3.4 above. |
+| Reserved leaf (C1/S1) | Migration `…_cv3_reserved_guards`: the leaf's slug, parent and HIDDEN status are fixed, it gets no children, cannot be deleted, no other row takes its slug, and its placement rule cannot change or go away (`23514 config_module_category_reserved`). Admin category create/update/delete and placement PUT/DELETE answer 409 `CATEGORY_RESERVED`. Opening the leaf (05a) is a migration. The leaf migration fails closed on a pre-existing leaf that is not HIDDEN or holds products (C3). |
+| Content-version bump (deviation 6) | §3 above: one bump per pointer move. |
+| Option catalogue edits (deviation 7, C5) | §3.2 above. |
+| Payload rules (deviation 8) | Every option needs a default (the product size resolves as the default configuration); ≤ 4 slots (= `SLOT_GUESTS_PER_HOST`); ranges capped at the placed-config maxima 6 / 3.2 / 1.2 m; `standard` sizes inside the range and on step; slot `acceptsCategoryIds` must be existing, visible leaves and never the reserved leaf (C8); `layout` is refused until 02 defines it. The read schema of version 1 stays lenient and equals the write schema; stricter write rules live in the write-time checks (C10). |
+| Default size (C6) | A revision may carry `width`/`height`/`depth`; when they differ, the product's size moves in the same transaction (content version bumps, moderated at write, audit before/after). |
+| No-op line PATCH (C10) | Values equal to the stored ones change nothing: no version bump, no audit row. |
+| Rollback keeps the leaf (deviation 10) | The reviewed rollback covers the templates migration only; the HIDDEN leaf, its rule and the reserved guards stay. |
+| Reserved platform identity (S2) | `*.invalid` addresses are refused at sign-up, vendor sign-up and both invite flows (`EMAIL_RESERVED`); registrations never get a reserved store slug (`renoda-standart-seri`, `renoda-acik-katalog`, `renoda-studyo`); the DB reserves the platform owner's address and slug for its fixed ids. |
+| Token paths (S3) | The platform refusal lives in the single token-minting function, so every present and future sign-in path inherits it; reset and forgot-password keep their own refusal. |
+| Admin users (S6) | warn/suspend/unsuspend on the platform account answer 409 `PLATFORM_ACCOUNT_LOCKED`. |
+| Copy invites (S7) | With the flag off, a copy of a design that holds a template product is refused (`FEATURE_DISABLED`). |
+| Favourites (S8) | §3.3 above. |
+| Request bodies | A JSON body nested deeper than 64 levels is 400 `PAYLOAD_TOO_DEEP` on every route (`configureBodyParsers`). |
+
