@@ -83,7 +83,7 @@ is not committed, because it holds the geometry of the owner's home.
 | Storey 1 → 2, floor to floor (15 risers, *estimated* at 21 cm each) | ≈ 315 cm (estimate) | 274 cm (StructureBuilder story gap) | ≈ −41 cm, unconfirmed |
 | Storey 2: salon + kitchen, balcony door → kitchen window | 980 cm | salon floor 981 cm long | +1 cm |
 | Storey 2: salon ceiling | 275 cm | wall height 276 cm | +1 cm |
-| Storey 2: kitchen window | 130 cm | window 124.6 cm | −5 cm |
+| Storey 2: kitchen window | 130 cm (may include part of the outer frame, owner) | window 124.6 cm | ≤ −5 cm, likely tape method |
 | Storey 2: entrance door with frame | 96 × 213 cm (91 without frame) | opening 95.6–96.1 cm wide (2.41 m high) | width ≈ 0; height over-reported |
 | Stair from storey 2 (15 risers measured one by one) | 290.5 cm | storey 2 → 3 gap 298 cm | +7.5 cm (2.6 %), if this stair connects storeys 2 → 3 |
 
