@@ -408,7 +408,11 @@ export class ConfigLinesService {
 
   // ───────────────────────── templates and revisions ─────────────────────────
 
-  async createTemplate(lineId: string, dto: CreateConfigTemplateDto, admin: AuthUser) {
+  /**
+   * `seedKey` (CV3-02c) is set only by the line seed CLI, never through the HTTP DTO; `(lineId, seedKey)` is unique, so a
+   * concurrent second create of the same seed template fails instead of duplicating it.
+   */
+  async createTemplate(lineId: string, dto: CreateConfigTemplateDto, admin: AuthUser, { seedKey }: { seedKey?: string } = {}) {
     const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true } });
     if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     if (line.ownerKind !== 'PLATFORM')
@@ -440,10 +444,10 @@ export class ConfigLinesService {
           });
           // Revision first, then the template whose pointer names it (native FK, no deferral needed).
           await this.insertRevision(tx, product.id, 1, payload, admin);
-          await tx.productConfigTemplate.create({ data: { productId: product.id, lineId, moduleType: dto.moduleType, currentRev: 1 } });
+          await tx.productConfigTemplate.create({ data: { productId: product.id, lineId, moduleType: dto.moduleType, currentRev: 1, ...(seedKey ? { seedKey } : {}) } });
           await this.markModerated(tx, product.id, admin);
           await this.audit.record(
-            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: CONFIG_PAYLOAD_VERSION } },
+            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: CONFIG_PAYLOAD_VERSION, ...(seedKey ? { seedKey } : {}) } },
             tx,
           );
           return { productId: product.id, slug: product.slug, lineId, moduleType: dto.moduleType, currentRev: 1 };

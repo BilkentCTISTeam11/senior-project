@@ -30,7 +30,8 @@
       "import": "./dist/family-attach.js",
       "require": "./dist/family-attach.cjs",
       "default": "./dist/family-attach.js"
-    }
+    },
+    "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json"
   },
   "files": [
     "dist",
