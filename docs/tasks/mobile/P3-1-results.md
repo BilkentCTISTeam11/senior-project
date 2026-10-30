@@ -1,0 +1,99 @@
+# P3-1 — multi-room probe: results (run 1, owner's home)
+
+Run: `yesiltepe-ev-full.json`, 2026-10-30 13:17–13:50 UTC. Device: iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1. Build:
+roomplan 169769f plus the bundled M8-01b detector, which was **off** during the run. The file was analysed on the Mac and
+is not committed, because it holds the geometry of the owner's home.
+
+## 1. What was scanned
+- **Home:** the owner's home, 4 storeys, 4+2. **One session, 17 rooms, every storey**, ended by the owner with
+  "Evi bitir" (`end.reason = finished`).
+- **Labels:** 4 × other, 3 × stairs, 3 × bathroom, 3 × bedroom, 1 × salon, plus 3 more other.
+- **Missing, by the owner's account:**
+  - the top-storey bathroom;
+  - two gardens;
+  - the large balcony on storey 1.
+- **Labelling:** balconies (2 small glazed ones), storage and a large ground-storey area were labelled "other". The
+  probe had no balcony or storage chip.
+- **Not run:**
+  - "İlk odayı tekrar tara", so there is no loop-closure value;
+  - the second order;
+  - the stress run;
+  - the garden trial;
+  - the tape measurements and the B5 retest, which are still pending.
+
+## 2. Results
+| Metric | Value |
+|---|---|
+| Session | 2000.6 s (33 min), 17 rooms, no RoomPlan error |
+| Restart gate | passed, `didStartWith` after 0.03 s, `roomBuilder` mode (no fallback needed) |
+| Scan time per room | 38–262 s, median 77 s; the open-plan salon took 262 s |
+| Room build (`RoomBuilder`) | 0.41–1.47 s per room |
+| Thermal | nominal 559 s, fair 1441 s; never serious or critical |
+| Memory | peak `phys_footprint` 2122 MB; minimum available 1254 MB |
+| Battery | 85 % → 70 %, unplugged |
+| Tracking | 2 limited intervals, 3 s in total (initializing, insufficientFeatures); no relocalisation |
+| StructureBuilder, 17 rooms | ok, 0.21 s; 4 stories, 78 walls, 30 doors, 17 windows, 4 openings, 99 objects (10 stairs) |
+| StructureBuilder prefixes k = 2…17 | all ok, 0.04–0.21 s, linear |
+| Storey heights from the structure | 2.74 m, 2.98 m, 2.80 m (floor y −10.15 / −7.41 / −4.43 / −1.63) |
+| Footprint per storey | 7.1–7.2 m × 8.9–13.3 m; the widths agree within 0.1 m across storeys |
+| Doors after merge | 10 pairs within 0.6 m; tangential \|offset\| median 8 cm, mean 10.2 cm, max 31.4 cm; 19 of 38 doors unmatched |
+| Merge rotation per room | 0.05–4.8° (one room 4.76°, the rest ≤ 1.9°) |
+| Wall-fit RMS per room | ≤ 13 cm for ordinary rooms; 51 / 55 / 67 cm for the three stair spaces |
+
+**Storey assignment from the structure** (`story` 0 = lowest = the owner's storey 1):
+- story 0: rooms 1–5: other, other, stairs, bathroom, other;
+- story 1: rooms 6–9: bathroom, salon (sections livingRoom + diningRoom + kitchen), other, stairs;
+- story 2: rooms 10–14: stairs, bathroom, bedroom, bedroom, other;
+- story 3: rooms 15–17: bedroom, other (no doors, one opening: a glazed balcony), other.
+
+## 3. Findings
+1. **Each room comes back in its own frame, not in one shared world frame.**
+   - Every input room has its floor at y ≈ −1.3…−1.9 m and its centre within about 1.5 m of the origin, on all four
+     storeys.
+   - StructureBuilder then moved the rooms by 0.2–12 m and placed them on 4 storeys.
+   - So the probe's pre-merge door residuals (8 "pairs", median 5 cm) are coincidences and are discarded.
+   - P3-1 §3.3 assumed a shared frame. The cause is either the `captureSession.run` restart or RoomBuilder's own
+     normalisation; both lead to the same design consequence (finding 2).
+2. **StructureBuilder alignment works well on this home.**
+   - It found 4 storeys with plausible storey heights and consistent widths in 0.21 s.
+   - Doors line up to a median of 8 cm after the merge.
+   - It is the alignment source for P3-2.
+3. **Capacity was not reached.**
+   - 17 rooms and 33 minutes ended without an error.
+   - Thermal stayed at fair, memory headroom stayed above 1.2 GB, and tracking was clean.
+   - The session limit is above 17 rooms on this device.
+4. **Stair spaces are the weak point.**
+   - The three stair spaces span two storeys (wall height 5.3–5.5 m).
+   - They fit with 51–67 cm RMS.
+   - The owner also saw the corridor and stairs come out as one space.
+5. **Open plan is detected.** The salon carries three sections (living, dining, kitchen): input for the P3-4 zones.
+6. **No heat or stutter felt (owner).** The detector was off, which likely helps. A run with the detector on (ANE) is
+   needed before the thermal policy is final.
+7. **Detection gaps the owner reported:** some doors and items were missed even when shown repeatedly. RoomPlan
+   limits; the detector was off.
+
+## 4. Recommendations for P3-2
+- **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
+  elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
+- **Save policy:**
+  - save every room as soon as it is built (unchanged);
+  - re-run StructureBuilder over all rooms after each room. It costs ≤ 0.21 s at 17 rooms, so a live home preview is
+    affordable.
+- **Room cap:** no hard cap up to 20 rooms. Show a soft warning at 20 until a stress run gives a real limit.
+- **Thermal:** no forced pause. Warn at `.serious` and stop at `.critical`.
+- **Door matching (HomeConnection):**
+  - after the merge, mutual-nearest, parallel, ≤ 35 cm tangential, ≤ 0.6 m centre distance;
+  - an unmatched door stays a door on one space, with no connection.
+- **Stairs:**
+  - a stair space spans two levels. Model it as `STAIR_HALL` with a void on the upper level (P3-6).
+  - Let the user split "corridor + stairs" when RoomPlan merges them (P3-4 "separate room?").
+- **Chips:** add "Balkon", "Depo" and "Bahçe" (`OUTDOOR`) to the labels.
+- **Probe fixes before run 2:** drop or recompute the pre-merge residuals in the structure frame, and record which frame
+  each room uses.
+
+## 5. Still open
+- Loop closure (rescan of room 1), a second order, the stress run.
+- Garden trial (RoomPlan outdoors).
+- Tape measurements (P3 test list, section F): needed for absolute accuracy, since this run gives only internal
+  consistency.
+- B5 retest (section A2).
