@@ -256,6 +256,18 @@ follow wall edits in the editor; side-on items are not carried today.
    (`walkway.ts:41-47`), not bed-side or wardrobe access; the use zones are the lever for CRAMPED (S8).
 4. `useZoneIntrusions` (section 6.1) ships here.
 
+As built (E9d, `AI-07-E9d-replay.md`): the table is `USE_ZONE_SLUGS`/`useZoneSpec` in `kinds.ts` (chest `sifonyer`, sideboard
+`dolap`); the geometry, exemptions (one detected group, or a model relation edge) and switches live in `layout/useZones.ts`.
+Four additions, each forced by a replay finding: (a) an item's single front strip behind a wall or in a structure counts as
+intrusion (`useZoneBlockedArea`), else a desk turns to face the wall to keep its zone clear; (b) `comfort` is 1 only when the
+candidate breaks a 0.8 m walkway its base scene still had (a base without it gives every candidate 0, so nothing is ranked by
+it); (c) the E9d keys never cost an item: a PARTIAL solve in which they ranked a candidate is solved again without them and the
+preference solve is kept only when it places more items, or as many and all the plain solve places; (d) owner decision 8
+(`USE_ZONE_OPTIONS.pinPointRelations`, default on): an item whose model relation fixes its point (`beside`, `centeredOn` an item
+or a wall, `under`, `above`, `onSurface`, `onWindow`) carries its intrusion in its distance residual (1 m² as 1 m), not in the
+`intrusion` key, so a use zone never moves it off the point Haiku named. Decision 2 ships as proposed (soft, `COMFORT_OPTIONS.hard`
+false; the hard switch is tested). Metrics: `useZoneIntrusions` (pairs > 0.05 m²), `useZoneIntrusionM2`, `useZoneWallBlocked`.
+
 ### E9e — Density cap with an honest drop
 
 1. **New** `layoutDensity(room, scene, products, requests)`: area of the **union** of non-rug FLOOR footprints (requests, fixed
@@ -383,7 +395,8 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 
 1. **Density cap**: the value (or per-room-type values) is proposed after E9a from the replay corpus (≤ 2% of core cells
    dropped); the owner accepts it, or chooses no cap (crowding handled by use zones, items fail as `NO_FIT`).
-2. **Comfort walkway**: 0.8 m as a soft solver preference (proposed) or a hard solver gate (editor unchanged either way).
+2. **Comfort walkway**: 0.8 m as a soft solver preference (proposed; shipped as the E9d default) or a hard solver gate
+   (`COMFORT_OPTIONS.hard`, tested; editor unchanged either way).
 3. **`ROOM_FULL` in `scoreAdj`**: count as a missed slot (proposed, no harness change) or as honest unplaced.
 4. **Spend**: corpus run (core with brief reuse ≈ $0.7, hard probes ≈ $0.3), three confirmations ≈ $1 each; Sonnet usage for
    one or two replay judge rounds (Haiku $0).
@@ -395,6 +408,10 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 7. **`zoneCentreYields`** (E9c, default on, still open): a group member whose only positional field is `centeredOn` a zone keeps
    the zone but takes its group position in it (the main FLOATING/CRAMPED fix for coffee tables: 105 of 150 are zone-centred).
    Off restores the literal centring; the durable fix is the E9f prompt lever.
+8. **Use zones vs model point relations** (E9d, default on): `pinPointRelations` keeps a `beside`/`centeredOn`/`under`/... item
+   at the point Haiku named and lets only free, wall- or zone-bound items and code defaults yield to the use zones. Off follows
+   3.3 literally (`intrusion` before every residual): `useZoneIntrusions` falls further (-46% instead of -21% against E8 on
+   the replay), but 67 instead of 54 model `beside` items move more than 0.3 m relative to their target (`AI-07-E9d-replay.md`).
 
 ## 11. Review resolution (`AI-07-E9-spec-review.md`, approve with required changes)
 

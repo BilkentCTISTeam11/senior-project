@@ -110,6 +110,47 @@ export const FREE_STANDING_ALWAYS: ReadonlySet<string> = new Set([
   'bahce-mobilyasi',
 ]);
 
+/**
+ * AI-07 E9d (spec 5 E9d.1): the use zone of a FLOOR item, in its own frame (front = local +Z): the floor someone needs to open,
+ * sit on, get into or walk around it. `front`/`back` strips span the item's width, `sides` strips its depth (corners are not
+ * part of the zone). Solver-only: `validateScene` and the editor never read it.
+ */
+export interface UseZoneSpec {
+  front?: number;
+  back?: number;
+  sides?: number;
+}
+
+/** Spec E9d.1, by exact slug. Beds come from the `bed` kind (each long side 0.6 m, foot 0.5 m). */
+export const USE_ZONE_SLUGS: Readonly<Record<string, UseZoneSpec>> = Object.freeze({
+  gardirop: { front: 0.7 },
+  vitrin: { front: 0.7 },
+  sifonyer: { front: 0.5 },
+  komodin: { front: 0.5 },
+  dolap: { front: 0.5 },
+  'konsol-dresuar': { front: 0.5 },
+  'tv-unitesi': { front: 0.5 },
+  'calisma-masasi': { front: 0.8 },
+  kanepe: { front: 0.45 },
+  'moduler-kanepe': { front: 0.45 },
+  koltuk: { front: 0.45 },
+  berjer: { front: 0.45 },
+  'yemek-masasi': { front: 0.6, back: 0.6, sides: 0.6 },
+  'toplanti-masasi': { front: 0.6, back: 0.6, sides: 0.6 },
+});
+export const BED_USE_ZONE: UseZoneSpec = Object.freeze({ front: 0.5, sides: 0.6 });
+
+/** The use zone of a product standing on the floor, or undefined (no zone: rugs, lamps, plants, seats, unlisted slugs). */
+export function useZoneSpec(
+  dims: Pick<ProductDims, 'categorySlug' | 'height' | 'depth'>,
+  anchor: AnchorType,
+): UseZoneSpec | undefined {
+  if (anchor !== 'FLOOR') return undefined;
+  const listed = USE_ZONE_SLUGS[dims.categorySlug ?? ''];
+  if (listed) return listed;
+  return layoutKinds(dims, anchor).includes('bed') ? BED_USE_ZONE : undefined;
+}
+
 type Side = { kinds?: readonly LayoutKind[]; slugs?: readonly string[] };
 /**
  * The "share a group with" clause of `floatingRatio` (spec 6.1) from the kind tables, symmetric: seats with tables and desks,

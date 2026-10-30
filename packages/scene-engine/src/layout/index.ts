@@ -10,3 +10,15 @@ export {
   COHESION_LIMITS,
   type GroupCohesion,
 } from './cohesion';
+export {
+  COMFORT_OPTIONS,
+  USE_ZONE_LIMITS,
+  USE_ZONE_OPTIONS,
+  useZoneBlockedArea,
+  useZoneExemptions,
+  useZoneOverlap,
+  useZoneShape,
+  type ComfortOptions,
+  type UseZoneOptions,
+  type UseZoneShape,
+} from './useZones';

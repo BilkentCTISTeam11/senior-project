@@ -185,8 +185,10 @@ export function windowFrontArea(input: LayoutInput, item: PlacedItem, dims: Prod
  * The single score vector (spec 3.3): `[hard, violation, intrusion, windowFront, comfort, residual, facing, clearance, sample]`,
  * compared lexicographically. `violation` counts broken intent (outside a named zone; not flush to a named or default wall;
  * back not to that wall) and ranks before every code preference. A broken model field weighs `EXPLICIT_VIOLATION_WEIGHT`, a missed
- * code default 1, so an explicit relation always beats a default (spec 3.4, R8; review finding 3). `intrusion` and `comfort`
- * are 0 until E9d.
+ * code default 1, so an explicit relation always beats a default (spec 3.4, R8; review finding 3). `intrusion` (m² of use-zone
+ * overlap, E9d.2) and `comfort` (1 when this candidate breaks the 0.8 m comfort walkway, E9d.3) are computed by the solver, which
+ * owns the walkway raster and the group exemptions, and passed in `soft`; they rank after `violation`, so neither ever moves an item
+ * out of its named zone or off its named wall (R8).
  */
 export function candidateScore(
   input: LayoutInput,
@@ -196,6 +198,7 @@ export function candidateScore(
   relations: LayoutRelations,
   validation: ValidationResult,
   sampleIndex: number,
+  soft: { intrusion?: number; comfort?: number; pinnedIntrusion?: number } = {},
 ): number[] {
   const polygon = input.room.floorPolygon;
   const dims = input.products.get(item.productId)!;
@@ -205,7 +208,8 @@ export function candidateScore(
   const distance = (p: Vec2) => Math.hypot(item.position.x - p[0], item.position.z - p[1]) / scale;
   let explicit = 0,
     missedDefault = 0;
-  let residual = 0;
+  // E9d: the use-zone overlap (m²) of an item pinned by a model point relation, weighed as metres off that point.
+  let residual = (soft.pinnedIntrusion ?? 0) / scale;
   const centre = relationCentre(input, scene, r, relations);
   if (centre) residual += distance(centre);
   const beside = besidePoint(input, scene, dims, r);
@@ -251,9 +255,9 @@ export function candidateScore(
   return [
     0,
     explicit * EXPLICIT_VIOLATION_WEIGHT + missedDefault,
-    0,
+    soft.intrusion ?? 0,
     windowFrontArea(input, item, dims),
-    0,
+    soft.comfort ?? 0,
     residual,
     facing,
     0.15 - nearest,

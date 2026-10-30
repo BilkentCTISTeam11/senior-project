@@ -17,6 +17,13 @@ import { areGroupPartners, FREE_STANDING_ALWAYS, layoutKinds } from './kinds';
 import { itemReferences, LayoutRelationsSchema } from './relations';
 import { angleError, reachesWindow } from './scoring';
 import { layoutFloorObstacles } from './solve';
+import {
+  USE_ZONE_LIMITS,
+  useZoneBlockedArea,
+  useZoneExemptions,
+  useZoneOverlap,
+  useZoneShape,
+} from './useZones';
 import type { LayoutInput, LayoutResult } from './types';
 
 /** AI-07 E9a thresholds of the layout-quality metrics (spec section 6.1); fixed so two replays measure the same thing. */
@@ -89,6 +96,15 @@ export interface LayoutQuality {
   groupCohesion: number | null;
   groupPredicates: number;
   groupSatisfied: number;
+  /**
+   * AI-07 E9d (spec 6.1): pairs of non-rug FLOOR items of the final scene whose use-zone overlap (`useZoneOverlap`: either one's
+   * footprint in the other's use zone) exceeds 0.05 m², members of one functional group and items with a model relation edge
+   * exempt (`useZoneExemptions`, the solver's definition). `useZoneIntrusionM2` is the summed overlap of all non-exempt pairs.
+   */
+  useZoneIntrusions: number;
+  useZoneIntrusionM2: number;
+  /** E9d, report only: items whose single front strip (`useZoneBlockedArea`) is more than 0.05 m² behind a wall or in a structure. */
+  useZoneWallBlocked: number;
 }
 
 const r4 = (n: number): number => Math.round(n * 1e4) / 1e4;
@@ -303,6 +319,31 @@ export function layoutQuality(
   }).length;
 
   const cohesion = groupCohesion(input, scene, [...relations.values()]);
+
+  // useZoneIntrusions (E9d): groups over the final scene's items and the model relations, as `groupCohesion` reads them.
+  const exempt = useZoneExemptions(
+    scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
+    products,
+    [...relations.values()],
+  );
+  const zoned = sceneFloor.flatMap((item) => {
+    const shape = useZoneShape(item, products.get(item.productId)!, polygon);
+    return shape ? [{ id: item.id, shape }] : [];
+  });
+  let useZoneIntrusions = 0,
+    useZoneIntrusionM2 = 0;
+  const useZoneWallBlocked = zoned.filter(
+    (z) => useZoneBlockedArea(z.shape, polygon, structures) > USE_ZONE_LIMITS.pairAreaM2,
+  ).length;
+  for (let a = 0; a < zoned.length; a++)
+    for (let b = a + 1; b < zoned.length; b++) {
+      const x = zoned[a]!,
+        y = zoned[b]!;
+      if (exempt(x.id, y.id) || (!x.shape.zones.length && !y.shape.zones.length)) continue;
+      const area = useZoneOverlap(x.shape, y.shape);
+      useZoneIntrusionM2 += area;
+      if (area > USE_ZONE_LIMITS.pairAreaM2) useZoneIntrusions++;
+    }
   const obstacles = layoutFloorObstacles(input, scene);
   const walkwayWidthM =
     QUALITY_LIMITS.walkwayWidthsM.find(
@@ -334,5 +375,8 @@ export function layoutQuality(
     groupCohesion: cohesion.meanShare === null ? null : r4(cohesion.meanShare),
     groupPredicates: cohesion.predicates,
     groupSatisfied: cohesion.satisfied,
+    useZoneIntrusions,
+    useZoneIntrusionM2: r4(useZoneIntrusionM2),
+    useZoneWallBlocked,
   };
 }

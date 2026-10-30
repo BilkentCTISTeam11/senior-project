@@ -44,6 +44,17 @@ import {
   transactionScore,
 } from './scoring';
 import {
+  COMFORT_OPTIONS,
+  USE_ZONE_OPTIONS,
+  useZoneBlockedArea,
+  useZoneExemptions,
+  useZoneOverlap,
+  useZoneShape,
+  type ComfortOptions,
+  type UseZoneOptions,
+  type UseZoneShape,
+} from './useZones';
+import {
   LAYOUT_LIMITS,
   type LayoutInput,
   type LayoutRequest,
@@ -191,6 +202,73 @@ function groupEnvelopes(
 
 /** Pure bounded greedy proposal. Nothing is persisted, and original history is never inferred from a trial. */
 export function solveLayout(input: LayoutInput): LayoutResult {
+  return solveLayoutWith(input, USE_ZONE_OPTIONS, COMFORT_OPTIONS);
+}
+
+/**
+ * `solveLayout` with explicit E9d switches (tests and the replay; not part of the package API). The use-zone `intrusion` and the
+ * comfort keys are preferences that never cost an item: when the solve with them leaves an item unplaced and they ranked at
+ * least one candidate, the same input is solved once more without them (a hard comfort gate stays), and the preference solve is
+ * kept only when it places more items, or as many and every item the plain solve places. Both solves are pure and deterministic;
+ * the returned `search` reports their summed budget.
+ */
+export function solveLayoutWith(
+  input: LayoutInput,
+  zones: UseZoneOptions,
+  comfort: ComfortOptions,
+): LayoutResult {
+  const preferred = solveCore(input, {
+    intrusion: true,
+    comfort: true,
+    zones,
+    comfortOptions: comfort,
+  });
+  if (!preferred.softRanked || preferred.result.status !== 'PARTIAL') return preferred.result;
+  const plain = solveCore(input, {
+    intrusion: false,
+    comfort: false,
+    zones,
+    comfortOptions: comfort,
+  }).result;
+  const ids = new Set(preferred.result.placed.map((i) => i.id));
+  const keep =
+    preferred.result.placed.length > plain.placed.length ||
+    (preferred.result.placed.length === plain.placed.length &&
+      plain.placed.every((i) => ids.has(i.id)));
+  const winner = keep ? preferred.result : plain;
+  return {
+    ...winner,
+    search: {
+      ...winner.search,
+      cost: preferred.result.search.cost + plain.search.cost,
+      total: preferred.result.search.total + plain.search.total,
+    },
+  };
+}
+
+/** Which E9d keys one solve uses, and the switches behind them. */
+interface SoftKeys {
+  intrusion: boolean;
+  /** The soft comfort key; `comfortOptions.hard` gates in every solve. */
+  comfort: boolean;
+  zones: UseZoneOptions;
+  comfortOptions: ComfortOptions;
+}
+
+/** One greedy solve; `softRanked`: an E9d key was non-zero for some scored candidate (else a solve without them is identical). */
+function solveCore(
+  input: LayoutInput,
+  keys: SoftKeys,
+): { result: LayoutResult; softRanked: boolean } {
+  let softRanked = false;
+  const result = solveWith(input, keys, () => {
+    softRanked = true;
+  });
+  return { result, softRanked };
+}
+
+function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): LayoutResult {
+  const comfortOptions = useZones.comfortOptions;
   // A non-cloneable scene must reach the schema check below and come back as INVALID_INPUT.
   let original: SceneDocument;
   let cloneable = true;
@@ -350,12 +428,20 @@ export function solveLayout(input: LayoutInput): LayoutResult {
   // cached per object (placed items keep their identity across trials), so a trial only pays for the
   // few obstacles that are new plus one flood fill.
   const walkwayGrid = createWalkwayGrid(polygon, input.room.openings, options.walkwayWidth);
-  const cellCache = new WeakMap<object, Int32Array>();
-  const cachedCells = (owner: object, corners: () => Vec2[]): Int32Array => {
-    let cells = cellCache.get(owner);
+  // AI-07 E9d.3: the comfort tier (0.8 m) on a second raster with its own per-object cell cache; soft unless `comfortOptions.hard`.
+  const comfortGrid = createWalkwayGrid(polygon, input.room.openings, comfortOptions.widthM);
+  type Raster = { grid: typeof walkwayGrid; cells: WeakMap<object, Int32Array> };
+  const hardRaster: Raster = { grid: walkwayGrid, cells: new WeakMap() };
+  const comfortRaster: Raster = { grid: comfortGrid, cells: new WeakMap() };
+  const cachedCells = (
+    owner: object,
+    corners: () => Vec2[],
+    raster: Raster = hardRaster,
+  ): Int32Array => {
+    let cells = raster.cells.get(owner);
     if (!cells) {
-      cells = walkwayGrid.obstacleCells(corners());
-      cellCache.set(owner, cells);
+      cells = raster.grid.obstacleCells(corners());
+      raster.cells.set(owner, cells);
     }
     return cells;
   };
@@ -364,34 +450,40 @@ export function solveLayout(input: LayoutInput): LayoutResult {
     return d !== undefined && item.anchor === 'FLOOR' && productKind(d, item.anchor) !== 'rug';
   };
   /** Same obstacle rule as `layoutUnreachableOpenings` and the validator, with cached cells. */
-  const unreachableOf = (trial: SceneDocument): string[] => {
-    if (walkwayGrid.trivial) return [];
-    const mask = walkwayGrid.freeMask();
+  const unreachableOf = (trial: SceneDocument, raster: Raster = hardRaster): string[] => {
+    if (raster.grid.trivial) return [];
+    const mask = raster.grid.freeMask();
     const clear = (cells: Int32Array) => {
       for (let k = 0; k < cells.length; k++) mask[cells[k]!] = 0;
     };
     for (const item of trial.items)
       if (isFloorObstacle(item))
         clear(
-          cachedCells(item, () =>
-            footprintCorners(footprintOf(item, input.products.get(item.productId)!, polygon)),
+          cachedCells(
+            item,
+            () => footprintCorners(footprintOf(item, input.products.get(item.productId)!, polygon)),
+            raster,
           ),
         );
     for (const c of effectiveCapturedObjects(input.room, trial))
       if (isCapturedFloorObstacle(c))
         clear(
-          cachedCells(c, () =>
-            footprintCorners({
-              cx: c.position.x,
-              cz: c.position.z,
-              width: c.width,
-              depth: c.depth,
-              rotationY: c.rotationY,
-            }),
+          cachedCells(
+            c,
+            () =>
+              footprintCorners({
+                cx: c.position.x,
+                cz: c.position.z,
+                width: c.width,
+                depth: c.depth,
+                rotationY: c.rotationY,
+              }),
+            raster,
           ),
         );
-    for (const s of input.room.structures ?? []) clear(cachedCells(s, () => structureCorners(s)));
-    return walkwayGrid.unreachable(mask);
+    for (const s of input.room.structures ?? [])
+      clear(cachedCells(s, () => structureCorners(s), raster));
+    return raster.grid.unreachable(mask);
   };
   /** Only a non-rug floor item can change which openings are reachable. */
   const addsFloorObstacle = isFloorObstacle;
@@ -624,6 +716,92 @@ export function solveLayout(input: LayoutInput): LayoutResult {
     total++;
     cost += Math.max(1, trial.items.length) ** 2 + (walkway ? rasterUnits : 0);
   };
+  /**
+   * AI-07 E9d.2 `intrusion`: m² (rounded to 0.01) of a FLOOR item's footprint in other floor items' use zones plus their footprints
+   * in its own, over pairs that are neither in one functional group nor joined by a model relation (`useZoneExemptions`, over the
+   * requests and the fixed scene items, as the group defaults see them), plus the part of its own single front strip behind a
+   * wall or in a structure (`useZoneBlockedArea`: otherwise a desk would turn to face the wall to keep its zone clear).
+   */
+  const exempt = useZoneExemptions(
+    [
+      ...input.requests.map((r) => ({ id: r.itemId, productId: r.productId, anchor: r.anchor })),
+      ...original.items
+        .filter((i) => !requests.has(i.id))
+        .map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
+    ],
+    input.products,
+    relations.items,
+  );
+  const structureCornerList = (input.room.structures ?? []).map((st) => structureCorners(st));
+  const zoneShapes = new WeakMap<object, UseZoneShape | null>();
+  const zoneShapeOf = (item: PlacedItem): UseZoneShape | undefined => {
+    let shape = zoneShapes.get(item);
+    if (shape === undefined) {
+      const d = input.products.get(item.productId);
+      shape = (d && useZoneShape(item, d, polygon)) ?? null;
+      zoneShapes.set(item, shape);
+    }
+    return shape ?? undefined;
+  };
+  /**
+   * `USE_ZONE_OPTIONS.pinPointRelations`: a model relation that fixes the item's point (`beside`, `centeredOn` an item or a wall,
+   * `under`, `above`, `onSurface`, `onWindow`) outranks the use zones. A wall (`against`) or a zone leaves room to slide, and a
+   * code default (a group position, a default wall) yields like any preference.
+   */
+  const modelRelations = new Map(relations.items.map((r) => [r.item, r]));
+  const pinned = (id: string): boolean => {
+    const r = modelRelations.get(id);
+    return (
+      !!r &&
+      (r.beside !== undefined ||
+        r.under !== undefined ||
+        r.above !== undefined ||
+        r.onSurface !== undefined ||
+        r.onWindow !== undefined ||
+        (r.centeredOn !== undefined && r.centeredOn.type !== 'zone'))
+    );
+  };
+  const intrusionOf = (trial: SceneDocument, item: PlacedItem): number => {
+    const own = zoneShapeOf(item);
+    if (!own || !useZones.intrusion) return 0;
+    let area = useZoneBlockedArea(own, polygon, structureCornerList);
+    for (const other of trial.items) {
+      if (other.id === item.id || exempt(item.id, other.id)) continue;
+      const shape = zoneShapeOf(other);
+      if (shape && (shape.zones.length || own.zones.length)) area += useZoneOverlap(own, shape);
+    }
+    const rounded = Math.round(area * 100) / 100;
+    if (rounded > 0) ranked();
+    return rounded;
+  };
+  /** The E9d keys of one candidate: a pinned item's intrusion goes into its residual (1 m² weighs as 1 m off its point). */
+  const softKeys = (trial: SceneDocument, item: PlacedItem, comfort = 0) => {
+    const intrusion = intrusionOf(trial, item);
+    return useZones.zones.pinPointRelations && pinned(item.id)
+      ? { pinnedIntrusion: intrusion, comfort }
+      : { intrusion, comfort };
+  };
+  /**
+   * AI-07 E9d.3 `comfort`: 1 when a candidate that adds a floor obstacle breaks the 0.8 m walkway that `base` (the scene without
+   * it) still had, else 0. Adding an obstacle never widens a walkway, so a base without the comfort tier gives every candidate
+   * the same value (0). Each raster pass is charged to the search budget like the 0.6 m one (R7).
+   */
+  const comfortBase = new WeakMap<SceneDocument, boolean>();
+  const comfortOf = (base: SceneDocument, trial: SceneDocument, addsObstacle: boolean): number => {
+    if (!addsObstacle || comfortGrid.trivial || (!useZones.comfort && !comfortOptions.hard))
+      return 0;
+    let roomy = comfortBase.get(base);
+    if (roomy === undefined) {
+      cost += rasterUnits;
+      roomy = unreachableOf(base, comfortRaster).length === 0;
+      comfortBase.set(base, roomy);
+    }
+    if (!roomy) return 0;
+    cost += rasterUnits;
+    if (!unreachableOf(trial, comfortRaster).length) return 0;
+    ranked();
+    return 1;
+  };
   const basePriority = (a: LayoutRequest, b: LayoutRequest) => {
     const ad = input.products.get(a.productId),
       bd = input.products.get(b.productId);
@@ -802,6 +980,11 @@ export function solveLayout(input: LayoutInput): LayoutResult {
           result.validation.issues.forEach((i) => codes.add(i.code));
           if (result.unreachable.length) codes.add('WALKWAY_CLEARANCE');
           if (admissible(result)) {
+            const comfort = comfortOf(base, trial, addsFloorObstacle(candidate.item));
+            if (comfort && comfortOptions.hard) {
+              codes.add('WALKWAY_CLEARANCE');
+              continue;
+            }
             const score = candidateScore(
               input,
               trial,
@@ -810,6 +993,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
               relations,
               result.validation,
               position,
+              softKeys(trial, candidate.item, comfort),
             );
             if (!best || compareScores(score, best.score) < 0) best = { scene: trial, score };
             // Candidates arrive best-first, and the sample index is the last tie-break, so a
@@ -817,9 +1001,11 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             // admissible alternatives instead of validating the whole 512-candidate budget.
             // E9c (review finding 1): a group-positioned item with a model zone keeps looking (up to 4x) while every scored
             // candidate is outside that zone, so the zone grid is reached and the explicit zone wins.
+            // E9d.2: an intruding admissible candidate counts half.
             if (isPerfect(score)) break;
+            good += score[2]! > 0 ? 0.5 : 1;
             if (
-              ++good >= ADMISSIBLE_ALTERNATIVES &&
+              good >= ADMISSIBLE_ALTERNATIVES &&
               !(
                 zoneBound &&
                 best.score[1]! > 0 &&
@@ -911,11 +1097,20 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             codes = ownCodes;
             searchLimited = ownLimited;
           }
+          const addsObstacle =
+            addsFloorObstacle(candidate.item) ||
+            placedSoft.some((id) => addsFloorObstacle(posed.items.find((i) => i.id === id)!));
           const result = evaluate(
             posed,
             addsFloorObstacle(candidate.item) || placedSoft.length > 0,
           );
           if (!admissible(result)) continue;
+          // E9d.3: the pose's comfort once, against the scene without the anchor and its members (architect re-read 4a).
+          const comfort = comfortOf(retained, posed, addsObstacle);
+          if (comfort && comfortOptions.hard) {
+            codes.add('WALKWAY_CLEARANCE');
+            continue;
+          }
           const anchorScore = candidateScore(
             input,
             posed,
@@ -924,22 +1119,28 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             relations,
             result.validation,
             position,
+            softKeys(posed, candidate.item, comfort),
           );
-          const memberScores = placedSoft.map((id) =>
-            candidateScore(
+          const memberScores = placedSoft.map((id) => {
+            const item = posed.items.find((i) => i.id === id)!;
+            return candidateScore(
               input,
               posed,
-              posed.items.find((i) => i.id === id)!,
+              item,
               relationMap.get(id)!,
               relations,
               result.validation,
               0,
-            ),
-          );
+              softKeys(posed, item),
+            );
+          });
           const score = transactionScore(anchorScore, memberScores, missed);
           if (!best || compareScores(score, best.score) < 0)
             best = { scene: posed, score, soft: placedSoft };
-          if (isPerfect(score) || ++good >= ADMISSIBLE_ALTERNATIVES) break;
+          if (isPerfect(score)) break;
+          // E9d.2: a pose with an intruding item counts half.
+          good += score[3]! > 0 ? 0.5 : 1;
+          if (good >= ADMISSIBLE_ALTERNATIVES) break;
         }
         lastScore = best?.score;
         return best && { scene: best.scene, soft: best.soft };
