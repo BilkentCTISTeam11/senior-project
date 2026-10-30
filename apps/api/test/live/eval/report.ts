@@ -22,6 +22,7 @@ export interface RunResults {
     hash: string; diffHash: string; diffStat: string; headSha: string; model: string;
     effort: Record<string, string>; maxTokens: Record<string, number>; env: Record<string, string>; promptHashes: Record<string, string>; briefsHash: string;
     hardProbesHash?: string;
+    hardSuiteHash?: string;
   };
   spend: { usd: number; cap: number; aborted?: string; margin: number };
   cells: CellResult[];

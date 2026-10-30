@@ -10,7 +10,7 @@ import { ProductsService } from '../../../src/catalog/products.service';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { DesignsService } from '../../../src/rooms/designs.service';
 import { MemoryLeaseStore, RecordingUsage } from '../live-support';
-import { briefsHash, cellSpecs, hardCellSpecs, loadBriefsFile, loadHardBriefs, MATRICES, SPLITS, type Matrix, type Split } from './briefs';
+import { briefsHash, cellSpecs, hardCellSpecs, loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs, MATRICES, SPLITS, type Matrix, type Split } from './briefs';
 import { categoryEmptyStatic } from './catalogue';
 import type { CellResult, EvalMode } from './cell-types';
 import { behaviourEnv, cellKeyOf, configHash, gitState, promptHashes } from './config-hash';
@@ -22,7 +22,7 @@ import { compareLayout, compareRuns, type RunComparison } from './aggregate';
 import { removeCapture, writeCapture, writeManifest } from './layout-capture';
 import { RENDER_VERSION } from './render-proposal';
 import { runCell, type CellContext } from './run-cell';
-import { CATALOGUE_HASH_KEY, evalRooms, hardProbesHash, loadFixture, roomIdOf, roomSeedProblems, verifyFixtureHash } from './seed-catalogue';
+import { CATALOGUE_HASH_KEY, evalRooms, hardProbesHash, hardSuiteHash, loadFixture, roomIdOf, roomSeedProblems, verifyFixtureHash } from './seed-catalogue';
 import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
 
 /**
@@ -33,6 +33,8 @@ import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
  *     pnpm --filter @keyif/api test:ai-live -- test/live/eval
  *
  * AI_EVAL_MATRIX=hard runs the E6 hard probes (`hard-briefs.json` on `hard-rooms/`, AI_EVAL_SPLIT ignored; never scored).
+ * AI_EVAL_MATRIX=hardsuite runs the E9 hard suite (`hardsuite-briefs.json` on the frozen `hardsuite-rooms/`, 35 cells per repeat,
+ * split `hard`, never scored); AI_EVAL_BRIEFS=c01,c16 narrows it. A database seeded before E9 lacks these rooms: run eval:db.
  * AI_EVAL_COMPARE_RUN / AI_EVAL_ANCHOR_RUN name earlier run ids under the same out root; the report prints the paired scoreAdj
  * deltas against them (AI-07 E6 non-inferiority against the previous accepted part and against the E6 anchor).
  * AI_EVAL_CAPTURE_LAYOUT=1 (AI-07 E9a) also writes each cell's chosen solve to `out/<runId>/layout-inputs/<cellKey>.json` (atomic)
@@ -65,6 +67,7 @@ function buildConfig(model: string, matrix: Matrix) {
   const parts = {
     headSha: git.headSha, diffHash: git.diffHash, env, promptHashes: promptHashes(), model, briefsHash: briefs,
     ...(matrix === 'hard' ? { hardProbesHash: hardProbesHash() } : {}),
+    ...(matrix === 'hardsuite' ? { hardSuiteHash: hardSuiteHash() } : {}),
   };
   return { hash: configHash(parts), diffStat: git.diffStat, ...parts };
 }
@@ -90,7 +93,9 @@ function makePlan(): Plan {
   return {
     mode, matrix, split, repeat, reuseBrief: process.env.AI_EVAL_REUSE_BRIEF === '1', captureLayout: process.env.AI_EVAL_CAPTURE_LAYOUT === '1', label: process.env.AI_EVAL_LABEL ?? '', runId, cap: liveMaxUsd(), config,
     // AI_EVAL_BRIEFS=b01,b02 narrows a run to a few briefs (spot re-checks); unset runs the whole split.
-    specs: (matrix === 'hard' ? hardCellSpecs(loadHardBriefs(), repeat) : cellSpecs(loadBriefsFile(), matrix, split, repeat))
+    specs: (matrix === 'hard' ? hardCellSpecs(loadHardBriefs(), repeat)
+      : matrix === 'hardsuite' ? hardCellSpecs(loadHardSuiteBriefs(), repeat)
+        : cellSpecs(loadBriefsFile(), matrix, split, repeat))
       .filter((s) => !briefFilter() || briefFilter()!.has(s.brief.id)), dir: runDir(runId), catalogueHash,
   };
 }
@@ -201,6 +206,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
         effort: Object.fromEntries(Object.entries(state.seen).map(([k, v]) => [k, v.effort])), maxTokens: Object.fromEntries(Object.entries(state.seen).map(([k, v]) => [k, v.maxTokens])),
         env: { ...plan.config.env, AI_EVAL_MATRIX: plan.matrix, AI_EVAL_SPLIT: plan.split, AI_EVAL_REPEAT: String(plan.repeat) }, promptHashes: plan.config.promptHashes, briefsHash: plan.config.briefsHash,
         ...(plan.config.hardProbesHash ? { hardProbesHash: plan.config.hardProbesHash } : {}),
+        ...(plan.config.hardSuiteHash ? { hardSuiteHash: plan.config.hardSuiteHash } : {}),
       },
       cells, cap: plan.cap, ...(state.aborted ? { aborted: state.aborted } : {}), ...(comparisons.length ? { comparisons } : {}),
       ...(layoutComparisons.length ? { layoutComparisons } : {}),

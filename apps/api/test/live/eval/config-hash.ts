@@ -23,6 +23,8 @@ export interface ConfigParts {
   briefsHash: string;
   /** Set for `AI_EVAL_MATRIX=hard` only: the hard briefs and rooms live outside the diff paths and `briefs.json`. */
   hardProbesHash?: string;
+  /** Set for `AI_EVAL_MATRIX=hardsuite` only (AI-07 E9): the hard-suite briefs and frozen rooms. */
+  hardSuiteHash?: string;
 }
 
 /** `config.hash = sha256(HEAD sha, diff hash, env knobs, prompt hashes, model, briefs.json hash)`. */

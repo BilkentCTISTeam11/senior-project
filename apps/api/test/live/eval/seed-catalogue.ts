@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaClient } from '../../../src/generated/prisma/client';
-import { HARD_ROOM_KEYS, loadHardBriefs, TEMPLATE_KEYS, type HardRoomKey, type RoomKey, type TemplateKey } from './briefs';
+import {
+  HARD_ROOM_KEYS, HARDSUITE_ROOM_KEYS, loadHardBriefs, loadHardSuiteBriefs, TEMPLATE_KEYS, type HardRoomKey, type HardSuiteRoomKey, type RoomKey, type TemplateKey,
+} from './briefs';
 import { fixtureContentHash, type CatalogueFixture } from './catalogue';
 import { hashOf } from './hash';
 import { assertCurrentDatabase, parseEvalDatabaseUrl } from './db-guard';
@@ -35,6 +37,7 @@ export const roomIdOf = (key: RoomKey): string => uuidV5(`room:${key}`);
 
 const SEED_ROOMS = resolve(__dirname, '../../../../../seed/rooms');
 const HARD_ROOMS = resolve(__dirname, 'hard-rooms');
+const HARDSUITE_ROOMS = resolve(__dirname, 'hardsuite-rooms');
 export const loadFixture = (): CatalogueFixture => JSON.parse(readFileSync(resolve(__dirname, 'catalogue.fixture.json'), 'utf8')) as CatalogueFixture;
 
 /** Throws when the committed file's stored hash does not match its content (an edit without regeneration). */
@@ -59,11 +62,18 @@ function roomsFrom<K extends RoomKey>(dir: string, keys: readonly K[]): EvalRoom
 export const templateRooms = (): EvalRoom<TemplateKey>[] => roomsFrom(SEED_ROOMS, TEMPLATE_KEYS);
 /** The three AI-07 E6 hard-probe rooms, normalised AI-05 drafts kept as drafted (1.2 m windows on purpose). */
 export const hardRooms = (): EvalRoom<HardRoomKey>[] => roomsFrom(HARD_ROOMS, HARD_ROOM_KEYS);
-/** Every room the eval database holds: the six templates and the hard probes. */
-export const evalRooms = (): EvalRoom[] => [...templateRooms(), ...hardRooms()];
+/**
+ * The 35 AI-07 E9 hard-suite rooms: the stored room documents of the judged hard-suite runs (AI-05 drafts as the API saved them,
+ * read from the demo database), frozen so the harness never calls the room draft. `index.json` records each room's source text and run.
+ */
+export const hardSuiteRooms = (): EvalRoom<HardSuiteRoomKey>[] => roomsFrom(HARDSUITE_ROOMS, HARDSUITE_ROOM_KEYS);
+/** Every room the eval database holds: the six templates, the hard probes and the hard-suite rooms. */
+export const evalRooms = (): EvalRoom[] => [...templateRooms(), ...hardRooms(), ...hardSuiteRooms()];
 
 /** Content hash of the hard-probe set (briefs and rooms): part of `config.hash` for hard runs, so an edit never reuses old cells. */
 export const hardProbesHash = (): string => hashOf({ briefs: loadHardBriefs(), rooms: hardRooms() });
+/** The same for the hard suite (`AI_EVAL_MATRIX=hardsuite`); the `hard` probes keep their own hash, so their old configs stay valid. */
+export const hardSuiteHash = (): string => hashOf({ briefs: loadHardSuiteBriefs(), rooms: hardSuiteRooms() });
 
 /**
  * Rooms a run needs that the eval database lacks or holds with another document (an eval database seeded before the hard probes,

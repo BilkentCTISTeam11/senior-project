@@ -1,12 +1,18 @@
+import { validatePolygon, validateStructureOpenings, validateStructures } from '@keyif/scene-engine';
+import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CATEGORY_SLUGS, CATEGORY_TREE } from '../propose/vocabulary';
+import { CATEGORY_SLUGS, CATEGORY_TREE, isSurfaceCategory } from '../propose/vocabulary';
 import { buildFixture, priceAt, roundPrice, type PriceSources } from '../../../test/live/eval/catalogue-builder';
 import { categoryEmptyStatic, categoryKey, fixtureContentHash, type CatalogueFixture } from '../../../test/live/eval/catalogue';
 import { EMPTY_CATEGORIES, THIN_CATEGORIES } from '../../../test/live/eval/fixture-spec';
-import { HARD_ROOM_KEYS, hardCellSpecs, loadHardBriefs } from '../../../test/live/eval/briefs';
-import { evalRooms, hardProbesHash, hardRooms, loadFixture, roomIdOf, roomSeedProblems, templateRooms, uuidV5, verifyFixtureHash } from '../../../test/live/eval/seed-catalogue';
+import { HARD_ROOM_KEYS, HARDSUITE_ROOM_KEYS, hardCellSpecs, loadHardBriefs, loadHardSuiteBriefs, parseHardSuiteBriefs } from '../../../test/live/eval/briefs';
+import { evalRooms, hardProbesHash, hardRooms, hardSuiteHash, hardSuiteRooms, loadFixture, roomIdOf, roomSeedProblems, templateRooms, uuidV5, verifyFixtureHash } from '../../../test/live/eval/seed-catalogue';
 
 const fixture = loadFixture();
+/** The E6 hard-probe hash before E9: the hard suite must not change it (old `hard` config hashes stay valid). */
+const FROZEN_HARD_PROBES_HASH = '1c1e2d817c7f6f9d3b343c8e7e319cfa37a46cd6eb50b1780ab16fd4a3627207';
 const usable = (slug: string) => fixture.products.filter((p) => p.category === slug && p.status === 'ACTIVE' && p.vendor !== 'pending' && !p.isBundle && (p.kind === 'SURFACE' || p.asset !== null) && !p.trap);
 
 describe('catalogue fixture', () => {
@@ -117,7 +123,7 @@ describe('catalogue fixture', () => {
     for (const w of windows) expect(w.width).toBe(1.2);
     expect(hard.find((r) => r.key === 'h1-acik-plan')!.document.structures?.length).toBe(1); // the column
     const seeded = evalRooms();
-    expect(seeded.map((r) => r.key)).toEqual([...templateRooms().map((r) => r.key), ...HARD_ROOM_KEYS]);
+    expect(seeded.map((r) => r.key)).toEqual([...templateRooms().map((r) => r.key), ...HARD_ROOM_KEYS, ...HARDSUITE_ROOM_KEYS]);
     expect(new Set(seeded.map((r) => roomIdOf(r.key))).size).toBe(seeded.length);
   });
 
@@ -139,5 +145,84 @@ describe('catalogue fixture', () => {
     stored.delete(roomIdOf('h2-dar-studyo'));
     stored.set(roomIdOf('h3-cocuk-misafir'), { ...hard[2]!.document, ceilingHeight: 3 });
     expect(roomSeedProblems(hard, stored)).toEqual(['h2-dar-studyo: missing', 'h3-cocuk-misafir: document differs']);
+  });
+
+  it('AI-07 E9: the hard-probe set hash is pinned, so adding the hard suite leaves old hard configs valid', () => {
+    expect(hardProbesHash()).toBe(FROZEN_HARD_PROBES_HASH);
+  });
+});
+
+describe('AI-07 E9 hard suite (AI_EVAL_MATRIX=hardsuite)', () => {
+  const briefs = loadHardSuiteBriefs();
+  const rooms = hardSuiteRooms();
+  const raw = (file: string): unknown => JSON.parse(readFileSync(resolve(__dirname, '../../../test/live/eval', file), 'utf8'));
+
+  it('ports 35 of the 36 suite cases: one brief per frozen room, split hard, ids c01 - c36 without c12', () => {
+    expect(briefs).toHaveLength(35);
+    expect(briefs.map((b) => b.room)).toEqual([...HARDSUITE_ROOM_KEYS]);
+    expect(briefs.map((b) => b.id)).toEqual(HARDSUITE_ROOM_KEYS.map((k) => k.slice(0, 3)));
+    expect(briefs.some((b) => b.id === 'c12')).toBe(false);
+    for (const b of briefs) {
+      expect(b.split).toBe('hard');
+      expect(b.band.min).toBeLessThanOrEqual(b.band.max);
+      expect(b.text).not.toMatch(/https?:/);
+    }
+    // No band in the suite means the runner's unlimited band.
+    expect(briefs.find((b) => b.id === 'c01')!.band).toEqual({ min: 0, max: 10_000_000 });
+    expect(briefs.find((b) => b.id === 'c14')!.band).toEqual({ min: 0, max: 8_000 });
+  });
+
+  it('essentials are the suite must categories that are real object categories, in suite order', () => {
+    for (const b of briefs) {
+      expect(b.essentials).toEqual(b.suiteExpect.mustCategories.filter((m) => !isSurfaceCategory(m)));
+      for (const e of b.essentials) expect(CATEGORY_SLUGS.includes(e), `${b.id} ${e}`).toBe(true);
+    }
+  });
+
+  it('every frozen room is a valid RoomDocument (schema round trip, polygon, structures, structure openings)', () => {
+    expect(rooms.map((r) => r.key)).toEqual([...HARDSUITE_ROOM_KEYS]);
+    const index = raw('hardsuite-rooms/index.json') as { key: string; file: string; roomText: string; frozenFrom: { suite: string; repeat: number } }[];
+    for (const room of rooms) {
+      const entry = index.find((e) => e.key === room.key)!;
+      // The file is exactly what the schema keeps: seeding stores the parsed document and the preflight hashes it.
+      expect(RoomDocumentSchema.parse(raw(`hardsuite-rooms/${entry.file}`)), room.key).toEqual(raw(`hardsuite-rooms/${entry.file}`));
+      expect(validatePolygon(room.document.floorPolygon), room.key).toEqual([]);
+      expect(validateStructures(room.document), room.key).toEqual([]);
+      expect(validateStructureOpenings(room.document), room.key).toEqual([]);
+      expect(room.document.openings.length, room.key).toBeGreaterThan(0);
+      expect(entry.roomText.length).toBeGreaterThan(0);
+      expect(['hard-suite', 'hard-suite-e8']).toContain(entry.frozenFrom.suite);
+      expect(entry.frozenFrom.repeat).toBe(1);
+    }
+    const ids = evalRooms().map((r) => roomIdOf(r.key));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('builds 35 cells per repeat on the frozen rooms', () => {
+    expect(hardCellSpecs(briefs, 1)).toHaveLength(35);
+    const specs = hardCellSpecs(briefs, 3);
+    expect(specs).toHaveLength(35 * 3);
+    expect(specs.slice(0, 3).map((s) => `${s.brief.id}:${s.templateKey}:${s.repeat}`)).toEqual(['c01:c01-l-salon-kolon:1', 'c01:c01-l-salon-kolon:2', 'c01:c01-l-salon-kolon:3']);
+    const keys = new Set<string>(HARDSUITE_ROOM_KEYS);
+    for (const s of specs) expect(keys.has(s.templateKey)).toBe(true);
+  });
+
+  it('has its own stable content hash and rejects a malformed file', () => {
+    expect(hardSuiteHash()).toBe(hardSuiteHash());
+    expect(hardSuiteHash()).toMatch(/^[0-9a-f]{64}$/);
+    expect(hardSuiteHash()).not.toBe(hardProbesHash());
+    const file = raw('hardsuite-briefs.json') as { version: 1; briefs: Record<string, unknown>[] };
+    expect(() => parseHardSuiteBriefs({ ...file, briefs: [...file.briefs, file.briefs[0]] })).toThrow(/duplicate/);
+    expect(() => parseHardSuiteBriefs({ ...file, briefs: [{ ...file.briefs[0], room: 'h1-acik-plan' }] })).toThrow();
+    expect(() => parseHardSuiteBriefs({ ...file, briefs: [{ ...file.briefs[0], split: 'train' }] })).toThrow();
+    expect(() => parseHardSuiteBriefs({ ...file, briefs: [{ ...file.briefs[0], band: { min: 10, max: 5 } }] })).toThrow(/min above max/);
+    expect(() => parseHardSuiteBriefs({ ...file, briefs: [{ ...file.briefs[0], id: 'c02' }, file.briefs[0]!] })).toThrow(/one room/);
+  });
+
+  it('the room preflight names a hard-suite room missing from an eval database seeded before E9', () => {
+    const stored = new Map<string, unknown>(rooms.map((r) => [roomIdOf(r.key), JSON.parse(JSON.stringify(r.document))]));
+    expect(roomSeedProblems(rooms, stored)).toEqual([]);
+    stored.delete(roomIdOf('c16-t-sekil'));
+    expect(roomSeedProblems(rooms, stored)).toEqual(['c16-t-sekil: missing']);
   });
 });
