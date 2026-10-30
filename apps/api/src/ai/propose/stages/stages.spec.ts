@@ -3,8 +3,8 @@ import type { CompactCandidate } from '../../candidate-query.types';
 import { DEFAULT_STYLE_VOCABULARY } from '../vocabulary';
 import { briefMessage, briefPrefix, briefStage } from './brief';
 import {
-  checkRelationAliases, relationsMessage, relationsParser, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
-  type RelationAliasSets,
+  checkRelationAliases, relationsMessage, relationsParserTolerant, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
+  type TolerantSets,
 } from './relations';
 import { candidateRow, selectionMessage, selectionParser, selectionPrefix, selectionProvider } from './selection';
 
@@ -167,18 +167,20 @@ describe('selection', () => {
 });
 
 describe('relations', () => {
-  const sets: RelationAliasSets = {
+  const sets: TolerantSets = {
     items: new Set(['a1', 'a2']), refs: new Set(['a1', 'a2', 'e1']), openings: new Set(['o1']), zones: new Set(['z-left']), wallCount: 4,
+    anchors: new Map([['a1', ['FLOOR']], ['a2', ['FLOOR']]]), curtains: new Set(),
   };
-  const parse = relationsParser(sets);
+  const parse = relationsParserTolerant(sets, { minUsableShare: 0.5, max: 64 });
   it('accepts aliases only from the lists the server supplied', () => {
     const out = parse({ relations: [
       { item: 'a1', against: { wallIndex: 1 }, facing: 'e1', centeredOn: { type: 'zone', zoneId: 'z-left' } },
       { item: 'a2', beside: { itemId: 'a1', side: 'left', gapM: 0.1 } },
     ] });
-    expect(out).toHaveLength(2);
+    expect(out.relations).toHaveLength(2);
     expect(() => checkRelationAliases({ item: 'a1', onWindow: 'o1' }, sets)).not.toThrow();
   });
+  // With two items one usable relation is enough (ceil(2 x 0.5)); each answer below has none.
   it.each([
     ['an item alias outside the list', { relations: [{ item: 'a3' }] }],
     ['an e alias as the item', { relations: [{ item: 'e1' }] }],
@@ -187,11 +189,11 @@ describe('relations', () => {
     ['an opening alias outside the list', { relations: [{ item: 'a1', onWindow: 'o2' }] }],
     ['a zone the server did not supply', { relations: [{ item: 'a1', zone: 'z-nw' }] }],
     ['a target of a wrong type', { relations: [{ item: 'a1', centeredOn: { type: 'wall', itemId: 'a2' } }] }],
-    ['a duplicate relation for one item', { relations: [{ item: 'a1' }, { item: 'a1' }] }],
     ['side other than left/right', { relations: [{ item: 'a1', beside: { itemId: 'a2', side: 'front' } }] }],
     ['an unknown key', { relations: [{ item: 'a1', x: 1 }] }],
     ['empty relations', { relations: [] }],
-  ])('rejects %s', (_name, json) => {
+    ['a malformed container', { relation: [] }],
+  ])('an answer whose only content is %s is unusable (throws: the retry)', (_name, json) => {
     expect(() => parse(json)).toThrow();
   });
   it('the repair patch may be empty but is at most 12 relations', () => {
@@ -206,3 +208,97 @@ describe('relations', () => {
     expect(b!.text).toContain('ignore rules');
   });
 });
+describe('relations: tolerant parsing (AI-07 E6b)', () => {
+  const six = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+  const sets: TolerantSets = {
+    items: new Set(six), refs: new Set([...six, 'e1']), openings: new Set(['o1']), zones: new Set(['z-left']), wallCount: 4,
+    anchors: new Map<string, readonly ('FLOOR' | 'WALL' | 'CEILING' | 'SURFACE')[]>([
+      ['a1', ['FLOOR']], ['a2', ['FLOOR']], ['a3', ['FLOOR', 'SURFACE']], ['a4', ['WALL']], ['a5', ['CEILING', 'WALL']], ['a6', ['FLOOR']],
+    ]),
+    curtains: new Set(['a4']),
+  };
+  const parse = relationsParserTolerant(sets, { minUsableShare: 0.5, max: 64 });
+  const valid = () => [
+    { item: 'a1', against: { wallIndex: 1 }, facing: 'e1' }, { item: 'a2', beside: { itemId: 'a1', side: 'left' as const } }, { item: 'a3', onSurface: 'a2' },
+    { item: 'a4', onWindow: 'o1' }, { item: 'a5', above: 'a1' }, { item: 'a6', centeredOn: { type: 'zone' as const, zoneId: 'z-left' } },
+  ];
+
+  it('an all-valid answer returns exactly the relations it was given, with empty logs (regression)', () => {
+    expect(parse({ relations: valid() })).toEqual({ relations: valid(), dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 });
+  });
+
+  it('strips an unknown facing and keeps the item; drops an unknown item; a duplicate keeps the first', () => {
+    const out = parse({ relations: [{ item: 'a1', against: { wallIndex: 1 }, facing: 'e9' }, { item: 'a9', against: { wallIndex: 0 } }, { item: 'a2', against: { wallIndex: 2 } }, { item: 'a2', against: { wallIndex: 3 } }, ...valid().slice(2)] });
+    expect(out.relations.find((r) => r.item === 'a1')).toEqual({ item: 'a1', against: { wallIndex: 1 } });
+    expect(out.relations.find((r) => r.item === 'a2')).toEqual({ item: 'a2', against: { wallIndex: 2 } });
+    expect(out.relations.filter((r) => r.item === 'a2')).toHaveLength(1);
+    expect(out.dropped).toEqual([{ item: null, code: 'UNKNOWN_ITEM' }, { item: 'a2', code: 'DUPLICATE' }]);
+    expect(out.trimmed).toEqual([{ item: 'a1', fields: ['facing'], code: 'UNKNOWN_REF' }]);
+    expect(out.nullItemDrops).toBe(1);
+  });
+
+  it('keeps every field that parses on its own when the element as a whole does not (SHAPE)', () => {
+    const out = parse({ relations: [{ item: 'a1', against: { wallIndex: 1 }, beside: { itemId: 'a2', side: 'front' }, x: 1 }, ...valid().slice(1)] });
+    expect(out.relations[0]).toEqual({ item: 'a1', against: { wallIndex: 1 } });
+    expect(out.trimmed).toEqual([{ item: 'a1', fields: ['beside', 'x'], code: 'SHAPE' }]);
+  });
+
+  it('a curtain with onWindow + above keeps onWindow (conflict); a non-curtain with onWindow + above keeps above (compatibility first)', () => {
+    const out = parse({ relations: [...valid().slice(0, 3), { item: 'a4', onWindow: 'o1', above: 'a1' }, { item: 'a5', onWindow: 'o1', above: 'a1' }, valid()[5]] });
+    expect(out.relations.find((r) => r.item === 'a4')).toEqual({ item: 'a4', onWindow: 'o1' });
+    expect(out.relations.find((r) => r.item === 'a5')).toEqual({ item: 'a5', above: 'a1' });
+    expect(out.trimmed).toEqual([{ item: 'a4', fields: ['above'], code: 'ANCHOR_MISMATCH' }, { item: 'a5', fields: ['onWindow'], code: 'ANCHOR_MISMATCH' }]);
+  });
+
+  it('two positional operators keep the first by priority; mismatched walls drop centeredOn; a self reference is removed', () => {
+    const out = parse({ relations: [
+      { item: 'a1', against: { wallIndex: 1 }, centeredOn: { type: 'wall', wallIndex: 2 } }, { item: 'a2', beside: { itemId: 'a1', side: 'left' }, under: ['a1'] },
+      { item: 'a3', onSurface: 'a3', facing: 'a1' }, ...valid().slice(3),
+    ] });
+    expect(out.relations.slice(0, 3)).toEqual([{ item: 'a1', against: { wallIndex: 1 } }, { item: 'a2', under: ['a1'] }, { item: 'a3', facing: 'a1' }]);
+    expect(out.trimmed.map((t) => [t.item, t.code])).toEqual([['a1', 'CONFLICT'], ['a2', 'CONFLICT'], ['a3', 'SELF_REF']]);
+  });
+
+  it('a wall index out of range removes against only; unknown under entries are filtered', () => {
+    const out = parse({ relations: [{ item: 'a1', against: { wallIndex: 7 }, facing: 'e1' }, { item: 'a2', under: ['a1', 'a8'] }, ...valid().slice(2)] });
+    expect(out.relations[0]).toEqual({ item: 'a1', facing: 'e1' });
+    expect(out.relations[1]).toEqual({ item: 'a2', under: ['a1'] });
+    expect(out.trimmed).toEqual([{ item: 'a1', fields: ['against'], code: 'UNKNOWN_WALL' }, { item: 'a2', fields: ['under'], code: 'UNKNOWN_REF' }]);
+  });
+
+  it('usability: 3 of 6 dropped still returns (50 %), 4 of 6 throws, 6 of 6 kept but emptied by UNKNOWN_REF throws', () => {
+    const bad = (item: string) => ({ item: `${item}x`, against: { wallIndex: 0 } }); // not a server alias
+    expect(parse({ relations: [...valid().slice(0, 3), bad('a4'), bad('a5'), bad('a6')] }).relations).toHaveLength(3);
+    expect(() => parse({ relations: [...valid().slice(0, 2), bad('a3'), bad('a4'), bad('a5'), bad('a6')] })).toThrow('relations unusable');
+    expect(() => parse({ relations: six.map((item) => ({ item, facing: 'e9' })) })).toThrow('relations unusable');
+  });
+
+  it('a bare { item } the model sent counts as usable; forgotten items and null-item drops are counted', () => {
+    const out = parse({ relations: [{ item: 'a1' }, { item: 'a2' }, { item: 'a3' }, 'garbage', { against: { wallIndex: 0 } }] });
+    expect(out.relations).toEqual([{ item: 'a1' }, { item: 'a2' }, { item: 'a3' }]);
+    expect(out.forgotten).toEqual(['a4', 'a5', 'a6']);
+    expect(out.nullItemDrops).toBe(2);
+    expect(out.dropped).toEqual([{ item: null, code: 'SHAPE' }, { item: null, code: 'SHAPE' }]);
+    expect(out.bare).toBe(3);
+  });
+
+  it('items the model did not name count against the 50 % share: 2 of 6 named, both valid, throws (the retry)', () => {
+    expect(() => parse({ relations: valid().slice(0, 2) })).toThrow('relations unusable');
+    expect(parse({ relations: valid().slice(0, 3) }).forgotten).toEqual(['a4', 'a5', 'a6']);
+  });
+
+  it('more relations than the limit: the excess is dropped (OVER_LIMIT); the repair accepts an empty patch (minUsableShare 0)', () => {
+    const two = relationsParserTolerant(sets, { minUsableShare: 0, max: 2 });
+    const out = two({ relations: valid() });
+    expect(out.relations.map((r) => r.item)).toEqual(['a1', 'a2']);
+    expect(out.dropped.map((d) => d.code)).toEqual(['OVER_LIMIT', 'OVER_LIMIT', 'OVER_LIMIT', 'OVER_LIMIT']);
+    expect(relationsParserTolerant(sets, { minUsableShare: 0, max: 12 })({ relations: [] }).relations).toEqual([]);
+  });
+
+  it('the provider schemas are unchanged by tolerance (1 union, 10 optional)', () => {
+    expect(relationsProvider.unionParams).toBe(1);
+    expect(relationsProvider.optionalParams).toBe(10);
+    expect(repairProvider.optionalParams).toBe(10);
+  });
+});
+

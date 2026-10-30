@@ -1,3 +1,4 @@
+import type { AnchorType } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { providerSchema } from '../../provider-schema';
 import { RELATION_CONVENTIONS, RELATION_VOCABULARY, UNTRUSTED_CLAUSE, twoBlockMessage } from './common';
@@ -44,7 +45,7 @@ export interface RelationAliasSets {
   wallCount: number;
 }
 
-/** Every reference must be an alias the server supplied; any other string is an invalid output (the retry budget, not a repair). */
+/** Every reference must be an alias the server supplied (the strict check; the tolerant parser applies the same rules field by field). */
 export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets): void {
   const refs: string[] = [r.facing, r.above, r.onSurface, r.beside?.itemId, ...(r.under ?? []), r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined]
     .filter((v): v is string => v !== undefined);
@@ -57,17 +58,142 @@ export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets):
   for (const w of walls) if (w >= sets.wallCount) throw new Error('unknown wall');
 }
 
-/** `parse` of the relations call: one relation per requested item at most; the server fills in the ones the model forgot. */
-export function relationsParser(sets: RelationAliasSets, schema: typeof RelationsOutput | typeof RepairOutput = RelationsOutput) {
-  return (json: unknown): RelationAlias[] => {
-    const out = schema.parse(json);
-    const seen = new Set<string>();
-    for (const r of out.relations) {
-      checkRelationAliases(r, sets);
-      if (seen.has(r.item)) throw new Error('duplicate relation');
-      seen.add(r.item);
+/** Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). */
+export type DropCode = 'SHAPE' | 'UNKNOWN_ITEM' | 'DUPLICATE' | 'UNKNOWN_REF' | 'UNKNOWN_WALL' | 'UNKNOWN_ZONE' | 'UNKNOWN_OPENING'
+  | 'CONFLICT' | 'SELF_REF' | 'ANCHOR_MISMATCH' | 'OVER_LIMIT';
+
+export interface RelationsParse {
+  /** At most one per `a` alias, with only server-supplied references; the translated set passes the AI-03 refinements. */
+  relations: RelationAlias[];
+  /** Relations discarded whole; `item` is null when the element had no known item alias. */
+  dropped: { item: string | null; code: DropCode }[];
+  /** Relations kept with one or more fields removed (one entry per removal). */
+  trimmed: { item: string; fields: string[]; code: DropCode }[];
+  /** Aliases of `sets.items` that no element of the answer named. */
+  forgotten: string[];
+  /** Dropped elements without a usable `item`. */
+  nullItemDrops: number;
+  /** Kept relations the model sent as a bare `{ item }`: usable by rule, but no model intent (a regression could hide here). */
+  bare: number;
+}
+
+export interface TolerantSets extends RelationAliasSets {
+  /** `a` alias to the item's `allowedAnchors`. */
+  anchors: ReadonlyMap<string, readonly AnchorType[]>;
+  /** `a` aliases of curtains (`CURTAIN_CATEGORIES`): the only items that may use `onWindow`. */
+  curtains: ReadonlySet<string>;
+}
+
+type Draft = Record<string, unknown> & { item: string };
+const RELATION_KEYS = Object.keys(RelationA5.shape).filter((k) => k !== 'item') as (keyof RelationAlias & string)[];
+/** One positional operator per relation (AI-03); on a conflict the first of this order is kept. */
+const POSITIONAL = ['onWindow', 'above', 'onSurface', 'under', 'beside'] as const;
+const Container = z.object({ relations: z.array(z.unknown()) }).strict();
+
+/**
+ * `parse` of the relations and repair calls (AI-07 E6b). One bad relation costs that relation or one field of it, not the
+ * answer: unknown or duplicate items are dropped, unknown references, walls, zones and openings, operators the item's anchors
+ * cannot use and conflicting operators are removed field by field, so the translated set always passes `LayoutRelationsSchema`.
+ * Throws (the stage's one retry) only when the container is malformed or fewer than `minUsableShare` of the items keep a usable
+ * relation: one that still carries model content, or that the model itself sent as a bare `{ item }` (a deliberate default).
+ */
+export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableShare: number; max: number }) {
+  return (json: unknown): RelationsParse => {
+    const elements = Container.parse(json).relations;
+    const out: RelationsParse = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
+    const kept: { draft: Draft; sentContent: boolean }[] = [];
+    const named = new Set<string>();
+    const trim = (draft: Draft, fields: string[], code: DropCode) => {
+      for (const f of fields) delete draft[f];
+      if (fields.length > 0) out.trimmed.push({ item: draft.item, fields, code });
+    };
+    const drop = (item: string | null, code: DropCode) => out.dropped.push({ item, code });
+
+    for (const el of elements) {
+      const raw = el !== null && typeof el === 'object' && !Array.isArray(el) ? (el as Record<string, unknown>) : null;
+      const item = typeof raw?.item === 'string' && sets.items.has(raw.item) ? raw.item : null;
+      if (item) named.add(item);
+      // 1. Shape: keep every field that parses on its own when the item itself is known.
+      let draft: Draft;
+      const whole = RelationA5.safeParse(el);
+      if (whole.success) {
+        if (!item) { drop(null, 'UNKNOWN_ITEM'); continue; }
+        draft = { ...whole.data };
+      } else {
+        if (!item || !raw) { drop(null, typeof raw?.item === 'string' ? 'UNKNOWN_ITEM' : 'SHAPE'); continue; }
+        draft = { item };
+        const bad: string[] = [];
+        for (const [key, value] of Object.entries(raw)) {
+          if (key === 'item') continue;
+          const field = (RELATION_KEYS as string[]).includes(key) ? RelationA5.pick({ [key]: true } as never).safeParse({ [key]: value }) : null;
+          if (field?.success && (field.data as Record<string, unknown>)[key] !== undefined) draft[key] = (field.data as Record<string, unknown>)[key];
+          else bad.push(key);
+        }
+        if (bad.length > 0) out.trimmed.push({ item, fields: bad, code: 'SHAPE' });
+      }
+      const sentContent = Object.keys(raw ?? {}).some((k) => k !== 'item');
+      // 2. One relation per item: the first wins.
+      if (kept.some((k) => k.draft.item === item)) { drop(item, 'DUPLICATE'); continue; }
+      const r = draft as RelationAlias;
+
+      // 3. References, field by field.
+      const unknownRefs: string[] = [];
+      for (const key of ['facing', 'above', 'onSurface'] as const) if (r[key] !== undefined && !sets.refs.has(r[key])) unknownRefs.push(key);
+      if (r.beside && !sets.refs.has(r.beside.itemId)) unknownRefs.push('beside');
+      if (r.centeredOn?.type === 'item' && !sets.refs.has(r.centeredOn.itemId)) unknownRefs.push('centeredOn');
+      trim(draft, unknownRefs, 'UNKNOWN_REF');
+      if (r.under) {
+        const known = r.under.filter((ref) => sets.refs.has(ref));
+        if (known.length !== r.under.length) {
+          if (known.length > 0) { draft.under = known; out.trimmed.push({ item, fields: ['under'], code: 'UNKNOWN_REF' }); } else trim(draft, ['under'], 'UNKNOWN_REF');
+        }
+      }
+      trim(draft, [
+        ...(r.against && r.against.wallIndex >= sets.wallCount ? ['against'] : []),
+        ...(r.centeredOn?.type === 'wall' && r.centeredOn.wallIndex >= sets.wallCount ? ['centeredOn'] : []),
+      ], 'UNKNOWN_WALL');
+      trim(draft, [
+        ...(r.zone !== undefined && !sets.zones.has(r.zone) ? ['zone'] : []),
+        ...(r.centeredOn?.type === 'zone' && !sets.zones.has(r.centeredOn.zoneId) ? ['centeredOn'] : []),
+      ], 'UNKNOWN_ZONE');
+      trim(draft, r.onWindow !== undefined && !sets.openings.has(r.onWindow) ? ['onWindow'] : [], 'UNKNOWN_OPENING');
+
+      // 4. Operator / anchor compatibility before the conflict rule, so a non-curtain with onWindow + above keeps its above.
+      const anchors = sets.anchors.get(item) ?? [];
+      trim(draft, [
+        ...(r.onWindow !== undefined && !sets.curtains.has(item) ? ['onWindow'] : []),
+        ...(r.above !== undefined && !anchors.includes('CEILING') ? ['above'] : []),
+        ...(r.onSurface !== undefined && !anchors.includes('SURFACE') ? ['onSurface'] : []),
+      ], 'ANCHOR_MISMATCH');
+
+      // 5. The AI-03 refinements: no self reference, one positional operator, one wall.
+      const self: string[] = [];
+      for (const key of ['facing', 'above', 'onSurface'] as const) if (r[key] === item) self.push(key);
+      if (r.beside?.itemId === item) self.push('beside');
+      if (r.centeredOn?.type === 'item' && r.centeredOn.itemId === item) self.push('centeredOn');
+      trim(draft, self, 'SELF_REF');
+      if (r.under?.includes(item)) {
+        const rest = r.under.filter((ref) => ref !== item);
+        if (rest.length > 0) { draft.under = rest; out.trimmed.push({ item, fields: ['under'], code: 'SELF_REF' }); } else trim(draft, ['under'], 'SELF_REF');
+      }
+      const positional = POSITIONAL.filter((key) => r[key] !== undefined);
+      trim(draft, positional.slice(1), 'CONFLICT');
+      trim(draft, r.against && r.centeredOn?.type === 'wall' && r.against.wallIndex !== r.centeredOn.wallIndex ? ['centeredOn'] : [], 'CONFLICT');
+      kept.push({ draft, sentContent });
     }
-    return out.relations;
+
+    // 6. More than the schema allows: the excess is dropped instead of failing the answer.
+    for (const extra of kept.splice(opts.max)) drop(extra.draft.item, 'OVER_LIMIT');
+
+    // 7. Usability: a relation that lost every model field only counts when the model sent it bare on purpose. Items the model did
+    // not name count against the share too (they carry no model intent), so an answer naming 2 of 6 items uses the retry.
+    const usable = kept.filter((k) => Object.keys(k.draft).length > 1 || !k.sentContent).length;
+    if (sets.items.size > 0 && usable < Math.ceil(sets.items.size * opts.minUsableShare)) throw new Error('relations unusable');
+    out.relations = kept.map((k) => k.draft as RelationAlias);
+    out.forgotten = [...sets.items].filter((a) => !named.has(a));
+    out.nullItemDrops = out.dropped.filter((d) => d.item === null).length;
+    out.bare = kept.filter((k) => !k.sentContent).length;
+    return out;
   };
 }
 

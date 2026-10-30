@@ -1,5 +1,5 @@
 import {
-  layoutUnreachableOpenings, LayoutRelationsSchema, roomOpenings, solveLayout,
+  CURTAIN_CATEGORIES, layoutUnreachableOpenings, LayoutRelationsSchema, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -23,8 +23,8 @@ import { promptText, safeNote } from './sanitize';
 import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
 import { briefMessage, briefPrefix, briefStage, type Brief } from './stages/brief';
 import {
-  relationsMessage, relationsParser, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider, RepairOutput,
-  type RelationAlias, type RelationAliasSets, type RelationItemRow, type RepairLine,
+  relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
+  type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets,
 } from './stages/relations';
 import {
   selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
@@ -40,6 +40,9 @@ export const inlineLayoutRunner: LayoutRunner = { run: async (input) => solveLay
 
 type EditorRow = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
 
+/** What A5 did with the model's relations, as counts (AI-07 E6b); `a5Items` counts only the items sent to A5. */
+export interface RelationStats { a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number }
+
 export interface PipelinePorts extends StagePorts {
   candidates: { candidatesFor(slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> };
   catalog: {
@@ -48,6 +51,8 @@ export interface PipelinePorts extends StagePorts {
   };
   products: { editorBatch(ids: string[]): Promise<EditorRow[]> };
   layout: LayoutRunner;
+  /** Optional observer (the AI-07 eval harness); never part of the response, a no-op in production. */
+  observe?: { relations(stats: RelationStats): void };
 }
 
 export interface PipelineInput {
@@ -153,6 +158,42 @@ interface Instance {
   sizeM: [number, number, number];
   /** Set for an existing item that the solver may move (PLACE_ONLY + allowMoveManual). */
   moved?: PlacedItem;
+}
+
+/** Request ids whose relation was discarded or trimmed (A5 and repair), for the `RELATION_DROPPED` / `RELATION_TRIMMED` warnings. */
+interface RelationLog { dropped: string[]; trimmed: string[] }
+
+/**
+ * The tolerant parse, translated and checked against the AI-03 schema. It should always pass after the parser's conflict rules;
+ * if it does not, every item an issue points at (`['items', i, ...]`, mapped through the translated item's request id because
+ * `translate` skips instances whose anchor is not allowed) is neutralised to `{ item }` and the check runs once more. A remaining
+ * failure (for example a zone polygon) throws as before: the stage's one retry. The parser already applies every AI-03
+ * refinement (self reference, positional conflict, wall conflict), so neutralisation is a defensive path that should be
+ * unreachable; it therefore does not re-run the usability count.
+ */
+export function conformRelations(
+  parsed: RelationsParse,
+  build: (rels: readonly RelationAlias[]) => { relations: { items: Record<string, unknown>[] } },
+  aliasOfRequest: ReadonlyMap<string, string>,
+): RelationsParse {
+  const first = build(parsed.relations).relations;
+  const check = LayoutRelationsSchema.safeParse(first);
+  if (check.success) return parsed;
+  const aliases = new Set(check.error.issues.flatMap((issue) => {
+    if (issue.path[0] !== 'items' || typeof issue.path[1] !== 'number') return [];
+    const alias = aliasOfRequest.get(String(first.items[issue.path[1]]?.item));
+    return alias ? [alias] : [];
+  }));
+  if (aliases.size === 0) throw new Error('relations schema');
+  const trimmed = [...parsed.trimmed];
+  const relations = parsed.relations.map((r) => {
+    if (!aliases.has(r.item)) return r;
+    const fields = Object.keys(r).filter((k) => k !== 'item');
+    if (fields.length > 0) trimmed.push({ item: r.item, fields, code: 'SHAPE' });
+    return { item: r.item };
+  });
+  if (!LayoutRelationsSchema.safeParse(build(relations).relations).success) throw new Error('relations schema');
+  return { ...parsed, relations, trimmed };
 }
 
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
@@ -277,6 +318,7 @@ export class ProposalPipeline {
     const instanceOf = new Map<string, Instance>();
     const preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[] = [];
     let repairSkipped = false;
+    let relationLog: RelationLog = { dropped: [], trimmed: [] };
 
     if (mode === 'PICK_ONLY') {
       if (picks.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
@@ -291,6 +333,7 @@ export class ProposalPipeline {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced);
         result = solved.result;
         repairSkipped = solved.repairSkipped;
+        relationLog = solved.relationLog;
         if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
         placedIds = result.placed.map((i) => i.id);
         scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
@@ -331,7 +374,7 @@ export class ProposalPipeline {
 
     return this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
-      preSolveUnplaced, repairSkipped, evaluated, addedTotal: added.total,
+      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total,
     });
   }
 
@@ -467,16 +510,18 @@ export class ProposalPipeline {
   private async arrangeAndSolve(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
-  ): Promise<{ result: LayoutResult; repairSkipped: boolean }> {
+  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog }> {
     const { room } = input;
     const zones = serverZones(room);
     const openings = openingAliases(room);
-    const sets: RelationAliasSets = {
+    const sets: TolerantSets = {
       items: new Set(instances.map((i) => i.alias)),
       refs: new Set([...instances.map((i) => i.alias), ...fixed.map((f) => f.alias)]),
       openings: new Set(openings.map((o) => o.alias)),
       zones: new Set(zones.map((z) => z.id)),
       wallCount: room.floorPolygon.length,
+      anchors: new Map(instances.map((i) => [i.alias, i.allowedAnchors])),
+      curtains: new Set(instances.filter((i) => CURTAIN_CATEGORIES.has(i.category)).map((i) => i.alias)),
     };
     const map = {
       alias: new Map<string, string>([...instances.map((i) => [i.alias, i.requestId] as const), ...fixed.map((f) => [f.alias, f.item.id] as const)]),
@@ -487,15 +532,12 @@ export class ProposalPipeline {
       alias: i.alias, slot: i.slotId, category: i.category, anchor: i.primaryAnchor, allowedAnchors: i.allowedAnchors, sizeM: i.sizeM.map((v) => Math.round(v * 100) / 100),
     }));
 
-    // Structural validity (the AI-03 schema) is part of `parse`, so a malformed answer uses the retry budget.
-    const aliasParser = relationsParser(sets);
-    const parse = (json: unknown): RelationAlias[] => {
-      const rels = aliasParser(json);
-      const built = this.translate(rels, instances, map);
-      if (!LayoutRelationsSchema.safeParse(built.relations).success) throw new Error('relations schema');
-      return rels;
-    };
-    const relationAliases = await runner.run({
+    // AI-07 E6b: one bad relation costs that relation (or a field of it); only a mostly unusable answer uses the retry budget.
+    const aliasOfRequest = new Map(instances.map((i) => [i.requestId, i.alias]));
+    const build = (rels: readonly RelationAlias[]) => this.translate(rels, instances, map);
+    const a5Parser = relationsParserTolerant(sets, { minUsableShare: 0.5, max: 64 });
+    const parse = (json: unknown): RelationsParse => conformRelations(a5Parser(json), build, aliasOfRequest);
+    const a5 = await runner.run({
       feature: 'relations', effort: 'medium', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
       systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
       messages: relationsMessage({
@@ -504,7 +546,14 @@ export class ProposalPipeline {
       }),
       parse,
     });
-    const byItem = new Map<string, RelationAlias>(relationAliases.map((r) => [r.item, r]));
+    const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
+    const logs: RelationsParse[] = [a5];
+    try {
+      this.ports.observe?.relations({
+        a5Items: instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
+        nullItemDrops: a5.nullItemDrops, bare: a5.bare,
+      });
+    } catch { /* an observer never fails a proposal */ }
 
     const solve = async (rels: ReadonlyMap<string, RelationAlias>) => {
       const built = this.translate([...rels.values()], instances, map);
@@ -527,20 +576,24 @@ export class ProposalPipeline {
       r.unplaced.some((u) => isRepairableReason(u.reason)) || r.relationErrors.some((e) => !NOT_REPAIRABLE_ERRORS.has(e.code));
     if (first.result.status !== 'COMPLETE' && first.result.status !== 'BASELINE_BLOCKED' && needsRepair(first.result)) {
       const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400 };
-      let patched: RelationAlias[] | null = null;
+      let patched: RelationsParse | null = null;
       if (await runner.canRepair(repairSpec)) {
         const lines = this.repairLines(first.result, instances, byItem);
-        const repairParser = relationsParser(sets, RepairOutput);
+        // The repair is optional: an empty or fully dropped patch is "no patch", never a failure.
+        const repairParser = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });
         patched = await runner.run({
           feature: 'layout-repair', effort: 'medium', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 3400,
           systemPrefix: repairPrefix, schema: repairProvider.schema as Record<string, unknown>,
-          messages: repairMessage({ lines: lines.failing, related: lines.related }), parse: repairParser,
+          messages: repairMessage({ lines: lines.failing, related: lines.related }), parse: (json) => conformRelations(repairParser(json), build, aliasOfRequest),
         }, true);
       }
       if (!patched) repairSkipped = true;
       else {
+        logs.push(patched);
         const merged = new Map(byItem);
-        for (const r of patched) merged.set(r.item, r);
+        // A patch entry the parser trimmed down to `{ item }` lost its content: it must not erase the model's first relation.
+        const emptied = new Set(patched.trimmed.map((t) => t.item));
+        for (const r of patched.relations) if (Object.keys(r).length > 1 || !emptied.has(r.item)) merged.set(r.item, r);
         const check = this.translate([...merged.values()], instances, map);
         if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
         else {
@@ -559,7 +612,15 @@ export class ProposalPipeline {
       const again = await solve(neutral);
       if (again.result.placed.length >= best.result.placed.length) best = again;
     }
-    return { result: best.result, repairSkipped };
+    const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
+    return {
+      result: best.result, repairSkipped,
+      // A DUPLICATE drop is left out: the item's first relation was applied, so nothing of it was discarded.
+      relationLog: {
+        dropped: requestIds(logs.flatMap((l) => l.dropped.filter((d) => d.code !== 'DUPLICATE').map((d) => d.item))),
+        trimmed: requestIds(logs.flatMap((l) => l.trimmed.map((t) => t.item))),
+      },
+    };
   }
 
   /** Aliases to real ids; the anchor of every request follows from its relation; unusable anchors drop the item. */
@@ -640,6 +701,7 @@ export class ProposalPipeline {
     instanceOf: ReadonlyMap<string, Instance>;
     preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[];
     repairSkipped: boolean;
+    relationLog: RelationLog;
     evaluated: { validation: ValidationResult; cost: CostSummary };
     addedTotal: number;
   }): ProposalCore {
@@ -679,6 +741,9 @@ export class ProposalPipeline {
     }
     const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
     if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
+    // AI-07 E6b diagnostics: request ids whose relation the tolerant parser discarded or trimmed (capped; not a metric source).
+    if (s.relationLog.dropped.length > 0) warnings.push({ code: 'RELATION_DROPPED', itemIds: s.relationLog.dropped.slice(0, 20) });
+    if (s.relationLog.trimmed.length > 0) warnings.push({ code: 'RELATION_TRIMMED', itemIds: s.relationLog.trimmed.slice(0, 20) });
 
     const roomType = brief?.roomType ?? null;
     const style = brief?.style ?? [];

@@ -2,7 +2,7 @@ import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scen
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder } from './__fixtures__/world';
-import { candidateSlotFor, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type PipelineInput } from './pipeline';
+import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
@@ -51,21 +51,25 @@ const relationsResponder: Responder = (request) => {
 interface Rig {
   world: World; ai: FakeAi; usage: FakeUsage; pipeline: ProposalPipeline;
   input: (over?: Partial<PipelineInput>) => PipelineInput; finalChecks: string[];
+  /** What the optional `observe.relations` port received (AI-07 E6b). */
+  stats: RelationStats[];
 }
 
 function rig(responders: Partial<Record<string, Responder>>, options: Partial<PipelineOptions> = {}, clock?: Clock): Rig {
   const world = new World();
   const usage = new FakeUsage();
   const ai = new FakeAi(usage, responders);
+  const stats: RelationStats[] = [];
   const pipeline = new ProposalPipeline({
     ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog,
+    observe: { relations: (st) => stats.push(st) },
   }, { ...DEFAULT_OPTIONS, ...options }, clock);
   const lease = { subject: 'user:u1', renew: async () => undefined, release: async () => undefined };
   const roomId = uuid(1);
   const scene = emptyScene(roomId);
   const finalChecks: string[] = [];
   return {
-    world, ai, usage, pipeline, finalChecks,
+    world, ai, usage, pipeline, finalChecks, stats,
     input: (over = {}) => ({
       roomId, userId: 'u1', designId: uuid(2), baseVersion: 3, operationId: 'prop-0123456789ab', lease, startedAt: Date.now(),
       mode: 'FULL_ROOM', brief: 'Sakin, açık tonlarda bir salon', priceBand: { min: 30_000, max: 90_000 }, allowMoveManual: false, pinned: [],
@@ -148,7 +152,7 @@ describe('ProposalPipeline FULL_ROOM', () => {
     expect(out.scene.openings.some((o) => o.openingId === 'door-main' && o.productId === door?.productId)).toBe(true);
   });
 
-  it('a count 2 slot becomes two aliases with one shared slot field and two request ids; one relation for both is rejected', async () => {
+  it('a count 2 slot becomes two aliases with one shared slot field and two request ids; a second relation for one item is dropped', async () => {
     const two = briefOut({ slots: [{ category: 'sehpa', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true }, { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true }] });
     const r = rig({ brief: () => two, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: (req) => {
       const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; slot: string; category: string }[] };
@@ -162,11 +166,16 @@ describe('ProposalPipeline FULL_ROOM', () => {
     expect(sehpa.itemIds).toHaveLength(2);
     expect(sehpa.itemIds.map((id) => id.replace(/^ai-[0-9a-f]{10}-/, ''))).toEqual([`${sehpa.slotId}-1`, `${sehpa.slotId}-2`]);
 
-    const dup = rig({ ...happy(), relations: (req) => {
-      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
-      return { relations: [{ item: trusted.items[0]!.alias }, { item: trusted.items[0]!.alias }] };
+    // AI-07 E6b: the duplicate costs that relation only (DUPLICATE), not the answer.
+    const dup = rig({ ...happy(), relations: (req, i) => {
+      const answer = relationsResponder(req, i) as { relations: { item: string }[] };
+      return { relations: [...answer.relations, { item: answer.relations[0]!.item, against: { wallIndex: 2 } }] };
     } });
-    await expect(dup.pipeline.run(dup.input())).rejects.toMatchObject({ reason: 'RETRIES_EXHAUSTED' });
+    const out2 = await dup.pipeline.run(dup.input());
+    expect(dup.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations']);
+    // Its first relation was applied, so the item is not listed as discarded; the observer still counts the drop.
+    expect(out2.warnings.some((w) => w.code === 'RELATION_DROPPED')).toBe(false);
+    expect(dup.stats[0]).toMatchObject({ dropped: 1 });
   });
 
   it('an alias outside the slot list is an invalid output, not a repair', async () => {
@@ -569,6 +578,97 @@ describe('retry, failure and time policy', () => {
     await expect(r.pipeline.run(r.input())).rejects.toMatchObject({ reason: 'WALL_TIME' });
   });
 
+  it('AI-07 E6b: one bad relation costs that relation, not the proposal (no retry); the observer gets the counts', async () => {
+    const r = rig({ ...happy(), relations: (req, i) => {
+      const answer = relationsResponder(req, i) as { relations: { item: string; against?: unknown }[] };
+      // The sofa's facing names no server alias (trimmed, the item keeps its wall); one extra relation names no item (dropped).
+      const sofa = answer.relations.find((x) => x.against && 'facing' in x)!;
+      return { relations: [
+        ...answer.relations.map((x) => (x === sofa ? { item: x.item, against: { wallIndex: 1 }, facing: 'e9' } : x)),
+        { item: 'a99', against: { wallIndex: 0 } },
+      ] };
+    } });
+    const out = await r.pipeline.run(r.input());
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations']);
+    const sofaId = out.slots.find((x) => x.category === 'kanepe')!.itemIds[0]!;
+    expect(out.warnings.find((w) => w.code === 'RELATION_TRIMMED')).toEqual({ code: 'RELATION_TRIMMED', itemIds: [sofaId] });
+    expect(out.warnings.some((w) => w.code === 'RELATION_DROPPED')).toBe(false); // an unknown item has no request id
+    expect(r.stats).toEqual([{ a5Items: out.aiItemIds.length + out.unplaced.filter((u) => u.itemId).length, dropped: 1, trimmed: 1, forgotten: 0, nullItemDrops: 1, bare: 0 }]);
+    expect(ProposalResponseSchema.omit({ proposalId: true, replayed: true, usage: true, allowance: true }).safeParse(out).success).toBe(true);
+  });
+
+  it('AI-07 E6b: a throwing observer never fails the proposal', async () => {
+    const r = rig(happy());
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, layout: inlineLayoutRunner, model: r.usage.model, catalog: r.world.catalog,
+      observe: { relations: () => { throw new Error('observer'); } },
+    });
+    await expect(pipeline.run(r.input())).resolves.toBeDefined();
+  });
+
+  it('AI-07 E6b: a majority-unusable answer uses the one retry; a second one is RETRIES_EXHAUSTED (unchanged policy)', async () => {
+    const unusable: Responder = (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+      return { relations: trusted.items.map((i) => ({ item: i.alias, facing: 'e9' })) }; // every operator an unknown reference
+    };
+    const r = rig({ ...happy(), relations: unusable });
+    await expect(r.pipeline.run(r.input())).rejects.toMatchObject({ reason: 'RETRIES_EXHAUSTED' });
+    expect(r.ai.calls.filter((c) => c.feature === 'relations')).toHaveLength(2);
+    expect(r.stats).toEqual([]);
+  });
+
+  it('AI-07 E6b: a ceiling fixture given onWindow is placed on the ceiling, not hung on the window or dropped as ANCHOR_NOT_ALLOWED', async () => {
+    // The h1 failure shape, aliases only: a ceiling-only light that the model related to a window.
+    const lit = briefOut({ slots: [
+      { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },
+      { category: 'avize-sarkit', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: true },
+    ] });
+    const r = rig({ brief: () => lit, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; category: string }[] };
+      return { relations: trusted.items.map((i) => (i.category === 'avize-sarkit' ? { item: i.alias, onWindow: 'o2' } : { item: i.alias, against: { wallIndex: 1 } })) };
+    } });
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const light = out.slots.find((x) => x.category === 'avize-sarkit')!;
+    expect(light.status).toBe('PLACED');
+    expect(out.scene.items.find((i) => i.id === light.itemIds[0])!.anchor).toBe('CEILING');
+    expect(out.unplaced.some((u) => u.reason === 'ANCHOR_NOT_ALLOWED')).toBe(false);
+    expect(out.warnings.find((w) => w.code === 'RELATION_TRIMMED')?.itemIds).toEqual(light.itemIds);
+    expect(r.stats[0]).toMatchObject({ dropped: 0, trimmed: 1 });
+  });
+
+  it('AI-07 E6b: a ceiling fixture that also allows WALL, given onWindow alone, ends on the ceiling, not hung on the wall (finding 2)', async () => {
+    // Before E6b translate turned onWindow into anchor WALL, which a CEILING+WALL product accepts: the light was hung like a curtain.
+    const lit = briefOut({ slots: [
+      { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },
+      { category: 'avize-sarkit', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: true },
+    ] });
+    const r = rig({ brief: () => lit, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; category: string }[] };
+      return { relations: trusted.items.map((i) => (i.category === 'avize-sarkit' ? { item: i.alias, onWindow: 'o2' } : { item: i.alias, against: { wallIndex: 1 } })) };
+    } });
+    for (const p of r.world.products.filter((x) => x.category === 'avize-sarkit')) p.allowed = ['CEILING', 'WALL'];
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const light = out.slots.find((x) => x.category === 'avize-sarkit')!;
+    expect(light.status).toBe('PLACED');
+    expect(out.scene.items.find((i) => i.id === light.itemIds[0])!.anchor).toBe('CEILING');
+    expect(out.warnings.find((w) => w.code === 'RELATION_TRIMMED')?.itemIds).toEqual(light.itemIds);
+  });
+
+  it('AI-07 E6b: neutralisation by zod issue path maps items[i] through the translated request id, not the instance index', () => {
+    const parsed = { relations: [{ item: 'a2', against: { wallIndex: 1 } }, { item: 'a3', against: { wallIndex: 0 }, facing: 'a2' }], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
+    // a1 was not allowed its anchor, so translate skipped it: items[1] is a3 (request r3), not the second instance a2.
+    const build = (rels: readonly { item: string; [k: string]: unknown }[]) => ({ relations: { items: rels.map((x) => (x.item === 'a3' && x.facing
+      ? { item: 'r3', beside: { itemId: 'r2', side: 'left' }, under: ['r2'] } // two positional operators: fails the AI-03 refinement
+      : { item: x.item === 'a2' ? 'r2' : 'r3', ...(x.against ? { against: x.against } : {}) })) } });
+    const aliasOf = new Map([['r1', 'a1'], ['r2', 'a2'], ['r3', 'a3']]);
+    const out = conformRelations(parsed as never, build as never, aliasOf);
+    expect(out.relations).toEqual([{ item: 'a2', against: { wallIndex: 1 } }, { item: 'a3' }]);
+    expect(out.trimmed).toEqual([{ item: 'a3', fields: ['against', 'facing'], code: 'SHAPE' }]);
+    // A failure no item can be blamed for (a zone polygon) still throws: the retry.
+    const zone = () => ({ relations: { zones: [{ id: 'z-x', polygon: [[0, 0], [1, 0], [2, 0]] }], items: [{ item: 'r2' }] } });
+    expect(() => conformRelations(parsed as never, zone as never, aliasOf)).toThrow('relations schema');
+  });
+
   it('BASELINE_BLOCKED-like inputs never reach the provider: a pinned product over budget stops before A1', () => {
     const w = new World();
     const c = { id: 'x', categorySlug: 'kanepe', candidate: { ...(w.candidates as never as { x: never }), } } as never;
@@ -603,6 +703,21 @@ describe('repair', () => {
     const skipped = await bad.pipeline.run(bad.input({ priceBand: { min: 0, max: 600_000 } }));
     expect(bad.ai.calls.filter((c) => c.feature === 'layout-repair').length).toBe(1);
     expect(skipped.warnings.some((w) => w.code === 'REPAIR_SKIPPED')).toBe(true);
+  });
+
+  it('AI-07 E6b: a patch entry trimmed down to { item } leaves the A5 relation in place; one the model sent bare replaces it', async () => {
+    const base = { brief: () => manySofas, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), ...crowded() };
+    const failingAliases = (req: Parameters<Responder>[0]) => (JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { failing: { alias: string }[] }).failing.map((f) => f.alias);
+    const run = async (repair: Responder) => {
+      const r = rig({ ...base, 'layout-repair': repair });
+      return r.pipeline.run(r.input({ priceBand: { min: 0, max: 600_000 } }));
+    };
+    const none = await run(() => ({ relations: [] }));
+    const emptied = await run((req) => ({ relations: failingAliases(req).map((a) => ({ item: a, facing: 'e9' })) }));
+    const bare = await run((req) => ({ relations: failingAliases(req).map((a) => ({ item: a })) }));
+    expect(emptied.aiItemIds).toEqual(none.aiItemIds);
+    expect(emptied.warnings.some((w) => w.code === 'RELATION_TRIMMED')).toBe(true);
+    expect(bare.aiItemIds.length).toBeGreaterThan(none.aiItemIds.length);
   });
 
   it('is skipped (not failed) when fewer than REPAIR_MIN_MS remain', async () => {
