@@ -119,9 +119,15 @@ export interface BulkRecordOptions {
   categorySlug?: string;
   /** glTF extent [x, y, z] when the id is not one of `BULK_ABO_ROWS` (scale tests). */
   ext?: [number, number, number];
+  /** Licence change notice of the model and its images (default `BULK_CHANGES`; the importer tests pass the real `BULK_CHANGE_NOTICE`). */
+  changes?: string;
+  /** Number of catalogue photos (default 2; the importer keeps up to 4). */
+  imageCount?: number;
 }
 /** One bulk record: numeric evidence only (no ledger, no render receipt, no appearance). */
 export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A09Record {
+  const licence = { ...LICENCE, changes: options.changes ?? LICENCE.changes };
+  const imageCount = options.imageCount ?? 2;
   const row = BULK_ABO_ROWS.find((r) => r.id === modelId);
   const [w, h, d] = options.ext ?? (row!.ext as unknown as [number, number, number]);
   const sourceId = `abo-${modelId}`;
@@ -159,16 +165,16 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
     primary,
     mobile,
     mobileMissingReason: null,
-    images: [1, 2].map((n) => ({
+    images: Array.from({ length: imageCount }, (_, i) => i + 1).map((n) => ({
       ...ref('abo', `out/img/${modelId}-${n}.jpg`),
       bytes: content('abo', `out/img/${modelId}-${n}.jpg`).length,
       width: 1200,
       height: 1200,
       role: 'catalogue_photo' as const,
-      licence: LICENCE,
-      author: LICENCE.author,
-      sourceUrl: LICENCE.sourceUrl,
-      changes: LICENCE.changes,
+      licence,
+      author: licence.author,
+      sourceUrl: licence.sourceUrl,
+      changes: licence.changes,
     })),
     dimensions: { width: w, depth: d, height: h },
     scaleBasis: {
@@ -176,7 +182,7 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
       values: { width: w, depth: d, height: h },
       evidenceSha256: sha256(INPUT_FILES.abo_mapped!.bytes),
     },
-    licence: LICENCE,
+    licence,
     modifications: [{ kind: 'a04_translation', receipt: a04, note: 'translate to bottom centre' }],
     receipts: { a01, a03: [], a04, a06 },
     visual: { state: 'not_checked', ledger: null },
@@ -197,7 +203,7 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
       { ...a01, kind: 'original_a01' },
       { ...frontReceipt, kind: FRONT_SCREEN_RECEIPT_KIND },
     ],
-    distinctEligibleImages: 2,
+    distinctEligibleImages: imageCount,
   };
   return record;
 }

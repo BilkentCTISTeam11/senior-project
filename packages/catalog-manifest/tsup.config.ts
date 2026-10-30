@@ -4,7 +4,14 @@ export default defineConfig({
   // `seed-import` is its own entry (CV2-05b R2-3): the API and web builds never load its embedded data.
   // `variant-labels` is its own entry too (CV2-05v-5): its dictionaries are for the importer and the report tool, not for the API/web bundle.
   // `family-attach` is the CV2-05v-6b attach planner: importer-only (it embeds the seed data through `seed-import`).
-  entry: ['src/index.ts', 'src/seed-import.ts', 'src/variant-labels.ts', 'src/family-attach.ts'],
+  // `bulk-import` is the CV2-05f3 wave-1 planner: importer-only like `family-attach` (it embeds the seed data and the bulk role table).
+  entry: [
+    'src/index.ts',
+    'src/seed-import.ts',
+    'src/variant-labels.ts',
+    'src/family-attach.ts',
+    'src/bulk-import.ts',
+  ],
   format: ['esm', 'cjs'],
   // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and
   // `family-attach` share into a chunk, and the package-size tests assert the data sits in the `seed-import` entry itself.
