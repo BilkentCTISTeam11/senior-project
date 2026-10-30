@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
+import { onLampShadowRefresh } from './lampShadows';
 import { applyItemFade, itemFadeAlpha } from './shellFade';
 
 describe('items fade with their surface (54-E)', () => {
@@ -38,5 +39,31 @@ describe('items fade with their surface (54-E)', () => {
 
     applyItemFade(group, 0);
     expect(group.visible).toBe(false);
+  });
+
+  it('keeps a material that never writes depth (glass) that way once back at full alpha (CV3-02b review 4)', () => {
+    const glass = new MeshStandardMaterial({ opacity: 0.3, transparent: true, depthWrite: false });
+    const group = new Group();
+    group.add(new Mesh(new BoxGeometry(1, 1, 1), glass));
+    applyItemFade(group, 0.8);
+    expect(glass.depthWrite).toBe(false);
+    applyItemFade(group, 1);
+    expect([glass.opacity, glass.transparent, glass.depthWrite]).toEqual([0.3, true, false]);
+  });
+
+  it('asks static shadow maps to redraw only when the item appears or disappears', () => {
+    const group = new Group();
+    group.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
+    let refreshes = 0;
+    const off = onLampShadowRefresh(() => refreshes++);
+    applyItemFade(group, 0.5);
+    applyItemFade(group, 0.3);
+    expect(refreshes).toBe(0);
+    applyItemFade(group, 0.01);
+    expect(refreshes).toBe(1);
+    applyItemFade(group, 0.005);
+    applyItemFade(group, 1);
+    expect(refreshes).toBe(2);
+    off();
   });
 });

@@ -1,4 +1,5 @@
 import { type Group, type Material, type Mesh } from 'three';
+import { requestLampShadowRefresh } from './lampShadows';
 
 /**
  * 54-E: how visible the room shell is right now, written by RoomShell's fade loop every frame
@@ -27,14 +28,20 @@ export function itemFadeAlpha(
   return 1;
 }
 
-type FadingMaterial = Material & { opacity: number; userData: { itemOpacity?: number; itemTransparent?: boolean } };
+type FadingMaterial = Material & {
+  opacity: number;
+  userData: { itemOpacity?: number; itemTransparent?: boolean; itemDepthWrite?: boolean };
+};
 
 /**
  * Fades every mesh under `group` to `alpha` times its own opacity, remembering the original so
  * 1 restores it exactly. Nearly gone, the meshes stop taking clicks, like a faded wall.
  */
 export function applyItemFade(group: Group, alpha: number): void {
-  group.visible = alpha > 0.02;
+  const visible = alpha > 0.02;
+  // A hidden item casts no shadow: static shadow maps (the sun, touch lamps) must be redrawn when it appears or goes.
+  if (group.visible !== visible) requestLampShadowRefresh();
+  group.visible = visible;
   group.traverse((o) => {
     const mesh = o as Mesh & { userData: { itemRaycast?: Mesh['raycast'] } };
     if (!mesh.isMesh) return;
@@ -53,10 +60,13 @@ export function applyItemFade(group: Group, alpha: number): void {
       if (material.userData.itemOpacity === undefined) {
         material.userData.itemOpacity = material.opacity;
         material.userData.itemTransparent = material.transparent;
+        material.userData.itemDepthWrite = material.depthWrite;
       }
       material.opacity = material.userData.itemOpacity * alpha;
       material.transparent = alpha < 1 || Boolean(material.userData.itemTransparent);
-      material.depthWrite = alpha > 0.5;
+      // Back at full alpha a material writes depth exactly as it did (see-through glass never does, CV3-02b review 4).
+      const ownDepthWrite = material.userData.itemDepthWrite ?? true;
+      material.depthWrite = alpha >= 1 ? ownDepthWrite : ownDepthWrite && alpha > 0.5;
     }
   });
 }

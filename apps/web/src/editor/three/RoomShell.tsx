@@ -45,6 +45,7 @@ import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
+import { requestLampShadowRefresh } from './lampShadows';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -300,7 +301,10 @@ function ShadowCaster({
 
 /** Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). */
 function applyAlpha(group: Group, alpha: number): void {
-  group.visible = alpha > 0.02;
+  const visible = alpha > 0.02;
+  // Openings and curtain rails in a wall group cast shadows: static shadow maps redraw when the group comes or goes.
+  if (group.visible !== visible) requestLampShadowRefresh();
+  group.visible = visible;
   group.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -810,7 +814,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       const g = groups.current[w.index];
       if (!g) continue;
       const a = alphas.current[w.index]!;
-      g.visible = a > 0.02;
       applyAlpha(g, a);
     }
     // 54-E: share the fade with items fixed to a wall or the ceiling (see shellFade.ts).
