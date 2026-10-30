@@ -1436,6 +1436,8 @@ def rebind(base_dir, tools_sha, old_control_path, old_control_sha, new_control_p
         rules = category_rules.compile_rules(base.read(new.tools / 'category-rules.json'))
         old_roles = strict(base.read(old.control['inputs']['roles']['path'], old.control['inputs']['roles']['sha256']))
         widening_raw = base.read(new.tools / 'category-mount-widening.json')
+        # Sound for a later round: is_widened() is true only when the old roles input already holds every mount AND origin rule of the pinned widening, and the next line still
+        # requires the NEW roles input to equal that table byte for byte, so a table that is only half widened (or widened differently) falls through to widen_roles and fails.
         widened = old_roles if category_rules.is_widened(old_roles, widening_raw) else category_rules.widen_roles(old_roles, widening_raw)      # a later round: the old roles input already is the widening
         need(encode(widened) == base.read(new.control['inputs']['roles']['path'], new.control['inputs']['roles']['sha256']), 'rebind_roles_not_the_pinned_widening')
         defaults = {k: v['mount'] for k, v in strict(base.read(new.tools / 'bulk-mount-defaults.json'))['categories'].items()}

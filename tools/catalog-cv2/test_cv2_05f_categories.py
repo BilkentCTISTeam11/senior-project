@@ -52,6 +52,7 @@ ACCEPTED_BUT_MOVED = {
     'B07HZ7HP3W': dict(category='koltuk', source="card accepted as sandalye, but the owner's list says living-room chair and recliner are koltuk (card B07HZ72LZ9 Dalton Living-Room Chair)"),
     'B07TJWWPJS': dict(category='koltuk', source="card accepted as cocuk-mobilyasi, but the owner decided on B07DYV7WN2 that kids recliners are single armchairs (koltuk)"),
     'B07JPGPBL2': dict(category='kirlent', source='coordinator: patio seat, bench and lounger cushions go to kirlent (kept)'),
+    'B075X4PT4Q': dict(category='puf', source='the owner accepted this Lawson ottoman as sandalye in two samples and REVISED it on 2026-10-30: ottomans filed under sandalye go to puf (rule ottoman-in-chair)'),
 }
 # Targets the notes name explicitly (category problems); the test also checks that the category really moved away from the one shown.
 TARGETS = {
@@ -304,17 +305,25 @@ class RulesV2(unittest.TestCase):
         v2 = json.loads((HERE / 'category-rules.json').read_text())
         self.assertEqual((v1['version'], v2['version']), ('cv2-05f-category-rules-v1', 'cv2-05f-category-rules-v2'))
         self.assertEqual(v2['rules'][:len(v1['rules'])], v1['rules'])
-        self.assertEqual((v2['itemOverrides'], v2['mountRules'], v2['seededFamilies']), (v1['itemOverrides'], v1['mountRules'], v1['seededFamilies']))
-        self.assertEqual([r['id'] for r in v2['rules'][len(v1['rules']):]], ['bed-foreign', 'bookcase-in-desk-or-table', 'accent-table-in-desk', 'footrest-in-chair', 'desk-in-office-chairs', 'wall-art-in-shelf', 'vanity-set-in-bathroom', 'wide-lounge-chair'])
+        self.assertEqual((v2['mountRules'], v2['seededFamilies']), (v1['mountRules'], v1['seededFamilies']))
+        self.assertEqual({k: v for k, v in v2['itemOverrides'].items() if k in v1['itemOverrides']}, v1['itemOverrides'])
+        self.assertEqual(sorted(set(v2['itemOverrides']) - set(v1['itemOverrides'])), ['B07DYJVQZZ', 'B08G1VJ34T'])      # salon mat -> hali, Red Hook bench -> puf
+        self.assertEqual([r['id'] for r in v2['rules'][len(v1['rules']):]], ['bed-foreign', 'bookcase-in-desk-or-table', 'accent-table-in-desk', 'footrest-in-chair', 'desk-in-office-chairs', 'wall-art-in-shelf', 'vanity-set-in-bathroom', 'wide-lounge-chair', 'ottoman-in-chair', 'stool-in-chair'])
         self.assertIn(v1['version'], rules_mod.VERSIONS)
 
     def test_the_149_accepted_cards_of_the_new_sample_and_the_266_accepted_older_cards_do_not_move(self):
         accepted = [c for c in CARDS_V2 if c['decision'] == 'ok']
         self.assertEqual(len(accepted), 149)
+        revised = {c['id']: c['revisedCategory'] for c in CARDS_V2 + CARDS if c.get('revisedCategory')}
+        self.assertEqual(revised, {'B075X4PT4Q': 'puf'})      # the one accepted card the owner revised on 2026-10-30 (Lawson ottoman: sandalye -> puf)
         for card in accepted:
+            if card['id'] in revised:
+                self.assertEqual(outcome_v2(card)[0], revised[card['id']])
+                self.assertEqual(outcome_v2(card, RULES_V1)[:2], (card['shownCategory'], card['shownMount']))
+                continue
             self.assertEqual(outcome_v2(card)[:2], (card['shownCategory'], card['shownMount']), card['id'])
             self.assertEqual(outcome_v2(card)[:2], outcome_v2(card, RULES_V1)[:2], card['id'])
-        for card in (c for c in CARDS if c['decision'] == 'ok'):      # the older sets: v2 changes nothing against v1
+        for card in (c for c in CARDS if c['decision'] == 'ok' and c['id'] not in revised):      # the older sets: v2 changes nothing against v1
             self.assertEqual(outcome(card)[:2], outcome_v2(card, RULES_V1)[:2], card['id'])
 
     def test_the_owner_problems_of_the_new_sample(self):
@@ -376,7 +385,19 @@ class RulesV2(unittest.TestCase):
         self.assertEqual(move('sandalye', 'Rivet Fir Mid-Century Velvet Dining Accent Chair', [.68, 1.08, .79], pt='CHAIR'), ('sandalye', None))
         self.assertEqual(move('sandalye', 'Rivet Lawson Modern Angled Chair, 33"W', [.86, .93, .87], pt='CHAIR'), ('koltuk', 'wide-lounge-chair'))
         self.assertEqual(move('sandalye', 'Rivet Lawson Modern Angled Chair, 33"W', [.86, .93, .87], pt='CHAIR', sibling=True), ('sandalye', None))
-        self.assertEqual(move('sandalye', 'Amazon Basics Salon & Barber Shop Chair Anti-Fatigue Mat', [1.37, .02, 1.22], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('sandalye', 'Amazon Basics Salon & Barber Shop Chair Anti-Fatigue Mat', [1.37, .02, 1.22], pt='CHAIR'), ('sandalye', None))      # by name/size the mat stays; the item override below takes it
+        # owner decisions 2026-10-30: ottomans and stools in sandalye, the salon mat and the Red Hook bench by item override
+        self.assertEqual(move('sandalye', 'Rivet Lawson Modern Angled Ottoman, 27"W, Smoke', [.69, .41, .51], pt='CHAIR'), ('puf', 'ottoman-in-chair'))
+        self.assertEqual(move('sandalye', 'Stone & Beam Classic Tufted Counter-Height Barstool, Set of 2', [.52, .94, .63], pt='CHAIR'), ('tabure', 'stool-in-chair'))
+        self.assertEqual(move('sandalye', 'Movian Arendsee - Juego de 2 taburetes de bar', [.48, .85, .55], pt='CHAIR'), ('tabure', 'stool-in-chair'))
+        self.assertEqual(move('sandalye', 'Rivet Chair and Ottoman Set', [.9, .9, .9], pt='CHAIR'), ('sandalye', None))      # a chair-and-ottoman set is neither
+        self.assertEqual(move('sandalye', 'Folding Step Stool Chair', [.4, .5, .4], pt='CHAIR'), ('sandalye', None))
+        self.assertEqual(move('kanepe', 'Sofa with Storage Ottoman', [2.0, .9, .9], pt='SOFA'), ('kanepe', None))      # only sandalye is touched
+        self.assertEqual(move('tabure', 'Bar Stool', [.4, .8, .4], pt='STOOL_SEATING'), ('tabure', None))
+        self.assertEqual(rules_mod.classify(RULES, dict(id='B08G1VJ34T', slug='sandalye', pt='CHAIR', name='Amazon Basics 4 ft. x 4.5 ft. Salon & Barber Shop Chair Anti-Fatigue Mat', ext=[1.37, .02, 1.22])), ('hali', 'override'))
+        self.assertEqual(rules_mod.classify(RULES, dict(id='B07DYJVQZZ', slug='kirlent', pt='HOME_FURNITURE_AND_DECOR', name='Red Hook Barcelona Wooden Bench with Faux-Leather Upholstered Cushion', ext=[1.259, .491, .401])), ('puf', 'override'))
+        self.assertEqual(DEFAULTS['hali'], 'floor')
+        self.assertEqual(WIDENED['hali']['mounts'], ['floor'])
         self.assertEqual(move('sandalye', 'Amazon Basics Bed Chair', [.82, .58, .78], pt='CHAIR'), ('sandalye', None))
         self.assertEqual(move('sandalye', 'Stone & Beam Fischer Sleeper Chair, 51"W', [1.38, .95, 1.0], pt='CHAIR'), ('sandalye', None))
         self.assertEqual(move('sandalye', 'Rivet Dining Room Chair, Wide', [.85, .95, .85], pt='CHAIR'), ('sandalye', None))
@@ -395,6 +416,15 @@ class RulesV2(unittest.TestCase):
         self.assertTrue(rules_mod.compile_rules(json.dumps(old).encode()))      # v1 files still compile
         with self.assertRaises(ValueError):
             rules_mod.compile_rules(json.dumps(dict(old, version='cv2-05f-category-rules-v0')).encode())
+
+    def test_a_v1_labelled_rules_file_cannot_use_the_v2_size_conditions(self):
+        doc = json.loads((HERE.parent.parent / 'docs/tasks/catalog/cv2-05f-run-20261029/category-rules-v1.json').read_text())
+        doc['rules'] = [dict(r) for r in doc['rules']]
+        doc['rules'][-1]['minWidthM'] = 0.5
+        with self.assertRaisesRegex(ValueError, 'category_rules_v1_size_condition'):
+            rules_mod.compile_rules(json.dumps(doc).encode())
+        doc['version'] = 'cv2-05f-category-rules-v2'
+        self.assertTrue(rules_mod.compile_rules(json.dumps(doc).encode()))
 
     def test_the_v2_moves_change_no_mount_default(self):
         for rule in RULES['rules'][len(RULES_V1['rules']):]:
@@ -442,6 +472,15 @@ class SecondRound(unittest.TestCase):
         widening = (HERE / 'category-mount-widening.json').read_bytes()
         self.assertTrue(rules_mod.is_widened(WIDENED, widening))
         self.assertFalse(rules_mod.is_widened(ROLES, widening))
+        # half widened: a mount without its origin rule, or one category of the widening missing, is not widened (rebind then widens it and the byte check fails)
+        half = json.loads(json.dumps(WIDENED))
+        category = sorted(json.loads(widening)['categories'])[0]
+        mount = json.loads(widening)['categories'][category]['add'][0]
+        del half[category]['originRules'][mount]
+        self.assertFalse(rules_mod.is_widened(half, widening))
+        half = json.loads(json.dumps(WIDENED))
+        half[category]['mounts'] = [m for m in half[category]['mounts'] if m != mount]
+        self.assertFalse(rules_mod.is_widened(half, widening))
 
 
 class FlowBase(unittest.TestCase):
@@ -573,7 +612,19 @@ class Flow(FlowBase):
         # the reference: the round-2 rules applied to the ORIGINAL mapping (candidates-v1)
         direct = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), target='candidates-v3-direct.jsonl', roles_target='roles-direct.json')
         # the second round from the corrected file (rederive): same bytes, the unchanged widened roles file is reused, a changed one would still be refused
-        third = runner.recategorise(self.w.base, self.w.tools_sha, v2_sha, *self.roles(), source='candidates-v2.jsonl', target='candidates-v3.jsonl', rederive=True)
+        # through the command line: --source-file means rederive; the default source (candidates-v1) with the default target (candidates-v2, already written) is an exclusive-write error
+        import contextlib
+        import io
+        roles_path, roles_sha = self.roles()
+        argv = ['recategorise', '--base', str(self.w.base), '--tools-list-sha256', self.w.tools_sha, '--roles', str(roles_path), '--roles-sha256', roles_sha]
+        for bad_argv in (argv + ['--candidates-sha256', cand_sha], argv + ['--candidates-sha256', v2_sha, '--target-file', 'candidates-v3.jsonl']):     # no source file: v1 behaviour (exists / refused)
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(runner.main(bad_argv), 1)
+            self.assertIn('"success": false', err.getvalue())      # (1) the exclusive default target candidates-v2 exists; (2) the corrected file is not the default source: its sha does not match candidates-v1
+        out_text = io.StringIO()
+        with contextlib.redirect_stdout(out_text):
+            self.assertEqual(runner.main(argv + ['--candidates-sha256', v2_sha, '--source-file', 'candidates-v2.jsonl', '--target-file', 'candidates-v3.jsonl']), 0)
+        third = json.loads(out_text.getvalue())
         self.assertEqual((self.w.base / 'control-v1/candidates-v3.jsonl').read_bytes(), (self.w.base / 'control-v1/candidates-v3-direct.jsonl').read_bytes())
         self.assertEqual(third['sha256'], direct['sha256'])
         self.assertEqual(third['table'], direct['table'])

@@ -1,28 +1,7 @@
 {
   "schema": "keyif.cv2-05f-category-rules-candidates/1",
-  "note": "Rules measured on 2026-10-30 as possible additions to category-rules v2 for the same mis-mapping pattern (ABO product types DESK and CHAIR as a fallback sink). They are NOT in tools/catalog-cv2/category-rules.json. Same format as the rules there (append them to a later version after an owner decision); measuredMoves = items that would move over the 7,299 candidates with v2 in place (frozen siblings excluded); every one keeps the mount default of its source category.",
+  "note": "Rules measured on 2026-10-30 as possible additions to category-rules v2 for the same mis-mapping pattern (ABO product types DESK and CHAIR as a fallback sink). They are NOT in tools/catalog-cv2/category-rules.json. Ottomans and stools filed under sandalye were wired by the owner decision of 2026-10-30 (rules ottoman-in-chair and stool-in-chair), the salon mat by an item override; the wall-mirror rule is undecided because it contradicts an accepted card. measuredMoves = items that would move over the 7,299 candidates with v2 in place (frozen siblings excluded); every one keeps the mount default of its source category.",
   "rules": [
-    {
-      "id": "ottoman-in-chair",
-      "to": "puf",
-      "from": [
-        "sandalye"
-      ],
-      "name": "\\bottoman\\b",
-      "source": "CANDIDATE, not owner-evidenced, not wired: ABO files 24 ottomans (Lawson, Andover, Charles of London, Hillman, Bradbury) as CHAIR. CONFLICT: the owner accepted the Lawson ottoman B075X4PT4Q as sandalye in both samples. Needs an owner decision.",
-      "measuredMoves": 24
-    },
-    {
-      "id": "stool-in-chair",
-      "to": "tabure",
-      "from": [
-        "sandalye"
-      ],
-      "name": "\\b(taburete|sgabello|tabouret|barstool|bar stool|counter stool|stool)\\b",
-      "notName": "\\b(footstool|foot stool|step stool)\\b",
-      "source": "CANDIDATE, not owner-evidenced, not wired: Barstools and Taburete stools under sandalye (tabure already holds 318 bar stools). No accepted card is hit.",
-      "measuredMoves": 18
-    },
     {
       "id": "desk-chair-in-desk",
       "to": "calisma-koltugu",

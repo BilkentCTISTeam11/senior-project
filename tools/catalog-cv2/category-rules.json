@@ -1,7 +1,7 @@
 {
   "schema": "keyif.cv2-05f-category-rules/1",
   "version": "cv2-05f-category-rules-v2",
-  "note": "Deterministic category corrections for the ABO bulk candidates (owner decisions 2026-10-29 after the review of sample Part A: 17 of 160 cards had a wrong category). Applied at S0 to the abo-mapped category, before any later stage; the seed (267) and the siblings of seeded anchors are never recategorised. First matching rule wins; a rule fires only for a candidate whose abo-mapped slug is in `from`, whose product type `pt` is in `pt` (when given), whose ABO name matches `name` (case-insensitive regular expression) and does not match `notName`. `itemOverrides` are single ids decided by the owner. The rules are data: changing them changes the pinned tools list. `mountRules` choose a per-item mount from the name, only when the mount is allowed for the corrected category in the widened role table and differs from the category default (`category` ['*'] = any category). Rules may also carry a size condition on the row's ext = [width, height, depth] in metres (minHeightM, maxHeightM, maxDepthM; a row without ext never matches one). Flag-sheet and sibling-smoke additions (2026-10-29): floor lamps and tall table lamps -> lambader, wardrobes -> gardirop, shoe cabinets -> ayakkabilik-portmanto, door/drawer cabinets in ayna/tablo/vazo-obje -> dolap, wall shelf boards in kitaplik -> duvar-rafi (wording in English, Spanish, Italian, French and German). Version v2 (2026-10-30, owner review of the new Part A sample of bundle-v2: 149 ok, 10 problem, 1 unsure): the v1 rules, overrides and mount rules are unchanged and keep their meaning; eight rules are appended (they only see items that no v1 rule moved) and two size conditions (minWidthM, minDepthM on ext) are added: Italian/Spanish beds -> yatak, bookcases and shelving units filed as desks or tables -> kitaplik, accent/end/side tables filed as desks -> sehpa, footrests filed as chairs -> tabure, Spanish/Italian/German/French desks filed as office chairs -> calisma-masasi, framed wall art filed as wall shelves -> tablo, bedroom vanity-table sets filed as bathroom vanities -> konsol-dresuar, wide lounge chairs (80 x 80 cm footprint and up) filed as sandalye -> koltuk. No mount rule is added: every target category has the same default mount as its source.",
+  "note": "Deterministic category corrections for the ABO bulk candidates (owner decisions 2026-10-29 after the review of sample Part A: 17 of 160 cards had a wrong category). Applied at S0 to the abo-mapped category, before any later stage; the seed (267) and the siblings of seeded anchors are never recategorised. First matching rule wins; a rule fires only for a candidate whose abo-mapped slug is in `from`, whose product type `pt` is in `pt` (when given), whose ABO name matches `name` (case-insensitive regular expression) and does not match `notName`. `itemOverrides` are single ids decided by the owner. The rules are data: changing them changes the pinned tools list. `mountRules` choose a per-item mount from the name, only when the mount is allowed for the corrected category in the widened role table and differs from the category default (`category` ['*'] = any category). Rules may also carry a size condition on the row's ext = [width, height, depth] in metres (minHeightM, maxHeightM, maxDepthM; a row without ext never matches one). Flag-sheet and sibling-smoke additions (2026-10-29): floor lamps and tall table lamps -> lambader, wardrobes -> gardirop, shoe cabinets -> ayakkabilik-portmanto, door/drawer cabinets in ayna/tablo/vazo-obje -> dolap, wall shelf boards in kitaplik -> duvar-rafi (wording in English, Spanish, Italian, French and German). Version v2 (2026-10-30, owner review of the new Part A sample of bundle-v2: 149 ok, 10 problem, 1 unsure): the v1 rules, overrides and mount rules are unchanged and keep their meaning; eight rules are appended (they only see items that no v1 rule moved) and two size conditions (minWidthM, minDepthM on ext) are added: Italian/Spanish beds -> yatak, bookcases and shelving units filed as desks or tables -> kitaplik, accent/end/side tables filed as desks -> sehpa, footrests filed as chairs -> tabure, Spanish/Italian/German/French desks filed as office chairs -> calisma-masasi, framed wall art filed as wall shelves -> tablo, bedroom vanity-table sets filed as bathroom vanities -> konsol-dresuar, wide lounge chairs (80 x 80 cm footprint and up) filed as sandalye -> koltuk; owner decisions of 2026-10-30 (round 2, second part): ottomans filed as sandalye -> puf, stools filed as sandalye -> tabure, the anti-fatigue salon mat typed CHAIR -> hali (item override), the Red Hook Barcelona wooden bench filed as kirlent -> puf (item override). No mount rule is added: every target category has the same default mount as its source.",
   "ownerStays": {
     "wingback chairs": "berjer. The owner decided after the cards: 'berjer kategorisinde kalsin' (this overrides his card notes on B082VLJR5V, B0746H7RL8 and B075X467QG)",
     "planters": "bitki (the owner leaves it to us; pt PLANTER outdoor items move to bitki too)",
@@ -528,6 +528,26 @@
       "minDepthM": 0.8,
       "minHeightM": 0.6,
       "source": "New Part A card B075X4N4Z5 (Rivet Lawson Modern Angled Chair 33\"W, 86 x 93 x 87 cm in sandalye: owner 'koltuk, yani berjer'); the earlier rule armchair-in-sandalye needs armchair wording, this one takes plain 'Chair' names with a lounge footprint of 80 x 80 cm and up and at least 60 cm high (the 2 cm anti-fatigue salon mat that ABO files as CHAIR is not a chair; dining chairs are never that deep); the owner-accepted dining and accent chairs are all below 70 cm wide"
+    },
+    {
+      "id": "ottoman-in-chair",
+      "to": "puf",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\bottoman\\b",
+      "notName": "\\b(chair (and|with)|(and|with) chair|sofa|loveseat|love seat|recliner)\\b",
+      "source": "Owner decision 2026-10-30: ottomans filed under sandalye go to puf (24 items: Lawson, Andover, Charles of London, Hillman, Bradbury). It includes the Lawson Modern Angled Ottoman B075X4PT4Q, which the owner had accepted as sandalye in two samples and revised on 2026-10-30."
+    },
+    {
+      "id": "stool-in-chair",
+      "to": "tabure",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\b(taburetes?|sgabell[io]|tabourets?|barstools?|bar stools?|counter stools?|stool)\\b",
+      "notName": "\\b(footstool|foot stool|step stool|vanity stool)\\b",
+      "source": "Owner decision 2026-10-30: stools filed under sandalye go to tabure (barstools and Taburete stools; tabure already holds the 318 bar stools)."
     }
   ],
   "itemOverrides": {
@@ -546,6 +566,14 @@
     "B073P5Y9LN": {
       "to": "tablo",
       "why": "code review finding: 'Chairs in Gold Wood Frame' is framed wall art (its sibling B073P5PZ5P is duvar-rafi wall art); the word chairs fired a chair rule"
+    },
+    "B08G1VJ34T": {
+      "to": "hali",
+      "why": "owner decision 2026-10-30: the Amazon Basics anti-fatigue salon mat (137 x 2 x 122 cm, typed CHAIR) is a mat: hali (floor, role object; 799 of the 807 hali items are 5 cm thick or less)"
+    },
+    "B07DYJVQZZ": {
+      "to": "puf",
+      "why": "coordinator review 2026-10-30: Red Hook Barcelona Wooden Bench with Faux-Leather Upholstered Cushion (125.9 x 49.1 x 40.1 cm) is a bench, not a cushion; benches are puf; keeps it out of kirlent without relying on a 1 cm margin of the kirlent width cap"
     }
   },
   "mountRules": [

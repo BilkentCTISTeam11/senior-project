@@ -37,6 +37,8 @@ def compile_rules(raw):
     doc = json.loads(raw, object_pairs_hook=_no_duplicates)
     if doc.get('schema') != SCHEMA or doc.get('version') not in VERSIONS:
         fail('category_rules_schema')
+    if doc['version'] == VERSIONS[0] and any(key in rule for rule in doc['rules'] for key in ('minWidthM', 'minDepthM')):
+        fail('category_rules_v1_size_condition')      # the width/depth conditions exist from v2 on; a v1-labelled file must not use them
     ids = set()
     rules = []
     for rule in doc['rules']:

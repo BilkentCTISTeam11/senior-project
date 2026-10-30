@@ -76,10 +76,13 @@ class Scale(unittest.TestCase):
         v2 = json.loads((HERE.parents[1] / 'docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy-v2.json').read_text())
         dims = lambda w, h, d: dict(width=w, height=h, depth=d)
         patio = [dims(.468, .133, .49), dims(1.194, .174, .511), dims(.519, .605, .571), dims(.799, .725, .74), dims(.526, .863, 1.016), dims(.582, .622, 1.663)]
-        furniture = [dims(2.39, 1.091, .907), dims(2.334, .996, .878), dims(.727, 1.099, .745), dims(1.015, .965, .939), dims(1.259, .491, .401)]
+        furniture = [dims(2.39, 1.091, .907), dims(2.334, .996, .878), dims(.727, 1.099, .745), dims(1.015, .965, .939)]      # the Red Hook bench (1.259 m) is not held by the cap: an item override in category-rules moves it to puf
         throw_pillow = dims(.6, .6, .2)
+        patio_plus_noise = [dims(w * 1.06, h * 1.06, d * 1.06) for w, h, d in ((1.194, .174, .511), (.582, .622, 1.663), (.526, .863, 1.016))]      # measured size can differ from the abo ext by up to 6%
         for size in patio:
             self.assertTrue(screens.category_cap_exceeded(size, 'kirlent', v2))
+            self.assertFalse(screens.category_cap_exceeded(size, 'kirlent', v3))
+        for size in patio_plus_noise:
             self.assertFalse(screens.category_cap_exceeded(size, 'kirlent', v3))
         for size in furniture:
             self.assertTrue(screens.category_cap_exceeded(size, 'kirlent', v3))

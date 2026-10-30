@@ -444,6 +444,18 @@
 "shard": 5
 },
 {
+"id": "B07B4GVMDC",
+"name": "Amazon Brand – Stone & Beam Andover Square Ottoman, 33\"W, Charcoal Leather",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
 "id": "B07QHYD2KF",
 "name": "Amazon Brand – Stone & Beam Abigail Leather Living Room Chair, 40\"W, Dark Brown",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -526,6 +538,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 1
+},
+{
+"id": "B07QFRSC43",
+"name": "Amazon Brand – Rivet Modern High-Back Barstool, Set of 2, 43.5\"H, Blue",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 23
 },
 {
 "id": "B082VML3Q3",
@@ -1044,6 +1068,18 @@
 "shard": 18
 },
 {
+"id": "B075X4F5C3",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Ottoman, 27\"W, Blackwood",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
+},
+{
 "id": "B07BMQ64HR",
 "name": "Amazon Brand – Rivet Abstract Geometric Throw Pillow Cover, 20\" x 20\", Ivory",
 "pt": "PILLOW",
@@ -1452,6 +1488,18 @@
 "shard": 8
 },
 {
+"id": "B07QCMB5YK",
+"name": "Amazon Brand – Stone & Beam Hillman Mid-Century Ottoman with Wood Base and Legs, 30\"W, Ivory",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 22
+},
+{
 "id": "B079V6V6TF",
 "name": "Amazon Brand – Rivet Modern Geometric Decorative Print Pillow Cover, 20\" x 20\", Teal",
 "pt": "HOME",
@@ -1602,6 +1650,18 @@
 "categoryFrom": "koltuk",
 "categoryTo": "sandalye",
 "categoryRule": "side-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 7
+},
+{
+"id": "B075X65QPT",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Leather Ottoman, 27\"W, Driftwood",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
 "mountFrom": "floor",
 "mountTo": "floor",
 "mountRule": null,
@@ -1822,6 +1882,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 5
+},
+{
+"id": "B07JK8GF1X",
+"name": "Movian Arno – Taburete, gris oscuro",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
 },
 {
 "id": "B07B51FDT9",
@@ -2112,6 +2184,18 @@
 "shard": 12
 },
 {
+"id": "B07B4NVXK1",
+"name": "Amazon Brand – Stone & Beam Andover Square Ottoman, 33\"W, Driftwood Leather",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 10
+},
+{
 "id": "B07RF88QZ8",
 "name": "Amazon Brand - Solimo Dual-Toned Leatherette 1 Seater Sofa (Red & Black)",
 "pt": "SOFA",
@@ -2232,6 +2316,18 @@
 "shard": 18
 },
 {
+"id": "B07MF1S4YM",
+"name": "Amazon Brand – Stone & Beam Classic Tufted Barstool, Set of 2, 44\"H, Navy",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 20
+},
+{
 "id": "B07JM1ZP24",
 "name": "Amazon Brand – Rivet Modern Geometric Throw Pillow - 12 x 24 Inch, Blue",
 "pt": "PILLOW",
@@ -2326,6 +2422,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 9
+},
+{
+"id": "B07MBFCRD8",
+"name": "Amazon Brand – Stone & Beam Classic Tufted Barstool, Set of 2, 44\"H, Beige",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 20
 },
 {
 "id": "B07YBHB9RL",
@@ -2664,6 +2772,42 @@
 "shard": 5
 },
 {
+"id": "B07B4D8B2S",
+"name": "Stone & Beam Bradbury Chesterfield Modern Tufted Leather Ottoman, 30.3\"W, Brown",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
+"id": "B07B4MH9DB",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Sand",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
+"id": "B07B4D49HD",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Stone",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
 "id": "B07JQZM7KK",
 "name": "Amazon Basics Tufted Outdoor Patio Bench Cushion- 44 x 18 x 4 Inches, Blue",
 "pt": "PILLOW",
@@ -2686,6 +2830,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B07ML7P8XS",
+"name": "Amazon Brand – Stone & Beam Classic Tufted Counter-Height Barstool, Set of 2, 37.5\"H, Navy",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 20
 },
 {
 "id": "B07BMT4F21",
@@ -3000,6 +3156,18 @@
 "shard": 0
 },
 {
+"id": "B0857JWWWS",
+"name": "Amazon Brand – Stone & Beam Wishbone Counter-Height Barstool, 35.5\"H, Natural",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 28
+},
+{
 "id": "B07BWK59H7",
 "name": "Amazon Brand – Stone & Beam Andover Leather Left-Facing U-Shaped Sectional, 134\"W, Charcoal",
 "pt": "CHAIR",
@@ -3108,6 +3276,18 @@
 "shard": 18
 },
 {
+"id": "B07B4MKSB1",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Dark Grey",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
 "id": "B07HZ6YX6K",
 "name": "Amazon Brand – Stone & Beam Bagley Sectional Component, Wedge, Fabric, 67\"W, Stone",
 "pt": "CHAIR",
@@ -3130,6 +3310,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 22
+},
+{
+"id": "B07B4MDG86",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Charcoal",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
 },
 {
 "id": "B082VM9F98",
@@ -3612,6 +3804,30 @@
 "shard": 22
 },
 {
+"id": "B07B4D4B6F",
+"name": "Amazon Brand – Stone & Beam Andover Ottoman, 32\"W, Driftwood Leather",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
+"id": "B07JKTR8NC",
+"name": "Marca Amazon - Movian Elbe - Taburete, amarillo mostaza",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
+},
+{
 "id": "B082JHTTL9",
 "name": "Amazon Brand – Stone & Beam Contemporary Outdoor Pendant Light with Clear Seeded Glass Shade, Vintage Edison Bulb Includ",
 "pt": "LIGHT_FIXTURE",
@@ -3840,6 +4056,18 @@
 "shard": 22
 },
 {
+"id": "B07JKSJNJH",
+"name": "Movian Arno – Taburete, gris claro",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
+},
+{
 "id": "B079TXJV35",
 "name": "Amazon Brand – Stone & Beam Leather and Rustic Stripe Reversible Pillow, 19\" x 19\" , Brown and Blue",
 "pt": "PILLOW",
@@ -3864,6 +4092,18 @@
 "shard": 26
 },
 {
+"id": "B07JKSL3DB",
+"name": "Marca Amazon - Movian Vardar - Taburete, azul lago",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
+},
+{
 "id": "B07DBG291H",
 "name": "Amazon Brand – Ravenna Home Amanda Curved Arm Upholstered Chair, 32.5\"W, Dark Blue",
 "pt": "CHAIR",
@@ -3874,6 +4114,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 14
+},
+{
+"id": "B07B4GVNLN",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Grey Linen",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
 },
 {
 "id": "B079V3WDY9",
@@ -3970,6 +4222,18 @@
 "mountTo": "wall",
 "mountRule": null,
 "shard": 3
+},
+{
+"id": "B07B4M68LW",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Beige",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
 },
 {
 "id": "B07BWKFNDK",
@@ -4126,6 +4390,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 8
+},
+{
+"id": "B07M6PHS9P",
+"name": "Amazon Brand – Stone & Beam Classic Tufted Counter-Height Barstool, Set of 2, 37.5\"H, Beige,",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 19
 },
 {
 "id": "B07J2W23YZ",
@@ -4404,6 +4680,18 @@
 "shard": 5
 },
 {
+"id": "B075X5TMZ1",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Leather Ottoman, 27\"W, Charcoal",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 7
+},
+{
 "id": "B07JLSSW6K",
 "name": "Amazon Brand – Stone & Beam Classic Stripe Outdoor Throw Pillow - 20 x 20 Inch, Pearl Grey",
 "pt": "PILLOW",
@@ -4642,6 +4930,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 22
+},
+{
+"id": "B075X4PT4Q",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Ottoman, 27\"W, Smoke",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
 },
 {
 "id": "B07JM1QT63",
@@ -4956,6 +5256,18 @@
 "shard": 9
 },
 {
+"id": "B075X5TN1Y",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Ottoman, 27\"W, Pearl",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 7
+},
+{
 "id": "B074VLRN76",
 "name": "Amazon Brand – Rivet Mudcloth-Inspired Decorative Throw Pillow, 17\" x 17\", Spice",
 "pt": "PILLOW",
@@ -5160,6 +5472,18 @@
 "shard": 18
 },
 {
+"id": "B07QVSSY5P",
+"name": "Amazon Brand - Movian Arendsee - Juego de 2 taburetes de bar, 55 x 48,5 x 85 cm, blanco",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 24
+},
+{
 "id": "B075YQ4778",
 "name": "Amazon Brand – Rivet Malida Mid-Century Modern Open Back Kitchen Dining Room Accent Chair, 33\"H, Felt Grey",
 "pt": "CHAIR",
@@ -5242,6 +5566,30 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 14
+},
+{
+"id": "B075X2WP1H",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Ottoman, 27\"W, Charcoal",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
+},
+{
+"id": "B07QCMB9K6",
+"name": "Amazon Brand – Stone & Beam Hillman Mid-Century Ottoman with Wood Base and Legs, 30\"W, Fog Gray",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 22
 },
 {
 "id": "B082VM767S",
@@ -5428,10 +5776,10 @@
 "name": "Red Hook Barcelona Wooden Bench with Faux-Leather Upholstered Cushion - Bittersweet Brown",
 "pt": "HOME_FURNITURE_AND_DECOR",
 "categoryFrom": "kirlent",
-"categoryTo": "kirlent",
-"categoryRule": null,
+"categoryTo": "puf",
+"categoryRule": "override",
 "mountFrom": "floor",
-"mountTo": "surface",
+"mountTo": "floor",
 "mountRule": null,
 "shard": 14
 },
@@ -5628,6 +5976,18 @@
 "shard": 18
 },
 {
+"id": "B07JK8CL3S",
+"name": "Movian Arno – Taburete, azul lago",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
+},
+{
 "id": "B07JKJP7Q9",
 "name": "Amazon Brand – Rivet Contemporary Shiny Luxe Velvet Throw Pillow - 17 x 17 Inch, Navy",
 "pt": "PILLOW",
@@ -5782,6 +6142,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 15
+},
+{
+"id": "B075X43FDK",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Ottoman, 27\"W, Dove",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
 },
 {
 "id": "B07YPV7SN6",
@@ -6058,6 +6430,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 18
+},
+{
+"id": "B075DN73KR",
+"name": "Movian Stool, Metal, Olive, B: 57 x T:59 x H: 83 cm",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 5
 },
 {
 "id": "B07TWLVLCY",
@@ -6406,6 +6790,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 17
+},
+{
+"id": "B07QR6TB92",
+"name": "Amazon Brand - Movian Arendsee - Juego de 2 taburetes de bar, 55 x 48,5 x 85 cm, gris oscuro",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 24
 },
 {
 "id": "B07HZ9KB5B",
@@ -6876,6 +7272,18 @@
 "shard": 16
 },
 {
+"id": "B07JKQBXNW",
+"name": "Marca Amazon - Movian Elbe - Taburete, azul lago",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
+},
+{
 "id": "B07P5LM3KH",
 "name": "Amazon Brand – Stone & Beam Charles Classic Oversized Upholstered Chair, 39\" W, Stone",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -6922,6 +7330,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 10
+},
+{
+"id": "B075X4VW5G",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Leather Ottoman, 27\"W, Saddle Brown",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 6
 },
 {
 "id": "B07HZ7YDCL",
@@ -7114,6 +7534,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 17
+},
+{
+"id": "B0857JZKYB",
+"name": "Amazon Brand – Stone & Beam Birch Wishbone Counter-Height Barstool, 35.5\"H, Natural",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 28
 },
 {
 "id": "B07BL5QBY6",
@@ -7390,6 +7822,18 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 5
+},
+{
+"id": "B07B4GVNMV",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Navy",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
 },
 {
 "id": "B0853PFDPN",
@@ -7872,6 +8316,18 @@
 "shard": 22
 },
 {
+"id": "B07JJYXVF7",
+"name": "Marca Amazon - Movian Vardar - Taburete, gris claro",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
+},
+{
 "id": "B07B4YC7MT",
 "name": "Amazon Brand – Stone & Beam Katama Slipcover King Headboard, 83\"W, Curious Pearl",
 "pt": "HOME_FURNITURE_AND_DECOR",
@@ -7882,6 +8338,30 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 10
+},
+{
+"id": "B07B4MFR3Z",
+"name": "Amazon Brand – Stone & Beam Andover Square Ottoman, 33\"W, Saddle-Colored Leather",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
+},
+{
+"id": "B07B4CZP57",
+"name": "Amazon Brand – Stone & Beam Andover Ottoman, 32\"W, Charcoal Leather",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 9
 },
 {
 "id": "B07HKGY4F2",
@@ -8436,6 +8916,18 @@
 "shard": 18
 },
 {
+"id": "B07JX8K4W4",
+"name": "Marca Amazon - Movian Vardar - Taburete, gris oscuro",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 19
+},
+{
 "id": "B074VMF3L5",
 "name": "Amazon Brand – Rivet Velvet Texture Striated Decorative Throw Pillow, 17\" x 17\", Honeycomb",
 "pt": "HOME_BED_AND_BATH",
@@ -8506,6 +8998,18 @@
 "mountTo": "floor",
 "mountRule": null,
 "shard": 9
+},
+{
+"id": "B07JJ9FB4G",
+"name": "Marca Amazon - Movian Vardar - Taburete, amarillo mostaza",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
 },
 {
 "id": "B07GFFKVG3",
@@ -8748,6 +9252,18 @@
 "shard": 28
 },
 {
+"id": "B08G1VJ34T",
+"name": "Amazon Basics 4 ft. x 4.5 ft. Salon & Barber Shop Chair Anti-Fatigue Mat - Black Hexagon - 7/8 in. Thick",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "hali",
+"categoryRule": "override",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 29
+},
+{
 "id": "B082JHP3YC",
 "name": "Amazon Brand – Stone & Beam Traditional Barnyard-Style Outdoor Wall Sconce, 11.9\"H, Galvanized Finish",
 "pt": "LIGHT_FIXTURE",
@@ -8820,6 +9336,18 @@
 "shard": 7
 },
 {
+"id": "B07B4ML8YQ",
+"name": "Amazon Brand – Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31\"W, Light Blue",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "puf",
+"categoryRule": "ottoman-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 10
+},
+{
 "id": "B07BMTXHSR",
 "name": "Amazon Brand – Rivet Modern Retro Flair Mosaic Geometric Decorative Throw Pillow, 20\" x 20\", Cover Only, Blue",
 "pt": "PILLOW",
@@ -8878,5 +9406,17 @@
 "mountTo": "surface",
 "mountRule": null,
 "shard": 5
+},
+{
+"id": "B07JK89F5M",
+"name": "Marca Amazon - Movian Elbe - Taburete, gris oscuro",
+"pt": "CHAIR",
+"categoryFrom": "sandalye",
+"categoryTo": "tabure",
+"categoryRule": "stool-in-chair",
+"mountFrom": "floor",
+"mountTo": "floor",
+"mountRule": null,
+"shard": 18
 }
 ]

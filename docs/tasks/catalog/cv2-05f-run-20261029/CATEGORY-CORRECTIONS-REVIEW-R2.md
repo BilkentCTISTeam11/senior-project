@@ -1,12 +1,17 @@
 # CV2-05f category rules, round 2: owner review of the new Part A sample (bundle-v2)
 
-Date 2026-10-30. Source: the 160 cards of the new Part A sample (decisions: `tools/catalog-cv2/owner-review-cards-v2.json`): **149 ok, 10 problem, 1 unsure**; every problem is a category or mount problem (no scale, front, geometry or brand problem) and all 22 cards that the round-1 rules changed were confirmed correct. Everything here is computed locally over the 7,299 bulk candidates (abo-mapped minus the 267 seeded ids and the 4 owner-dropped ids) with the same `derive_rows` that `recategorise` and `rebind` use. **Nothing was run on the server.** Rules file: `tools/catalog-cv2/category-rules.json` (version `cv2-05f-category-rules-v2`; the v1 file is kept as `category-rules-v1.json` in this directory). Per-item lists: `category-corrections-preview-r2.json` (full preview, 740 rows = the 677 of the v1 preview + 63) and `category-corrections-r2-delta.json` (the 63 rows v2 adds, with the v1 category). Generator: `helpers/preview_r2.py.txt`.
+Date 2026-10-30. Source: the 160 cards of the new Part A sample (decisions: `tools/catalog-cv2/owner-review-cards-v2.json`): **149 ok, 10 problem, 1 unsure**; every problem is a category or mount problem (no scale, front, geometry or brand problem) and all 22 cards that the round-1 rules changed were confirmed correct. Revision 2 of this document (same day) adds the owner decisions on ottomans, stools, the salon mat and the Red Hook bench, the kirlent width headroom and the read-only perde research. Everything here is computed locally over the 7,299 bulk candidates (abo-mapped minus the 267 seeded ids and the 4 owner-dropped ids) with the same `derive_rows` that `recategorise` and `rebind` use. **Nothing was run on the server.** Rules file: `tools/catalog-cv2/category-rules.json` (version `cv2-05f-category-rules-v2`; the v1 file is kept as `category-rules-v1.json` in this directory). Per-item lists: `category-corrections-preview-r2.json` (full preview, 785 rows; the 677 of the v1 preview plus 108 new rows (the Red Hook bench was already in the v1 preview for its mount)) and `category-corrections-r2-delta.json` (the 109 rows whose category or mount differs from v1, with the v1 category). Generator: `helpers/preview_r2.py.txt`.
 
 ## Owner answers applied (2026-10-30)
 
 - **#11 serving tray B078JMXRGC stays SURFACE.** No rule, no mount change (a 6 cm tray on the floor is not wanted).
 - **#3 bath column B07RMYJWLS: FLOOR is the default, WALL an allowed alternative.** The model already supports this: `lavabo-dolabi` has `mounts = [floor, wall]` with default `floor` in the repository role table (`category-roles.json`, with a `wall` origin rule `back-centre`), so the column can already be placed on the wall in the editor. **No rule and no change is needed**; the card showed FLOOR because the manifest records only the default. The Argenton columns are the exception the owner set earlier (default WALL, a mount rule), unchanged. If a per-item default WALL were wanted for the Dive column, a `mountRules` entry would do it (category lavabo-dolabi, name `Colonna da bagno`); not added because the owner chose floor.
 - **#10 vanity sets go to konsol-dresuar**, no new category (rule `vanity-set-in-bathroom`).
+- **Ottomans filed under sandalye go to puf** (rule `ottoman-in-chair`, 24 items). This includes the Lawson ottoman B075X4PT4Q, which the owner had accepted as sandalye in two samples; he revised that on 2026-10-30. The card files carry the note (`revisedOn`, `revisedCategory`, `revisionNote` in `owner-review-cards.json` and `owner-review-cards-v2.json`) and the cards tests expect puf for it.
+- **Stools filed under sandalye go to tabure** (rule `stool-in-chair`, 20 items).
+- **The anti-fatigue salon mat B08G1VJ34T (typed CHAIR) goes to hali** (item override). hali is a floor object (`mounts = [floor]`, default floor, anchor FLOOR); 799 of its 807 items are 5 cm thick or less (thinnest 0.3 cm, thickest 6.7 cm), the policy has no cap for hali, the mat (137 x 2 x 122 cm) is inside the hali size range (largest dimension median 2.43 m), so scale, geometry and cap screens accept it.
+- **The wall-mirror candidate is left out** (undecided). The Dalton items and the perde wall art are not changed (open); see the perde research at the end.
+- **Review fix (coordinator): the Red Hook Barcelona wooden bench B07DYJVQZZ** is a real bench with a cushion filed under kirlent (1.259 x 0.491 x 0.401 m): item override to **puf**, so it no longer depends on a 1 cm margin of the kirlent width cap.
 
 ## Findings and result
 
@@ -46,8 +51,8 @@ The cards test (`RulesV2` in `test_cv2_05f_categories.py`) asserts all of this f
 ### How many items in the two sink categories look mis-mapped overall (name heuristic, then read by hand)
 
 - **calisma-masasi (156 after v1): 18 look mis-mapped (11.5%)**: bookcases 4, beds 2, accent/nesting tables 2 (these 8 are fixed by v2), and 10 more that no owner card covers: 4 desk chairs (B084T7LRRQ, B084T7GSXM, B07B7GNFYW, B07B7MWMCW), 2 hairpin console tables, 1 filing cabinet (B07QHKPD35; its sibling B07QFB1L2P was kept as dolap by the owner), 1 kids desk-and-chair set, 1 armadio, 1 framed photo (4 x 6 in).
-- **sandalye (446 after v1; 422 after v2): about 52 more look mis-mapped (12%)** on top of the 24 fixed by v2: 24 ottomans (but the owner accepted the Lawson ottoman B075X4PT4Q as sandalye in two samples, so ottomans need his decision), 18 barstools/Taburete stools (tabure already holds 318 bar stools), 2 sofa beds, 7 Charles of London loveseats (frozen with their seeded anchor), 1 anti-fatigue salon mat typed CHAIR (not furniture: B08G1VJ34T, 137 x 2 x 122 cm).
-- These extra patterns are measured and written down in `category-rules-r2-candidates.json` (9 candidate rules, 69 items, **not wired into the rules file**; 2 of them, ottomans and wall mirrors, contradict an accepted card). 31 items are clean (no conflict). They are label-only too (each keeps its source mount default).
+- **sandalye (446 after v1; 377 after round 2): 69 moved by round 2** (22 wide lounge chairs, 2 footrests, 24 ottomans, 20 stools, 1 mat). Left: 2 sofa beds (candidate rule), 7 Charles of London loveseats (frozen with their seeded anchor), 6 Fischer sleeper chairs and 3 bed chairs (judgement calls, kept).
+- The remaining extra patterns are measured and written down in `category-rules-r2-candidates.json` (7 candidate rules, 27 items, **not wired into the rules file**; ottomans and stools are wired since the owner decision of 2026-10-30; the wall-mirror candidate, 14 items, contradicts an accepted card and is undecided). They are label-only too (each keeps its source mount default).
 
 ## Rules added in v2 (appended after the v1 rules, so every v1 result is unchanged)
 
@@ -63,7 +68,11 @@ Size conditions `minWidthM` and `minDepthM` (on the row's `ext`) were added to t
 | wall-art-in-shelf | tablo | duvar-rafi | 25 | B073P1HZQM |
 | vanity-set-in-bathroom | konsol-dresuar | lavabo-dolabi | 3 | B07BL5QBY6 |
 | wide-lounge-chair | koltuk | sandalye | 22 | B075X4N4Z5 |
-| **total** | | | **63** | |
+| ottoman-in-chair | puf | sandalye | 24 | owner 2026-10-30 (includes the revised Lawson ottoman B075X4PT4Q) |
+| stool-in-chair | tabure | sandalye | 20 | owner 2026-10-30 |
+| item override B08G1VJ34T | hali | sandalye | 1 | owner 2026-10-30 (salon mat) |
+| item override B07DYJVQZZ | puf | kirlent | 1 | coordinator review 2026-10-30 (Red Hook bench) |
+| **total** | | | **109** | |
 
 Each rule's name regex, notName regex and source are in the rules file. Items per rule (10 samples each, all of them when fewer):
 
@@ -143,6 +152,43 @@ Each rule's name regex, notName regex and source are in the rules file. Items pe
 | B075X4T5R9 | CHAIR | 84x88x88 | Rivet Lawson Modern Angled Chair, 33"W, Charcoal |
 | B075X4T5RG | CHAIR | 86x93x87 | Rivet Lawson Modern Angled Chair, 33"W, Blue Eclipse |
 
+#### `ottoman-in-chair`: 24 items (sandalye to puf: 24), shards [6, 7, 9, 10, 22]
+
+| id | pt | w x h x d cm | name |
+|---|---|---|---|
+| B07B4GVMDC | CHAIR | 84x42x84 | Stone & Beam Andover Square Ottoman, 33"W, Charcoal Leather |
+| B075X4F5C3 | CHAIR | 69x41x51 | Rivet Lawson Modern Angled Ottoman, 27"W, Blackwood |
+| B07QCMB5YK | CHAIR | 79x46x59 | Stone & Beam Hillman Mid-Century Ottoman with Wood Base and Legs, 30"W, Ivory |
+| B075X65QPT | CHAIR | 66x43x50 | Rivet Lawson Modern Angled Leather Ottoman, 27"W, Driftwood |
+| B07B4NVXK1 | CHAIR | 84x42x84 | Stone & Beam Andover Square Ottoman, 33"W, Driftwood Leather |
+| B07B4D8B2S | CHAIR | 80x51x59 | Stone & Beam Bradbury Chesterfield Modern Tufted Leather Ottoman, 30.3"W, Brown |
+| B07B4MH9DB | CHAIR | 77x50x57 | Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31"W, Sand |
+| B07B4D49HD | CHAIR | 77x50x57 | Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31"W, Stone |
+| B07B4MKSB1 | CHAIR | 77x50x57 | Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31"W, Dark Grey |
+| B07B4MDG86 | CHAIR | 77x50x57 | Stone & Beam Brandeberry Farmhouse Charles of London Ottoman, 31"W, Charcoal |
+
+#### `stool-in-chair`: 20 items (sandalye to tabure: 20), shards [5, 18, 19, 20, 23, 24, 28]
+
+| id | pt | w x h x d cm | name |
+|---|---|---|---|
+| B07QFRSC43 | CHAIR | 53x108x49 | Rivet Modern High-Back Barstool, Set of 2, 43.5"H, Blue |
+| B07JK8GF1X | CHAIR | 35x39x35 | Movian Arno – Taburete, gris oscuro |
+| B07MF1S4YM | CHAIR | 52x110x63 | Stone & Beam Classic Tufted Barstool, Set of 2, 44"H, Navy |
+| B07MBFCRD8 | CHAIR | 52x110x63 | Stone & Beam Classic Tufted Barstool, Set of 2, 44"H, Beige |
+| B07ML7P8XS | CHAIR | 52x94x63 | Stone & Beam Classic Tufted Counter-Height Barstool, Set of 2, 37.5"H, Navy |
+| B0857JWWWS | CHAIR | 54x92x57 | Stone & Beam Wishbone Counter-Height Barstool, 35.5"H, Natural |
+| B07JKTR8NC | CHAIR | 34x46x34 | Marca Amazon - Movian Elbe - Taburete, amarillo mostaza |
+| B07JKSJNJH | CHAIR | 35x39x35 | Movian Arno – Taburete, gris claro |
+| B07JKSL3DB | CHAIR | 36x45x36 | Marca Amazon - Movian Vardar - Taburete, azul lago |
+| B07M6PHS9P | CHAIR | 52x94x63 | Stone & Beam Classic Tufted Counter-Height Barstool, Set of 2, 37.5"H, Beige, |
+
+#### Item overrides
+
+| id | from | to | name |
+|---|---|---|---|
+| B08G1VJ34T | sandalye | hali | Amazon Basics 4 ft. x 4.5 ft. Salon & Barber Shop Chair Anti-Fatigue Mat - Black Hexagon (137 x 2 x 122 cm) |
+| B07DYJVQZZ | kirlent | puf | Red Hook Barcelona Wooden Bench with Faux-Leather Upholstered Cushion (126 x 49 x 40 cm) |
+
 ### False-positive review, per rule
 
 Method: for every rule the regex was also run over all 7,299 names without the `from` restriction, and every name that matches inside a `from` category but did not move was listed with the reason (notName, frozen sibling of a seeded anchor, size condition, earlier rule). None of the 415 ok cards (149 new + 266 older) moves.
@@ -154,7 +200,10 @@ Method: for every rule the regex was also run over all 7,299 names without the `
 - **desk-in-office-chairs** (1): the three French/Spanish office chairs that contain a desk word ("Fauteuil de bureau et de gaming", "Chaise de bureau", "Silla Gaming Escritorio Oficina") stay (a seat word in the name). `from` is calisma-koltugu only, so the 26 sehpa and 11 masa-lambasi items that contain a desk word are not touched.
 - **wall-art-in-shelf** (25): the wall shelves (24 SHELF items, names with Wall Shelf/Floating), mirrors, the "Wall Mail Storage Holder", the "Iron Latticework Decorative Hanging Mirror Wall Art" (mirror) and the canoe oar "for Wall Art Decor" stay (notName). 11 more wall art items are frozen siblings of seeded anchors. Not touched on purpose: wall art in vazo-obje (owner Part B: decorative signs stay vazo-obje with WALL) and 12 "Wall Art Mural" items in **perde** (the curtain category is the opening category: `derive_rows` forbids moving into or out of it; they look mis-mapped too, but that is a separate decision).
 - **vanity-set-in-bathroom** (3): bathroom vanities with sink, the Argenton/Dive columns and the 3 dressing tables (2 sehpa, 1 dolap; not sets) stay. The two further colours of the Grand set (B07BL1NYC4, B07BL5WPHR) are frozen siblings of the seeded B07BL5VTQX.
-- **wide-lounge-chair** (22): name "chair" with a footprint of at least 80 x 80 cm and 60 cm height. Excluded by name: dining, kitchen, bar, counter, desk, office, folding, bed, armless, ottoman, loveseat, sleeper, sofa, stool, zero gravity, floor chair, gaming, task, outdoor. By size: all dining and accent chairs (the widest accepted card is the Fir dining accent chair, 68 cm wide), the Elmore armless chairs (72 cm) and every sub-80 cm chair stay. The 247 other name matches are listed as 'notName/size' near misses in the generator output. Caught by size and nothing else: the **anti-fatigue salon mat** (137 x 2 x 122 cm, typed CHAIR) was caught first and is now stopped by the 60 cm height condition. 4 Aiden chairs (B07P8ST7JQ, B07PBZL51J, B07P5LNYDJ, B07P6JTSYP) are frozen siblings of the seeded B07P5LN3XK and stay.
+- **wide-lounge-chair** (22): name "chair" with a footprint of at least 80 x 80 cm and 60 cm height. Excluded by name: dining, kitchen, bar, counter, desk, office, folding, bed, armless, ottoman, loveseat, sleeper, sofa, stool, zero gravity, floor chair, gaming, task, outdoor. By size: all dining and accent chairs (the widest accepted card is the Fir dining accent chair, 68 cm wide), the Elmore armless chairs (72 cm) and every sub-80 cm chair stay. The 247 other name matches are listed as 'notName/size' near misses in the generator output. The **anti-fatigue salon mat** (137 x 2 x 122 cm, typed CHAIR) was caught first and is now stopped by the 60 cm height condition (it goes to hali by item override). 4 Aiden chairs (B07P8ST7JQ, B07PBZL51J, B07P5LNYDJ, B07P6JTSYP) are frozen siblings of the seeded B07P5LN3XK and stay.
+- **ottoman-in-chair** (24): `from` is sandalye only, so a sofa with a storage ottoman (kanepe), storage ottomans in puf/kutu-sepet and ottoman sets are not touched; "chair and/with" sets, sofas, loveseats and recliners are excluded by name. All 24 are plain ottomans (Lawson 8, Andover 5, Charles of London 8, Hillman 2, Bradbury 1); no frozen sibling is involved. One accepted card moves on purpose: B075X4PT4Q (owner revised, above); no other accepted card of the 415 moves.
+- **stool-in-chair** (20): barstools (7), "Taburete" stools (10), "taburetes de bar" (2) and "Movian Stool" (1); footstools, step stools and vanity stools are excluded by name and none sits in sandalye. The same words in tabure (289+), bahce-mobilyasi (10), calisma-koltugu (3) and lavabo-dolabi (5, "stool" of vanity sets) are outside `from` and untouched. No accepted card moves.
+- **item overrides**: the mat and the bench are single ids, so there is no regex false-positive surface; the cards test asserts both.
 
 ### Findings without a rule
 
@@ -162,8 +211,8 @@ Method: for every rule the regex was also run over all 7,299 names without the `
 
 ## Totals
 
-- **497 of 7,299 items change category** (6.8%; v1: 434, v2 adds 63, none of them overlapping). The 63 are 38 FLOOR -> FLOOR and 25 WALL -> WALL moves.
-- **Default mount changes: unchanged at 354 (v1) -> 354; implied mount changes of round 2: 0.** Every target category has the same default mount as its source (asserted by a test). Mount totals stay floor 5,694 / wall 909 / ceiling 129 / surface 567. No allowed-mount widening is added; the per-item mount rules are unchanged.
+- **543 of 7,299 items change category** (7.4%; v1: 434, round 2 adds 109, none of them overlapping): 63 + 24 + 20 rule moves and 2 item overrides. The 109 are 84 FLOOR -> FLOOR and 25 WALL -> WALL by default mount.
+- **Default mount changes: 354 (v1) -> 353; implied mount changes of round 2: 1** (the Red Hook bench, kirlent SURFACE -> puf FLOOR; its anchor stays FLOOR, only the S2 hint text differs). All other target categories have the same default mount as their source (asserted by a test). Mount totals after: floor 5,695 / wall 909 / ceiling 129 / surface 566 (v1: 5,694 / 909 / 129 / 567). No allowed-mount widening is added; the per-item mount rules are unchanged.
 - Category table (only categories that change against v1):
 
 | category | v1 | v2 | change |
@@ -172,17 +221,20 @@ Method: for every rule the regex was also run over all 7,299 names without the `
 | calisma-masasi | 156 | 149 | -7 |
 | dolap | 73 | 72 | -1 |
 | duvar-rafi | 82 | 57 | -25 |
+| hali | 807 | 808 | +1 |
+| kirlent | 287 | 286 | -1 |
 | kitaplik | 77 | 82 | +5 |
 | koltuk | 592 | 614 | +22 |
 | konsol-dresuar | 96 | 99 | +3 |
 | lavabo-dolabi | 11 | 8 | -3 |
-| sandalye | 446 | 422 | -24 |
+| puf | 387 | 412 | +25 |
+| sandalye | 446 | 377 | -69 |
 | sehpa | 385 | 386 | +1 |
 | tablo | 600 | 625 | +25 |
-| tabure | 336 | 338 | +2 |
+| tabure | 336 | 358 | +22 |
 | yatak | 185 | 188 | +3 |
 
-(calisma-masasi: -8 by rules, +1 from calisma-koltugu; dolap -1 bed; kitaplik +5 = 4 + 1 from sehpa.)
+(calisma-masasi: -8 by rules, +1 from calisma-koltugu; dolap -1 bed; kitaplik +5 = 4 + 1 from sehpa; sandalye -69 = 22 koltuk + 24 puf + 22 tabure + 1 hali; puf +25 = 24 ottomans + the Red Hook bench.)
 
 ## Live seed: items the v2 rules WOULD move (for the later "live seed correction", seed not changed here)
 
@@ -197,26 +249,38 @@ Method: for every rule the regex was also run over all 7,299 names without the `
 
 19 candidate siblings stay frozen in their seeded category (11 wall art, 4 Aiden chairs, 2 Martin bookshelves, 2 Grand vanity colours); they follow the seed correction. Until then the Grand vanity set is split in practice: the Cherry colour (B07BL5QBY6, its own family by name) goes to konsol-dresuar while its Black/Walnut/White siblings keep lavabo-dolabi.
 
-## Which stages the 63 items touch
+## Which stages the 109 items touch
 
-- The anchor does not change for any of them (FLOOR -> FLOOR 38, WALL -> WALL 25), so **no mount, anchor or geometry effect**: S3 (A-04) and S4 (A-01) output bytes are unchanged by construction (origin translation is the bottom-centre origin for FLOOR anchors, back-centre for WALL; the same for both categories).
-- What a category change does touch: S0 (new `candidates-v3.jsonl`: `slug`, `slugMapped`, `categoryRule`), the S2 contract rationale string (`{category}: {anchor} anchor`, so the S2 contract, and the S3/S4 receipts that embed it, name the old category), and everything from S5 (per-category scale, geometry and cap pools, the manifest category, the report). The 63 items are in 20 of 30 shards (0, 2-10, 12, 15, 16, 21, 22, 24-27, 29); with the 476 items of round 1 all 30 shards would be touched.
+- The anchor does not change for any of them (FLOOR -> FLOOR 84, WALL -> WALL 25), so **no anchor or geometry effect**: S3 (A-04) and S4 (A-01) output bytes are unchanged by construction (origin translation is the bottom-centre origin for FLOOR anchors, back-centre for WALL; the same for both categories). The one **mount** change is the Red Hook bench (SURFACE -> FLOOR default, same FLOOR anchor): the S2 rationale loses the "catalogue anchor hint SURFACE" text; the A-04 result is identical.
+- What a category change does touch: S0 (new `candidates-v3.jsonl`: `slug`, `slugMapped`, `categoryRule`, `mountOverride`), the S2 contract rationale string (`{category}: {anchor} anchor`, so the S2 contract, and the S3/S4 receipts that embed it, name the old category), and everything from S5 (per-category scale, geometry and cap pools, the manifest category, the report). The 109 items are in 26 of 30 shards (0, 2-10, 12, 14-16, 18-29); with the 476 items of round 1 all 30 shards are touched, 585 items in total.
 - The builder (S5) takes the category from the candidates file and recomputes the anchor and mount from it; no consumer re-reads the S2 contract text (checked in `build-cv2-05f-manifest.py` and `stage_s2`).
 
 ### Can the round-2 moves be label-only overrides without re-running S2-S4?
 
-**Technically yes.** The rules produce label changes only; the S3/S4 outputs of these 63 items are byte-identical whatever the category; S5 and S6 re-run anyway (S5 is minutes: 2 min 28 s for bundle-v2). The price is provenance only: the S2 contract rationale of 63 items (and the receipts that embed it) would say the old category. A strict re-run of S2-S4 for the 20 shards (Option A style, `supersede --from-stage s2`) removes that and, as for round 1, would be equality-checked against the old S3/S4 hashes; it is not needed for correctness.
+**Technically yes.** The rules produce label changes only (plus one default-mount change with the same anchor); the S3/S4 outputs of these 109 items are byte-identical whatever the category; S5 and S6 re-run anyway (S5 is minutes: 2 min 28 s for bundle-v2). The price is provenance only: the S2 contract rationale of 109 items (and the receipts that embed it) would say the old category. A strict re-run of S2-S4 (`supersede --from-stage s2`) removes that, but note that `correction_ids()` is cumulative: it takes every candidate with a `categoryRule` or `mountOverride` in the candidates file of the active control, so after rebinding to control-v3 it covers **585 items in all 30 shards** (the 476 of round 1 plus the 109 of round 2), not only the new ones; it would redo S2-S4 for all of them (about 85 minutes for 28 shards in round 1) and is not recommended.
 
-**The tooling for a second round was missing and is now added (separate commit).** `derive_rows` refused candidates that are already corrected, and `rebind` re-derives the new candidates from the OLD candidates (control-v2: `candidates-v2.jsonl`, already corrected) and widened the old roles again (which fails on an already widened table). Now: `derive_rows(..., rederive=True)` starts from `slugMapped` when a row has one; `recategorise` takes `--source-file` and `--target-file` (an explicit source means `rederive`; without `--source-file` the source is `candidates-v1.jsonl` and an already corrected input is still refused); an unchanged widened roles file is reused instead of failing the exclusive write; `rebind` re-derives with `rederive=True` and accepts an old roles input that already is the pinned widening. For the v2-to-v3 step: `recategorise --source-file candidates-v1.jsonl --target-file candidates-v3.jsonl` (or from candidates-v2.jsonl, same bytes; tested) -> `control --candidates-file candidates-v3.jsonl --policy-file cv2-05f-policy-v3.json --control-name control-v3.json` -> `rebind`.
+**The tooling for a second round was missing and is now added (separate commit).** `derive_rows` refused candidates that are already corrected, and `rebind` re-derives the new candidates from the OLD candidates (control-v2: `candidates-v2.jsonl`, already corrected) and widened the old roles again (which fails on an already widened table). Now: `derive_rows(..., rederive=True)` starts from `slugMapped` when a row has one; `recategorise` takes `--source-file` and `--target-file` (an explicit source means `rederive`; without `--source-file` the source is `candidates-v1.jsonl` and an already corrected input is still refused); an unchanged widened roles file is reused instead of failing the exclusive write; `rebind` re-derives with `rederive=True` and accepts an old roles input that already is the pinned widening. For the v2-to-v3 step: `recategorise --source-file candidates-v1.jsonl --target-file candidates-v3.jsonl` (or from candidates-v2.jsonl, same bytes; tested) -> `control --candidates-file candidates-v3.jsonl --policy-file cv2-05f-policy-v3.json --control-name control-v3.json` -> `rebind`. **`--roles` of `recategorise` must be the unwidened repository table** (`packages/catalog-manifest/data/category-roles.json`, with its sha), never `category-roles-widened.json`: the widening is applied from it, and a second round reuses the identical widened file.
 
 ## Recommendation
 
 1. **Do not run a separate server re-run for round 2.** Combine round 2 with policy v3 (Task A) into one S5-only step: `recategorise` (candidates-v3 from candidates-v1 with the v2 rules) -> new control-v3 (policy v3) -> `rebind` -> `build --output-name bundle-v3` -> S6 gate. S1-S4 stay (the S1-S4 outputs depend on neither round-2 nor the policy v3). Cost: minutes of build plus the S6 gate (descriptors, inspection facts are unchanged, dry run).
-2. Pins to refill after bundle-v3: `cv2-05f-tools.sha256` (changed lines `category-rules.json`, `cv2-05f-category-rules.py`, `run-cv2-05f.py`; the digest on the list file changes; the server must stage the new tool directory; `rebind` allows exactly these files), candidates-v3 sha, policy v3 sha (`248e24c3...`), the additions manifest sha, and `BULK_REVIEWED_PINS` in `packages/catalog-manifest/src/a09-additions.ts` (`policySha256`, `candidatesSha256`, `additionsManifestSha256`; `siblingOfSeededSha256` unchanged), then the inspector rebuild. **Also the frozen reviewed list `category-overrides-r3.json`** of the A09 gate (the `category_override_unreviewed` finding of the bundle-v2 dry run: 379 accepted additions blocked) must contain every category difference against `abo-mapped.json` (that list is a compiled pin of the inspector); round 2 adds 63 differences to it.
-3. Optional strict provenance: S2-S4 for the 20 shards after `supersede` (not recommended).
-4. A new owner sample is not required for round 2 itself; if wanted, a small sample of the 63 + the 44 cushions of policy v3 (about 107 items) is enough.
-5. Decisions for the owner: #1 Dalton (quarantine / kanepe / leave), the candidate rules in `category-rules-r2-candidates.json` (ottomans and wall mirrors conflict with accepted cards), the 12 wall-art murals in perde, the anti-fatigue mat typed CHAIR (B08G1VJ34T, not furniture: quarantine or drop).
+2. Pins to refill after bundle-v3: `cv2-05f-tools.sha256` (changed lines `category-rules.json`, `cv2-05f-category-rules.py`, `run-cv2-05f.py`; the digest on the list file changes; the server must stage the new tool directory; `rebind` allows exactly these files), candidates-v3 sha, policy v3 sha (`974ce569...`, widths 1.32), the additions manifest sha, and `BULK_REVIEWED_PINS` in `packages/catalog-manifest/src/a09-additions.ts` (`policySha256`, `candidatesSha256`, `additionsManifestSha256`; `siblingOfSeededSha256` unchanged), then the inspector rebuild. **Also the frozen reviewed list `category-overrides-r3.json`** of the A09 gate (the `category_override_unreviewed` finding of the bundle-v2 dry run: 379 accepted additions blocked) must contain every category difference against `abo-mapped.json` (that list is a compiled pin of the inspector); round 2 adds 109 differences to it.
+3. Optional strict provenance: S2-S4 for all 585 corrected items in 30 shards after `supersede` (cumulative, see above; not recommended).
+4. A new owner sample is not required for round 2 itself; if wanted, a small sample of the 109 + the 44 cushions of policy v3 (about 153 items) is enough.
+5. Decisions for the owner: #1 Dalton (quarantine / kanepe / leave), the remaining candidate rules in `category-rules-r2-candidates.json` (the wall-mirror one conflicts with an accepted card), the perde wall art (research below), the other kirlent-filed furniture (12 Darian sofas, 2 executive chairs, the Joanna chair).
 
-## Tool and test changes in this commit
+## Read-only research: what blocks moving the perde wall art to tablo (not implemented, owner decision open)
 
-`cv2-05f-category-rules.py` (v2 accepted, `minWidthM`/`minDepthM`), `category-rules.json` (v2), `owner-review-cards-v2.json` (160 cards), tests `RulesV2` (6 tests: v1 unchanged, 415 accepted cards unchanged, the owner problems, 30 look-alike names, size-condition strictness, mount defaults), `cv2-05f-tools.sha256`. All 141 Python tests of `test_cv2_05f_*` pass (1 skipped, the scale test).
+The mapping has **17 ABO items in perde, all pt CURTAIN, all wall art** (murals, framed prints, canvas): 14 bulk candidates and the 3 ids of `REVIEWED_ABO_CURTAIN_MODEL_IDS` (B073P1RDKL, B075HXBCKQ, B075YLTF7Q). The 14 candidates are B073P648NH, B073P5Y9TC, B073P5DMVR, B075HX4VFC, B075YLKDMG, B075HRFFQ3, B075HWJ43H, B075HXMGZB, B075YLSBHW, B075HWJ43W, B075YL2S65 (11 free) and B073P1JNWZ, B075HWTLKF, B073P1KFGS (3 siblings of those seeded ids, frozen).
+
+What stops it, in the order it bites:
+
+1. **The opening-category invariant** in `derive_rows` (`cv2-05f-category-rules.py`: `recategorise_opening_category` when a row moves into or out of perde) and the test that no rule may have perde in `from`/`to`. This is the one that makes `recategorise` and `rebind` refuse.
+2. **The pre-quarantine is decided at select, not by the rules.** `perde` has `role = opening` in the role table and `unsupported: role_unsupported` in `bulk-mount-defaults.json`, so `select` writes `prequarantine = role_unsupported` into the candidates (all 14 are quarantined `role_unsupported` in bundle-v2). `prequarantine` is not one of the five fields `recategorise` may change, and S1, S1f and S2-S4 never ran for these 14 items (their stage entries are terminal "skipped"). Changing the category is therefore not enough: S1 to S4 would have to run for them, and `supersede` refuses `--from-stage s1`. This is a bigger obstacle than the invariant.
+3. **The seed side:** for the 3 seeded ids the A-09 reviewed override file (`category-overrides-r3.json`) already says tablo ("A-09 reviewed category tablo; B maps perde"), while `selection-policy.ts` excludes exactly those 3 ids from the seed as openings (owner 2026-10-24), and `validateSelectionPolicyCandidates` throws `selection_exclusion_mismatch` if the set of selected perde records differs from those 3. So there is no live seed record to follow, but the sibling freeze (`siblingOfSeeded`) still keeps their 3 siblings in the mapped category. The importer/gate itself has no perde rule for bulk additions: a changed category only needs a reviewed override row like the other 497+ (the `category_override_unreviewed` finding), i.e. an r4 reviewed list entry.
+
+Narrowest reviewed way, in order of size: (a) **a separate mini run** for these 14 ids: a candidates file made by `select` with an explicit id-listed override (to tablo) and their own base directory, S1-S4 and a bundle of 14, merged into the import as a second additions bundle; no change to the pinned invariant and no change to the main run; (b) in the main pipeline, an id-listed exception: an optional `fromOpening: true` on `itemOverrides` entries (strict schema, the 11 free ids with names that say Wall Art / Print / Mural), `derive_rows` accepting a perde move only for those ids and only to an `object` leaf, `prequarantine` recomputed for them, and `supersede` allowed to start at s1 for their shards; the 3 siblings need the seed-exclusion decision first (their anchors are excluded openings by owner policy). Option (b) touches four reviewed places for 11 items; (a) touches none. A rule by name/pt (pt CURTAIN plus a wall-art name) is not recommended: it would keep the invariant weaker for every future run.
+
+## Tool and test changes in this commit (round-2 decisions)
+
+`category-rules.json` (rules `ottoman-in-chair`, `stool-in-chair`; item overrides B08G1VJ34T to hali and B07DYJVQZZ to puf), `cv2-05f-policy-v3.json` (kirlent `maxWidthM` 1.32), `category-rules-r2-candidates.json` (ottomans and stools removed: wired), `owner-review-cards*.json` (revision note for B075X4PT4Q), `compile_rules` rejects `minWidthM`/`minDepthM` in a v1-labelled file, tests (`RulesV2`, `SecondRound`, the CLI path of `recategorise --source-file`, half-widened `is_widened`, policy v3 cap noise), `cv2-05f-tools.sha256`.
