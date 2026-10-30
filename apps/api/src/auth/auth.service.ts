@@ -24,6 +24,7 @@ import {
 import { MailService } from '../mail/mail.service';
 import { assertMaySignIn } from './account-status';
 import { isPlatformAccount } from '../config-lines/platform-owner';
+import { emailReserved, isReservedEmail, RESERVED_VENDOR_SLUGS } from '../common/reserved-identity';
 import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -245,7 +246,7 @@ export class AuthService {
       where: { tokenHash: sha256(rawToken) },
       include: { vendor: { select: { companyName: true } } },
     });
-    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date()) {
+    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date() || isReservedEmail(invite.email)) {
       throw new BadRequestException(INVALID_LINK);
     }
     return invite;
@@ -300,7 +301,7 @@ export class AuthService {
 
   private async findOpenAdminInvite(rawToken: string) {
     const invite = await this.prisma.adminInvite.findUnique({ where: { tokenHash: sha256(rawToken) } });
-    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt < new Date()) throw new BadRequestException(INVALID_LINK);
+    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt < new Date() || isReservedEmail(invite.email)) throw new BadRequestException(INVALID_LINK);
     return invite;
   }
 
@@ -324,12 +325,9 @@ export class AuthService {
     }
     const ok = await verifyPassword(user.passwordHash, dto.password);
     if (!ok) throw invalid;
-    // CV3-01b §3.3: the platform line owner never signs in, whatever its password or status say (same answer as a
-    // wrong password, so the account is not revealed).
-    if (await isPlatformAccount(this.prisma, user.id)) throw invalid;
     // Only after the password: a suspension is not revealed to someone who does not know it.
     assertMaySignIn(user);
-    return this.issueTokens(await this.principal(user.id), userAgent);
+    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid);
   }
 
   /** Rotating refresh: the presented token is revoked and a new pair is issued. */
@@ -359,10 +357,10 @@ export class AuthService {
 
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
     const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
-    if (!account || account.deletedAt || (await isPlatformAccount(this.prisma, account.id)))
-      throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    const expired = () => new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    if (!account || account.deletedAt) throw expired();
     assertMaySignIn(account);
-    return this.issueTokens(await this.principal(row.userId), userAgent);
+    return this.issueTokens(await this.principal(row.userId), userAgent, expired);
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -513,7 +511,17 @@ export class AuthService {
     };
   }
 
-  private async issueTokens(user: AuthUser, userAgent?: string): Promise<TokenPair> {
+  /**
+   * The one place tokens are minted. CV3-01b §3.3 / review S3: an account bound to a platform vendor never gets a token,
+   * whatever its password or status say, on every present and future path (sign-in, refresh, invite accept, password
+   * change). `refused` is the caller's own answer (login: the wrong-password answer, so the account is not revealed).
+   */
+  private async issueTokens(
+    user: AuthUser,
+    userAgent?: string,
+    refused: () => Error = () => new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: 'E-mail or password is incorrect.' }),
+  ): Promise<TokenPair> {
+    if (await isPlatformAccount(this.prisma, user.id)) throw refused();
     const { accessSecret, refreshSecret, accessTtl, refreshTtl } = this.config.jwt;
     const accessPayload: AccessTokenPayload = {
       sub: user.id,
@@ -562,6 +570,7 @@ export class AuthService {
   }
 
   private async assertEmailFree(email: string): Promise<void> {
+    if (isReservedEmail(email)) throw emailReserved();
     const exists = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (exists) {
       throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
@@ -581,6 +590,8 @@ export class AuthService {
     const base = slugify(companyName) || 'vendor';
     for (let i = 0; i < 20; i++) {
       const candidate = i === 0 ? base : `${base}-${i + 1}`;
+      // A system-owned store slug is never handed to a registration (the next free suffix is used instead).
+      if (RESERVED_VENDOR_SLUGS.has(candidate)) continue;
       const taken = await this.prisma.vendorProfile.findUnique({ where: { slug: candidate }, select: { id: true } });
       if (!taken) return candidate;
     }

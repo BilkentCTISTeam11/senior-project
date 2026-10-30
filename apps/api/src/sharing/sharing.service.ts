@@ -226,8 +226,14 @@ export class SharingService {
         });
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
       const scene = SceneDocumentSchema.parse(invite.design.scene);
-      // CV3-01a-2 (S-F5): while custom furniture is off, it does not spread into other accounts through a copy.
-      if (!this.config.get('CUSTOM_FURNITURE_ENABLED') && requiredSceneCapabilities(scene).length > 0)
+      // CV3-01a-2 (S-F5): while custom furniture is off, it does not spread into other accounts through a copy. CV3-01b
+      // §6.2 / review S7: a configurable template product is custom furniture even as a plain item.
+      if (
+        !this.config.get('CUSTOM_FURNITURE_ENABLED') &&
+        (requiredSceneCapabilities(scene).length > 0 ||
+          (scene.items.length > 0 &&
+            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] } } })) > 0))
+      )
         throw new UnprocessableEntityException({
           code: 'FEATURE_DISABLED',
           message: 'This design uses custom furniture, which is not available yet.',
