@@ -1,4 +1,4 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
@@ -16,6 +16,7 @@ import { type Prisma, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
+import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
 
 class DecisionDto {
   @ApiPropertyOptional({ maxLength: 500, description: 'Shown to the applicant.' })
@@ -130,13 +131,14 @@ export class AdminVendorsController {
           locations: { select: { id: true, name: true, city: true, district: true } },
           plan: { select: { code: true, name: true, listingQuota: true } },
           _count: { select: { products: true, documents: true } },
+          platform: { select: { purpose: true } },
         },
       }),
       this.prisma.vendorProfile.count({ where }),
     ]);
     const last = await this.insights.lastActivity(rows);
     return paged(
-      rows.map((v) => ({ ...v, averageRating: Number(v.averageRating), lastActivityAt: last.get(v.id) ?? v.updatedAt })),
+      rows.map(({ platform, ...v }) => ({ ...v, isPlatform: platform !== null, averageRating: Number(v.averageRating), lastActivityAt: last.get(v.id) ?? v.updatedAt })),
       total,
       query,
     );
@@ -217,6 +219,7 @@ export class AdminVendorsController {
         documents: { orderBy: { createdAt: 'asc' }, select: { id: true, kind: true, name: true, size: true, contentType: true, createdAt: true } },
         appeals: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, submittedAt: true } },
         _count: { select: { products: true } },
+        platform: { select: { purpose: true } },
       },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
@@ -227,9 +230,10 @@ export class AdminVendorsController {
     });
     const authors = await this.prisma.user.findMany({ where: { id: { in: [...new Set(notes.map((n) => n.authorId))] } }, select: { id: true, name: true } });
     const authorName = new Map(authors.map((a) => [a.id, a.name]));
-    const { appeals, ...rest } = vendor;
+    const { appeals, platform, ...rest } = vendor;
     return {
       ...rest,
+      isPlatform: platform !== null,
       averageRating: Number(vendor.averageRating),
       plan: { ...vendor.plan, price: Number(vendor.plan.price) },
       latestAppeal: appeals[0] ?? null,
@@ -292,6 +296,8 @@ export class AdminVendorsController {
     const { from, to } = TRANSITIONS[action];
     const note = reason?.trim() || null;
     const decidedAt = new Date();
+    // CV3-01b §3.3: the platform line owner stays SUSPENDED (a DB trigger enforces it too); its status never moves here.
+    if (await isPlatformVendor(this.prisma, id)) throw new ConflictException(PLATFORM_VENDOR_LOCKED);
     const vendor = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.vendorProfile.updateMany({
         where: { id, status: from },

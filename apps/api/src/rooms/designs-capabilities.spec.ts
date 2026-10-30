@@ -29,7 +29,9 @@ const kitchen: SceneDocument = {
 };
 const CV3 = new Set(['custom-furniture-v1']);
 
-const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean } = {}) => {
+/** `template`: the `module` product is a CV3-01b configurable template owned by the platform vendor. */
+const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean; template?: boolean } = {}) => {
+  const templates = flags.template ? [{ productId: 'module' }] : [];
   const design = {
     id: 'd', roomId: 'room', userId: 'u', name: 'D', version: 1, scene: stored, itemCount: stored.items.length,
     thumbnailUrl: null, createdAt: new Date(), updatedAt: new Date(),
@@ -42,6 +44,7 @@ const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean
     return { count: 1 };
   });
   const prisma = {
+    productConfigTemplate: { findMany: vi.fn(async () => templates) },
     design: {
       findFirst: vi.fn(async () => design),
       updateMany: update,
@@ -54,7 +57,10 @@ const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean
       findMany: vi.fn(async () => [{
         id: 'module', kind: 'OBJECT', isBundle: false, width: 0.6, depth: 0.56, height: 0.72, anchorType: 'FLOOR',
         category: { slug: 'mutfak-dolabi', placementRule: null }, assets: [], name: 'Modül', price: 0, currency: 'TRY',
-        vendor: { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED' }, status: 'ACTIVE', variants: [],
+        vendor: flags.template
+          ? { id: 'platform', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri', status: 'SUSPENDED' }
+          : { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED' },
+        status: 'ACTIVE', variants: [], ...(flags.template ? { configTemplate: { lineId: 'line' } } : {}),
       }]),
       updateMany: vi.fn(),
     },
@@ -184,5 +190,39 @@ describe('placement quota (§9: one kitchen run = one placement)', () => {
     const { service, assertUser } = setup(plain);
     await save(service, { ...plain, items: [item('a', 1), item('b', 2), item('c', 3)] });
     expect(assertUser).toHaveBeenCalledWith('u', 'design.place', 3);
+  });
+});
+
+describe('configurable template products (CV3-01b §6.2)', () => {
+  const placed: SceneDocument = { ...emptyScene('room'), items: [item('t1', 1)] };
+
+  it('flag off: a new plain item on a template product is custom furniture (422 FEATURE_DISABLED), nothing written', async () => {
+    const { service, update } = setup(plain, { template: true });
+    expect(await codeOf(save(service, placed))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(service.check('u', 'd', placed))).toBe('422 FEATURE_DISABLED');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag on: a new or re-producted plain template item is 422 CONFIG_REQUIRED', async () => {
+    const { service, update } = setup(plain, { template: true, custom: true });
+    await expect(save(service, placed)).rejects.toMatchObject({ response: { code: 'CONFIG_REQUIRED', details: { itemIds: ['t1'] } } });
+    expect(await codeOf(service.check('u', 'd', placed))).toBe('422 CONFIG_REQUIRED');
+    const sofa: SceneDocument = { ...emptyScene('room'), items: [item('s1', 1, { productId: 'sofa' })] };
+    const swapped = { ...sofa, items: [{ ...sofa.items[0]!, productId: 'module' }] };
+    expect(await codeOf(save(setup(sofa, { template: true, custom: true }).service, swapped))).toBe('422 CONFIG_REQUIRED');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a stored plain template item stays saveable (moved or untouched) and is never priced or grouped under the platform vendor', async () => {
+    const moved = { ...placed, items: [{ ...placed.items[0]!, position: { x: 2, y: 0, z: 2 } }] };
+    for (const scene of [placed, moved]) {
+      const { service, update } = setup(placed, { template: true });
+      const saved = await save(service, scene);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(saved.cost).toMatchObject({ lines: [], vendors: [], unpriced: ['t1'], total: 0 });
+    }
+    const detail = await setup(placed, { template: true }).service.get('u', 'd');
+    expect(detail.cost.vendors).toEqual([]);
+    expect(detail.cost.unpriced).toEqual(['t1']);
   });
 });

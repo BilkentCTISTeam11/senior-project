@@ -23,6 +23,7 @@ import {
 } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { assertMaySignIn } from './account-status';
+import { isPlatformAccount } from '../config-lines/platform-owner';
 import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -323,6 +324,9 @@ export class AuthService {
     }
     const ok = await verifyPassword(user.passwordHash, dto.password);
     if (!ok) throw invalid;
+    // CV3-01b §3.3: the platform line owner never signs in, whatever its password or status say (same answer as a
+    // wrong password, so the account is not revealed).
+    if (await isPlatformAccount(this.prisma, user.id)) throw invalid;
     // Only after the password: a suspension is not revealed to someone who does not know it.
     assertMaySignIn(user);
     return this.issueTokens(await this.principal(user.id), userAgent);
@@ -355,7 +359,8 @@ export class AuthService {
 
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
     const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
-    if (!account || account.deletedAt) throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    if (!account || account.deletedAt || (await isPlatformAccount(this.prisma, account.id)))
+      throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
     assertMaySignIn(account);
     return this.issueTokens(await this.principal(row.userId), userAgent);
   }
@@ -384,6 +389,8 @@ export class AuthService {
           where: { email: email.toLowerCase().trim() },
         });
         if (!user || user.deletedAt) return;
+        // CV3-01b §3.3: no reset link for the platform line owner (the same silent answer as an unknown address).
+        if (await isPlatformAccount(this.prisma, user.id)) return;
         const now = new Date();
         const raw = randomBytes(32).toString('base64url');
         await this.prisma.$transaction([
@@ -419,7 +426,8 @@ export class AuthService {
         row.type !== UserTokenType.PASSWORD_RESET ||
         row.usedAt ||
         row.expiresAt <= now ||
-        row.user.deletedAt
+        row.user.deletedAt ||
+        (await isPlatformAccount(tx, row.userId))
       ) {
         throw new BadRequestException(INVALID_LINK);
       }

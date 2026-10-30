@@ -619,7 +619,8 @@
         "APPROVED": "Active",
         "REJECTED": "Rejected",
         "SUSPENDED": "Suspended",
-        "documentsRequested": "Documents requested"
+        "documentsRequested": "Documents requested",
+        "platform": "Platform (system)"
       },
       "columns": {
         "store": "Store",

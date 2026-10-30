@@ -208,7 +208,7 @@ export class DesignsService {
       });
     const storedScene = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(storedScene, scene, capabilities);
-    this.assertCustomFurniture(storedScene, scene);
+    await this.assertCustomFurniture(storedScene, scene);
     this.assertItemCount(scene);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
@@ -349,7 +349,7 @@ export class DesignsService {
     const parsed = result.data;
     const stored = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(stored, parsed, capabilities);
-    this.assertCustomFurniture(stored, parsed);
+    await this.assertCustomFurniture(stored, parsed);
     this.assertItemCount(parsed);
     const { validation, cost } = await this.evaluate(design.roomId, parsed, stored);
     return { validation, cost };
@@ -413,16 +413,26 @@ export class DesignsService {
 
   /**
    * CV3-01a Part E: new or changed custom-furniture content needs `CUSTOM_FURNITURE_ENABLED`; unchanged stored content
-   * stays saveable, so turning the flag off never blocks autosave. With the flag on, a configured module must name a
-   * template revision; none exist before 01b.
+   * stays saveable, so turning the flag off never blocks autosave. CV3-01b §6.2: an item whose product is a
+   * configurable template is custom-furniture content even without CV3 fields (so the flag applies), and a new or
+   * changed one must carry a `config` (422 `CONFIG_REQUIRED`). With the flag on, a configured module must name a
+   * template revision; the revision checks arrive with 01b-2, so until then every new configured module is refused.
    */
-  private assertCustomFurniture(stored: SceneDocument, scene: SceneDocument): void {
-    const changed = changedCustomFurniture(stored, scene);
+  private async assertCustomFurniture(stored: SceneDocument, scene: SceneDocument): Promise<void> {
+    const templates = await this.templateProductIds(scene);
+    const changed = changedCustomFurniture(stored, scene, templates);
     if (!changed.items.length && !changed.runs.length) return;
     if (!this.config.get('CUSTOM_FURNITURE_ENABLED'))
       throw new UnprocessableEntityException({
         code: 'FEATURE_DISABLED',
         message: 'Custom furniture is not available yet.',
+      });
+    const unconfigured = changed.items.filter((item) => !item.config && templates.has(item.productId));
+    if (unconfigured.length)
+      throw new UnprocessableEntityException({
+        code: 'CONFIG_REQUIRED',
+        message: 'A configurable module needs its size and options.',
+        details: { itemIds: unconfigured.slice(0, 10).map((item) => item.id) },
       });
     const configured = changed.items.filter((item) => item.config);
     if (configured.length)
@@ -431,6 +441,17 @@ export class DesignsService {
         message: 'This module refers to a template that does not exist.',
         details: { itemIds: configured.slice(0, 10).map((item) => item.id) },
       });
+  }
+
+  /**
+   * CV3-01b §6.2: the scene's products that are configurable templates. One indexed lookup over the distinct product ids
+   * (the body limit bounds them); the item cap runs after the flag rule, as in 01a.
+   */
+  private async templateProductIds(scene: SceneDocument): Promise<Set<string>> {
+    const ids = [...new Set(scene.items.map((i) => i.productId))];
+    if (!ids.length) return new Set();
+    const rows = await this.prisma.productConfigTemplate.findMany({ where: { productId: { in: ids } }, select: { productId: true } });
+    return new Set(rows.map((r) => r.productId));
   }
 
   /**
@@ -467,6 +488,7 @@ export class DesignsService {
             vendor: { select: { id: true, slug: true, companyName: true, status: true } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
             variants: { select: { id: true, name: true, priceDelta: true } },
+            configTemplate: { select: { lineId: true } },
             assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true }, orderBy: { version: 'desc' }, take: 1 },
           },
         })
@@ -513,6 +535,8 @@ export class DesignsService {
       recess.set(p.id, recessFieldsOf(entry));
       priced.set(p.id, {
         opening: visible && p.opening ? { openingType: p.opening.openingType } : undefined,
+        // CV3-01b §6.2: a template product is never priced by its list price or vendor (summarizeCost leaves it unpriced).
+        ...(p.configTemplate ? { configTemplate: { lineId: p.configTemplate.lineId } } : {}),
         productId: p.id,
         name: p.name,
         price: Number(p.price),

@@ -19,6 +19,7 @@ function setup(product: unknown) {
   const design = { id: 'design', roomId: 'room', name: 'Design', version: 1, scene: emptyScene('room'), itemCount: 0,
     createdAt: new Date(), updatedAt: new Date(), thumbnailUrl: null };
   const prisma = {
+    productConfigTemplate: { findMany: vi.fn(async () => []) },
     product: { findMany: vi.fn().mockResolvedValue([product]), updateMany: vi.fn() },
     room: { findUniqueOrThrow: vi.fn().mockResolvedValue({ document: room }) },
     design: {

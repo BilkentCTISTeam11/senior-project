@@ -147,6 +147,8 @@ export function AdminVendorsPage() {
               {t(isActive(v) ? 'admin.vendors.activity.active' : 'admin.vendors.activity.idle')}
             </span>
           </StatusChip>
+        ) : v.isPlatform ? (
+          <StatusChip tone="info">{t('admin.vendors.status.platform')}</StatusChip>
         ) : v.status === 'PENDING' && v.documentsRequestedAt ? (
           <StatusChip tone="info">{t('admin.vendors.status.documentsRequested')}</StatusChip>
         ) : (
@@ -161,7 +163,7 @@ export function AdminVendorsPage() {
           <Link to={`/admin/vendors/${v.id}`} className={adminLinkButton}>
             {t(`admin.vendors.actions.${openLabel}`)}
           </Link>
-          {VENDOR_ACTIONS[v.status].filter((a) => a !== 'reject').map((a) => actionButton(v, a))}
+          {v.isPlatform ? null : VENDOR_ACTIONS[v.status].filter((a) => a !== 'reject').map((a) => actionButton(v, a))}
         </div>
       ),
     },

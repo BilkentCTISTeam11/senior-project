@@ -619,7 +619,8 @@
         "APPROVED": "Aktif",
         "REJECTED": "Reddedildi",
         "SUSPENDED": "Askıya alındı",
-        "documentsRequested": "Belge istendi"
+        "documentsRequested": "Belge istendi",
+        "platform": "Platform (sistem)"
       },
       "columns": {
         "store": "Mağaza",

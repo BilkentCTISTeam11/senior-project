@@ -51,6 +51,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
     updatedAt: new Date(),
   };
   const prisma = {
+    productConfigTemplate: { findMany: vi.fn(async () => []) },
     design: {
       findFirst: vi.fn(async () => stored),
       updateMany: vi.fn(async ({ where, data }: { where: { version: number }; data: { scene: SceneDocument } }) => {
