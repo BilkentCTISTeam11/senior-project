@@ -19,6 +19,7 @@ import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -224,6 +225,9 @@ export function Viewport() {
     return () => window.clearTimeout(safety);
   }, [ortho, reducedMotion]);
 
+  // CV3-02 §10: draw calls and triangles next to the PerfMeter fps (dev builds with ?perf=1 only).
+  const rendererOverlay = rendererOverlayEnabled(window.location.search);
+
   const revealCanvas = () => {
     if (reducedMotion) return;
     requestAnimationFrame(() => setCanvasVisible(true));
@@ -261,6 +265,7 @@ export function Viewport() {
         }}
       >
         <SceneContents />
+        {rendererOverlay && <RendererInfoProbe />}
       </Canvas>
       <SelectedItemToolbar />
     </div>
