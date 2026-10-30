@@ -1,5 +1,6 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { wallsOf } from './polygon';
+import { itemDims } from './itemDims';
 
 export type FixtureType =
   'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
@@ -332,7 +333,7 @@ export function resolveFixtureLights(input: {
     input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
   const candidates = input.scene.items.flatMap((item) => {
-    const dims = input.fixtures.get(item.productId);
+    const dims = itemDims(item, input.fixtures);
     if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
     const override = fixtureOverrides.get(item.id);
     if (override?.on === false) return [];

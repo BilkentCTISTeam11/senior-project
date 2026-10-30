@@ -41,3 +41,8 @@ export * from './capturedEdits';
 
 export * from './proxyPicker';
 export * from './captureChecks';
+
+export * from './itemDims';
+export * from './customFurniture';
+export * from './sceneFilter';
+export * from './config';

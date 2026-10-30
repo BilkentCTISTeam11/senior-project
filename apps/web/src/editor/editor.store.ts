@@ -72,7 +72,9 @@ import {
   recessPlacement,
   type RecessRootGeometry,
   recessRootGeometryOf,
-  withRootGeometry,
+  itemDims,
+  itemRootGeometry,
+  effectiveProduct,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
@@ -473,7 +475,7 @@ function hangCurtains(
   const walls = wallsOf(room.floorPolygon);
   let changed = false;
   const items = scene.items.map((item) => {
-    const product = products[item.productId];
+    const product = effectiveProduct(item, products[item.productId]);
     const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
     if (!product || !wall || !isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) return item;
     const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
@@ -724,7 +726,7 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
   const host = item.parentItemId
     ? useEditorStore.getState().scene?.items.find((i) => i.id === item.parentItemId)
     : null;
-  const hostProduct = host && useEditorStore.getState().products[host.productId];
+  const hostProduct = host && effectiveProduct(host, useEditorStore.getState().products[host.productId]);
   const angle = host ? placedItemRotationY(host, room.floorPolygon) : rotationY;
   const step = hostProduct
     ? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP
@@ -878,7 +880,7 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
   // that fits it, `carriesItems` for an ordinary one and `acceptsRecessed` for a recessed one.
   const dimsAfter = dimsOf({ ...products, [product.id]: product });
   for (const guest of items.filter((i) => i.parentItemId === item.id)) {
-    const recessedGuest = isRecessGuest(dimsAfter.get(guest.productId));
+    const recessedGuest = isRecessGuest(itemDims(guest, dimsAfter));
     const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
     if (!capable)
       return {
@@ -977,7 +979,7 @@ export function surfaceGrabPlaneY(
   products: Record<string, EditorProduct>,
 ): number {
   if (item.anchor !== 'SURFACE') return item.position.y;
-  const dims = dimsOf(products).get(item.productId);
+  const dims = itemDims(item, dimsOf(products));
   return isRecessGuest(dims) ? item.position.y + dims.resolvedRecessDepth : item.position.y;
 }
 
@@ -1003,13 +1005,13 @@ function supportGuestDetailed(
     : [...items, guest];
   const host = surfaceHostOf(guest, surfaceItemIndex({ items: proposedItems }));
   const dims = dimsOf(products),
-    hd = host && dims.get(host.productId),
-    gd = dims.get(guest.productId);
+    hd = host && itemDims(host, dims),
+    gd = itemDims(guest, dims);
   if (!host || !hd || !gd) return refused;
   if (isRecessGuest(gd)) {
     const rootGeometry = recessRootGeometryMapOf(products);
     const proposed = clamp
-      ? clampSurfaceGuest(host, withRootGeometry(hd, rootGeometry), guest, gd, room.floorPolygon)
+      ? clampSurfaceGuest(host, itemRootGeometry(host, hd, rootGeometry), guest, gd, room.floorPolygon)
       : guest;
     const placement = recessPlacement(
       { items: proposedItems.map((i) => (i === guest ? proposed : i)) },
@@ -1070,11 +1072,11 @@ export function recessSpot(
   rotationY = placedItemRotationY(host, polygon),
 ): SurfaceCandidate | null {
   const dims = dimsOf(products);
-  const guestDims = dims.get(guest.productId),
-    rawHostDims = dims.get(host.productId);
+  const guestDims = itemDims(guest, dims),
+    rawHostDims = itemDims(host, dims);
   if (!guestDims || !rawHostDims || !isRecessGuest(guestDims)) return null;
   const rootGeometry = recessRootGeometryMapOf(products);
-  const hostDims = withRootGeometry(rawHostDims, rootGeometry);
+  const hostDims = itemRootGeometry(host, rawHostDims, rootGeometry);
   const ccw = ensureCounterClockwise(polygon);
   const theta = placedItemRotationY(host, polygon);
   const c = Math.cos(theta),
@@ -1098,12 +1100,12 @@ export function recessSpot(
         item.id !== guest.id &&
         item.anchor === 'SURFACE' &&
         item.parentItemId === host.id &&
-        isRecessGuest(dims.get(item.productId)),
+        isRecessGuest(itemDims(item, dims)),
     )
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (siblings.length >= RECESS_MAX_CUTOUTS) return null;
   const sibling = siblings.map((item) => {
-    const d = dims.get(item.productId)!;
+    const d = itemDims(item, dims)!;
     const rotation = placedItemRotationY(item, polygon);
     const dx = item.position.x - host.position.x,
       dz = item.position.z - host.position.z;
@@ -1193,12 +1195,12 @@ function candidates(
   preserveRotation = false,
 ): SurfaceCandidate[] {
   const dims = dimsOf(products),
-    gd = dims.get(guest.productId);
+    gd = itemDims(guest, dims);
   if (!gd) return [];
   const index = surfaceItemIndex(scene);
   return scene.items.flatMap((host) => {
     if (index.get(host.id) !== host) return [];
-    const hd = dims.get(host.productId);
+    const hd = itemDims(host, dims);
     if (!hd || !hostEligible(host, products[host.productId], guest, gd)) return [];
     const spot = isRecessGuest(gd)
       ? recessSpot(scene, products, host, guest, room.floorPolygon, preserveRotation ? guest.rotationY : undefined)
@@ -1223,7 +1225,7 @@ export function recessNoHostKey(
   products: Record<string, EditorProduct>,
   guest: PlacedItem,
 ): 'editor.recess.noHost' | 'editor.recess.noSpot' {
-  const guestDims = dimsOf(products).get(guest.productId);
+  const guestDims = itemDims(guest, dimsOf(products));
   const index = surfaceItemIndex(scene);
   return scene.items.some((host) => index.get(host.id) === host && hostEligible(host, products[host.productId], guest, guestDims))
     ? 'editor.recess.noSpot'
@@ -1238,7 +1240,7 @@ export function surfaceRepickAvailable(
   state: { room: RoomDocument; scene: Pick<SceneDocument, 'items'>; products: Record<string, EditorProduct> },
   item: PlacedItem,
 ): boolean {
-  if (!isRecessGuest(dimsOf(state.products).get(item.productId))) return true;
+  if (!isRecessGuest(itemDims(item, dimsOf(state.products)))) return true;
   return candidates(state.room, state.scene, state.products, item).length > 0;
 }
 
@@ -1261,7 +1263,7 @@ function carryAndRelevel(
   let items = carried.items;
   let failure: string | null = null;
   for (const guest of carried.items) {
-    if (guest.anchor !== 'SURFACE' || !guest.parentItemId || !isRecessGuest(dims.get(guest.productId))) continue;
+    if (guest.anchor !== 'SURFACE' || !guest.parentItemId || !isRecessGuest(itemDims(guest, dims))) continue;
     const host = items.find((i) => i.id === guest.parentItemId);
     if (!host || previous.get(host.id) === host) continue; // the root did not change
     const result = supportGuestDetailed(room, items, products, guest);
@@ -1302,7 +1304,7 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
   const { room, scene, products, cameraMode, dragging } = useEditorStore.getState();
   const cameraTarget = surfaceCameraTarget();
   if (!room || !scene || dragging || cameraMode === 'WALKTHROUGH') return { ok: false, notice: null };
-  const guestDims = dimsOf(products).get(guest.productId);
+  const guestDims = itemDims(guest, dimsOf(products));
   if (guestDims?.recessPlacementReason)
     return { ok: false, notice: recessNoticeKey(guestDims.recessPlacementReason) ?? 'editor.recess.reasons.depth' };
   const distance = (spot: SurfaceSpot) => {
@@ -1389,7 +1391,7 @@ const state: EditorState = {
       position: hit.position,
       rotationY: placedItemRotationY(hit.host, room.floorPolygon),
     });
-    const guestDims = dims.get(guest.productId)!;
+    const guestDims = itemDims(guest, dims)!;
     if (isRecessGuest(guestDims)) {
       // Recessed guest: the shared query decides (margin, clearance, pairs, cap) and gives the derived base.
       const placement = recessPlacement(
@@ -1408,7 +1410,7 @@ const state: EditorState = {
     }
     // A tap near the edge of a top (or on the body, which previews at the spot) is pulled inside the support range, so
     // the same tap never says "does not fit" when the product fits a little further in (CV2-12c).
-    const hostDims = dims.get(hit.host.productId)!;
+    const hostDims = itemDims(hit.host, dims)!;
     const inside = clampSurfaceGuest(hit.host, hostDims, guest, guestDims, room.floorPolygon);
     const result = itemSurfaceSupport(hit.host, hostDims, inside, guestDims, room.floorPolygon);
     const preview = { ...inside, position: { ...inside.position, y: result.supported ? surfaceGuestBase(result.topY) : inside.position.y } };
@@ -2102,18 +2104,18 @@ const state: EditorState = {
       const guest = items[index]!;
       if (guest.anchor !== 'SURFACE') continue;
       let placed: PlacedItem | null = null;
-      const guestDims = dimsOf(bundleProducts).get(guest.productId);
+      const guestDims = itemDims(guest, dimsOf(bundleProducts));
       const recessed = isRecessGuest(guestDims);
       // A recessed member infers its root from the authored XZ offset alone and every fellow root is tried, so the
       // result never depends on member order; zero or several fitting roots refuse the whole bundle (CV2-09b1).
       const fitting: PlacedItem[] = [];
       for (const host of items) {
         if (!hostEligible(host, bundleProducts[host.productId], guest, guestDims)) continue;
-        const hostDims = dimsOf(bundleProducts).get(host.productId)!;
+        const hostDims = itemDims(host, dimsOf(bundleProducts))!;
         if (
           !surfaceContainsPoint(
             host,
-            recessed ? withRootGeometry(hostDims, recessRootGeometryMapOf(bundleProducts)) : hostDims,
+            recessed ? itemRootGeometry(host, hostDims, recessRootGeometryMapOf(bundleProducts)) : hostDims,
             guest.position,
             room.floorPolygon,
           )
@@ -2206,7 +2208,7 @@ const state: EditorState = {
     const dimsAfter = dimsOf(updatedProducts);
     for (const guest of items.filter((i) => i.parentItemId === itemId)) {
       // Each guest needs the capability that fits it: carriesItems for an ordinary one, acceptsRecessed for a recessed one.
-      const recessedGuest = isRecessGuest(dimsAfter.get(guest.productId));
+      const recessedGuest = isRecessGuest(itemDims(guest, dimsAfter));
       const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
       const supported = capable
         ? supportGuestDetailed(room, items, updatedProducts, guest)
@@ -2269,7 +2271,7 @@ const state: EditorState = {
       (s) => {
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
-        const product = item && get().products[item.productId];
+        const product = item && effectiveProduct(item, get().products[item.productId]);
         if (item?.anchor === 'SURFACE') {
           if (!room) return s;
           const supported = supportGuest(
@@ -2371,7 +2373,7 @@ const state: EditorState = {
     const { room, scene, products, dragging } = get();
     if (!room || !scene || dragging) return false;
     const item = scene.items.find((i) => i.id === itemId);
-    const product = item && products[item.productId];
+    const product = item && effectiveProduct(item, products[item.productId]);
     if (!item || !product || item.anchor === anchor) return false;
     if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL' && item.anchor !== 'SURFACE')
       return false;
@@ -2422,7 +2424,7 @@ const state: EditorState = {
   setItemHeight: (id, y) => {
     const { room, products } = get();
     const item = get().scene?.items.find((i) => i.id === id);
-    const product = item && products[item.productId];
+    const product = item && effectiveProduct(item, products[item.productId]);
     if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
     // A spot or curtain has no height of its own; it stays at the ceiling (task 43).
     if (!isHeightAdjustable({ ...product, anchor: item.anchor })) return;
@@ -2775,7 +2777,7 @@ const state: EditorState = {
       // 54-B: a spot's depth into the ceiling slab; 0 clears it (flush, as before).
       const state = get();
       const item = scene.items.find((candidate) => candidate.id === itemId);
-      const product = item ? state.products[item.productId] : undefined;
+      const product = item ? effectiveProduct(item, state.products[item.productId]) : undefined;
       if (patch.recess !== undefined && item && product && Number.isFinite(patch.recess)) {
         const recess = Math.round(Math.max(0, Math.min(maxRecess({ ...product, anchor: item.anchor }), patch.recess)) * 1000) / 1000;
         if (recess > 0) next.recess = recess;

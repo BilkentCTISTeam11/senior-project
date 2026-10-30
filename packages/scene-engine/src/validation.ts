@@ -20,7 +20,6 @@ import {
   isRecessWallHost,
   recessFootprintsOverlap,
   recessGeometry,
-  withRootGeometry,
   RECESS_MAX_CUTOUTS,
   type RecessRootGeometryMap,
 } from './recessPlacement';
@@ -51,6 +50,8 @@ import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
+import { itemDims, itemRootGeometry } from './itemDims';
+import { customFurnitureIssues, type CustomFurnitureBaseline } from './customFurniture';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -141,7 +142,14 @@ export type IssueCode =
   | 'WALL_ITEM_DETACHED'
   | 'WALL_TOO_SHORT'
   | 'CURTAIN_NOT_ON_RAIL'
-  | 'UNKNOWN_PRODUCT';
+  | 'UNKNOWN_PRODUCT'
+  // CV3-01a custom furniture (customFurniture.ts)
+  | 'RUN_UNKNOWN'
+  | 'RUN_ITEM_UNCONFIGURED'
+  | 'SLOT_HOST_INVALID'
+  | 'CORNER_NOT_RECIPROCAL'
+  | 'RUN_DUPLICATE_ID'
+  | 'RUN_ITEM_LIMIT';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -182,10 +190,12 @@ export interface ValidationOptions {
    * path (never merged into the shared dims). The server's dims are already strict-current.
    */
   recessRootGeometry?: RecessRootGeometryMap;
+  /** CV3-01a: the stored scene's custom-furniture issues (`customFurnitureBaselineOf`); those stay WARNINGs. */
+  previousCustomFurniture?: CustomFurnitureBaseline;
 }
 
 const DEFAULTS: Required<
-  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry'>
+  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture'>
 > = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
@@ -236,7 +246,7 @@ export function validateScene(
     item: SceneDocument['items'][number];
   }[] = [];
   for (const item of scene.items) {
-    const dims = products.get(item.productId);
+    const dims = itemDims(item, products);
     if (!dims) {
       issues.push({
         code: 'UNKNOWN_PRODUCT',
@@ -385,7 +395,7 @@ export function validateScene(
             else block('recess-host-disabled');
           }
           const geometry = recessGeometry(
-            host.item, withRootGeometry(host.dims, opt.recessRootGeometry), p.item, p.dims, polygon,
+            host.item, itemRootGeometry(host.item, host.dims, opt.recessRootGeometry), p.item, p.dims, polygon,
           );
           if (!geometry.supported) block(geometry.reason);
           else if (!Number.isFinite(p.item.position.y) ||
@@ -764,6 +774,8 @@ export function validateScene(
       });
     }
   }
+
+  issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture));
 
   return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
 }

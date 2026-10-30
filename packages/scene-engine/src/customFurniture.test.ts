@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type KitchenRun,
+  type PlacedItem,
+  type RoomDocument,
+  type SceneDocument,
+  SceneDocumentSchema,
+  emptyScene,
+  rectangularRoomPolygon,
+} from '@keyif/scene-schema';
+import { summarizeCost, type PricedProduct } from './cost';
+import { customFurnitureBaselineOf, customFurnitureIssues, placementCount, RUN_ITEM_LIMIT } from './customFurniture';
+import { filterSceneItems } from './sceneFilter';
+import { validateScene, type ProductDims } from './validation';
+
+const room: RoomDocument = {
+  schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 6),
+  ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+};
+const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
+const item = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({
+  id, productId: 'module', variantId: null, assetVersion: 1, position: { x: 1 + Number(id.replace(/\D/g, '') || 0) * 0.7, y: 0, z: 3 },
+  rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', ...extra,
+});
+const run = (id: string, extra: Partial<KitchenRun> = {}): KitchenRun => ({
+  id, kind: 'BASE', wall: { wallId: 'w0' }, start: 0, end: 2.4, fixedEnd: 'START', ...extra,
+});
+const scene = (items: PlacedItem[], kitchenRuns?: KitchenRun[]): SceneDocument => ({
+  ...emptyScene('room'), items, ...(kitchenRuns ? { kitchenRuns } : {}),
+});
+const products = new Map<string, ProductDims>([
+  ['module', { productId: 'module', width: 0.6, depth: 0.56, height: 0.72, anchorType: 'FLOOR' }],
+]);
+const codes = (s: SceneDocument, baseline?: SceneDocument) =>
+  customFurnitureIssues(s, baseline && customFurnitureBaselineOf(baseline)).map((i) => `${i.code}:${i.severity}:${i.details?.reason ?? i.details?.runId ?? ''}`);
+
+describe('CV3-01a custom-furniture cross-item rules', () => {
+  it('a consistent kitchen has no issue', () => {
+    const s = scene(
+      [item('a1', { config, runId: 'r1' }), item('a2', { config, runId: 'r2' }), item('a3', { slot: { hostItemId: 'a1', key: 'oven' } })],
+      [run('r1', { corner: { runId: 'r2', at: 'END' } }), run('r2', { corner: { runId: 'r1', at: 'START' } })],
+    );
+    expect(codes(s)).toEqual([]);
+    expect(validateScene(room, s, products, { skipWalkway: true }).issues.map((i) => i.code)).not.toContain('RUN_UNKNOWN');
+  });
+
+  it('flags every broken reference', () => {
+    const s = scene(
+      [
+        item('a1', { runId: 'gone', config }),
+        item('a2', { runId: 'r1' }),
+        item('a3', { slot: { hostItemId: 'missing', key: 'oven' } }),
+        item('a4', { slot: { hostItemId: 'a5', key: 'oven' } }),
+        item('a5'),
+        item('a6', { slot: { hostItemId: 'a3', key: 'oven' }, config }),
+        item('a7', { slot: { hostItemId: 'a1', key: 'oven' }, parentItemId: 'a1', anchor: 'SURFACE' }),
+        item('a8', { slot: { hostItemId: 'a8', key: 'oven' } }),
+      ],
+      [run('r1', { corner: { runId: 'r2', at: 'END' } }), run('r2'), run('r2')],
+    );
+    expect(codes(s)).toEqual([
+      'RUN_DUPLICATE_ID:BLOCK:r2',
+      'CORNER_NOT_RECIPROCAL:BLOCK:r1',
+      'RUN_UNKNOWN:BLOCK:gone',
+      'RUN_ITEM_UNCONFIGURED:BLOCK:r1',
+      'SLOT_HOST_INVALID:BLOCK:missing-host',
+      'SLOT_HOST_INVALID:BLOCK:unconfigured-host',
+      'SLOT_HOST_INVALID:BLOCK:unconfigured-host', // a6's host a3 is a plain (unconfigured) guest
+      'SLOT_HOST_INVALID:BLOCK:surface-guest',
+      'SLOT_HOST_INVALID:BLOCK:self-host',
+    ]);
+    const result = validateScene(room, s, products, { skipWalkway: true });
+    expect(result.ok).toBe(false);
+  });
+
+  it('a slotted host and an ambiguous host are invalid; a self-corner is not reciprocal', () => {
+    const slotted = scene([
+      item('h1', { config }), item('h2', { config, slot: { hostItemId: 'h1', key: 'a' } }), item('g', { slot: { hostItemId: 'h2', key: 'b' } }),
+      item('d', { config }), item('d', { config }), item('g2', { slot: { hostItemId: 'd', key: 'b' } }),
+    ], [run('r1', { corner: { runId: 'r1', at: 'END' } })]);
+    expect(codes(slotted)).toEqual([
+      'CORNER_NOT_RECIPROCAL:BLOCK:r1', 'SLOT_HOST_INVALID:BLOCK:slotted-host', 'SLOT_HOST_INVALID:BLOCK:ambiguous-host',
+    ]);
+  });
+
+  it(`blocks more than ${RUN_ITEM_LIMIT} run-owned items`, () => {
+    const many = (n: number) => scene(Array.from({ length: n }, (_, i) => item(`m${i}`, { config, runId: 'r1' })), [run('r1')]);
+    expect(codes(many(RUN_ITEM_LIMIT))).toEqual([]);
+    expect(codes(many(RUN_ITEM_LIMIT + 1))).toEqual(['RUN_ITEM_LIMIT:BLOCK:']);
+    // Unchanged or fewer than stored: a WARNING; more than stored: still a BLOCK.
+    expect(codes(many(RUN_ITEM_LIMIT + 1), many(RUN_ITEM_LIMIT + 2))).toEqual(['RUN_ITEM_LIMIT:WARNING:']);
+    expect(codes(many(RUN_ITEM_LIMIT + 2), many(RUN_ITEM_LIMIT + 1))).toEqual(['RUN_ITEM_LIMIT:BLOCK:']);
+  });
+
+  it('unchanged stored issues stay saveable as WARNINGs; new ones block', () => {
+    const stored = scene([item('a1', { runId: 'gone', config })]);
+    expect(codes(stored, stored)).toEqual(['RUN_UNKNOWN:WARNING:gone']);
+    const changed = scene([item('a1', { runId: 'gone', config }), item('a2', { runId: 'gone2', config })]);
+    expect(codes(changed, stored)).toEqual(['RUN_UNKNOWN:WARNING:gone', 'RUN_UNKNOWN:BLOCK:gone2']);
+    const result = validateScene(room, stored, products, { skipWalkway: true, previousCustomFurniture: customFurnitureBaselineOf(stored) });
+    expect(result.ok).toBe(true);
+    expect(result.issues.find((i) => i.code === 'RUN_UNKNOWN')?.severity).toBe('WARNING');
+  });
+
+  it('legacy scenes have no custom-furniture issue', () => {
+    expect(codes(scene([item('a1'), item('a2')]))).toEqual([]);
+  });
+});
+
+describe('CV3-01a filterSceneItems', () => {
+  const s = scene(
+    [
+      item('a1', { config, runId: 'r1' }), item('a2', { slot: { hostItemId: 'a1', key: 'oven' } }),
+      item('a3', { slot: { hostItemId: 'a2', key: 'x' } }), item('b1', { config, runId: 'r2' }), item('c1'),
+    ],
+    [run('r1'), run('r2'), run('r3')],
+  );
+
+  it('removes items with their slot guests and drops runs left without items', () => {
+    const filtered = filterSceneItems(s, (i) => i.id !== 'a1');
+    expect(filtered.items.map((i) => i.id)).toEqual(['b1', 'c1']);
+    expect(filtered.kitchenRuns?.map((r) => r.id)).toEqual(['r2']);
+    expect(SceneDocumentSchema.parse(filtered)).toEqual(filtered);
+    expect(customFurnitureIssues(filtered)).toEqual([]);
+  });
+
+  it('keeps everything that is kept, and a scene without runs keeps its shape', () => {
+    expect(filterSceneItems(s, () => true).kitchenRuns?.map((r) => r.id)).toEqual(['r1', 'r2']);
+    const legacy = scene([item('c1'), item('c2')]);
+    const filtered = filterSceneItems(legacy, (i) => i.id === 'c2');
+    expect(filtered).toEqual({ ...legacy, items: [legacy.items[1]] });
+    expect(filtered).not.toHaveProperty('kitchenRuns');
+  });
+});
+
+describe('CV3-01a placementCount (§9: one kitchen run = one placement)', () => {
+  it('counts ordinary items one by one', () => {
+    expect(placementCount(scene([item('a'), item('b'), item('c', { anchor: 'SURFACE', parentItemId: 'a' })]))).toBe(3);
+  });
+
+  it('counts each run once; its modules and slotted appliances are free', () => {
+    const modules = Array.from({ length: 30 }, (_, i) => item(`m${i}`, { config, runId: i < 20 ? 'r1' : 'r2' }));
+    const s = scene(
+      [...modules, item('oven', { slot: { hostItemId: 'm0', key: 'oven' } }), item('sofa'), item('lamp')],
+      [run('r1'), run('r2')],
+    );
+    expect(placementCount(s)).toBe(4);
+  });
+
+  it('counts an empty run, and a run named only by an item', () => {
+    expect(placementCount(scene([], [run('r1')]))).toBe(1);
+    expect(placementCount(scene([item('m', { config, runId: 'ghost' })]))).toBe(1);
+  });
+});
+
+describe('CV3-01a summarizeCost', () => {
+  it('leaves configured items out of lines, vendors and unpriced (01b prices them)', () => {
+    const priced = new Map<string, PricedProduct>([['module', {
+      productId: 'module', name: 'Alt modül', price: 0, currency: 'TRY',
+      vendor: { id: 'v', slug: 'renoda', companyName: 'Renoda' }, variants: [],
+    }]]);
+    const cost = summarizeCost(scene([item('a1', { config, runId: 'r1' }), item('a2', { config, productId: 'gone' }), item('c1')], [run('r1')]), priced);
+    expect(cost.lines.map((l) => l.itemId)).toEqual(['c1']);
+    expect(cost.vendors.map((v) => v.itemCount)).toEqual([1]);
+    expect(cost.unpriced).toEqual([]);
+  });
+});

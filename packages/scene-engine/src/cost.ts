@@ -69,6 +69,8 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
   const unpriced: string[] = [];
   let currency = 'TRY';
   for (const item of scene.items) {
+    // CV3-01a: a configured module is not priced by its product's list price; 01b adds `configuredLines`.
+    if (item.config) continue;
     const p = products.get(item.productId);
     if (!p) {
       unpriced.push(item.id);

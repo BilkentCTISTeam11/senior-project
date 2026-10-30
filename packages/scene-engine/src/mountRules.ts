@@ -15,6 +15,7 @@ import { CEILING_EDGE_THICKNESS } from './extrude';
 import { railAt } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { wallsOf } from './polygon';
+import { effectiveProduct } from './itemDims';
 
 /** What the height rules read: the item's anchor plus two product facts. */
 export interface HeightSubject {
@@ -109,7 +110,9 @@ export function pinFixedItems(
 ): SceneDocument {
   let changed = false;
   const items = scene.items.map((item) => {
-    const product = products[item.productId];
+    // CV3: run-owned items move only with their run (03 reflow).
+    if (item.runId) return item;
+    const product = effectiveProduct(item, products[item.productId]);
     const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, { ...product, anchor: item.anchor }), scene.curtainRails) : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;
     changed = true;

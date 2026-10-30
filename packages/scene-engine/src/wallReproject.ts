@@ -20,6 +20,7 @@ import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, type ProductDims } from './validation';
 import { alongWall, backFaceMidpoint, nearestMountWall } from './wallMount';
+import { itemDims } from './itemDims';
 
 /** Metres: a correction smaller than this is not applied, so repeated calls are identity. */
 export const REPROJECT_EPSILON = 1e-4;
@@ -164,7 +165,9 @@ export function reprojectWallItems(
   let changed = false;
 
   const items = scene.items.map((item): PlacedItem => {
-    const dims = products.get(item.productId);
+    // CV3: run-owned items move only with their run (03 reflow), never on their own.
+    if (item.runId) return item;
+    const dims = itemDims(item, products);
     if (!dims) return item;
 
     if (item.anchor === 'FLOOR') {
@@ -258,8 +261,8 @@ export function repairDetachedWallItems(
   const walls = wallsOf(ensureCounterClockwise(room.floorPolygon));
   let changed = false;
   const items = scene.items.map((item): PlacedItem => {
-    if (item.anchor !== 'WALL') return item;
-    const dims = products.get(item.productId);
+    if (item.anchor !== 'WALL' || item.runId) return item;
+    const dims = itemDims(item, products);
     if (!dims) return item;
     const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
     let wall = current;

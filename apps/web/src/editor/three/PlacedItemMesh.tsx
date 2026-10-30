@@ -29,6 +29,8 @@ import {
   SPOT_DEFAULT_ANGLE_DEG,
   wallMountPoint,
   wallsOf,
+  effectiveProduct,
+  itemDims,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { availableVariants, hasFamily } from '../variants';
@@ -202,7 +204,7 @@ function useRecessRole(item: PlacedItem): { participant: boolean; cutouts: reado
     return active && active.hostId === item.id ? active.cutout : null;
   });
   const guest = useEditorStore(
-    (s) => item.anchor === 'SURFACE' && isRecessGuest(dimsOf(s.products).get(item.productId)),
+    (s) => item.anchor === 'SURFACE' && isRecessGuest(itemDims(item, dimsOf(s.products))),
   );
   const cutouts = useMemo(() => {
     const saved = entry?.cutouts ?? NO_CUTOUTS;
@@ -281,7 +283,7 @@ export function SelectedItemToolbar() {
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
-  const product = item && products[item.productId];
+  const product = item && effectiveProduct(item, products[item.productId]);
   const wallPick = useEditorStore((s) => s.wallPick);
   const surfacePick = useEditorStore((s) => s.surfacePick);
   return item && product && !sheet && !wallPick && !surfacePick && mode !== 'WALKTHROUGH' ? (

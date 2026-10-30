@@ -9,6 +9,7 @@ import {
   polygonArea,
   structureCorners,
   wallsOf,
+  effectiveProduct,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
 import { formatCm, formatDims } from './measure';
@@ -244,7 +245,7 @@ export function FloorPlanView() {
           })}
         {/* Placed items */}
         {scene.items.map((item) => {
-          const p = products[item.productId];
+          const p = effectiveProduct(item, products[item.productId]);
           if (!p) return null;
           const size = geometricSize(p);
           const pts = footprintCorners({

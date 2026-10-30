@@ -17,6 +17,7 @@ import { ensureCounterClockwise } from './polygon';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
 import { surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
+import { itemDims, itemRootGeometry } from './itemDims';
 
 /** Edge margin: every rotated guest corner stays this far inside all four host-local edges (no overhang), metres. */
 export const RECESS_MARGIN = 0.03;
@@ -213,7 +214,7 @@ function recessGroups(scene: Pick<SceneDocument, 'items'>, products: ReadonlyMap
   const index = surfaceItemIndex(scene);
   const groups = new Map<string, RecessGroup>();
   for (const item of scene.items) {
-    if (!isRecessGuest(products.get(item.productId))) continue;
+    if (!isRecessGuest(itemDims(item, products))) continue;
     const host = surfaceHostOf(item, index);
     if (!host || !products.has(host.productId)) continue;
     const group = groups.get(host.id) ?? { host, children: [] };
@@ -247,10 +248,10 @@ export function recessCutoutsByHost(
   const poly = ensureCounterClockwise(polygon);
   const result = new Map<string, { cutouts: RecessCutout[]; overflow: boolean }>();
   for (const [hostId, { host, children }] of recessGroups(scene, dimsById)) {
-    const hostDims = withRootGeometry(dimsById.get(host.productId)!, rootGeometry);
+    const hostDims = itemRootGeometry(host, itemDims(host, dimsById)!, rootGeometry);
     const cutouts: RecessCutout[] = [];
     for (const child of children.slice(0, RECESS_MAX_CUTOUTS)) {
-      const dims = dimsById.get(child.productId)!;
+      const dims = itemDims(child, dimsById)!;
       const geometry = recessGeometry(host, hostDims, child, dims, poly);
       const cutout = geometry.supported
         ? geometry.cutout
@@ -293,7 +294,7 @@ export function recessPlacement(
   rootGeometry?: RecessRootGeometryMap,
 ): RecessPlacementResult {
   const fail = (reason: RecessFailureReason): RecessPlacementResult => ({ supported: false, reason });
-  const guestDims = products.get(guest.productId);
+  const guestDims = itemDims(guest, products);
   if (!guestDims) return fail('unknown-product');
   if (guest.anchor !== 'SURFACE') return fail('not-recessed');
   if (!isRecessGuest(guestDims)) return fail(guestDims.recessPlacementReason ?? 'not-recessed');
@@ -305,20 +306,20 @@ export function recessPlacement(
   if (host.id === guest.id) return fail('self-host');
   if (guest.parentItemId !== host.id) return fail('invalid-host');
   if (host.parentItemId !== undefined || (host.anchor !== 'FLOOR' && host.anchor !== 'WALL')) return fail('invalid-host');
-  const rawHostDims = products.get(host.productId);
+  const rawHostDims = itemDims(host, products);
   if (!rawHostDims) return fail('unknown-host');
   if (isRecessWallHost(host, rawHostDims)) return fail('recess-wall-host');
   if (rawHostDims.acceptsRecessed !== true) return fail('recess-host-disabled');
 
   const poly = ensureCounterClockwise(polygon);
-  const geometry = recessGeometry(host, withRootGeometry(rawHostDims, rootGeometry), guest, guestDims, poly);
+  const geometry = recessGeometry(host, itemRootGeometry(host, rawHostDims, rootGeometry), guest, guestDims, poly);
   if (!geometry.supported) return geometry;
 
   const others = (recessGroups(scene, products).get(host.id)?.children ?? []).filter((child) => child.id !== guest.id);
   if (others.length + 1 > RECESS_MAX_CUTOUTS) return fail('cutout-limit');
   const mine = footprintCorners(footprint(guest, guestDims, poly));
   for (const other of others) {
-    const otherCorners = footprintCorners(footprint(other, products.get(other.productId)!, poly));
+    const otherCorners = footprintCorners(footprint(other, itemDims(other, products)!, poly));
     if (recessFootprintsOverlap(mine, otherCorners)) return fail('recess-overlap');
   }
   return geometry;

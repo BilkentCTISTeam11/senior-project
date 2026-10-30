@@ -9,6 +9,7 @@ import {
   placedItemRotationY,
   roomMeasureAlpha,
   wallsOf,
+  effectiveProduct,
 } from '@keyif/scene-engine';
 import { type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
@@ -189,7 +190,7 @@ export function SpacingLines() {
   if (!hoveredId || !scene || !room || !clearance) return null;
   const outline = (id: string) => {
     const it = scene.items.find((i) => i.id === id);
-    const product = it ? products[it.productId] : undefined;
+    const product = it ? effectiveProduct(it, products[it.productId]) : undefined;
     if (!it || !product) return null;
     const size = geometricSize(product);
     return footprintCorners({

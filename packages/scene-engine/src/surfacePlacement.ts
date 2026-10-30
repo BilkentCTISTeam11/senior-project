@@ -4,6 +4,7 @@ import { isRecessGuest, recessGeometry, RECESS_MARGIN } from './recessPlacement'
 import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
 import { footprintOf } from './validation';
+import { itemDims } from './itemDims';
 
 /** Single base-height policy: the guest rests on the top, or `depth` below it for a recessed guest (CV2-09a2). */
 export function surfaceGuestBase(topY: number, depth = 0): number {
@@ -220,7 +221,7 @@ export function surfaceRayHit(
   } | null = null;
   for (const spot of spots) {
     const host = items.find((i) => i.id === spot.hostId),
-      dims = host && products.get(host.productId);
+      dims = host && itemDims(host, products);
     if (!host || !dims) continue;
     if (Math.abs(direction.y) >= 1e-9) {
       const t = (spot.position.y - origin.y) / direction.y;

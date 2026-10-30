@@ -4,7 +4,7 @@ import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { sceneBackground } from '@keyif/scene-engine';
+import { effectiveProduct, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
@@ -143,7 +143,7 @@ function SceneContents() {
         <RoomMeasurements room={room} mode={mode} />
       )}
       {scene.items.map((item) => {
-        const product = products[item.productId];
+        const product = effectiveProduct(item, products[item.productId]);
         if (!product) return null;
         return (
           <PlacedItemMesh
