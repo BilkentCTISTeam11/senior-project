@@ -1,15 +1,17 @@
 import { ConfigLineOptionsSchema } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
+import { Refusal } from '../../bootstrap/refusal';
 import { parseArgs } from './cli';
 import { loadRenodaStandardLine, parseLineData, resolvePayload, slotCategorySlugs } from './line-data';
-import { mergeLineOptions, stableJson } from './line-seed';
+import { describeSeedError, mergeLineOptions, serverOf, stableJson } from './line-seed';
 
 describe('config-line seed CLI arguments', () => {
   const required = ['--actor-email', 'a@x.test', '--expect-database', 'keyif_cv3_e2e'];
 
   it('is a dry run unless --apply, and activates only with --activate', () => {
-    expect(parseArgs(required)).toEqual({ actorEmail: 'a@x.test', expectDatabase: 'keyif_cv3_e2e', apply: false, activate: false });
-    expect(parseArgs([...required, '--apply', '--activate'])).toMatchObject({ apply: true, activate: true });
+    expect(parseArgs(required)).toEqual({ actorEmail: 'a@x.test', expectDatabase: 'keyif_cv3_e2e', apply: false, activate: false, reviseTemplates: false });
+    expect(parseArgs([...required, '--apply', '--activate'])).toMatchObject({ apply: true, activate: true, reviseTemplates: false });
+    expect(parseArgs([...required, '--revise-templates'])).toMatchObject({ apply: false, reviseTemplates: true });
     expect(parseArgs(['--actor-email=a@x.test', '--expect-database=db'])).toMatchObject({ actorEmail: 'a@x.test', expectDatabase: 'db' });
   });
 
@@ -42,7 +44,9 @@ describe('Renoda standard line data', () => {
     const raw = JSON.parse(JSON.stringify({ version: 1, line: { ...data.line }, templates: data.templates.map(({ rawPayload, ...t }) => ({ ...t, payload: rawPayload })) }));
     expect(() => parseLineData({ ...raw, templates: [raw.templates[0], raw.templates[0]] })).toThrow(/seed key "alt-dolap" appears twice/);
     const bad = { ...raw.templates[0], payload: { ...raw.templates[0].payload, layout: {} } };
+    expect(() => parseLineData({ ...raw, templates: [bad] })).toThrow(Refusal);
     expect(() => parseLineData({ ...raw, templates: [bad] })).toThrow(/template "alt-dolap" has an invalid payload/);
+    expect(() => parseLineData({ ...raw, version: 0 })).toThrow(/^line data: version: /);
   });
 });
 
@@ -81,5 +85,18 @@ describe('line options merge (add only)', () => {
     const merged = mergeLineOptions(data, data);
     expect(stableJson(merged.next)).toBe(stableJson(data));
     expect([merged.added, merged.hidden, merged.notes, merged.conflicts]).toEqual([[], [], [], []]);
+  });
+});
+
+describe('seed output', () => {
+  it('names the server by host and port, never credentials', () => {
+    expect(serverOf('postgresql://keyif:secret@localhost:5432/keyif_cv3?schema=public')).toBe('localhost:5432');
+    expect(serverOf('postgresql://u:p@db.internal/keyif')).toBe('db.internal:5432');
+    expect(serverOf('not a url')).toBe('?');
+  });
+
+  it('prints refusals (data errors included) and withholds other error details', () => {
+    expect(describeSeedError(new Refusal('line data: seed key "x" appears twice'))).toBe('line data: seed key "x" appears twice');
+    expect(describeSeedError(Object.assign(new Error('password=secret'), { code: 'P2010' }))).toBe('Error P2010 (details withheld; see the server logs of the database)');
   });
 });

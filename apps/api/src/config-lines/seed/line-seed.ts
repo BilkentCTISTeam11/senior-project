@@ -31,6 +31,11 @@ export interface LineSeedOptions {
   activate: boolean;
   /** Refuse unless `current_database()` equals this. */
   expectDatabase: string;
+  /**
+   * Revert a seed template whose current payload or default size differs from the data (one revision each). Off by
+   * default: on a live database such a difference is an admin edit, so it is reported as a note and kept.
+   */
+  reviseTemplates?: boolean;
 }
 
 export interface LineSeedDeps {
@@ -52,7 +57,10 @@ export type SeedWrite =
 export interface SeedPlan {
   database: string;
   dataVersion: number;
-  line: { slug: string; id: string | null; status: string | null };
+  /** The server (host:port, never credentials) the run reached, next to the database name. */
+  server: string;
+  /** The line as the plan read it; `contentVersion` is the base of the first line PATCH (compare-and-set). */
+  line: { slug: string; id: string | null; status: string | null; contentVersion: number | null };
   writes: SeedWrite[];
   /** Differences the seed leaves alone on purpose (admin edits, extra rows), never written. */
   notes: string[];
@@ -173,6 +181,7 @@ export function mergeLineOptions(stored: ConfigLineOptions, data: ConfigLineOpti
   return { next, added, hidden, notes, conflicts };
 }
 
+
 type TemplateRow = {
   productId: string;
   seedKey: string | null;
@@ -182,14 +191,27 @@ type TemplateRow = {
   currentRevision: { payloadVersion: number; payload: Prisma.JsonValue };
 };
 
+/** The plan plus what the apply needs and the printout leaves out (resolved payloads, the planned option catalogue). */
+type InternalPlan = SeedPlan & { payloads: Map<string, ConfigRevisionPayload>; lineOptions: ConfigLineOptions | null };
+
+/** Host and port of a connection string, never its credentials. */
+export function serverOf(databaseUrl: string): string {
+  try {
+    const url = new URL(databaseUrl);
+    return `${url.hostname}:${url.port || '5432'}`;
+  } catch {
+    return '?';
+  }
+}
+
 /** Reads the line and its templates and decides every write; conflicts refuse the whole run before any write. */
 export async function planLineSeed(
   prisma: PrismaService,
   data: SeedLineData,
   categoryIds: ReadonlyMap<string, string>,
-  database: string,
-  activate: boolean,
-): Promise<SeedPlan & { payloads: Map<string, ConfigRevisionPayload> }> {
+  target: { database: string; server: string },
+  options: { activate: boolean; reviseTemplates?: boolean },
+): Promise<InternalPlan> {
   const writes: SeedWrite[] = [];
   const notes: string[] = [];
   const conflicts: string[] = [];
@@ -200,30 +222,35 @@ export async function planLineSeed(
   };
   const payloads = new Map(data.templates.map((t) => [t.seedKey, resolvePayload(t, idOf)]));
   const sizeOf = (t: SeedTemplate): [number, number, number] => [t.width, t.height, t.depth];
+  const base = { ...target, dataVersion: data.version, payloads };
 
   const line = await prisma.configLine.findUnique({
     where: { slug: data.line.slug },
-    select: { id: true, name: true, kind: true, status: true, ownerKind: true, options: true, carcassDefaults: true },
+    select: { id: true, name: true, kind: true, status: true, ownerKind: true, options: true, carcassDefaults: true, contentVersion: true },
   });
   if (!line) {
     writes.push({ op: 'line.create', slug: data.line.slug, status: 'DRAFT' });
     for (const t of data.templates) writes.push({ op: 'template.create', seedKey: t.seedKey, moduleType: t.moduleType, size: sizeOf(t) });
-    if (activate) writes.push({ op: 'line.activate', from: 'DRAFT' });
+    if (options.activate) writes.push({ op: 'line.activate', from: 'DRAFT' });
     else notes.push('line: stays DRAFT (pass --activate to publish it)');
-    return { database, dataVersion: data.version, line: { slug: data.line.slug, id: null, status: null }, writes, notes, payloads };
+    return { ...base, line: { slug: data.line.slug, id: null, status: null, contentVersion: null }, writes, notes, lineOptions: null };
   }
 
   if (line.ownerKind !== 'PLATFORM') conflicts.push(`line ${data.line.slug}: owned by a vendor, not the platform`);
   if (line.kind !== data.line.kind) conflicts.push(`line ${data.line.slug}: kind ${line.kind}, the data says ${data.line.kind}`);
   if (line.name !== data.line.name.trim()) notes.push(`line: name "${line.name}" differs from the data; kept`);
 
+  let lineOptions: ConfigLineOptions | null = null;
   const storedOptions = ConfigLineOptionsSchema.safeParse(line.options);
   if (!storedOptions.success) conflicts.push('line: the stored option catalogue does not parse');
   else {
     const merged = mergeLineOptions(storedOptions.data, data.line.options);
     conflicts.push(...merged.conflicts);
     notes.push(...merged.notes);
-    if (merged.added.length || merged.hidden.length) writes.push({ op: 'line.options', added: merged.added, hidden: merged.hidden });
+    if (merged.added.length || merged.hidden.length) {
+      writes.push({ op: 'line.options', added: merged.added, hidden: merged.hidden });
+      lineOptions = merged.next;
+    }
   }
 
   const storedCarcass = ConfigLineCarcassDefaultsSchema.safeParse(line.carcassDefaults);
@@ -262,93 +289,140 @@ export async function planLineSeed(
     if (row.currentRevision.payloadVersion !== CONFIG_PAYLOAD_VERSION || stableJson(row.currentRevision.payload) !== stableJson(payloads.get(t.seedKey)))
       changes.push('payload');
     if (row.product.width !== t.width || row.product.height !== t.height || row.product.depth !== t.depth) changes.push('size');
-    if (changes.length) writes.push({ op: 'template.revise', seedKey: t.seedKey, productId: row.productId, baseRev: row.currentRev, changes });
+    if (!changes.length) continue;
+    // Review finding 1: on a live line a difference is an admin edit; reverting it is an explicit operator decision.
+    if (options.reviseTemplates) writes.push({ op: 'template.revise', seedKey: t.seedKey, productId: row.productId, baseRev: row.currentRev, changes });
+    else notes.push(`template ${t.seedKey}: current revision ${row.currentRev} differs from the data (${changes.join(', ')}); kept (pass --revise-templates to revert it)`);
   }
   const known = new Set(data.templates.map((t) => t.seedKey));
   for (const r of rows)
     if (!r.seedKey) notes.push(`template ${r.productId}: authored in the admin (no seed key); kept`);
     else if (!known.has(r.seedKey)) notes.push(`template ${r.seedKey}: not in the data; kept (the seed never deletes)`);
 
-  if (activate) {
+  if (options.activate) {
     if (line.status === 'DRAFT') writes.push({ op: 'line.activate', from: 'DRAFT' });
     else if (line.status === 'HIDDEN') notes.push('line: HIDDEN by an admin; --activate leaves it hidden');
   } else if (line.status === 'DRAFT') notes.push('line: stays DRAFT (pass --activate to publish it)');
 
   if (conflicts.length) throw new Refusal(`The line data conflicts with the database; nothing was written:\n  - ${conflicts.join('\n  - ')}`);
-  return { database, dataVersion: data.version, line: { slug: data.line.slug, id: line.id, status: line.status }, writes, notes, payloads };
+  return { ...base, line: { slug: data.line.slug, id: line.id, status: line.status, contentVersion: line.contentVersion }, writes, notes, lineOptions };
 }
 
 // ───────────────────────── apply ─────────────────────────
 
-/** Executes the plan through `ConfigLinesService` (audit, feasibility, moderation and the DB triggers all apply). */
+const isLineVersionConflict = (error: unknown) =>
+  error instanceof HttpException && (error.getResponse() as { code?: string } | null)?.code === 'CONFIG_LINE_VERSION_CONFLICT';
+
+/**
+ * Executes the plan through `ConfigLinesService` (audit, feasibility, moderation and the DB triggers all apply). The
+ * plan is the contract (review finding 4): the line PATCHes start from the planned `contentVersion` and write the
+ * planned option catalogue, so a line changed since the plan read fails the compare-and-set and the run stops.
+ * `assertLocked` runs before every write (review finding 2).
+ */
 async function applyPlan(
-  { prisma, lines }: LineSeedDeps,
+  { lines }: LineSeedDeps,
   data: SeedLineData,
-  plan: SeedPlan & { payloads: Map<string, ConfigRevisionPayload> },
+  plan: InternalPlan,
   actor: AuthUser,
+  assertLocked: () => void,
 ): Promise<string> {
   let lineId = plan.line.id;
-  const contentVersion = async () => (await prisma.configLine.findUniqueOrThrow({ where: { id: lineId! }, select: { contentVersion: true } })).contentVersion;
+  let contentVersion = plan.line.contentVersion;
   const template = (seedKey: string) => data.templates.find((t) => t.seedKey === seedKey)!;
   const lineUpdate: { options?: Record<string, unknown>; carcassDefaults?: Record<string, unknown> } = {};
+  const patchLine = async (dto: { options?: Record<string, unknown>; carcassDefaults?: Record<string, unknown>; status?: 'ACTIVE' }) => {
+    assertLocked();
+    try {
+      contentVersion = (await lines.updateLine(lineId!, { contentVersion: contentVersion!, ...dto }, actor)).contentVersion;
+    } catch (error) {
+      if (isLineVersionConflict(error))
+        throw new Refusal(`The line ${plan.line.slug} changed after the plan was read (409 CONFIG_LINE_VERSION_CONFLICT); nothing more was written. Run the dry run again.`);
+      throw error;
+    }
+  };
+  // Options and carcass go in one PATCH (one content version), before any template is judged against the carcass.
+  const flushLine = async () => {
+    if (!Object.keys(lineUpdate).length) return;
+    await patchLine({ ...lineUpdate });
+    delete lineUpdate.options;
+    delete lineUpdate.carcassDefaults;
+  };
   for (const w of plan.writes) {
     switch (w.op) {
-      case 'line.create':
-        lineId = (await lines.createLine({ slug: data.line.slug, name: data.line.name, kind: data.line.kind, options: data.line.options, carcassDefaults: data.line.carcassDefaults }, actor)).id;
-        break;
-      case 'line.options': {
-        const stored = ConfigLineOptionsSchema.parse((await prisma.configLine.findUniqueOrThrow({ where: { id: lineId! }, select: { options: true } })).options);
-        lineUpdate.options = mergeLineOptions(stored, data.line.options).next;
+      case 'line.create': {
+        assertLocked();
+        const created = await lines.createLine({ slug: data.line.slug, name: data.line.name, kind: data.line.kind, options: data.line.options, carcassDefaults: data.line.carcassDefaults }, actor);
+        lineId = created.id;
+        contentVersion = created.contentVersion;
         break;
       }
+      case 'line.options':
+        lineUpdate.options = plan.lineOptions!;
+        break;
       case 'line.carcass':
         lineUpdate.carcassDefaults = data.line.carcassDefaults;
         break;
-      case 'template.create':
-        if (Object.keys(lineUpdate).length) await flushLine();
-        await lines.createTemplate(lineId!, { name: template(w.seedKey).name, moduleType: template(w.seedKey).moduleType, width: template(w.seedKey).width, height: template(w.seedKey).height, depth: template(w.seedKey).depth, payload: plan.payloads.get(w.seedKey)! as unknown as Record<string, unknown> }, actor, { seedKey: w.seedKey });
+      case 'template.create': {
+        await flushLine();
+        assertLocked();
+        const t = template(w.seedKey);
+        await lines.createTemplate(lineId!, { name: t.name, moduleType: t.moduleType, width: t.width, height: t.height, depth: t.depth, payload: plan.payloads.get(w.seedKey)! as unknown as Record<string, unknown> }, actor, { seedKey: w.seedKey });
         break;
+      }
       case 'template.revise': {
-        if (Object.keys(lineUpdate).length) await flushLine();
+        await flushLine();
+        assertLocked();
         const t = template(w.seedKey);
         await lines.createRevision(w.productId, { baseRev: w.baseRev, payload: plan.payloads.get(w.seedKey)! as unknown as Record<string, unknown>, width: t.width, height: t.height, depth: t.depth }, actor);
         break;
       }
       case 'line.activate':
-        if (Object.keys(lineUpdate).length) await flushLine();
-        await lines.updateLine(lineId!, { contentVersion: await contentVersion(), status: 'ACTIVE' }, actor);
+        await flushLine();
+        await patchLine({ status: 'ACTIVE' });
         break;
     }
   }
-  if (Object.keys(lineUpdate).length) await flushLine();
+  await flushLine();
   return lineId!;
-
-  // Options and carcass go in one PATCH (one content version), before any template is judged against the carcass.
-  async function flushLine() {
-    await lines.updateLine(lineId!, { contentVersion: await contentVersion(), ...lineUpdate }, actor);
-    delete lineUpdate.options;
-    delete lineUpdate.carcassDefaults;
-  }
 }
 
-/** Holds the session-level advisory lock on its own connection; the returned function releases it and closes it. */
-async function acquireSeedLock(databaseUrl: string, database: string): Promise<() => Promise<void>> {
+/** Waits for a stuck holder at most this long (review finding 3); advisory lock waits honour `lock_timeout`. */
+export const SEED_LOCK_TIMEOUT = '60s';
+
+interface SeedLock {
+  /** Throws when the lock connection was lost: the server freed the lock with it, so no further write is protected. */
+  assertLocked: () => void;
+  release: () => Promise<void>;
+}
+
+/** Holds the session-level advisory lock on its own connection. */
+async function acquireSeedLock(databaseUrl: string, database: string): Promise<SeedLock> {
   const client = new Client({ connectionString: databaseUrl });
+  let lost: Error | null = null;
+  client.on('error', (error) => {
+    lost = error;
+  });
   await client.connect();
   try {
     const { rows } = await client.query<{ db: string }>('SELECT current_database() AS db');
     if (rows[0]?.db !== database) throw new Refusal(`The lock connection reached "${rows[0]?.db}", expected "${database}"; nothing was written`);
+    await client.query(`SET lock_timeout = '${SEED_LOCK_TIMEOUT}'`);
     await client.query('SELECT pg_advisory_lock(hashtext($1))', [SEED_LOCK_KEY]);
   } catch (error) {
     await client.end().catch(() => undefined);
+    if ((error as { code?: unknown }).code === '55P03')
+      throw new Refusal(`Another config-line seed run has held the seed lock for over ${SEED_LOCK_TIMEOUT}; nothing was written. Re-run when it has finished.`);
     throw error;
   }
-  return async () => {
-    try {
-      await client.query('SELECT pg_advisory_unlock(hashtext($1))', [SEED_LOCK_KEY]);
-    } finally {
-      await client.end();
-    }
+  return {
+    assertLocked: () => {
+      if (lost) throw new Refusal('The seed lock connection was lost; the writes so far are committed one by one. Re-run (dry run first).');
+    },
+    // Unlock errors are ignored: ending the session frees the lock anyway, and the run's own error must stay visible.
+    release: async () => {
+      await client.query('SELECT pg_advisory_unlock(hashtext($1))', [SEED_LOCK_KEY]).catch(() => undefined);
+      await client.end().catch(() => undefined);
+    },
   };
 }
 
@@ -362,26 +436,29 @@ export async function runLineSeed(
   options: LineSeedOptions,
   log: (line: string) => void = () => undefined,
 ): Promise<SeedResult> {
+  const server = serverOf(deps.databaseUrl);
   const rows = await deps.prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
   const database = rows[0]?.db ?? '?';
   if (database !== options.expectDatabase)
-    throw new Refusal(`Connected to database "${database}", expected "${options.expectDatabase}"; nothing was written`);
-  log(`config-line seed: database=${database} mode=${options.apply ? 'apply' : 'dry-run'} line=${data.line.slug} v${data.version}`);
+    throw new Refusal(`Connected to database "${database}" on ${server}, expected "${options.expectDatabase}"; nothing was written`);
+  log(`config-line seed: database=${database} server=${server} mode=${options.apply ? 'apply' : 'dry-run'} line=${data.line.slug} v${data.version}${options.reviseTemplates ? ' revise-templates' : ''}`);
   const { actor, categoryIds } = await checkPreconditions(deps.prisma, data, options.actorEmail);
   log(`preconditions: ok (plans, ${CONFIG_MODULE_CATEGORY_SLUG}, ${categoryIds.size} appliance categories, actor ${actor.adminRole})`);
-  const release = options.apply ? await acquireSeedLock(deps.databaseUrl, database) : null;
+  const lock = options.apply ? await acquireSeedLock(deps.databaseUrl, database) : null;
   try {
-    const plan = await planLineSeed(deps.prisma, data, categoryIds, database, options.activate);
-    const { payloads: _payloads, ...printable } = plan;
+    const plan = await planLineSeed(deps.prisma, data, categoryIds, { database, server }, options);
+    const { payloads: _payloads, lineOptions: _lineOptions, ...printable } = plan;
     // The planned writes as JSON, one per line, then the differences left alone.
-    log(`plan: line ${plan.line.slug} ${plan.line.id ? `${plan.line.id} (${plan.line.status})` : '(new)'}, ${plan.writes.length} writes`);
+    log(
+      `plan: ${database} on ${server}, line ${plan.line.slug} ${plan.line.id ? `${plan.line.id} (${plan.line.status}, contentVersion ${plan.line.contentVersion})` : '(new)'}, ${plan.writes.length} writes`,
+    );
     for (const w of plan.writes) log(`  ${JSON.stringify(w)}`);
     for (const note of plan.notes) log(`  note: ${note}`);
     if (!options.apply || !plan.writes.length) {
       log(options.apply ? 'nothing to do' : `dry run: ${plan.writes.length} writes planned, nothing written (pass --apply)`);
       return { plan: printable, applied: false, lineId: plan.line.id };
     }
-    const lineId = await applyPlan(deps, data, plan, actor);
+    const lineId = await applyPlan(deps, data, plan, actor, lock!.assertLocked);
     const count = (op: SeedWrite['op']) => plan.writes.filter((w) => w.op === op).length;
     log(
       `applied: line ${count('line.create') ? 'created' : 'kept'} (${lineId}), ${count('template.create')} templates created, ` +
@@ -390,7 +467,7 @@ export async function runLineSeed(
     );
     return { plan: printable, applied: true, lineId };
   } finally {
-    await release?.();
+    await lock?.release();
   }
 }
 

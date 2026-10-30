@@ -9,6 +9,7 @@ import {
   type ConfigRevisionPayload,
 } from '@keyif/scene-schema';
 import { z } from 'zod';
+import { Refusal } from '../../bootstrap/refusal';
 import { CONFIG_LINE_KINDS } from '../config-lines.dto';
 // CV3-02 §11: the frozen line data lives in the shared package (the engine tests read the same file). It is required at
 // run time from the installed package (`files: ["dist", "data"]`), so the compiled `dist` entry carries no copy of it.
@@ -79,13 +80,17 @@ export const slotCategorySlugs = (data: SeedLineData): string[] =>
 
 /**
  * Validates a line data document: its shape, unique seed keys, and every payload against the revision schema (slots
- * with placeholder ids `slug:<slug>`; the real ids are resolved against the database by the seed).
+ * with placeholder ids `slug:<slug>`; the real ids are resolved against the database by the seed). Problems are
+ * `Refusal`s, so the CLI prints them (they hold no secrets; review finding 10).
  */
 export function parseLineData(value: unknown): SeedLineData {
-  const raw = RawLineDataSchema.parse(value);
+  const parsed = RawLineDataSchema.safeParse(value);
+  if (!parsed.success)
+    throw new Refusal(`line data: ${parsed.error.issues.slice(0, 10).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ')}`);
+  const raw = parsed.data;
   const keys = raw.templates.map((t) => t.seedKey);
   const duplicate = keys.find((key, i) => keys.indexOf(key) !== i);
-  if (duplicate) throw new Error(`line data: seed key "${duplicate}" appears twice`);
+  if (duplicate) throw new Refusal(`line data: seed key "${duplicate}" appears twice`);
   const data: SeedLineData = {
     version: raw.version,
     line: raw.line,
@@ -95,7 +100,8 @@ export function parseLineData(value: unknown): SeedLineData {
     try {
       resolvePayload(t, (slug) => `slug:${slug}`);
     } catch (error) {
-      throw new Error(`line data: template "${t.seedKey}" has an invalid payload (${(error as Error).message})`, { cause: error });
+      const detail = error instanceof z.ZodError ? error.issues.slice(0, 10).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (error as Error).message;
+      throw new Refusal(`line data: template "${t.seedKey}" has an invalid payload (${detail})`);
     }
   }
   return data;
