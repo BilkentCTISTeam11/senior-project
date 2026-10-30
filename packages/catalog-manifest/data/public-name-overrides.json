@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-05f-public-names-r1",
+  "overrides": [
+    {
+      "sourceId": "abo-B072C8Q9JB",
+      "publicName": "Dalton Performance Fabric Sofa, Charcoal",
+      "reason": "owner 2026-10-30: the listing says 'Ottoman, 23\"W' but the 3D model is a 2.19 x 0.94 x 2.18 m sofa (category kanepe, own family); neutral display name, privateSourceName keeps the source title"
+    },
+    {
+      "sourceId": "abo-B072FVHP11",
+      "publicName": "Dalton Performance Fabric Sofa, Charcoal",
+      "reason": "owner 2026-10-30: the listing says 'Ottoman, 23\"W' but the 3D model is a 2.19 x 0.94 x 2.18 m sofa (category kanepe, own family); neutral display name, privateSourceName keeps the source title"
+    }
+  ]
+}

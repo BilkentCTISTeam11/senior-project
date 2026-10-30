@@ -114,6 +114,8 @@ export interface BulkRecordOptions {
   policySha256?: string;
   /** Replaces the family key (raw A key). */
   familyKey?: string;
+  /** A's category leaf when it differs from the mapped one (reviewed corrections); default `sehpa`. */
+  categorySlug?: string;
   /** glTF extent [x, y, z] when the id is not one of `BULK_ABO_ROWS` (scale tests). */
   ext?: [number, number, number];
 }
@@ -149,7 +151,7 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
     reasons: accepted ? ['gates_passed_with_flags'] : (options.reasons ?? ['scale_outlier']),
     flags,
     selectedSeed: false,
-    categorySlug: 'sehpa',
+    categorySlug: options.categorySlug ?? 'sehpa',
     mount: 'floor',
     role: 'object',
     originPolicy: 'editor_bbox_bottom_center',
@@ -253,10 +255,15 @@ export function bulkInputPins(siblings: Buffer): A09Record['sourceArtifacts'] {
     kind: BULK_INPUT_KINDS[kind as keyof typeof BULK_INPUT_KINDS],
   }));
 }
-export function additionsBundle(records: A09Record[], siblings: Buffer): A09FinalBundle {
+export function additionsBundle(
+  records: A09Record[],
+  siblings: Buffer,
+  /** CV2-05f: further INPUTS pins of the additions bundle (e.g. the amended families file, kind `bulk_families`). */
+  extraInputs: A09Record['sourceArtifacts'] = [],
+): A09FinalBundle {
   return bundleFor(records, [], {
     inputs: (artifacts) => {
-      for (const pin of bulkInputPins(siblings))
+      for (const pin of [...bulkInputPins(siblings), ...extraInputs])
         if (!artifacts.some((a) => a09RefKey(a) === a09RefKey(pin))) artifacts.push(pin);
     },
   });

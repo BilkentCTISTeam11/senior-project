@@ -13,8 +13,11 @@ import {
   A09_REVIEW_REASONS,
   adaptA09Final,
   anchorRows,
+  A09_REVIEWED_PINS,
   assertBulkPinShape,
   assertBulkPinsSet,
+  assertFamilyAmendment,
+  BULK_FAMILIES_INPUT_KIND,
   BULK_ANCHOR_RULE_TEXT,
   BULK_INPUT_KINDS,
   BULK_REVIEWED_PINS,
@@ -22,8 +25,12 @@ import {
   compareAnchorRows,
   DEFAULT_LIMITS,
   deriveBulkAnchor,
+  derivePublicName,
   evaluateGate,
+  hasBrandToken,
   GATE_PROFILES,
+  loadCategoryOverrides,
+  loadPublicNameOverrides,
   loadSelectionR4Bulk,
   loadSelectionR4Families,
   mapA09Status,
@@ -246,9 +253,21 @@ describe('repository wiring', () => {
   });
 });
 
+/** The state before any pin commit; the compiled `BULK_REVIEWED_PINS` is now set (CV2-05f2 run), so the unset behaviour is tested with this constant. */
+const UNSET_PINS = Object.freeze({
+  policySha256: null,
+  candidatesSha256: null,
+  siblingOfSeededSha256: null,
+  additionsManifestSha256: null,
+  candidateCount: null,
+  selectionR4BulkSha256: null,
+  selectionR4FamiliesSha256: null,
+});
+
 describe('pin shape (guards every future pin commit)', () => {
   it('BULK_REVIEWED_PINS is all null or a complete, well-formed set', () => {
     assertBulkPinShape(BULK_REVIEWED_PINS);
+    assertBulkPinShape(UNSET_PINS);
     const full = {
       policySha256: BULK_POLICY_SHA,
       candidatesSha256: BULK_CANDIDATES_SHA,
@@ -271,13 +290,13 @@ describe('pin shape (guards every future pin commit)', () => {
       { ...full, policySha256: 'xyz' },
       { ...full, selectionR4BulkSha256: sha256('a') },
       {
-        ...BULK_REVIEWED_PINS,
+        ...UNSET_PINS,
         selectionR4BulkSha256: sha256('a'),
         selectionR4FamiliesSha256: sha256('b'),
       },
     ])
       expect(() => assertBulkPinShape(bad), JSON.stringify(bad)).toThrow('bulk_pins_invalid');
-    expect(() => assertBulkPinsSet(BULK_REVIEWED_PINS)).toThrow('bulk_pins_unset');
+    expect(() => assertBulkPinsSet(UNSET_PINS)).toThrow('bulk_pins_unset');
     expect(() => assertBulkPinsSet(full)).not.toThrow();
   });
 });
@@ -632,12 +651,11 @@ describe('mergeA09Additions', () => {
   });
   it('refuses to merge while the reviewed pins are unset', () => {
     const s = build();
-    expect(Object.values(BULK_REVIEWED_PINS).every((v) => v === null)).toBe(true);
-    expect(() => parseA09Bundles(s.baseBundle, undefined, { ...s.input, pins: undefined })).toThrow(
-      'bulk_pins_unset',
-    );
     expect(() =>
-      adaptA09Final(s.baseBundle, { ...s.ctx, additions: { ...s.input, pins: undefined } }),
+      parseA09Bundles(s.baseBundle, undefined, { ...s.input, pins: UNSET_PINS }),
+    ).toThrow('bulk_pins_unset');
+    expect(() =>
+      adaptA09Final(s.baseBundle, { ...s.ctx, additions: { ...s.input, pins: UNSET_PINS } }),
     ).toThrow('bulk_pins_unset');
   });
   it('checks every pin and the count', () => {
@@ -882,6 +900,325 @@ describe('mergeA09Additions', () => {
     );
     expect(() => parseSiblingOfSeeded(ok, sha256('x'))).toThrow('additions_sibling_pin_mismatch');
     expect(() => parseSiblingOfSeeded(ok, '')).toThrow('bulk_pins_unset');
+  });
+});
+
+describe('CV2-05f reviewed family detachment and public-name override', () => {
+  const FAM_PATH = 'cv2-05f/control-v1/abo-families-amended.json';
+  const original = { 'puf|dalton ottoman': ['D1', 'D2', 'D3', 'D4'], 'sehpa|other': ['O1'] };
+  const amended = {
+    'puf|dalton ottoman': ['D3', 'D4'],
+    'sehpa|other': ['O1'],
+    'kanepe|dalton sofa': ['D1', 'D2'],
+  };
+  const familiesBytes = Buffer.from(JSON.stringify(amended) + '\n');
+  const withFamilies = (extra: Parameters<typeof pinsFor>[3] = {}) => {
+    const siblings = siblingBytes([]);
+    const bundle = bundleFor(goldenRecords(), [], {
+      inputs: (artifacts) => {
+        for (const pin of bulkInputPins(siblings)) artifacts.push(pin);
+        artifacts.push({
+          root: 'catalog',
+          path: FAM_PATH,
+          sha256: sha256(familiesBytes),
+          bytes: familiesBytes.length,
+          kind: BULK_FAMILIES_INPUT_KIND,
+        });
+      },
+    });
+    return { bundle, siblings, extra };
+  };
+  it('mergeA09Additions pins the amended families file when, and only when, the pin is set', () => {
+    const s = bulkScenario();
+    const { bundle, siblings } = withFamilies();
+    const input = (pins: Parameters<typeof pinsFor>[3]) => ({
+      bundle,
+      siblingOfSeeded: siblings,
+      pins: pinsFor(bundle, 3, siblings, pins),
+    });
+    // set: the bundle's bulk_families input must be exactly that file, and the merged info carries it
+    const merged = parseA09Bundles(
+      s.baseBundle,
+      undefined,
+      input({ familiesSha256: sha256(familiesBytes) }),
+    );
+    expect(merged.additions?.familiesSha256).toBe(sha256(familiesBytes));
+    expect(() =>
+      parseA09Bundles(s.baseBundle, undefined, input({ familiesSha256: sha256('x') })),
+    ).toThrow('additions_families_pin_mismatch');
+    // not set: a bundle that carries the input is refused (the run would use the wrong families file)
+    expect(() => parseA09Bundles(s.baseBundle, undefined, input({}))).toThrow(
+      'additions_families_unexpected',
+    );
+    expect(() => parseA09Bundles(s.baseBundle, undefined, input({ familiesSha256: null }))).toThrow(
+      'additions_families_unexpected',
+    );
+    // set but missing in the bundle
+    expect(() =>
+      parseA09Bundles(s.baseBundle, undefined, {
+        ...s.input,
+        pins: { ...s.input.pins!, familiesSha256: sha256(familiesBytes) },
+      }),
+    ).toThrow('additions_families_pin_mismatch');
+    // a bundle without detachment is unchanged: no familiesSha256 in the info
+    expect(parseA09Bundles(s.baseBundle, undefined, s.input).additions).not.toHaveProperty(
+      'familiesSha256',
+    );
+  });
+  it('assertFamilyAmendment lets only additions ids change family and only into new keys', () => {
+    const ids = new Set(['D1', 'D2']);
+    expect(() => assertFamilyAmendment(original, amended, ids)).not.toThrow();
+    expect(() => assertFamilyAmendment(original, original, ids)).not.toThrow();
+    // a pinned sibling of a seeded family is never detached, although it is an additions id
+    expect(() => assertFamilyAmendment(original, amended, ids, new Set(['D2']))).toThrow(
+      'families_amendment_touches_seeded',
+    );
+    expect(() => assertFamilyAmendment(original, amended, ids, new Set(['D3']))).not.toThrow(); // D3 does not move
+    const bad =
+      (value: Record<string, string[]>, set = ids) =>
+      () =>
+        assertFamilyAmendment(original, value, set);
+    expect(bad(amended, new Set(['D1']))).toThrow('families_amendment_touches_base'); // D2 moved but is not an addition
+    expect(bad({ ...amended, 'sehpa|other': [], 'x|y': ['O1'] })).toThrow(
+      'families_amendment_touches_base',
+    );
+    expect(
+      bad({
+        'puf|dalton ottoman': ['D3', 'D4', 'D1'],
+        'sehpa|other': ['O1'],
+        'kanepe|dalton sofa': ['D2'],
+      }),
+    ).not.toThrow(); // D2 alone moves into a new key
+    expect(bad({ ...amended, 'kanepe|dalton sofa': ['D1'] })).toThrow('families_amendment_invalid'); // D2 vanished
+    expect(
+      bad(
+        { 'puf|dalton ottoman': ['D1', 'D2', 'D3', 'D4'], 'sehpa|other': [], 'x|y': ['O1'] },
+        new Set(['O1']),
+      ),
+    ).toThrow('families_amendment_invalid'); // emptied key
+    expect(
+      bad({
+        ...amended,
+        'sehpa|other': ['O1'],
+        'puf|dalton ottoman': ['D1', 'D3', 'D4'],
+        'kanepe|dalton sofa': ['D2', 'D2'],
+      }),
+    ).toThrow('families_amendment_invalid');
+    expect(bad({ 'sehpa|other': ['D1', 'O1'], 'puf|dalton ottoman': ['D2', 'D3', 'D4'] })).toThrow(
+      'families_amendment_invalid',
+    ); // moved into an existing key
+  });
+  it('pin shape accepts the new optional pins only as hashes and only with the run-1 set', () => {
+    const full = {
+      policySha256: BULK_POLICY_SHA,
+      candidatesSha256: BULK_CANDIDATES_SHA,
+      siblingOfSeededSha256: sha256('s'),
+      additionsManifestSha256: sha256('m'),
+      candidateCount: 7299,
+      selectionR4BulkSha256: null,
+      selectionR4FamiliesSha256: null,
+    };
+    assertBulkPinShape({
+      ...full,
+      familiesSha256: sha256('f'),
+      publicNameOverridesSha256: sha256('n'),
+    });
+    assertBulkPinShape({ ...full, familiesSha256: null, publicNameOverridesSha256: null });
+    expect(() => assertBulkPinShape({ ...full, familiesSha256: 'xyz' })).toThrow(
+      'bulk_pins_invalid',
+    );
+    expect(() => assertBulkPinShape({ ...full, publicNameOverridesSha256: 'xyz' })).toThrow(
+      'bulk_pins_invalid',
+    );
+    expect(() => assertBulkPinShape({ ...UNSET_PINS, familiesSha256: sha256('f') })).toThrow(
+      'bulk_pins_invalid',
+    );
+  });
+  it('derivePublicName: the reviewed override replaces the derived name and keeps the brand rule at the gate', () => {
+    const record = {
+      source: 'abo' as const,
+      privateSourceName: 'Stone & Beam Dalton Performance Fabric Ottoman, 23"W, Charcoal',
+    };
+    expect(derivePublicName(record)).toBe('Dalton Performance Fabric Ottoman, 23"W, Charcoal');
+    expect(
+      derivePublicName({
+        ...record,
+        publicNameOverride: 'Dalton Performance Fabric Sofa, Charcoal',
+      }),
+    ).toBe('Dalton Performance Fabric Sofa, Charcoal');
+    expect(derivePublicName({ ...record, nameTr: 'Dalton Kanepe', publicNameOverride: 'x' })).toBe(
+      'Dalton Kanepe',
+    ); // explicit Turkish copy wins
+    expect(
+      hasBrandToken(derivePublicName({ ...record, publicNameOverride: 'Rivet Dalton Sofa' })),
+    ).toBe(true);
+  });
+  it('loadPublicNameOverrides is pinned, strict and unique', () => {
+    const doc = {
+      schemaVersion: 1,
+      revision: 'r',
+      overrides: [
+        {
+          sourceId: 'abo-B072C8Q9JB',
+          publicName: 'Dalton Performance Fabric Sofa, Charcoal',
+          reason: 'owner 2026-10-30',
+        },
+      ],
+    };
+    const bytes = Buffer.from(JSON.stringify(doc));
+    const loaded = loadPublicNameOverrides(bytes, sha256(bytes));
+    expect(loaded.bySourceId.get('abo-B072C8Q9JB')?.publicName).toBe(
+      'Dalton Performance Fabric Sofa, Charcoal',
+    );
+    expect(() => loadPublicNameOverrides(bytes, sha256('other'))).toThrow(
+      'public_name_overrides_pin_mismatch',
+    );
+    const dup = Buffer.from(
+      JSON.stringify({ ...doc, overrides: [doc.overrides[0], doc.overrides[0]] }),
+    );
+    expect(() => loadPublicNameOverrides(dup, sha256(dup))).toThrow();
+    const extra = Buffer.from(JSON.stringify({ ...doc, extra: 1 }));
+    expect(() => loadPublicNameOverrides(extra, sha256(extra))).toThrow();
+  });
+  it('the committed public-name-overrides.json is strict, brand-free and names exactly the two Dalton sofa models', () => {
+    const bytes = readFileSync(new URL('../data/public-name-overrides.json', import.meta.url));
+    const loaded = loadPublicNameOverrides(bytes, sha256(bytes));
+    expect([...loaded.bySourceId.keys()]).toEqual(['abo-B072C8Q9JB', 'abo-B072FVHP11']);
+    for (const { publicName } of loaded.bySourceId.values()) {
+      expect(publicName).toBe('Dalton Performance Fabric Sofa, Charcoal');
+      expect(hasBrandToken(publicName)).toBe(false);
+    }
+    // compiled into the bulk pins together with the bundle-v3 values (CV2-05f2, 2026-10-30)
+    expect(BULK_REVIEWED_PINS.publicNameOverridesSha256).toBe(sha256(bytes));
+  });
+  it('the adapter applies an override only to a bulk record, keeps the source title and refuses unknown ids and brand tokens', () => {
+    const overrideFor = (sourceId: string, publicName: string) => ({
+      sha256: sha256('n'),
+      revision: 'r',
+      bySourceId: new Map([[sourceId, { publicName, reason: 'test' }]]),
+    });
+    const s = bulkScenario();
+    const target = s.additions[0]!;
+    const run = (names: ReturnType<typeof overrideFor>) =>
+      adaptA09Final(s.baseBundle, { ...s.ctx, publicNameOverrides: names });
+    const { manifests } = run(overrideFor(target.sourceId, 'Synthetic Test Sofa, Charcoal'));
+    const record = manifests.flatMap((m) => m.records).find((r) => r.modelId === target.modelId)!;
+    expect(record.publicName).toBe('Synthetic Test Sofa, Charcoal');
+    expect(record.publicNameOverride).toBe('Synthetic Test Sofa, Charcoal');
+    expect(record.privateSourceName).not.toContain('Synthetic Test Sofa');
+    const plain = adaptA09Final(s.baseBundle, s.ctx)
+      .manifests.flatMap((m) => m.records)
+      .find((r) => r.modelId === target.modelId)!;
+    expect(plain).not.toHaveProperty('publicNameOverride');
+    expect(() => run(overrideFor('abo-B999999999', 'Some Name'))).toThrow(
+      'public_name_override_unknown',
+    );
+    expect(() =>
+      run(overrideFor(s.base.find((r) => r.source === 'abo')!.sourceId, 'Some Name')),
+    ).toThrow('public_name_override_not_bulk');
+    expect(() => run(overrideFor(target.sourceId, 'Rivet Test Sofa'))).toThrow(
+      'public_name_override_branded',
+    );
+  });
+});
+
+describe('CV2-05f bulk category corrections are a list of their own', () => {
+  const corrected = () =>
+    goldenRecords().map((r) => (r.modelId === 'B0000000A1' ? { ...r, categorySlug: 'kanepe' } : r));
+  const bulkList = (rows: { sourceId: string; categorySlug: string }[]) => {
+    const bytes = Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        revision: 'bulk-test',
+        overrides: rows.map((r) => ({
+          ...r,
+          winner: 'a',
+          reason: 'test: owner-reviewed correction',
+        })),
+      }),
+    );
+    return loadCategoryOverrides(bytes, sha256(bytes));
+  };
+  const a1 = { sourceId: 'abo-B0000000A1', categorySlug: 'kanepe' };
+  const blockersOf = (result: ReturnType<typeof runBulk>, id: string) =>
+    (result.report.records as { id: string; blockers: string[] }[]).find((r) => r.id === id)!
+      .blockers;
+  it('a bulk run without the list blocks the corrected record, with the list it passes (base records untouched)', () => {
+    const without = runBulk({ additions: corrected() });
+    expect(blockersOf(without, 'abo:B0000000A1')).toContain('category_override_unreviewed');
+    expect(without.reasons('abo:B0000000A1')).not.toEqual([]);
+    const withList = runBulk({
+      additions: corrected(),
+      overrides: { bulkCategoryOverrides: bulkList([a1]) },
+    });
+    expect(blockersOf(withList, 'abo:B0000000A1')).not.toContain('category_override_unreviewed');
+    expect(withList.reasons('abo:B0000000A1')).toEqual([]);
+    // the report names the bulk list next to the K1 list; without a list the key is absent
+    expect(withList.report.bulkCategoryOverrides).toEqual({
+      revision: 'bulk-test',
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(without.report).not.toHaveProperty('bulkCategoryOverrides');
+    expect(record(withList.manifests, 'abo:B0000000A1').categorySlug).toBe('kanepe');
+    expect(withList.gate.seedAdmissible).toBe(runBulk().gate.seedAdmissible); // base and seed records are governed by the K1 list alone
+  });
+  it('a seed-only run (no additions) needs and accepts no bulk list', () => {
+    const s = scenario(standardRecords());
+    expect(() => adaptA09Final(s.bundle, s.ctx)).not.toThrow();
+    expect(() =>
+      adaptA09Final(s.bundle, { ...s.ctx, bulkCategoryOverrides: bulkList([a1]) }),
+    ).toThrow('category_override_unknown');
+  });
+  it('a bulk row that names a base record, repeats a K1 row or an unknown id is refused', () => {
+    const base = bulkScenario().base.find((r) => r.source === 'abo')!;
+    const run =
+      (rows: { sourceId: string; categorySlug: string }[], k1?: ReturnType<typeof bulkList>) =>
+      () =>
+        runBulk({
+          additions: corrected(),
+          overrides: {
+            bulkCategoryOverrides: bulkList(rows),
+            ...(k1 ? { categoryOverrides: k1 } : {}),
+          },
+        });
+    expect(run([a1, { sourceId: base.sourceId, categorySlug: 'kanepe' }])).toThrow(
+      'category_override_bulk_not_bulk',
+    );
+    expect(run([a1, { sourceId: 'abo-B999999999', categorySlug: 'kanepe' }])).toThrow(
+      'category_override_unknown',
+    );
+    expect(run([a1], bulkList([a1]))).toThrow('category_override_duplicate');
+  });
+  it('the committed bulk list holds exactly the 545 candidate corrections, none of them a K1 row or a seeded id', () => {
+    const file = (name: string) => readFileSync(new URL(`../data/${name}`, import.meta.url));
+    const bytes = file('category-overrides-bulk-r1.json');
+    expect(sha256(bytes)).toBe(BULK_REVIEWED_PINS.categoryOverridesBulkSha256);
+    const bulk = loadCategoryOverrides(bytes, sha256(bytes));
+    const k1 = loadCategoryOverrides(
+      file('category-overrides-r3.json'),
+      A09_REVIEWED_PINS.categoryOverridesSha256,
+    );
+    expect(bulk.bySourceId.size).toBe(545);
+    for (const [id, row] of bulk.bySourceId) {
+      expect(id).toMatch(/^abo-[A-Za-z0-9]{10}$/);
+      expect(k1.bySourceId.has(id)).toBe(false);
+      expect(row.winner).toBe('a');
+      expect(row.categorySlug in ROLES && ROLES[row.categorySlug]!.role === 'object').toBe(true);
+    }
+    const selected = new Set(
+      (
+        JSON.parse(file('selection-r3.json').toString()) as {
+          records: { source: string; modelId: string }[];
+        }
+      ).records
+        .filter((r) => r.source === 'abo')
+        .map((r) => `abo-${r.modelId}`),
+    );
+    for (const id of bulk.bySourceId.keys()) expect(selected.has(id)).toBe(false);
+    expect(BULK_REVIEWED_PINS.categoryOverridesBulkSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(A09_REVIEWED_PINS.categoryOverridesSha256).toBe(
+      '7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba',
+    ); // the K1 pin (and the seed-import pin) is unchanged
   });
 });
 

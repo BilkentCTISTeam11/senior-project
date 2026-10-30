@@ -1,0 +1,12 @@
+import json, os, collections
+B = os.path.expanduser('~/catalog-assets/cv2-05f-20261029')
+d = json.load(open(B + '/logs/s34-diffs2.json'))
+keys = collections.Counter(); ex = {}
+for x in d:
+    if x['fact'] != 'summary': continue
+    diff = tuple(sorted(k for k in set(x['old']) | set(x['new']) if x['old'].get(k) != x['new'].get(k)))
+    keys[(diff, x['anchorChanged'])] += 1
+    ex.setdefault((diff, x['anchorChanged']), (x['id'], {k: (x['old'].get(k), x['new'].get(k)) for k in diff}))
+for k, v in keys.items(): print(k, v, str(ex[k])[:220])
+other = collections.Counter((x['fact'], x['anchorChanged']) for x in d if x['fact'] not in ('summary', 's3_identity'))
+print('other facts differing:', dict(other))
