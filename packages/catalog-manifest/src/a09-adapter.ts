@@ -1056,6 +1056,15 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     categoryOverrides: ctx.categoryOverrides
       ? { revision: ctx.categoryOverrides.revision, sha256: ctx.categoryOverrides.sha256 }
       : null,
+    /** CV2-05f: the reviewed bulk category corrections used by this run; the key is absent when no bulk list was given (seed and strict reports are unchanged). */
+    ...(ctx.bulkCategoryOverrides
+      ? {
+          bulkCategoryOverrides: {
+            revision: ctx.bulkCategoryOverrides.revision,
+            sha256: ctx.bulkCategoryOverrides.sha256,
+          },
+        }
+      : {}),
     samEquivalentsSha256: ctx.samEquivalents?.sha256 ?? null,
     /** CV2-05f1b §4.1.3: present only when the bulk additions bundle was merged. */
     ...(parsed.additions ? { bulk: bulkReportBlock(parsed.additions, parsed.records) } : {}),

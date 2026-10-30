@@ -1153,6 +1153,12 @@ describe('CV2-05f bulk category corrections are a list of their own', () => {
     });
     expect(blockersOf(withList, 'abo:B0000000A1')).not.toContain('category_override_unreviewed');
     expect(withList.reasons('abo:B0000000A1')).toEqual([]);
+    // the report names the bulk list next to the K1 list; without a list the key is absent
+    expect(withList.report.bulkCategoryOverrides).toEqual({
+      revision: 'bulk-test',
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(without.report).not.toHaveProperty('bulkCategoryOverrides');
     expect(record(withList.manifests, 'abo:B0000000A1').categorySlug).toBe('kanepe');
     expect(withList.gate.seedAdmissible).toBe(runBulk().gate.seedAdmissible); // base and seed records are governed by the K1 list alone
   });
