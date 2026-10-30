@@ -1,6 +1,9 @@
 # CV3-01a — Contracts: wall identity, scene fields, per-item dims, scene-capability guard, feature flag
 
-ClickUp: `z8tj1hrvfb` (parent `z8tj1hrvfa`). Status: spec rev 2.1, 2026-10-29 — roomplan re-check APPROVE (P3-0 at 90d8d1b); its three text
+ClickUp: `z8tj1hrvfb` (parent `z8tj1hrvfa`). Status: **spec rev 2.2, 2026-10-30** — the 01a-2 code and API/security reviews
+([CV3-01a-2-code-review.md](CV3-01a-2-code-review.md) C-F1…F12, [CV3-01a-2-api-security-review.md](CV3-01a-2-api-security-review.md)
+S-F1…F8), both APPROVE WITH CHANGES, are applied with the orchestrator's decisions (§14); §4, §6, §7, §8 and §9 are
+amended. Rev 2.1, 2026-10-29 — roomplan re-check APPROVE (P3-0 at 90d8d1b); its three text
 clarifications applied (§3.3 rules 3 and 6, P3 hook). Rev 1 had two independent reviews,
 both APPROVE WITH CHANGES: this window's architect ([CV3-01a-architect-review.md](CV3-01a-architect-review.md),
 A1–A9) and the roomplan window's P3 architect on Part A (R1–R12, relayed by message). All findings are accepted and
@@ -128,14 +131,14 @@ PlacedItemConfigSchema = z.object({
   carcass: OptionId.optional(), worktop: OptionId.optional(),
 }).strict();
 PlacedItemSchema += { config?: PlacedItemConfigSchema, runId?: z.string().min(1).max(64),
-                      slot?: z.object({ hostItemId: z.string().min(1), key: OptionId }).strict() }
+                      slot?: z.object({ hostItemId: z.string().min(1).max(64), key: OptionId }).strict() }
 
 KitchenRunWallRef = z.union([ z.object({ wallId: z.string().min(1).max(64) }).strict(),
-                              z.object({ structureId: z.string().min(1), side: z.enum(['A', 'B']) }).strict() ]);
+                              z.object({ structureId: z.string().min(1).max(64), side: z.enum(['A', 'B']) }).strict() ]);
 KitchenRunSchema = z.object({
   id: z.string().min(1).max(64), kind: z.enum(['BASE', 'WALL']), wall: KitchenRunWallRef,
   start: z.number().nonnegative(), end: z.number().positive(), fixedEnd: z.enum(['START', 'END']).default('START'),
-  corner: z.object({ runId: z.string(), at: z.enum(['START', 'END']) }).strict().optional(),
+  corner: z.object({ runId: z.string().min(1).max(64), at: z.enum(['START', 'END']) }).strict().optional(),
   plinth: z.object({ height: z.number().min(0.05).max(0.2), recess: z.number().min(0).max(0.1), finish: OptionId }).strict().optional(),
   cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: OptionId }).strict().optional(),
 }).strict().refine((r) => r.start < r.end);
@@ -147,8 +150,12 @@ SceneDocumentSchema += { kitchenRuns?: z.array(KitchenRunSchema).max(8) }
   `RUN_ITEM_UNCONFIGURED`, `SLOT_HOST_INVALID` (host missing, unconfigured or itself slotted; slot plus
   `parentItemId`), `CORNER_NOT_RECIPROCAL`, `RUN_DUPLICATE_ID`, `RUN_ITEM_LIMIT` (> 60 run-owned items). New or
   changed content with a BLOCK is refused like other BLOCKs; unchanged stored content follows the existing rule.
-- `filterSceneItems(scene, keep)` (scene-engine) removes items together with their slot guests and run membership
-  and drops empty runs; the public share uses it instead of a raw filter.
+- **Rev 2.2 (S-F7):** `slot.hostItemId`, `corner.runId` and `structureId` are `.min(1).max(64)`. More BLOCK codes
+  (decision 3): `SLOT_DUPLICATE` (a second guest in one `(hostItemId, key)`), `SLOT_LIMIT` (more than 4 guests in one
+  host, or more than 60 in the scene) and `ITEM_DUPLICATE_ID` (two items with one id). A count limit (run items, slot
+  guests, a duplicated id) stays a WARNING only while the count is not above the stored one.
+- `filterSceneItems(scene, keep)` (scene-engine) removes items together with their slot guests and run membership,
+  drops empty runs and removes a corner that joined a dropped run; the public share uses it instead of a raw filter.
 - For run-owned items `wallIndex` is not authoritative (derived from the run in 03).
 - Template ranges and declared options need revisions and land in 01b through `resolveConfig` (Part C).
 
@@ -179,6 +186,9 @@ SceneDocumentSchema += { kitchenRuns?: z.array(KitchenRunSchema).max(8) }
 - **Order in save and check:** `safeParse` (check switches from `parse`) → capability guard over
   `req(stored) ∪ req(submitted)`; a missing key → **409 `SCENE_CAPABILITY_REQUIRED`** `{details: {missing}}`, no
   write → flag rule (Part E) → `validateScene` and the existing unchanged-stays-saveable rule → write.
+- **Rev 2.2 (decision 4, S-F3):** the save writes compare-and-set on the version (`updateMany where {id, version:
+  baseVersion}`); no row updated → 409 `VERSION_CONFLICT`. Two tabs (an old build and a new one) can no longer both
+  save from one base version, so the guard cannot be raced.
 - **Old clients:** no header, so writes succeed whenever neither stored nor submitted scene uses a gated feature
   (today's mobile app and all existing designs unaffected). Unknown declared keys are ignored.
 - **Web:** `SUPPORTED_SCENE_CAPABILITIES` is empty in 01a and gains `custom-furniture-v1` in 03. `EditorPage` gets an
@@ -195,16 +205,42 @@ SceneDocumentSchema += { kitchenRuns?: z.array(KitchenRunSchema).max(8) }
 - The wall-id ensure endpoint and §3.2 work regardless of the flag.
 - The design GET response gains `features: { customFurniture: boolean }` (used from 05a). In 01a no templates exist,
   so CV3 content fails with 422 `CONFIG_TEMPLATE_UNKNOWN` even with the flag on.
+- "New or changed" compares each item by id, product, variant and CV3 fields, and counts per id: a product swap or a
+  repeated stored id is a change (S-F1).
+- **Rev 2.2 (decision 5, S-F5):** while the flag is off, accepting a copy invite of a design with CV3 content is
+  refused with 422 `FEATURE_DISABLED`. The owner's own `duplicate` stays as it is (a raw copy in the same account).
 
 ## 8. Part F — Payload
 Worst case: paid plan (200 placements) with 150 captured edits, 60 run-owned items × ~350 B config and 8 runs ×
 ~250 B. Test that the serialised scene stays under 90 kB of the 100 kB limit; if not, 01a lowers the run-item cap
 or raises the body limit for the design route only, with a reviewed number.
 
+**Rev 2.2 (decision 1, C-F1/S-F4):** measured 126,119 B (85,211 B without CV3 content), so the cap cannot fix it.
+`DESIGN_BODY_LIMIT` = **192 kB**, only for exactly `PUT /designs/:id` and `POST /designs/:id/check` (method and exact
+path); every other route keeps 100 kB. One shared `configureBodyParsers` (`main.ts` and the e2e app) creates the app
+with `bodyParser: false`, adds the scoped parser (a named wrapper, so Nest's `jsonParser` check never sees it) and the
+explicit global JSON/urlencoded parsers at 100 kB. Oversize bodies get a JSON 413 `PAYLOAD_TOO_LARGE`; the web stops
+autosave on 413. The payload test (now with the 60 slotted appliances the slot cap allows: 149,759 B) asserts < 90 %
+of 192 kB.
+
 ## 9. Owner decision (2026-10-30): one kitchen run = one placement
 **Placement quota for kitchens — decided: one run counts as one placement.** The free plan allows 15 placements and every module counts today; one kitchen can
 use 20–40 modules. Recommendation: one kitchen run counts as one placement (its modules and slotted appliances are
 free), so a free user can design a full kitchen; run limits (8) still apply.
+
+**Rev 2.2 (decision 3, C-F2/S-F2):** an item is quota-free only when it is structurally valid: a run-owned item with
+`config` in an existing run, or a slot guest with a single configured, unslotted host and a unique `(hostItemId, key)`
+(the first guest in it). Every other item counts as one placement. Slot guests are capped at 4 per host and 60 per
+scene (`SLOT_LIMIT`); a second guest in one slot is `SLOT_DUPLICATE`. Save and check refuse more than **400 items**
+with 422 `SCENE_ITEM_LIMIT` before the quota and validation (service only, not the schema, so stored scenes always
+parse). **For 01b:** restrict which products may be run modules (template products) or slot guests (appliance/sink
+categories the slot accepts), and check each slot `key` against the host's template revision.
+
+## 9a. Open items (rev 2.2)
+- **Rollback floor (S-F8):** `infra/deploy.sh` does not enforce it in 01a. The deploy doc adds a manual pre-deploy
+  check (`git merge-base --is-ancestor <CV3-01a merge commit> <ref>`); enforcing it in the script is a later task.
+- **Copies:** the owner's `duplicate` still copies CV3 content raw while the flag is off (decision 5).
+- **Cost (C-F12):** configured items are left out of `lines`, `vendors` and `unpriced`; 01b adds `configuredLines`.
 
 ## 10. Files (expected)
 `packages/scene-schema/src/index.ts`, `src/capabilities.ts` (new); `packages/scene-engine/src/wallIds.ts`,
@@ -261,3 +297,24 @@ fields, dims, guard, flag) → code, API, web and security reviewers → checks 
 | A8 guard inventory and order, web 409 | §6 |
 | A9 payload, quota, P3-0 conflict, tests | §8, §9, §10, §11 |
 | P3 later (shared-wall links) | §3.4, recorded only |
+
+## 14. Review disposition (rev 2.1 → rev 2.2, 01a-2 code)
+| Finding | Change |
+|---|---|
+| C-F1 / S-F4 body limit | §8: 192 kB on exactly the two design routes, JSON 413, web stops autosave |
+| C-F2 / S-F2 quota bypass | §9: structurally valid items only, `SLOT_DUPLICATE`, `SLOT_LIMIT` 4/60, 400-item cap, 01b note |
+| C-F3 / S-F1 change detection | §7: product, variant and per-id counts; `ITEM_DUPLICATE_ID`; the editor refuses replace, family swap and remount for CV3 items |
+| S-F3 version race | §6: compare-and-set save |
+| C-F4 `features` after save | save returns `features`; the web merges into the cache |
+| C-F5 editor baseline | the editor validates with the stored custom-furniture baseline |
+| C-F6 dangling corners | §4: `filterSceneItems` removes them; lighting references stay |
+| C-F7 template model | configured items draw the proxy box until 02 |
+| C-F8 guard strength | line-text allow-list, wider patterns, `apps/api/src` scanned |
+| C-F9 parity coverage | spacing-line outline and recess preview selector added |
+| C-F10 outdated build | a design needing an unsupported capability opens read-only with the reload message |
+| C-F11 `resolveConfig` | standard sizes inside `[min, max]`, required options, `productId` checked, epsilon comment |
+| C-F12 cost | no change; 01b `configuredLines` (§9a) |
+| S-F5 copies | §7: invite accept refused while the flag is off; owner duplicate unchanged |
+| S-F6 OpenAPI | 400/409/413/422 declared, header format documented, client regenerated |
+| S-F7 id lengths | §4 |
+| S-F8 rollback floor | §9a and the deploy doc; `deploy.sh` unchanged |

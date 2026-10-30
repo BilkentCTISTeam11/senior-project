@@ -112,7 +112,12 @@ capability key (`custom-furniture-v1`: kitchen runs, configured modules) or any 
 (`walls`), never roll back below CV3-01a: an older API strips the unknown scene fields and the room
 `walls` on its next write, and a later re-deploy would mint new wall ids that detach every run and
 reference. `CUSTOM_FURNITURE_ENABLED` stays `false` until the owner enables it; turning it off
-again is safe (unchanged stored content stays saveable).
+again is safe (unchanged stored content stays saveable). Before a rollback, check by hand that the target ref is not
+below the floor (`deploy.sh` does not check it yet), and take the section 5 backup first:
+
+```bash
+git merge-base --is-ancestor <CV3-01a merge commit> <ref> && echo ok || echo "below the CV3-01a floor: do not deploy"
+```
 
 ## 4. First data on a fresh server
 
