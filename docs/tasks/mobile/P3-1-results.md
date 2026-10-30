@@ -85,7 +85,7 @@ is not committed, because it holds the geometry of the owner's home.
 | Storey 2: salon ceiling | 275 cm | wall height 276 cm | +1 cm |
 | Storey 2: kitchen window | 130 cm (may include part of the outer frame, owner) | window 124.6 cm | ≤ −5 cm, likely tape method |
 | Storey 2: entrance door with frame | 96 × 213 cm (91 without frame) | opening 95.6–96.1 cm wide (2.41 m high) | width ≈ 0; height over-reported |
-| Stair from storey 2 (15 risers measured one by one) | 290.5 cm | storey 2 → 3 gap 298 cm | +7.5 cm (2.6 %), if this stair connects storeys 2 → 3 |
+| Stair from storey 2 (15 risers measured one by one) | 290.5 cm | storey 2 → 3 gap 298 cm | +7.5 cm (2.6 %); the owner confirmed this stair connects storeys 2 → 3 |
 
 Storey 2 kitchen: the floor is raised by 30 cm and the ceiling has a 20 cm soffit (kitchen-side clear height 247 cm). RoomPlan
 uses one floor plane per room, so the step appears only as a wall height (264 cm on the kitchen side). The M8-11 raised
