@@ -1,8 +1,9 @@
 # CV3-02 — Parametric carcass geometry, configured item rendering, Renoda line seed, performance gate
 
-ClickUp: `z8tj1hrvfd` (parent `z8tj1hrvfa`). Status: spec rev 2, 2026-10-30. Rev 1 had an independent architect
-review ([CV3-02-architect-review.md](CV3-02-architect-review.md), APPROVE WITH CHANGES, F1–F11); all findings are
-accepted and applied (§13). Plan: [CV3-00](CV3-00-custom-furniture-plan.md) §4.3, §5.1–5.3, §8. Builds on
+ClickUp: `z8tj1hrvfd` (parent `z8tj1hrvfa`). Status: spec rev 2.1, 2026-10-30 (rev 2.1 records the 02a
+implementation deviations and the decisions on its code review, [CV3-02a-code-review.md](CV3-02a-code-review.md), §14).
+Rev 1 had an independent architect review ([CV3-02-architect-review.md](CV3-02-architect-review.md), APPROVE WITH
+CHANGES, F1–F11); all findings are accepted and applied (§13). Plan: [CV3-00](CV3-00-custom-furniture-plan.md) §4.3, §5.1–5.3, §8. Builds on
 [CV3-01a](CV3-01a-contracts.md) rev 2.2 and [CV3-01b](CV3-01b-config-tables.md) rev 2.2. Branch `feature/cv3-01a`
 (HEAD 22fcbdd).
 
@@ -81,6 +82,15 @@ interface Part {
 - **FILLER and END_PANEL on walls:** they gain a WALL variant through a separate template each (FILLER_WALL and
   END_PANEL_WALL are not new enum values; the seed creates WALL-anchored products using moduleType WALL with
   `doors: 0` and a `panelOnly: true` option) so the existing anchor map stays unchanged.
+- **Rev 2.1 engine constants (review 14):** the corner leg envelope depths are engine constants, `BASE_LEG_DEPTH`
+  0.60 and `WALL_LEG_DEPTH` 0.35 (the line has no depth key). A line with other module depths needs a new carcass key
+  or a single-value declared option (`legDepth`) before it is seeded. A floor FILLER or END_PANEL taller than
+  `FLOOR_TALL_MIN_HEIGHT` (1.2 m) is a tall-run part (no worktop zone); at or below it, a base-run part.
+- **Rev 2.1 blind corner pull-out (review 8, for 03):** the blind part equals the run depth (`BLIND_PART_W` = 0.60),
+  so the perpendicular run's carcass covers it. The perpendicular run's fronts (0.018 + 0.002) and handles (up to
+  `HANDLE_OVERHANG_MAX` 0.035) still stand in front of that line, so 03 `resolveCorner` must pull the blind module out
+  from the corner wall by at least front + gap + handle overhang (about 0.055 m), or fill the gap with a filler, so the
+  door clears the neighbour's fronts. 03 pins the number with a test.
 
 ## 5. Well-known options and feasibility (02a)
 - `WELL_KNOWN_OPTIONS` registry (engine): `doors` (0|1|2), `hinge` ('L'|'R'), `drawers` (0–4), `drawerSplit`
@@ -144,28 +154,32 @@ DB trigger); later changes need a new line. Parity test web/API.
 
 ## 11. Renoda standard line and seed (02c)
 - Frozen data `packages/catalog-manifest/data/renoda-standard-line.v1.json` (shared so the engine tests read it in
-  02a): line `renoda-standart` (KITCHEN, all six carcass defaults), options (§7), 16 templates:
+  02a): line `renoda-standart` (KITCHEN, all six carcass defaults), options (§7), 17 templates (rev 2.1 table; the data file is the
+  source):
 
 | Template | moduleType (+ slot) | Width (standard) | Height (envelope) | Depth (envelope) | Options |
 |---|---|---|---|---|---|
-| Alt dolap | BASE | 0.30–1.20 (0.30, 0.40, 0.45, 0.50, 0.60, 0.80, 0.90, 1.00, 1.20) | 0.86 | 0.60 | doors 1 (≤0.60) / 2 (≥0.60), hinge, shelves 0–2 |
-| Evye altı | BASE_SINK | 0.60–1.20 (0.60, 0.80, 0.90, 1.00, 1.20) | 0.86 | 0.60 | doors 1/2 by width |
+| Alt dolap | BASE | 0.30–1.20 (0.30, 0.40, 0.45, 0.50, 0.60, 0.80, 0.90, 1.00, 1.20) | 0.86 | 0.60 | doors by width (1 ≤ 0.60 < 2), hinge, shelves 0–2 |
+| Evye altı | BASE_SINK (no slot) | 0.60–1.20 (0.60, 0.80, 0.90, 1.00, 1.20) | 0.86 | 0.60 | doors by width, hinge |
 | Çekmeceli alt | BASE_DRAWER | 0.40–0.90 (0.40, 0.45, 0.50, 0.60, 0.80, 0.90) | 0.86 | 0.60 | drawers 2–4, drawerSplit |
 | Fırın altı | BASE + OVEN_UNDER | 0.60 | 0.86 | 0.60 | drawers 0/1 |
 | Bulaşık makinesi kapağı | BASE + DISHWASHER | 0.45/0.60 | 0.86 | 0.60 | — |
 | L köşe alt | BASE_CORNER_L | 0.90 × 0.90 | 0.86 | legs | — |
-| Kör köşe alt | BASE_CORNER_BLIND | 1.00–1.20 | 0.86 | 0.60 | blindSide, hinge |
-| Üst dolap | WALL | 0.30–1.20 (same standards) | 0.36/0.54/0.72/0.90 | 0.35 | doors 1/2 by width, hinge, shelves 0–2, glass |
+| Kör köşe alt | BASE_CORNER_BLIND | 1.00–1.20 (1.00, 1.10, 1.20) | 0.86 | 0.60 | blindSide, hinge, shelves 0–1 |
+| Üst dolap | WALL | 0.30–1.20 (same standards) | 0.54/0.72/0.90 | 0.35 | doors by width, hinge, shelves 0–2, glass |
+| Üst dolap (kısa) | WALL | 0.30–1.20 (same standards) | 0.36 | 0.35 | doors by width, hinge, shelves 0–1, glass |
 | Köşe üst | WALL_CORNER | 0.60 × 0.60 | 0.72/0.90 | legs | — |
-| Açık raf | WALL | 0.30–1.20 | 0.36 | 0.35 | doors 0, shelves 1–2 |
+| Açık raf | WALL | 0.30–1.20 | 0.36 | 0.35 | doors 0, shelves 1 |
 | Üst dolgu | WALL (panelOnly) | 0.03–0.15 | 0.36–0.90 | 0.35 | — |
-| Boy dolap | TALL | 0.40–0.60 | 2.10/2.20/2.30 | 0.60 | doors 1/2, shelves 3–5 |
-| Fırın boy | TALL_APPLIANCE + OVEN_TALL | 0.60 | 2.10/2.20/2.30 | 0.60 | drawers 1/2 |
-| Buzdolabı boy | TALL_APPLIANCE + FRIDGE_INT | 0.60 | 2.10/2.20/2.30 | 0.60 | fridgeSplit |
+| Boy dolap | TALL | 0.40–0.60 | 2.00–2.40 (2.17, 2.35) | 0.60 | two rows split at wallUnitBottom, doors by width, hinge, shelves 3–5 |
+| Fırın boy | TALL_APPLIANCE + OVEN_TALL | 0.60 | 2.00–2.40 (2.17, 2.35) | 0.60 | drawers 1/2 |
+| Buzdolabı boy | TALL_APPLIANCE + FRIDGE_INT | 0.60 | 2.01–2.40 (2.17, 2.35) | 0.60 | fridgeSplit 700–1000 mm, hinge; three fronts |
 | Alt dolgu | FILLER | 0.03–0.15 | 0.86 | 0.60 | — |
-| Yan panel | END_PANEL | 0.018 | 0.86–2.30 | 0.60 | — |
-  Door counts follow the feasibility rule (one door ≤ 0.60, two doors ≥ 0.60 per standard width); the data declares
-  per-width allowed values through standards that pass `carcassFeasibility`.
+| Yan panel | END_PANEL | 0.018 | 0.86–2.40 (0.86, 2.17, 2.35) | 0.60 | — |
+  Rev 2.1: door counts follow width when `doors` is not declared (one door up to 0.60, two above), because a declared
+  1/2 cannot pass the write-time check over every size. Tall heights 2.17 / 2.35 meet the tops of 0.72 / 0.90 wall
+  units hung at 1.45 (review 5). Sinks and hobs are CV2-09 recess guests (CV3-00 §4.3), so no template has a SINK or
+  HOB slot. Steps: widths 0.01; wall heights 0.18; tall heights 0.01; dishwasher widths 0.15.
 - **Seed key:** new column `product_config_templates.seed_key` (nullable, unique per line; migration in 02c); the
   seed never uses `sku`.
 - **Seed CLI** (`apps/api/src/config-lines/seed/`, run in a Nest application context, compiled `dist` entry with the
@@ -183,7 +197,7 @@ DB trigger); later changes need a new line. Parity test web/API.
 - Web: geometry/material rebuild keys; disposal; proxy fallback; memo hit; **fade and recess isolation between two
   modules sharing a finish**; outline/drag unchanged.
 - API: carcass defaults in the options read; freeze after DRAFT (service + trigger); parity.
-- Seed: dry-run writes nothing; apply creates 1 line + 16 templates once; re-run no-op; payload change appends one
+- Seed: dry-run writes nothing; apply creates 1 line + 17 templates once; re-run no-op; payload change appends one
   revision; concurrent runs; `--expect-database` refuses a wrong DB; `keyif_cv3_e2e` only.
 - Phone gate (§10) recorded.
 - `pnpm -r typecheck`, lint, touched suites, migration chain (02c migration), full API e2e on `keyif_cv3_e2e` / Redis 10.
@@ -202,3 +216,42 @@ DB trigger); later changes need a new line. Parity test web/API.
 | F9 memo and rebuild keys | §9 |
 | F10 material keys and slots | §7 aligned keys, glass slot, no plinth slot, texture sizes, handle shadows |
 | F11 order and tests | §1 order 02a → 02c → 02b; data in shared package; §12 tests |
+
+## 14. Rev 2.1 — 02a implementation deviations and code-review decisions (2026-10-30)
+Code review: [CV3-02a-code-review.md](CV3-02a-code-review.md) (findings 1–15), APPROVE WITH CHANGES; all applied.
+
+**Implementation deviations (accepted):**
+| Item | As implemented |
+|---|---|
+| Door count by width | When `doors` is not declared, one door up to 0.60 m and two above (`AUTO_SINGLE_DOOR_MAX`). |
+| Shelf pitch | Clear compartment height ≥ 0.12 m; the wall templates were split rather than lowering shelf counts (decision 4). |
+| Write-time sizes | Every on-step size plus the standard sizes, min, max and the product's default size (review 10); falls back to min/standards/max over `FEASIBILITY_COMBINATIONS_MAX` (20 000) and refuses beyond. |
+| Door leaf rule | Judged on the nominal pitch (span / door count), so a single 0.60 m door and the 0.25 m wall-corner doors pass. |
+| Leg depths | Engine constants (§4 rev 2.1 note); no `baseDepth` key. |
+| Part axes | Length and width axes are fixed per `thicknessAxis` (X → length Y, width Z; Y → X, Z; Z → Y, X); `grainAlongLength: false` marks cross grain. CV3-10 normalises rows and must not assume length ≥ width. |
+| Units | Envelope sizes are rounded to even 0.1 mm; every Part size is even, every centre an integer; an odd unit goes to the high-side gap. Line constants are refused when not exact even 0.1 mm values (review 9), never rounded. |
+| Generator choice | Only BASE + OVEN_UNDER / DISHWASHER and TALL_APPLIANCE + OVEN_TALL / FRIDGE_INT change the generator; TALL_APPLIANCE without either is refused (`carcass-unsupported`). |
+| Registry refusals | A well-known key on a template whose generator does not read it is refused (`option-not-applicable`), as are wrong shape (`option-shape`) and values (`option-value`). |
+| Freeze extras | A line never returns to DRAFT (409 `CONFIG_LINE_PUBLISHED`, also the trigger); leaving DRAFT needs all six keys (422, also the trigger `config_lines_carcass_complete`); a DRAFT carcass change re-checks every live template (422). |
+| Geometry rules | Feasibility checks bar and gola layouts; gola on wall units, the tall oven door and the fridge's upper fronts is push-to-open; END_PANEL reaches the floor and uses the carcass slot; a standalone module draws its plinth and a worktop stub; the tall oven niche starts 0.72 m above the carcass bottom; a door too low for an upright bar takes it across. |
+| Data choices | Steps, default sizes, labels and colour hex values are the implementer's; `worktop` options are empty until 04 adds its entries and `worktop.*` keys (add-only, no new line); appliance slots name category slugs (`firin`, `bulasik-makinesi`, `buzdolabi`) that 02c resolves. |
+| Catalogue | `TemplateCatalogEntry.lineCarcass` (all six keys) plus `lineCarcassKnown`; `ResolvableRevision.carcass` is a required `{moduleType, line} \| null`. |
+
+**Code-review decisions:**
+| Finding | Decision as implemented |
+|---|---|
+| 1 BLOCKING | The server catalogue reads `carcassDefaults`; parity e2e on a 0.30 m-plinth line with a config infeasible on both sides. |
+| 2 | TALL fronts stack in two rows split at `wallUnitBottom`; `FRONT_MAX_H` 1.40 for every door and drawer front; doors per row by width; glass in the upper row only. |
+| 3 | Integrated fridge: freezer below `fridgeSplit`, fridge up to the niche divider, storage door above; the split stays inside the niche (`niche`); registry range 500–1300 mm; `hinge` allowed. |
+| 4 | No SINK or HOB slot; "Üst dolap (kısa)" 0.36 / shelves 0–1 and "Üst dolap" 0.54–0.90 / shelves 0–2; kör köşe shelves 0–1; 17 templates. |
+| 5 | Tall heights 2.00–2.40, step 0.01, standards 2.17 / 2.35 (the fridge from 2.01, so its storage door stays ≥ 0.10 m); yan panel up to 2.40. Owner to be told. |
+| 6 | L corner: door A laps over door B; gola rail on both legs; the B-leg horizontals band `widthA` with grain along Z. |
+| 7 | Oven fronts end one gap under the oven shelf top. |
+| 8 | Blind part = run depth 0.60; the pull-out rule for 03 is in §4. |
+| 9 | Envelope containment for every Part (handles up to `HANDLE_OVERHANG_MAX` in front); `lineCarcassIssues` (exact even 0.1 mm, panelT/backT > 0, toeRecess < 0.60 − panelT) at write time and in the generators (`carcass-defaults`). |
+| 10 | Write-time feasibility over every on-step size. |
+| 11 | Template and revision writes check feasibility in their transaction with the line row FOR SHARE; the line PATCH takes it FOR UPDATE; soft-deleted templates are excluded from the DRAFT re-check. |
+| 12 | Gola C profiles per drawer and at the tall split; the base front rail is left out above lowered fronts. |
+| 13 | `lineCarcassKnown`: false when the reads did not return the line's carcass; the editor then leaves feasibility to the server and 02b draws the proxy. |
+| 14 | Leg depths and the 1.2 m threshold recorded in §4. |
+| 15 | One golden file per template (`carcass/__golden__/<seedKey>.txt`); per-template maxima pinned inside each budget test. |
