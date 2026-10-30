@@ -1241,6 +1241,119 @@
         ],
         "type": "object"
       },
+      "CreateConfigLineDto": {
+        "properties": {
+          "carcassDefaults": {
+            "additionalProperties": true,
+            "description": "Carcass defaults in metres (panelT, backT, plinthH, worktopT, toeRecess, wallUnitBottom).",
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "KITCHEN",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited.",
+            "type": "object"
+          },
+          "slug": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CreateConfigRevisionDto": {
+        "properties": {
+          "baseRev": {
+            "description": "The current revision the new one is based on; the new revision is baseRev + 1 (409 when it moved).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "baseRev",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "CreateConfigTemplateDto": {
+        "properties": {
+          "depth": {
+            "description": "Default configuration depth in metres.",
+            "type": "number"
+          },
+          "description": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "height": {
+            "description": "Default configuration height in metres.",
+            "type": "number"
+          },
+          "moduleType": {
+            "description": "Sets the product anchorType (base/tall/filler: FLOOR, wall units: WALL).",
+            "enum": [
+              "BASE",
+              "BASE_SINK",
+              "BASE_DRAWER",
+              "BASE_CORNER_L",
+              "BASE_CORNER_BLIND",
+              "WALL",
+              "WALL_CORNER",
+              "TALL",
+              "TALL_APPLIANCE",
+              "FILLER",
+              "END_PANEL"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 140,
+            "minLength": 2,
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB.",
+            "type": "object"
+          },
+          "width": {
+            "description": "Default configuration width in metres (the product width); must resolve under the payload.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "moduleType",
+          "width",
+          "height",
+          "depth",
+          "payload"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -7100,6 +7213,41 @@
         },
         "type": "object"
       },
+      "UpdateConfigLineDto": {
+        "properties": {
+          "carcassDefaults": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "contentVersion": {
+            "description": "The line contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited.",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "contentVersion"
+        ],
+        "type": "object"
+      },
       "UpdateDraftDto": {
         "properties": {
           "rules": {
@@ -9604,6 +9752,237 @@
           }
         ],
         "summary": "Change a field (label, type, required, options, order)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-lines": {
+      "get": {
+        "operationId": "AdminConfigLinesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configurable lines with their template counts",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminConfigLinesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConfigLineDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "CONFIG_LINE_SLUG_TAKEN, PLATFORM_OWNER_PLAN_MISSING, PLATFORM_OWNER_CONFLICT"
+          },
+          "422": {
+            "description": "CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a platform line (DRAFT); creates the SUSPENDED platform owner on first use",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-lines/{id}": {
+      "get": {
+        "operationId": "AdminConfigLinesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One line: option catalogue, carcass defaults, templates and their current revisions",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminConfigLinesController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConfigLineDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "CONFIG_LINE_VERSION_CONFLICT"
+          },
+          "422": {
+            "description": "CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change name, status, carcass defaults or options (add or hide only); compare-and-set on contentVersion",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-lines/{id}/templates": {
+      "post": {
+        "operationId": "AdminConfigLinesController_createTemplate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConfigTemplateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING"
+          },
+          "422": {
+            "description": "CONFIG_PAYLOAD_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-templates/{productId}/revisions": {
+      "get": {
+        "operationId": "AdminConfigTemplatesController_revisions_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revision history of a template, newest first",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminConfigTemplatesController_createRevision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConfigRevisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "description": "REVISION_CONFLICT (details.currentRev)"
+          },
+          "422": {
+            "description": "CONFIG_PAYLOAD_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Append revision baseRev + 1 and move the template to it",
         "tags": [
           "admin"
         ]

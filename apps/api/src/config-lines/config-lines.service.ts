@@ -1,0 +1,345 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import {
+  CONFIG_MODULE_ANCHOR,
+  CONFIG_MODULE_CATEGORY_SLUG,
+  CONFIG_PAYLOAD_VERSION,
+  ConfigLineCarcassDefaultsSchema,
+  ConfigLineOptionsSchema,
+  ConfigRevisionPayloadSchema,
+  PlacedItemConfigSchema,
+  configLineOptionsChangeIssues,
+  configRevisionPayloadIssues,
+  type ConfigContentIssue,
+  type ConfigRevisionPayload,
+} from '@keyif/scene-schema';
+import { resolveConfig } from '@keyif/scene-engine';
+import { type z } from 'zod';
+import { AuditService } from '../audit/audit.service';
+import { type AuthUser } from '../auth/auth.types';
+import { isSlugConflict, uniqueSlug } from '../catalog/product-identity';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  type CreateConfigLineDto,
+  type CreateConfigRevisionDto,
+  type CreateConfigTemplateDto,
+  type UpdateConfigLineDto,
+} from './config-lines.dto';
+import { ensurePlatformLineOwner } from './platform-owner';
+
+type Tx = Prisma.TransactionClient;
+
+/** At most this many zod issues are echoed in a 422 body. */
+const MAX_ISSUES = 20;
+
+const zodIssues = (error: z.ZodError): ConfigContentIssue[] =>
+  error.issues.slice(0, MAX_ISSUES).map((i) => ({ path: i.path.map(String).join('.'), code: i.code }));
+
+const invalid = (code: 'CONFIG_PAYLOAD_INVALID' | 'CONFIG_OPTIONS_INVALID' | 'CONFIG_CARCASS_INVALID', issues: ConfigContentIssue[]) =>
+  new UnprocessableEntityException({
+    code,
+    message:
+      code === 'CONFIG_PAYLOAD_INVALID'
+        ? 'The template revision is not valid.'
+        : code === 'CONFIG_OPTIONS_INVALID'
+          ? 'The option catalogue is not valid.'
+          : 'The carcass defaults are not valid.',
+    details: { issues: issues.slice(0, MAX_ISSUES) },
+  });
+
+const isUniqueViolation = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
+/**
+ * CV3-01b §4 — admin authoring of configurable lines, template products and their immutable revisions. Staff-authored
+ * content is published as moderated at write time: every write ends with `moderated_version = content_version` in its
+ * own transaction (the DB trigger bumps the content version when a template's revision pointer moves), so it never
+ * enters the A10 queue. Every write is audited in its transaction.
+ */
+@Injectable()
+export class ConfigLinesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ───────────────────────── reads ─────────────────────────
+
+  async list() {
+    const lines = await this.prisma.configLine.findMany({
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true, slug: true, name: true, kind: true, status: true, ownerKind: true, ownerVendorId: true,
+        contentVersion: true, createdAt: true, updatedAt: true, _count: { select: { templates: true } },
+      },
+    });
+    return lines.map(({ _count, ...line }) => ({ ...line, templateCount: _count.templates }));
+  }
+
+  async detail(id: string) {
+    const line = await this.prisma.configLine.findUnique({
+      where: { id },
+      include: {
+        templates: {
+          orderBy: [{ createdAt: 'asc' }, { productId: 'asc' }],
+          include: {
+            product: { select: { id: true, name: true, slug: true, status: true, width: true, height: true, depth: true, anchorType: true, takenDownAt: true, deletedAt: true } },
+            currentRevision: { select: { rev: true, payloadVersion: true, payload: true, createdAt: true, createdById: true } },
+          },
+        },
+      },
+    });
+    if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
+    const { templates, ...rest } = line;
+    return {
+      ...rest,
+      templates: templates.map((t) => ({
+        productId: t.productId,
+        moduleType: t.moduleType,
+        currentRev: t.currentRev,
+        product: t.product,
+        currentRevision: t.currentRevision,
+      })),
+    };
+  }
+
+  async revisions(productId: string) {
+    const template = await this.prisma.productConfigTemplate.findUnique({ where: { productId }, select: { currentRev: true, lineId: true } });
+    if (!template) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Template not found.' });
+    const items = await this.prisma.productConfigTemplateRev.findMany({
+      where: { productId },
+      orderBy: { rev: 'desc' },
+      select: { rev: true, payloadVersion: true, payload: true, createdById: true, createdAt: true },
+    });
+    return { productId, lineId: template.lineId, currentRev: template.currentRev, items };
+  }
+
+  // ───────────────────────── lines ─────────────────────────
+
+  async createLine(dto: CreateConfigLineDto, admin: AuthUser) {
+    const options = this.parseOptions(dto.options ?? {});
+    const carcassDefaults = this.parseCarcass(dto.carcassDefaults ?? {});
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const owner = await ensurePlatformLineOwner(tx);
+        if (owner.created)
+          await this.audit.record(
+            { actorId: admin.id, action: 'config.platform_owner.create', targetType: 'vendor', targetId: owner.vendorId, targetLabel: 'Renoda Standart Seri', metadata: { purpose: 'CONFIG_LINE', status: 'SUSPENDED' } },
+            tx,
+          );
+        const line = await tx.configLine.create({
+          data: {
+            slug: dto.slug,
+            name: dto.name.trim(),
+            kind: dto.kind,
+            ownerVendorId: owner.vendorId,
+            ownerKind: 'PLATFORM',
+            status: 'DRAFT',
+            options: options as Prisma.InputJsonValue,
+            carcassDefaults: carcassDefaults as Prisma.InputJsonValue,
+          },
+        });
+        await this.audit.record(
+          { actorId: admin.id, action: 'config.line.create', targetType: 'config_line', targetId: line.id, targetLabel: line.name, metadata: { slug: line.slug, kind: line.kind, status: line.status, after: { options, carcassDefaults } } as Prisma.InputJsonValue },
+          tx,
+        );
+        return line;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException({ code: 'CONFIG_LINE_SLUG_TAKEN', message: 'Another line already uses this slug.' });
+      throw error;
+    }
+  }
+
+  async updateLine(id: string, dto: UpdateConfigLineDto, admin: AuthUser) {
+    if (dto.name === undefined && dto.status === undefined && dto.carcassDefaults === undefined && dto.options === undefined)
+      throw new BadRequestException({ code: 'NOTHING_TO_UPDATE', message: 'Send at least one field to change.' });
+    return this.prisma.$transaction(async (tx) => {
+      const line = await tx.configLine.findUnique({ where: { id } });
+      if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
+      const conflict = () =>
+        new ConflictException({ code: 'CONFIG_LINE_VERSION_CONFLICT', message: 'This line was changed elsewhere. Reload to continue.', details: { contentVersion: line.contentVersion } });
+      if (line.contentVersion !== dto.contentVersion) throw conflict();
+      const data: Prisma.ConfigLineUpdateManyMutationInput = {};
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      if (dto.name !== undefined && dto.name.trim() !== line.name) {
+        before.name = line.name;
+        data.name = after.name = dto.name.trim();
+      }
+      if (dto.status !== undefined && dto.status !== line.status) {
+        before.status = line.status;
+        data.status = after.status = dto.status;
+      }
+      if (dto.options !== undefined) {
+        const stored = ConfigLineOptionsSchema.parse(line.options);
+        const next = this.parseOptions(dto.options);
+        const issues = configLineOptionsChangeIssues(stored, next);
+        if (issues.length) throw invalid('CONFIG_OPTIONS_INVALID', issues);
+        before.options = stored;
+        after.options = next;
+        data.options = next as Prisma.InputJsonValue;
+      }
+      if (dto.carcassDefaults !== undefined) {
+        const next = this.parseCarcass(dto.carcassDefaults);
+        before.carcassDefaults = line.carcassDefaults;
+        after.carcassDefaults = next;
+        data.carcassDefaults = next as Prisma.InputJsonValue;
+      }
+      // Compare-and-set: of two PATCHes from one contentVersion exactly one lands.
+      const written = await tx.configLine.updateMany({ where: { id, contentVersion: dto.contentVersion }, data: { ...data, contentVersion: { increment: 1 } } });
+      if (written.count !== 1) throw conflict();
+      await this.audit.record(
+        { actorId: admin.id, action: 'config.line.update', targetType: 'config_line', targetId: id, targetLabel: line.name, metadata: { contentVersion: line.contentVersion + 1, before, after } as Prisma.InputJsonValue },
+        tx,
+      );
+      return tx.configLine.findUniqueOrThrow({ where: { id } });
+    });
+  }
+
+  // ───────────────────────── templates and revisions ─────────────────────────
+
+  async createTemplate(lineId: string, dto: CreateConfigTemplateDto, admin: AuthUser) {
+    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true } });
+    if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
+    if (line.ownerKind !== 'PLATFORM')
+      throw new ConflictException({ code: 'CONFIG_LINE_NOT_PLATFORM', message: 'Only platform lines are authored here.' });
+    const category = await this.prisma.category.findUnique({ where: { slug: CONFIG_MODULE_CATEGORY_SLUG }, select: { id: true } });
+    if (!category)
+      throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${CONFIG_MODULE_CATEGORY_SLUG} category is missing.` });
+    const dims = { width: dto.width, height: dto.height, depth: dto.depth };
+    const payload = await this.parsePayload(dto.payload, dims);
+    const name = dto.name.trim();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const product = await tx.product.create({
+            data: {
+              vendorId: line.ownerVendorId,
+              categoryId: category.id,
+              name,
+              slug: await uniqueSlug(tx, name),
+              description: dto.description ?? '',
+              price: 0,
+              ...dims,
+              anchorType: CONFIG_MODULE_ANCHOR[dto.moduleType],
+              status: 'ACTIVE',
+              kind: 'OBJECT',
+            },
+            select: { id: true, name: true, slug: true },
+          });
+          // Revision first, then the template whose pointer names it (native FK, no deferral needed).
+          await this.insertRevision(tx, product.id, 1, payload, admin);
+          await tx.productConfigTemplate.create({ data: { productId: product.id, lineId, moduleType: dto.moduleType, currentRev: 1 } });
+          await this.markModerated(tx, product.id, admin);
+          await this.audit.record(
+            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: CONFIG_PAYLOAD_VERSION } },
+            tx,
+          );
+          return { productId: product.id, slug: product.slug, lineId, moduleType: dto.moduleType, currentRev: 1 };
+        });
+      } catch (error) {
+        if (attempt < 3 && isSlugConflict(error)) continue;
+        throw error;
+      }
+    }
+  }
+
+  async createRevision(productId: string, dto: CreateConfigRevisionDto, admin: AuthUser) {
+    const template = await this.prisma.productConfigTemplate.findUnique({
+      where: { productId },
+      select: { currentRev: true, lineId: true, moduleType: true, product: { select: { name: true, width: true, height: true, depth: true, deletedAt: true } } },
+    });
+    if (!template || template.product.deletedAt) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Template not found.' });
+    const { width, height, depth } = template.product;
+    const payload = await this.parsePayload(dto.payload, { width, height, depth });
+    const lost = async () => {
+      const current = await this.prisma.productConfigTemplate.findUnique({ where: { productId }, select: { currentRev: true } });
+      return new ConflictException({
+        code: 'REVISION_CONFLICT',
+        message: 'A newer revision was saved meanwhile. Reload to continue.',
+        details: { currentRev: current?.currentRev ?? null },
+      });
+    };
+    if (dto.baseRev !== template.currentRev) throw await lost();
+    const rev = dto.baseRev + 1;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // Two appends from one base revision: the second waits on the (product_id, rev) key and fails with P2002.
+        await this.insertRevision(tx, productId, rev, payload, admin);
+        const moved = await tx.productConfigTemplate.updateMany({ where: { productId, currentRev: dto.baseRev }, data: { currentRev: rev } });
+        if (moved.count !== 1) throw new ConflictException({ code: 'REVISION_CONFLICT', message: 'A newer revision was saved meanwhile.' });
+        await this.markModerated(tx, productId, admin);
+        await this.audit.record(
+          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: CONFIG_PAYLOAD_VERSION } },
+          tx,
+        );
+        return { productId, currentRev: rev };
+      });
+    } catch (error) {
+      if (isUniqueViolation(error) || (error instanceof ConflictException && (error.getResponse() as { code?: string }).code === 'REVISION_CONFLICT'))
+        throw await lost();
+      throw error;
+    }
+  }
+
+  // ───────────────────────── internals ─────────────────────────
+
+  private insertRevision(tx: Tx, productId: string, rev: number, payload: ConfigRevisionPayload, admin: AuthUser) {
+    return tx.productConfigTemplateRev.create({
+      data: { productId, rev, payloadVersion: CONFIG_PAYLOAD_VERSION, payload: payload as Prisma.InputJsonValue, createdById: admin.id },
+    });
+  }
+
+  /** Staff-authored content is reviewed by definition: the A10 queue compares versions, so it never lists it. */
+  private markModerated(tx: Tx, productId: string, admin: AuthUser) {
+    return tx.$executeRaw`
+      UPDATE products SET moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
+       WHERE id = ${productId}`;
+  }
+
+  private parseOptions(value: unknown) {
+    const parsed = ConfigLineOptionsSchema.safeParse(value);
+    if (!parsed.success) throw invalid('CONFIG_OPTIONS_INVALID', zodIssues(parsed.error));
+    return parsed.data;
+  }
+
+  private parseCarcass(value: unknown) {
+    const parsed = ConfigLineCarcassDefaultsSchema.safeParse(value);
+    if (!parsed.success) throw invalid('CONFIG_CARCASS_INVALID', zodIssues(parsed.error));
+    return parsed.data;
+  }
+
+  /**
+   * §3.1 write-time validation: the version-1 schema, the pure rules (`configRevisionPayloadIssues`), slot categories that
+   * exist and are leaves, and the product's size resolving as the default configuration (every option has a default).
+   */
+  private async parsePayload(value: unknown, dims: { width: number; height: number; depth: number }): Promise<ConfigRevisionPayload> {
+    const parsed = ConfigRevisionPayloadSchema.safeParse(value);
+    if (!parsed.success) throw invalid('CONFIG_PAYLOAD_INVALID', zodIssues(parsed.error));
+    const payload = parsed.data;
+    const issues = configRevisionPayloadIssues(payload);
+    const categoryIds = [...new Set((payload.slots ?? []).flatMap((s) => s.acceptsCategoryIds))];
+    if (categoryIds.length) {
+      const leaves = await this.prisma.category.findMany({ where: { id: { in: categoryIds }, children: { none: {} } }, select: { id: true } });
+      const known = new Set(leaves.map((c) => c.id));
+      for (const slot of payload.slots ?? [])
+        for (const id of slot.acceptsCategoryIds)
+          if (!known.has(id)) issues.push({ path: `slots.${slot.key}.acceptsCategoryIds.${id}`, code: 'category-unknown' });
+    }
+    const config = PlacedItemConfigSchema.safeParse({ templateRev: 1, ...dims, options: {} });
+    if (!config.success) issues.push({ path: 'default', code: 'default-size' });
+    else {
+      const resolved = resolveConfig({ productId: 'default', rev: 1, payload, finishes: {} }, config.data, 'default');
+      if (!resolved.ok) for (const r of resolved.rejections) issues.push({ path: `default.${r.field}`, code: r.reason });
+    }
+    if (issues.length) throw invalid('CONFIG_PAYLOAD_INVALID', issues);
+    return payload;
+  }
+}

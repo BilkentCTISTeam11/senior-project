@@ -450,6 +450,77 @@ export interface paths {
         patch: operations["AdminCategoriesController_updateField_v1"];
         trace?: never;
     };
+    "/api/v1/admin/config-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Configurable lines with their template counts */
+        get: operations["AdminConfigLinesController_list_v1"];
+        put?: never;
+        /** Create a platform line (DRAFT); creates the SUSPENDED platform owner on first use */
+        post: operations["AdminConfigLinesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/config-lines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One line: option catalogue, carcass defaults, templates and their current revisions */
+        get: operations["AdminConfigLinesController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change name, status, carcass defaults or options (add or hide only); compare-and-set on contentVersion */
+        patch: operations["AdminConfigLinesController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/config-lines/{id}/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write */
+        post: operations["AdminConfigLinesController_createTemplate_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/config-templates/{productId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Revision history of a template, newest first */
+        get: operations["AdminConfigTemplatesController_revisions_v1"];
+        put?: never;
+        /** Append revision baseRev + 1 and move the template to it */
+        post: operations["AdminConfigTemplatesController_createRevision_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/costs": {
         parameters: {
             query?: never;
@@ -4602,6 +4673,47 @@ export interface components {
             /** @description Generated from the name when omitted */
             slug?: string;
         };
+        CreateConfigLineDto: {
+            /** @description Carcass defaults in metres (panelT, backT, plinthH, worktopT, toeRecess, wallUnitBottom). */
+            carcassDefaults?: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            kind: "KITCHEN" | "STORAGE";
+            name: string;
+            /** @description Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited. */
+            options?: {
+                [key: string]: unknown;
+            };
+            slug: string;
+        };
+        CreateConfigRevisionDto: {
+            /** @description The current revision the new one is based on; the new revision is baseRev + 1 (409 when it moved). */
+            baseRev: number;
+            /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB. */
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        CreateConfigTemplateDto: {
+            /** @description Default configuration depth in metres. */
+            depth: number;
+            description?: string;
+            /** @description Default configuration height in metres. */
+            height: number;
+            /**
+             * @description Sets the product anchorType (base/tall/filler: FLOOR, wall units: WALL).
+             * @enum {string}
+             */
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            name: string;
+            /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB. */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** @description Default configuration width in metres (the product width); must resolve under the payload. */
+            width: number;
+        };
         CreateDesignDto: {
             /** @example İlk deneme */
             name: string;
@@ -6140,6 +6252,20 @@ export interface components {
             /** @enum {string} */
             status?: "ACTIVE" | "HIDDEN";
         };
+        UpdateConfigLineDto: {
+            carcassDefaults?: {
+                [key: string]: unknown;
+            };
+            /** @description The line contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile). */
+            contentVersion: number;
+            name?: string;
+            /** @description Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited. */
+            options?: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status?: "DRAFT" | "ACTIVE" | "HIDDEN";
+        };
         UpdateDraftDto: {
             rules?: components["schemas"]["RuleDto"][];
             summary?: string;
@@ -7186,6 +7312,183 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigLinesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigLinesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConfigLineDto"];
+            };
+        };
+        responses: {
+            /** @description CONFIG_LINE_SLUG_TAKEN, PLATFORM_OWNER_PLAN_MISSING, PLATFORM_OWNER_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigLinesController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigLinesController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConfigLineDto"];
+            };
+        };
+        responses: {
+            /** @description CONFIG_LINE_VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigLinesController_createTemplate_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConfigTemplateDto"];
+            };
+        };
+        responses: {
+            /** @description CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CONFIG_PAYLOAD_INVALID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigTemplatesController_revisions_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminConfigTemplatesController_createRevision_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConfigRevisionDto"];
+            };
+        };
+        responses: {
+            /** @description REVISION_CONFLICT (details.currentRev) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CONFIG_PAYLOAD_INVALID */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
