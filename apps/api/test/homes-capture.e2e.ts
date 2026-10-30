@@ -285,10 +285,11 @@ describe('homes capture', () => {
     expect((await post(u, body({ consentVersion: 1 })).expect(400)).body.code).toBe('CAPTURE_CONSENT_OUTDATED');
     expect(await t.prisma.room.count({ where: { userId: u.id } })).toBe(0);
     expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(0);
-    // Consent recorded once; the next room needs no consent flag.
-    const first = await save(u, body());
+    // Consent recorded once (v4 text, P3-2c: covers the home-scan pending store); the next room needs no consent flag.
+    const first = await save(u, body({ consentVersion: 4 }));
     await save(u, body({ homeId: first.homeId, consent: undefined, consentVersion: undefined }));
-    expect(await t.prisma.userConsent.count({ where: { userId: u.id, type: 'CAPTURE' } })).toBe(1);
+    expect(await t.prisma.userConsent.findMany({ where: { userId: u.id, type: 'CAPTURE' } })).toEqual([expect.objectContaining({ textVersion: 4 })]);
+    expect((await post(u, body({ homeId: first.homeId, consentVersion: 5 })).expect(400)).body.code).toBe('VALIDATION_FAILED');
   });
 
   it('accepts a room body just under 100 kB with the home fields; just over is 413', async () => {

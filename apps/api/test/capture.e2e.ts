@@ -533,7 +533,7 @@ describe('normalized room capture', () => {
   it('refuses consent versions above the latest even when not granting; no rows or rooms', async () => {
     const user = await premium();
     for (const consent of [true, false]) {
-      const result = await capture(user.accessToken, { ...input(), consent, consentVersion: 4 }).expect(400);
+      const result = await capture(user.accessToken, { ...input(), consent, consentVersion: 5 }).expect(400);
       expect(result.body.code).toBe('VALIDATION_FAILED');
       expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
       expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(0);
