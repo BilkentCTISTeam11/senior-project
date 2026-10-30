@@ -60,6 +60,13 @@ export interface BulkReviewedPins {
   publicNameOverridesSha256?: string | null;
 }
 /**
+ * CV2-05f3a: sha256 of `data/category-roles-bulk-r1.json`, the repository role table plus the owner-approved mount widening, byte-identical to the
+ * `control-v1/category-roles-widened.json` the bulk run was gated with. The repository table `data/category-roles.json` stays frozen (it is pinned by
+ * `SEED_IMPORT_PINS.categoryRolesSha256`); the bulk importer and the wave-2 attach recompute their gate with this file. 05f3-0 exposes the value as
+ * `BULK_REVIEWED_PINS.bulkRolesSha256`.
+ */
+export const BULK_ROLES_SHA256 = '4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54';
+/**
  * The reviewed pins of the bulk run as values. They do not exist yet: the policy is committed by
  * CV2-05f2a and the bundle is built by 05f2b/05f2c, so every value is `null` and the CLI refuses to
  * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.

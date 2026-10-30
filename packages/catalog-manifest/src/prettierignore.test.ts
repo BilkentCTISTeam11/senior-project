@@ -12,4 +12,11 @@ describe('.prettierignore', () => {
     expect(lines).toContain('packages/catalog-manifest/data/seed-v2-metadata.json');
     expect(lines).toContain('packages/catalog-manifest/data/seed-v2-heightmaps.json');
   });
+
+  it('excludes the pinned bulk role table (compact serialiser, byte-identical to the server file)', () => {
+    const lines = readFileSync(resolve(__dirname, '../../../.prettierignore'), 'utf8')
+      .split('\n')
+      .map((l) => l.trim());
+    expect(lines).toContain('packages/catalog-manifest/data/category-roles-bulk-r1.json');
+  });
 });

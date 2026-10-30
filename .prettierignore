@@ -1,4 +1,5 @@
 ml/
 packages/catalog-manifest/data/seed-v2-metadata.json
 packages/catalog-manifest/data/seed-v2-heightmaps.json
+packages/catalog-manifest/data/category-roles-bulk-r1.json
 packages/catalog-manifest/src/fixtures/bulk-golden-v1/

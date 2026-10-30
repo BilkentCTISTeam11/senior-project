@@ -138,6 +138,17 @@ class Rules(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rules_mod.widen_roles(ROLES, json.dumps(bad).encode())
 
+    def test_the_committed_bulk_role_table_is_the_widened_table_byte_for_byte(self):
+        """CV2-05f3a: `category-roles-bulk-r1.json` is committed and pinned by the API/importer; no TypeScript port derives it, so this is the guard that it still equals
+        `widen_roles(category-roles.json, category-mount-widening.json)` under the 05a7 `encode`, i.e. the file of the bulk run (`control-v1/category-roles-widened.json`)."""
+        committed = (HERE.parent.parent / 'packages/catalog-manifest/data/category-roles-bulk-r1.json').read_bytes()
+        derived = base.encode(rules_mod.widen_roles(ROLES, (HERE / 'category-mount-widening.json').read_bytes()))
+        self.assertEqual(derived, committed)
+        self.assertEqual(kit.sha(committed), '4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54')
+        self.assertEqual(json.loads(committed), WIDENED)
+        # the repository table it was derived from is still the frozen one the seed importer pins
+        self.assertEqual(kit.sha((HERE.parent.parent / 'packages/catalog-manifest/data/category-roles.json').read_bytes()), '2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9')
+
     def test_a_mount_rule_never_picks_a_mount_the_widened_table_does_not_allow_or_the_default(self):
         name = 'Portable Air Conditioner'
         self.assertEqual(rules_mod.classify_mount(RULES, 'klima', name, {'wall', 'floor'}, 'wall'), ('floor', 'portable-air-conditioner'))
