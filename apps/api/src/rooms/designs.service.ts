@@ -625,9 +625,10 @@ export class DesignsService {
             select: { productId: true, rev: true, payloadVersion: true, payload: true },
           })
         : [],
+      // CV3-02a review 1: the carcass defaults too, so feasibility runs on the line's own carcass as in the editor.
       this.prisma.configLine.findMany({
         where: { id: { in: [...new Set(products.map((p) => p.configTemplate.lineId))] } },
-        select: { id: true, options: true },
+        select: { id: true, options: true, carcassDefaults: true },
       }),
     ]);
     return templateCatalogOf({ products, revisions, lines });

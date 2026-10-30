@@ -346,6 +346,35 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       // The leaf's product count stays as the later placement-overview check expects.
       await t.prisma.product.deleteMany({ where: { configTemplate: { lineId: id } } });
     });
+
+    it('review 9: line values must be exact geometry and positive thicknesses (422; the toe-recess rule is engine-tested, the schema caps it below)', async () => {
+      const create = (carcassDefaults: object) => t.http().post(`${api}/admin/config-lines`).set(bearer(admin)).send({ slug: `bad-${randomBytes(3).toString('hex')}`, name: 'Bad', kind: 'KITCHEN', carcassDefaults });
+      expect((await create({ panelT: 0.0185 }).expect(422)).body).toMatchObject({ code: 'CONFIG_CARCASS_INVALID', details: { issues: [{ path: 'panelT', code: 'not-representable' }] } });
+      expect((await create({ backT: 0 }).expect(422)).body.details.issues).toEqual([{ path: 'backT', code: 'too-small' }]);
+      expect((await create({ ...six, wallUnitBottom: 1.4501 }).expect(422)).body.details.issues).toEqual([{ path: 'wallUnitBottom', code: 'not-representable' }]);
+    });
+
+    it('review 11: a soft-deleted template never blocks a DRAFT carcass change; a carcass change and a template write never both land inconsistently', async () => {
+      const id = (await t.http().post(`${api}/admin/config-lines`).set(bearer(admin)).send({ slug: `renoda-yaris-${stamp}`, name: 'Yarış', kind: 'KITCHEN', carcassDefaults: six }).expect(201)).body.id as string;
+      const shelves = base({ options: { shelves: { values: [2], default: 2 } } });
+      const template = () => t.http().post(`${api}/admin/config-lines/${id}/templates`).set(bearer(admin)).send({ name: `Yarış ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.86, depth: 0.6, payload: shelves });
+      const version = async () => (await t.prisma.configLine.findUniqueOrThrow({ where: { id } })).contentVersion;
+      const lift = async (plinthH: number) => t.http().patch(`${api}/admin/config-lines/${id}`).set(bearer(admin)).send({ contentVersion: await version(), carcassDefaults: { ...six, plinthH, worktopT: plinthH === 0.1 ? 0.04 : 0.2 } });
+      const deleted = (await template().expect(201)).body.productId as string;
+      await t.prisma.product.update({ where: { id: deleted }, data: { deletedAt: new Date() } });
+      expect((await lift(0.45)).status).toBe(200);
+      expect((await lift(0.1)).status).toBe(200);
+      // Two shelves fit a 0.10 m plinth but not a 0.45 m one with a 0.20 m worktop: whichever lands first, the other is refused.
+      for (let round = 0; round < 3; round++) {
+        const [created, lifted] = await Promise.all([template(), lift(0.45)]);
+        expect([created.status, lifted.status].sort(), `round ${round}`).not.toEqual([200, 201]);
+        const live = await t.prisma.product.findMany({ where: { deletedAt: null, configTemplate: { lineId: id } }, select: { id: true } });
+        const carcass = (await t.prisma.configLine.findUniqueOrThrow({ where: { id } })).carcassDefaults as { plinthH: number };
+        if (live.length) expect(carcass.plinthH, `round ${round}`).toBe(0.1);
+        await t.prisma.product.deleteMany({ where: { configTemplate: { lineId: id } } });
+        if (carcass.plinthH !== 0.1) expect((await lift(0.1)).status).toBe(200);
+      }
+    });
   });
 
   describe('platform owner hardening', () => {

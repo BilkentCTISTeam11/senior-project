@@ -284,39 +284,47 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       }
     });
 
-    it('CV3-02a: editor and server catalogues carry the same line carcass; a config its carcass cannot build is `infeasible` on both', async () => {
-      // A revision written before the 02a write-time check (inserted directly, as the admin API now refuses it): one door
-      // over the whole 0.30–1.20 m range, so a 0.90 m module with one door is in range but not buildable.
-      const productId = (await t.http().post(`${api}/admin/config-lines/${lineId}/templates`).set(bearer(admin))
-        .send({ name: `Eski alt ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.72, depth: 0.56, payload: payload() }).expect(201)).body.productId as string;
-      const legacy = { ...payload(), options: { doors: { values: [1, 2], default: 1 } } };
-      expect((await t.http().post(`${api}/admin/config-templates/${productId}/revisions`).set(bearer(admin)).send({ baseRev: 1, payload: legacy }).expect(422)).body)
-        .toMatchObject({ code: 'CONFIG_PAYLOAD_INVALID', details: { issues: [{ path: 'feasibility', code: 'door-width' }], infeasible: { combination: { width: 0.3, options: { doors: 2 } } } } });
+    it('CV3-02a (review 1): on a non-default line, editor and server judge feasibility with that line carcass alike', async () => {
+      // A 0.30 m plinth: three shelves fit a 0.86 m base with the default 0.10 m plinth, but not on this line.
+      const high = { ...carcassDefaults, plinthH: 0.3 };
+      const base = (shelves: number[]) => ({
+        params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.86, max: 0.86 }, depth: { min: 0.6, max: 0.6 } },
+        options: { shelves: { values: shelves, default: 0 } },
+        finishKinds: ['frontFinish'],
+      });
+      const line = (await t.http().post(`${api}/admin/config-lines`).set(bearer(admin))
+        .send({ slug: `renoda-yuksek-${stamp}`, name: 'Yüksek', kind: 'KITCHEN', options: lineOptions, carcassDefaults: high }).expect(201)).body.id as string;
+      const productId = (await t.http().post(`${api}/admin/config-lines/${line}/templates`).set(bearer(admin))
+        .send({ name: `Yüksek alt ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.86, depth: 0.6, payload: base([0, 1, 2]) }).expect(201)).body.productId as string;
+      await t.http().patch(`${api}/admin/config-lines/${line}`).set(bearer(admin)).send({ contentVersion: 1, status: 'ACTIVE' }).expect(200);
+      // Write time already judges with this line's carcass.
+      expect((await t.http().post(`${api}/admin/config-templates/${productId}/revisions`).set(bearer(admin)).send({ baseRev: 1, payload: base([0, 1, 2, 3]) }).expect(422)).body)
+        .toMatchObject({ code: 'CONFIG_PAYLOAD_INVALID', details: { issues: [{ path: 'feasibility', code: 'shelf-pitch' }] } });
+      // A revision written before the 02a check (inserted directly) still offers three shelves.
       await t.prisma.$transaction([
-        t.prisma.productConfigTemplateRev.create({ data: { productId, rev: 2, payloadVersion: 1, payload: legacy, createdById: (await t.prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } })).id } }),
+        t.prisma.productConfigTemplateRev.create({ data: { productId, rev: 2, payloadVersion: 1, payload: base([0, 1, 2, 3]), createdById: (await t.prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } })).id } }),
         t.prisma.productConfigTemplate.update({ where: { productId }, data: { currentRev: 2 } }),
       ]);
       flagOn = true;
       try {
         const d = await fresh();
         const stored = SceneDocumentSchema.parse(emptyScene(d.roomId));
-        const module = (options: Record<string, number>) => kitchen(d.roomId, [item('m1', 1, { productId, config: config({ templateRev: 2, width: 0.9, options }), runId: 'r1' })]);
-        const server = await d.check(module({ doors: 1 }));
+        const module = (shelves: number) => kitchen(d.roomId, [item('m1', 1, { productId, config: { templateRev: 2, width: 0.6, height: 0.86, depth: 0.6, options: { shelves } }, runId: 'r1' })]);
+        const server = await d.check(module(3));
         expect([server.status, server.body.code]).toEqual([422, 'CONFIG_INVALID']);
-        expect(server.body.details).toEqual({ itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'carcass.door-width', reason: 'infeasible' }] });
-        const web = await webView(d.as, d.roomId, module({ doors: 1 }), stored);
+        expect(server.body.details).toEqual({ itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'carcass.shelf-pitch', reason: 'infeasible' }] });
+        const web = await webView(d.as, d.roomId, module(3), stored);
         const issue = web.validation.issues.find((i) => i.code === 'CONFIG_INVALID')!;
-        expect([issue.severity, issue.details?.reasons]).toEqual(['BLOCK', 'carcass.door-width:infeasible']);
-        // Two doors build: accepted on both sides.
-        expect((await d.check(module({ doors: 2 }))).status).toBe(201);
-        expect((await webView(d.as, d.roomId, module({ doors: 2 }), stored)).validation.issues.filter((i) => CUSTOM.test(i.code) && i.severity === 'BLOCK')).toEqual([]);
-        // Parity of the carcass itself: the server's catalogue and the editor's (from the HTTP reads) agree.
-        const designs = t.app.get(DesignsService);
-        const serverCatalogue = (await designs.catalogFor(module({ doors: 2 }), undefined, { templates: true })).templates;
-        expect(serverCatalogue.get(productId)!.lineCarcass).toEqual(carcassDefaults);
-        const options = (await t.http().get(`${api}/config-lines/${lineId}/options`).set(d.as).expect(200)).body;
+        expect([issue.severity, issue.details?.reasons]).toEqual(['BLOCK', 'carcass.shelf-pitch:infeasible']);
+        // Two shelves build on this line: accepted on both sides.
+        expect((await d.check(module(2))).status).toBe(201);
+        expect((await webView(d.as, d.roomId, module(2), stored)).validation.issues.filter((i) => CUSTOM.test(i.code) && i.severity === 'BLOCK')).toEqual([]);
+        // The catalogues themselves: the server's (one catalogue load) and the editor's (HTTP reads) carry the same carcass.
+        const serverCatalogue = (await t.app.get(DesignsService).catalogFor(module(2), undefined, { templates: true })).templates;
+        expect(serverCatalogue.get(productId)).toMatchObject({ lineCarcass: high, lineCarcassKnown: true });
+        const options = (await t.http().get(`${api}/config-lines/${line}/options`).set(d.as).expect(200)).body;
         const products = (await t.http().get(`${api}/products/batch`).query({ ids: productId }).expect(200)).body;
-        expect(templateCatalogOf({ products, revisions: [], lines: [options] }).get(productId)!.lineCarcass).toEqual(serverCatalogue.get(productId)!.lineCarcass);
+        expect(templateCatalogOf({ products, revisions: [], lines: [options] }).get(productId)).toMatchObject({ lineCarcass: high, lineCarcassKnown: true });
       } finally {
         flagOn = false;
         await t.prisma.product.delete({ where: { id: productId } });

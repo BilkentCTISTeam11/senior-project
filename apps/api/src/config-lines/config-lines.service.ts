@@ -23,6 +23,7 @@ import {
 } from '@keyif/scene-schema';
 import {
   carcassFeasibility,
+  lineCarcassIssues,
   lineCarcassOf,
   missingCarcassKeys,
   resolveConfig,
@@ -340,6 +341,9 @@ export class ConfigLinesService {
     if (dto.name === undefined && dto.status === undefined && dto.carcassDefaults === undefined && dto.options === undefined)
       throw new BadRequestException({ code: 'NOTHING_TO_UPDATE', message: 'Send at least one field to change.' });
     return this.prisma.$transaction(async (tx) => {
+      // CV3-02a review 11: hold the line row, so a template or revision written meanwhile (which takes it FOR SHARE) is
+      // either seen by the carcass re-check below or judged against the new carcass after this commits.
+      await tx.$queryRaw`SELECT 1 FROM config_lines WHERE id = ${id} FOR UPDATE`;
       const line = await tx.configLine.findUnique({ where: { id } });
       if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
       const conflict = () =>
@@ -405,7 +409,7 @@ export class ConfigLinesService {
   // ───────────────────────── templates and revisions ─────────────────────────
 
   async createTemplate(lineId: string, dto: CreateConfigTemplateDto, admin: AuthUser) {
-    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true, carcassDefaults: true } });
+    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true } });
     if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     if (line.ownerKind !== 'PLATFORM')
       throw new ConflictException({ code: 'CONFIG_LINE_NOT_PLATFORM', message: 'Only platform lines are authored here.' });
@@ -413,11 +417,12 @@ export class ConfigLinesService {
     if (!category)
       throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${CONFIG_MODULE_CATEGORY_SLUG} category is missing.` });
     const dims = { width: dto.width, height: dto.height, depth: dto.depth };
-    const payload = await this.parsePayload(dto.payload, dims, { moduleType: dto.moduleType, line: lineCarcassOf(line.carcassDefaults) });
+    const payload = await this.parsePayload(dto.payload, dims, dto.moduleType);
     const name = dto.name.trim();
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.prisma.$transaction(async (tx) => {
+          await this.assertFeasible(tx, lineId, dto.moduleType, payload, dims);
           const product = await tx.product.create({
             data: {
               vendorId: line.ownerVendorId,
@@ -455,7 +460,6 @@ export class ConfigLinesService {
       where: { productId },
       select: {
         currentRev: true, lineId: true, moduleType: true,
-        line: { select: { carcassDefaults: true } },
         product: { select: { name: true, width: true, height: true, depth: true, deletedAt: true } },
       },
     });
@@ -464,7 +468,7 @@ export class ConfigLinesService {
     const stored = { width: template.product.width, height: template.product.height, depth: template.product.depth };
     const dims = { width: dto.width ?? stored.width, height: dto.height ?? stored.height, depth: dto.depth ?? stored.depth };
     const resized = dims.width !== stored.width || dims.height !== stored.height || dims.depth !== stored.depth;
-    const payload = await this.parsePayload(dto.payload, dims, { moduleType: template.moduleType, line: lineCarcassOf(template.line.carcassDefaults) });
+    const payload = await this.parsePayload(dto.payload, dims, template.moduleType);
     const lost = async () => {
       const current = await this.prisma.productConfigTemplate.findUnique({ where: { productId }, select: { currentRev: true } });
       return new ConflictException({
@@ -477,6 +481,7 @@ export class ConfigLinesService {
     const rev = dto.baseRev + 1;
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await this.assertFeasible(tx, template.lineId, template.moduleType, payload, dims);
         // Two appends from one base revision: the second waits on the (product_id, rev) key and fails with P2002.
         await this.insertRevision(tx, productId, rev, payload, admin);
         const moved = await tx.productConfigTemplate.updateMany({ where: { productId, currentRev: dto.baseRev }, data: { currentRev: rev } });
@@ -520,7 +525,22 @@ export class ConfigLinesService {
   private parseCarcass(value: unknown) {
     const parsed = ConfigLineCarcassDefaultsSchema.safeParse(value);
     if (!parsed.success) throw invalid('CONFIG_CARCASS_INVALID', zodIssues(parsed.error));
+    // CV3-02a review 9: exact even 0.1 mm values, positive thicknesses, a plinth inside a base module.
+    const issues = lineCarcassIssues(parsed.data);
+    if (issues.length) throw invalid('CONFIG_CARCASS_INVALID', issues);
     return parsed.data;
+  }
+
+  /**
+   * CV3-02a §5 / review 11: inside the write transaction, take the line row FOR SHARE (a concurrent carcass PATCH holds
+   * it FOR UPDATE) and check every size × declared value against the carcass read under that lock; 422 with the first
+   * infeasible combination.
+   */
+  private async assertFeasible(tx: Tx, lineId: string, moduleType: ConfigModuleType, payload: ConfigRevisionPayload, dims: { width: number; height: number; depth: number }) {
+    const [row] = await tx.$queryRaw<{ carcass_defaults: unknown }[]>`SELECT carcass_defaults FROM config_lines WHERE id = ${lineId} FOR SHARE`;
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
+    const found = carcassFeasibility(moduleType, payload, lineCarcassOf(row.carcass_defaults), dims);
+    if (found) throw invalid('CONFIG_PAYLOAD_INVALID', [infeasibleIssue(found)], { infeasible: found });
   }
 
   /**
@@ -529,7 +549,7 @@ export class ConfigLinesService {
    */
   private async checkTemplatesFeasible(tx: Tx, lineId: string, line: LineCarcass): Promise<void> {
     const templates = await tx.productConfigTemplate.findMany({
-      where: { lineId },
+      where: { lineId, product: { deletedAt: null } },
       orderBy: { productId: 'asc' },
       select: { productId: true, moduleType: true, product: { select: { width: true, height: true, depth: true } }, currentRevision: { select: { payloadVersion: true, payload: true } } },
     });
@@ -544,14 +564,10 @@ export class ConfigLinesService {
   /**
    * §3.1 write-time validation: the version-1 schema, the pure rules (`configRevisionPayloadIssues`), slot categories that
    * exist and are leaves, and the product's size resolving as the default configuration (every option has a default).
-   * CV3-02a §5: the well-known option registry for the module type, then carcass feasibility of every size × declared
-   * value combination against the line's carcass (the first infeasible one is returned in `details.infeasible`).
+   * CV3-02a §5: the well-known option registry for the module type. Feasibility needs the line carcass under a lock and
+   * runs in the write transaction (`assertFeasible`).
    */
-  private async parsePayload(
-    value: unknown,
-    dims: { width: number; height: number; depth: number },
-    carcass: { moduleType: ConfigModuleType; line: LineCarcass },
-  ): Promise<ConfigRevisionPayload> {
+  private async parsePayload(value: unknown, dims: { width: number; height: number; depth: number }, moduleType: ConfigModuleType): Promise<ConfigRevisionPayload> {
     const parsed = ConfigRevisionPayloadSchema.safeParse(value);
     if (!parsed.success) throw invalid('CONFIG_PAYLOAD_INVALID', zodIssues(parsed.error));
     const payload = parsed.data;
@@ -584,10 +600,8 @@ export class ConfigLinesService {
       const resolved = resolveConfig({ productId: 'default', rev: 1, payload, finishes: {}, carcass: null }, config.data, 'default');
       if (!resolved.ok) for (const r of resolved.rejections) issues.push({ path: `default.${r.field}`, code: r.reason });
     }
-    issues.push(...wellKnownOptionIssues(carcass.moduleType, payload));
+    issues.push(...wellKnownOptionIssues(moduleType, payload));
     if (issues.length) throw invalid('CONFIG_PAYLOAD_INVALID', issues);
-    const found = carcassFeasibility(carcass.moduleType, payload, carcass.line, dims);
-    if (found) throw invalid('CONFIG_PAYLOAD_INVALID', [infeasibleIssue(found)], { infeasible: found });
     return payload;
   }
 }

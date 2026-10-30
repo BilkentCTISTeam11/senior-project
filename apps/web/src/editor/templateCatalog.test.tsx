@@ -66,7 +66,7 @@ describe('fetchTemplateCatalog (CV3-01b §5, §6.1)', () => {
     ]);
     expect(catalog.get('module')).toMatchObject({ lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 2, available: true });
     expect([...catalog.get('module')!.revisions.keys()]).toEqual([1, 2]);
-    expect(catalog.get('module')!.lineCarcass).toEqual(lineCarcass);
+    expect(catalog.get('module')).toMatchObject({ lineCarcass, lineCarcassKnown: true });
   });
 
   it('asks nothing of a DRAFT line, neither its options nor its revision pairs (review C7)', async () => {
@@ -84,7 +84,8 @@ describe('fetchTemplateCatalog (CV3-01b §5, §6.1)', () => {
     api.mockImplementation((path: string) => (path.startsWith('/config-lines/') ? Promise.reject(new Error('404')) : reads(path)));
     const noOptions = await fetchTemplateCatalog({ items: [item('m1', { config })] }, [template]);
     expect(noOptions.get('module')!.lineOptions).toEqual({ frontFinish: [], handle: [], carcass: [], worktop: [] });
-    expect(noOptions.get('module')!.lineCarcass).toEqual({ ...lineCarcass, plinthH: 0.1 });
+    // CV3-02a review 13: without the read the carcass is unknown (02b draws the proxy), not silently the defaults.
+    expect(noOptions.get('module')).toMatchObject({ lineCarcass: { ...lineCarcass, plinthH: 0.1 }, lineCarcassKnown: false });
     expect([...noOptions.get('module')!.revisions.keys()]).toEqual([1, 2]);
   });
 });
