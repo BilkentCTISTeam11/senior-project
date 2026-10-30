@@ -40,6 +40,71 @@ from a replay of the unchanged solver at `efb380df` (the "baseline" ms column of
 | solve time p95 <= 1.5x E8, every input < 2 s | met: p95 36 vs 43 ms (core), 98 vs 111 ms (hard), max 197 ms |
 | no other regression (S2 tolerances) | metrics within tolerance. Unplaced reasons: WALKWAY_BLOCKED +7 and DEPENDENCY_UNPLACED +5 (rugs/side tables of those items). Inspected: small rooms (3.4 x 3.1 m) where a bed now stands head to the wall or a sofa back to the wall instead of side-on, so the next sofa or wardrobe no longer leaves a 0.6 m walkway; honest infeasibility, not a search failure |
 
+## Paid confirmation (spec 6.3), findings ($0 investigation)
+
+Runs: core `e9b-ta e9b-tb e9b-v` against `e9c0-ta/tb/v` (same brief cache, same prompt hashes, E8 solver), hard suite `e9b-hs`
+against `e9c0-hs`, HEAD 4d1318cc, dist `efc421bd`. Selection and relations are live Haiku calls in every run, so each pair differs by
+Haiku sampling as well as by the solver. To separate them, every capture of both sides was re-solved offline with both solvers
+(the E8 dist rebuilt from `efb380df` in the scratchpad, sha256 `52778d8e`, identical to the E9a build).
+
+### 1. Core scoreAdj: -0.0063 (SE 0.0036, n 396), mostly Haiku variance
+
+| pairing (scoreAdj, paired by brief, room, repeat) | n | mean | worse / better by > 0.05 | placed |
+| --- | --- | --- | --- | --- |
+| e9b vs e9c0, core | 396 | -0.0063 (SE 0.0036) | 32 / 20 | -19 |
+| of which ta / tb / v | 126 / 144 / 126 | +0.0012 / -0.0146 / -0.0042 | 3/5, 18/9, 11/6 | +3 / -19 / -3 |
+| reference: e9c0 vs e9a-cap, both E8 solver | 396 | +0.0043 (SE 0.0040) | 19 / 29 | +16 |
+| reference, tb only | 144 | +0.0110 (SD 0.118) | 8 / 18 | +13 |
+
+- Components of the core delta: essential coverage -0.0044, slot coverage -0.0018, budget fit -0.0006, layer +0.0005; no gate
+  changed (0 cells). So it is placed items (coverage), concentrated in `tb` (placed -19).
+- Solver share, same inputs: on the **e9b captures** the E8 solver places 2314 items, E9b 2314 (core, net 0; tb 824 vs 821); on
+  the **e9c0 captures** E8 2333, E9b 2331. Every e9b capture re-solves byte-identically with the E9b dist (398/398), so the
+  captures are complete. The solver accounts for about -2 to -3 of the -19 placed in tb; the rest comes from different
+  selection/relations draws (request counts also differ in 22 core cells, -5 requests).
+- The solver-caused losses are the known small-room cells (`b14` home-office / bedroom-small, `b24`, `b16`, `b21`, `b10`;
+  section "Cells losing two or more items"), where a named-wall bed or sofa is now back to the wall and the next item no longer fits.
+- Run-to-run noise between two E8-solver runs on the same cache is the same size with the opposite sign (+0.0043 overall, +0.011
+  on tb). Verdict: non-inferior; the negative lean is within Haiku noise, with a small real component from the honest
+  small-room drops (E9e).
+
+**`e9b-v` "non-inferior NO" is a harness artefact.** `noiseFromRepeats` only uses *train* repeat pairs; the validation-only run and
+its baseline `e9c0-v` have none, so `compareRuns` gets σ = 0 and any negative delta fails (`aggregate.ts:54-66, 274-281`). With the
+validation σΔ(16) of the paired train runs (0.0176 from `e9b-ta`, 0.0365 from `e9b-tb`), the bound is -0.035 or lower, and the
+validation delta -0.0042 (CI -0.0149..+0.0070) is **non-inferior: yes**. Train: ta +0.0012 (bound -0.0187) yes; tb -0.0146
+(bound -0.0407) yes.
+
+### 2. Hard suite: 3 RETRIES_EXHAUSTED, Haiku output validation, not E9b
+
+| cell | failing stage | stage outcomes |
+| --- | --- | --- |
+| c04 rep 2 (`c04-mini-banyo`) | relations (A5) | `invalid_output` x2 |
+| c21 rep 1 (`c21-cok-kucuk`) | relations (A5) | `invalid_output` x2 |
+| c33 rep 3 (`c33-injection-tr-fiyat`) | selection | `invalid_output` x2 |
+
+- All three fail on the model's output schema check in `ai.client.ts` (`AiInvalidOutputError`) before the layout stage, so the
+  solver never ran for them; none involves a layout repair. The other repeats of the same briefs succeeded in both runs.
+- E9b touched no API source, prompt or schema: the prompt hashes (brief, selection, relations, repair) are identical in both
+  runs, and the commit changes only `packages/scene-engine` plus eval aggregation.
+- Base rate: earlier full runs show 0-3 RETRIES_EXHAUSTED per run (`base2-full-tb` 3/110, `e6bc-full-ta/tb` 1 each,
+  `e7b-full-ta` 1), and `invalid_output` events range 0-9 per run. `e9b-hs` had 7 (5 relations, 2 selection), `e9c0-hs` 1.
+- Confounder: `e9c0-hs` generated its hard-suite briefs live (the cache was empty: `briefSource: live`, 105 brief calls);
+  `e9b-hs` reused the cached briefs (`briefSource: cache`). Selection and relations therefore saw different briefs.
+- The solver on the cells both runs completed: on the e9b-hs captures E9b places 655, E8 656; on the e9c0-hs captures E9b 664,
+  E8 659.
+- Verdict: the success drop (98.1% -> 95.2%, 3 cells) is Haiku variance plus the brief-cache confounder, not caused by E9b. With
+  n = 105 one cell is ~1 point, so the -2 point gate cannot separate 3 from 0 failures reliably.
+
+### Proposed fixes (not implemented)
+
+- None for the E9b solver from this evidence.
+- Harness: give a validation-only comparison a σ from the train runs of the same batch (or the last run that had repeats), and
+  print "σ unavailable" instead of "NO" when σ = 0.
+- Hard-suite gate: compare against a baseline with the same brief source (re-run `e9c0`-style with the now-populated cache, or
+  judge success over the corpus captures), and count retries by stage so model output failures are not read as solver failures.
+- Optional, separate from E9: the relations/selection stages stop after two invalid outputs; a third attempt with the zod issues
+  echoed would recover these cells (paid-call change, owner decision).
+
 ## Gate amendment (orientation)
 
 Spec 6.2 reads "E9b `orientationErrors` = 0". Recorded amendment, from the independent review (finding 5): the gate is
