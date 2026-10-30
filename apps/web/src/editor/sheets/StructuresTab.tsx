@@ -144,7 +144,13 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
       qc.setQueryData(['room', roomId], result);
       setRoom(result.document);
       forget(id);
-      setStatus({ id, tone: 'success', message: t(successKey) });
+      // A new card gets its id from the server (CV3-01a): its status and highlight follow that id.
+      const before = new Set(saved.map((s) => s.id));
+      const savedId = result.document.structures?.some((s) => s.id === id)
+        ? id
+        : (result.document.structures?.find((s) => !before.has(s.id))?.id ?? id);
+      if (useEditorStore.getState().activeStructureId === id) setActive(savedId);
+      setStatus({ id: savedId, tone: 'success', message: t(successKey) });
       return true;
     } catch (e) {
       let cancelled = false;
