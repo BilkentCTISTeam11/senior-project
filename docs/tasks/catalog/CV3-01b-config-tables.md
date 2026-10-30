@@ -1,0 +1,196 @@
+# CV3-01b — Configurable templates: tables, platform line owner, admin API, save-path checks, configured cost lines
+
+ClickUp: `z8tj1hrvfc` (parent `z8tj1hrvfa`). Status: spec rev 2, 2026-10-30. Rev 1 had an independent architect
+review ([CV3-01b-architect-review.md](CV3-01b-architect-review.md), APPROVE WITH CHANGES, F1–F11); all findings
+are accepted and applied (§12).
+Plan: [CV3-00](CV3-00-custom-furniture-plan.md) §4.1, §5.1, §5.2, D8 (Q8), D9. Builds on
+[CV3-01a](CV3-01a-contracts.md) rev 2.2 (§5, §9, §9a). Branch `feature/cv3-01a` (HEAD c2fdedd).
+
+## 1. Scope
+In: lines, template products and immutable revisions; a fail-closed platform owner for the Renoda line; an exclusive
+kitchen-module category leaf; the admin authoring API; editor reads of templates and pinned revisions; save/check
+validation against pinned revisions; the §9 restrictions; `configuredLines` in the cost summary.
+Out: Renoda line seed data and geometry (02); runs (03); public palette/search/favourites visibility (05a, behind the
+flag); rate cards and ranges (05b/07); admin UI; appliance profiles (06).
+Flag `CUSTOM_FURNITURE_ENABLED` stays off by default; authoring works regardless of the flag.
+
+**Q8 sequencing note:** Q8 chose `Product` rows "so search and favourites work". 01b keeps them as `Product` rows
+but hides them everywhere public; search/favourites visibility arrives with 05a behind the flag. No decision changes.
+
+**Split:** **01b-1** DB, platform owner (fail-closed), category leaf, revision payload schema, admin API, the
+`CONFIG_REQUIRED` rule (§6.2); **01b-2** editor reads, the engine template catalogue, save/check validation, §9
+restrictions, `configuredLines`, web display.
+
+## 2. Verified current state (HEAD c2fdedd)
+| Fact | Source |
+|---|---|
+| 1:1 spec tables (`ProductSurfaceSpec`, `ProductOpeningSpec`): `productId @id`, cascade; kind enforced by triggers incl. a delete-guard pattern and `surface_spec_content_touch`. | `schema.prisma:563-584`; `20261027213000_surface_integrity_on_specs` |
+| Migration house style: forward-only, `SET LOCAL lock_timeout = '10s'`, named CHECKs, `23514` immutability triggers, reviewed rollbacks in `prisma/rollbacks/`, migration-chain tests (S3/S6 fixtures). | `20261029110000_product_families`; `apps/api/test/run-migration-chain.cjs` |
+| Public visibility is repeated inline (vendor `APPROVED` checks) across detail, home, reviews, product questions, store reviews, favourites, store page, map, product inquiry, share and category counts, besides `PUBLIC_WHERE`. | architect review F1 |
+| Platform vendors exist only via the importer; deploy runs migrations only; bootstrap is manual and seeds no vendors; `plan_id` needs a bootstrap-seeded plan. | `apps/worker/src/catalog-import/apply.ts:289-321`; `apps/api/src/bootstrap/bootstrap.ts` |
+| Admin product routes are moderation only; areas: MODERATOR and VENDOR_OPS have `catalog`; audit `record(entry, tx)`. | `admin-products.controller.ts:102-106`; `admin-access.ts`; `audit.service.ts` |
+| `catalogFor` builds dims regardless of visibility; `changedCustomFurniture` ignores items without `config` (`customFurniture.ts:211`); `summarizeCost` would price a template product at 0 under its vendor (`cost.ts:73-118`), reaching `withInquiryFlags`, inquiry snapshots and the web CostSheet. | `designs.service.ts:443-535`; scene-engine |
+| `resolveConfig(revision, config, productId)`; `ConfigRevisionPayload` includes `finishes`. | `scene-engine/src/config.ts:23-29`, `:67` |
+
+## 3. Data model (migrations `…_cv3_config_templates`, `…_cv3_kitchen_module_leaf`)
+```prisma
+model PlatformVendor  { vendorId String @id /* FK vendor_profiles RESTRICT */, purpose PlatformVendorPurpose /* CONFIG_LINE */, createdAt }
+model ConfigLine      { id, slug @unique, ownerVendorId /* FK RESTRICT */, ownerKind (PLATFORM|VENDOR), name,
+                        kind (KITCHEN|STORAGE), status (DRAFT|ACTIVE|HIDDEN), carcassDefaults Json, options Json,
+                        contentVersion Int @default(1), createdAt, updatedAt }
+model ProductConfigTemplate    { productId @id /* FK products CASCADE */, lineId /* FK RESTRICT */,
+                                 moduleType ConfigModuleType, currentRev Int, createdAt, updatedAt }
+model ProductConfigTemplateRev { productId /* FK products CASCADE */, rev Int, payloadVersion Int, payload Json,
+                                 createdById, createdAt   @@id([productId, rev]) }
+```
+- Native FK `(product_config_templates.product_id, current_rev) → product_config_template_revs(product_id, rev)`;
+  revisions reference `products` directly (no cycle, no deferral).
+- **Triggers:** `require_object_product_parent` on templates; revisions refuse UPDATE always and DELETE unless the
+  parent product row is being deleted (the existing delete-guard pattern, so product cascades and e2e cleanup work);
+  `current_rev` only moves forward; `line_id`, `module_type` immutable; deferred consistency: a template product has
+  `price = 0`, `vendor_id = line.owner_vendor_id`, category `mutfak-modulu`; a PLATFORM line's owner exists in
+  `platform_vendors`. Inserting a revision or moving `current_rev` bumps `products.content_version`; every admin
+  write then sets `moderated_version = content_version` in the same transaction (§4).
+- **Payload** has no `productId`/`rev` (they are the key); `payloadVersion = 1`.
+- **Rollback script** (`prisma/rollbacks/`): first sets the template products to INACTIVE and keeps the platform
+  vendor SUSPENDED, refuses if any design references a template product unless `--force-orphan` is given, then drops
+  triggers, tables and enums. Migration-chain fixtures S3/S6 extended.
+
+### 3.1 Revision payload (`ConfigRevisionPayloadSchema` in scene-schema; engine type derived)
+`{params: {width, height, depth: {min, max, step?, standard?}}, options: {key: {values, default?} | {min, max,
+step?, default?}}, finishKinds: ('frontFinish'|'handle'|'carcass'|'worktop')[], slots?: [{key, kind:
+SlotKind, acceptsCategoryIds: string[]}], layout?: unknown}`. `SlotKind` = OVEN_TALL | OVEN_UNDER | DISHWASHER |
+FRIDGE_INT | MICRO | SINK | HOB. Validation on insert: `min ≤ max`; `standard` inside the range and on step; the
+product's w/d/h resolve as the default configuration; slot keys unique (`OptionId`); `acceptsCategoryIds` name
+existing leaf categories; payload ≤ 32 kB.
+**Finishes are not in the revision:** the allowed ids come from the line option catalogue at read time, filtered by
+`finishKinds` (one source of truth; adding a finish never makes templates stale).
+
+### 3.2 Line option catalogue
+`options: {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}`,
+≤ 64 entries per kind, ≤ 32 kB. Add or hide only; never remove or re-key (validated against the stored catalogue).
+New or changed configs may use only non-hidden options; unchanged items keep hidden ones (C1).
+
+### 3.3 Platform owner (fail-closed)
+- Created **lazily and idempotently** by the first `POST /admin/config-lines` (unique on `platform_vendors.purpose`;
+  concurrent creation → one row, the other retries the read). A `VENDOR_USER` with an unusable password and
+  `platform-lines@renoda.invalid`; `VendorProfile` slug `renoda-standart-seri`, name "Renoda Standart Seri",
+  **status `SUSPENDED`**, `contactPrefs {"inquiry": false}`, plan = the default vendor plan (refuse with a clear
+  error if bootstrap plans are missing); plus the `PlatformVendor(CONFIG_LINE)` row.
+- `SUSPENDED` makes every existing `APPROVED` check hide the vendor and its products in current and older code
+  (detail, search, home, reviews, questions, store page and reviews, favourites, map, inquiry, share, category
+  counts). It is let back in at exactly these places, keyed on the binding row: `catalogFor` visibility, the editor
+  batch `available` flag, the public share item filter, and the config-line/revision reads (§5).
+- Hardening: sign-in and password reset refuse that user; admin `request-changes`/`take-down` on its products is
+  refused (authoring goes through §4); admin vendor lists label it "platform" and hide suspend/reinstate actions.
+- Favourites: adding a platform product is refused in 01b (`FAVOURITE_UNAVAILABLE`); 05a revisits it with the flag.
+
+### 3.4 Category leaf
+`mutfak-modulu` under `mutfak`, guarded additive migration, created **HIDDEN** (shown from 05a). Placement rule:
+`allowedAnchors []` (product `anchorType` decides), `carriesItems true`, `acceptsRecessed true` (still gated by
+`RECESS_ENABLED`). Exclusive to template products: vendor create/edit, CSV import and the catalogue importer refuse
+the leaf. Update `catalog-v2-tree.json`, the placement seed JSON, `category-roles.json` and their tests, and add the
+slug to `RECESS_WALL_NON_HOSTS`.
+
+## 4. Admin API (01b-1)
+`@Roles(ADMIN) @AdminAreas('catalog')` — **decision:** MODERATOR and VENDOR_OPS may author the platform line;
+authored content is published as moderated at write time (staff-authored). Every write audited in its transaction
+(`config.line.create|update` with before/after option catalogue, `config.template.create`,
+`config.revision.create`).
+| Route | Effect |
+|---|---|
+| `GET /admin/config-lines[/:id]` | lines, templates, current revisions |
+| `POST /admin/config-lines` | ensures the platform owner (§3.3), creates a PLATFORM line (DRAFT) |
+| `PATCH /admin/config-lines/:id` | name, status, carcass defaults, options (add/hide); compare-and-set on `contentVersion` → 409 |
+| `POST /admin/config-lines/:id/templates` | one transaction: `Product` (platform vendor, `mutfak-modulu`, name, slug, `anchorType` from `moduleType`, w/d/h = default config, price 0, ACTIVE) + template + revision 1; `moderated_version` set |
+| `POST /admin/config-templates/:productId/revisions` | body `{baseRev, payload}`; appends `baseRev + 1` and moves `current_rev`; a lost race (P2002 or `baseRev` ≠ current) → 409 |
+| `GET /admin/config-templates/:productId/revisions` | history |
+Regenerate OpenAPI and the client with the repo scripts.
+
+## 5. Reads (01b-2)
+- `GET /config-templates/revisions?pairs=productId:rev,…` — **flag-independent**, authenticated, immutable
+  responses (`Cache-Control: private, max-age=31536000, immutable`), ≤ 100 pairs; returns payloads for templates
+  whose line is not deleted. Used by the editor for stored designs and by the share view.
+- `GET /config-lines/:id/options` — flag-independent option catalogue (incl. hidden, flagged) for rendering stored
+  designs.
+- `GET /products/batch` adds only the small mutable `configTemplate {lineId, lineStatus, moduleType, currentRev}`;
+  `available` is true for platform products of ACTIVE lines.
+- `GET /config-lines/:slug` (palette) — flag on only, ACTIVE lines, non-hidden options, templates with current
+  revisions (used from 05a).
+- Public share responses include the revisions and option catalogue the shared scene needs.
+
+## 6. Engine and save/check (01b-2, except §6.2 in 01b-1)
+### 6.1 Engine template catalogue
+`TemplateCatalog = Map<productId, {lineId, lineStatus, moduleType, currentRev, revisions: Map<rev, payload>,
+lineOptions}>` is a new input to `validateScene`, `summarizeCost` and `customFurnitureBaselineOf` (web and API pass
+the same structure; the web builds it from §5 reads). `resolveConfig` gets the allowed finishes from
+`lineOptions` filtered by `finishKinds` and by hidden-ness (new/changed vs unchanged).
+
+### 6.2 `CONFIG_REQUIRED` (01b-1)
+A template product placed without `config` → 422 `CONFIG_REQUIRED` for new/changed items; `changedCustomFurniture`
+treats template products as CV3 content (flag rule applies); such items never enter `lines`/`vendors`.
+
+### 6.3 Order in save and check
+safeParse → capability guard → flag rule → item cap → **one** `catalogFor` load (products + templates + pinned
+revisions + line options) → `CONFIG_*` checks for new/changed configured items → quota → `validateScene` → write.
+`CONFIG_*` 422s: `CONFIG_TEMPLATE_UNKNOWN`; `CONFIG_LINE_UNAVAILABLE` (line DRAFT/HIDDEN); `CONFIG_REVISION_STALE
+{currentRev}`; `CONFIG_INVALID {itemId, reasons}` (incl. hidden options). Unchanged items on retired revisions,
+hidden options or now-hidden lines → WARNING `CONFIG_REVISION_RETIRED` (C1).
+**Visibility:** a template product that is INACTIVE or whose line is HIDDEN blocks new/changed placements
+(`CONFIG_LINE_UNAVAILABLE`) and warns for unchanged ones (explicit, since `catalogFor` builds dims regardless).
+
+### 6.4 §9 restrictions (`validateScene` BLOCKs with the unchanged downgrade)
+`RUN_MODULE_NOT_TEMPLATE`; `SLOT_KEY_UNKNOWN` (key not in the host's pinned revision); `SLOT_GUEST_NOT_ACCEPTED`
+(guest category id not in `acceptsCategoryIds`).
+
+## 7. Cost `configuredLines` (01b-2)
+Built only from the catalogue snapshot: `[{itemId, productId, name, lineId, moduleType, width, height, depth,
+templateRev, runId?}]`, no price, no vendor. Totals, vendor subtotals, `withInquiryFlags` and inquiry snapshots are
+unchanged and never carry `configuredLines` (test). `itemCount` keeps `items.length` (decision). The web cost panel
+lists them as "Ölçüye özel (fiyat teklifle)" when the flag is on.
+
+## 8. Files (expected)
+Prisma schema, two migrations, rollback script, migration-chain fixtures; new `apps/api/src/config-lines/` (admin and
+public controllers, service, DTOs, platform owner); auth (sign-in/reset refusal), favourites, admin products and
+vendors (platform hardening), vendor products/CSV import and `apps/worker` importer (leaf exclusivity);
+`catalog/products.service.ts`; `rooms/designs.service.ts`; `sharing`; `packages/scene-schema`
+(`ConfigRevisionPayloadSchema`, line options schema, `SlotKind`); `packages/scene-engine` (`config.ts`, `cost.ts`,
+`validation.ts`, `customFurniture.ts`, `recessPlacement.ts`); `catalog-manifest` data and seed JSON; `api-client`;
+web editor data loading and cost panel.
+
+## 9. Tests and acceptance
+- Migration on the e2e DB; triggers (revision update refused; delete refused except via product cascade; cascade
+  delete of a template product works; `current_rev` forward-only via FK + trigger; price/vendor/category/owner
+  consistency; immutable line/moduleType); content-version touch and moderation queue unchanged after admin writes;
+  migration-chain S3/S6.
+- Platform owner: lazy creation once under concurrency; SUSPENDED hides it on a **matrix of every public surface**
+  listed in §3.3 with a platform product present; the four allow-list places work; sign-in/reset refused;
+  favourites refused; vendor product in `mutfak-modulu` refused (vendor API, CSV, importer).
+- Admin API: authz (catalog areas only; others 403), payload and option-catalogue validation (no removal/re-key,
+  size caps), audit before/after, `baseRev` race → one 409, line CAS → 409.
+- Engine/save: `CONFIG_REQUIRED`; each `CONFIG_*` code; C1 warnings; §6.4 codes; web/API parity for the new codes
+  and `configuredLines`; a stored kitchen saves with the flag off; inquiry snapshot never carries configured lines.
+- `pnpm -r typecheck`, lint, touched unit suites, full API e2e on `keyif_cv3_e2e` / Redis DB 10 (01a used the same
+  e2e DB and Redis DB; run suites sequentially, not alongside another run).
+
+## 10. Open points
+None blocking. 05a decides public palette/search/favourites visibility behind the flag.
+
+## 11. Review routing
+Implement 01b-1 → code and API/security reviews → fixes → 01b-2 → code, web and API/security reviews → fixes →
+local commits.
+
+## 12. Review disposition (rev 1 → rev 2)
+| Finding | Change |
+|---|---|
+| F1 BLOCKING fail-open leak | §3.3 SUSPENDED owner + 4-place allow-list; hiding in 01b-1; favourites refused; Q8 note §1 |
+| F2 BLOCKING template without config | §6.2 `CONFIG_REQUIRED` in 01b-1 |
+| F3 owner never created live | §3.3 lazy creation in admin API; sign-in/reset/request-changes refused |
+| F4 triggers, cascade, moderation, rollback | §3 native FKs, delete-guard, moderated at write, payloadVersion, owner check, rollback order, S3/S6 |
+| F5 engine contract and order | §6.1 `TemplateCatalog`, §6.3 order, `CONFIG_LINE_UNAVAILABLE`, `currentRev` in STALE |
+| F6 finish source of truth | §3.1 `finishKinds`, finishes from line catalogue |
+| F7 revision delivery | §5 dedicated immutable revisions endpoint, options read, share includes revisions |
+| F8 slot accepts by slug | §3.1 `kind` + category ids; §3.4 exclusive HIDDEN leaf, seed JSON updates |
+| F9 admin details | §4 area decision, `baseRev`, CAS, caps, audit before/after; §6.3 visibility rule |
+| F10 configuredLines | §7 snapshot-only, inquiry test, `itemCount` decision |
+| F11 split and tests | §1 split, §9 tests |
