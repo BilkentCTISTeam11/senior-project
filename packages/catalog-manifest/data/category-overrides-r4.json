@@ -1,0 +1,3456 @@
+{
+  "overrides": [
+    {
+      "categorySlug": "ayna",
+      "reason": "A-09 reviewed category ayna; B maps duvar-rafi (CV2-05a5 C6)",
+      "sourceId": "abo-B071NHTQ26",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "A-09 reviewed category tablo; B maps duvar-rafi (CV2-05a5 C6)",
+      "sourceId": "abo-B073P13J54",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "A-09 reviewed category tablo; B maps perde (CV2-05a5 C6)",
+      "sourceId": "abo-B073P1RDKL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "A-09 reviewed category tablo; B maps duvar-rafi (CV2-05a5 C6)",
+      "sourceId": "abo-B073P5QKCQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "A-09 reviewed category tablo; B maps duvar-rafi (CV2-05a5 C6)",
+      "sourceId": "abo-B073P648NJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "A-09 reviewed category tablo; B maps perde (CV2-05a5 C6)",
+      "sourceId": "abo-B075HXBCKQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "A-09 reviewed category koltuk; B maps puf (CV2-05a5 C6)",
+      "sourceId": "abo-B075X5TN2K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "A-09 reviewed category tablo; B maps perde (CV2-05a5 C6)",
+      "sourceId": "abo-B075YLTF7Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yazi-tahtasi",
+      "reason": "A-09 reviewed category yazi-tahtasi; B maps vazo-obje (CV2-05a5 C6)",
+      "sourceId": "abo-B075YMQC72",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "A-09 reviewed category kanepe; B maps sandalye (CV2-05a5 C6)",
+      "sourceId": "abo-B07B4MHTP5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "A-09 reviewed category duvar-aplik; B maps plafonyer (CV2-05a5 C6)",
+      "sourceId": "abo-B07B4SC2KW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak-basligi",
+      "reason": "A-09 reviewed category yatak-basligi; B maps vitrin (CV2-05a5 C6)",
+      "sourceId": "abo-B07B4YXNRL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "A-09 reviewed category duvar-rafi; B maps kitaplik (CV2-05a5 C6)",
+      "sourceId": "abo-B07B8PXMQT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "makyaj-masasi",
+      "reason": "A-09 reviewed category makyaj-masasi; B maps lavabo-dolabi (CV2-05a5 C6)",
+      "sourceId": "abo-B07BL5VTQX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "A-09 reviewed category kanepe; B maps kirlent (CV2-05a5 C6)",
+      "sourceId": "abo-B07DBGJ4KD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "plafonyer",
+      "reason": "A-09 reviewed category plafonyer; B maps avize-sarkit (CV2-05a5 C6)",
+      "sourceId": "abo-B07DBHC39X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "A-09 reviewed category yatak; B maps dolap (CV2-05a5 C6)",
+      "sourceId": "abo-B07H8V14K5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "A-09 reviewed category sandalye; B maps yemek-masasi (CV2-05a5 C6)",
+      "sourceId": "abo-B07HSK7YD9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "A-09 reviewed category koltuk; B maps sandalye (CV2-05a5 C6)",
+      "sourceId": "abo-B07HYYJKMC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "A-09 reviewed category koltuk; B maps sandalye (CV2-05a5 C6)",
+      "sourceId": "abo-B07HZ65LLW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "A-09 reviewed category bitki; B maps bahce-mobilyasi (CV2-05a5 C6)",
+      "sourceId": "abo-B07JM6H88P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "A-09 reviewed category kirlent; B maps bahce-mobilyasi (CV2-05a5 C6)",
+      "sourceId": "abo-B07JY3BQH7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "ayakkabilik-portmanto",
+      "reason": "A-09 reviewed category ayakkabilik-portmanto; B maps ayna (CV2-05a5 C6)",
+      "sourceId": "abo-B07K7NYB8K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "A-09 reviewed category koltuk; B maps sandalye (CV2-05a5 C6)",
+      "sourceId": "abo-B07P5LN3XK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kitaplik",
+      "reason": "A-09 reviewed category kitaplik; B maps sehpa (CV2-05a5 C6)",
+      "sourceId": "abo-B07PQQRST8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "A-09 reviewed category bitki; B maps bahce-mobilyasi (CV2-05a5 C6)",
+      "sourceId": "abo-B07QHJPJFX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "armut-koltuk",
+      "reason": "A-09 reviewed category armut-koltuk; B maps puf (CV2-05a5 C6)",
+      "sourceId": "abo-B07TN1X4D2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "A-09 reviewed category sandalye; B maps yemek-masasi (CV2-05a5 C6)",
+      "sourceId": "abo-B084T7BP46",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bar-arabasi",
+      "reason": "A-09 reviewed category bar-arabasi; B maps calisma-masasi (CV2-05a5 C6)",
+      "sourceId": "abo-B08DW41H2G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lavabo",
+      "reason": "owner/orchestrator 2026-10-26 D3 (CV2-05a7 §1): countertop basin; B maps lavabo-dolabi",
+      "sourceId": "basin-countertop-rect",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B0075URYK2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tv-unitesi",
+      "reason": "CV2-05f bulk category correction (tv-stand): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B01DA8QJYO",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (wardrobe): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B01LWRYSFS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0714QGRSL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B0719WQGYJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B071J7Q32J",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B071J7Q32K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B071PDYKYB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak-basligi",
+      "sourceId": "abo-B071ZHY8X9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B071ZLXZQ7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B072635G2P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0728NW8C4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B0728NW8FP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B072C8Q4SG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B072C8Q9JB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B072FVHP11",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B072FVHSZQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B072PZ4LQ2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B072PZJZY3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073NZGLGM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073NZPP5H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073NZQR61",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073NZT5JX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P15RLT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P19B53",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P19RVP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P19S7P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P19TLD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1BKT1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1CJXL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1CJYS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1GGSL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1H5W3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1HZQM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P1YLCV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B073P2MNHW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (tall-lamp): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B073P39KQ8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B073P3HHFV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B073P46SHL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B073P52NB5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B073P5Y9LN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B073ZNVMT1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B0742DJS8J",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B0742F79TS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B0742GG15D",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0746HFVWY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075DN73KR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HWDSC6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HWDSZ1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HWDSZY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HWDTHZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HWX45W",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HXHKZ4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B075HXSW1X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075NR8HWJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "avize-sarkit",
+      "reason": "CV2-05f bulk category correction (pendant-light): owner-reviewed rules, mapped vazo-obje",
+      "sourceId": "abo-B075X1TB14",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X2WNYQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X2WP1H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X2WP64",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X2X4MB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X2X4ML",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X2X4V8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B075X2XYX1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B075X2XZDD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X33RTB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X33SBS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X33SR9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075X33SSW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X3SHY9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X43FBS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X43FDK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4F3WY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4F593",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4F5C3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4F5CB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4F5CH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X4F5DN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4F5NY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X4HZS7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4HZV6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4JB3K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4N3QJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4N4Z5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4N515",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X4PRXC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4PT3G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4PT4Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4PTG6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4PTS8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4T5R9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4T5RG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4VQV1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4VW5G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4VW74",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4VW7N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X4VWFB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X4VWFH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X4VWHG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4VWKK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X4YDCM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X543WR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X5HB6G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X5TMZ1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X5TN1Y",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X65QPT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B075X65QYF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B075X65R45",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B075YL2S9V",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B075YLJMBL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B075YLMBYB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B075YLQTNP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B075YLTF9P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YMJ254",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YMJ25F",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YMN1KY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YMN1WH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YMY1Z9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YMY27C",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YN3HB3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B075YNL7GJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YNQ7TC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YP32LQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YP32XY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YP4WY5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YPKYM1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YQ4778",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YQ8Q2K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YQ8QWK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YQXR5P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B075YV7SQY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tv-unitesi",
+      "reason": "CV2-05f bulk category correction (tv-stand): owner-reviewed rules, mapped konsol-dresuar",
+      "sourceId": "abo-B075Z1NM5W",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sehpa",
+      "reason": "CV2-05f bulk category correction (accent-table-in-desk): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B075Z8629F",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak",
+      "sourceId": "abo-B075Z8THYY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak",
+      "sourceId": "abo-B075Z93N8N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "konsol-dresuar",
+      "reason": "CV2-05f bulk category correction (vanity-set-in-bathroom): owner-reviewed rules, mapped lavabo-dolabi",
+      "sourceId": "abo-B076HF56ZC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "konsol-dresuar",
+      "reason": "CV2-05f bulk category correction (vanity-set-in-bathroom): owner-reviewed rules, mapped lavabo-dolabi",
+      "sourceId": "abo-B076HF77HC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sehpa",
+      "reason": "CV2-05f bulk category correction (accent-table-in-desk): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07757CQVY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "ayakkabilik-portmanto",
+      "reason": "CV2-05f bulk category correction (shoe-cabinet): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B077HZ23BG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter-pot): owner-reviewed rules, mapped vazo-obje",
+      "sourceId": "abo-B078JGLJMQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B078JHPRYY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B078JLC1L8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter-pot): owner-reviewed rules, mapped vazo-obje",
+      "sourceId": "abo-B078JMJC46",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4CZP57",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4D46TB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4D49HD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4D4B6F",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4D88HC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4D8B2S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4DB68P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4DB6Z4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4DBBPY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4FZNM4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4FZWCN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4FZWGR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4G5R5H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4G5ZHL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4GVMDC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4GVNLN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4GVNMV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4GXYDG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4LZPCF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4M2QSW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4M68LW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MDG86",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MFR3Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4MFR9Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4MG2MD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4MH6L6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MH9DB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4MKBPY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4MKPVH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MKSB1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4ML2KY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4ML8YQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MRKQG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MRLNC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4MRV2H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4N1MCL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07B4NVXK1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07B4NWFW7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak",
+      "sourceId": "abo-B07B4SC7DG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak-basligi",
+      "reason": "CV2-05f bulk category correction (headboard): owner-reviewed rules, mapped vitrin",
+      "sourceId": "abo-B07B4SCB53",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4SCM7N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4VY11Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak-basligi",
+      "reason": "CV2-05f bulk category correction (headboard): owner-reviewed rules, mapped vitrin",
+      "sourceId": "abo-B07B4W235R",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (vanity-light): owner-reviewed rules, mapped plafonyer",
+      "sourceId": "abo-B07B4W24JT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (tall-lamp): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07B4W24LB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak",
+      "sourceId": "abo-B07B4W2FKR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4W2MFM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4W2MFW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped dolap",
+      "sourceId": "abo-B07B4W2Z9X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (vanity-light): owner-reviewed rules, mapped plafonyer",
+      "sourceId": "abo-B07B4YBVN9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4YC7LD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak-basligi",
+      "reason": "CV2-05f bulk category correction (headboard): owner-reviewed rules, mapped vitrin",
+      "sourceId": "abo-B07B4YC7MT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (tall-lamp): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07B4YHYR2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (vanity-light): owner-reviewed rules, mapped plafonyer",
+      "sourceId": "abo-B07B4YVX5Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (vanity-light): owner-reviewed rules, mapped plafonyer",
+      "sourceId": "abo-B07B4YVXC7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak-basligi",
+      "reason": "CV2-05f bulk category correction (headboard): owner-reviewed rules, mapped vitrin",
+      "sourceId": "abo-B07B4YXRGY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak",
+      "sourceId": "abo-B07B4YXRQ6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak-basligi",
+      "reason": "CV2-05f bulk category correction (headboard): owner-reviewed rules, mapped vitrin",
+      "sourceId": "abo-B07B4YZ66X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4Z2WDQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (vanity-light): owner-reviewed rules, mapped plafonyer",
+      "sourceId": "abo-B07B4Z9C39",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07B4Z9PL9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4ZFC57",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped kutu-sepet",
+      "sourceId": "abo-B07B4ZFC5H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (vanity-light): owner-reviewed rules, mapped plafonyer",
+      "sourceId": "abo-B07B51FDT9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07B51FDV8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped yatak",
+      "sourceId": "abo-B07B51N75G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07B7BDFPR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kitaplik",
+      "reason": "CV2-05f bulk category correction (bookcase-in-desk-or-table): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07B7DL32H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter-pot): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B07B8MTV4L",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "CV2-05f bulk category correction (wall-shelf-board): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B07B8PXSD2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B07B8PXTSF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "CV2-05f bulk category correction (wall-shelf-board): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B07B8VJQG1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "konsol-dresuar",
+      "reason": "CV2-05f bulk category correction (vanity-set-in-bathroom): owner-reviewed rules, mapped lavabo-dolabi",
+      "sourceId": "abo-B07BL5QBY6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BW8MNQZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BW8PZ2P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BW8PZ2S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BW8VJ4N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWJCPP7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWJCSQL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07BWJCZJX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWK58CN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWK59H7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWK59HF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWK7FXW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07BWKFNDK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWLC7ZR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWLGCB5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWLMJCY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWMQQ3J",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWMQQ59",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07BWMSLWY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07CB5GN5S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07D4F6ZKC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07D4F6ZKH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07D4FFWC8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DBCFNH9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07DBDX1P2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07DBG291H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07DBG898M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07DBGXFVF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DBHBB4N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DBHCKHY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DBJ1H18",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DBK7KBY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (armless-accent-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DBLN3VG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07DW16RH2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped kirlent",
+      "sourceId": "abo-B07DYJVQZZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (kids-recliner): owner-reviewed rules, mapped cocuk-mobilyasi",
+      "sourceId": "abo-B07DYV7WN2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tv-unitesi",
+      "reason": "CV2-05f bulk category correction (tv-stand): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07DYV7WNN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed-foreign): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07GFFKVG3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07GFFQZQ1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed-foreign): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07GFG2XYC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07GFRNJ61",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07GFRWJS7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07GFRWK15",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (wardrobe): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07GFRY6WF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sifonyer",
+      "reason": "CV2-05f bulk category correction (dresser): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07GFSJ68G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed-foreign): owner-reviewed rules, mapped dolap",
+      "sourceId": "abo-B07H8SKPW6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (armario-tall): owner-reviewed rules, mapped dolap",
+      "sourceId": "abo-B07H8SM6Q4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped dolap",
+      "sourceId": "abo-B07H8SMDMT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped dolap",
+      "sourceId": "abo-B07H8T39V6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (armario-tall): owner-reviewed rules, mapped dolap",
+      "sourceId": "abo-B07H8VCM68",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HK3HJ15",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HK419DX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HK5CDRQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HK67M71",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HK86WG8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HK86X5V",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HKCRWSY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HKFRV55",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HKGY4F2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07HPC4T72",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07HPDLVLC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07HPDV36G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07HPJ9V3J",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "yatak",
+      "reason": "CV2-05f bulk category correction (bed): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HSF3Y12",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HSGGNF6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tablo",
+      "reason": "CV2-05f bulk category correction (wall-art-in-shelf): owner-reviewed rules, mapped duvar-rafi",
+      "sourceId": "abo-B07HSGP5Q5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (slipcover-armchair): owner-reviewed rules, mapped yemek-masasi",
+      "sourceId": "abo-B07HSKB7M9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07HSLK3GR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HYYCT75",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HYYF5XJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HYYGLZ8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HYYJKMD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ1LZW7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ58Q4G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ58T3Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ5P7N2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ5P7P9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ5ZTYY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ6GJC2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ6HHFF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ6X84B",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ6YX6K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ6ZJFY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ72LZ9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ763CZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ77TM8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ77VP4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ7HP3W",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ7PG2X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ7PG4D",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ7PG56",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ7SN4B",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ7YDCL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ8J1WM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ8LNNS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07HZ9KB5B",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07J2KGCF7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07J2R9Y4W",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07J2W23YZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07J59D8V1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (chaise-sofa): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JD47LW3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tv-unitesi",
+      "reason": "CV2-05f bulk category correction (tv-stand): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07JGPKSBB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (armario-tall): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07JGZP16S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JJ9FB4G",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JJYXVF7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JK89F5M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JK8CL3S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JK8GF1X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJKDKM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJKH4H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJP5N2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJP5N5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJP8MD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJP8V6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJSHMT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JKJSLWM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JKQBXNW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JKSJNJH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JKSL3DB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JKTR8NC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5PLPK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5PNHT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5PPBP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5PRR1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5PRR9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5PZ1S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JL5Q123",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLGC56Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLGC7YC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLGCKJJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLSP8VB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLSSW6K",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLSSWM6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLZC567",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLZJ93B",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JLZJ9JM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JM1QSL6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JPDHN5P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPG7K3N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPG7R7X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPG7SGJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPGP3X3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPGP3XN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPGP464",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JPGPBL2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQ47NHZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQ4L86P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQ4N7G6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQ4Q9S1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQMLQ21",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQMLQ2C",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQMLVF8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQN788X",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8DV8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8DVX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8F3M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8L6Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8LKS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8PQ2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8PSC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8S3L",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8SD3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX8WF3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQX9FRC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQXBRQ8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQYHQ9D",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQYJ1QD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQZ7ZFJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQZ7ZGW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQZM7KK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQZM7N6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JQZMSF1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JR1Y6BW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07JVNBJTB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07JX8K4W4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY3BQNG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY3DBQ7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY3LJCN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY3QG6M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY4GZW8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY4GZZ4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY4H14B",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY4HM6P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kirlent",
+      "reason": "CV2-05f bulk category correction (pillow): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07JY4HM7S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07K4YTVKW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07K4YXTZH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07K4ZCQC3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "lambader",
+      "reason": "CV2-05f bulk category correction (floor-lamp-by-name): owner-reviewed rules, mapped masa-lambasi",
+      "sourceId": "abo-B07K54LSM8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "dolap",
+      "reason": "CV2-05f bulk category correction (storage-cabinet-in-ayna): owner-reviewed rules, mapped ayna",
+      "sourceId": "abo-B07K7K4CRV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07M6PHS9P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07M7MMS6W",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07MBFCRD8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07MF1S4YM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07MJJWXFG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07MJJX2XW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07ML7P8XS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07P5LKZL4",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07P5LM3KH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07P5LM53Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P5LN1YJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P5LN39V",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P5LN3D6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tv-unitesi",
+      "reason": "CV2-05f bulk category correction (tv-stand): owner-reviewed rules, mapped konsol-dresuar",
+      "sourceId": "abo-B07P6QB29Y",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P7NVH69",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P8STB37",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P8STB67",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P8STD74",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07P9Y5SDP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07PBZ3VCM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07PBZ9CLJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07PBZBF73",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QBMQCK7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QBMQCP1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QBMQFPL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QBMQH3V",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QBMQH47",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QBMQMN3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kitaplik",
+      "reason": "CV2-05f bulk category correction (bookcase-in-desk-or-table): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07QC85X9C",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QCMB5YK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QCMB7J1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QCMB7LV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "puf",
+      "reason": "CV2-05f bulk category correction (ottoman-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QCMB9K6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QCMBNF1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07QD5FXRZ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QDL488Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07QDNRFKJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kitaplik",
+      "reason": "CV2-05f bulk category correction (bookcase-in-desk-or-table): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07QF9X1LH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kitaplik",
+      "reason": "CV2-05f bulk category correction (bookcase-in-desk-or-table): owner-reviewed rules, mapped calisma-masasi",
+      "sourceId": "abo-B07QF9Y9D1",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QFP4SZF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QFP4T15",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QFP4ZRG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QFP4ZSV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QFP52JM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QFRSC43",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07QFRSJFK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07QGDQ1RF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QGSZ4LN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QGSZD1Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QHYD2KF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QHYDDLP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QHYF1L3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07QJ23JZG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07QJKWBZV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QJWXMST",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QJX1JYR",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QJXN6WJ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07QJXW4VD",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "moduler-kanepe",
+      "reason": "CV2-05f bulk category correction (sectional): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QQ7Y4R9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QR6TB92",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (wardrobe): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B07QTKCH2J",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kitaplik",
+      "reason": "CV2-05f bulk category correction (bookcase-in-desk-or-table): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07QTS7BWK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07QVSSY5P",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "gardirop",
+      "reason": "CV2-05f bulk category correction (wardrobe): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B07QZ77FGN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (one-seater-sofa): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07RF88QZ8",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (one-seater-sofa): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07RG6ZCZ5",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (one-seater-sofa): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07RHB221M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (one-seater-sofa): owner-reviewed rules, mapped kanepe",
+      "sourceId": "abo-B07RJFG9Q2",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "ayakkabilik-portmanto",
+      "reason": "CV2-05f bulk category correction (shoe-cabinet): owner-reviewed rules, mapped sehpa",
+      "sourceId": "abo-B07RMYYSYT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (kids-recliner): owner-reviewed rules, mapped cocuk-mobilyasi",
+      "sourceId": "abo-B07TJWWPJS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07TTHGW2H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07TWLVLCY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B07TZRKLXL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07VMLF9LG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (footrest-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07VMLFY9W",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (footrest-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B07VSTPCNF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07Y31Y4KP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07Y3254F9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07Y32Z4LS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07Y33F9KX",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07Y33KVDM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07YBH2SR3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07YBHB9RL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07YBHC89M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B07YBHKL7J",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07ZVLRCSG",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter-pot): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07ZVLSZTV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07ZVM6QMT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter-pot): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07ZVM8FJH",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "bitki",
+      "reason": "CV2-05f bulk category correction (planter): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B07ZVMQ9B9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0814S4Q4Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0814SPW1L",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0814SVJ1H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0814T6G5M",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0814T7XJT",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "cocuk-mobilyasi",
+      "reason": "CV2-05f bulk category correction (kids-chair): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B0814TQX2N",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "avize-sarkit",
+      "reason": "CV2-05f bulk category correction (pendant-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JH9VVL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHBD9S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "plafonyer",
+      "reason": "CV2-05f bulk category correction (outdoor-ceiling-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHGQYP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "avize-sarkit",
+      "reason": "CV2-05f bulk category correction (pendant-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHH2VF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHP3YC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHRRLW",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "avize-sarkit",
+      "reason": "CV2-05f bulk category correction (pendant-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHTTL9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "avize-sarkit",
+      "reason": "CV2-05f bulk category correction (pendant-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B082JHXMHL",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B082L7ZMZP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B082L87546",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QCHXNK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QCSFK7",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "kanepe",
+      "reason": "CV2-05f bulk category correction (sofa-in-puf): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QD9LQM",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QD9P8H",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QDDJV9",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QDKRCP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (wide-lounge-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082QDSXL6",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VLYCRC",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VM23MF",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VM767S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VM9F98",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VML3Q3",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VMMBJY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B082VMTPJY",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B0831X7B8V",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-sandalye): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B0831Y1G6Y",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853P1X94",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853P1XBK",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853P738S",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853P7JVP",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853PFDPN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853PKBRV",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-aplik",
+      "reason": "CV2-05f bulk category correction (outdoor-wall-light): owner-reviewed rules, mapped bahce-mobilyasi",
+      "sourceId": "abo-B0853PP3GQ",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B08568W12Z",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "sandalye",
+      "reason": "CV2-05f bulk category correction (side-chair): owner-reviewed rules, mapped koltuk",
+      "sourceId": "abo-B08568W891",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B0857JWWWS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "tabure",
+      "reason": "CV2-05f bulk category correction (stool-in-chair): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B0857JZKYB",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B085FH4N3Y",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B085FHFFVN",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "koltuk",
+      "reason": "CV2-05f bulk category correction (armchair-in-puf-or-sofa): owner-reviewed rules, mapped puf",
+      "sourceId": "abo-B085FHGH3V",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "calisma-masasi",
+      "reason": "CV2-05f bulk category correction (desk-in-office-chairs): owner-reviewed rules, mapped calisma-koltugu",
+      "sourceId": "abo-B088F76ZDS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "CV2-05f bulk category correction (wall-or-corner-shelves): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B088HBRF7Y",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "CV2-05f bulk category correction (wall-or-corner-shelves): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B088HCKN9Q",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "CV2-05f bulk category correction (wall-or-corner-shelves): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B088HCKN9Y",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "duvar-rafi",
+      "reason": "CV2-05f bulk category correction (wall-or-corner-shelves): owner-reviewed rules, mapped kitaplik",
+      "sourceId": "abo-B088HDFTSS",
+      "winner": "a"
+    },
+    {
+      "categorySlug": "hali",
+      "reason": "CV2-05f bulk category correction (override): owner-reviewed rules, mapped sandalye",
+      "sourceId": "abo-B08G1VJ34T",
+      "winner": "a"
+    }
+  ],
+  "revision": "r4-k1-a09-final-plus-05a7-plus-05f-bulk",
+  "schemaVersion": 1
+}

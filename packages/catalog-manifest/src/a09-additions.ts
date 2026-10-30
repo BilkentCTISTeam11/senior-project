@@ -60,16 +60,18 @@ export interface BulkReviewedPins {
  * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.
  */
 export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
-  // CV2-05f2 run 2026-10-29, corrected run (Option A; docs/tasks/catalog/CV2-05f2-server-run.md): policy cv2-05f-policy-v2.json (front screen not blocking, dHash
-  // threshold 2), candidates-v2 (category and mount corrections), sibling_of_seeded and the additions bundle `bundle-v2` built over them (6,793 accepted,
-  // 506 quarantined, 7,299 records). The first run's pins were policy a06d68cb, candidates 0381e2ca, bundle ded67635. The r4 shas stay null until the freeze (05f2d).
-  policySha256: 'dcc6a3483e9570dede886b3af7e9988967626dae1239e4a88afe0b81b85d5d7b',
-  candidatesSha256: '7c84ca47caee8d8db6afc176accb1ba041364b00bd77f5ff9ccfa9d49d8294db',
+  // CV2-05f2 run 2026-10-30, round 2 (docs/tasks/catalog/CV2-05f2-server-run.md): policy cv2-05f-policy-v3.json (kirlent caps widened), candidates-v3 (category rules v2, 545 category
+  // changes, the Dalton family detachment), sibling_of_seeded (unchanged), the amended families file, the reviewed public names and the additions bundle `bundle-v3` over them (6,840 accepted,
+  // 459 quarantined, 7,299 records). Earlier pins: bundle-v2 03fbd6d3 (policy dcc6a348, candidates 7c84ca47), bundle-v1 ded67635. The r4 shas stay null until the freeze (05f2d).
+  policySha256: '974ce569e9d13931bc51afa2f070efb39b3624a3fd726272d13ded4decb09cbb',
+  candidatesSha256: '5264511dd38b378d3124cf95acda4d25a73336d5288705287cbf5e9708011793',
   siblingOfSeededSha256: '3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef',
-  additionsManifestSha256: '03fbd6d341587a6a756ee44cdccc133d98f7e576deeda936513c806a828fcd56',
+  additionsManifestSha256: '6a3f7b8271d91c06d458f568015ec284b8a388b83bb037ae1e6bfe54c08f8958',
   candidateCount: 7299,
   selectionR4BulkSha256: null,
   selectionR4FamiliesSha256: null,
+  familiesSha256: 'bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c',
+  publicNameOverridesSha256: '6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115',
 });
 
 /** Additions bundle plus the pinned side file; `pins` defaults to `BULK_REVIEWED_PINS`. */

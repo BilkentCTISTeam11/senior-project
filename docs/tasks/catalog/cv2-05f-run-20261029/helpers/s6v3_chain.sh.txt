@@ -1,0 +1,11 @@
+#!/bin/bash
+S6="$HOME/catalog-assets/cv2-05f-incoming-v1/s6v3.sh"; L="$HOME/catalog-assets/cv2-05f-20261029/logs"
+for ph in checks descriptors inspect dryrun; do
+  date -u +"%T start $ph"
+  bash "$S6" "$ph" > "$L/s6v3-$ph.out" 2>&1
+  tail -n 12 "$L/s6v3-$ph.out" | cut -c1-300
+  if grep -q -E "^(STOP|HIT)" "$L/s6v3-$ph.out" || ! grep -q "_DONE" "$L/s6v3-$ph.out"; then echo "CHAIN_STOPPED at $ph"; exit 1; fi
+  if [ "$ph" = checks ] && ! grep -q "6.2 clean" "$L/s6v3-$ph.out"; then echo "CHAIN_STOPPED at checks (not clean)"; exit 1; fi
+  if [ "$ph" = descriptors ] && ! grep -q "^a09-descriptors exit 0" "$L/s6v3-$ph.out"; then echo "CHAIN_STOPPED descriptors exit"; exit 1; fi
+done
+echo CHAIN_DONE

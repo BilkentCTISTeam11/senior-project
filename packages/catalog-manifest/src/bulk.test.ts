@@ -1086,8 +1086,8 @@ describe('CV2-05f reviewed family detachment and public-name override', () => {
       expect(publicName).toBe('Dalton Performance Fabric Sofa, Charcoal');
       expect(hasBrandToken(publicName)).toBe(false);
     }
-    // not pinned in the compiled constants yet: the sha is filled in with the bundle-v3 pins (CV2-05f2)
-    expect(BULK_REVIEWED_PINS.publicNameOverridesSha256 ?? null).toBeNull();
+    // compiled into the bulk pins together with the bundle-v3 values (CV2-05f2, 2026-10-30)
+    expect(BULK_REVIEWED_PINS.publicNameOverridesSha256).toBe(sha256(bytes));
   });
   it('the adapter applies an override only to a bulk record, keeps the source title and refuses unknown ids and brand tokens', () => {
     const overrideFor = (sourceId: string, publicName: string) => ({
