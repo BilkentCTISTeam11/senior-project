@@ -1,0 +1,274 @@
+import { CONFIG_PAYLOAD_VERSION } from '@keyif/scene-schema';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { hashPassword } from '../src/auth/password';
+import { AppConfigService } from '../src/config/app-config.service';
+import { ConfigLinesService } from '../src/config-lines/config-lines.service';
+import { PLATFORM_LINE_OWNER } from '../src/config-lines/platform-owner';
+import { main, seedInContext } from '../src/config-lines/seed/cli';
+import { loadRenodaStandardLine, type SeedLineData } from '../src/config-lines/seed/line-data';
+import { stableJson, type LineSeedOptions } from '../src/config-lines/seed/line-seed';
+import { type AdminRole } from '../src/generated/prisma/client';
+import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_ROOM, perfTemplates, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
+import { bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
+import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
+
+/**
+ * CV3-02c: the Renoda standard line seed (`config-line:seed`) and the 02b performance design, on `keyif_cv3_e2e` only
+ * (the suite refuses any other database). The seed runs in its own Nest application context, in process, as the e2e
+ * super admin (its audit rows go with that account at teardown). The platform owner is a singleton, so the suite removes
+ * the platform owner rows (and with them the seeded line) before and after it runs.
+ */
+describe('CV3-02c config-line seed', () => {
+  const DATABASE = 'keyif_cv3_e2e';
+  const api = '/api/v1';
+  const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
+  const emails: string[] = [];
+  const data = loadRenodaStandardLine();
+  let t: TestApp;
+  let flagOn = false;
+
+  const run = async (options: Partial<LineSeedOptions> = {}, lineData: SeedLineData = data) => {
+    const lines: string[] = [];
+    const result = await seedInContext({ actorEmail: E2E_ADMIN_EMAIL, expectDatabase: DATABASE, apply: false, activate: false, ...options }, (l) => lines.push(l), lineData);
+    return { ...result, lines };
+  };
+  const ops = (writes: { op: string }[]) => writes.map((w) => w.op);
+
+  async function purgePlatformOwner(): Promise<void> {
+    const vendorIds = [...new Set([PLATFORM_LINE_OWNER.vendorId, ...(await t.prisma.platformVendor.findMany()).map((p) => p.vendorId)])];
+    await t.prisma.product.deleteMany({ where: { vendorId: { in: vendorIds } } });
+    await t.prisma.configLine.deleteMany({ where: { ownerVendorId: { in: vendorIds } } });
+    await t.prisma.platformVendor.deleteMany({ where: { vendorId: { in: vendorIds } } });
+    await t.prisma.user.deleteMany({ where: { OR: [{ id: PLATFORM_LINE_OWNER.userId }, { vendorProfile: { id: { in: vendorIds } } }] } });
+  }
+
+  /** Everything a seed run may write, as one comparable value. */
+  async function snapshot() {
+    const [lines, templates, revisions, owners, audit] = await Promise.all([
+      t.prisma.configLine.findMany({ orderBy: { id: 'asc' }, select: { id: true, slug: true, status: true, contentVersion: true, options: true, carcassDefaults: true } }),
+      t.prisma.productConfigTemplate.findMany({ orderBy: { productId: 'asc' }, select: { productId: true, seedKey: true, currentRev: true, product: { select: { width: true, contentVersion: true } } } }),
+      t.prisma.productConfigTemplateRev.count(),
+      t.prisma.platformVendor.count(),
+      t.prisma.adminAuditLog.count({ where: { actorId: (await actor()).id } }),
+    ]);
+    return JSON.stringify({ lines, templates, revisions, owners, audit });
+  }
+
+  async function staff(role: AdminRole, extra: { memberStatus?: 'DISABLED'; suspended?: boolean } = {}) {
+    const email = `${unique(`cv3c-${role.toLowerCase()}`)}@test.local`;
+    emails.push(email);
+    const user = await t.prisma.user.create({
+      data: { email, name: `CV3c ${role}`, role: 'ADMIN', emailVerified: true, passwordHash: await hashPassword('password123'), ...(extra.suspended ? { status: 'SUSPENDED' } : {}) },
+    });
+    await t.prisma.adminMember.create({ data: { userId: user.id, role, ...(extra.memberStatus ? { status: extra.memberStatus, disabledAt: new Date() } : {}) } });
+    return email;
+  }
+
+  const actor = async () => {
+    const u = await t.prisma.user.findUniqueOrThrow({ where: { email: E2E_ADMIN_EMAIL } });
+    return { id: u.id, email: u.email, role: u.role, adminRole: 'SUPER_ADMIN' as const };
+  };
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const db = (await t.prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`)[0]?.db;
+    if (db !== DATABASE) throw new Error(`This suite runs on ${DATABASE} only (connected to ${db})`);
+    const config = t.app.get(AppConfigService);
+    const get = config.get.bind(config);
+    (config as { get: typeof config.get }).get = ((key) => (key === 'CUSTOM_FURNITURE_ENABLED' ? flagOn : get(key))) as typeof config.get;
+    await purgePlatformOwner();
+    await t.prisma.user.deleteMany({ where: { email: PERF_EMAIL } });
+  });
+
+  afterAll(async () => {
+    if (!t) return;
+    try {
+      await purgePlatformOwner();
+      await t.prisma.user.deleteMany({ where: { email: { in: [...emails, PERF_EMAIL] } } });
+    } finally {
+      await t.close();
+    }
+  });
+
+  describe('refusals before any write', () => {
+    it('refuses a database other than --expect-database, and the CLI needs both required flags', async () => {
+      const before = await snapshot();
+      await expect(run({ expectDatabase: 'keyif_cv3', apply: true })).rejects.toThrow(`Connected to database "${DATABASE}", expected "keyif_cv3"; nothing was written`);
+      expect(await main(['--actor-email', E2E_ADMIN_EMAIL, '--expect-database', 'keyif_cv3', '--apply'])).toBe(1);
+      expect(await main(['--actor-email', E2E_ADMIN_EMAIL, '--apply'])).toBe(2);
+      expect(await snapshot()).toBe(before);
+    });
+
+    it('requires an active ADMIN that may author the catalogue', async () => {
+      const before = await snapshot();
+      const user = await registerUser(t);
+      emails.push(user.email);
+      const cases: [string, RegExp][] = [
+        [`nobody-${unique('x')}@test.local`, /--actor-email is not an admin account/],
+        [user.email, /--actor-email is not an admin account/],
+        [await staff('SUPER_ADMIN', { memberStatus: 'DISABLED' }), /the admin membership is not active/],
+        [await staff('SUPER_ADMIN', { suspended: true }), /the admin account is deleted or suspended/],
+        [await staff('CONTENT_EDITOR'), /role CONTENT_EDITOR may not author the catalogue/],
+        [await staff('ANALYST'), /role ANALYST may not author the catalogue/],
+      ];
+      for (const [actorEmail, message] of cases) await expect(run({ actorEmail, apply: true })).rejects.toThrow(message);
+      // A catalogue role may (dry run: nothing written).
+      expect((await run({ actorEmail: await staff('VENDOR_OPS') })).applied).toBe(false);
+      expect(await snapshot()).toBe(before);
+    });
+
+    it('fails the preconditions when an appliance category is missing', async () => {
+      const before = await snapshot();
+      const missing = structuredClone(data);
+      missing.templates[3]!.rawPayload.slots![0]!.acceptsCategorySlugs = ['cv3c-yok'];
+      await expect(run({ apply: true }, missing)).rejects.toThrow(/Preconditions failed; nothing was written:\n {2}- category: appliance category "cv3c-yok" is missing/);
+      expect(await snapshot()).toBe(before);
+    });
+  });
+
+  describe('dry run, apply, re-run, payload change', () => {
+    let lineId: string;
+
+    it('a dry run plans one line and 17 templates and writes nothing', async () => {
+      const before = await snapshot();
+      const dry = await run({ activate: true });
+      expect(dry.applied).toBe(false);
+      expect(ops(dry.plan.writes)).toEqual(['line.create', ...Array(17).fill('template.create'), 'line.activate']);
+      expect(dry.lines.at(-1)).toBe('dry run: 19 writes planned, nothing written (pass --apply)');
+      expect(await snapshot()).toBe(before);
+    });
+
+    it('apply creates the line and its 17 templates once, through the service', async () => {
+      // Other suites' audit rows of the same e2e admin stay until the global teardown: count only this run's.
+      const since = new Date();
+      const done = await run({ apply: true, activate: true });
+      expect(done.applied).toBe(true);
+      lineId = done.lineId!;
+      const line = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId }, include: { templates: { include: { product: true, currentRevision: true } } } });
+      expect(line).toMatchObject({ slug: 'renoda-standart', name: 'Renoda Standart', kind: 'KITCHEN', status: 'ACTIVE', ownerKind: 'PLATFORM', ownerVendorId: PLATFORM_LINE_OWNER.vendorId });
+      expect(stableJson(line.carcassDefaults)).toBe(stableJson(data.line.carcassDefaults));
+      expect(line.templates.map((tp) => tp.seedKey).sort()).toEqual(data.templates.map((tp) => tp.seedKey).sort());
+      const firin = await t.prisma.category.findUniqueOrThrow({ where: { slug: 'firin' } });
+      for (const tp of line.templates) {
+        const d = data.templates.find((x) => x.seedKey === tp.seedKey)!;
+        expect(tp).toMatchObject({ moduleType: d.moduleType, currentRev: 1, currentRevision: { payloadVersion: CONFIG_PAYLOAD_VERSION } });
+        expect(tp.product).toMatchObject({ name: d.name, width: d.width, height: d.height, depth: d.depth, sku: null, status: 'ACTIVE', price: expect.anything() });
+        expect(tp.product.moderatedVersion).toBe(tp.product.contentVersion);
+      }
+      expect((line.templates.find((tp) => tp.seedKey === 'firin-alti')!.currentRevision.payload as { slots: unknown[] }).slots).toEqual([
+        { key: 'firin', kind: 'OVEN_UNDER', acceptsCategoryIds: [firin.id] },
+      ]);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(17);
+      const audit = await t.prisma.adminAuditLog.groupBy({ by: ['action'], where: { actorId: (await actor()).id, action: { startsWith: 'config.' }, createdAt: { gte: since } }, _count: true });
+      expect(Object.fromEntries(audit.map((a) => [a.action, a._count]))).toEqual({
+        'config.platform_owner.create': 1, 'config.line.create': 1, 'config.template.create': 17, 'config.line.update': 1,
+      });
+      // The editor's read serves the line with its carcass (flag-independent).
+      const options = await t.http().get(`${api}/config-lines/${lineId}/options`).set(bearer((await registerUser(t)).accessToken)).expect(200);
+      expect(options.body.carcassDefaults).toEqual(data.line.carcassDefaults);
+    });
+
+    it('a re-run is a no-op', async () => {
+      const before = await snapshot();
+      const again = await run({ apply: true, activate: true });
+      expect(again.plan.writes).toEqual([]);
+      expect(again.applied).toBe(false);
+      expect(again.lines.at(-1)).toBe('nothing to do');
+      expect(await snapshot()).toBe(before);
+    });
+
+    it('a changed current payload (and size) gets exactly one revision back to the data', async () => {
+      const lines = t.app.get(ConfigLinesService);
+      const alt = await t.prisma.productConfigTemplate.findUniqueOrThrow({ where: { lineId_seedKey: { lineId, seedKey: 'alt-dolap' } }, include: { currentRevision: true } });
+      const original = alt.currentRevision.payload as { options: Record<string, unknown> };
+      const edited = { ...original, options: { ...original.options, shelves: { values: [0, 1, 2], default: 2 } } };
+      await lines.createRevision(alt.productId, { baseRev: 1, payload: edited, width: 0.8 }, await actor());
+      const before = await snapshot();
+
+      const dry = await run();
+      expect(dry.plan.writes).toEqual([{ op: 'template.revise', seedKey: 'alt-dolap', productId: alt.productId, baseRev: 2, changes: ['payload', 'size'] }]);
+      expect(await snapshot()).toBe(before);
+
+      await run({ apply: true });
+      const after = await t.prisma.productConfigTemplate.findUniqueOrThrow({ where: { productId: alt.productId }, include: { currentRevision: true, product: true } });
+      expect(after.currentRev).toBe(3);
+      expect(stableJson(after.currentRevision.payload)).toBe(stableJson(original));
+      expect(after.product.width).toBe(0.6);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { productId: alt.productId } })).toBe(3);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(19);
+      expect((await run({ apply: true })).plan.writes).toEqual([]);
+    });
+
+    it('keeps admin edits to the line: an extra option and edited labels are notes, never writes', async () => {
+      const lines = t.app.get(ConfigLinesService);
+      const line = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId } });
+      const options = structuredClone(line.options) as { frontFinish: { id: string; labelTr: string }[] };
+      options.frontFinish[0]!.labelTr = 'Mat beyaz (admin)';
+      options.frontFinish.push({ id: 'cv3c-extra', labelTr: 'Ek', labelEn: 'Extra' } as never);
+      await lines.updateLine(lineId, { contentVersion: line.contentVersion, options }, await actor());
+      const before = await snapshot();
+      const again = await run({ apply: true, activate: true });
+      expect(again.plan.writes).toEqual([]);
+      expect(again.plan.notes).toEqual([
+        "option frontFinish.white-matt: labels differ from the data; the line's labels kept",
+        'option frontFinish.cv3c-extra: not in the data; kept',
+      ]);
+      expect(await snapshot()).toBe(before);
+    });
+  });
+
+  describe('concurrency and the perf design', () => {
+    it('two concurrent runs create the line and its templates exactly once', async () => {
+      await purgePlatformOwner();
+      const results = await Promise.all([run({ apply: true, activate: true }), run({ apply: true, activate: true })]);
+      expect(results.map((r) => r.plan.writes.length).sort((a, b) => a - b)).toEqual([0, 19]);
+      expect(new Set(results.map((r) => r.lineId)).size).toBe(1);
+      expect(await t.prisma.configLine.count({ where: { slug: 'renoda-standart' } })).toBe(1);
+      expect(await t.prisma.productConfigTemplate.count({ where: { line: { slug: 'renoda-standart' } } })).toBe(17);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { line: { slug: 'renoda-standart' } } } } })).toBe(17);
+    });
+
+    it('the 25-module U kitchen passes the server check with CUSTOM_FURNITURE_ENABLED on', async () => {
+      const user = await registerUser(t);
+      emails.push(user.email);
+      const as = bearer(user.accessToken);
+      const roomId = (await t.http().post(`${api}/rooms/rect`).set(as).send(PERF_ROOM).expect(201)).body.id as string;
+      const designId = (await t.http().post(`${api}/designs`).set(as).send({ roomId, name: PERF_DESIGN_NAME }).expect(201)).body.id as string;
+      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma));
+      expect(scene.items).toHaveLength(25);
+      expect(scene.items.filter((i) => i.anchor === 'WALL')).toHaveLength(8);
+      expect(scene.items.filter((i) => i.anchor === 'WALL').every((i) => i.position.y === 1.45)).toBe(true);
+      expect(scene.kitchenRuns ?? []).toEqual([]);
+      expect(new Set(scene.items.map((i) => i.productId)).size).toBe(17);
+
+      flagOn = false;
+      expect((await t.http().post(`${api}/designs/${designId}/check`).set(as).set(CV3).send({ scene }).expect(422)).body.code).toBe('FEATURE_DISABLED');
+      flagOn = true;
+      try {
+        const checked = await t.http().post(`${api}/designs/${designId}/check`).set(as).set(CV3).send({ scene });
+        expect(checked.status, JSON.stringify(checked.body)).toBe(201);
+        expect(checked.body.validation.issues).toEqual([]);
+        expect(checked.body.validation.ok).toBe(true);
+      } finally {
+        flagOn = false;
+      }
+    });
+
+    it('the dev seed creates the perf design once and finds it again by name', async () => {
+      const services = devKitchenServices();
+      try {
+        const log: string[] = [];
+        const first = await seedPerfKitchen(services, (l) => log.push(l));
+        const second = await seedPerfKitchen(services, (l) => log.push(l));
+        expect(second.designId).toBe(first.designId);
+        expect(log.filter((l) => l.startsWith('perf design check:'))).toEqual(['perf design check: ok=true, 0 issues (0 BLOCK)', 'perf design check: ok=true, 0 issues (0 BLOCK)']);
+        expect(log.at(-1)).toMatch(/^perf design: .+ unchanged \(version 2\)$/);
+        const design = await t.prisma.design.findUniqueOrThrow({ where: { id: first.designId }, include: { user: true } });
+        expect(design).toMatchObject({ name: PERF_DESIGN_NAME, itemCount: 25, user: { email: PERF_EMAIL, role: 'END_USER' } });
+        expect(await t.prisma.design.count({ where: { user: { email: PERF_EMAIL } } })).toBe(1);
+      } finally {
+        await services.prisma.$disconnect();
+      }
+    });
+  });
+});
