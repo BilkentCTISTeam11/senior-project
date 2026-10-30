@@ -124,8 +124,21 @@ function centre(mod: PerfModule): { x: number; z: number } {
   }
 }
 
+/**
+ * CV3-02b review 3c: one ceiling lamp over the middle of the room, so the gate is judged under a realistic interior
+ * light (the shell blocks the sun; without a lamp every cabinet face is lit by the hemisphere fill alone). A seeded
+ * pendant, on by default (no `lighting.fixtures` entry), its top at the ceiling. Absent from a database without the
+ * dev catalogue: the design is then the 25 modules alone.
+ */
+export const PERF_LAMP_SLUG = 'ay-isigi-sarkit';
+export interface PerfLamp {
+  productId: string;
+  assetVersion: number;
+  height: number;
+}
+
 /** The design's scene for `roomId`: every module a valid config of its seeded template at its envelope size. */
-export function buildPerfKitchenScene(roomId: string, templates: ReadonlyMap<string, PerfTemplate>): SceneDocument {
+export function buildPerfKitchenScene(roomId: string, templates: ReadonlyMap<string, PerfTemplate>, lamp?: PerfLamp | null): SceneDocument {
   const items: PlacedItem[] = PERF_MODULES.map((mod, i) => {
     const t = templates.get(mod.seedKey);
     if (!t) throw new Error(`perf kitchen: template "${mod.seedKey}" is not seeded`);
@@ -148,7 +161,27 @@ export function buildPerfKitchenScene(roomId: string, templates: ReadonlyMap<str
       config: { templateRev: t.currentRev, width: m(mod.width), height, depth: m(mod.depth), options: mod.options ?? {}, ...finishes },
     };
   });
+  if (lamp)
+    items.push({
+      id: 'perf-lamp',
+      productId: lamp.productId,
+      variantId: null,
+      assetVersion: lamp.assetVersion,
+      position: { x: PERF_ROOM.width / 2, y: m(PERF_ROOM.ceilingHeight * 1000 - lamp.height * 1000), z: PERF_ROOM.depth / 2 },
+      rotationY: 0,
+      anchor: 'CEILING',
+      origin: 'MANUAL',
+    });
   return SceneDocumentSchema.parse({ ...emptyScene(roomId), items });
+}
+
+/** The seeded perf lamp (an ACTIVE ceiling pendant with a current asset), or null when this database has none. */
+export async function perfLamp(prisma: PrismaService): Promise<PerfLamp | null> {
+  const product = await prisma.product.findFirst({
+    where: { slug: PERF_LAMP_SLUG, status: 'ACTIVE', deletedAt: null, anchorType: 'CEILING' },
+    select: { id: true, height: true, assets: { where: { isCurrent: true }, select: { version: true }, take: 1 } },
+  });
+  return product ? { productId: product.id, assetVersion: product.assets[0]?.version ?? 1, height: Number(product.height) } : null;
 }
 
 /** The seeded templates of the line, by seed key (current revision and finish kinds). */
@@ -243,7 +276,9 @@ export async function seedPerfKitchen(
     (await prisma.design.findFirst({ where: { userId: user.id, roomId: room.id, name: PERF_DESIGN_NAME, deletedAt: null }, select: { id: true } })) ??
     (await designs.create(user.id, room.id, PERF_DESIGN_NAME));
 
-  const scene = buildPerfKitchenScene(room.id, await perfTemplates(prisma));
+  const lamp = await perfLamp(prisma);
+  log(`perf lamp: ${lamp ? `${PERF_LAMP_SLUG} over the room centre` : `none (${PERF_LAMP_SLUG} is not seeded here)`}`);
+  const scene = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp);
   const stored = await prisma.design.findUniqueOrThrow({ where: { id: design.id }, select: { scene: true, version: true } });
   const { validation } = await designs.check(user.id, design.id, scene, CAPABILITIES);
   const blocks = validation.issues.filter((i) => i.severity === 'BLOCK');
@@ -257,7 +292,7 @@ export async function seedPerfKitchen(
       where: { id: design.id },
       data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: scene.items.length, version: { increment: 1 } },
     });
-    log(`perf design: ${design.id} written (${scene.items.length} modules, room ${room.id})`);
+    log(`perf design: ${design.id} written (${scene.items.length} items, room ${room.id})`);
   }
   return { designId: design.id, userEmail: PERF_EMAIL };
 }

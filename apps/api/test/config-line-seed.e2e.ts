@@ -9,7 +9,7 @@ import { main, seedInContext } from '../src/config-lines/seed/cli';
 import { loadRenodaStandardLine, type SeedLineData } from '../src/config-lines/seed/line-data';
 import { runLineSeed, stableJson, type LineSeedOptions } from '../src/config-lines/seed/line-seed';
 import { type AdminRole } from '../src/generated/prisma/client';
-import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_ROOM, perfTemplates, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
+import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_LAMP_SLUG, PERF_ROOM, perfLamp, perfTemplates, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
 import { bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
 
@@ -338,18 +338,22 @@ describe('CV3-02c config-line seed', () => {
       expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { line: { slug: 'renoda-standart' } } } } })).toBe(17);
     });
 
-    it('the 25-module U kitchen passes the server check with CUSTOM_FURNITURE_ENABLED on', async () => {
+    it('the 25-module U kitchen with its ceiling lamp passes the server check with CUSTOM_FURNITURE_ENABLED on', async () => {
       const user = await registerUser(t);
       emails.push(user.email);
       const as = bearer(user.accessToken);
       const roomId = (await t.http().post(`${api}/rooms/rect`).set(as).send(PERF_ROOM).expect(201)).body.id as string;
       const designId = (await t.http().post(`${api}/designs`).set(as).send({ roomId, name: PERF_DESIGN_NAME }).expect(201)).body.id as string;
-      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma));
-      expect(scene.items).toHaveLength(25);
+      const lamp = await perfLamp(t.prisma);
+      expect(lamp, `${PERF_LAMP_SLUG} seeded`).not.toBeNull();
+      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma), lamp);
+      expect(scene.items).toHaveLength(26);
+      expect(scene.items.filter((i) => i.anchor === 'CEILING').map((i) => i.productId)).toEqual([lamp!.productId]);
+      expect(scene.items.filter((i) => i.config)).toHaveLength(25);
       expect(scene.items.filter((i) => i.anchor === 'WALL')).toHaveLength(8);
       expect(scene.items.filter((i) => i.anchor === 'WALL').every((i) => i.position.y === 1.45)).toBe(true);
       expect(scene.kitchenRuns ?? []).toEqual([]);
-      expect(new Set(scene.items.map((i) => i.productId)).size).toBe(17);
+      expect(new Set(scene.items.filter((i) => i.config).map((i) => i.productId)).size).toBe(17);
 
       flagOn = false;
       expect((await t.http().post(`${api}/designs/${designId}/check`).set(as).set(CV3).send({ scene }).expect(422)).body.code).toBe('FEATURE_DISABLED');
@@ -374,7 +378,7 @@ describe('CV3-02c config-line seed', () => {
         expect(log.filter((l) => l.startsWith('perf design check:'))).toEqual(['perf design check: ok=true, 0 issues (0 BLOCK)', 'perf design check: ok=true, 0 issues (0 BLOCK)']);
         expect(log.at(-1)).toMatch(/^perf design: .+ unchanged \(version 2\)$/);
         const design = await t.prisma.design.findUniqueOrThrow({ where: { id: first.designId }, include: { user: true } });
-        expect(design).toMatchObject({ name: PERF_DESIGN_NAME, itemCount: 25, user: { email: PERF_EMAIL, role: 'END_USER' } });
+        expect(design).toMatchObject({ name: PERF_DESIGN_NAME, itemCount: 26, user: { email: PERF_EMAIL, role: 'END_USER' } });
         expect(await t.prisma.design.count({ where: { user: { email: PERF_EMAIL } } })).toBe(1);
       } finally {
         await services.prisma.$disconnect();
