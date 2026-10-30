@@ -149,7 +149,10 @@ export type IssueCode =
   | 'SLOT_HOST_INVALID'
   | 'CORNER_NOT_RECIPROCAL'
   | 'RUN_DUPLICATE_ID'
-  | 'RUN_ITEM_LIMIT';
+  | 'RUN_ITEM_LIMIT'
+  | 'SLOT_DUPLICATE'
+  | 'SLOT_LIMIT'
+  | 'ITEM_DUPLICATE_ID';
 
 export interface PlacementIssue {
   code: IssueCode;

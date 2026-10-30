@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { SceneDocumentSchema, emptyScene, type SceneDocument } from './index';
+import { DESIGN_BODY_LIMIT, SceneDocumentSchema, emptyScene, type SceneDocument } from './index';
 
 /**
- * CV3-01a Part F: the design save body must stay under 90 kB of the API's 100 kB JSON limit in the worst case: a paid
- * plan's 200 placements, 150 captured edits, 60 run-owned modules (~350 B of config each) and 8 runs (~250 B each).
- * Values use full-length ids and unrounded floats, as the editor writes them.
+ * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (`DESIGN_BODY_LIMIT`,
+ * 192 kB; 100 kB everywhere else) in the worst case: a paid plan's 200 placements, 150 captured edits, 60 run-owned
+ * modules (~350 B of config each), 8 runs (~250 B each) and the 60 slotted appliances the slot cap allows. Values use
+ * full-length ids and unrounded floats, as the editor writes them.
  */
-const LIMIT = 90 * 1024;
+const LIMIT = 0.9 * DESIGN_BODY_LIMIT;
 const uuid = (n: number) => `${n.toString(16).padStart(8, '0')}-4b1d-4c2e-8f3a-${n.toString(16).padStart(12, '0')}`;
 const float = (n: number) => n + 0.123456789012345;
 
@@ -31,12 +32,18 @@ function worstCase(): SceneDocument {
     start: float(0), end: float(3), fixedEnd: 'START' as const, corner: { runId: uuid(60_000 + ((i + 1) % 8)), at: 'END' as const },
     plinth: { height: 0.1, recess: 0.05, finish: 'plinth-oak' }, cornice: { height: 0.05, finish: 'cornice-oak' },
   }));
+  // 4 built-ins in each of 15 modules: the scene-wide slot cap (60).
+  const appliances = Array.from({ length: 60 }, (_, i) => ({
+    id: uuid(90_000 + i), productId: uuid(91_000 + i), variantId: uuid(92_000 + i), assetVersion: 2,
+    position: { x: float(i % 7), y: float(0), z: float(1) }, rotationY: float(1), anchor: 'FLOOR' as const,
+    origin: 'MANUAL' as const, slot: { hostItemId: uuid(40_000 + Math.floor(i / 4)), key: `slot-${i % 4}-built-in` },
+  }));
   const edits = Array.from({ length: 150 }, (_, i) => ({
     capturedId: uuid(70_000 + i), hidden: false, colorHex: '#abcdef',
     move: { dx: float(0), dz: float(0), dRotationY: float(0) }, replacedByItemId: uuid(i),
   }));
   return SceneDocumentSchema.parse({
-    ...emptyScene(uuid(99_999)), items: [...placed, ...modules], capturedEdits: edits, kitchenRuns: runs,
+    ...emptyScene(uuid(99_999)), items: [...placed, ...modules, ...appliances], capturedEdits: edits, kitchenRuns: runs,
   });
 }
 
@@ -50,11 +57,9 @@ describe('CV3-01a design save payload', () => {
     expect(JSON.stringify(scene.kitchenRuns![0]).length).toBeGreaterThanOrEqual(250);
   });
 
-  // OPEN (reported to the orchestrator, 2026-10-30): this body measures 126,119 B, over the 100 kB limit itself. The
-  // same scene without CV3 content is 85,211 B and the 8 runs alone bring it to 88,139 B, so 10 modules already pass
-  // 90 kB: lowering the run-item cap cannot fix it, only a reviewed body limit for the design route can. No limit is
-  // changed here. `it.fails` keeps the measurement in the suite; it starts failing (turn it into `it`) once decided.
-  it.fails('stays under 90 kB in the worst case', () => {
+  // Measured 2026-10-30: 126,119 B without the appliances (85,211 B without any CV3 content), so the 100 kB default
+  // could not hold it; the design routes take DESIGN_BODY_LIMIT (orchestrator decision, spec rev 2.2 §8).
+  it('stays under 90 % of the design body limit in the worst case', () => {
     expect(bodyOf(worstCase())).toBeLessThan(LIMIT);
   });
 });

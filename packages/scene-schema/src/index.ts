@@ -291,7 +291,7 @@ export type PlacedItemConfig = z.infer<typeof PlacedItemConfigSchema>;
 
 /** An appliance or sink in a configured host's slot (CV3). */
 export const PlacedItemSlotSchema = z
-  .object({ hostItemId: z.string().min(1), key: ConfigOptionIdSchema })
+  .object({ hostItemId: z.string().min(1).max(64), key: ConfigOptionIdSchema })
   .strict();
 export type PlacedItemSlot = z.infer<typeof PlacedItemSlotSchema>;
 
@@ -489,7 +489,7 @@ const CapturedEditsSchema = z
 /** A run's wall: a room wall by its stable id (CV3-01a Part A) or one face of an interior wall. */
 export const KitchenRunWallRefSchema = z.union([
   z.object({ wallId: z.string().min(1).max(64) }).strict(),
-  z.object({ structureId: z.string().min(1), side: z.enum(['A', 'B']) }).strict(),
+  z.object({ structureId: z.string().min(1).max(64), side: z.enum(['A', 'B']) }).strict(),
 ]);
 export type KitchenRunWallRef = z.infer<typeof KitchenRunWallRefSchema>;
 
@@ -502,7 +502,7 @@ export const KitchenRunSchema = z
     start: z.number().nonnegative(),
     end: z.number().positive(),
     fixedEnd: z.enum(['START', 'END']).default('START'),
-    corner: z.object({ runId: z.string(), at: z.enum(['START', 'END']) }).strict().optional(),
+    corner: z.object({ runId: z.string().min(1).max(64), at: z.enum(['START', 'END']) }).strict().optional(),
     plinth: z
       .object({ height: z.number().min(0.05).max(0.2), recess: z.number().min(0).max(0.1), finish: ConfigOptionIdSchema })
       .strict()
@@ -547,6 +547,12 @@ export const SceneDocumentSchema = z.object({
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });
 export type SceneDocument = z.infer<typeof SceneDocumentSchema>;
+
+/**
+ * CV3-01a Part F: the API accepts a design save or check body up to this many bytes (JSON, exactly `PUT /designs/:id`
+ * and `POST /designs/:id/check`); every other route keeps 100 kB.
+ */
+export const DESIGN_BODY_LIMIT = 192 * 1024;
 
 // ───────────────────────────── helpers ─────────────────────────────
 

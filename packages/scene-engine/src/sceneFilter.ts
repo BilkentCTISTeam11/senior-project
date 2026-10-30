@@ -1,6 +1,7 @@
 /**
  * CV3-01a Part B — removing items from a scene without leaving dangling custom-furniture references: an item goes
- * together with its slot guests, and a kitchen run left without items is dropped. Used where a scene is narrowed
+ * together with its slot guests, a kitchen run left without items is dropped, and so is a corner that joined it.
+ * Lighting references to removed items stay (as with the raw filter before; they are not CV3 content). Used where a scene is narrowed
  * for someone else (the public share shows published products only).
  */
 import type { SceneDocument } from '@keyif/scene-schema';
@@ -19,5 +20,9 @@ export function filterSceneItems<S extends Pick<SceneDocument, 'items' | 'kitche
   }
   if (!scene.kitchenRuns) return { ...scene, items };
   const runs = new Set(items.flatMap((item) => (item.runId !== undefined ? [item.runId] : [])));
-  return { ...scene, items, kitchenRuns: scene.kitchenRuns.filter((run) => runs.has(run.id)) };
+  // A corner that joined a dropped run is removed with it.
+  const kitchenRuns = scene.kitchenRuns
+    .filter((run) => runs.has(run.id))
+    .map((run) => (run.corner && !runs.has(run.corner.runId) ? (({ corner: _corner, ...rest }) => rest)(run) : run));
+  return { ...scene, items, kitchenRuns };
 }

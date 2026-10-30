@@ -9,7 +9,15 @@ import {
   rectangularRoomPolygon,
 } from '@keyif/scene-schema';
 import { summarizeCost, type PricedProduct } from './cost';
-import { changedCustomFurniture, customFurnitureBaselineOf, customFurnitureIssues, placementCount, RUN_ITEM_LIMIT } from './customFurniture';
+import {
+  changedCustomFurniture,
+  customFurnitureBaselineOf,
+  customFurnitureIssues,
+  placementCount,
+  RUN_ITEM_LIMIT,
+  SLOT_GUEST_LIMIT,
+  SLOT_GUESTS_PER_HOST,
+} from './customFurniture';
 import { filterSceneItems } from './sceneFilter';
 import { validateScene, type ProductDims } from './validation';
 
@@ -79,7 +87,8 @@ describe('CV3-01a custom-furniture cross-item rules', () => {
       item('d', { config }), item('d', { config }), item('g2', { slot: { hostItemId: 'd', key: 'b' } }),
     ], [run('r1', { corner: { runId: 'r1', at: 'END' } })]);
     expect(codes(slotted)).toEqual([
-      'CORNER_NOT_RECIPROCAL:BLOCK:r1', 'SLOT_HOST_INVALID:BLOCK:slotted-host', 'SLOT_HOST_INVALID:BLOCK:ambiguous-host',
+      'ITEM_DUPLICATE_ID:BLOCK:', 'CORNER_NOT_RECIPROCAL:BLOCK:r1', 'SLOT_HOST_INVALID:BLOCK:slotted-host',
+      'SLOT_HOST_INVALID:BLOCK:ambiguous-host',
     ]);
   });
 
@@ -102,6 +111,29 @@ describe('CV3-01a custom-furniture cross-item rules', () => {
     expect(result.issues.find((i) => i.code === 'RUN_UNKNOWN')?.severity).toBe('WARNING');
   });
 
+  it('blocks a second guest in one (host, key) and more guests than a host or a scene may hold', () => {
+    const guest = (id: string, host: string, key: string) => item(id, { slot: { hostItemId: host, key } });
+    expect(codes(scene([item('h', { config }), guest('g1', 'h', 'oven'), guest('g2', 'h', 'oven'), guest('g3', 'h', 'sink')]))).toEqual([
+      'SLOT_DUPLICATE:BLOCK:',
+    ]);
+    const full = (n: number) => scene([item('h', { config }), ...Array.from({ length: n }, (_, i) => guest(`g${i}`, 'h', `k${i}`))]);
+    expect(codes(full(SLOT_GUESTS_PER_HOST))).toEqual([]);
+    expect(codes(full(SLOT_GUESTS_PER_HOST + 1))).toEqual(['SLOT_LIMIT:BLOCK:']);
+    // The scene-wide cap: 16 hosts with 4 guests each.
+    const hosts = Array.from({ length: 16 }, (_, h) => item(`h${h}`, { config }));
+    const guests = hosts.flatMap((h) => Array.from({ length: 4 }, (_, k) => guest(`${h.id}g${k}`, h.id, `k${k}`)));
+    expect(guests.length).toBeGreaterThan(SLOT_GUEST_LIMIT);
+    expect(codes(scene([...hosts, ...guests]))).toEqual(['SLOT_LIMIT:BLOCK:']);
+  });
+
+  it('blocks duplicate item ids; stored duplicates stay saveable only while not multiplied', () => {
+    const twice = scene([item('a1'), item('a1')]);
+    expect(codes(twice)).toEqual(['ITEM_DUPLICATE_ID:BLOCK:']);
+    expect(codes(twice, twice)).toEqual(['ITEM_DUPLICATE_ID:WARNING:']);
+    expect(codes(scene([item('a1'), item('a1'), item('a1')]), twice)).toEqual(['ITEM_DUPLICATE_ID:BLOCK:']);
+    expect(codes(scene([item('a2'), item('a2')]), twice)).toEqual(['ITEM_DUPLICATE_ID:BLOCK:']);
+  });
+
   it('legacy scenes have no custom-furniture issue', () => {
     expect(codes(scene([item('a1'), item('a2')]))).toEqual([]);
   });
@@ -122,6 +154,16 @@ describe('CV3-01a filterSceneItems', () => {
     expect(filtered.kitchenRuns?.map((r) => r.id)).toEqual(['r2']);
     expect(SceneDocumentSchema.parse(filtered)).toEqual(filtered);
     expect(customFurnitureIssues(filtered)).toEqual([]);
+  });
+
+  it('removes a corner that joined a dropped run', () => {
+    const cornered = scene(
+      [item('a1', { config, runId: 'r1' }), item('b1', { config, runId: 'r2' })],
+      [run('r1', { corner: { runId: 'r2', at: 'END' } }), run('r2', { corner: { runId: 'r1', at: 'START' } })],
+    );
+    const filtered = filterSceneItems(cornered, (i) => i.id !== 'b1');
+    expect(filtered.kitchenRuns).toEqual([run('r1')]);
+    expect(filterSceneItems(cornered, () => true).kitchenRuns).toEqual(cornered.kitchenRuns);
   });
 
   it('keeps everything that is kept, and a scene without runs keeps its shape', () => {
@@ -150,6 +192,24 @@ describe('CV3-01a placementCount (§9: one kitchen run = one placement)', () => 
   it('counts an empty run, and a run named only by an item', () => {
     expect(placementCount(scene([], [run('r1')]))).toBe(1);
     expect(placementCount(scene([item('m', { config, runId: 'ghost' })]))).toBe(1);
+  });
+
+  it('counts every structurally invalid CV3 item (no quota bypass)', () => {
+    const s = scene(
+      [
+        item('m0', { config, runId: 'r1' }),
+        item('m1', { runId: 'r1' }), // unconfigured
+        item('m2', { config, runId: 'ghost' }), // unknown run
+        item('g0', { slot: { hostItemId: 'm0', key: 'oven' } }), // valid, free
+        item('g1', { slot: { hostItemId: 'm0', key: 'oven' } }), // occupied slot
+        item('g2', { slot: { hostItemId: 'nope', key: 'oven' } }), // missing host
+        item('g3', { slot: { hostItemId: 'm1', key: 'oven' } }), // unconfigured host
+        ...Array.from({ length: 16 }, (_, i) => item(`x${i}`, { slot: { hostItemId: 'm1', key: `k${i}` } })),
+      ],
+      [run('r1')],
+    );
+    // 1 run + m1 + m2 + g1 + g2 + g3 + the 16 guests of an unconfigured host.
+    expect(placementCount(s)).toBe(1 + 5 + 16);
   });
 });
 
@@ -180,6 +240,15 @@ describe('CV3-01a changedCustomFurniture (feature-flag rule)', () => {
     expect(ids(reordered)).toEqual({ items: [], runs: [] });
     expect(ids({ ...stored, items: stored.items.map((i) => ({ ...i, position: { x: 2, y: 0, z: 2 } })) })).toEqual({ items: [], runs: [] });
     expect(ids(scene([item('c1'), item('c2')]))).toEqual({ items: [], runs: [] });
+  });
+
+  it('a product or variant swap, and repeated stored ids, are changes (review S-F1 probes)', () => {
+    const guestScene = scene([item('a1', { config, runId: 'r1' }), item('g0', { slot: { hostItemId: 'a1', key: 'oven' } })], [run('r1')]);
+    const copies = scene([...guestScene.items, ...Array.from({ length: 3 }, () => item('g0', { slot: { hostItemId: 'a1', key: 'oven' } }))], [run('r1')]);
+    expect(changedCustomFurniture(guestScene, copies).items).toHaveLength(3);
+    expect(ids(scene([item('a1', { config, runId: 'r1', productId: 'other' }), item('c1')], [run('r1')]))).toEqual({ items: ['a1'], runs: [] });
+    expect(ids(scene([item('a1', { config, runId: 'r1', variantId: 'v2' }), item('c1')], [run('r1')]))).toEqual({ items: ['a1'], runs: [] });
+    expect(ids(scene([item('a1', { config, runId: 'r1' }), item('c1')], [run('r1'), run('r1')]))).toEqual({ items: [], runs: ['r1'] });
   });
 
   it('new or changed configs, run membership, slots and runs are changes', () => {
