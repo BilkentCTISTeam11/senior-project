@@ -2773,6 +2773,11 @@
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "costTitle": "Cost summary",
+    "costConfigured": {
+      "title": "Made to measure (priced on quote)",
+      "size": "{{width}} × {{height}} × {{depth}} cm",
+      "note": "Made-to-measure modules are not in this total; they are priced on quote."
+    },
     "costEmpty": "No products placed yet.",
     "subtotal": "Subtotal",
     "grandTotal": "Grand total",

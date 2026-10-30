@@ -2773,6 +2773,11 @@
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "costTitle": "Maliyet özeti",
+    "costConfigured": {
+      "title": "Ölçüye özel (fiyat teklifle)",
+      "size": "{{width}} × {{height}} × {{depth}} cm",
+      "note": "Ölçüye özel modüller toplama girmez; fiyatı teklifle belirlenir."
+    },
     "costEmpty": "Henüz ürün yerleştirilmedi.",
     "subtotal": "Ara toplam",
     "grandTotal": "Genel toplam",

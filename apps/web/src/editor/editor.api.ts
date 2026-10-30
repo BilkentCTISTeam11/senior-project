@@ -8,7 +8,17 @@ import {
   type SceneCapability,
   type SceneDocument,
 } from '@keyif/scene-schema';
-import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemplate } from '@keyif/scene-engine';
+import {
+  templateCatalogOf,
+  templateRevisionPairs,
+  type CostSummary,
+  type HeightMap,
+  type ProductConfigTemplateRef,
+  type TemplateCatalog,
+  type TemplateCatalogSource,
+  type ValidationResult,
+  type ProxyTemplate,
+} from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
@@ -40,8 +50,12 @@ export interface EditorProduct {
   recessPlacementReason?: 'recess-depth' | 'recess-shape' | null;
   fixtureType: string;
   categorySlug?: string;
+  /** CV3-01b §6.4: template slots accept guests by category id. Absent on older payloads. */
+  categoryId?: string;
   thumbnailUrl: string | null;
   available: boolean;
+  /** CV3-01b §5: set for a configurable template product (its line, line status, module type and current revision). */
+  configTemplate?: ProductConfigTemplateRef | null;
   /** CV2-05v-2a: the family of this product (also set for a withdrawn placed sibling), the member's own axis and how many
    *  visible picker members the family has (0 without one). Absent on older payloads. */
   familyId?: string | null;
@@ -146,6 +160,36 @@ export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]
     ),
   );
   return mapMobileAssetUrls(pages.flat(), deviceTier());
+}
+
+/** The revisions read answers at most this many pairs per request (CV3-01b §5). */
+export const REVISION_PAIRS_LIMIT = 100;
+
+type RevisionRow = TemplateCatalogSource['revisions'][number];
+type LineRow = TemplateCatalogSource['lines'][number];
+
+/**
+ * CV3-01b §6.1: the editor's template catalogue for a loaded scene, from the §5 reads: the batch's `configTemplate`, the
+ * pinned and current revisions (`/config-templates/revisions`, immutable) and each line's option catalogue
+ * (`/config-lines/:id/options`). Built with the engine's `templateCatalogOf`, exactly as the server builds its own. A
+ * design without template products makes no request.
+ */
+export async function fetchTemplateCatalog(
+  scene: Pick<SceneDocument, 'items'>,
+  products: readonly EditorProduct[],
+): Promise<TemplateCatalog> {
+  const templates = new Map(products.flatMap((p) => (p.configTemplate ? [[p.id, p.configTemplate] as const] : [])));
+  if (!templates.size) return new Map();
+  const pairs = templateRevisionPairs(scene.items, templates).map((pair) => `${pair.productId}:${pair.rev}`);
+  const chunks: string[][] = [];
+  for (let i = 0; i < pairs.length; i += REVISION_PAIRS_LIMIT) chunks.push(pairs.slice(i, i + REVISION_PAIRS_LIMIT));
+  // A DRAFT line is never served (its revisions and options answer nothing / 404).
+  const lineIds = [...new Set([...templates.values()].filter((t) => t.lineStatus !== 'DRAFT').map((t) => t.lineId))];
+  const [revisions, lines] = await Promise.all([
+    Promise.all(chunks.map((chunk) => api<RevisionRow[]>(`/config-templates/revisions?pairs=${encodeURIComponent(chunk.join(','))}`))),
+    Promise.all(lineIds.map((id) => api<LineRow>(`/config-lines/${id}/options`))),
+  ]);
+  return templateCatalogOf({ products, revisions: revisions.flat(), lines });
 }
 
 /**

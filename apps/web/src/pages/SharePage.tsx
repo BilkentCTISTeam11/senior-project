@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
-import { type CostSummary } from '@keyif/scene-engine';
+import { type CostSummary, templateCatalogOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { useIsAuthenticated } from '../auth/auth.store';
@@ -39,6 +39,7 @@ export function SharePage() {
   useEffect(() => {
     if (!share.data) return;
     const { design, room, products } = share.data;
+    const editorProducts = mapMobileAssetUrls(products as EditorProduct[], deviceTier());
     // Public geometry intentionally omits scan metadata; renderer defaults are synthetic, never owner data.
     useEditorStore
       .getState()
@@ -56,7 +57,13 @@ export function SharePage() {
           originClass: 'C',
           capturedObjects: [],
         }),
-        products: mapMobileAssetUrls(products as EditorProduct[], deviceTier()),
+        products: editorProducts,
+        // CV3-01b §5: the share carries the revisions and line catalogues its configured modules need (absent on an older API).
+        templates: templateCatalogOf({
+          products: editorProducts,
+          revisions: share.data.configRevisions ?? [],
+          lines: share.data.configLines ?? [],
+        }),
       });
   }, [share.data]);
   if (share.isError)

@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
-import { fetchProductsBatch, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
+import { fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
@@ -52,7 +52,9 @@ export function EditorPage() {
     // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
     const ids = editorProductIds(design.data.scene, room.data.document);
     fetchProductsBatch(ids)
-      .then((products) => {
+      // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
+      .then(async (products) => ({ products, templates: await fetchTemplateCatalog(design.data!.scene, products) }))
+      .then(({ products, templates }) => {
         if (!active) return;
         useEditorStore.getState().load({
           designId: design.data!.id,
@@ -62,6 +64,8 @@ export function EditorPage() {
           room: room.data!.document,
           scene: design.data!.scene,
           products,
+          templates,
+          customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
           readOnly: outdatedScene,
         });
         if (outdatedScene) {

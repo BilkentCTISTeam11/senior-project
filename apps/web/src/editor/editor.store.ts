@@ -78,6 +78,7 @@ import {
   placementCount,
   customFurnitureBaselineOf,
   type CustomFurnitureBaseline,
+  type TemplateCatalog,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
@@ -191,6 +192,10 @@ export interface EditorState {
   surfaceValidationBaseline: PreviousSurfaceBindings;
   /** CV3-01a: the loaded or last saved scene's custom-furniture issues, which stay WARNINGs (as on the server). */
   customFurnitureBaseline: CustomFurnitureBaseline;
+  /** CV3-01b §6.1: the template catalogue of the loaded design (from the §5 reads); the baseline carries it too. */
+  templates: TemplateCatalog;
+  /** CV3-01a Part E `features.customFurniture`: the cost panel lists configured modules only while it is on. */
+  customFurnitureEnabled: boolean;
   selectedId: string | null;
   selectedCapturedId: string | null;
   capturedNotice: 'hidden' | null;
@@ -281,6 +286,9 @@ export interface EditorState {
     products: EditorProduct[];
     readOnly?: boolean;
     publicCost?: CostSummary;
+    /** CV3-01b: built by `fetchTemplateCatalog` (editor) or from the share response; empty without template products. */
+    templates?: TemplateCatalog;
+    customFurnitureEnabled?: boolean;
   }) => void;
   addProducts: (products: EditorProduct[]) => void;
   select: (id: string | null) => void;
@@ -1507,6 +1515,8 @@ const state: EditorState = {
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
   customFurnitureBaseline: customFurnitureBaselineOf({ items: [] }),
+  templates: new Map(),
+  customFurnitureEnabled: false,
   selectedId: null,
   selectedCapturedId: null,
   capturedNotice: null,
@@ -1547,7 +1557,7 @@ const state: EditorState = {
   structureMoveError: null,
   activeStructureId: null,
 
-  load: ({ designId, roomId, name, version, room, scene: saved, products, readOnly = false, publicCost }) => {
+  load: ({ designId, roomId, name, version, room, scene: saved, products, readOnly = false, publicCost, templates = new Map(), customFurnitureEnabled = false }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
     // CV2-12b: the previous room is unknown here, so only wall items that are detached from their wall (or have no
@@ -1566,7 +1576,7 @@ const state: EditorState = {
       : pinned;
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
-    const customFurnitureBaseline = customFurnitureBaselineOf(saved);
+    const customFurnitureBaseline = customFurnitureBaselineOf(saved, templates);
     set({
       surfacePick: null,
       placementNotice: null,
@@ -1581,6 +1591,8 @@ const state: EditorState = {
       room,
       scene,
       products: map,
+      templates,
+      customFurnitureEnabled,
       selectedId: null,
       selectedCapturedId: null,
       capturedNotice: null,
@@ -2927,7 +2939,7 @@ const state: EditorState = {
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;
-      const customFurnitureBaseline = savedScene ? customFurnitureBaselineOf(savedScene) : s.customFurnitureBaseline;
+      const customFurnitureBaseline = savedScene ? customFurnitureBaselineOf(savedScene, s.templates) : s.customFurnitureBaseline;
       return {
         version,
         // Anything changed since the request left (a move, a replace, the name) is not on the server yet.

@@ -14,6 +14,7 @@ export function useCostSummary() {
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const room = useEditorStore((s) => s.room);
+  const templates = useEditorStore((s) => s.templates);
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;
@@ -22,6 +23,8 @@ export function useCostSummary() {
       priced.set(p.id, {
         surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
         opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
+        // CV3-01b: a template product is never priced by its list price or vendor (as on the server).
+        ...(p.configTemplate ? { configTemplate: { lineId: p.configTemplate.lineId } } : {}),
         productId: p.id,
         name: p.name,
         price: p.price,
@@ -34,8 +37,8 @@ export function useCostSummary() {
         })),
       });
     }
-    return summarizeCost(scene, priced, room ?? undefined);
-  }, [scene, products, room, publicCost]);
+    return summarizeCost(scene, priced, room ?? undefined, templates);
+  }, [scene, products, room, publicCost, templates]);
 }
 
 /** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
@@ -46,8 +49,11 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const designId = useEditorStore((s) => s.designId);
   const readOnly = useEditorStore(s => s.readOnly);
   const dirty = useEditorStore((s) => s.dirty);
+  const customFurniture = useEditorStore((s) => s.customFurnitureEnabled);
   const navigate = useNavigate();
   if (!cost) return null;
+  // CV3-01b §7: configured modules are quoted, never priced; listed only while custom furniture is on.
+  const configured = customFurniture ? (cost.configuredLines ?? []) : [];
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {cost.vendors.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
@@ -94,6 +100,26 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
           </section>
         ))}
       </div>
+      {configured.length > 0 && (
+        <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-configured">
+          <h3 id="cost-configured" className="mb-2 text-sm font-semibold">{t('editor.costConfigured.title')}</h3>
+          <ul className="space-y-1.5">
+            {configured.map((line) => (
+              <li key={line.itemId} className="flex items-center gap-3 text-[13px]">
+                <span className="min-w-0 flex-1 truncate text-ink-700">{line.name}</span>
+                <span className="shrink-0 text-xs text-ink-500">
+                  {t('editor.costConfigured.size', {
+                    width: Math.round(line.width * 100),
+                    height: Math.round(line.height * 100),
+                    depth: Math.round(line.depth * 100),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-ink-500">{t('editor.costConfigured.note')}</p>
+        </section>
+      )}
       <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
         <p className="text-base font-semibold text-emerald-600">
