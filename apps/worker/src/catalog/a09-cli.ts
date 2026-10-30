@@ -362,6 +362,7 @@ export async function runA09Mode(
       familiesShape.parse(strict(Buffer.from(original.bytes))),
       familiesShape.parse(strict(families.bytes)),
       new Set([...(verified.parsed.additions?.gateIds ?? [])].map((id) => id.replace(/^abo:/, ''))),
+      new Set(verified.parsed.additions?.siblingModelIds ?? []),
     );
   }
   // S6: the three pinned fixture manifests are evidence of this run.

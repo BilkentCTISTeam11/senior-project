@@ -1341,6 +1341,16 @@ REBIND_POLICY_KEYS = (('status',), ('frontScreen', 'blocking'), ('calibration', 
 RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'mountRule', 'family', 'familyMapped'}      # family/familyMapped only for reviewed family detachments (item overrides with a `family`)
 
 
+def production_families_sha(base_dir):
+    """sha256 of A's pinned `abo_families` file: the `abo_families` pin of the base INPUTS named by the first control (`control-v1/control.json`); None when it cannot be read."""
+    try:
+        control = strict(base.read(safe(base_dir) / 'control-v1/control.json'))
+        pin = control['inputs']['baseInputs']
+        return next(p['sha256'] for p in strict(base.read(pin['path'], pin['sha256']))['artifacts'] if p.get('kind') == 'abo_families')
+    except (OSError, ValueError, KeyError, StopIteration):
+        return None
+
+
 def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json', rederive=False, families_path=None, families_sha=None, families_target='abo-families-amended.json'):
     """Applies the pinned `category-rules.json` to an existing candidates file: writes `<target>` exclusively and returns the before -> after table.
 
@@ -1373,9 +1383,15 @@ def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, sou
             mount_changed[f"{new['slug']}: {defaults[new['slug']]} -> {new['mountOverride']}"] += 1
     detached = {r['id'] for r in out if r.get('familyMapped')}
     families_info = None
+    original = strict(base.read(families_path, base.pin_required(families_sha))) if families_path is not None and families_sha is not None else None
+    if original is not None and families_sha == production_families_sha(base_dir):
+        # The real run (the families input IS A's pinned file): every item override must name an id of that file. `amend_families` and `derive_rows` stay lenient (shared rules
+        # file, test and pilot runs); here a typo or a stale id would silently drop a reviewed decision.
+        in_file = {m for members in original.values() for m in members}
+        missing = sorted(cid for cid in rules['overrides'] if cid not in in_file)
+        need(not missing, 'recategorise_override_id_not_in_families')
     if any('family' in ov for ov in rules['overrides'].values()):
-        need(families_path is not None and families_sha is not None, 'families_input_required')
-        original = strict(base.read(families_path, base.pin_required(families_sha)))
+        need(original is not None, 'families_input_required')
         amended_raw = encode(category_rules.amend_families(original, rules))
         if not ((control / families_target).exists() and base.read(control / families_target) == amended_raw):
             base.new_file(control / families_target, amended_raw)
@@ -1458,6 +1474,9 @@ def rebind(base_dir, tools_sha, old_control_path, old_control_sha, new_control_p
             new_raw = base.read(new_fam['path'], new_fam['sha256'])
             need(category_rules.canonical_families(strict(new_raw)) == category_rules.canonical_families(expected), 'rebind_families_not_the_pinned_amendment')
             need(not detached_after or encode(expected) == new_raw, 'rebind_families_not_the_pinned_amendment')
+            if detached_before and not detached_after:      # a dropped detachment: the families input is A's original file again, byte for byte (the sha of the first control's input)
+                first = strict(base.read(safe(base_dir) / 'control-v1/control.json'))['inputs']['families']
+                need(new_fam['sha256'] == first['sha256'], 'rebind_families_not_the_original')
         old_roles = strict(base.read(old.control['inputs']['roles']['path'], old.control['inputs']['roles']['sha256']))
         widening_raw = base.read(new.tools / 'category-mount-widening.json')
         # Sound for a later round: is_widened() is true only when the old roles input already holds every mount AND origin rule of the pinned widening, and the next line still

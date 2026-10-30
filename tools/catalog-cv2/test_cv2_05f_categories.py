@@ -708,13 +708,22 @@ class Flow(FlowBase):
         runner.drive(ctx, 's4')
         old_control, old_sha = self.w.base / 'control-v1/control.json', self.w.control_sha
         rules = json.loads(self.new_rules)
-        rules['itemOverrides'] = {'B0000000A5': dict(to='kanepe', family='kanepe|detached a5', why='test: a detached family')}
+        rules['itemOverrides'] = {'B0000000A5': dict(to='kanepe', family='kanepe|detached a5', why='test: a detached family'), 'B0000000ZZ': dict(to='kanepe', why='test: a stale id')}
         self.new_rules = (json.dumps(rules) + '\n').encode()
         self.stage_rules()
         cand_sha = kit.sha((self.w.base / 'control-v1/candidates-v1.jsonl').read_bytes())
         inputs = json.loads((self.w.base / 'inputs.json').read_text())
         with self.assertRaisesRegex(ValueError, 'families_input_required'):      # the amended families file needs the pinned original
             runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles())
+        # the real run (families input = A's production pin): a stale override id stops it; the shared rules file stays lenient for every other run
+        real_pin = runner.production_families_sha
+        runner.production_families_sha = lambda _base: inputs['families']['sha256']
+        try:
+            with self.assertRaisesRegex(ValueError, 'recategorise_override_id_not_in_families'):
+                runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), families_path=inputs['families']['path'], families_sha=inputs['families']['sha256'])
+        finally:
+            runner.production_families_sha = real_pin
+        self.assertNotEqual(runner.production_families_sha(self.w.base), inputs['families']['sha256'])      # synthetic world: A's pin is a fake sha, so the run is lenient
         out = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), families_path=inputs['families']['path'], families_sha=inputs['families']['sha256'])
         self.assertEqual(out['families']['detached'], ['B0000000A5'])
         original_raw = Path(inputs['families']['path']).read_bytes()
@@ -763,8 +772,12 @@ class Flow(FlowBase):
         ctx2.control['inputs']['families'] = inputs['families']
         with self.assertRaisesRegex(ValueError, 'candidate_family_not_in_families'):
             builder.build(runner, ctx2, a, store, base.encode(base_inputs), self.w.mapped_sha)
-        ctx2.control['inputs']['families'] = dict(path=str(self.w.base / 'control-v1/abo-families-hand.json'), sha256=kit.sha((self.w.base / 'control-v1/abo-families-hand.json').read_bytes()))
-        with self.assertRaisesRegex(ValueError, 'families_not_the_pinned_amendment|candidate_family_not_in_families'):
+        # a hand edit that keeps every candidate family a valid key (a duplicate member) is stopped by the amendment check alone
+        edited = json.loads(amended_raw)
+        edited['kanepe|detached a5'].append('B0000000A6')
+        (self.w.base / 'control-v1/abo-families-edited.json').write_bytes(base.encode(edited))
+        ctx2.control['inputs']['families'] = dict(path=str(self.w.base / 'control-v1/abo-families-edited.json'), sha256=kit.sha((self.w.base / 'control-v1/abo-families-edited.json').read_bytes()))
+        with self.assertRaisesRegex(ValueError, '^families_not_the_pinned_amendment$'):
             builder.build(runner, ctx2, a, store, base.encode(base_inputs), self.w.mapped_sha)
         ctx2.control['inputs']['families'] = genuine
         # round 3 takes the detachment back: rules without it, families input back to the original, rebind from control-v2 accepts exactly that
@@ -783,6 +796,10 @@ class Flow(FlowBase):
         self.assertEqual((rows3['B0000000A5']['family'], 'familyMapped' in rows3['B0000000A5']), ('sehpa|B0000000A5', False))
         c3_inputs = dict(new_inputs, families=inputs['families'])
         c3 = runner.make_control(self.w.base, self.w.tools_sha, 2, False, c3_inputs, execute=kit.FakeDocker(self.w), candidates_file='candidates-v3.jsonl', name='control-v3.json')
+        (self.w.base / 'control-v1/abo-families-copy.json').write_bytes(base.encode(original))      # the same families, other bytes: not A's original file
+        recopied = runner.make_control(self.w.base, self.w.tools_sha, 2, False, dict(new_inputs, families=dict(path=str(self.w.base / 'control-v1/abo-families-copy.json'), sha256=kit.sha((self.w.base / 'control-v1/abo-families-copy.json').read_bytes()))), execute=kit.FakeDocker(self.w), candidates_file='candidates-v3.jsonl', name='control-v5.json')
+        with self.assertRaisesRegex(ValueError, 'rebind_families_not_the_original'):
+            runner.rebind(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], self.w.base / 'control-v1/control-v5.json', recopied['sha256'], tools_v2, tools_v2_sha, execute=kit.FakeDocker(self.w))
         wrong = runner.make_control(self.w.base, self.w.tools_sha, 2, False, new_inputs, execute=kit.FakeDocker(self.w), candidates_file='candidates-v3.jsonl', name='control-v4.json')
         with self.assertRaisesRegex(ValueError, 'rebind_families_not_the_pinned_amendment'):      # the amended file under rules without the detachment
             runner.rebind(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], self.w.base / 'control-v1/control-v4.json', wrong['sha256'], tools_v2, tools_v2_sha, execute=kit.FakeDocker(self.w))

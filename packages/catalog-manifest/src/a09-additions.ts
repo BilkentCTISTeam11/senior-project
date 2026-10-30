@@ -375,6 +375,8 @@ export function assertFamilyAmendment(
   original: Record<string, string[]>,
   amended: Record<string, string[]>,
   additionModelIds: ReadonlySet<string>,
+  /** `sibling_of_seeded` model ids: members of a seeded family, whose family a detachment may never change (`families_amendment_touches_seeded`). */
+  siblingModelIds: ReadonlySet<string> = new Set(),
 ): void {
   const owner = (families: Record<string, string[]>) => {
     const out = new Map<string, string>();
@@ -395,6 +397,7 @@ export function assertFamilyAmendment(
     const now = after.get(id)!;
     if (now === key) continue;
     check(additionModelIds.has(id), 'families_amendment_touches_base');
+    check(!siblingModelIds.has(id), 'families_amendment_touches_seeded');
     check(!Object.hasOwn(original, now), 'families_amendment_invalid');
   }
   for (const key of Object.keys(amended))

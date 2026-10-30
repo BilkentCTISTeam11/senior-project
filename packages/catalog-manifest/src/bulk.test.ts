@@ -967,6 +967,11 @@ describe('CV2-05f reviewed family detachment and public-name override', () => {
     const ids = new Set(['D1', 'D2']);
     expect(() => assertFamilyAmendment(original, amended, ids)).not.toThrow();
     expect(() => assertFamilyAmendment(original, original, ids)).not.toThrow();
+    // a pinned sibling of a seeded family is never detached, although it is an additions id
+    expect(() => assertFamilyAmendment(original, amended, ids, new Set(['D2']))).toThrow(
+      'families_amendment_touches_seeded',
+    );
+    expect(() => assertFamilyAmendment(original, amended, ids, new Set(['D3']))).not.toThrow(); // D3 does not move
     const bad =
       (value: Record<string, string[]>, set = ids) =>
       () =>
