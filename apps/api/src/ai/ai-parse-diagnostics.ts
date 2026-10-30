@@ -1,0 +1,47 @@
+import { ZodError } from 'zod';
+
+/**
+ * Privacy-safe description of why a model answer failed our parse. It carries ONLY schema-side facts: the issue path (array indices
+ * as `*`, any non-identifier key as `?`), the zod issue code and, for a bound, its kind. Never a received value, an enum option,
+ * a zod message, the model text, the prompt or user input.
+ */
+
+/** The fixed messages our own stage parsers throw (selection and relations). Anything else is reported as `custom`. */
+export const PARSE_FAILURE_MESSAGES: ReadonlySet<string> = new Set([
+  // stages/selection.ts
+  'slot set mismatch', 'unknown or duplicate slot', 'alias outside the slot list', 'variant outside the candidate',
+  // stages/relations.ts
+  'unknown item alias', 'unknown reference alias', 'unknown opening alias', 'unknown zone', 'unknown wall', 'relations unusable',
+]);
+
+/** At most this many issues are reported for one failure (the rest are counted as `+N`). */
+export const MAX_REPORTED_ISSUES = 12;
+
+const SAFE_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
+
+function pathOf(path: readonly PropertyKey[]): string {
+  if (path.length === 0) return '$';
+  return path.map((key) => (typeof key === 'number' ? '*' : typeof key === 'string' && SAFE_KEY.test(key) ? key : '?')).join('.');
+}
+
+function describeIssue(issue: ZodError['issues'][number]): string {
+  const base = `${pathOf(issue.path)}:${issue.code}`;
+  if (issue.code === 'too_big' || issue.code === 'too_small') {
+    // `origin` is the schema kind of the bound (array, string, number, ...): a closed zod enum, never data.
+    const origin = typeof issue.origin === 'string' && SAFE_KEY.test(issue.origin) ? issue.origin : '?';
+    return `${base}:${origin}`;
+  }
+  return base;
+}
+
+/** Compact, de-duplicated issue list for a parse failure (`$:json_syntax`, `$:message:<fixed>`, `$:custom` or zod issues). */
+export function parseFailureIssues(error: unknown): string[] {
+  if (error instanceof ZodError) {
+    const all = [...new Set(error.issues.map(describeIssue))];
+    return all.length > MAX_REPORTED_ISSUES ? [...all.slice(0, MAX_REPORTED_ISSUES), `+${all.length - MAX_REPORTED_ISSUES}`] : all;
+  }
+  // JSON.parse messages can quote the model text, so only the kind is kept.
+  if (error instanceof SyntaxError) return ['$:json_syntax'];
+  if (error instanceof Error && PARSE_FAILURE_MESSAGES.has(error.message)) return [`$:message:${error.message}`];
+  return ['$:custom'];
+}

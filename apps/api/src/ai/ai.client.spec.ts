@@ -117,6 +117,22 @@ describe('AiClient SDK boundary', () => {
     expect(record.mock.calls[0]![0].outcome).toBe('invalid_output');
   });
   it.each([
+    ['SECRET_MODEL_TEXT', ['$:json_syntax']],
+    ['{"value":"SECRET_VALUE","extra":"SECRET_EXTRA"}', ['$:unrecognized_keys', 'value:invalid_type']],
+  ])('logs value-free parse diagnostics for %s and exposes them on the error', async (text, issues) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const response = await mock.create(); mock.create.mockClear();
+    mock.create.mockResolvedValue({ ...response, content: [{ type: 'text', text }] });
+    const error = await client.generate({ ...request(), userId: 'u1' }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+    expect([...(error as { issues: string[] }).issues].sort()).toEqual([...issues].sort());
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]![0]).toEqual({ code: 'AI_INVALID_OUTPUT', feature: 'brief', operationId: 'operation-1', issues: expect.any(Array) });
+    const logged = JSON.stringify(warn.mock.calls);
+    for (const secret of ['SECRET', 'Private input', 'Stable instructions', 'u1']) expect(logged).not.toContain(secret);
+    warn.mockRestore();
+  });
+  it.each([
     ['RateLimitError', 'AI_RATE_LIMITED'], ['AuthenticationError', 'AI_PROVIDER_AUTH'],
     ['PermissionDeniedError', 'AI_PROVIDER_AUTH'], ['BadRequestError', 'AI_PROVIDER_REQUEST'],
     ['APIConnectionTimeoutError', 'AI_TIMEOUT'], ['APIConnectionError', 'AI_UNAVAILABLE'],

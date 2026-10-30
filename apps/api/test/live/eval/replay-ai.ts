@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AiInvalidOutputError } from '../../../src/ai/ai.errors';
 import type { AiRequest, AiResult } from '../../../src/ai/ai.types';
 import type { Brief } from '../../../src/ai/propose/stages/brief';
 import { AI_TOKEN_CAPS } from '../../../src/ai/ai.types';
@@ -87,6 +88,8 @@ export class ReplayAi implements AiPort {
   briefSource: 'cache' | 'live' | null = null;
   /** The effort and token cap of the first request seen per feature (what the pipeline actually sends), for `results.json`. */
   readonly seen: Record<string, { effort: string; maxTokens: number }> = {};
+  /** Every live call that failed our parse, with its value-free issue codes (`ai-parse-diagnostics.ts`), for counting. */
+  readonly invalidOutputs: { feature: string; issues: readonly string[] }[] = [];
   private key: string | null = null;
 
   constructor(private readonly options: ReplayAiOptions) {}
@@ -118,6 +121,11 @@ export class ReplayAi implements AiPort {
 
   private async live<T>(request: AiRequest<T>): Promise<AiResult<T>> {
     if (!this.options.real) throw new Error('replay ai: no live client in this run');
-    return this.options.real.generate(request);
+    try {
+      return await this.options.real.generate(request);
+    } catch (error) {
+      if (error instanceof AiInvalidOutputError) this.invalidOutputs.push({ feature: request.feature, issues: error.issues });
+      throw error;
+    }
   }
 }

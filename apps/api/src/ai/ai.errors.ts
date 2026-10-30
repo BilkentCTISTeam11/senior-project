@@ -20,5 +20,9 @@ export class AiTruncatedError extends AiError {
   constructor() { super('AI_MAX_TOKENS'); }
 }
 export class AiInvalidOutputError extends AiError {
-  constructor() { super('AI_INVALID_OUTPUT'); }
+  /**
+   * Privacy-safe parse diagnostics (`ai-parse-diagnostics.ts`: schema paths and issue codes only, never values) for internal
+   * logs and the AI-07 eval; never sent in an HTTP response (`toAiHttpException` maps the code only).
+   */
+  constructor(readonly issues: readonly string[] = []) { super('AI_INVALID_OUTPUT'); }
 }

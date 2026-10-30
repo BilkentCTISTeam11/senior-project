@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { AppConfigService } from '../config/app-config.service';
+import { parseFailureIssues } from './ai-parse-diagnostics';
 import { aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
 import { AI_TOKEN_CAPS, type AiOutcome, type AiRequest, type AiResult, type AiUsage } from './ai.types';
@@ -162,16 +163,23 @@ export class AiClient {
     } else if (response.stop_reason === 'max_tokens') {
       failure = new AiTruncatedError(); outcome = 'truncated';
     } else {
-      try {
-        if (response.stop_reason !== 'end_turn') throw new AiInvalidOutputError();
-        const texts = response.content.filter((block) => block.type === 'text');
-        if (texts.length !== 1 || response.content.some((block) => !['text', 'thinking', 'redacted_thinking'].includes(block.type))) {
-          throw new AiInvalidOutputError();
+      // Each failure keeps a fixed, value-free reason (see ai-parse-diagnostics.ts) so a bad answer is diagnosable from the logs.
+      let issues: readonly string[] = [];
+      const texts = response.content.filter((block) => block.type === 'text');
+      if (response.stop_reason !== 'end_turn') issues = ['$:stop_reason'];
+      else if (texts.length !== 1 || response.content.some((block) => !['text', 'thinking', 'redacted_thinking'].includes(block.type))) issues = ['$:content_shape'];
+      else {
+        try {
+          data = request.parse(JSON.parse(texts[0]!.text));
+          if (data === undefined) issues = ['$:undefined'];
+        } catch (error) {
+          issues = parseFailureIssues(error);
         }
-        data = request.parse(JSON.parse(texts[0]!.text));
-        if (data === undefined) throw new AiInvalidOutputError();
-      } catch {
-        failure = new AiInvalidOutputError(); outcome = 'invalid_output';
+      }
+      if (issues.length > 0) {
+        data = undefined;
+        failure = new AiInvalidOutputError(issues); outcome = 'invalid_output';
+        this.logger.warn({ code: 'AI_INVALID_OUTPUT', feature: input.feature, operationId: input.operationId, issues });
       }
     }
     const raw = response.usage;
