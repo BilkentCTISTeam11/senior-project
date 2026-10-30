@@ -63,7 +63,6 @@ describe('CV3-02a partsToMeshData and budgets (§6)', () => {
   });
 
   const BUDGET = 600;
-  const maxima: Record<string, number> = {};
   it.each(data.templates.map((t) => [t.seedKey, t] as const))('%s: every size × declared value × run × handle ≤ 600 triangles in ≤ 4 slot meshes', (key, t) => {
     let max = 0;
     for (const width of sizesOf(t.payload.params.width))
@@ -82,11 +81,8 @@ describe('CV3-02a partsToMeshData and budgets (§6)', () => {
                 max = Math.max(max, meshTriangles(meshes));
               }
     expect(max).toBeLessThanOrEqual(BUDGET);
-    maxima[key] = max;
-  });
-
-  it('the per-template maxima are pinned (a change is a reviewed geometry change)', () => {
-    expect(maxima).toMatchSnapshot();
+    // Pinned per template (a change is a reviewed geometry change); independent of the order tests run in (review 15).
+    expect({ [key]: max }).toMatchSnapshot();
   });
 
   it('a 25-module U kitchen stays ≤ 15 000 triangles and ≤ 100 slot meshes (worst options: glass, bar handles, in a run)', () => {
@@ -100,7 +96,7 @@ describe('CV3-02a partsToMeshData and budgets (§6)', () => {
       ['firin-boy', { height: 2.2 }], ['buzdolabi-boy', { height: 2.2 }], ['boy-dolap', { height: 2.2, options: { shelves: 5, hinge: 'L' } }], ['yan-panel', { height: 2.2 }],
       // Wall units.
       ['kose-ust', { height: 0.72 }], ['ust-dolap', { width: 0.6, options: { glass: true } }], ['ust-dolap', { width: 0.8, options: { glass: true } }], ['ust-dolap', { width: 0.9, options: { glass: true } }],
-      ['ust-dolap', { width: 1.2, options: { glass: true } }], ['ust-dolap', { width: 0.45 }], ['ust-dolap', { width: 0.6 }], ['acik-raf', { width: 0.9 }], ['ust-dolgu', {}], ['ust-dolap', { width: 0.6, height: 0.36 }], ['ust-dolap', { width: 1.0 }],
+      ['ust-dolap', { width: 1.2, options: { glass: true } }], ['ust-dolap', { width: 0.45 }], ['ust-dolap', { width: 0.6 }], ['acik-raf', { width: 0.9 }], ['ust-dolgu', {}], ['ust-dolap-kisa', { width: 0.6 }], ['ust-dolap', { width: 1.0 }],
     ];
     expect(modules).toHaveLength(25);
     let triangles = 0;

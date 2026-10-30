@@ -7,6 +7,7 @@
  */
 import {
   CONFIG_TEMPLATE_REV_MAX,
+  ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   configRevisionPayloadSchemaFor,
   type ConfigLineOptions,
@@ -38,10 +39,15 @@ export interface TemplateCatalogEntry extends ProductConfigTemplateRef {
   /** The line's option catalogue, hidden entries included (they stay valid for unchanged items, C1). */
   lineOptions: ConfigLineOptions;
   /**
-   * CV3-02a §8: the line's carcass defaults, all six keys (frozen once the line leaves DRAFT). A line the reads did not
-   * return reads as the engine defaults, as a stored partial object has its gaps filled from them.
+   * CV3-02a §8: the line's carcass defaults, all six keys (frozen once the line leaves DRAFT); gaps filled from the
+   * engine defaults. Only meaningful when `lineCarcassKnown`.
    */
   lineCarcass: LineCarcass;
+  /**
+   * CV3-02a review 13: the reads returned this line's carcass defaults. When false (a failed options read, an older API,
+   * a DRAFT line), `lineCarcass` is only the engine defaults: 02b draws the proxy and feasibility is left to the server.
+   */
+  lineCarcassKnown: boolean;
 }
 
 /** Template products by product id. A product missing from it is not a configurable template. */
@@ -69,7 +75,8 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
   for (const line of source.lines) {
     const parsed = ConfigLineOptionsSchema.safeParse(line.options);
     options.set(line.id, parsed.success ? parsed.data : EMPTY_OPTIONS);
-    carcass.set(line.id, lineCarcassOf(line.carcassDefaults));
+    if (line.carcassDefaults !== undefined && ConfigLineCarcassDefaultsSchema.safeParse(line.carcassDefaults).success)
+      carcass.set(line.id, lineCarcassOf(line.carcassDefaults));
   }
   const revisions = new Map<string, Map<number, ConfigRevisionPayload>>();
   for (const row of source.revisions) {
@@ -92,6 +99,7 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
       revisions: template.lineStatus === 'DRAFT' ? new Map() : (revisions.get(product.id) ?? new Map()),
       lineOptions: template.lineStatus === 'DRAFT' ? EMPTY_OPTIONS : (options.get(template.lineId) ?? EMPTY_OPTIONS),
       lineCarcass: (template.lineStatus === 'DRAFT' ? undefined : carcass.get(template.lineId)) ?? lineCarcassOf(undefined),
+      lineCarcassKnown: template.lineStatus !== 'DRAFT' && carcass.has(template.lineId),
     });
   }
   return catalog;
@@ -148,7 +156,8 @@ export function configuredItemProblem(
       rev: entry.currentRev,
       payload,
       finishes: allowedFinishIds(payload.finishKinds, entry.lineOptions, { includeHidden: false }),
-      carcass: { moduleType: entry.moduleType, line: entry.lineCarcass },
+      // Review 13: without the line's own carcass the editor does not judge feasibility; the server always has it.
+      carcass: entry.lineCarcassKnown ? { moduleType: entry.moduleType, line: entry.lineCarcass } : null,
     },
     item.config,
     item.productId,

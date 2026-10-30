@@ -37,7 +37,7 @@ const source = (extra: Partial<TemplateCatalogSource> = {}): TemplateCatalogSour
     { productId: 'module', rev: 1, payloadVersion: 1, payload: payload({ slots: [] }) },
     { productId: 'module', rev: 2, payloadVersion: 1, payload: payload() },
   ],
-  lines: [{ id: 'line', options: lineOptions }],
+  lines: [{ id: 'line', options: lineOptions, carcassDefaults: CARCASS_DEFAULTS }],
   ...extra,
 });
 const config = (extra: Partial<NonNullable<PlacedItem['config']>> = {}) => ({ templateRev: 2, width: 0.6, height: 0.72, depth: 0.56, options: {}, ...extra });
@@ -131,7 +131,12 @@ describe('CV3-01b configuredItemProblem (§6.3)', () => {
     // The catalogue carries all six carcass keys: stored ones win, gaps (and an older API without the field) take the defaults.
     const partial = templateCatalogOf(source({ lines: [{ id: 'line', options: lineOptions, carcassDefaults: { plinthH: 0.15 } }] }));
     expect(partial.get('module')!.lineCarcass).toEqual({ panelT: 0.018, backT: 0.008, plinthH: 0.15, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 });
-    expect(catalog.get('module')!.lineCarcass).toEqual(CARCASS_DEFAULTS);
+    expect(catalog.get('module')).toMatchObject({ lineCarcass: CARCASS_DEFAULTS, lineCarcassKnown: true });
+    // Review 13: a line whose carcass the reads did not return (failed read, older API) is not judged by the defaults.
+    const unknown = templateCatalogOf(source({ lines: [{ id: 'line', options: lineOptions }] }));
+    expect(unknown.get('module')!.lineCarcassKnown).toBe(false);
+    expect(configuredItemProblem({ productId: 'module', config: config({ width: 0.9, options: { doors: 1 } }) }, unknown)).toBeNull();
+    expect(templateCatalogOf(source({ lines: [] })).get('module')!.lineCarcassKnown).toBe(false);
     // A plinth so high that the 0.72 m envelope leaves no carcass: the same config is infeasible on that line.
     const high = templateCatalogOf(source({ lines: [{ id: 'line', options: lineOptions, carcassDefaults: { plinthH: 0.5, worktopT: 0.2 } }] }));
     expect(configuredItemProblem({ productId: 'module', config: config() }, high)?.code).toBe('CONFIG_INVALID');

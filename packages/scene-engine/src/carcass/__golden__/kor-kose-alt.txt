@@ -1,0 +1,163 @@
+## 1x0.86x0.6
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @4525,7145,3150 g- e- hw
+
+## 1.1x0.86x0.6
+side-l SIDE carcass x 7200x5800x180 @-5410,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @5410,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 10640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 10640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 10640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x10640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 10640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x11000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 11000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-2496,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x4976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @5025,7145,3150 g- e- hw
+
+## 1.2x0.86x0.6
+side-l SIDE carcass x 7200x5800x180 @-5910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @5910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 11640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 11640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 11640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x11640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 11640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x12000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 12000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x5976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @5525,7145,3150 g- e- hw
+
+## default blindSide=L
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @4525,7145,3150 g- e- hw
+
+## default blindSide=R
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+door-1 DOOR front z 7170x3978x180 @-2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+blind-panel FILLER front z 7170x5976x180 @1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-1467,7145,3150 g- e- hw
+
+## default hinge=L
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @4525,7145,3150 g- e- hw
+
+## default hinge=R
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @1468,7145,3150 g- e- hw
+
+## default shelves=0
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @4525,7145,3150 g- e- hw
+
+## default shelves=1
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @4525,7145,3150 g- e- hw
+
+## default inRun
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @4525,7145,3150 g- e- hw
+
+## default knob
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-front RAIL carcass y 9640x1000x180 @0,8110,2300 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 7170x5978x180 @-1996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7170x3976x180 @2996,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 300x300x300 @4435,7635,3150 g- e- hw
+
+## default gola
+side-l SIDE carcass x 7200x5800x180 @-4910,4600,-100 gL e:lengthA
+side-r SIDE carcass x 7200x5800x180 @4910,4600,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x5720x180 @0,1090,-60 gL e:lengthA
+rail-back RAIL carcass y 9640x1000x180 @0,8110,-2420 gL e-
+back BACK carcass z 7200x9640x80 @0,4600,-2960 g- e-
+shelf-1 SHELF carcass y 9640x5520x180 @0,4600,-160 gL e:lengthA
+plinth PLINTH carcass z 1000x10000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 10000x6000x400 @0,8400,0 gL e:lengthA
+blind-panel FILLER front z 6870x5978x180 @-1996,4450,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 6870x3976x180 @2996,4450,2910 gL e:lengthA+lengthB+widthA+widthB
+gola-rail RAIL handle y 9640x200x300 @0,8050,2700 g- e- hw

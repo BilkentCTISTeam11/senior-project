@@ -66,16 +66,29 @@ export interface CarcassInfeasible {
   combination?: CarcassCombination;
 }
 
-const sizesOf = (range: ConfigRevisionPayload['params']['width'], extra: number | undefined) =>
+type Range = ConfigRevisionPayload['params']['width'];
+
+/** Min, standard sizes, max and `extra` (the product's default size). */
+const standardSizesOf = (range: Range, extra: number | undefined) =>
   [...new Set([range.min, ...(range.standard ?? []), range.max, ...(extra === undefined ? [] : [extra])])].sort((a, b) => a - b);
+
+/** Every size a config may take on this axis (each on-step value plus the standard sizes), or null when over `limit`. */
+function onStepSizesOf(range: Range, extra: number | undefined, limit: number): number[] | null {
+  if (!range.step || range.step <= 0) return standardSizesOf(range, extra);
+  const count = Math.floor((range.max - range.min) / range.step + 1e-6) + 1;
+  if (count > limit) return null;
+  const steps = Array.from({ length: count }, (_, k) => Math.round((range.min + k * range.step!) * 1e9) / 1e9);
+  return [...new Set([...steps, ...standardSizesOf(range, extra)])].sort((a, b) => a - b);
+}
 
 const valuesOf = (declared: ConfigOptionDeclaration): OptionValue[] =>
   'values' in declared ? [...declared.values] : [...new Set([declared.min, declared.max, ...(declared.default === undefined ? [] : [declared.default])])];
 
 /**
- * §5 write-time check: every size (each axis: min, standard sizes, max, plus `include`, the product's default size) ×
- * every declared value of every well-known option (others at their default), for each handle geometry. Returns the
- * first infeasible combination (in that order), or null.
+ * §5 write-time check: every size a config may take (each axis: every on-step value, the standard sizes, min, max and
+ * `include`, the product's default size; review 10) × every declared value of every well-known option (others at their
+ * default), for each handle geometry. Over `FEASIBILITY_COMBINATIONS_MAX` it falls back to min, standard sizes and max per
+ * axis, and refuses when even that is too many. Returns the first infeasible combination (in that order), or null.
  */
 export function carcassFeasibility(
   moduleType: ConfigModuleType,
@@ -85,9 +98,6 @@ export function carcassFeasibility(
 ): CarcassInfeasible | null {
   const firstSlotKind = payload.slots?.[0]?.kind;
   const base: CarcassCheckInput = { moduleType, ...(firstSlotKind ? { firstSlotKind } : {}), width: 0, height: 0, depth: 0, options: {}, line };
-  const widths = sizesOf(payload.params.width, include?.width);
-  const heights = sizesOf(payload.params.height, include?.height);
-  const depths = sizesOf(payload.params.depth, include?.depth);
   let combos: Record<string, OptionValue>[] = [{}];
   for (const [key, declared] of Object.entries(payload.options)) {
     const values = isWellKnownOption(key) ? valuesOf(declared) : declared.default === undefined ? [] : [declared.default];
@@ -95,16 +105,23 @@ export function carcassFeasibility(
     combos = combos.flatMap((combo) => values.map((value) => ({ ...combo, [key]: value })));
     if (combos.length > FEASIBILITY_COMBINATIONS_MAX) return { reason: 'too-many-combinations' };
   }
-  if (widths.length * heights.length * depths.length * combos.length > FEASIBILITY_COMBINATIONS_MAX) return { reason: 'too-many-combinations' };
-  for (const width of widths)
-    for (const height of heights)
-      for (const depth of depths)
+  const { width, height, depth } = payload.params;
+  const limit = FEASIBILITY_COMBINATIONS_MAX;
+  const onStep = [onStepSizesOf(width, include?.width, limit), onStepSizesOf(height, include?.height, limit), onStepSizesOf(depth, include?.depth, limit)];
+  const fits = (axes: (number[] | null)[]) => axes.every(Boolean) && axes.reduce((n, a) => n * a!.length, combos.length) <= limit;
+  const [widths, heights, depths] = fits(onStep)
+    ? (onStep as number[][])
+    : [standardSizesOf(width, include?.width), standardSizesOf(height, include?.height), standardSizesOf(depth, include?.depth)];
+  if (widths!.length * heights!.length * depths!.length * combos.length > limit) return { reason: 'too-many-combinations' };
+  for (const w of widths!)
+    for (const h of heights!)
+      for (const d of depths!)
         for (const options of combos)
           for (const handle of FEASIBILITY_HANDLE_STYLES) {
-            const [issue] = carcassLayout({ ...base, width, height, depth, options, handle, inRun: false }).issues;
+            const [issue] = carcassLayout({ ...base, width: w, height: h, depth: d, options, handle, inRun: false }).issues;
             if (!issue) continue;
-            if (issue.reason === 'unsupported') return { reason: 'unsupported' };
-            return { ...issue, combination: { width, height, depth, options, handle } };
+            if (issue.reason === 'unsupported' || issue.reason === 'carcass-defaults') return { reason: issue.reason };
+            return { ...issue, combination: { width: w, height: h, depth: d, options, handle } };
           }
   return null;
 }

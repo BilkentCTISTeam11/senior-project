@@ -2,7 +2,7 @@
  * CV3-02a — carcass constants: the line carcass defaults (six keys, metres), the engine's own constants, the module
  * envelope rules (§3) and the cabinet material keys (§7). Pure; no three.js.
  */
-import { ConfigLineCarcassDefaultsSchema, type ConfigLineCarcassDefaults } from '@keyif/scene-schema';
+import { ConfigLineCarcassDefaultsSchema, type ConfigContentIssue, type ConfigLineCarcassDefaults } from '@keyif/scene-schema';
 
 /** A line's carcass defaults with every key present (CV3-02 §4), in metres. */
 export interface LineCarcass {
@@ -44,6 +44,27 @@ export function lineCarcassOf(raw: unknown): LineCarcass {
   return { ...CARCASS_DEFAULTS, ...(parsed.success ? parsed.data : {}) };
 }
 
+/** Line carcass values are geometry in even 0.1 mm units (0.0002 m); anything finer is refused, never rounded. */
+const CARCASS_UNIT = 0.0002;
+const representable = (metres: number) => Math.abs(metres / CARCASS_UNIT - Math.round(metres / CARCASS_UNIT)) <= 1e-6;
+
+/**
+ * CV3-02a review 9: write-time sanity of (possibly partial) carcass defaults on top of the schema: every value an even
+ * number of 0.1 mm (`not-representable`), panel and back thickness above zero, and a toe recess that leaves the plinth
+ * inside a base module (`toeRecess < BASE_LEG_DEPTH − panelT`). The generators refuse such a line too (`carcass-defaults`).
+ */
+export function lineCarcassIssues(defaults: ConfigLineCarcassDefaults): ConfigContentIssue[] {
+  const issues: ConfigContentIssue[] = [];
+  for (const key of LINE_CARCASS_KEYS) {
+    const value = defaults[key];
+    if (value !== undefined && !representable(value)) issues.push({ path: key, code: 'not-representable' });
+  }
+  for (const key of ['panelT', 'backT'] as const) if (defaults[key] !== undefined && defaults[key] <= 0) issues.push({ path: key, code: 'too-small' });
+  if (defaults.toeRecess !== undefined && defaults.toeRecess >= BASE_LEG_DEPTH - (defaults.panelT ?? CARCASS_DEFAULTS.panelT))
+    issues.push({ path: 'toeRecess', code: 'too-large' });
+  return issues;
+}
+
 /**
  * §3: a kitchen run's plinth height is the line's `plinthH`. 03 validates `KitchenRun.plinth.height` against this and
  * treats the field as the line's value for runs of that line; 02a only records the rule.
@@ -76,7 +97,11 @@ export const SHELF_SETBACK = 0.02;
 export const GLASS_FRAME_W = 0.06;
 export const GLASS_T = 0.004;
 
-/** Envelope depth of each leg of a corner module (base and wall), as the straight modules of the line. */
+/**
+ * Envelope depth of each leg of a corner module (base and wall), as the straight modules of the line. Engine constants
+ * (the line has no depth key): a line with other module depths needs a new carcass key or a single-value declared option
+ * (`legDepth`) before it is seeded (CV3-02 §4).
+ */
 export const BASE_LEG_DEPTH = 0.6;
 export const WALL_LEG_DEPTH = 0.35;
 
@@ -92,14 +117,20 @@ export const FRIDGE_SPLIT_DEFAULT_MM = 820;
 /** Integrated dishwasher niche minimum (BASE + DISHWASHER): width, height under the worktop. */
 export const DISHWASHER_NICHE_MIN = { width: 0.45, height: 0.815 } as const;
 
-/** Blind corner: the blind part's width range; the door takes the rest. */
-export const BLIND_PART = { min: 0.55, max: 0.6 } as const;
+/**
+ * Blind corner: the blind part's width, the run depth (review 8), so the perpendicular run's carcass covers it; the door
+ * takes the rest. 03 `resolveCorner` must still pull the module out from the corner far enough for the door to clear the
+ * neighbour's fronts and handles (CV3-02 §4 note).
+ */
+export const BLIND_PART_W = BASE_LEG_DEPTH;
 /** BASE_DRAWER `drawerSplit: 'top-small'`: the top drawer's pitch. */
 export const TOP_SMALL_DRAWER_PITCH = 0.14;
 
 /** Feasibility limits (CV3-02 §5). */
 export const DOOR_LEAF = { min: 0.25, max: 0.6 } as const;
 export const FRONT_MIN_H = 0.1;
+/** Tallest front (door, drawer front): taller 18 mm fronts warp (review 2). */
+export const FRONT_MAX_H = 1.4;
 export const SHELF_PITCH_MIN = 0.12;
 /** One door up to this width when `doors` is not declared; two beyond it. */
 export const AUTO_SINGLE_DOOR_MAX = 0.6;

@@ -13,6 +13,9 @@
  * - Corner modules: `width` is leg A (along X, its back at −Z), `depth` is leg B (along Z, its back at −X); each leg's
  *   envelope depth is `BASE_LEG_DEPTH` / `WALL_LEG_DEPTH`.
  *
+ * Fronts (review 2): no door or drawer front is taller than `FRONT_MAX_H`; tall doors stack in two rows split at the
+ * line's `wallUnitBottom`. Every Part stays inside the envelope (handles excepted, up to `HANDLE_OVERHANG_MAX` in front).
+ *
  * Units and exactness: envelope sizes and line constants are rounded to even 0.1 mm units, every Part size is even and
  * every centre an integer. Fronts that divide a span give the remainder to the last one; an odd 0.1 mm left over goes
  * to the gap on the high side, so fronts and gaps always sum to the span exactly.
@@ -28,13 +31,14 @@ import {
   APPLIANCE_NICHE_MIN_W,
   AUTO_SINGLE_DOOR_MAX,
   BASE_LEG_DEPTH,
-  BLIND_PART,
+  BLIND_PART_W,
   DISHWASHER_NICHE_MIN,
   DOOR_LEAF,
   EDGE_GAP,
   FLOOR_TALL_MIN_HEIGHT,
   FRIDGE_NICHE_H,
   FRONT_GAP,
+  FRONT_MAX_H,
   FRONT_MIN_H,
   FRONT_T,
   GLASS_FRAME_W,
@@ -43,6 +47,7 @@ import {
   HANDLE_BAR,
   HANDLE_INSET,
   HANDLE_KNOB,
+  HANDLE_OVERHANG_MAX,
   OVEN_NICHE_H,
   RAIL_W,
   SHELF_PITCH_MIN,
@@ -50,6 +55,7 @@ import {
   TALL_OVEN_BELOW,
   TOP_SMALL_DRAWER_PITCH,
   WALL_LEG_DEPTH,
+  lineCarcassIssues,
   type HandleStyle,
   type LineCarcass,
   type MaterialSlot,
@@ -109,7 +115,16 @@ export const PART_WIDTH_AXIS: Readonly<Record<PartAxis, PartAxis>> = { x: 'z', y
 /** 0.1 mm units per metre. */
 export const PART_UNITS_PER_METRE = 10_000;
 
-export type CarcassIssueReason = 'unsupported' | 'envelope' | 'door-width' | 'front-height' | 'drawer-height' | 'shelf-pitch' | 'niche' | 'panel-only';
+export type CarcassIssueReason =
+  | 'unsupported'
+  | 'carcass-defaults'
+  | 'envelope'
+  | 'door-width'
+  | 'front-height'
+  | 'drawer-height'
+  | 'shelf-pitch'
+  | 'niche'
+  | 'panel-only';
 
 /** Why a configuration cannot be built; `part` names the Part (or would-be Part) when there is one. */
 export interface CarcassIssue {
@@ -165,6 +180,8 @@ interface Frame {
   P: number;
   K: number;
   R: number;
+  /** Wall-unit bottom above the floor: the split line of tall fronts (review 2). */
+  WB: number;
   fT: number;
   eg: number;
   handle: HandleStyle;
@@ -176,6 +193,12 @@ class Builder {
   readonly fronts: Part[] = [];
   readonly hardware: Part[] = [];
   readonly issues: CarcassIssue[] = [];
+
+  /** Panels must stay inside the envelope; hardware may stand proud of its front by `HANDLE_OVERHANG_MAX` (review 9). */
+  constructor(
+    private readonly envMin: V3,
+    private readonly envMax: V3,
+  ) {}
 
   issue(reason: CarcassIssueReason, part?: string): void {
     if (!this.issues.some((i) => i.reason === reason && i.part === part)) this.issues.push(part === undefined ? { reason } : { reason, part });
@@ -196,7 +219,8 @@ class Builder {
   ): void {
     const hi = max.map((v, i) => ((v - min[i]!) % 2 ? v - 1 : v)) as V3;
     const ext = hi.map((v, i) => v - min[i]!) as V3;
-    if (ext.some((e) => e <= 0)) {
+    const overhang = kind === 'HARDWARE' ? units(HANDLE_OVERHANG_MAX) : 0;
+    if (ext.some((e) => e <= 0) || min.some((v, i) => v < this.envMin[i]!) || hi.some((v, i) => v > this.envMax[i]! + (i === 2 ? overhang : 0))) {
       this.issue('envelope', key);
       return;
     }
@@ -225,6 +249,7 @@ function frameOf(input: CarcassInput): Frame {
   const H = evenUnits(input.height);
   const D = evenUnits(input.depth);
   const fT = evenUnits(FRONT_T);
+  // Line constants are exact even units here: `carcassLayout` refuses a line that is not (`lineCarcassIssues`).
   return {
     W,
     H,
@@ -239,6 +264,7 @@ function frameOf(input: CarcassInput): Frame {
     P: evenUnits(input.line.plinthH),
     K: evenUnits(input.line.worktopT),
     R: evenUnits(input.line.toeRecess),
+    WB: evenUnits(input.line.wallUnitBottom),
     fT,
     eg: units(EDGE_GAP),
     handle: input.handle,
@@ -268,11 +294,14 @@ function cells(lo: number, hi: number, gap: number, sizes: readonly (number | nu
   });
 }
 
-/** Two fronts split at `cut`: the gap at the cut is shared (low side floor, high side ceil). */
-const split = (lo: number, cut: number, hi: number, gap: number): [[number, number], [number, number]] => [
-  [lo + gap, cut - Math.floor(gap / 2)],
-  [cut + Math.ceil(gap / 2), hi - gap],
-];
+/** One front between `lo` and `hi` with a gap at both ends. */
+const single = (lo: number, hi: number, gap: number): [number, number] => cells(lo, hi, gap, [null])[0]!;
+
+/** Fronts cut at `cuts` (ascending, strictly inside): each cut's gap is shared (low side floor, high side ceil). */
+function stacked(lo: number, cuts: readonly number[], hi: number, gap: number): [number, number][] {
+  const edges = [lo, ...cuts, hi];
+  return edges.slice(0, -1).map((a, i) => [a + (i === 0 ? gap : Math.ceil(gap / 2)), edges[i + 1]! - (i === cuts.length ? gap : Math.floor(gap / 2))]);
+}
 
 const equal = (n: number) => Array.from({ length: n }, () => null);
 
@@ -280,8 +309,9 @@ function checkDoorPitch(b: Builder, key: string, pitch: number): void {
   if (pitch < units(DOOR_LEAF.min) - 1e-9 || pitch > units(DOOR_LEAF.max) + 1e-9) b.issue('door-width', key);
 }
 
+/** A front between `FRONT_MIN_H` and `FRONT_MAX_H` high. */
 function checkFrontHeight(b: Builder, key: string, [y0, y1]: [number, number], reason: 'front-height' | 'drawer-height'): void {
-  if (y1 - y0 < units(FRONT_MIN_H)) b.issue(reason, key);
+  if (y1 - y0 < units(FRONT_MIN_H) || y1 - y0 > units(FRONT_MAX_H)) b.issue(reason, key);
 }
 
 interface Box {
@@ -293,8 +323,11 @@ interface Box {
   z1: number;
 }
 
-/** Sides, bottom, top (a panel, base rails, or only the back rail over an oven niche) and an optional back. */
-function carcassBox(b: Builder, f: Frame, c: Box, top: 'panel' | 'rails' | 'back-rail', back: boolean): void {
+/**
+ * Sides, bottom, top (a panel, base rails, or only the back rail over an oven niche) and an optional back. With gola
+ * above lowered fronts the front rail is left out: the gola profile takes its place (review 12).
+ */
+function carcassBox(b: Builder, f: Frame, c: Box, top: 'panel' | 'rails' | 'back-rail', back: boolean, golaTop = false): void {
   const { pT, bT } = f;
   const zb = back ? c.z0 + bT : c.z0;
   const rail = evenUnits(RAIL_W);
@@ -303,7 +336,8 @@ function carcassBox(b: Builder, f: Frame, c: Box, top: 'panel' | 'rails' | 'back
   b.box(b.carcass, 'bottom', 'BOTTOM', 'carcass', [c.x0 + pT, c.y0, zb], [c.x1 - pT, c.y0 + pT, c.z1], 'y', true, FRONT_EDGE);
   if (top === 'panel') b.box(b.carcass, 'top', 'TOP', 'carcass', [c.x0 + pT, c.y1 - pT, zb], [c.x1 - pT, c.y1, c.z1], 'y', true, FRONT_EDGE);
   else {
-    if (top === 'rails') b.box(b.carcass, 'rail-front', 'RAIL', 'carcass', [c.x0 + pT, c.y1 - pT, c.z1 - rail], [c.x1 - pT, c.y1, c.z1], 'y', true, FRONT_EDGE);
+    if (top === 'rails' && !golaTop)
+      b.box(b.carcass, 'rail-front', 'RAIL', 'carcass', [c.x0 + pT, c.y1 - pT, c.z1 - rail], [c.x1 - pT, c.y1, c.z1], 'y', true, FRONT_EDGE);
     b.box(b.carcass, 'rail-back', 'RAIL', 'carcass', [c.x0 + pT, c.y1 - pT, zb], [c.x1 - pT, c.y1, zb + rail], 'y', true);
   }
   if (back) b.box(b.carcass, 'back', 'BACK', 'carcass', [c.x0 + pT, c.y0, c.z0], [c.x1 - pT, c.y1, c.z0 + bT], 'z', null);
@@ -323,9 +357,9 @@ function shelves(b: Builder, f: Frame, n: number, c: Box, lo: number, hi: number
   }
 }
 
-type HandlePlace = 'top' | 'bottom' | 'middle' | 'drawer';
+type HandlePlace = 'top' | 'bottom' | 'drawer';
 
-/** A handle for a front on the Z plane; `hinge` (doors) puts it on the opposite edge. */
+/** A handle for a front on the Z plane; `hinge` (doors) puts it on the opposite edge. Gola draws no handle. */
 function handleFor(b: Builder, f: Frame, key: string, [x0, x1]: [number, number], [y0, y1]: [number, number], place: HandlePlace, hinge: 'L' | 'R'): void {
   if (f.handle === 'gola') return;
   const inset = units(HANDLE_INSET);
@@ -336,7 +370,8 @@ function handleFor(b: Builder, f: Frame, key: string, [x0, x1]: [number, number]
   // A bar projects HANDLE_BAR.projection; a knob is a cube of its own side.
   const add = (min: [number, number], max: [number, number]) =>
     b.box(b.hardware, key, 'HANDLE', 'handle', [min[0], min[1], z[0]], [max[0], max[1], knob ? z[0] + len : z[1]], 'z', null, undefined, 'HARDWARE');
-  if (place === 'drawer') {
+  // A door too low for an upright bar takes it across, like a drawer front.
+  if (place === 'drawer' || (!knob && y1 - y0 < len + 2 * inset)) {
     const xc = Math.round((x0 + x1) / 2);
     const yc = Math.round(y1 - Math.min(inset, (y1 - y0) / 2));
     add([xc - len / 2, yc - thick / 2], [xc + len / 2, yc + thick / 2]);
@@ -347,33 +382,40 @@ function handleFor(b: Builder, f: Frame, key: string, [x0, x1]: [number, number]
   if (y1 - y0 < len + 2 * inset) {
     const yc = Math.round((y0 + y1) / 2);
     ys = [yc - len / 2, yc + len / 2];
-  } else if (place === 'top') ys = [y1 - inset - len, y1 - inset];
-  else if (place === 'bottom') ys = [y0 + inset, y0 + inset + len];
-  else {
-    const yc = Math.min(Math.max(units(1), y0 + inset + len / 2), y1 - inset - len / 2);
-    ys = [yc - len / 2, yc + len / 2];
-  }
+  } else ys = place === 'top' ? [y1 - inset - len, y1 - inset] : [y0 + inset, y0 + inset + len];
   add([xs[0], ys[0]], [xs[1], ys[1]]);
 }
 
-/** Doors side by side on the Z plane over `[x0, x1] × [y0, y1]`: plain or glass (frame plus pane), each with a handle. */
+/**
+ * Gola grip profile (hardware, handle slot) recessed behind the fronts at `[yTop − GOLA_H, yTop]`: the L profile under
+ * the worktop, or a C profile between stacked fronts (review 12).
+ */
+function golaProfile(b: Builder, f: Frame, key: string, x0: number, x1: number, yTop: number, z1 = f.zC): void {
+  b.box(b.hardware, key, 'RAIL', 'handle', [x0 + f.pT, yTop - evenUnits(GOLA_H), z1 - evenUnits(0.02)], [x1 - f.pT, yTop, z1], 'y', null, undefined, 'HARDWARE');
+}
+
+const golaDrop = (f: Frame) => (f.handle === 'gola' ? evenUnits(GOLA_H) : 0);
+
+/**
+ * Doors side by side on the Z plane over `xs` and the (already gapped) front range `ys`: plain or glass (frame plus pane),
+ * each with a handle. Keys and handles are numbered from `first` (rows continue the numbering). Returns the door count.
+ */
 function doors(
   b: Builder,
   f: Frame,
   o: CarcassOptions,
   [x0, x1]: [number, number],
-  [y0, y1]: [number, number],
+  ys: [number, number],
   place: HandlePlace,
-  { glass = false, count }: { glass?: boolean; count?: number } = {},
+  { glass = false, count, first = 1 }: { glass?: boolean; count?: number; first?: number } = {},
 ): number {
   const n = count ?? o.doors ?? (x1 - x0 <= units(AUTO_SINGLE_DOOR_MAX) ? 1 : 2);
   if (n <= 0) return 0;
-  const [ys] = cells(y0, y1, f.eg, [null]) as [[number, number]];
   const columns = cells(x0, x1, f.eg, equal(n));
   const zf: [number, number] = [f.zF - f.fT, f.zF];
   const fw = evenUnits(GLASS_FRAME_W);
   columns.forEach((xs, i) => {
-    const key = `door-${i + 1}`;
+    const key = `door-${first + i}`;
     checkDoorPitch(b, key, (x1 - x0) / n);
     checkFrontHeight(b, key, ys, 'front-height');
     if (glass) {
@@ -386,31 +428,38 @@ function doors(
       b.box(b.fronts, `${key}-glass`, 'GLASS_PANE', 'glass', [xs[0] + fw, ys[0] + fw, mid - gt / 2], [xs[1] - fw, ys[1] - fw, mid + gt / 2], 'z', null);
     } else b.box(b.fronts, key, 'DOOR', 'front', [xs[0], ys[0], zf[0]], [xs[1], ys[1], zf[1]], 'z', true, ALL_EDGES);
     const hinge = n === 1 ? o.hinge : i === 0 ? 'L' : 'R';
-    handleFor(b, f, `handle-${i + 1}`, xs, ys, place, hinge);
+    handleFor(b, f, `handle-${first + i}`, xs, ys, place, hinge);
   });
   return n;
 }
 
-/** Drawer fronts stacked bottom→top over `[x0, x1] × [y0, y1]`, each with a handle; `firstHandle` numbers the handles. */
-function drawers(b: Builder, f: Frame, n: number, splitMode: CarcassOptions['drawerSplit'], [x0, x1]: [number, number], [y0, y1]: [number, number], firstHandle = 1): void {
+/**
+ * Drawer fronts stacked bottom→top over `[x0, x1] × [y0, y1]`, each with a handle. With `gola`, every front gives
+ * `GOLA_H` at its top to a grip profile behind it (`gola-<i>`).
+ */
+function drawers(
+  b: Builder,
+  f: Frame,
+  n: number,
+  splitMode: CarcassOptions['drawerSplit'],
+  [x0, x1]: [number, number],
+  [y0, y1]: [number, number],
+  gola: boolean,
+): void {
   if (n <= 0) {
     b.issue('drawer-height');
     return;
   }
   const sizes = splitMode === 'top-small' && n > 1 ? [...equal(n - 1), units(TOP_SMALL_DRAWER_PITCH) - f.eg] : equal(n);
-  const [xs] = cells(x0, x1, f.eg, [null]) as [[number, number]];
-  cells(y0, y1, f.eg, sizes).forEach((ys, i) => {
+  const xs = single(x0, x1, f.eg);
+  cells(y0, y1, f.eg, sizes).forEach(([lo, hi], i) => {
     const key = `drawer-${i + 1}`;
+    const ys: [number, number] = [lo, gola ? hi - evenUnits(GOLA_H) : hi];
     checkFrontHeight(b, key, ys, 'drawer-height');
     b.box(b.fronts, key, 'DRAWER_FRONT', 'front', [xs[0], ys[0], f.zF - f.fT], [xs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
-    handleFor(b, f, `handle-${firstHandle + i}`, xs, ys, 'drawer', 'L');
+    if (gola) golaProfile(b, f, `gola-${i + 1}`, x0, x1, hi);
+    handleFor(b, f, `handle-${i + 1}`, xs, ys, 'drawer', 'L');
   });
-}
-
-/** Gola: a recessed rail under the top of the fronts (hardware, handle slot). */
-function golaRail(b: Builder, f: Frame, key: string, x0: number, x1: number, yTop: number): void {
-  if (f.handle !== 'gola') return;
-  b.box(b.hardware, key, 'RAIL', 'handle', [x0 + f.pT, yTop - evenUnits(GOLA_H), f.zC - evenUnits(0.02)], [x1 - f.pT, yTop - f.pT, f.zC], 'y', null, undefined, 'HARDWARE');
 }
 
 /** A standalone floor module draws its own plinth (toe recess from the front) and, for the base family, a worktop-thickness top. */
@@ -420,8 +469,6 @@ function standalone(b: Builder, f: Frame, worktop: boolean): void {
   if (worktop) b.box(b.carcass, 'worktop', 'WORKTOP_STUB', 'carcass', [f.xL, f.H - f.K, f.zB], [f.xR, f.H, f.zF], 'y', true, FRONT_EDGE);
 }
 
-const golaDrop = (f: Frame) => (f.handle === 'gola' ? evenUnits(GOLA_H) : 0);
-
 // ───────────────────────────── generators ─────────────────────────────
 
 type Generator = (b: Builder, f: Frame, o: CarcassOptions) => void;
@@ -429,45 +476,51 @@ type Generator = (b: Builder, f: Frame, o: CarcassOptions) => void;
 const baseBox = (f: Frame): Box => ({ x0: f.xL, x1: f.xR, y0: f.P, y1: f.H - f.K, z0: f.zB, z1: f.zC });
 const tallBox = (f: Frame): Box => ({ x0: f.xL, x1: f.xR, y0: f.P, y1: f.H, z0: f.zB, z1: f.zC });
 const wallBox = (f: Frame): Box => ({ x0: f.xL, x1: f.xR, y0: 0, y1: f.H, z0: f.zB, z1: f.zC });
+const gola = (f: Frame) => f.handle === 'gola';
+
+/** Base doors (and the sink base): the doors stop `GOLA_H` lower under a gola profile. */
+function baseDoors(b: Builder, f: Frame, o: CarcassOptions, c: Box): void {
+  const n = doors(b, f, o, [f.xL, f.xR], single(c.y0, c.y1 - golaDrop(f), f.eg), 'top');
+  if (n && gola(f)) golaProfile(b, f, 'gola-rail', f.xL, f.xR, c.y1);
+}
 
 const base: Generator = (b, f, o) => {
   const c = baseBox(f);
-  carcassBox(b, f, c, 'rails', true);
+  carcassBox(b, f, c, 'rails', true, gola(f) && (o.doors ?? 1) > 0);
   shelves(b, f, o.shelves, c, c.y0 + f.pT, c.y1 - f.pT);
-  const n = doors(b, f, o, [f.xL, f.xR], [c.y0, c.y1 - golaDrop(f)], 'top');
-  if (n) golaRail(b, f, 'gola-rail', f.xL, f.xR, c.y1);
+  baseDoors(b, f, o, c);
   standalone(b, f, true);
 };
 
 const baseSink: Generator = (b, f, o) => {
   const c = baseBox(f);
-  carcassBox(b, f, c, 'rails', false);
-  const n = doors(b, f, o, [f.xL, f.xR], [c.y0, c.y1 - golaDrop(f)], 'top');
-  if (n) golaRail(b, f, 'gola-rail', f.xL, f.xR, c.y1);
+  carcassBox(b, f, c, 'rails', false, gola(f) && (o.doors ?? 1) > 0);
+  baseDoors(b, f, o, c);
   standalone(b, f, true);
 };
 
 const baseDrawer: Generator = (b, f, o) => {
   const c = baseBox(f);
-  carcassBox(b, f, c, 'rails', true);
-  drawers(b, f, o.drawers ?? 3, o.drawerSplit, [f.xL, f.xR], [c.y0, c.y1 - golaDrop(f)]);
-  golaRail(b, f, 'gola-rail', f.xL, f.xR, c.y1);
+  carcassBox(b, f, c, 'rails', true, gola(f));
+  drawers(b, f, o.drawers ?? 3, o.drawerSplit, [f.xL, f.xR], [c.y0, c.y1], gola(f));
   standalone(b, f, true);
 };
 
-/** BASE + OVEN_UNDER: an open oven niche under the worktop over an optional drawer (a fixed front without one). */
+/**
+ * BASE + OVEN_UNDER: an open oven niche under the worktop over an optional drawer (a fixed front without one). The front
+ * ends one gap under the oven shelf top, so it covers the shelf edge (review 7); with gola the drawer opens push-to-open.
+ */
 const baseOven: Generator = (b, f, o) => {
   const c = baseBox(f);
   carcassBox(b, f, c, 'back-rail', true);
-  const niche = evenUnits(OVEN_NICHE_H);
-  const shelfTop = c.y1 - niche;
+  const shelfTop = c.y1 - evenUnits(OVEN_NICHE_H);
   if (c.x1 - c.x0 - 2 * f.pT < units(APPLIANCE_NICHE_MIN_W) || shelfTop - f.pT <= c.y0 + f.pT) b.issue('niche');
   b.box(b.carcass, 'shelf-oven', 'SHELF', 'carcass', [c.x0 + f.pT, shelfTop - f.pT, c.z0 + f.bT], [c.x1 - f.pT, shelfTop, c.z1], 'y', true, FRONT_EDGE);
   const n = o.drawers ?? 0;
-  if (n > 0) drawers(b, f, n, 'equal', [f.xL, f.xR], [c.y0, shelfTop - f.pT]);
+  if (n > 0) drawers(b, f, n, 'equal', [f.xL, f.xR], [c.y0, shelfTop], false);
   else {
-    const [xs] = cells(f.xL, f.xR, f.eg, [null]) as [[number, number]];
-    const [ys] = cells(c.y0, shelfTop - f.pT, f.eg, [null]) as [[number, number]];
+    const xs = single(f.xL, f.xR, f.eg);
+    const ys = single(c.y0, shelfTop, f.eg);
     b.box(b.fronts, 'front-fixed', 'FILLER', 'front', [xs[0], ys[0], f.zF - f.fT], [xs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
   }
   standalone(b, f, true);
@@ -477,69 +530,77 @@ const baseOven: Generator = (b, f, o) => {
 const baseDishwasher: Generator = (b, f) => {
   const top = f.H - f.K;
   if (f.W < units(DISHWASHER_NICHE_MIN.width) || top < units(DISHWASHER_NICHE_MIN.height)) b.issue('niche');
-  const [xs] = cells(f.xL, f.xR, f.eg, [null]) as [[number, number]];
-  const [ys] = cells(f.P, top - golaDrop(f), f.eg, [null]) as [[number, number]];
+  const xs = single(f.xL, f.xR, f.eg);
+  const ys = single(f.P, top - golaDrop(f), f.eg);
   checkDoorPitch(b, 'door-1', f.W);
   checkFrontHeight(b, 'door-1', ys, 'front-height');
   b.box(b.fronts, 'door-1', 'DOOR', 'front', [xs[0], ys[0], f.zF - f.fT], [xs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
   handleFor(b, f, 'handle-1', xs, ys, 'drawer', 'L');
-  golaRail(b, f, 'gola-rail', f.xL, f.xR, top);
+  if (gola(f)) golaProfile(b, f, 'gola-rail', f.xL, f.xR, top);
   standalone(b, f, true);
 };
 
-/** L corner: an L carcass along both walls (backs at −Z and −X) with a bi-fold door pair on the inner faces. */
-function cornerL(b: Builder, f: Frame, legDepth: number, y0: number, y1: number, place: HandlePlace, gola: boolean): void {
+/**
+ * L corner: an L carcass along both walls (backs at −Z and −X) with a bi-fold door pair on the inner faces. Door A laps
+ * over door B's edge as a real bi-fold pair does, so no slot shows at the inner corner (review 6).
+ */
+function cornerL(b: Builder, f: Frame, legDepth: number, y0: number, y1: number, place: HandlePlace, golaTop: boolean): void {
   const Le = evenUnits(legDepth);
   const Dc = Le - f.fT - evenUnits(FRONT_GAP);
   const { xL, xR, zB, zF, pT, bT } = f;
+  // The B-leg horizontals run along Z: their visible front edge is `widthA`, and their grain runs along Z (the width).
+  const B_EDGE: PartEdges = { widthA: true };
   if (f.W <= Le || f.D <= Le) b.issue('envelope');
   b.box(b.carcass, 'side-a', 'SIDE', 'carcass', [xR - pT, y0, zB], [xR, y1, zB + Dc], 'x', true, FRONT_EDGE);
   b.box(b.carcass, 'side-b', 'SIDE', 'carcass', [xL, y0, zF - pT], [xL + Dc, y1, zF], 'z', true, FRONT_EDGE);
   b.box(b.carcass, 'bottom-a', 'BOTTOM', 'carcass', [xL + bT, y0, zB + bT], [xR - pT, y0 + pT, zB + Dc], 'y', true, FRONT_EDGE);
-  b.box(b.carcass, 'bottom-b', 'BOTTOM', 'carcass', [xL + bT, y0, zB + Dc], [xL + Dc, y0 + pT, zF - pT], 'y', true, FRONT_EDGE);
+  b.box(b.carcass, 'bottom-b', 'BOTTOM', 'carcass', [xL + bT, y0, zB + Dc], [xL + Dc, y0 + pT, zF - pT], 'y', false, B_EDGE);
   b.box(b.carcass, 'top-a', 'TOP', 'carcass', [xL + bT, y1 - pT, zB + bT], [xR - pT, y1, zB + Dc], 'y', true, FRONT_EDGE);
-  b.box(b.carcass, 'top-b', 'TOP', 'carcass', [xL + bT, y1 - pT, zB + Dc], [xL + Dc, y1, zF - pT], 'y', true, FRONT_EDGE);
+  b.box(b.carcass, 'top-b', 'TOP', 'carcass', [xL + bT, y1 - pT, zB + Dc], [xL + Dc, y1, zF - pT], 'y', false, B_EDGE);
   b.box(b.carcass, 'back-a', 'BACK', 'carcass', [xL, y0, zB], [xR - pT, y1, zB + bT], 'z', null);
   b.box(b.carcass, 'back-b', 'BACK', 'carcass', [xL, y0, zB + bT], [xL + bT, y1, zF - pT], 'x', null);
-  const frontTop = y1 - (gola ? golaDrop(f) : 0);
-  const [ys] = cells(y0, frontTop, f.eg, [null]) as [[number, number]];
-  const [xa] = cells(xL + Le, xR, f.eg, [null]) as [[number, number]];
-  const [zb] = cells(zB + Le, zF, f.eg, [null]) as [[number, number]];
+  const ys = single(y0, y1 - (golaTop ? golaDrop(f) : 0), f.eg);
+  const xa = single(xL + Le - f.fT, xR, f.eg);
+  const zb = single(zB + Le, zF, f.eg);
   checkDoorPitch(b, 'door-a', f.W - Le);
   checkDoorPitch(b, 'door-b', f.D - Le);
   checkFrontHeight(b, 'door-a', ys, 'front-height');
   b.box(b.fronts, 'door-a', 'DOOR', 'front', [xa[0], ys[0], zB + Le - f.fT], [xa[1], ys[1], zB + Le], 'z', true, ALL_EDGES);
   b.box(b.fronts, 'door-b', 'DOOR', 'front', [xL + Le - f.fT, ys[0], zb[0]], [xL + Le, ys[1], zb[1]], 'x', true, ALL_EDGES);
-  if (f.handle !== 'gola') {
-    // The handle sits on door A's free edge, proud of its face (`handleFor` works on the envelope front, so offset Z).
-    const shifted: Frame = { ...f, zF: zB + Le };
-    handleFor(b, shifted, 'handle-1', xa, ys, place, 'L');
+  // The handle sits on door A's free edge, proud of its face (`handleFor` works on the envelope front, so offset Z).
+  handleFor(b, { ...f, zF: zB + Le }, 'handle-1', xa, ys, place, 'L');
+  if (golaTop) {
+    b.box(b.hardware, 'gola-rail-a', 'RAIL', 'handle', [xL + Dc, y1 - evenUnits(GOLA_H), zB + Dc - evenUnits(0.02)], [xR - pT, y1, zB + Dc], 'y', null, undefined, 'HARDWARE');
+    b.box(b.hardware, 'gola-rail-b', 'RAIL', 'handle', [xL + Dc - evenUnits(0.02), y1 - evenUnits(GOLA_H), zB + Dc], [xL + Dc, y1, zF - pT], 'y', null, undefined, 'HARDWARE');
   }
-  if (gola) b.box(b.hardware, 'gola-rail', 'RAIL', 'handle', [xL + Dc, y1 - evenUnits(GOLA_H), zB + Dc - evenUnits(0.02)], [xR - pT, y1 - pT, zB + Dc], 'y', null, undefined, 'HARDWARE');
 }
 
 const baseCornerL: Generator = (b, f) => {
-  cornerL(b, f, BASE_LEG_DEPTH, f.P, f.H - f.K, 'top', f.handle === 'gola');
+  cornerL(b, f, BASE_LEG_DEPTH, f.P, f.H - f.K, 'top', gola(f));
   if (f.inRun) return;
   const Le = evenUnits(BASE_LEG_DEPTH);
   const { xL, xR, zB, zF, pT, R, P, H, K } = f;
   b.box(b.carcass, 'plinth-a', 'PLINTH', 'carcass', [xL + Le - R - pT, 0, zB + Le - R - pT], [xR, P, zB + Le - R], 'z', false);
   b.box(b.carcass, 'plinth-b', 'PLINTH', 'carcass', [xL + Le - R - pT, 0, zB + Le - R], [xL + Le - R, P, zF], 'x', false);
   b.box(b.carcass, 'worktop-a', 'WORKTOP_STUB', 'carcass', [xL, H - K, zB], [xR, H, zB + Le], 'y', true, FRONT_EDGE);
-  b.box(b.carcass, 'worktop-b', 'WORKTOP_STUB', 'carcass', [xL, H - K, zB + Le], [xL + Le, H, zF], 'y', true, FRONT_EDGE);
+  b.box(b.carcass, 'worktop-b', 'WORKTOP_STUB', 'carcass', [xL, H - K, zB + Le], [xL + Le, H, zF], 'y', false, { widthA: true });
 };
 
-/** Blind corner: one carcass, a blind front panel on `blindSide` (it runs under the perpendicular run) and one door. */
+/**
+ * Blind corner: one carcass, a blind front panel of the run depth on `blindSide` (it runs under the perpendicular run;
+ * review 8) and one door over the rest.
+ */
 const baseCornerBlind: Generator = (b, f, o) => {
   const c = baseBox(f);
-  carcassBox(b, f, c, 'rails', true);
+  carcassBox(b, f, c, 'rails', true, gola(f));
   shelves(b, f, o.shelves, c, c.y0 + f.pT, c.y1 - f.pT);
-  const blind = Math.min(Math.max(f.W - units(AUTO_SINGLE_DOOR_MAX), units(BLIND_PART.min)), units(BLIND_PART.max));
+  const blind = evenUnits(BLIND_PART_W);
   const cut = o.blindSide === 'L' ? f.xL + blind : f.xR - blind;
-  const [left, right] = split(f.xL, cut, f.xR, f.eg);
+  const [left, right] = stacked(f.xL, [cut], f.xR, f.eg) as [[number, number], [number, number]];
   const [blindXs, doorXs] = o.blindSide === 'L' ? [left, right] : [right, left];
-  const [ys] = cells(c.y0, c.y1 - golaDrop(f), f.eg, [null]) as [[number, number]];
+  const ys = single(c.y0, c.y1 - golaDrop(f), f.eg);
   checkDoorPitch(b, 'door-1', f.W - blind);
+  checkFrontHeight(b, 'door-1', ys, 'front-height');
   const blindPart = () => b.box(b.fronts, 'blind-panel', 'FILLER', 'front', [blindXs[0], ys[0], f.zF - f.fT], [blindXs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
   const door = () => b.box(b.fronts, 'door-1', 'DOOR', 'front', [doorXs[0], ys[0], f.zF - f.fT], [doorXs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
   if (o.blindSide === 'L') {
@@ -550,7 +611,7 @@ const baseCornerBlind: Generator = (b, f, o) => {
     blindPart();
   }
   handleFor(b, f, 'handle-1', doorXs, ys, 'top', o.hinge);
-  golaRail(b, f, 'gola-rail', f.xL, f.xR, c.y1);
+  if (gola(f)) golaProfile(b, f, 'gola-rail', f.xL, f.xR, c.y1);
   standalone(b, f, true);
 };
 
@@ -569,21 +630,34 @@ const wall: Generator = (b, f, o) => {
   const c = wallBox(f);
   carcassBox(b, f, c, 'panel', true);
   shelves(b, f, o.shelves, c, c.y0 + f.pT, c.y1 - f.pT);
-  // Wall units with gola open push-to-open: no handle part and no rail.
-  doors(b, f, o, [f.xL, f.xR], [0, f.H], 'bottom', { glass: o.glass });
+  // Wall units with gola open push-to-open: no handle part and no profile.
+  doors(b, f, o, [f.xL, f.xR], single(0, f.H, f.eg), 'bottom', { glass: o.glass });
 };
 
 const wallCorner: Generator = (b, f) => cornerL(b, f, WALL_LEG_DEPTH, 0, f.H, 'bottom', false);
 
+/**
+ * TALL: two rows of doors split at the wall-unit bottom, so the door line runs on with the wall units and no front is
+ * taller than `FRONT_MAX_H` (review 2); doors per row by width (or `doors`). Glass only in the upper row. With gola the
+ * lower doors stop `GOLA_H` short of the split over a C profile; the upper doors open from it.
+ */
 const tall: Generator = (b, f, o) => {
   const c = tallBox(f);
   carcassBox(b, f, c, 'panel', true);
   shelves(b, f, o.shelves, c, c.y0 + f.pT, c.y1 - f.pT);
-  doors(b, f, o, [f.xL, f.xR], [c.y0, c.y1], 'middle', { glass: o.glass });
+  if (f.WB <= c.y0 || f.WB >= c.y1) {
+    b.issue('front-height');
+    standalone(b, f, false);
+    return;
+  }
+  const [lower, upper] = stacked(c.y0, [f.WB], c.y1, f.eg) as [[number, number], [number, number]];
+  const n = doors(b, f, o, [f.xL, f.xR], [lower[0], lower[1] - golaDrop(f)], 'top');
+  doors(b, f, o, [f.xL, f.xR], upper, 'bottom', { glass: o.glass, first: n + 1 });
+  if (n && gola(f)) golaProfile(b, f, 'gola-rail', f.xL, f.xR, f.WB);
   standalone(b, f, false);
 };
 
-/** TALL_APPLIANCE + OVEN_TALL: drawers below, the open oven niche, a door above. */
+/** TALL_APPLIANCE + OVEN_TALL: drawers below (their fronts cover the oven shelf edge), the open oven niche, a door above. */
 const tallOven: Generator = (b, f, o) => {
   const c = tallBox(f);
   carcassBox(b, f, c, 'panel', true);
@@ -593,9 +667,10 @@ const tallOven: Generator = (b, f, o) => {
   b.box(b.carcass, 'shelf-oven', 'SHELF', 'carcass', [c.x0 + f.pT, nicheBottom - f.pT, c.z0 + f.bT], [c.x1 - f.pT, nicheBottom, c.z1], 'y', true, FRONT_EDGE);
   b.box(b.carcass, 'divider', 'DIVIDER', 'carcass', [c.x0 + f.pT, nicheTop, c.z0 + f.bT], [c.x1 - f.pT, nicheTop + f.pT, c.z1], 'y', true, FRONT_EDGE);
   const n = o.drawers ?? 1;
-  drawers(b, f, n, o.drawerSplit, [f.xL, f.xR], [c.y0, nicheBottom - f.pT]);
-  const [xs] = cells(f.xL, f.xR, f.eg, [null]) as [[number, number]];
-  const [ys] = cells(nicheTop, c.y1, f.eg, [null]) as [[number, number]];
+  drawers(b, f, n, o.drawerSplit, [f.xL, f.xR], [c.y0, nicheBottom], gola(f));
+  // One door above the niche (push-to-open with gola); its handle is numbered after the drawer handles.
+  const xs = single(f.xL, f.xR, f.eg);
+  const ys = single(nicheTop, c.y1, f.eg);
   checkDoorPitch(b, 'door-1', f.W);
   checkFrontHeight(b, 'door-1', ys, 'front-height');
   b.box(b.fronts, 'door-1', 'DOOR', 'front', [xs[0], ys[0], f.zF - f.fT], [xs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
@@ -603,7 +678,11 @@ const tallOven: Generator = (b, f, o) => {
   standalone(b, f, false);
 };
 
-/** TALL_APPLIANCE + FRIDGE_INT: a carcass around the fridge niche, two fronts split at `fridgeSplit` mm from the floor. */
+/**
+ * TALL_APPLIANCE + FRIDGE_INT: a carcass around the integrated fridge niche with three fronts: the freezer below the
+ * split at `fridgeSplit` mm from the floor, the fridge up to the niche divider, and a storage door above (review 3). The
+ * split must lie inside the niche with room for both fronts (`niche`).
+ */
 const tallFridge: Generator = (b, f, o) => {
   const c = tallBox(f);
   carcassBox(b, f, c, 'panel', true);
@@ -611,20 +690,25 @@ const tallFridge: Generator = (b, f, o) => {
   if (c.x1 - c.x0 - 2 * f.pT < units(APPLIANCE_NICHE_MIN_W) || dividerBottom + f.pT > c.y1 - f.pT) b.issue('niche');
   b.box(b.carcass, 'divider', 'DIVIDER', 'carcass', [c.x0 + f.pT, dividerBottom, c.z0 + f.bT], [c.x1 - f.pT, dividerBottom + f.pT, c.z1], 'y', true, FRONT_EDGE);
   const cut = Math.round(o.fridgeSplit * 10);
-  const [xs] = cells(f.xL, f.xR, f.eg, [null]) as [[number, number]];
-  checkDoorPitch(b, 'door-1', f.W);
-  checkDoorPitch(b, 'door-2', f.W);
-  if (cut <= c.y0 || cut >= c.y1) {
-    b.issue('front-height', 'door-1');
+  if (cut < c.y0 + units(FRONT_MIN_H) || cut > dividerBottom - units(FRONT_MIN_H) || dividerBottom >= c.y1) {
+    b.issue('niche');
+    standalone(b, f, false);
     return;
   }
-  const [lower, upper] = split(c.y0, cut, c.y1, f.eg);
-  checkFrontHeight(b, 'door-1', lower, 'front-height');
-  checkFrontHeight(b, 'door-2', upper, 'front-height');
-  b.box(b.fronts, 'door-1', 'DOOR', 'front', [xs[0], lower[0], f.zF - f.fT], [xs[1], lower[1], f.zF], 'z', true, ALL_EDGES);
-  b.box(b.fronts, 'door-2', 'DOOR', 'front', [xs[0], upper[0], f.zF - f.fT], [xs[1], upper[1], f.zF], 'z', true, ALL_EDGES);
-  handleFor(b, f, 'handle-1', xs, lower, 'top', o.hinge);
-  handleFor(b, f, 'handle-2', xs, upper, 'bottom', o.hinge);
+  const xs = single(f.xL, f.xR, f.eg);
+  const [freezer, fridge, top] = stacked(c.y0, [cut, dividerBottom], c.y1, f.eg) as [[number, number], [number, number], [number, number]];
+  const fronts: [string, [number, number], HandlePlace][] = [
+    ['door-1', [freezer[0], freezer[1] - golaDrop(f)], 'top'],
+    ['door-2', fridge, 'bottom'],
+    ['door-3', top, 'bottom'],
+  ];
+  fronts.forEach(([key, ys, place], i) => {
+    checkDoorPitch(b, key, f.W);
+    checkFrontHeight(b, key, ys, 'front-height');
+    b.box(b.fronts, key, 'DOOR', 'front', [xs[0], ys[0], f.zF - f.fT], [xs[1], ys[1], f.zF], 'z', true, ALL_EDGES);
+    handleFor(b, f, `handle-${i + 1}`, xs, ys, place, o.hinge);
+  });
+  if (gola(f)) golaProfile(b, f, 'gola-rail', f.xL, f.xR, cut);
   standalone(b, f, false);
 };
 
@@ -662,9 +746,15 @@ const GENERATORS: Readonly<Record<CarcassVariant, Generator>> = {
 /** The Part list of a module and what keeps it from being buildable (empty `issues` = feasible). */
 export function carcassLayout(input: CarcassInput): CarcassLayout {
   const variant = carcassVariantOf(input.moduleType, input.firstSlotKind);
-  const b = new Builder();
+  const env = carcassEnvelope(input);
+  const b = new Builder(env.min, env.max);
   if (!variant) {
     b.issue('unsupported');
+    return { variant, parts: [], issues: b.issues };
+  }
+  // Review 9: a line value that is not exact geometry is refused, never rounded.
+  if (lineCarcassIssues(input.line).length) {
+    b.issue('carcass-defaults');
     return { variant, parts: [], issues: b.issues };
   }
   GENERATORS[variant](b, frameOf(input), carcassOptionsOf(input.options));

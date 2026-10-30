@@ -3,7 +3,8 @@
  * axis) with its default options, and at its default size with each declared value of each option, standalone with bar
  * handles, plus its default in a run and with knob and gola handles. Template revisions are immutable and placed configs
  * pin them, so a change here changes stored kitchens: it must be a reviewed geometry change (a new well-known key or a
- * new revision), never a silent one. Update with `vitest -u` only together with that review.
+ * new revision), never a silent one. Update with `vitest -u` only together with that review. One file per template
+ * (`__golden__/<seedKey>.txt`, review 15), so a change shows only for the templates it touches.
  */
 import { describe, expect, it } from 'vitest';
 import { carcassLayout, type CarcassInput, type Part } from './parts';
@@ -56,7 +57,10 @@ function golden(t: LineTemplate): Record<string, string[]> {
 }
 
 describe('CV3-02a golden Part lists (Renoda standard line v1)', () => {
-  it.each(data.templates.map((t) => [t.seedKey, t] as const))('%s', (_key, t) => {
-    expect(golden(t)).toMatchSnapshot();
+  it.each(data.templates.map((t) => [t.seedKey, t] as const))('%s', async (key, t) => {
+    const text = Object.entries(golden(t))
+      .map(([label, lines]) => [`## ${label}`, ...lines].join('\n'))
+      .join('\n\n');
+    await expect(`${text}\n`).toMatchFileSnapshot(`./__golden__/${key}.txt`);
   });
 });

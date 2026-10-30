@@ -37,7 +37,7 @@ export const WELL_KNOWN_OPTIONS: Readonly<Record<WellKnownOptionKey, WellKnownOp
   shelves: { type: 'integer', values: [0, 1, 2, 3, 4, 5], declaredAs: 'values', moduleTypes: ['BASE', 'BASE_CORNER_BLIND', 'WALL', 'TALL'] },
   glass: { type: 'boolean', values: [false, true], declaredAs: 'values', moduleTypes: ['WALL', 'TALL'] },
   blindSide: { type: 'enum', values: ['L', 'R'], declaredAs: 'values', moduleTypes: ['BASE_CORNER_BLIND'] },
-  fridgeSplit: { type: 'mm', range: { min: 300, max: 2000 }, declaredAs: 'range', moduleTypes: ['TALL_APPLIANCE'] },
+  fridgeSplit: { type: 'mm', range: { min: 500, max: 1300 }, declaredAs: 'range', moduleTypes: ['TALL_APPLIANCE'] },
   panelOnly: { type: 'boolean', values: [false, true], declaredAs: 'values', moduleTypes: ['WALL'] },
 };
 
@@ -105,7 +105,7 @@ export const CARCASS_VARIANT_OPTIONS: Readonly<Record<CarcassVariant, readonly W
   'wall-corner': [],
   tall: ['doors', 'hinge', 'shelves', 'glass'],
   'tall-oven': ['drawers', 'drawerSplit', 'hinge'],
-  'tall-fridge': ['fridgeSplit'],
+  'tall-fridge': ['fridgeSplit', 'hinge'],
   filler: [],
   'end-panel': [],
 };

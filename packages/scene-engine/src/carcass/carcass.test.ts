@@ -8,6 +8,7 @@ import {
   HANDLE_OVERHANG_MAX,
   LINE_CARCASS_KEYS,
   handleStyleOf,
+  lineCarcassIssues,
   lineCarcassOf,
   missingCarcassKeys,
   runPlinthHeightOf,
@@ -68,20 +69,21 @@ function bounds(parts: readonly Part[]) {
 }
 
 describe('CV3-02a Renoda standard line data (§11)', () => {
-  it('is the frozen version 1: line renoda-standart, KITCHEN, all six carcass keys, the §7 options and 16 templates', () => {
+  it('is the frozen version 1: line renoda-standart, KITCHEN, all six carcass keys, the §7 options and 17 templates', () => {
     expect(data.raw.version).toBe(1);
     expect(data.raw.line).toMatchObject({ slug: 'renoda-standart', kind: 'KITCHEN' });
     expect(missingCarcassKeys(data.carcassDefaults)).toEqual([]);
     expect(line).toEqual(CARCASS_DEFAULTS);
     expect(data.templates.map((t) => `${t.seedKey}:${t.moduleType}:${t.payload.slots?.[0]?.kind ?? '-'}`)).toEqual([
       'alt-dolap:BASE:-',
-      'evye-alti:BASE_SINK:SINK',
+      'evye-alti:BASE_SINK:-',
       'cekmeceli-alt:BASE_DRAWER:-',
       'firin-alti:BASE:OVEN_UNDER',
       'bulasik-makinesi-kapagi:BASE:DISHWASHER',
       'l-kose-alt:BASE_CORNER_L:-',
       'kor-kose-alt:BASE_CORNER_BLIND:-',
       'ust-dolap:WALL:-',
+      'ust-dolap-kisa:WALL:-',
       'kose-ust:WALL_CORNER:-',
       'acik-raf:WALL:-',
       'ust-dolgu:WALL:-',
@@ -91,7 +93,7 @@ describe('CV3-02a Renoda standard line data (§11)', () => {
       'alt-dolgu:FILLER:-',
       'yan-panel:END_PANEL:-',
     ]);
-    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(16);
+    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(17);
     // Every option entry names a §7 material key of its slot; glass is never a front choice.
     const keys = [...CABINET_MATERIAL_KEYS.front, ...CABINET_MATERIAL_KEYS.carcass, ...CABINET_MATERIAL_KEYS.handle] as string[];
     for (const kind of ['frontFinish', 'handle', 'carcass'] as const) for (const o of data.options[kind]) expect(keys).toContain(o.materialKey);
@@ -100,7 +102,7 @@ describe('CV3-02a Renoda standard line data (§11)', () => {
     expect(data.options.handle.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.handle);
     // Appliance slots name category slugs (02c resolves them to ids).
     expect(data.raw.templates.flatMap((t) => t.payload.slots ?? []).map((s) => s.acceptsCategorySlugs)).toEqual([
-      ['evye'], ['firin'], ['bulasik-makinesi'], ['firin'], ['buzdolabi'],
+      ['firin'], ['bulasik-makinesi'], ['firin'], ['buzdolabi'],
     ]);
   });
 
@@ -236,10 +238,47 @@ describe('CV3-02a Part model (§4)', () => {
     const blind = (side: 'L' | 'R') => carcassLayout(inputOf(template('kor-kose-alt'), { options: { blindSide: side, hinge: 'L' } })).parts.find((p) => p.key === 'blind-panel')!.positionMm[0];
     expect(blind('L')).toBeLessThan(0);
     expect(blind('R')).toBeGreaterThan(0);
-    const split = (mm: number) => carcassLayout(inputOf(template('buzdolabi-boy'), { options: { fridgeSplit: mm } })).parts.find((p) => p.key === 'door-1')!;
-    expect(split(820).positionMm[1] + split(820).sizeMm[0] / 2).toBe(8200 - 7);
     expect(keys('firin-alti', { options: { drawers: 0 } })).toContain('front-fixed');
     expect(keys('bulasik-makinesi-kapagi').filter((k) => /^(side|bottom|back)/.test(k))).toEqual([]);
+  });
+
+  it('review fixes: tall rows at the wall-unit bottom, three fridge fronts, oven fronts over the shelf, L corner, blind part, gola profiles', () => {
+    const parts = (seedKey: string, extra: Partial<CarcassInput> & { options?: Record<string, string | number | boolean> } = {}) =>
+      carcassLayout(inputOf(template(seedKey), { ...extra, options: { ...defaultOptions(template(seedKey).payload), ...extra.options } })).parts;
+    const part = (list: Part[], key: string) => list.find((p) => p.key === key)!;
+    const top = (p: Part) => p.positionMm[1] + p.sizeMm[0] / 2;
+    const bottom = (p: Part) => p.positionMm[1] - p.sizeMm[0] / 2;
+    // 2: two rows split at wallUnitBottom (1.45), lower handle at the top, upper at the bottom; glass in the upper row only.
+    const tall = parts('boy-dolap', { height: 2.17, options: { glass: true } });
+    expect(top(part(tall, 'door-1'))).toBe(14500 - 7);
+    expect(bottom(part(tall, 'door-2-stile-l'))).toBe(14500 + 8);
+    expect(tall.some((p) => p.key === 'door-1-glass')).toBe(false);
+    expect(tall.filter((p) => p.role === 'HANDLE').map((p) => p.positionMm[1] > 14500)).toEqual([false, true]);
+    const tallGola = parts('boy-dolap', { height: 2.17, handle: 'gola' });
+    expect(top(part(tallGola, 'door-1'))).toBe(14500 - 7 - 300);
+    expect(tallGola.filter((p) => p.kind === 'HARDWARE').map((p) => p.key)).toEqual(['gola-rail']);
+    // 3: freezer to the split, fridge to the niche divider, a storage door above it; hinge moves the handles.
+    const fridge = parts('buzdolabi-boy', { height: 2.35, options: { fridgeSplit: 820, hinge: 'R' } });
+    expect(fridge.filter((p) => p.role === 'DOOR').map((p) => [p.key, bottom(p), top(p)])).toEqual([
+      ['door-1', 1015, 8193], ['door-2', 8208, 18972], ['door-3', 18988, 23484],
+    ]);
+    expect(fridge.filter((p) => p.role === 'HANDLE').every((p) => p.positionMm[0] < 0)).toBe(true);
+    // 7: the front under an oven niche ends one gap under the shelf top and covers its edge.
+    expect(top(part(parts('firin-alti'), 'drawer-1'))).toBeGreaterThanOrEqual(2250 - 15 - 1);
+    expect(top(part(parts('firin-boy', { height: 2.17 }), 'drawer-2'))).toBeGreaterThanOrEqual(8200 - 15 - 1);
+    // 6: door A laps over door B's edge; the B-leg horizontals band their Z-running front edge; gola on both legs.
+    const corner = parts('l-kose-alt', { handle: 'gola' });
+    expect(part(corner, 'door-a').positionMm[0] - part(corner, 'door-a').sizeMm[1] / 2).toBe(-4500 + 6000 - 180 + 15);
+    expect([part(corner, 'bottom-b').edges, part(corner, 'top-b').grainAlongLength]).toEqual([{ widthA: true }, false]);
+    expect(corner.filter((p) => p.kind === 'HARDWARE').map((p) => p.key)).toEqual(['gola-rail-a', 'gola-rail-b']);
+    // 8: the blind part is the run depth.
+    expect(part(parts('kor-kose-alt', { width: 1.0 }), 'blind-panel').sizeMm[1]).toBe(6000 - 15 - 7);
+    // 12: gola gives each drawer a grip profile and hides the base front rail above lowered fronts.
+    const drawers = parts('cekmeceli-alt', { handle: 'gola' });
+    expect(drawers.filter((p) => p.kind === 'HARDWARE').map((p) => p.key)).toEqual(['gola-1', 'gola-2', 'gola-3']);
+    expect(drawers.some((p) => p.key === 'rail-front')).toBe(false);
+    expect(parts('alt-dolap', { handle: 'gola' }).some((p) => p.key === 'rail-front')).toBe(false);
+    expect(parts('alt-dolap').some((p) => p.key === 'rail-front')).toBe(true);
   });
 });
 
@@ -290,7 +329,15 @@ describe('CV3-02a well-known options and feasibility (§5)', () => {
     expect(bad('BASE', { options: { drawers: 2 } }, 'OVEN_UNDER')).toEqual(['drawer-height']);
     expect(bad('BASE', { width: 0.4 }, 'DISHWASHER')).toEqual(['niche']);
     expect(bad('TALL_APPLIANCE', { height: 1.9 }, 'FRIDGE_INT')).toContain('niche');
-    expect(bad('TALL_APPLIANCE', { height: 2.1, options: { fridgeSplit: 2000 } }, 'FRIDGE_INT')).toEqual(['front-height']);
+    // Review 3: the fridge split stays inside the niche with room for both fronts.
+    expect(bad('TALL_APPLIANCE', { height: 2.17, line: { ...line, plinthH: 0.45 }, options: { fridgeSplit: 500 } }, 'FRIDGE_INT')).toContain('niche');
+    expect(bad('TALL_APPLIANCE', { height: 2.17, options: { fridgeSplit: 1300, hinge: 'R' } }, 'FRIDGE_INT')).toEqual([]);
+    // Review 2: no front taller than FRONT_MAX_H (tall rows split at the wall-unit bottom).
+    expect(bad('TALL', { height: 2.35, line: { ...line, wallUnitBottom: 1.6 } })).toEqual(['front-height']);
+    expect(bad('TALL', { height: 2.35, line: { ...line, wallUnitBottom: 2.4 } })).toEqual(['front-height']);
+    // Review 9: panels stay inside the envelope; a line value that is not exact geometry is refused, not rounded.
+    expect(bad('BASE', { depth: 0.3, line: { ...line, toeRecess: 0.29 } })).toEqual(['envelope']);
+    expect(bad('BASE', { line: { ...line, panelT: 0.0185 } })).toEqual(['carcass-defaults']);
     expect(bad('TALL_APPLIANCE', {})).toEqual(['unsupported']);
     expect(bad('WALL', { depth: 0.35, options: { panelOnly: true, doors: 1 } })).toEqual(['panel-only']);
     expect(bad('WALL_CORNER', { width: 0.55, height: 0.72, depth: 0.6 })).toContain('door-width');
@@ -303,6 +350,9 @@ describe('CV3-02a well-known options and feasibility (§5)', () => {
       combination: { width: 0.3, height: 0.86, depth: 0.6, options: { doors: 2 }, handle: 'bar' },
     });
     expect(carcassFeasibility('BASE', payload({ options: { doors: { values: [2], default: 2 } }, params: { ...payload().params, width: { min: 0.6, max: 1.2 } } }), line)).toBeNull();
+    // Review 10: every on-step size is checked, not only the standard ones: one door fails first at 0.61 m.
+    const onStep = payload({ options: { doors: { values: [1], default: 1 } }, params: { ...payload().params, width: { min: 0.3, max: 1.2, step: 0.01, standard: [0.6] } } });
+    expect(carcassFeasibility('BASE', onStep, line)?.combination?.width).toBe(0.61);
     // A product default size off the standards is checked too.
     const narrow = payload({ options: { doors: { values: [2], default: 2 } }, params: { ...payload().params, width: { min: 0.6, max: 1.2, step: 0.01 } } });
     expect(carcassFeasibility('BASE', narrow, line, { width: 0.6, height: 0.86, depth: 0.6 })).toBeNull();
@@ -332,6 +382,11 @@ describe('CV3-02a carcass constants', () => {
     expect(lineCarcassOf({ panelT: 'x' })).toEqual(CARCASS_DEFAULTS);
     expect(lineCarcassOf(undefined)).toEqual(CARCASS_DEFAULTS);
     expect(missingCarcassKeys({ panelT: 0.018 })).toEqual(LINE_CARCASS_KEYS.filter((k) => k !== 'panelT'));
+    // Review 9: write-time sanity of the line values (exact even 0.1 mm, positive thicknesses, a plinth inside a base).
+    expect(lineCarcassIssues(CARCASS_DEFAULTS)).toEqual([]);
+    expect(lineCarcassIssues({ panelT: 0.0185, backT: 0, toeRecess: 0.59 })).toEqual([
+      { path: 'panelT', code: 'not-representable' }, { path: 'backT', code: 'too-small' }, { path: 'toeRecess', code: 'too-large' },
+    ]);
     expect([handleStyleOf('handle.bar-steel'), handleStyleOf('handle.knob-steel'), handleStyleOf('handle.gola'), handleStyleOf(undefined)]).toEqual(['bar', 'knob', 'gola', 'bar']);
   });
 });
