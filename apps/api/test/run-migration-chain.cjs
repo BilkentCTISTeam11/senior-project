@@ -32,6 +32,9 @@
  *  S7 P3-0 homes backfill: migrations before 20261031090000_homes, then rooms/designs/a template/an orphan, then the homes
  *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
  *     cascade. S7b: an unlinkable design (owned template room) must make the DO $$ assertion abort the whole migration.
+ *  S8 P3-2a home capture: migrations before 20261031100000_home_capture, then a home with two spaces and a USER-era
+ *     connection, then the migration; old rows become source USER, capture_managed false, capture_key NULL, anchors 0;
+ *     the plain unique index allows many NULL keys, refuses a duplicate key and a non-UUID key; `migrate status` clean.
  *
  * S2 and S5 are skipped (and say so) when no base ref can be resolved, e.g. the first push of a branch.
  */
@@ -488,6 +491,57 @@ async function s7() {
   record('S7b homes backfill assertion fail-closed', 'ok', 'unlinkable design aborted the migration, nothing applied');
 }
 
+// ───────────────────────────────────────── S8
+// P3-2a multi-room capture (20261031100000_home_capture, docs/tasks/mobile/P3-2-multi-room-capture.md §5.4).
+const HOME_CAPTURE_MIGRATION = '20261031100000_home_capture';
+async function s8() {
+  if (!directoriesOf(headMigrations).includes(HOME_CAPTURE_MIGRATION)) { record('S8 home capture columns', 'skip', 'no home capture migration'); return; }
+  const pre = migrationsBefore(HOME_CAPTURE_MIGRATION);
+  const name = await createScratch();
+  deploy(name, pre);
+  const client = await connect(name);
+  try {
+    for (const sql of [
+      USER_SQL('chain-cu1'),
+      ROOM_SQL('chain-cr1', 'chain-cu1'), ROOM_SQL('chain-cr2', 'chain-cu1'),
+      `INSERT INTO homes (id, user_id, updated_at) VALUES ('chain-ch1', 'chain-cu1', now())`,
+      `INSERT INTO home_levels (id, home_id, name, sort_order, elevation, updated_at) VALUES ('chain-cl1', 'chain-ch1', 'Zemin kat', 0, 0, now())`,
+      `INSERT INTO home_spaces (id, home_id, level_id, room_id, updated_at) VALUES ('chain-cs1', 'chain-ch1', 'chain-cl1', 'chain-cr1', now()), ('chain-cs2', 'chain-ch1', 'chain-cl1', 'chain-cr2', now())`,
+      `INSERT INTO home_connections (id, home_id, kind, space_a_id, space_b_id, opening_a_id, opening_b_id, updated_at) VALUES ('chain-cc1', 'chain-ch1', 'DOOR', 'chain-cs1', 'chain-cs2', 'o1', 'o2', now())`,
+    ]) await client.query(sql);
+  } finally { await client.end(); }
+  deploy(name, headMigrations);
+  assertStatusClean(name, headMigrations);
+  const after = await connect(name);
+  try {
+    const q = async (sql) => (await after.query(sql)).rows;
+    const conn = (await q(`SELECT source::text AS source FROM home_connections WHERE id = 'chain-cc1'`))[0];
+    if (conn.source !== 'USER') throw new Error(`existing connection has source ${conn.source}, expected USER`);
+    const level = (await q(`SELECT capture_managed FROM home_levels WHERE id = 'chain-cl1'`))[0];
+    if (level.capture_managed !== false) throw new Error('existing level became capture-managed');
+    const spaces = await q(`SELECT capture_key, capture_managed, capture_anchor_x, capture_anchor_z FROM home_spaces ORDER BY id`);
+    if (spaces.length !== 2 || spaces.some((r) => r.capture_key !== null || r.capture_managed !== false || r.capture_anchor_x !== 0 || r.capture_anchor_z !== 0))
+      throw new Error(`existing spaces ${JSON.stringify(spaces)}`);
+    const key = '6f9619ff-8b86-4d11-b42d-00c04fc964ff';
+    await after.query(`UPDATE home_spaces SET capture_key = '${key}' WHERE id = 'chain-cs1'`);
+    let refused = false;
+    try { await after.query(`UPDATE home_spaces SET capture_key = '${key}' WHERE id = 'chain-cs2'`); } catch (error) {
+      if (error.code !== '23505' || !/home_spaces_capture_key_key/.test(error.message)) throw error;
+      refused = true;
+    }
+    if (!refused) throw new Error('a duplicate capture_key was accepted');
+    let notUuid = false;
+    try { await after.query(`UPDATE home_spaces SET capture_key = 'not-a-uuid' WHERE id = 'chain-cs2'`); } catch (error) {
+      if (error.code !== '22P02') throw error;
+      notUuid = true;
+    }
+    if (!notUuid) throw new Error('a non-UUID capture_key was accepted');
+    const enumValues = (await q(`SELECT string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder) AS v FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'ConnectionSource'`))[0].v;
+    if (enumValues !== 'USER,CAPTURE') throw new Error(`ConnectionSource is ${enumValues}`);
+    record('S8 home capture columns', 'ok', 'old rows USER / not capture-managed / NULL key, NULLs coexist, duplicate and non-UUID keys refused, status clean');
+  } finally { await after.end(); }
+}
+
 (async () => {
   const base = resolveBase();
   let failed = false;
@@ -507,6 +561,7 @@ async function s7() {
   if (base) await run('S2b fail-closed on a violating base row', () => s2b(base));
   await run('S4 drift (migrations vs schema.prisma)', s4);
   await run('S7 homes backfill', s7);
+  await run('S8 home capture columns', s8);
   if (base) await run('S5 base migrations immutable', () => s5(base));
   else record('S5 base migrations immutable', 'skip', 'no base ref (set CHAIN_BASE_REF)');
   for (const name of created.reverse()) await dropScratch(name).catch((error) => console.error(`could not drop ${name}: ${error.message}`));

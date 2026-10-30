@@ -204,6 +204,13 @@ adds `byIdentifier` to the probe output.
 **Vertical datum (fixed).** `datumY` is room 1's floor y in room 1's own frame, which is also the home frame. It is
 known as soon as room 1 is built, is written to `layout.json`, and is never recomputed, even when room 1 is removed.
 Every home-frame height in the layout is relative to it.
+- **Re-anchoring (P3-2b iOS review 2):** the datum and anchor change only when **no placed room remains** (for
+  example, room 1 is removed before any other room was placed). The earliest live room then becomes the identity
+  anchor and its floor the new datum; `layout.json` reports it in `anchor`. While any placed room remains, removing
+  room 1 moves nothing.
+- **Estimated gauge:** when only RMS > 0.25 m identifier fits can anchor a run (room 1 = Merdiven), G_k is computed
+  from them and the run's placements are `estimated`. Their error carries into later runs, because later gauges fit
+  onto these placements; centroid-fallback fits never anchor G_k.
 
 **Storey floors.** For each `story` of the latest run, the floor height is the median home-frame floor y of its rooms
 that are not STAIR_HALL, because stairs span two storeys. A storey that holds only stair rooms uses their lowest floor
@@ -211,7 +218,11 @@ y.
 
 ### 3.3 `HomeCaptureStore.swift` (new; pending store on the phone)
 - **Location:** `Application Support/home-captures/<ownerKey>/<sessionId>/`.
-  - It is excluded from backup and uses `.completeFileProtection` and atomic writes.
+  - It is excluded from backup and uses atomic writes.
+  - **File protection (privacy review P2, decided in P3-2b):** `completeUntilFirstUserAuthentication` on the folders
+    and on every write, not `complete`. Reason: the data is geometry only, excluded from backup, inside the app
+    sandbox and pruned after 14 days, while a room built in the background after the screen locks must still be
+    written (with `complete`, writes fail about 10 s after a lock and that room would be lost).
   - Owner validation and 14-day retention work as in `RoomScanStore.swift:10-13,35-37`.
 - **Files:**
   - `session.json` `{version: 1, sessionId, startedAt, homeName, end: null | {reason, at}}`;
@@ -244,7 +255,10 @@ y.
   - `readHomeCaptureFile(ownerKey, sessionId, name)`;
   - `writeHomeCaptureLedger(ownerKey, sessionId, json)`;
   - `markHomeCaptureUploaded(ownerKey, sessionId, index, ids)`: `ids` are UUIDs, validated;
-  - `deleteHomeCapture(ownerKey, sessionId)`.
+  - `deleteHomeCapture(ownerKey, sessionId)`;
+  - `deleteAllHomeCaptures(ownerKey, beforeEpochMs?)` (privacy review P5): the consent-withdrawal purge, mirroring
+    `RoomScanStore.deleteAll`. It interrupts a running scan first; a session still active is deleted when the host
+    releases it. Any folder that cannot be removed rejects `STORAGE_FAILED`.
 - **Input validation** on every function:
   - `ownerKey` passes `RoomScanStore.validateOwner` (`RoomScanStore.swift:35-37`);
   - `sessionId` must be a canonical UUID;
@@ -318,7 +332,8 @@ Computed in JS (`src/capture/homeDoors.ts`, pure) for each layout. The inputs ar
 
 ### 5.2 `POST /homes/capture/rooms`
 **Body** `CaptureHomeRoomDto`: `CaptureRoomDto` (`room.dto.ts:385-446`, limits unchanged) plus:
-- `captureKey`: UUID, required;
+- `captureKey`: required; a crypto-random UUID v4 generated on the device (the server accepts only v4 syntax). It is
+  the idempotency key and must not be guessable;
 - `homeId?`: absent for the first room;
 - `homeName?`: 1–80 characters, first room only;
 - `levelElevation` and `levelName`;
@@ -425,7 +440,7 @@ Why not a revision number with a no-op for an equal or older revision?
 ```
 - **Write order for each room:**
   1. POST;
-  2. on 200, write the ledger (`saved`, ids, and `homeId` from the first room);
+  2. on any 2xx (201 created, 200 replay), write the ledger (`saved`, ids, and `homeId` from the first room);
   3. only then `markHomeCaptureUploaded`, with the ids, which the tombstone keeps.
 
   If the app is killed between the commit and step 2, the retry uses the same `captureKey` and returns the original
@@ -484,6 +499,16 @@ The owner's test account runs on premium in the local `keyif_roomplan` DB only (
 - **Screens in 2c:** `rooms/capture.tsx` (entry) and `rooms/home-review.tsx` (§2.4). Until 2e ships, a room of a
   multi-room home shows in the existing room list as before.
 - **i18n:** `capture.home.*` in TR and EN.
+- **From the P3-2b reviews (P3-2c tasks):**
+  - wire `deleteAllHomeCaptures` into the consent-withdraw flow (with `usePurgeWithdrawnRoomScans`);
+  - the upload queue stops while capture consent is inactive;
+  - re-check `principal.id` after each `await` in the uploader (a sign-out or account switch mid-upload);
+  - reset the level mapping whenever `layout.json`'s `anchor` changes (the datum was re-measured);
+  - consent text (privacy review P7), added to the capture consent, and bump `CAPTURE_CONSENT_TEXT_VERSION`:
+    - TR: "Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla
+      14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir."
+    - EN: "When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until
+      it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan."
 - **Part 2e** (§9) adds:
   - `homes/[id].tsx`: the home name and its levels with their rooms; tapping a room opens the existing room screen;
   - the `(tabs)/rooms.tsx` grouping: a home with `spaceCount > 1` becomes one row "{name} · {n} oda · {k} kat";
@@ -504,7 +529,7 @@ The owner's test account runs on premium in the local `keyif_roomplan` DB only (
 | The user edits a room in review, then a late PUT arrives | the PUT skips that space (`captureManaged = false`, R4) |
 | Duplicate or rescan | "Son odayı sil" during the session; in review, a room whose home-frame polygon overlaps another on the same level by more than 60 % of the smaller area gets `Olası tekrar`, and the user deletes one |
 | Room too big for RoomPlan (`exceedSceneSizeLimit`) or more than 40 vertices (`TOO_COMPLEX`) | the room is not saved; hint "Odayı iki parça halinde tarayın" / "Scan the room in two parts" |
-| Room 1 is `Merdiven`, or room 1 is removed | nothing moves: the home frame and the datum stay room 1's (§3.2, §4.2) |
+| Room 1 is `Merdiven`, or room 1 is removed | nothing moves: the home frame and the datum stay room 1's (§3.2, §4.2); only when no placed room remains does the earliest live room re-anchor the home (`anchor` changes) |
 | Room on the wrong storey | a `storyHint` that disagrees with the structure → `Kat belirsiz`; fixed with "move to level" in review |
 | 20+ rooms | a soft banner; the hard stop is only the API limit (200 spaces, 20 levels) |
 | Thermal `.serious` / `.critical` | a banner / an automatic "Evi bitir" after the current build |
@@ -593,6 +618,15 @@ The owner's test account runs on premium in the local `keyif_roomplan` DB only (
    6. "Son odayı sil" and a deliberate rescan → the badge `Olası tekrar`.
    7. Every saved room opens and saves in the existing room screen (regression).
    8. The single-room "Taramayı başlat" is unchanged.
+   9. P3-2b device checks (review fixes):
+      - **iOS 1:** tap "Evi bitir" with 2+ rooms, then background or kill the app during "finishing" → `session.json`
+        has `end.reason` = the original reason (not missing) and the review opens with every saved room.
+      - **iOS 4:** a StructureBuilder failure (if seen, e.g. two overlapping scans of one room) → the next room or the
+        end runs StructureBuilder again; the end tries at most one retry and still closes.
+      - **iOS 5:** "Evi bitir" with many rooms on a warm phone → the modal closes within about 15 s even when the
+        final run is slow; rooms not placed by it show `Yerleşim bulunamadı`.
+      - **iOS 8:** "Son odayı sil" → the room leaves the status count and its server room is deleted; if the status
+        shows the remove-failed message, the room stays counted and is still uploaded.
 
 ## 9. Parts (each one: spec slice → implement → reviewers → commit)
 - **P3-2a API:**
@@ -627,6 +661,11 @@ The owner's test account runs on premium in the local `keyif_roomplan` DB only (
 - **D5 Pending store:** up to 14 days on the phone.
   - The privacy reviewer checks the consent text.
   - If it is not covered, one sentence is added to the capture consent (TR and EN) in P3-2c.
+  - Privacy review result (P7): not covered. P3-2c adds, and bumps `CAPTURE_CONSENT_TEXT_VERSION`:
+    - TR: "Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla
+      14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir."
+    - EN: "When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until
+      it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan."
 
 ## 11. Review fixes (rev 2 and rev 3)
 | # | Finding | Fixed in |

@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
-import { ConnectionKind, RoomType, SpaceKind } from '../../generated/prisma/client';
+import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
   HomeConnectionView,
   HomeDetailView,
@@ -59,6 +59,8 @@ export class HomeConnectionResponse implements HomeConnectionView {
   @ApiProperty({ type: String, nullable: true }) openingBId!: string | null;
   @ApiProperty({ description: 'An opening it referenced was removed by a room edit' }) stale!: boolean;
   @ApiProperty({ type: 'object', additionalProperties: true, nullable: true }) params!: Record<string, unknown> | null;
+  @ApiProperty({ enum: ConnectionSource, enumName: 'ConnectionSource', description: 'CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it' })
+  source!: ConnectionSource;
 }
 
 export class HomeDetailResponse implements HomeDetailView {

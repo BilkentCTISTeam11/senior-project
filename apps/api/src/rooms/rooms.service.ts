@@ -141,7 +141,7 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
       dto.structures === undefined ? [] : dto.structures,
-    );
+    ).then((r) => r.room);
   }
 
   async createPolygon(userId: string, dto: CreatePolygonRoomDto): Promise<RoomView> {
@@ -157,7 +157,7 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
       dto.structures === undefined ? [] : dto.structures,
-    );
+    ).then((r) => r.room);
   }
 
   async createFromTemplate(userId: string, dto: CreateFromTemplateDto): Promise<RoomView> {
@@ -179,38 +179,52 @@ export class RoomsService {
       doc.ceilingAreas,
       doc.ceilingFrame,
       doc.structures ?? [],
-    );
+    ).then((r) => r.room);
   }
 
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
-    const result = await this.prisma.$transaction(async (tx) => {
-      if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
-        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
-      }
-      const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
-      const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
-      const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
-      if (!current && dto.consent !== true) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.', details: { requiredVersion: this.requiredConsentVersion } });
-      }
-      if (!current && consentVersion < this.requiredConsentVersion) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
-      }
-      const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
-      const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
-      if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
-        && effective < CAPTURE_COLOR_CONSENT_VERSION) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
-      }
-      // create checks quota before geometry. A failure rolls back both room and consent.
-      const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
-      if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
-      return room;
-    });
+    const result = await this.prisma.$transaction(async (tx) => (await this.createCaptureInTx(tx, userId, dto)).room);
     await this.enqueueCapture(result.id);
     return result;
+  }
+
+  /**
+   * The capture write shared by `POST /rooms/capture` and `POST /homes/capture/rooms` (P3-2 §5.2 step 1, 5): consent
+   * checks, then quota and geometry (`create`), then the consent row, all in the caller's transaction. The caller has
+   * checked the capture entitlement and enqueues the capture check after commit. `withHome: false` leaves the space
+   * to the caller, which gets the origin shift of the re-anchored polygon to compensate its placement.
+   */
+  async createCaptureInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    dto: CaptureRoomDto,
+    options: { withHome?: boolean } = {},
+  ): Promise<{ room: RoomView; originShift: Vec2 }> {
+    if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
+    }
+    const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
+    const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
+    const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
+    if (!current && dto.consent !== true) {
+      throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.', details: { requiredVersion: this.requiredConsentVersion } });
+    }
+    if (!current && consentVersion < this.requiredConsentVersion) {
+      throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
+    }
+    const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
+    const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
+    if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
+      && effective < CAPTURE_COLOR_CONSENT_VERSION) {
+      throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
+    }
+    // create checks quota before geometry. A failure rolls back both room and consent.
+    const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
+      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects,
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome });
+    if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
+    return created;
   }
 
   async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
@@ -418,7 +432,8 @@ export class RoomsService {
     return room;
   }
 
-  private async enqueueCapture(roomId: string): Promise<void> {
+  /** Queues the capture check of a committed room; never fails the request (the worker sweep recovers it). */
+  async enqueueCapture(roomId: string): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -466,12 +481,12 @@ export class RoomsService {
     ceilingFrameInput: unknown,
     structuresInput: unknown,
     capturedObjectsInput: CapturedObjectInputDto[] = [],
-    tx?: Prisma.TransactionClient,
-    surfaceColors?: RoomDocument['surfaceColors'],
-  ): Promise<RoomView> {
+    options: { tx?: Prisma.TransactionClient; surfaceColors?: RoomDocument['surfaceColors']; withHome?: boolean } = {},
+  ): Promise<{ room: RoomView; originShift: Vec2 }> {
+    const { tx, surfaceColors, withHome = true } = options;
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
-    const { document } = this.buildDocument(
+    const { document, originShift } = this.buildDocument(
       source,
       originClass,
       polygon,
@@ -485,13 +500,15 @@ export class RoomsService {
       surfaceColors,
     );
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
+    // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
     const write = async (db: Prisma.TransactionClient) => {
       const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
+      if (!withHome) return { ...room, space: null };
       const home = await this.homes.createForRoom(db, { id: room.id, userId });
       return { ...room, space: { id: home.spaceId, homeId: home.homeId } };
     };
     const room = tx ? await write(tx) : await this.prisma.$transaction(write);
-    return this.view(room, 0);
+    return { room: this.view(room, 0), originShift };
   }
 
   /** Internal copy path: remap opening ids with the scene and omit captured object data. */

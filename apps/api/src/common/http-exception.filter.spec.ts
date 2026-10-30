@@ -44,3 +44,11 @@ describe('HttpExceptionFilter (CV2-05v-2c family mapping)', () => {
     expect(run(new NotFoundException('x')).body).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
   });
 });
+
+describe('HttpExceptionFilter (P3-2a body size)', () => {
+  it('maps body-parser’s entity.too.large to 413 PAYLOAD_TOO_LARGE; a look-alike without the status stays 500', () => {
+    const tooLarge = Object.assign(new Error('request entity too large'), { type: 'entity.too.large', status: 413, statusCode: 413, expose: true });
+    expect(run(tooLarge)).toEqual({ status: 413, body: { statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' } });
+    expect(run(Object.assign(new Error('x'), { type: 'entity.too.large' })).status).toBe(500);
+  });
+});

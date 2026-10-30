@@ -210,7 +210,7 @@ describe('homes', () => {
 
     const ok = (await post({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner, openingBId: outerB }).expect(201)).body;
     expect(ok.connections).toEqual([
-      { id: expect.any(String), kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner, openingBId: outerB, stale: false, params: null },
+      { id: expect.any(String), kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner, openingBId: outerB, stale: false, params: null, source: 'USER' },
     ]);
     // Each opening at most once, on either side of a connection.
     expect((await post({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: inner }).expect(409)).body.code).toBe('OPENING_IN_USE');

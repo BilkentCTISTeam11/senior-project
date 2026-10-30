@@ -62,6 +62,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
         ...(extra !== undefined ? { details: extra } : {}),
       };
     }
+    // P3-2a: the JSON body parser's size limit (100 kB) is a client error, not a 500.
+    if (isBodyTooLarge(exception)) {
+      return { statusCode: HttpStatus.PAYLOAD_TOO_LARGE, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' };
+    }
     // CV2-05v-2c: a refusal of the product-family triggers (also from a failed COMMIT of the deferred ones) is a 409.
     // Only the five named family constraints are mapped; any other database error keeps the 500 below, and no SQL text,
     // table or constraint name reaches the body.
@@ -97,4 +101,11 @@ function codeFor(status: number): string {
       429: 'RATE_LIMITED',
     }[status] ?? 'ERROR'
   );
+}
+
+/** body-parser's error for a body over its `limit` (express `json()`), raised before any route runs. */
+function isBodyTooLarge(exception: unknown): boolean {
+  if (typeof exception !== 'object' || exception === null) return false;
+  const e = exception as { type?: unknown; status?: unknown };
+  return e.type === 'entity.too.large' && e.status === 413;
 }

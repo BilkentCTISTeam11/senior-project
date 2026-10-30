@@ -625,6 +625,506 @@
         ],
         "type": "object"
       },
+      "CaptureConnectionKind": {
+        "enum": [
+          "DOOR",
+          "OPENING",
+          "STAIR"
+        ],
+        "type": "string"
+      },
+      "CaptureHomeRefResponse": {
+        "properties": {
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CaptureHomeRoomDto": {
+        "properties": {
+          "captureKey": {
+            "description": "Client idempotency key of this room: a crypto-random UUID v4 made on the device. A replay of a saved key returns the original result and ignores the rest of the body.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "capturedObjects": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedObjectInputDto"
+            },
+            "maxItems": 150,
+            "type": "array"
+          },
+          "ceilingAreas": {
+            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingHeight": {
+            "maximum": 6,
+            "minimum": 2,
+            "type": "number"
+          },
+          "consent": {
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "floorPolygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 40,
+            "minItems": 3,
+            "type": "array"
+          },
+          "homeId": {
+            "description": "The home of the earlier rooms; absent for the first room (a new home is created)",
+            "type": "string"
+          },
+          "homeName": {
+            "description": "Name of a new home (first room only; ignored with homeId)",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpaceKind"
+              }
+            ]
+          },
+          "levelElevation": {
+            "description": "Level floor elevation in the home frame, metres; an existing level within ±0.5 m is reused",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "levelName": {
+            "description": "Used only when the level is created",
+            "example": "Zemin kat",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningInputDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "placed": {
+            "default": true,
+            "description": "false: no placement yet; stored at the home origin on the level of levelElevation",
+            "type": "boolean"
+          },
+          "raisedAreas": {
+            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "roomType": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "surfaceColors": {
+            "$ref": "#/components/schemas/SurfaceColorsInputDto"
+          },
+          "x": {
+            "description": "Room local frame (as submitted) → home frame; required unless placed is false",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "ceilingHeight",
+          "floorPolygon",
+          "openings",
+          "capturedObjects",
+          "captureKey",
+          "levelElevation",
+          "levelName",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaptureHomeRoomResponse": {
+        "properties": {
+          "home": {
+            "$ref": "#/components/schemas/CaptureHomeRefResponse"
+          },
+          "homeId": {
+            "type": "string"
+          },
+          "levelId": {
+            "type": "string"
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomResponse"
+          },
+          "spaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "homeId",
+          "levelId",
+          "spaceId",
+          "room",
+          "home"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutConnectionDto": {
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/CaptureLayoutSideDto"
+          },
+          "b": {
+            "$ref": "#/components/schemas/CaptureLayoutSideDto"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureConnectionKind"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "a",
+          "b"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutDto": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLayoutConnectionDto"
+            },
+            "maxItems": 300,
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLayoutLevelDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLayoutSpaceDto"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "spaces",
+          "connections"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutLevelDto": {
+        "properties": {
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "name": {
+            "description": "Used only when the level is created; existing levels keep their name",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "elevation",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutResponse": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/HomeConnectionResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "customName": {
+            "description": "The stored name; null = follows the primary room",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/HomeLevelResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Entries not applied; the rest of the layout was",
+            "items": {
+              "$ref": "#/components/schemas/CaptureSkippedResponse"
+            },
+            "type": "array"
+          },
+          "spaces": {
+            "description": "Live spaces, lowest level first",
+            "items": {
+              "$ref": "#/components/schemas/HomeSpaceResponse"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Send as baseUpdatedAt to guard a write",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "customName",
+          "levels",
+          "spaces",
+          "connections",
+          "createdAt",
+          "updatedAt",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutSideDto": {
+        "properties": {
+          "captureKey": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "openingId": {
+            "description": "Opening id in that room (openings[] or structureOpenings[]); none for STAIR",
+            "type": "string"
+          }
+        },
+        "required": [
+          "captureKey"
+        ],
+        "type": "object"
+      },
+      "CaptureLayoutSpaceDto": {
+        "properties": {
+          "captureKey": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "levelElevation": {
+            "description": "Required unless placed is false; matched to a level within ±0.5 m",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "placed": {
+            "default": true,
+            "description": "false: keep the stored placement",
+            "type": "boolean"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "captureKey"
+        ],
+        "type": "object"
+      },
       "CapturePositionDto": {
         "properties": {
           "x": {
@@ -853,6 +1353,53 @@
           "floorPolygon",
           "openings",
           "capturedObjects"
+        ],
+        "type": "object"
+      },
+      "CaptureSkippedCode": {
+        "description": "Clients must tolerate codes added later (log and ignore)",
+        "enum": [
+          "OPENING_IN_USE",
+          "OPENING_UNKNOWN",
+          "USER_EDITED"
+        ],
+        "type": "string"
+      },
+      "CaptureSkippedKind": {
+        "description": "Clients must tolerate kinds added later",
+        "enum": [
+          "connection",
+          "space"
+        ],
+        "type": "string"
+      },
+      "CaptureSkippedResponse": {
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSkippedCode"
+              }
+            ],
+            "description": "Clients must tolerate codes added later (log and ignore)"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSkippedKind"
+              }
+            ],
+            "description": "Clients must tolerate kinds added later"
+          },
+          "ref": {
+            "description": "space: its captureKey; connection: \"connections[<index in the body>]\"",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "code"
         ],
         "type": "object"
       },
@@ -1095,6 +1642,14 @@
           "STAIR",
           "RAMP",
           "LIFT"
+        ],
+        "type": "string"
+      },
+      "ConnectionSource": {
+        "description": "CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it",
+        "enum": [
+          "USER",
+          "CAPTURE"
         ],
         "type": "string"
       },
@@ -2470,6 +3025,34 @@
         ],
         "type": "object"
       },
+      "ErrorResponse": {
+        "properties": {
+          "code": {
+            "description": "Stable machine-readable code; clients must tolerate codes they do not know",
+            "example": "NOT_FOUND",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "description": "Code-specific details",
+            "type": "object"
+          },
+          "message": {
+            "description": "Human-readable message",
+            "type": "string"
+          },
+          "statusCode": {
+            "example": 404,
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "FamilyAxis": {
         "enum": [
           "COLOUR",
@@ -2804,6 +3387,14 @@
               "null"
             ]
           },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionSource"
+              }
+            ],
+            "description": "CAPTURE rows are managed by PUT capture-layout; USER rows are never touched by it"
+          },
           "spaceAId": {
             "type": "string"
           },
@@ -2827,7 +3418,8 @@
           "openingAId",
           "openingBId",
           "stale",
-          "params"
+          "params",
+          "source"
         ],
         "type": "object"
       },
@@ -15098,6 +15690,134 @@
         ]
       }
     },
+    "/api/v1/homes/capture/rooms": {
+      "post": {
+        "description": "Without homeId a new home is created. The level is reused within ±0.5 m of levelElevation, else created. A replay of a saved captureKey answers 200 with the original ids and writes nothing; a deleted room answers 410 CAPTURE_ROOM_DELETED; another user’s key 409 CAPTURE_KEY_CONFLICT; an unknown, foreign or deleted home 404 HOME_NOT_FOUND; 200 spaces or 20 levels 422 HOME_LIMIT. Consent, plan and quota as POST /rooms/capture. A replay ignores the rest of the body (it is answered before validation of plan, consent or home). captureKey must be a crypto-random UUID v4 generated on the device. Bodies over 100 kB answer 413.",
+        "operationId": "HomeCaptureController_captureRoom_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureHomeRoomDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureHomeRoomResponse"
+                }
+              }
+            },
+            "description": "Replay: the original result, nothing written"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureHomeRoomResponse"
+                }
+              }
+            },
+            "description": "Room, space (and home, level) created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, CAPTURE_CONSENT_REQUIRED, CAPTURE_CONSENT_OUTDATED, or a geometry code as POST /rooms/capture (POLYGON_INVALID, OPENING_WALL, …)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QUOTA_EXCEEDED (room quota) or FEATURE_NOT_IN_PLAN (capture not in the plan)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND: homeId unknown, another user’s or soft-deleted (reset the upload)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "CAPTURE_KEY_CONFLICT: the key belongs to another user"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "CAPTURE_ROOM_DELETED: the room saved under this key was deleted"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: body over 100 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT (details.limit): 200 spaces or 20 levels"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save one room of a multi-room capture into its home (idempotent by captureKey)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
     "/api/v1/homes/{id}": {
       "get": {
         "operationId": "HomesController_get_v1",
@@ -15173,6 +15893,113 @@
           }
         ],
         "summary": "Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/capture-layout": {
+      "put": {
+        "description": "Spaces are named by captureKey (unknown or another home’s → 404 CAPTURE_SPACE_NOT_FOUND). Levels are reused within ±0.5 m (names kept). Spaces the user edited are skipped (USER_EDITED). CAPTURE connections are diffed (unchanged pairs keep their ids); USER connections are never touched; a link on an opening in use or unknown is skipped. Empty capture-made levels are removed. An identical retry writes nothing but updatedAt. Clients must tolerate skipped kinds and codes they do not know. Note: a deleted room’s key answers 404 here (CAPTURE_SPACE_NOT_FOUND) while POST answers 410 for it.",
+        "operationId": "HomeCaptureController_captureLayout_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureLayoutDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureLayoutResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, duplicate space key, levelElevation without a level) or CONNECTION_INVALID (details.ref)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a customer account"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND (home unknown, another user’s or soft-deleted: reset the upload) or CAPTURE_SPACE_NOT_FOUND with details.captureKey (no live space of this home has that key)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: body over 100 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT (details.limit): 20 levels or 600 connections"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Declarative capture layout: levels, placements and capture-made connections of the home",
         "tags": [
           "homes"
         ]

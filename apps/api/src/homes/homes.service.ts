@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 import {
   type ConnectionKind,
+  type ConnectionSource,
   type HomeConnection,
   type HomeLevel,
   type Prisma,
@@ -82,6 +83,8 @@ export interface HomeConnectionView {
   openingBId: string | null;
   stale: boolean;
   params: Record<string, unknown> | null;
+  /** P3-2: USER rows are never touched by a capture layout; CAPTURE rows are diffed by it. */
+  source: ConnectionSource;
 }
 
 export interface HomeDetailView {
@@ -104,11 +107,11 @@ export interface LockedSpace {
   rotationY: number;
 }
 
-const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
-const limit = (what: string, max: number) =>
+export const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
+export const limit = (what: string, max: number) =>
   new UnprocessableEntityException({ code: 'HOME_LIMIT', message: `A home holds at most ${max} ${what}.`, details: { limit: max } });
 /** A space is live while its room is (§3 invariants: limits and level emptiness count live spaces only). */
-const LIVE_SPACE = { room: { deletedAt: null } } as const;
+export const LIVE_SPACE = { room: { deletedAt: null } } as const;
 
 /**
  * The slice of a room document a home read needs, read with JSON operators instead of loading and parsing every
@@ -119,9 +122,9 @@ const RoomGeometrySchema = z.object({
   openings: z.array(RoomOpeningSchema).nullish().transform((v) => v ?? []),
   structureOpenings: z.array(StructureOpeningSchema).nullish().transform((v) => v ?? []),
 });
-type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
+export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
-async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
+export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
   const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
@@ -253,7 +256,17 @@ export class HomesService {
   async afterRoomDocument(tx: Tx, space: LockedSpace, originShift: Vec2, document: RoomDocument): Promise<void> {
     if (originShift[0] !== 0 || originShift[1] !== 0) {
       const moved = compensateOriginShift(space, [0, 0], originShift);
-      await tx.homeSpace.update({ where: { id: space.id }, data: { x: moved.x, z: moved.z } });
+      // The capture anchor (P3-2 §5.3) follows the room's local origin, so a later capture layout given in the
+      // originally submitted frame still lands on the same home-frame corners.
+      await tx.homeSpace.update({
+        where: { id: space.id },
+        data: {
+          x: moved.x,
+          z: moved.z,
+          captureAnchorX: { increment: originShift[0] },
+          captureAnchorZ: { increment: originShift[1] },
+        },
+      });
     }
     const connections = await tx.homeConnection.findMany({
       where: { OR: [{ spaceAId: space.id }, { spaceBId: space.id }] },
@@ -394,8 +407,13 @@ export class HomesService {
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
+          // P3-2 R4: moving a level's floor takes it and its rooms out of the capture layout's hands; a rename or a
+          // reorder does not (the layout never renames a level, and re-ranking follows elevation).
+          ...(input.elevation !== undefined ? { captureManaged: false } : {}),
         },
       });
+      if (input.elevation !== undefined)
+        await tx.homeSpace.updateMany({ where: { levelId, captureManaged: true }, data: { captureManaged: false } });
       if (input.sortOrder !== undefined) await this.writeOrder(tx, levels, reorderLevels(levels, levelId, input.sortOrder));
       return this.get(userId, id, tx);
     });
@@ -412,7 +430,8 @@ export class HomesService {
       if (rest.length === 0) throw new ConflictException({ code: 'LAST_LEVEL', message: 'A home keeps at least one level.' });
       // Spaces of deleted rooms stay with their rooms (§5.3); they follow to the lowest remaining level so the
       // NoAction foreign key allows the delete.
-      await tx.homeSpace.updateMany({ where: { levelId }, data: { levelId: rest[0]!.id } });
+      // P3-2 R4: they were moved by a user edit, so a later capture layout leaves them alone.
+      await tx.homeSpace.updateMany({ where: { levelId }, data: { levelId: rest[0]!.id, captureManaged: false } });
       await tx.homeLevel.delete({ where: { id: levelId } });
       await this.writeOrder(tx, rest, rest.map((l, i) => ({ id: l.id, sortOrder: i })));
     });
@@ -455,6 +474,8 @@ export class HomesService {
           ...(input.z !== undefined ? { z: input.z } : {}),
           ...(input.rotationY !== undefined ? { rotationY: input.rotationY } : {}),
           ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
+          // P3-2 R4: a user edit takes the space out of the capture layout's hands.
+          captureManaged: false,
         },
       });
       return this.get(userId, id, tx);
@@ -519,6 +540,8 @@ export class HomesService {
           z: input.z ?? 0,
           rotationY: input.rotationY ?? 0,
           elevation: input.elevation ?? 0,
+          // P3-2 R4/R6: the row keeps its captureKey, but a later capture layout leaves it alone.
+          captureManaged: false,
         },
       });
       await tx.design.updateMany({ where: { roomId: room.id }, data: { homeId: id } });
@@ -596,7 +619,7 @@ function levelView(l: HomeLevel): HomeLevelView {
   return { id: l.id, name: l.name, sortOrder: l.sortOrder, elevation: l.elevation };
 }
 
-function connectionView(c: HomeConnection): HomeConnectionView {
+export function connectionView(c: HomeConnection): HomeConnectionView {
   return {
     id: c.id,
     kind: c.kind,
@@ -606,5 +629,6 @@ function connectionView(c: HomeConnection): HomeConnectionView {
     openingBId: c.openingBId,
     stale: c.stale,
     params: (c.params as Record<string, unknown> | null) ?? null,
+    source: c.source,
   };
 }

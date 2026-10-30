@@ -1257,6 +1257,8 @@ model HomeLevel {
   sortOrder Int      @map("sort_order")
   /// Nominal level floor elevation in the home frame, metres, |e| <= 500.
   elevation Float
+  /// P3-2: created by a capture endpoint; only such a level is removed by the capture layout once empty.
+  captureManaged Boolean @default(false) @map("capture_managed")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1291,6 +1293,14 @@ model HomeSpace {
   rotationY Float     @default(0) @map("rotation_y")
   /// Floor offset relative to its level (split levels, sunken rooms).
   elevation Float     @default(0)
+  /// P3-2: idempotency key of a multi-room capture upload (client UUID); never copied by copy/share.
+  captureKey     String? @unique @db.Uuid @map("capture_key")
+  /// P3-2: placed by the capture layout; any user edit of the space (PATCH, move) clears it.
+  captureManaged Boolean @default(false) @map("capture_managed")
+  /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
+  /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
+  captureAnchorX Float   @default(0) @map("capture_anchor_x")
+  captureAnchorZ Float   @default(0) @map("capture_anchor_z")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
 
@@ -1314,6 +1324,11 @@ enum ConnectionKind {
   LIFT
 }
 
+enum ConnectionSource {
+  USER
+  CAPTURE
+}
+
 model HomeConnection {
   id         String         @id @default(uuid(7))
   homeId     String         @map("home_id")
@@ -1328,6 +1343,8 @@ model HomeConnection {
   stale      Boolean        @default(false)
   /// Kind-specific, zod-validated, <= 4 kB; STAIR params arrive in P3-6.
   params     Json?
+  /// P3-2: CAPTURE rows are owned by the capture layout (diffed there); USER rows are never touched by it.
+  source     ConnectionSource @default(USER)
   createdAt  DateTime       @default(now()) @map("created_at")
   updatedAt  DateTime       @updatedAt @map("updated_at")
 
