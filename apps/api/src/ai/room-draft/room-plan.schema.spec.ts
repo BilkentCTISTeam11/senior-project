@@ -51,6 +51,17 @@ describe('room plan provider schema', () => {
     expect(RoomPlanSchema.safeParse({ ...emptyPlan(), shapeKind: 'CIRCLE' }).success).toBe(false);
   });
 
+  it('every opening carries a required size hint (E6g): a sorted 3-member enum, not a union or an optional property', () => {
+    const { size: _size, ...withoutSize } = openingOf({ type: 'WINDOW' });
+    expect(RoomPlanSchema.safeParse(emptyPlan({ openings: [openingOf({ type: 'WINDOW', size: 'WIDE' })] })).success).toBe(true);
+    expect(RoomPlanSchema.safeParse({ ...emptyPlan(), openings: [withoutSize] }).success).toBe(false);
+    expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), openings: [withoutSize] }).success).toBe(false);
+    expect(RoomPlanSchema.safeParse({ ...emptyPlan(), openings: [{ ...withoutSize, size: 'HUGE' }] }).success).toBe(false);
+    const opening = (roomPlanProvider.schema.properties as Record<string, { items: { properties: Record<string, unknown>; required: string[] } }>).openings!.items;
+    expect(opening.properties.size).toEqual({ type: 'string', enum: ['DEFAULT', 'NARROW', 'WIDE'] });
+    expect(opening.required).toContain('size');
+  });
+
   it('the parse schema keeps the shape strict but has no length or count bounds (the normaliser enforces them)', () => {
     expect(RoomPlanParseSchema.safeParse(emptyPlan()).success).toBe(true);
     expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), extra: 1 }).success).toBe(false);
@@ -73,7 +84,7 @@ describe('room draft prompt', () => {
   it('the cache key does not drift by accident: prefix and schema hash to a golden value', () => {
     const hash = createHash('sha256').update(ROOM_DRAFT_PREFIX).update('\u0000').update(JSON.stringify(roomPlanProvider.schema)).digest('hex');
     // An intentional prompt or schema change updates this value; an accidental one fails CI (it would evict the provider cache).
-    expect(hash).toBe('294b216f3e895c7f7838968895173dcbfb0da240607227df88d8503082d73ebb');
+    expect(hash).toBe('dd73ceb183e667935261da29ca087d974a51f0d1c5740dc7cedc28c8f8a8c214');
   });
 
   it('holds no date, no per-user data and never mentions winding', () => {
@@ -81,6 +92,8 @@ describe('room draft prompt', () => {
     expect(ROOM_DRAFT_PREFIX).not.toMatch(/clockwise|counter-clockwise|ccw|winding/i);
     expect(ROOM_DRAFT_PREFIX).toContain('UNTRUSTED_DATA_BEGIN');
     expect(ROOM_DRAFT_PREFIX).toContain('north at the top');
+    expect(ROOM_DRAFT_PREFIX).toContain('an opening\'s `size` (used for windows only; unrelated to a COLUMN\'s numeric `size`) is WIDE for geniş/büyük/wide, NARROW for dar/küçük/narrow, else DEFAULT');
+    expect(EXAMPLES.some((e) => e.text.includes('geniş') && e.plan.openings.some((o) => o.size === 'WIDE'))).toBe(true);
   });
 
   it('every example is a valid plan and normalises into the draft the prompt promises', () => {
@@ -95,7 +108,8 @@ describe('room draft prompt', () => {
       return result.draft;
     };
     const [salon, bedroom, lshape, office, kitchen] = [0, 1, 2, 3, 4].map(draftOf) as [ReturnType<typeof draftOf>, ReturnType<typeof draftOf>, ReturnType<typeof draftOf>, ReturnType<typeof draftOf>, ReturnType<typeof draftOf>];
-    expect(salon.body.openings.map((o) => [o.wallIndex, o.offset])).toEqual([[0, 1.55], [2, 0.73], [2, 2.07]]);
+    // "2 geniş pencere" on the 6 m south wall: both 1.80 m, centred on its thirds with 1.1 m clear at each corner
+    expect(salon.body.openings.map((o) => [o.wallIndex, o.offset, o.width])).toEqual([[0, 2.55, 0.9], [2, 1.1, 1.8], [2, 3.1, 1.8]]);
     expect(bedroom.body.ceilingHeight).toBe(2.6);
     expect(lshape.kind).toBe('POLYGON');
     expect(office.body.structures).toHaveLength(1);

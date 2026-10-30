@@ -2659,6 +2659,7 @@
         "CEILING_CLAMPED": "Tavan yüksekliği {{from}} m yerine {{to}} m yapıldı (izin verilen aralık 2–6 m).",
         "DIM_ORDER": "Ölçüler genişlik {{width}} m (doğu-batı) ve derinlik {{depth}} m (kuzey-güney) olarak alındı.",
         "OPENING_DEFAULT_SIZE": "{{type}} için ölçü verilmedi; standart ölçü kullanıldı.",
+        "OPENING_STANDARD_SIZE": "{{type}} için genişlik verilmedi; katalogdaki standart ölçü ({{width}} m) kullanıldı.",
         "OPENING_CENTRED": "{{type}} duvarın ortasına yerleştirildi.",
         "OPENING_DISTRIBUTED": "{{wall}} üzerindeki {{count}} açıklık eşit aralıkla dağıtıldı.",
         "OPENING_CLAMPED": "{{type}} için {{field}} makul bir aralığa getirildi.",

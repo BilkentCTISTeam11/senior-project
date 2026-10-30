@@ -5,6 +5,7 @@ import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import { bodyErrors, storedByCreate } from '../../src/ai/room-draft/__fixtures__/parity';
 import { RoomDraftService, type RoomDraftResponse } from '../../src/ai/room-draft/room-draft.service';
+import { WINDOW_SIZES } from '../../src/ai/room-draft/room-plan.normalize';
 import { roomPlanProvider } from '../../src/ai/room-draft/room-plan.schema';
 import { describeLive, liveAi, liveConfig, printTable } from './guard';
 import { MemoryLeaseStore, RecordingUsage } from './live-support';
@@ -49,6 +50,9 @@ describeLive('live Haiku: room plan schema smoke', () => {
 
 type Case = { n: number; text: string; units?: 'm' | 'cm'; check: (out: RoomDraftResponse) => void };
 const wallsOf = (out: RoomDraftResponse, type: string) => out.draft.body.openings.filter((o) => o.type === type).map((o) => o.wallIndex);
+const windowsOf = (out: RoomDraftResponse) => out.draft.body.openings.filter((o) => o.type === 'WINDOW');
+/** E6g: a window the text gave no number for has a catalogue-standard width. */
+const STANDARD_WIDTHS = Object.values(WINDOW_SIZES).map((s) => s.w);
 
 const CASES: Case[] = [
   { n: 1, text: '4x5 salon, kuzeyde kapı, güneyde iki pencere', check: (out) => {
@@ -79,6 +83,25 @@ const CASES: Case[] = [
     expect(wallsOf(out, 'DOOR')).toEqual([2]);
     expect(wallsOf(out, 'WINDOW')).toEqual([0, 0]);
   } },
+  // E6g: the three hard-room prompts of the AI-07 E6 run (synthetic text). Window sizes come from the size hint, not 1.20 m.
+  { n: 6, text: 'L şeklinde açık plan salon: uzun kol 7 m x 4 m, kısa kol 3,5 m x 3 m (yemek alanı). Tavan 2,8 m. Ortada 40x40 cm taşıyıcı kolon var. Güney duvarında 2 geniş pencere, batıda balkon kapısı, kuzeyde giriş kapısı.', check: (out) => {
+    expect(out.draft.kind).toBe('POLYGON');
+    const windows = windowsOf(out);
+    expect(windows).toHaveLength(2); // both "geniş" windows kept
+    expect(new Set(windows.map((o) => o.wallIndex)).size).toBe(1);
+    for (const o of windows) expect(o.width).toBeGreaterThanOrEqual(1.4);
+  } },
+  { n: 7, text: 'Dar ve uzun stüdyo daire: 2,4 m genişlik, 7 m uzunluk, tavan 3,2 m. Kısa duvarlardan birinde giriş kapısı, karşı kısa duvarda büyük pencere. Uzun duvarlardan birinde ikinci küçük pencere.', check: (out) => {
+    const widths = windowsOf(out).map((o) => o.width).sort((a, b) => a - b);
+    expect(widths).toHaveLength(2);
+    for (const w of widths) expect(STANDARD_WIDTHS).toContain(w);
+    expect(widths[1]!).toBeGreaterThan(widths[0]!); // "büyük" vs "küçük"
+  } },
+  { n: 8, text: 'Küçük oda: 2,6 m x 3,2 m, tavan 2,6 m. Kısa duvarın köşesinde içeri açılan kapı, karşı uzun duvarda tek pencere ve pencerenin altında 1 m genişliğinde kalorifer.', check: (out) => {
+    const windows = windowsOf(out);
+    expect(windows).toHaveLength(1);
+    expect(STANDARD_WIDTHS).toContain(windows[0]!.width);
+  } },
 ];
 
 describeLive('live Haiku: five Turkish room drafts', () => {
@@ -95,7 +118,8 @@ describeLive('live Haiku: five Turkish room drafts', () => {
     const ledger = await usage.operationUsage(out.operationId);
     const tokens = ledger.rows.at(-1)!;
     rows.push({
-      prompt: n, kind: out.draft.kind, openings: out.draft.body.openings.length, structures: out.draft.body.structures?.length ?? 0,
+      prompt: n, kind: out.draft.kind, openings: out.draft.body.openings.length,
+      windows: windowsOf(out).map((o) => `w${o.wallIndex}:${o.width}x${o.height}`).join(' '), structures: out.draft.body.structures?.length ?? 0,
       assumptions: out.assumptions.length, warnings: out.warnings.length, attempts: ledger.calls,
       input: ledger.inputTokens, output: ledger.outputTokens, cacheRead: ledger.cacheReadTokens, cacheWrite: ledger.cacheWriteTokens,
       stop: usage.rows.filter((r) => r.operationId === out.operationId).at(-1)?.stopReason ?? '-', ms: ledger.durationMs, costUsd: Number(ledger.costMicroUsd) / 1_000_000,

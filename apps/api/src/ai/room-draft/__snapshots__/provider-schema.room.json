@@ -72,6 +72,14 @@
           "height": {
             "type": "number"
           },
+          "size": {
+            "type": "string",
+            "enum": [
+              "DEFAULT",
+              "NARROW",
+              "WIDE"
+            ]
+          },
           "sillHeight": {
             "type": "number"
           },
@@ -97,6 +105,7 @@
           "edge",
           "width",
           "height",
+          "size",
           "sillHeight",
           "placement",
           "distance"

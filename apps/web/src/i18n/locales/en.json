@@ -2659,6 +2659,7 @@
         "CEILING_CLAMPED": "Ceiling height changed from {{from}} m to {{to}} m (allowed range 2–6 m).",
         "DIM_ORDER": "Read as width {{width}} m (east-west) and depth {{depth}} m (north-south).",
         "OPENING_DEFAULT_SIZE": "No size given for the {{type}}; a standard size was used.",
+        "OPENING_STANDARD_SIZE": "No width given for the {{type}}; the catalogue's standard size ({{width}} m) was used.",
         "OPENING_CENTRED": "The {{type}} was centred on its wall.",
         "OPENING_DISTRIBUTED": "{{count}} openings on {{wall}} were spaced evenly.",
         "OPENING_CLAMPED": "The {{field}} of the {{type}} was brought into a sensible range.",

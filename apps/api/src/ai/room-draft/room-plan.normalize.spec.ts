@@ -3,7 +3,7 @@ import { RoomDocumentSchema, type Vec2 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { bodyErrors, storedByCreate } from './__fixtures__/parity';
 import { emptyPlan, openingOf, structureOf } from './room-draft.prompt';
-import { normalizeRoomPlan, type NormalizeContext, type NormalizeResult, type Notice } from './room-plan.normalize';
+import { WINDOW_SIZES, normalizeRoomPlan, type NormalizeContext, type NormalizeResult, type Notice } from './room-plan.normalize';
 import type { RoomPlan } from './room-plan.schema';
 
 const ctx: NormalizeContext = { locale: 'tr' };
@@ -46,15 +46,17 @@ describe('normalizeRoomPlan: the reference rectangle', () => {
     expect(r.draft.body).toMatchObject({ name: 'Salon', width: 4, depth: 5, ceilingHeight: 2.7 });
     expect(r.draft.body.openings).toEqual([
       { wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.55, swing: 'INWARD_LEFT' },
-      { wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 0.73, swing: 'NONE' },
-      { wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 2.07, swing: 'NONE' },
+      // E6g: catalogue-standard 1.40 x 1.25 windows; centred on thirds they would touch, so they get equal gaps of 0.4 m
+      { wallIndex: 2, type: 'WINDOW', width: 1.4, height: 1.25, sillHeight: 0.9, offset: 0.4, swing: 'NONE' },
+      { wallIndex: 2, type: 'WINDOW', width: 1.4, height: 1.25, sillHeight: 0.9, offset: 2.2, swing: 'NONE' },
     ]);
     expect(r.summary).toBe('Salon · 4,00 × 5,00 m (20,0 m²) · tavan 2,70 m · 1 kapı, 2 pencere');
     expect(has(r.assumptions, 'CEILING_DEFAULT', { value: 2.7 })).toBe(true);
     expect(has(r.assumptions, 'OPENING_CENTRED', { type: 'DOOR' })).toBe(true);
     expect(has(r.assumptions, 'OPENING_DISTRIBUTED', { wall: 2, count: 2 })).toBe(true);
-    expect(has(r.assumptions, 'OPENING_DEFAULT_SIZE', { type: 'WINDOW' })).toBe(true);
-    expect(count(r.assumptions, 'OPENING_DEFAULT_SIZE')).toBe(2); // DOOR and WINDOW, each once
+    expect(has(r.assumptions, 'OPENING_DEFAULT_SIZE', { type: 'DOOR' })).toBe(true);
+    expect(count(r.assumptions, 'OPENING_DEFAULT_SIZE')).toBe(1); // the door only: windows report the standard size
+    expect(r.assumptions.filter((n) => n.code === 'OPENING_STANDARD_SIZE')).toEqual([{ code: 'OPENING_STANDARD_SIZE', params: { type: 'WINDOW', width: 1.4 } }]);
     expect(has(r.assumptions, 'DIM_ORDER')).toBe(false); // the server never swapped anything: no chip
     expect(r.warnings).toEqual([]);
     expect(r.document.openings.map((o) => o.id)).toEqual(['draft-open-1', 'draft-open-2', 'draft-open-3']);
@@ -187,7 +189,8 @@ describe('normalizeRoomPlan: openings', () => {
   });
 
   it('falls back to the free-slot search when two windows cannot be spaced evenly', () => {
-    const r = ok(normalizeRoomPlan(rect(2.2, 4, [openingOf({ type: 'WINDOW', compass: 'N' }), openingOf({ type: 'WINDOW', compass: 'N' })]), ctx));
+    // explicit widths: no standard size to step down, so today's free-slot search drops the second window
+    const r = ok(normalizeRoomPlan(rect(2.2, 4, [openingOf({ type: 'WINDOW', compass: 'N', width: 1.2 }), openingOf({ type: 'WINDOW', compass: 'N', width: 1.2 })]), ctx));
     expect(r.draft.body.openings).toHaveLength(1);
     expect(r.draft.body.openings[0]!.offset).toBe(0.5);
     expect(has(r.warnings, 'OPENING_DROPPED', { type: 'WINDOW', wall: 0, reason: 'NO_FREE_SPACE' })).toBe(true);
@@ -241,8 +244,8 @@ describe('normalizeRoomPlan: openings', () => {
       openingOf({ type: 'WINDOW', compass: 'N', placement: 'FROM_START', distance: 0.5 }),
       openingOf({ type: 'WINDOW', compass: 'S', placement: 'FROM_START', distance: 0.5 }),
     ]), ctx));
-    // both windows 0.5 m from the WEST end: north wall runs west->east (offset 0.5), south wall runs east->west (offset 6-0.5-1.2)
-    expect(r.draft.body.openings.map((o) => o.offset)).toEqual([0.5, 4.3]);
+    // both windows 0.5 m from the WEST end: north wall runs west->east (offset 0.5), south wall runs east->west (offset 6-0.5-1.4)
+    expect(r.draft.body.openings.map((o) => o.offset)).toEqual([0.5, 4.1]);
   });
 
   it('caps the number of openings and says so', () => {
@@ -250,6 +253,109 @@ describe('normalizeRoomPlan: openings', () => {
     const r = ok(normalizeRoomPlan(rect(30, 4, many), ctx));
     expect(has(r.warnings, 'OPENINGS_CAPPED')).toBe(true);
     expect(r.draft.body.openings.length).toBeLessThanOrEqual(20);
+  });
+});
+
+describe('normalizeRoomPlan: catalogue-standard window sizes (E6g)', () => {
+  const rect = (w: number, d: number, openings: RoomPlan['openings']) => emptyPlan({ width: w, depth: d, openings });
+  const win = (over: Partial<RoomPlan['openings'][number]> = {}) => openingOf({ type: 'WINDOW', compass: 'N', ...over });
+  const sizes = (r: ReturnType<typeof ok>) => r.draft.body.openings.map((o) => [o.width, o.height]);
+
+  it('fills a window without a width from its size hint: DEFAULT 1.40 x 1.25, WIDE 1.80 x 1.30, NARROW 0.80 x 1.20', () => {
+    expect(WINDOW_SIZES).toEqual({ DEFAULT: { w: 1.4, h: 1.25 }, WIDE: { w: 1.8, h: 1.3 }, NARROW: { w: 0.8, h: 1.2 } });
+    for (const size of ['DEFAULT', 'WIDE', 'NARROW'] as const) {
+      const r = ok(normalizeRoomPlan(rect(5, 4, [win({ size })]), ctx));
+      expect(sizes(r)).toEqual([[WINDOW_SIZES[size].w, WINDOW_SIZES[size].h]]);
+      expect(r.assumptions.filter((n) => n.code === 'OPENING_STANDARD_SIZE')).toEqual([{ code: 'OPENING_STANDARD_SIZE', params: { type: 'WINDOW', width: WINDOW_SIZES[size].w } }]);
+      expect(count(r.assumptions, 'OPENING_DEFAULT_SIZE')).toBe(0);
+      expect(has(r.assumptions, 'OPENING_CLAMPED')).toBe(false);
+    }
+  });
+
+  it('explicit numbers win over the hint: a given 1.20 m width is kept, a given height is kept', () => {
+    const given = ok(normalizeRoomPlan(rect(5, 4, [win({ size: 'WIDE', width: 1.2, height: 1.2 })]), ctx));
+    expect(sizes(given)).toEqual([[1.2, 1.2]]);
+    expect(count(given.assumptions, 'OPENING_STANDARD_SIZE')).toBe(0);
+    const heightOnly = ok(normalizeRoomPlan(rect(5, 4, [win({ size: 'WIDE', height: 1.5 })]), ctx));
+    expect(sizes(heightOnly)).toEqual([[1.8, 1.5]]);
+    // a width without a height takes the hint's standard height and the generic default-size chip
+    const widthOnly = ok(normalizeRoomPlan(rect(5, 4, [win({ width: 1.5 })]), ctx));
+    expect(sizes(widthOnly)).toEqual([[1.5, 1.25]]);
+    expect(has(widthOnly.assumptions, 'OPENING_DEFAULT_SIZE', { type: 'WINDOW' })).toBe(true);
+  });
+
+  it('doors and plain openings keep their defaults and the OPENING_DEFAULT_SIZE chip, whatever the hint', () => {
+    const r = ok(normalizeRoomPlan(rect(5, 4, [openingOf({ type: 'DOOR', compass: 'N', size: 'WIDE' }), openingOf({ type: 'OPENING', compass: 'S', size: 'NARROW' })]), ctx));
+    expect(sizes(r)).toEqual([[0.9, 2.1], [1, 2.1]]);
+    expect(count(r.assumptions, 'OPENING_DEFAULT_SIZE')).toBe(2);
+    expect(count(r.assumptions, 'OPENING_STANDARD_SIZE')).toBe(0);
+  });
+
+  it('steps a size down that does not fit its wall (WIDE -> DEFAULT -> NARROW) before clamping', () => {
+    // a 2.0 m wall allows 1.90 m: WIDE fits; a 1.6 m wall allows 1.50 m: WIDE steps down to DEFAULT
+    expect(sizes(ok(normalizeRoomPlan(rect(2, 3, [win({ size: 'WIDE' })]), ctx)))).toEqual([[1.8, 1.3]]);
+    const down = ok(normalizeRoomPlan(rect(1.6, 3, [win({ size: 'WIDE' })]), ctx));
+    expect(sizes(down)).toEqual([[1.4, 1.25]]);
+    expect(has(down.assumptions, 'OPENING_STANDARD_SIZE', { type: 'WINDOW', width: 1.4 })).toBe(true);
+    expect(has(down.assumptions, 'OPENING_CLAMPED', { type: 'WINDOW', field: 'width' })).toBe(true);
+    // a 1.2 m wall (1.10 m usable): DEFAULT steps down to NARROW; a 0.8 m wall (0.70 m): below NARROW today's clamp applies
+    expect(sizes(ok(normalizeRoomPlan(rect(1.2, 3, [win()]), ctx)))).toEqual([[0.8, 1.2]]);
+    const clamped = ok(normalizeRoomPlan(emptyPlan({ shapeKind: 'POLYGON', vertices: [{ x: 0, z: 0 }, { x: 5, z: 0 }, { x: 5, z: 4 }, { x: 0.8, z: 4 }, { x: 0.8, z: 3 }, { x: 0, z: 3 }], openings: [win({ compass: 'NONE', edge: 4 })] }), ctx));
+    expect(sizes(clamped)).toEqual([[0.7, 1.2]]);
+    // 0.70 m is no catalogue size: the generic chip and the clamp, never "the catalogue's standard size"
+    expect(count(clamped.assumptions, 'OPENING_STANDARD_SIZE')).toBe(0);
+    expect(has(clamped.assumptions, 'OPENING_DEFAULT_SIZE', { type: 'WINDOW' })).toBe(true);
+    expect(has(clamped.assumptions, 'OPENING_CLAMPED', { type: 'WINDOW', field: 'width' })).toBe(true);
+  });
+
+  it('"2 geniş pencere" on the 3.5 m south wall of the h1 L-room keeps both windows by stepping both down alike', async () => {
+    // the hard-room h1 draft: L 7 x 7, column in the middle; walls 2 and 4 face south (3.5 m each), the longest-first rule picks wall 2
+    const h1 = emptyPlan({
+      name: 'Açık plan salon', shapeKind: 'POLYGON', ceilingHeight: 2.8,
+      vertices: [{ x: 0, z: 0 }, { x: 7, z: 0 }, { x: 7, z: 4 }, { x: 3.5, z: 4 }, { x: 3.5, z: 7 }, { x: 0, z: 7 }],
+      openings: [win({ compass: 'S', size: 'WIDE' }), win({ compass: 'S', size: 'WIDE' }), openingOf({ type: 'DOOR', compass: 'W' }), openingOf({ type: 'DOOR', compass: 'N' })],
+      structures: [structureOf({ kind: 'COLUMN', placement: 'ROOM_CENTRE', size: 0.4 })],
+    });
+    const r = ok(normalizeRoomPlan(h1, ctx));
+    const windows = r.draft.body.openings.filter((o) => o.type === 'WINDOW');
+    // 1.80 + 1.80 does not fit 3.5 m; 1.80 + 1.40 would, but a pair described alike stays alike: 1.40 + 1.40
+    expect(windows.map((o) => [o.wallIndex, o.width, o.height])).toEqual([[2, 1.4, 1.25], [2, 1.4, 1.25]]);
+    expect(openingsOverlap(windows[0]!, windows[1]!)).toBe(false);
+    for (const o of windows) {
+      expect(o.offset).toBeGreaterThanOrEqual(0.05);
+      expect(o.offset + o.width).toBeLessThanOrEqual(3.5 - 0.05 + 1e-9);
+    }
+    expect(has(r.warnings, 'OPENING_DROPPED')).toBe(false);
+    expect(has(r.assumptions, 'OPENING_DISTRIBUTED', { wall: 2, count: 2 })).toBe(true);
+    expect(r.assumptions.filter((n) => n.code === 'OPENING_STANDARD_SIZE')).toEqual([{ code: 'OPENING_STANDARD_SIZE', params: { type: 'WINDOW', width: 1.4 } }]);
+    expect(has(r.assumptions, 'OPENING_CLAMPED', { type: 'WINDOW', field: 'width' })).toBe(true);
+    await assertCreateAccepts(r);
+  });
+
+  it('two default windows on a 2.2 m wall become two narrow ones instead of losing one', () => {
+    const r = ok(normalizeRoomPlan(rect(2.2, 4, [win(), win()]), ctx));
+    expect(sizes(r)).toEqual([[0.8, 1.2], [0.8, 1.2]]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('a standard-size window that finds no free slot is retried once with the next smaller size, then dropped', () => {
+    // a 1.20 m explicit window sits FROM_START 0.05 on a 2.6 m wall; 1.25 m stays free: DEFAULT (1.40) fails, NARROW fits
+    const r = ok(normalizeRoomPlan(rect(2.6, 4, [win({ width: 1.2, height: 1.2, placement: 'FROM_START', distance: 0.05 }), win()]), ctx));
+    expect(sizes(r)).toEqual([[1.2, 1.2], [0.8, 1.2]]);
+    // WIDE steps down once only (to DEFAULT): on the same wall it is dropped
+    const wide = ok(normalizeRoomPlan(rect(2.6, 4, [win({ width: 1.2, height: 1.2, placement: 'FROM_START', distance: 0.05 }), win({ size: 'WIDE' })]), ctx));
+    expect(wide.draft.body.openings).toHaveLength(1);
+    expect(has(wide.warnings, 'OPENING_DROPPED', { type: 'WINDOW', wall: 0, reason: 'NO_FREE_SPACE' })).toBe(true);
+  });
+
+  it('an explicit standard window with no slot at its size steps down once and keeps its requested start', () => {
+    // 3 m wall: a 1.20 m window at 1.20-2.40; a DEFAULT window asked FROM_START 0.3 overlaps it at 1.40 m and no 1.40 m slot is
+    // left (1.10 m before, 0.50 m after); at NARROW 0.80 m its requested 0.30-1.10 is clear, so it stays there
+    const r = ok(normalizeRoomPlan(rect(3, 4, [
+      win({ width: 1.2, height: 1.2, placement: 'FROM_START', distance: 1.2 }),
+      win({ placement: 'FROM_START', distance: 0.3 }),
+    ]), ctx));
+    expect(r.draft.body.openings.map((o) => [o.offset, o.width])).toEqual([[1.2, 1.2], [0.3, 0.8]]);
   });
 });
 
@@ -508,7 +614,8 @@ function rng(seed: number) {
   };
 }
 
-function randomPlan(next: () => number): RoomPlan {
+/** `hint` draws the E6g window size hint from its own stream, so the plans of the original seed stay the same. */
+function randomPlan(next: () => number, hint: () => number): RoomPlan {
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
   const between = (a: number, b: number) => a + next() * (b - a);
   const shapes: Vec2[][] = [
@@ -535,7 +642,7 @@ function randomPlan(next: () => number): RoomPlan {
     ceilingHeight: next() < 0.3 ? 0 : between(1.5, 7),
     openings: Array.from({ length: Math.floor(between(0, 8)) }, () => ({
       type: pick(['DOOR', 'OPENING', 'WINDOW'] as const), ...wallRef(), width: sized(0.3, 6), height: sized(0.3, 3.5),
-      sillHeight: next() < 0.4 ? -1 : between(0, 3), placement: placement(), distance: between(0, 4),
+      size: (['DEFAULT', 'NARROW', 'WIDE'] as const)[Math.floor(hint() * 3)]!, sillHeight: next() < 0.4 ? -1 : between(0, 3), placement: placement(), distance: between(0, 4),
     })),
     structures: Array.from({ length: Math.floor(between(0, 5)) }, () => ({
       kind: pick(['COLUMN', 'WALL'] as const), shape: pick(['RECT', 'ROUND'] as const), ...wallRef(), placement: placement(), distance: between(0, 4),
@@ -548,9 +655,10 @@ function randomPlan(next: () => number): RoomPlan {
 describe('normalizeRoomPlan: property test (500 seeded random plans)', () => {
   it('every ok result is a valid room that the create endpoints accept; failures are always coded errors', async () => {
     const next = rng(20261029);
+    const hint = rng(20261030);
     let okCount = 0;
     for (let i = 0; i < 500; i++) {
-      const plan = randomPlan(next);
+      const plan = randomPlan(next, hint);
       const result = normalizeRoomPlan(plan, { locale: 'en', finalAttempt: next() < 0.5 });
       if (!result.ok) {
         expect(result.errors.length).toBeGreaterThan(0);

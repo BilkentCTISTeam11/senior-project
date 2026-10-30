@@ -5,11 +5,13 @@ import { providerSchema } from '../provider-schema';
  * The model-facing room plan (AI-05). Sentinels instead of nullables: the provider rejects more than 16 union-typed
  * parameters per schema (AI-04, "Structured-output schema rules"), so this schema has 0 union-typed parameters and 0
  * optional properties. Meaning of "not given":
- *   strings '' | numbers 0 (sillHeight and edge: -1) | enums 'NONE' / 'DEFAULT'
+ *   strings '' | numbers 0 (sillHeight and edge: -1) | enums 'NONE' / 'DEFAULT' (opening `size` too)
  * Enum members are listed in sorted order so the compiled grammar stays cacheable.
  */
 export const COMPASS = ['NONE', 'E', 'N', 'S', 'W'] as const;
 export const PLACEMENT = ['CENTRED', 'DEFAULT', 'FROM_END', 'FROM_START', 'NEAR_END', 'NEAR_START', 'ROOM_CENTRE'] as const;
+/** E6g size hint of an opening ("geniş" = WIDE, "dar" = NARROW); only windows without a given width read it. */
+export const OPENING_SIZE_HINT = ['DEFAULT', 'NARROW', 'WIDE'] as const;
 export const MAX_PLAN_VERTICES = 40;
 export const MAX_PLAN_OPENINGS = 20;
 export const MAX_PLAN_STRUCTURES = 20;
@@ -43,6 +45,7 @@ const buildRoomPlan = (strict: boolean) => {
       ...WallRef,
       width: z.number(),
       height: z.number(),
+      size: z.enum(OPENING_SIZE_HINT),
       sillHeight: z.number(),
       placement: Placement,
       distance: z.number(),

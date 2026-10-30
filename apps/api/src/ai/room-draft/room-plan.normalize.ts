@@ -80,10 +80,26 @@ interface TypeRule {
   w: [number, number]; h: [number, number]; sill: [number, number];
   def: { w: number; h: number; sill: number; swing: RoomOpening['swing'] };
 }
+export type WindowSize = PlanOpening['size'];
+/**
+ * E6g: catalogue-standard window sizes (frame-inclusive, metres) for a window whose width the model did not give, chosen by
+ * the plan's `size` hint. DEFAULT and WIDE are sizes the eval catalogue and the room templates use, so a drafted window
+ * takes a catalogue window as is; NARROW is the last step down for a short wall. Fixed constants (orchestrator default for
+ * E6 open question 2); reading them from the live catalogue is a later task.
+ */
+export const WINDOW_SIZES: Readonly<Record<WindowSize, { w: number; h: number }>> = {
+  DEFAULT: { w: 1.4, h: 1.25 },
+  WIDE: { w: 1.8, h: 1.3 },
+  NARROW: { w: 0.8, h: 1.2 },
+};
+/** The next smaller standard size, or null below NARROW. */
+const SMALLER: Readonly<Record<WindowSize, WindowSize | null>> = { WIDE: 'DEFAULT', DEFAULT: 'NARROW', NARROW: null };
+
 // Sizes tighter than the DTO's 0.3-6 / 0-3 so the model cannot produce a 6 m door; defaults are the configurator's own.
+// A window's width and height always come from WINDOW_SIZES (by its hint); RULES.WINDOW.def mirrors DEFAULT, only sill and swing are read.
 const RULES: Record<PlanOpening['type'], TypeRule> = {
   DOOR: { w: [0.6, 2.4], h: [1.8, 3.0], sill: [0, 0], def: { w: 0.9, h: 2.1, sill: 0, swing: 'INWARD_LEFT' } },
-  WINDOW: { w: [0.4, 4.0], h: [0.4, 2.5], sill: [0, 1.5], def: { w: 1.2, h: 1.2, sill: 0.9, swing: 'NONE' } },
+  WINDOW: { w: [0.4, 4.0], h: [0.4, 2.5], sill: [0, 1.5], def: { ...WINDOW_SIZES.DEFAULT, sill: 0.9, swing: 'NONE' } },
   OPENING: { w: [0.6, 6], h: [1.8, 3.0], sill: [0, 1.5], def: { w: 1.0, h: 2.1, sill: 0, swing: 'NONE' } },
 };
 
@@ -283,6 +299,25 @@ function makeWallResolver(shape: Shape, walls: WallSegment[], assumptions: Notic
 interface OpeningWork {
   order: number; type: PlanOpening['type']; wall: number; flip: boolean; width: number; height: number; sill: number;
   swing: RoomOpening['swing']; placement: PlanOpening['placement']; distance: number; offset?: number; dropped?: boolean;
+  /**
+   * A window whose width came from `WINDOW_SIZES` (E6g): the size in use, whether its height was given, whether the size is
+   * smaller than the hint (wall fit or placement), and whether its one placement step down is used. One rule for every
+   * placement path: a window steps down at most once while it is placed (the wall-fit step before it is separate).
+   */
+  standard?: { size: WindowSize; heightGiven: boolean; steppedDown: boolean; retried: boolean };
+}
+
+/**
+ * One step down for a standard-size window that found no room on its wall: the next smaller `WINDOW_SIZES` entry (its height
+ * too, unless the model gave one; never taller than the height already fitted under the ceiling). False when there is none.
+ */
+function stepDown(item: OpeningWork): boolean {
+  const next = item.standard && !item.standard.retried ? SMALLER[item.standard.size] : null;
+  if (!item.standard || !next) return false;
+  item.standard = { ...item.standard, size: next, steppedDown: true, retried: true };
+  item.width = WINDOW_SIZES[next].w;
+  if (!item.standard.heightGiven) item.height = Math.min(item.height, WINDOW_SIZES[next].h);
+  return true;
 }
 
 const EXPLICIT = new Set<PlanOpening['placement']>(['FROM_START', 'FROM_END', 'NEAR_START', 'NEAR_END']);
@@ -318,13 +353,21 @@ function buildOpenings(
       return value;
     };
 
-    if (!(o.width > 0) || !(o.height > 0)) addNotice(assumptions, 'OPENING_DEFAULT_SIZE', { type: o.type });
-    let width = fit(o.width > 0 ? r2(o.width) : rule.def.w, rule.w, 'width');
-    let height = fit(o.height > 0 ? r2(o.height) : rule.def.h, rule.h, 'height');
+    const maxWidth = floor2(wall.length - 2 * OPENING_END_MARGIN);
+    // E6g: a window without a given width takes a catalogue-standard size from its hint, stepping down (WIDE -> DEFAULT ->
+    // NARROW) while it is wider than the wall allows; below NARROW today's clamp or WALL_TOO_SHORT applies. Explicit numbers win.
+    let standard: OpeningWork['standard'];
+    if (o.type === 'WINDOW' && !(o.width > 0)) {
+      let size: WindowSize = o.size;
+      while (WINDOW_SIZES[size].w > maxWidth + 1e-9 && SMALLER[size]) size = SMALLER[size]!;
+      standard = { size, heightGiven: o.height > 0, steppedDown: size !== o.size, retried: false };
+    } else if (!(o.width > 0) || !(o.height > 0)) addNotice(assumptions, 'OPENING_DEFAULT_SIZE', { type: o.type });
+    const def = o.type === 'WINDOW' ? WINDOW_SIZES[standard?.size ?? o.size] : rule.def;
+    let width = fit(o.width > 0 ? r2(o.width) : def.w, rule.w, 'width');
+    let height = fit(o.height > 0 ? r2(o.height) : def.h, rule.h, 'height');
     let sill = fit(o.sillHeight >= 0 ? r2(o.sillHeight) : rule.def.sill, rule.sill, 'sillHeight');
     if (o.type === 'DOOR') addNotice(assumptions, 'OPENING_SWING_DEFAULT');
 
-    const maxWidth = floor2(wall.length - 2 * OPENING_END_MARGIN);
     if (width > maxWidth + 1e-9) {
       if (maxWidth < rule.w[0] - 1e-9) return drop('WALL_TOO_SHORT');
       width = maxWidth;
@@ -343,14 +386,23 @@ function buildOpenings(
     }
     items.push({
       order, type: o.type, wall: ref.wall, flip: ref.flip, width, height, sill, swing: rule.def.swing,
-      placement: o.placement, distance: Math.max(0, o.distance),
+      placement: o.placement, distance: Math.max(0, o.distance), ...(standard ? { standard } : {}),
     });
   });
 
   const byWall = new Map<number, OpeningWork[]>();
   for (const item of items) byWall.set(item.wall, [...(byWall.get(item.wall) ?? []), item]);
   for (const [wallIndex, group] of byWall) placeOnWall(group, walls[wallIndex]!.length, wallIndex, assumptions, warnings);
-  return items.filter((i) => !i.dropped).sort((a, b) => a.order - b.order);
+  const live = items.filter((i) => !i.dropped).sort((a, b) => a.order - b.order);
+  // Reported with the width finally used, after any step down on the wall.
+  for (const item of live) {
+    if (!item.standard) continue;
+    // Below NARROW the width was clamped to the wall: not a catalogue size, so the generic chip (OPENING_CLAMPED says the rest).
+    if (Math.abs(item.width - WINDOW_SIZES[item.standard.size].w) < 1e-9) addNotice(assumptions, 'OPENING_STANDARD_SIZE', { type: item.type, width: item.width });
+    else addNotice(assumptions, 'OPENING_DEFAULT_SIZE', { type: item.type });
+    if (item.standard.steppedDown) addNotice(assumptions, 'OPENING_CLAMPED', { type: item.type, field: 'width' });
+  }
+  return live;
 }
 
 function placeOnWall(group: OpeningWork[], length: number, wallIndex: number, assumptions: Notice[], warnings: Notice[]): void {
@@ -361,10 +413,18 @@ function placeOnWall(group: OpeningWork[], length: number, wallIndex: number, as
     addNotice(warnings, 'OPENING_DROPPED', { type: item.type, wall: wallIndex, reason });
   };
   const hi = (w: number) => length - w - margin;
+  /** The editor's free-slot search; a standard-size window that finds none is retried once with the next smaller size (E6g). */
+  const freeFor = (item: OpeningWork): number | null => {
+    const free = findFreeOffsetOnWall(placed, length, item.width);
+    if (free !== null || !stepDown(item)) return free;
+    return findFreeOffsetOnWall(placed, length, item.width);
+  };
+  const clear = (offset: number, width: number) => !placed.some((p) => openingsOverlap(p, { offset, width }));
   const settle = (item: OpeningWork, offset: number): void => {
-    const span = { offset, width: item.width };
-    if (placed.some((p) => openingsOverlap(p, span))) {
-      const free = findFreeOffsetOnWall(placed, length, item.width);
+    if (!clear(offset, item.width)) {
+      let free = findFreeOffsetOnWall(placed, length, item.width);
+      // No slot at its size: a standard window steps down once and first tries its requested offset again at the new width.
+      if (free === null && stepDown(item)) free = clear(offset, item.width) ? offset : findFreeOffsetOnWall(placed, length, item.width);
       if (free === null) return drop(item, 'NO_FREE_SPACE');
       item.offset = free;
     } else item.offset = offset;
@@ -386,18 +446,37 @@ function placeOnWall(group: OpeningWork[], length: number, wallIndex: number, as
   const auto = group.filter((i) => !EXPLICIT.has(i.placement));
   if (auto.length > 0) {
     const g = auto.length;
-    const even = auto.map((item, j) => ((j + 1) / (g + 1)) * length - item.width / 2);
-    const spans = auto.map((item, j) => ({ offset: even[j]!, width: item.width }));
-    const fits = spans.every((s, j) =>
-      s.offset >= margin - 1e-9 && s.offset + s.width <= length - margin + 1e-9 &&
-      !placed.some((p) => openingsOverlap(p, s)) && spans.every((t, k) => k === j || !openingsOverlap(s, t)));
-    if (fits) {
-      auto.forEach((item, j) => { item.offset = even[j]!; placed.push(spans[j]!); });
+    const fitting = (offsets: number[]) => {
+      const spans = auto.map((item, j) => ({ offset: offsets[j]!, width: item.width }));
+      return spans.every((s, j) =>
+        s.offset >= margin - 1e-9 && s.offset + s.width <= length - margin + 1e-9 &&
+        !placed.some((p) => openingsOverlap(p, s)) && spans.every((t, k) => k === j || !openingsOverlap(s, t)))
+        ? spans : null;
+    };
+    const centred = () => fitting(auto.map((item, j) => ((j + 1) / (g + 1)) * length - item.width / 2));
+    // E6g: equal gaps between the openings and the wall ends; it fits mixed widths where centring on (j+1)/(g+1) cannot.
+    const gapped = () => {
+      const gap = (length - auto.reduce((sum, item) => sum + item.width, 0)) / (g + 1);
+      let cursor = gap;
+      return fitting(auto.map((item) => { const at = cursor; cursor += item.width + gap; return at; }));
+    };
+    let spans = centred();
+    if (!spans && auto.some((i) => i.standard)) {
+      // A group with standard-size windows: try equal gaps, then every standard window one size down together (a pair the
+      // user described alike stays alike: "2 geniş pencere" on 3.5 m becomes 1.40 + 1.40, not 1.80 + 1.40) before falling
+      // back to the one-by-one search, so a short wall keeps all its windows where it can.
+      const before = auto.map((i) => ({ width: i.width, height: i.height, standard: i.standard }));
+      spans = gapped();
+      if (!spans && auto.map((item) => stepDown(item)).some(Boolean)) spans = centred() ?? gapped();
+      if (!spans) auto.forEach((item, j) => Object.assign(item, before[j]));
+    }
+    if (spans) {
+      auto.forEach((item, j) => { item.offset = spans[j]!.offset; placed.push(spans[j]!); });
       if (g === 1) addNotice(assumptions, 'OPENING_CENTRED', { type: auto[0]!.type });
       else addNotice(assumptions, 'OPENING_DISTRIBUTED', { wall: wallIndex, count: g });
     } else {
       for (const item of auto) {
-        const free = findFreeOffsetOnWall(placed, length, item.width);
+        const free = freeFor(item);
         if (free === null) { drop(item, 'NO_FREE_SPACE'); continue; }
         item.offset = free;
         placed.push({ offset: free, width: item.width });
