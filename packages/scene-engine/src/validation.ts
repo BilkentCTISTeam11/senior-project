@@ -51,7 +51,8 @@ import { CEILING_EDGE_THICKNESS } from './extrude';
 import { railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { itemDims, itemRootGeometry } from './itemDims';
-import { customFurnitureIssues, type CustomFurnitureBaseline } from './customFurniture';
+import { customFurnitureIssues, templateIssues, type CustomFurnitureBaseline } from './customFurniture';
+import type { TemplateCatalog } from './templateCatalog';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -77,6 +78,8 @@ export interface ProductDims {
   carriesItems?: boolean;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
+  /** CV3-01b §6.4: the category id a template slot accepts a guest by (ids are stable, slugs are not). */
+  categoryId?: string;
   heightMap?: HeightMap | null;
   /**
    * CV2-09a2 recess inputs, all server-derived from catalogue data (CV2-09a1) and never client authority.
@@ -152,7 +155,17 @@ export type IssueCode =
   | 'RUN_ITEM_LIMIT'
   | 'SLOT_DUPLICATE'
   | 'SLOT_LIMIT'
-  | 'ITEM_DUPLICATE_ID';
+  | 'ITEM_DUPLICATE_ID'
+  // CV3-01b template rules (customFurniture.ts `templateIssues`)
+  | 'CONFIG_REQUIRED'
+  | 'CONFIG_TEMPLATE_UNKNOWN'
+  | 'CONFIG_LINE_UNAVAILABLE'
+  | 'CONFIG_REVISION_STALE'
+  | 'CONFIG_INVALID'
+  | 'CONFIG_REVISION_RETIRED'
+  | 'RUN_MODULE_NOT_TEMPLATE'
+  | 'SLOT_KEY_UNKNOWN'
+  | 'SLOT_GUEST_NOT_ACCEPTED';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -195,10 +208,15 @@ export interface ValidationOptions {
   recessRootGeometry?: RecessRootGeometryMap;
   /** CV3-01a: the stored scene's custom-furniture issues (`customFurnitureBaselineOf`); those stay WARNINGs. */
   previousCustomFurniture?: CustomFurnitureBaseline;
+  /**
+   * CV3-01b §6.1: the template catalogue for the template rules (`templateIssues`). Defaults to the one the baseline
+   * was built with; with neither, those rules are not run (the server always passes one).
+   */
+  templates?: TemplateCatalog;
 }
 
 const DEFAULTS: Required<
-  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture'>
+  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates'>
 > = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
@@ -779,6 +797,8 @@ export function validateScene(
   }
 
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture));
+  const templates = opt.templates ?? opt.previousCustomFurniture?.templates;
+  if (templates) issues.push(...templateIssues(scene, templates, products, opt.previousCustomFurniture));
 
   return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
 }

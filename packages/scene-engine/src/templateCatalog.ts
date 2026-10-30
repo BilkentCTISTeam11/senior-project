@@ -1,0 +1,142 @@
+/**
+ * CV3-01b §6.1 — the template catalogue: what the engine knows about the configurable templates a scene uses (their
+ * line, module type, current and pinned revisions and the line's option catalogue). It is an input to `validateScene`,
+ * `summarizeCost` and `customFurnitureBaselineOf`; the server builds it from its one catalogue load, the editor from the
+ * §5 reads (`/products/batch` `configTemplate`, `/config-templates/revisions`, `/config-lines/:id/options`), both
+ * through `templateCatalogOf`, so the two sides read the same rows the same way.
+ */
+import {
+  ConfigLineOptionsSchema,
+  configRevisionPayloadSchemaFor,
+  type ConfigLineOptions,
+  type ConfigModuleType,
+  type ConfigRevisionPayload,
+  type PlacedItem,
+} from '@keyif/scene-schema';
+import { allowedFinishIds, resolveConfig, type ConfigRejection } from './config';
+
+export type ConfigLineStatus = 'DRAFT' | 'ACTIVE' | 'HIDDEN';
+
+/** The small mutable template facts of a product (`/products/batch` `configTemplate`). */
+export interface ProductConfigTemplateRef {
+  lineId: string;
+  lineStatus: ConfigLineStatus;
+  moduleType: ConfigModuleType;
+  currentRev: number;
+}
+
+export interface TemplateCatalogEntry extends ProductConfigTemplateRef {
+  /**
+   * The template product may be placed: active, not taken down, and its owner approved or the platform owner of an
+   * ACTIVE line (the editor batch `available` flag; §6.3 visibility rule).
+   */
+  available: boolean;
+  /** Pinned and current revisions by `rev`, each read with the schema of its own payload version. */
+  revisions: ReadonlyMap<number, ConfigRevisionPayload>;
+  /** The line's option catalogue, hidden entries included (they stay valid for unchanged items, C1). */
+  lineOptions: ConfigLineOptions;
+}
+
+/** Template products by product id. A product missing from it is not a configurable template. */
+export type TemplateCatalog = ReadonlyMap<string, TemplateCatalogEntry>;
+
+/** The rows a catalogue is built from, in the shape of the §5 reads. */
+export interface TemplateCatalogSource {
+  products: readonly { id: string; available: boolean; configTemplate?: ProductConfigTemplateRef | null }[];
+  revisions: readonly { productId: string; rev: number; payloadVersion: number; payload: unknown }[];
+  lines: readonly { id: string; options: unknown }[];
+}
+
+const EMPTY_OPTIONS: ConfigLineOptions = { frontFinish: [], handle: [], carcass: [], worktop: [] };
+
+/**
+ * One catalogue from the reads. A revision whose payload version this build does not know, or that does not parse, is
+ * left out (an item pinned to it is then treated as unknown or retired, never guessed); a line catalogue that does not
+ * parse offers no finish. Revisions of a DRAFT line are never used (the reads do not serve them either), so an editor
+ * and the server agree on them.
+ */
+export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalog {
+  const options = new Map<string, ConfigLineOptions>();
+  for (const line of source.lines) {
+    const parsed = ConfigLineOptionsSchema.safeParse(line.options);
+    options.set(line.id, parsed.success ? parsed.data : EMPTY_OPTIONS);
+  }
+  const revisions = new Map<string, Map<number, ConfigRevisionPayload>>();
+  for (const row of source.revisions) {
+    const parsed = configRevisionPayloadSchemaFor(row.payloadVersion)?.safeParse(row.payload);
+    if (!parsed?.success) continue;
+    const byRev = revisions.get(row.productId) ?? new Map<number, ConfigRevisionPayload>();
+    byRev.set(row.rev, parsed.data);
+    revisions.set(row.productId, byRev);
+  }
+  const catalog = new Map<string, TemplateCatalogEntry>();
+  for (const product of source.products) {
+    const template = product.configTemplate;
+    if (!template) continue;
+    catalog.set(product.id, {
+      lineId: template.lineId,
+      lineStatus: template.lineStatus,
+      moduleType: template.moduleType,
+      currentRev: template.currentRev,
+      available: product.available,
+      revisions: template.lineStatus === 'DRAFT' ? new Map() : (revisions.get(product.id) ?? new Map()),
+      lineOptions: options.get(template.lineId) ?? EMPTY_OPTIONS,
+    });
+  }
+  return catalog;
+}
+
+/**
+ * The `(productId, rev)` pairs a scene needs: each configured item's pinned revision and the current revision of every
+ * template product it uses (a new or changed config is checked against the current one).
+ */
+export function templateRevisionPairs(
+  items: readonly Pick<PlacedItem, 'productId' | 'config'>[],
+  templates: ReadonlyMap<string, Pick<ProductConfigTemplateRef, 'currentRev'>>,
+): { productId: string; rev: number }[] {
+  const pairs = new Map<string, { productId: string; rev: number }>();
+  const add = (productId: string, rev: number) => pairs.set(`${productId}:${rev}`, { productId, rev });
+  for (const item of items) {
+    const template = templates.get(item.productId);
+    if (!template) continue;
+    add(item.productId, template.currentRev);
+    if (item.config) add(item.productId, item.config.templateRev);
+  }
+  return [...pairs.values()];
+}
+
+export type ConfiguredItemProblem =
+  | { code: 'CONFIG_TEMPLATE_UNKNOWN' }
+  | { code: 'CONFIG_LINE_UNAVAILABLE' }
+  | { code: 'CONFIG_REVISION_STALE'; currentRev: number }
+  | { code: 'CONFIG_INVALID'; reasons: ConfigRejection[] };
+
+/**
+ * CV3-01b §6.3: what stops a configured item from being placed as it is now, by the rules for new or changed items: its
+ * product must be a template (`CONFIG_TEMPLATE_UNKNOWN`) of an ACTIVE line and itself available (visibility rule,
+ * `CONFIG_LINE_UNAVAILABLE`), the config must pin the current revision (`CONFIG_REVISION_STALE`) and resolve against it
+ * with non-hidden finishes only (`CONFIG_INVALID`). Null when it may be placed. An unchanged item with a problem is
+ * only warned about (`CONFIG_REVISION_RETIRED`, C1); the caller decides which applies.
+ */
+export function configuredItemProblem(
+  item: Pick<PlacedItem, 'productId' | 'config'> & { config: NonNullable<PlacedItem['config']> },
+  templates: TemplateCatalog,
+): ConfiguredItemProblem | null {
+  const entry = templates.get(item.productId);
+  if (!entry) return { code: 'CONFIG_TEMPLATE_UNKNOWN' };
+  if (entry.lineStatus !== 'ACTIVE' || !entry.available) return { code: 'CONFIG_LINE_UNAVAILABLE' };
+  if (item.config.templateRev !== entry.currentRev) return { code: 'CONFIG_REVISION_STALE', currentRev: entry.currentRev };
+  const payload = entry.revisions.get(entry.currentRev);
+  if (!payload) return { code: 'CONFIG_TEMPLATE_UNKNOWN' };
+  const resolved = resolveConfig(
+    {
+      productId: item.productId,
+      rev: entry.currentRev,
+      payload,
+      finishes: allowedFinishIds(payload.finishKinds, entry.lineOptions, { includeHidden: false }),
+    },
+    item.config,
+    item.productId,
+  );
+  return resolved.ok ? null : { code: 'CONFIG_INVALID', reasons: resolved.rejections };
+}

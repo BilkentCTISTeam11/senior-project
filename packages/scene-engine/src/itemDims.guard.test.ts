@@ -24,7 +24,13 @@ const SIZED = /effectiveProduct\(\s*[^,()]+,\s*[\w$.?()]*$/;
 
 /** [file, trimmed line, why it reads no item size, occurrences (default 1)]. */
 const ALLOWED: [string, string, string, number?][] = [
-  ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; configured items are skipped"],
+  ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; a configured item takes its size from its config (CV3-01b §7)", 2],
+  ["packages/scene-engine/src/cost.ts", "const template = templates?.get(item.productId);", "template line and module type (CV3-01b §7)"],
+  ["packages/scene-engine/src/customFurniture.ts", "const categoryId = products.get(item.productId)?.categoryId;", "slot guest category id (CV3-01b §6.4)"],
+  ["packages/scene-engine/src/customFurniture.ts", "const slot = templates.get(host.productId)?.revisions.get(host.config!.templateRev)?.slots?.find((s) => s.key === item.slot!.key);", "host template slots (CV3-01b §6.4)"],
+  ["packages/scene-engine/src/templateCatalog.ts", "const byRev = revisions.get(row.productId) ?? new Map<number, ConfigRevisionPayload>();", "template revisions (CV3-01b §6.1)"],
+  ["packages/scene-engine/src/templateCatalog.ts", "const entry = templates.get(item.productId);", "template line, status and revisions (CV3-01b §6.3)"],
+  ["packages/scene-engine/src/templateCatalog.ts", "const template = templates.get(item.productId);", "template current revision (CV3-01b §5)"],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.productId);", "prices and vendors; configured items are skipped"],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(line.productId)!;", "prices and vendors; configured items are skipped", 2],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.material.productId);", "prices and vendors; configured items are skipped"],

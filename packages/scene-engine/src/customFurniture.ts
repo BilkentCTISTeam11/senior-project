@@ -6,7 +6,8 @@
  * WARNING only while the count is not above the stored one.
  */
 import type { KitchenRun, SceneDocument } from '@keyif/scene-schema';
-import type { PlacementIssue } from './validation';
+import { configuredItemProblem, type TemplateCatalog } from './templateCatalog';
+import type { PlacementIssue, ProductDims } from './validation';
 
 /** Run-owned items in one scene (Part F payload budget). */
 export const RUN_ITEM_LIMIT = 60;
@@ -22,6 +23,10 @@ export interface CustomFurnitureBaseline {
   issues: ReadonlySet<string>;
   /** Stored counts of the count-limited issues (run items, slot guests, a duplicated id), by limit key. */
   counts: ReadonlyMap<string, number>;
+  /** CV3-01b: the stored items' CV3 identities (`customFieldsOf`); a template issue of an item still holding one only warns. */
+  identities: readonly string[];
+  /** CV3-01b: the template catalogue the baseline belongs to; `validateScene` checks templates against it unless given one. */
+  templates?: TemplateCatalog;
 }
 
 /** An issue and, for a count limit, the key and count its downgrade compares. */
@@ -159,11 +164,17 @@ function rawIssues(scene: Scene): RawIssue[] {
   return issues;
 }
 
-export function customFurnitureBaselineOf(stored: Scene): CustomFurnitureBaseline {
+/**
+ * The stored scene's baseline. CV3-01b §6.1: with the template catalogue of this load, so `validateScene` can check the
+ * templates (without one, as in pure structural callers, the template rules are not run).
+ */
+export function customFurnitureBaselineOf(stored: Scene, templates?: TemplateCatalog): CustomFurnitureBaseline {
   const raw = rawIssues(stored);
   return {
     issues: new Set(raw.filter((r) => !r.limit).map((r) => issueKey(r.issue))),
     counts: new Map(raw.flatMap((r) => (r.limit ? [[r.limit.key, r.limit.count] as const] : []))),
+    identities: stored.items.map(customFieldsOf),
+    ...(templates ? { templates } : {}),
   };
 }
 
@@ -180,6 +191,99 @@ export function customFurnitureIssues(scene: Scene, baseline?: CustomFurnitureBa
       : baseline?.issues.has(issueKey(issue)) === true;
     return kept ? { ...issue, severity: 'WARNING' } : issue;
   });
+}
+
+/** The scene items whose CV3 identity no stored item holds (each stored identity covers one item); all without a baseline. */
+function changedItems(scene: Scene, baseline?: CustomFurnitureBaseline): Set<Item> {
+  if (!baseline) return new Set(scene.items);
+  const left = new Map<string, number>();
+  for (const identity of baseline.identities) left.set(identity, (left.get(identity) ?? 0) + 1);
+  const changed = new Set<Item>();
+  for (const item of scene.items) {
+    const identity = customFieldsOf(item);
+    const n = left.get(identity) ?? 0;
+    if (n > 0) left.set(identity, n - 1);
+    else changed.add(item);
+  }
+  return changed;
+}
+
+const CONFIG_MESSAGES = {
+  CONFIG_TEMPLATE_UNKNOWN: 'This module refers to a template that does not exist.',
+  CONFIG_LINE_UNAVAILABLE: 'This module is not available any more.',
+  CONFIG_REVISION_STALE: 'This module was updated; choose its size and options again.',
+  CONFIG_INVALID: 'This module does not allow this size or these options.',
+} as const;
+
+/**
+ * CV3-01b §6.3 and §6.4 — the rules that need the template catalogue, for new or changed items (BLOCK):
+ * - a configured item: `CONFIG_TEMPLATE_UNKNOWN`, `CONFIG_LINE_UNAVAILABLE`, `CONFIG_REVISION_STALE {currentRev}` or
+ *   `CONFIG_INVALID {reasons}` (`configuredItemProblem`); a template product without a config: `CONFIG_REQUIRED`;
+ * - a run module whose product is not a template: `RUN_MODULE_NOT_TEMPLATE`;
+ * - a slot guest whose key the host's pinned revision does not declare (`SLOT_KEY_UNKNOWN`, also when that revision is
+ *   not available), or whose product category the slot does not accept (`SLOT_GUEST_NOT_ACCEPTED`, by category id).
+ * An item whose CV3 identity (id, product, variant, config, run, slot) the stored scene holds is unchanged: a config
+ * problem is then the WARNING `CONFIG_REVISION_RETIRED {reason}` (retired revision, hidden option, now-hidden line or
+ * unavailable product; C1) and a §6.4 issue keeps its code as a WARNING (for a slot, while guest and host are both
+ * unchanged). A slot guest whose host is itself invalid is left to `SLOT_HOST_INVALID`.
+ */
+export function templateIssues(
+  scene: Scene,
+  templates: TemplateCatalog,
+  products: ReadonlyMap<string, Pick<ProductDims, 'categoryId'>>,
+  baseline?: CustomFurnitureBaseline,
+): PlacementIssue[] {
+  const changed = changedItems(scene, baseline);
+  const slots = slotStatuses(scene);
+  const byId = new Map<string, Item>();
+  for (const item of scene.items) if (!byId.has(item.id)) byId.set(item.id, item);
+  const issues: PlacementIssue[] = [];
+  const push = (issue: Omit<PlacementIssue, 'severity'>, kept: boolean) =>
+    issues.push({ ...issue, severity: kept ? 'WARNING' : 'BLOCK' });
+  for (const item of scene.items) {
+    const kept = !changed.has(item);
+    if (item.config) {
+      const problem = configuredItemProblem({ productId: item.productId, config: item.config }, templates);
+      if (problem && kept)
+        issues.push({
+          code: 'CONFIG_REVISION_RETIRED', severity: 'WARNING', itemIds: [item.id],
+          message: 'This module was made with an older or retired version of its template.', details: { reason: problem.code },
+        });
+      else if (problem)
+        issues.push({
+          code: problem.code, severity: 'BLOCK', itemIds: [item.id], message: CONFIG_MESSAGES[problem.code],
+          ...(problem.code === 'CONFIG_REVISION_STALE' ? { details: { currentRev: problem.currentRev } } : {}),
+          ...(problem.code === 'CONFIG_INVALID'
+            ? { details: { reasons: problem.reasons.map((r) => `${r.field}:${r.reason}`).join(',') } }
+            : {}),
+        });
+    } else if (!kept && templates.has(item.productId))
+      issues.push({ code: 'CONFIG_REQUIRED', severity: 'BLOCK', itemIds: [item.id], message: 'A configurable module needs its size and options.' });
+    if (item.runId !== undefined && !templates.has(item.productId))
+      push(
+        { code: 'RUN_MODULE_NOT_TEMPLATE', itemIds: [item.id], message: 'Only modules of a kitchen line can be part of a kitchen run.', details: { runId: item.runId } },
+        kept,
+      );
+    const status = slots.get(item);
+    if (!item.slot || (status !== 'valid' && status !== 'duplicate')) continue;
+    const host = byId.get(item.slot.hostItemId)!;
+    const slot = templates.get(host.productId)?.revisions.get(host.config!.templateRev)?.slots?.find((s) => s.key === item.slot!.key);
+    const pairKept = kept && !changed.has(host);
+    if (!slot)
+      push(
+        { code: 'SLOT_KEY_UNKNOWN', itemIds: [item.id, host.id], message: 'This module has no such place for a built-in item.', details: { key: item.slot.key } },
+        pairKept,
+      );
+    else {
+      const categoryId = products.get(item.productId)?.categoryId;
+      if (categoryId === undefined || !slot.acceptsCategoryIds.includes(categoryId))
+        push(
+          { code: 'SLOT_GUEST_NOT_ACCEPTED', itemIds: [item.id, host.id], message: 'This item does not fit this place in the module.', details: { key: item.slot.key } },
+          pairKept,
+        );
+    }
+  }
+  return issues;
 }
 
 /**

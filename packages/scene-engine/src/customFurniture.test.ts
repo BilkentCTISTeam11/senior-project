@@ -214,7 +214,7 @@ describe('CV3-01a placementCount (§9: one kitchen run = one placement)', () => 
 });
 
 describe('CV3-01a summarizeCost', () => {
-  it('leaves configured items out of lines, vendors and unpriced (01b prices them)', () => {
+  it('leaves configured items out of lines and vendors; without a template catalogue they are unpriced (CV3-01b §7)', () => {
     const priced = new Map<string, PricedProduct>([['module', {
       productId: 'module', name: 'Alt modül', price: 0, currency: 'TRY',
       vendor: { id: 'v', slug: 'renoda', companyName: 'Renoda' }, variants: [],
@@ -222,7 +222,8 @@ describe('CV3-01a summarizeCost', () => {
     const cost = summarizeCost(scene([item('a1', { config, runId: 'r1' }), item('a2', { config, productId: 'gone' }), item('c1')], [run('r1')]), priced);
     expect(cost.lines.map((l) => l.itemId)).toEqual(['c1']);
     expect(cost.vendors.map((v) => v.itemCount)).toEqual([1]);
-    expect(cost.unpriced).toEqual([]);
+    expect(cost.configuredLines).toEqual([]);
+    expect(cost.unpriced).toEqual(['a1', 'a2']);
   });
 
   it('CV3-01b §6.2: a template product without a config is unpriced, never a line or a vendor subtotal', () => {
@@ -236,7 +237,7 @@ describe('CV3-01a summarizeCost', () => {
     const cost = summarizeCost(scene([item('t1'), item('a1', { config }), item('s1', { productId: 'sofa' })]), priced);
     expect(cost.lines.map((l) => l.itemId)).toEqual(['s1']);
     expect(cost.vendors.map((v) => v.vendorId)).toEqual(['v']);
-    expect(cost.unpriced).toEqual(['t1']);
+    expect(cost.unpriced).toEqual(['t1', 'a1']);
     expect(cost.total).toBe(100);
   });
 });
