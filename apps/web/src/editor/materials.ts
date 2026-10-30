@@ -593,11 +593,12 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey, CabinetMater
   'carcass.white': { color: '#f4f4f2', roughness: 0.8 },
   'carcass.anthracite': { color: '#3b3d40', roughness: 0.8 },
   'carcass.oak-light': { color: '#c8a77c', roughness: 0.7, grain: { tile: WOOD_TILE } },
-  // Metals stay at or under 0.5: the editor has no environment map (editorMaterial.ts).
-  'handle.bar-steel': { color: '#a7a9ac', roughness: 0.35, metalness: 0.5 },
-  'handle.bar-black': { color: '#1f1f1f', roughness: 0.45, metalness: 0.3 },
-  'handle.knob-steel': { color: '#a7a9ac', roughness: 0.35, metalness: 0.5 },
-  'handle.gola': { color: '#8c8f93', roughness: 0.4, metalness: 0.5 },
+  // Handles are not metallic here: the editor has no environment map, so metalness would only remove their diffuse
+  // light and turn steel near-black (CV3-02b review 1; the same choice `editorMetalness` makes for GLBs).
+  'handle.bar-steel': { color: '#a7a9ac', roughness: 0.4 },
+  'handle.bar-black': { color: '#1f1f1f', roughness: 0.45 },
+  'handle.knob-steel': { color: '#a7a9ac', roughness: 0.4 },
+  'handle.gola': { color: '#8c8f93', roughness: 0.4 },
   'glass.clear': { color: '#dfe9ec', roughness: 0.05, opacity: 0.3 },
 };
 

@@ -69,7 +69,8 @@ export function PerfMeter() {
           postToHost({ type: 'perf', fps: summary, windowSec: buckets.length, sample });
         }
         // CV3-02 §10: the editor canvas's last frame (dev builds only; null otherwise).
-        const renderer = import.meta.env.DEV && rendererStats.current ? { ...rendererStats.current } : null;
+        const renderer =
+          import.meta.env.DEV && import.meta.env.MODE === 'development' && rendererStats.current ? { ...rendererStats.current } : null;
         setView({ now, summary, sample, renderer });
       }
       raf = requestAnimationFrame(tick);

@@ -210,8 +210,11 @@ describe('cabinet materials (CV3-02 §7)', () => {
     expect(cabinetLookOf('handle')).toEqual({ key: 'handle.bar-steel', def: CABINET_MATERIALS['handle.bar-steel'] });
   });
 
-  it('metals stay at or under 0.5 so they never render black without an environment map', () => {
-    for (const def of Object.values(CABINET_MATERIALS)) expect(def.metalness ?? 0).toBeLessThanOrEqual(0.5);
+  it('no key is metallic: without an environment map metalness only removes diffuse light (review 1)', () => {
+    // The editor's lights reach a cabinet face only as diffuse light; a metalness m keeps (1 − m) of it, so steel at 0.5
+    // rendered #28 grey. Every key keeps its full colour as diffuse albedo.
+    for (const [key, def] of Object.entries(CABINET_MATERIALS)) expect(def.metalness ?? 0, key).toBe(0);
+    expect(CABINET_MATERIALS['handle.bar-steel'].color).toBe('#a7a9ac');
   });
 });
 

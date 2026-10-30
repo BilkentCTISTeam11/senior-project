@@ -23,6 +23,9 @@ export function RendererInfoProbe() {
   return null;
 }
 
-/** Whether this page shows the renderer overlay: a dev build opened with `?perf=1` (never a production build). */
+/**
+ * Whether this page shows the renderer overlay: the dev server opened with `?perf=1`. `MODE` is 'production' for every
+ * `vite build`, even one that a repo-root `.env` NODE_ENV=development turns into a DEV build (CV3-02b review 6).
+ */
 export const rendererOverlayEnabled = (search: string): boolean =>
-  import.meta.env.DEV && new URLSearchParams(search).get('perf') === '1';
+  import.meta.env.DEV && import.meta.env.MODE === 'development' && new URLSearchParams(search).get('perf') === '1';

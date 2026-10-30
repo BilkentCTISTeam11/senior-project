@@ -9,7 +9,12 @@ import { grainLine, rgba, rng, shade } from './surfaceTextures';
  * compiled program, so this costs no extra draw call or shader compile.
  */
 export const CABINET_GRAIN_SIZE = 512;
-const grains = new Map<string, Texture | null>();
+const grains = new Map<string, Texture>();
+// Dev: a hot-replaced module would otherwise leak the old textures until a reload (CV3-02b review 9).
+import.meta.hot?.dispose(() => {
+  grains.forEach((texture) => texture.dispose());
+  grains.clear();
+});
 
 const seedOf = (key: string) => [...key].reduce((hash, ch) => (Math.imul(hash, 31) + ch.charCodeAt(0)) >>> 0, 7);
 
@@ -38,22 +43,24 @@ function paintGrain(ctx: CanvasRenderingContext2D, size: number, def: CabinetMat
   }
 }
 
-/** The shared grain map of a wood key (null for a flat key, or when the browser gives no 2D canvas). */
+/**
+ * The shared grain map of a wood key: null for a flat key, or when the browser gives no 2D canvas this time (not
+ * remembered, so a later module tries again).
+ */
 export function cabinetGrainMap(key: string, def: CabinetMaterialDef): Texture | null {
   if (!def.grain) return null;
-  if (grains.has(key)) return grains.get(key)!;
+  const cached = grains.get(key);
+  if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = CABINET_GRAIN_SIZE;
   const ctx = canvas.getContext('2d');
-  let map: Texture | null = null;
-  if (ctx) {
-    paintGrain(ctx, CABINET_GRAIN_SIZE, def, seedOf(key));
-    map = new CanvasTexture(canvas);
-    map.colorSpace = SRGBColorSpace;
-    map.wrapS = map.wrapT = RepeatWrapping;
-    map.anisotropy = 4;
-    map.repeat.set(1 / def.grain.tile, 1 / def.grain.tile);
-  }
+  if (!ctx) return null;
+  paintGrain(ctx, CABINET_GRAIN_SIZE, def, seedOf(key));
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.anisotropy = 4;
+  map.repeat.set(1 / def.grain.tile, 1 / def.grain.tile);
   grains.set(key, map);
   return map;
 }

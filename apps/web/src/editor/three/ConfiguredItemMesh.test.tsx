@@ -144,7 +144,8 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
     const group = itemGroup(glazed.id);
     expect(slotMeshes(group).map((mesh) => mesh.userData.cabinetSlot).sort()).toEqual(['carcass', 'front', 'glass', 'handle']);
     expect(slotOf(group, 'carcass').castShadow).toBe(true);
-    expect(slotOf(group, 'front').castShadow).toBe(true);
+    // Fronts sit inside the carcass silhouette for the sun and the lamps (review 3b).
+    expect(slotOf(group, 'front').castShadow).toBe(false);
     expect(slotOf(group, 'handle').castShadow).toBe(false);
     expect(slotOf(group, 'glass').castShadow).toBe(false);
     expect(materialOf(slotOf(group, 'glass')).transparent).toBe(true);
@@ -159,6 +160,8 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
       ['no template', base, new Map()],
       ['pinned revision missing', { ...base, config: { ...base.config!, templateRev: 2 } }, lineCatalog()],
       ['line carcass not read', base, lineCatalog({ carcass: false })],
+      // A DRAFT line serves no revisions, options or carcass (lineCarcassKnown is false).
+      ['DRAFT line', base, lineCatalog({ lineStatus: 'DRAFT' })],
       ['rejected (width off range)', { ...base, config: { ...base.config!, width: 1.5 } }, lineCatalog()],
       ['rejected (unknown finish)', { ...base, config: { ...base.config!, frontFinish: 'pink' } }, lineCatalog()],
     ];
@@ -233,6 +236,74 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
     expect(backMaterials.some((material) => leftMaterials.includes(material))).toBe(false);
     for (const material of backMaterials) expect(material.opacity).toBeLessThan(0.21);
     for (const material of leftMaterials) expect(material.opacity).toBe(1);
+  });
+
+  it('fade round trip: back at alpha 1 every slot is as it was (glass still see-through, no depth write)', async () => {
+    const glazed = byKey('ust-dolap', 1);
+    await mountScene(sceneOf(glazed));
+    const group = itemGroup(glazed.id);
+    const glass = materialOf(slotOf(group, 'glass'));
+    const front = materialOf(slotOf(group, 'front'));
+    expect([glass.opacity, glass.depthWrite, front.depthWrite]).toEqual([0.3, false, true]);
+    shellFade.walls = [0.2, 1, 1, 1];
+    await act(async () => advance(performance.now()));
+    expect(front.opacity).toBeCloseTo(0.2);
+    expect([front.depthWrite, glass.depthWrite]).toEqual([false, false]);
+    shellFade.walls = [1, 1, 1, 1];
+    await act(async () => advance(performance.now()));
+    expect([glass.opacity, glass.transparent, glass.depthWrite]).toEqual([0.3, true, false]);
+    expect([front.opacity, front.transparent, front.depthWrite]).toEqual([1, false, true]);
+  });
+
+  it('ten config changes in a row leave only the current geometries and materials undisposed', async () => {
+    const item = byKey('alt-dolap', 1);
+    await mountScene(sceneOf(item));
+    const seen = new Map<BufferGeometry | Material, { value: boolean }>();
+    const track = () => {
+      for (const mesh of slotMeshes(itemGroup(item.id)))
+        for (const owned of [mesh.geometry, materialOf(mesh)] as (BufferGeometry | Material)[])
+          if (!seen.has(owned)) seen.set(owned, disposed(owned));
+    };
+    track();
+    const fronts = ['grey-light', 'white-gloss', 'walnut', 'anthracite-matt', 'white-matt'];
+    for (let change = 0; change < 10; change++) {
+      await replaceConfig(item.id, change % 2 ? { width: [0.6, 0.8, 0.9, 1.0, 0.5][(change - 1) / 2]! } : { frontFinish: fronts[change / 2]! });
+      track();
+    }
+    const current = new Set(slotMeshes(itemGroup(item.id)).flatMap((mesh): (BufferGeometry | Material)[] => [mesh.geometry, materialOf(mesh)]));
+    expect(seen.size).toBeGreaterThan(current.size);
+    for (const [owned, gone] of seen) expect(gone.value).toBe(!current.has(owned));
+  });
+
+  it('a reloaded catalogue entry with another colour rebuilds the materials (looks key, review 5)', async () => {
+    const item = byKey('alt-dolap', 1);
+    // A front entry whose key this build does not know: it draws its own colourHex.
+    const recolour = (hex: string) =>
+      lineCatalog({ edit: (entry) => (entry.id === 'anthracite-matt' ? { ...entry, materialKey: 'front.unknown', colourHex: hex } : entry) });
+    await mountScene(sceneOf(item), recolour('#112233'));
+    const before = materialOf(slotOf(itemGroup(item.id), 'front'));
+    const geometry = slotOf(itemGroup(item.id), 'front').geometry;
+    expect(`#${before.color.getHexString()}`).toBe('#112233');
+    await act(async () => useEditorStore.setState({ templates: recolour('#445566') }));
+    const after = materialOf(slotOf(itemGroup(item.id), 'front'));
+    expect(after).not.toBe(before);
+    expect(`#${after.color.getHexString()}`).toBe('#445566');
+    expect(slotOf(itemGroup(item.id), 'front').geometry).toBe(geometry);
+  });
+
+  it('wood fronts draw the shared grain map inside the scene (one texture for every module of that key)', async () => {
+    const ctx = new Proxy({}, { get: (target: Record<string, unknown>, key: string) => (key in target ? target[key] : () => undefined), set: (target, key: string, value) => ((target[key] = value), true) });
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(() => ctx as never);
+    const tallOven = byKey('firin-boy');
+    const tall = byKey('boy-dolap');
+    expect([tallOven.config!.frontFinish, tall.config!.frontFinish]).toEqual(['oak-light', 'oak-light']);
+    await mountScene(sceneOf(tallOven, tall));
+    const a = materialOf(slotOf(itemGroup(tallOven.id), 'front'));
+    const b = materialOf(slotOf(itemGroup(tall.id), 'front'));
+    expect(a).not.toBe(b);
+    expect(a.map).not.toBeNull();
+    expect(a.map).toBe(b.map);
+    expect(`#${a.color.getHexString()}`).toBe('#ffffff');
   });
 
   it('recess masks are per module: an opening on one host never hooks another host with the same finishes', async () => {

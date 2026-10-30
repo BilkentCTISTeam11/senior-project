@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, advance, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { PerspectiveCamera } from 'three';
 import { rendererStats } from '../../embed/rendererStats';
@@ -16,10 +16,15 @@ afterEach(async () => {
 });
 
 describe('renderer overlay (CV3-02 §10)', () => {
-  it('is on only with ?perf=1 (in a dev build; vitest runs as one)', () => {
+  it('is on only on the dev server (MODE development) with ?perf=1', () => {
+    vi.stubEnv('MODE', 'development');
     expect(rendererOverlayEnabled('?perf=1')).toBe(true);
     expect(rendererOverlayEnabled('?perf=0')).toBe(false);
     expect(rendererOverlayEnabled('')).toBe(false);
+    // A `vite build` is MODE production even when a repo-root .env makes it a DEV build (review 6).
+    vi.stubEnv('MODE', 'production');
+    expect(rendererOverlayEnabled('?perf=1')).toBe(false);
+    vi.unstubAllEnvs();
   });
 
   it('copies the last frame’s draw calls and triangles from renderer.info, and clears them on unmount', async () => {

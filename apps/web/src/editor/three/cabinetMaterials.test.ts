@@ -51,4 +51,16 @@ describe('cabinet materials (CV3-02 §7)', () => {
     expect(textureDisposed).not.toHaveBeenCalled();
     expect(createCabinetMaterial(look).map).toBe(first.map);
   });
+
+  it('a failed 2D canvas is not remembered: the next module of that key gets its grain (review 9)', async () => {
+    // A fresh module, so no earlier test has cached this key.
+    vi.resetModules();
+    const fresh = await import('./cabinetMaterials');
+    const def = CABINET_MATERIALS['carcass.oak-light'];
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValueOnce(null);
+    expect(fresh.cabinetGrainMap('carcass.oak-light', def)).toBeNull();
+    const map = fresh.cabinetGrainMap('carcass.oak-light', def);
+    expect(map).not.toBeNull();
+    expect(fresh.cabinetGrainMap('carcass.oak-light', def)).toBe(map);
+  });
 });

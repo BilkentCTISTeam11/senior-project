@@ -28,7 +28,7 @@ export interface ConfiguredModulePlan {
   input: CarcassInput;
   /** Product, revision, size, options, handle geometry and line carcass: everything the geometry reads. */
   geometryKey: string;
-  /** The finish ids: everything the materials read. */
+  /** The resolved looks (key and definition per slot): everything the materials read. */
   finishKey: string;
   looks: Readonly<Record<MaterialSlot, CabinetLook>>;
 }
@@ -75,6 +75,13 @@ export function configuredModulePlan(
     // Kitchen runs arrive in 03; until then every module draws its own plinth and worktop zone.
     inRun: false,
   });
+  const looks: ConfiguredModulePlan['looks'] = {
+    carcass: cabinetLookOf('carcass', option('carcass')),
+    front: cabinetLookOf('front', option('frontFinish')),
+    handle: cabinetLookOf('handle', handle),
+    // Glass is chosen by the `glass` option, never a finish (CV3-02 §7).
+    glass: cabinetLookOf('glass'),
+  };
   return {
     input,
     geometryKey: JSON.stringify([
@@ -90,14 +97,9 @@ export function configuredModulePlan(
       input.inRun,
       LINE_CARCASS_KEYS.map((key) => input.line[key]),
     ]),
-    finishKey: JSON.stringify([config.frontFinish ?? null, config.carcass ?? null, config.handle ?? null]),
-    looks: {
-      carcass: cabinetLookOf('carcass', option('carcass')),
-      front: cabinetLookOf('front', option('frontFinish')),
-      handle: cabinetLookOf('handle', handle),
-      // Glass is chosen by the `glass` option, never a finish (CV3-02 §7).
-      glass: cabinetLookOf('glass'),
-    },
+    // The looks, not only the finish ids: a reloaded catalogue entry with another colour rebuilds too (review 5).
+    finishKey: JSON.stringify(looks),
+    looks,
   };
 }
 
@@ -121,7 +123,11 @@ function slotMaterials(looks: ConfiguredModulePlan['looks']): SlotMaterials {
   return Object.fromEntries(MATERIAL_SLOTS.map((slot) => [slot, createCabinetMaterial(looks[slot])])) as SlotMaterials;
 }
 
-/** The module group: one mesh per slot. Handles (tiny) and glass (see-through) cast no shadow (CV3-02 F8, F10). */
+/**
+ * The module group: one mesh per slot. Only the carcass casts a shadow: fronts sit inside its silhouette for the sun
+ * and the ceiling lamps, handles are tiny and glass is see-through (CV3-02 F8, F10; CV3-02b review 3b). The meshes
+ * stay raycastable on touch too (unlike cloned GLBs): four boxes-merged meshes of a few hundred triangles at most.
+ */
 function moduleGroup(geometries: SlotGeometries | null, materials: SlotMaterials): Group {
   const group = new Group();
   for (const slot of MATERIAL_SLOTS) {
@@ -130,7 +136,7 @@ function moduleGroup(geometries: SlotGeometries | null, materials: SlotMaterials
     const mesh = new Mesh(geometry, materials[slot]);
     mesh.name = `cabinet-${slot}`;
     mesh.userData.cabinetSlot = slot;
-    mesh.castShadow = slot === 'carcass' || slot === 'front';
+    mesh.castShadow = slot === 'carcass';
     mesh.receiveShadow = slot !== 'glass';
     group.add(mesh);
   }

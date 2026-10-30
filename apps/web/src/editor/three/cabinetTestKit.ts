@@ -17,7 +17,7 @@ interface RawTemplate {
   payload: { slots?: { key: string; kind: string; acceptsCategorySlugs: string[] }[] } & Record<string, unknown>;
 }
 interface RawLine {
-  line: { carcassDefaults: Record<string, number>; options: Record<string, { id: string; hidden?: boolean }[]> };
+  line: { carcassDefaults: Record<string, number>; options: Record<string, { id: string; hidden?: boolean; materialKey?: string; colourHex?: string }[]> };
   templates: RawTemplate[];
 }
 
@@ -32,7 +32,7 @@ export const LINE_ID = 'line-renoda';
 export const productIdOf = (seedKey: string) => `tpl-${seedKey}`;
 
 /** Template products of the line (every template at its default size, rev 1). */
-export function lineProducts(): EditorProduct[] {
+export function lineProducts(lineStatus: 'DRAFT' | 'ACTIVE' | 'HIDDEN' = 'ACTIVE'): EditorProduct[] {
   return RENODA_LINE.templates.map((t) =>
     product(productIdOf(t.seedKey), {
       anchorType: t.moduleType.startsWith('WALL') ? 'WALL' : 'FLOOR',
@@ -41,24 +41,32 @@ export function lineProducts(): EditorProduct[] {
       height: t.height,
       depth: t.depth,
       categorySlug: 'mutfak-modulu',
-      configTemplate: { lineId: LINE_ID, lineStatus: 'ACTIVE', moduleType: t.moduleType as never, currentRev: 1 },
+      configTemplate: { lineId: LINE_ID, lineStatus, moduleType: t.moduleType as never, currentRev: 1 },
     }),
   );
 }
 
+type OptionEntry = RawLine['line']['options'][string][number];
+
 /**
  * The catalogue the editor builds from the §5 reads. `carcass: false` leaves the line's carcass defaults out of the
- * options read (an older API or a failed read); `hidden` hides those finish ids in the line catalogue.
+ * options read (an older API or a failed read); `hidden` hides those finish ids in the line catalogue; `edit` rewrites
+ * entries (a reloaded catalogue); `lineStatus` is the line's status.
  */
-export function lineCatalog({ carcass = true, hidden = [] as string[] } = {}): TemplateCatalog {
+export function lineCatalog({
+  carcass = true,
+  hidden = [] as string[],
+  edit = (entry: OptionEntry): OptionEntry => entry,
+  lineStatus = 'ACTIVE' as 'DRAFT' | 'ACTIVE' | 'HIDDEN',
+} = {}): TemplateCatalog {
   const options = Object.fromEntries(
     Object.entries(RENODA_LINE.line.options).map(([kind, entries]) => [
       kind,
-      entries.map((entry) => (hidden.includes(entry.id) ? { ...entry, hidden: true } : entry)),
+      entries.map((entry) => edit(hidden.includes(entry.id) ? { ...entry, hidden: true } : entry)),
     ]),
   );
   return templateCatalogOf({
-    products: lineProducts(),
+    products: lineProducts(lineStatus),
     revisions: RENODA_LINE.templates.map((t) => {
       const { slots, ...rest } = t.payload;
       const payload = slots
