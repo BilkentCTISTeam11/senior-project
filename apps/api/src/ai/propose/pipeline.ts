@@ -54,8 +54,18 @@ export interface PipelinePorts extends StagePorts {
   products: { editorBatch(ids: string[]): Promise<EditorRow[]> };
   layout: LayoutRunner;
   /** Optional observer (the AI-07 eval harness); never part of the response, a no-op in production. */
-  observe?: { relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void; brief?(stats: BriefTrimStats): void };
+  observe?: {
+    relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void; brief?(stats: BriefTrimStats): void;
+    layout?(capture: LayoutCapture): void;
+  };
 }
+
+/**
+ * AI-07 E9a: the solve whose result the proposal uses (`best`), as the eval harness captures it for an offline replay: the exact
+ * solver input, its result and the wall time of that one `layout.run`. Reported once per proposal, never per solve attempt; the
+ * pipeline itself never writes it anywhere.
+ */
+export interface LayoutCapture { input: LayoutInput; result: LayoutResult; solveMs: number }
 
 /**
  * AI-07 E6d: the candidate phase as the eval harness sees it: its wall time, and per finished slot the number of
@@ -744,7 +754,9 @@ export class ProposalPipeline {
         room, scene: input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
         relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
       };
-      return { result: await this.ports.layout.run(solverInput), solverInput, built };
+      const started = this.clock.now();
+      const result = await this.ports.layout.run(solverInput);
+      return { result, solverInput, built, solveMs: this.clock.now() - started };
     };
     // A code relation that still yields a relation error (review M2e) is never neutralised (`{ item }` would hang a curtain on an
     // arbitrary wall without a rail): that item leaves every later solve and stays unplaced with its error, and the rest is
@@ -807,6 +819,9 @@ export class ProposalPipeline {
       const again = await solve(neutral, excluded);
       if (again.result.placed.length >= best.result.placed.length) best = again;
     }
+    try {
+      this.ports.observe?.layout?.({ input: best.solverInput, result: best.result, solveMs: best.solveMs });
+    } catch { /* an observer never fails a proposal */ }
     const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
     return {
       result: best.result, repairSkipped,

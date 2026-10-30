@@ -1,3 +1,4 @@
+import type { LayoutQuality } from '@keyif/scene-engine';
 import type { BriefTier, CellSplit, Expect, RoomKey } from './briefs';
 import type { NoMatchCause } from './classify';
 import type { Coverage, Gates } from './score';
@@ -12,6 +13,19 @@ export type EvalMode = 'candidates' | 'propose';
  */
 export interface CellRelations {
   a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number; truncated: boolean; retried: boolean;
+}
+
+/**
+ * AI-07 E9a: the solve the proposal used (the pipeline's `observe.layout`): its wall time, the solver's search budget used
+ * (`LAYOUT_LIMITS.cost` / `.total`), requests, placed items, unplaced reasons and the code-scored `layoutQuality`.
+ */
+export interface CellLayout {
+  solveMs: number;
+  search: { cost: number; total: number };
+  requests: number;
+  placed: number;
+  unplaced: Record<string, number>;
+  quality: LayoutQuality;
 }
 
 /** One evaluated (brief, template, repeat) cell: one JSON line of `cells.jsonl`. Holds numbers and codes only, never text. */
@@ -75,5 +89,7 @@ export interface CellResult {
   candidatePhase?: { phaseMs: number; queries: number; maxSlotMs: number; maxSlotQueries: number; unfinished: number };
   /** AI-07 E8: the server's brief cut from `observe.brief` (slots as `TOO_MANY_SLOTS`, styles, accents). Absent before E8. */
   briefTrim?: { slots: number; style: number; accents: number };
+  /** AI-07 E9a: absent on cells written before it and on cells whose pipeline never solved. */
+  layout?: CellLayout;
   finishedAt: string;
 }

@@ -18,7 +18,9 @@ import { parseEvalDatabaseUrl, verifyConnectedDatabase } from './db-guard';
 import { outRoot, runDir } from './out-dir';
 import { FileBriefCache } from './replay-ai';
 import { buildResults, loadBaseline, writeOutputs } from './report';
-import { compareRuns, type RunComparison } from './aggregate';
+import { compareLayout, compareRuns, type RunComparison } from './aggregate';
+import { writeCapture, writeManifest } from './layout-capture';
+import { RENDER_VERSION } from './render-proposal';
 import { runCell, type CellContext } from './run-cell';
 import { CATALOGUE_HASH_KEY, evalRooms, hardProbesHash, loadFixture, roomIdOf, roomSeedProblems, verifyFixtureHash } from './seed-catalogue';
 import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
@@ -33,6 +35,8 @@ import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
  * AI_EVAL_MATRIX=hard runs the E6 hard probes (`hard-briefs.json` on `hard-rooms/`, AI_EVAL_SPLIT ignored; never scored).
  * AI_EVAL_COMPARE_RUN / AI_EVAL_ANCHOR_RUN name earlier run ids under the same out root; the report prints the paired scoreAdj
  * deltas against them (AI-07 E6 non-inferiority against the previous accepted part and against the E6 anchor).
+ * AI_EVAL_CAPTURE_LAYOUT=1 (AI-07 E9a) also writes each cell's chosen solve to `out/<runId>/layout-inputs/<cellKey>.json` (atomic)
+ * and a `manifest.json` at the end, the corpus of `layout-replay.ts`. It changes nothing a cell does, so it is not in BEHAVIOUR_ENV.
  *
  * The mode knob is AI_EVAL_MODE, not MODE: vitest overwrites `process.env.MODE` with `test` before any test file loads.
  * Skipped (never failed) unless RUN_AI_LIVE=1, RUN_AI_EVAL=1 and AI_EVAL_DATABASE_URL are all set; throws at import when CI is set
@@ -49,7 +53,7 @@ const oneOf = <T extends string>(value: string | undefined, allowed: readonly T[
 };
 
 interface Plan {
-  mode: EvalMode; matrix: Matrix; split: Split | 'all'; repeat: number; reuseBrief: boolean; label: string; runId: string; cap: number;
+  mode: EvalMode; matrix: Matrix; split: Split | 'all'; repeat: number; reuseBrief: boolean; captureLayout: boolean; label: string; runId: string; cap: number;
   config: ReturnType<typeof buildConfig>; specs: ReturnType<typeof cellSpecs>; dir: string; catalogueHash: string;
 }
 
@@ -83,7 +87,7 @@ function makePlan(): Plan {
   const catalogueHash = verifyFixtureHash(fixture);
   const runId = process.env.AI_EVAL_RUN_ID || `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${config.hash.slice(0, 7)}`;
   return {
-    mode, matrix, split, repeat, reuseBrief: process.env.AI_EVAL_REUSE_BRIEF === '1', label: process.env.AI_EVAL_LABEL ?? '', runId, cap: liveMaxUsd(), config,
+    mode, matrix, split, repeat, reuseBrief: process.env.AI_EVAL_REUSE_BRIEF === '1', captureLayout: process.env.AI_EVAL_CAPTURE_LAYOUT === '1', label: process.env.AI_EVAL_LABEL ?? '', runId, cap: liveMaxUsd(), config,
     // AI_EVAL_BRIEFS=b01,b02 narrows a run to a few briefs (spot re-checks); unset runs the whole split.
     specs: (matrix === 'hard' ? hardCellSpecs(loadHardBriefs(), repeat) : cellSpecs(loadBriefsFile(), matrix, split, repeat))
       .filter((s) => !briefFilter() || briefFilter()!.has(s.brief.id)), dir: runDir(runId), catalogueHash,
@@ -146,6 +150,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       mode: plan.mode, reuseBrief: plan.reuseBrief, model: plan.config.model, configHash: plan.config.hash, catalogueHash: plan.catalogueHash, emptyStatic,
       rooms, candidates, products, catalog: designs as never, cache: new FileBriefCache(join(outRoot(), 'brief-cache')),
       wantRender: (spec) => plan.mode === 'propose' && (spec.brief.split === 'validation' || spec.brief.split === 'hard'),
+      captureLayout: plan.captureLayout,
       newRig: async () => {
         const usage = new RecordingUsage();
         return { usage, ai: new AiClient(config, usage as never, leases), acquire: (subject) => leases.acquire(subject) };
@@ -162,6 +167,8 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       // The cap is never exceeded: a cell starts only when the pipeline's hard per-proposal ceiling still fits under it.
       if (!mayStartCell(state.spent, plan.cap)) { state.aborted = 'SPEND_CAP'; return; }
       const out = await runCell(state.ctx!, spec);
+      // The capture goes first: a crash before the cell line leaves an orphan the replay ignores, never a cell without its input.
+      if (out.layoutCapture) writeCapture(plan.dir, out.layoutCapture);
       appendFileSync(cellsFile, `${JSON.stringify(out.cell)}\n`);
       if (out.render) writeFileSync(join(plan.dir, 'renders', `${out.cell.cellKey}.txt`), out.render);
       state.spent += out.cell.costUsd;
@@ -175,6 +182,14 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
     const cells: CellResult[] = readCells(cellsFile);
     const emptyStatic = [...state.ctx!.emptyStatic].sort();
     const comparisons: RunComparison[] = state.baselines.flatMap((b) => compareRuns(b.label, b.runId, b.cells, cells));
+    const layoutComparisons = state.baselines.flatMap((b) => compareLayout(b.label, b.runId, b.cells, cells));
+    if (plan.captureLayout) {
+      const manifest = writeManifest(plan.dir, {
+        runId: plan.runId, configHash: plan.config.hash, headSha: plan.config.headSha, diffHash: plan.config.diffHash, renderVersion: RENDER_VERSION,
+        catalogueHash: plan.catalogueHash,
+      });
+      printTable('layout capture', [{ captures: manifest.count, bytes: manifest.bytes, orphans: manifest.orphans }]);
+    }
     const results = buildResults({
       runId: plan.runId, label: plan.label, mode: plan.mode, matrix: plan.matrix, split: plan.split, repeat: plan.repeat,
       catalogue: { hash: plan.catalogueHash, products: fixture!.products.length, emptyCategories: fixture!.emptyCategories, categoryEmptyStatic: emptyStatic },
@@ -185,6 +200,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
         ...(plan.config.hardProbesHash ? { hardProbesHash: plan.config.hardProbesHash } : {}),
       },
       cells, cap: plan.cap, ...(state.aborted ? { aborted: state.aborted } : {}), ...(comparisons.length ? { comparisons } : {}),
+      ...(layoutComparisons.length ? { layoutComparisons } : {}),
     });
     writeOutputs(plan.dir, results, plan.specs.length);
     const a = results.aggregates;

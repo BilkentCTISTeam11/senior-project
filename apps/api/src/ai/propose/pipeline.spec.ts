@@ -4,7 +4,7 @@ import { AiError } from '../ai.errors';
 import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
-import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type PipelineInput, type RelationStats } from './pipeline';
+import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { CompactCandidate } from '../candidate-query.types';
@@ -958,6 +958,39 @@ describe('repair', () => {
     const skipped = await bad.pipeline.run(bad.input({ priceBand: { min: 0, max: 600_000 } }));
     expect(bad.ai.calls.filter((c) => c.feature === 'layout-repair').length).toBe(1);
     expect(skipped.warnings.some((w) => w.code === 'REPAIR_SKIPPED')).toBe(true);
+  });
+
+  it('AI-07 E9a: observe.layout fires once per proposal, after the repair, with the solve the proposal used; a throwing observer fails nothing', async () => {
+    const base = { brief: () => manySofas, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), ...crowded() };
+    const failing = (req: Parameters<Responder>[0]) => (JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { failing: { alias: string }[] }).failing.map((f) => f.alias);
+    const run = async (observe: (c: LayoutCapture) => void) => {
+      const world = new World();
+      const usage = new FakeUsage();
+      const ai = new FakeAi(usage, { ...base, 'layout-repair': (req) => ({ relations: failing(req).map((a) => ({ item: a })) }) });
+      const solves: number[] = [];
+      const layout: LayoutRunner = { run: async (input) => { solves.push(input.requests.length); return inlineLayoutRunner.run(input); } };
+      const pipeline = new ProposalPipeline({
+        ai, usage, candidates: world.candidates, products: world.productsPort as never, layout, model: usage.model, catalog: world.catalog, observe: { layout: observe },
+      });
+      const lease = { subject: 'user:u1', renew: async () => undefined, release: async () => undefined };
+      const scene = emptyScene(uuid(1));
+      const out = await pipeline.run({
+        roomId: uuid(1), userId: 'u1', designId: uuid(2), baseVersion: 3, operationId: 'prop-0123456789ab', lease, startedAt: Date.now(), mode: 'FULL_ROOM',
+        brief: 'x', priceBand: { min: 0, max: 600_000 }, allowMoveManual: false, pinned: [], room: world.room, working: scene, stored: scene, maxNewItems: 15, styles: ['modern'],
+      });
+      return { out, solves, ai };
+    };
+    const seen: LayoutCapture[] = [];
+    const { out, solves, ai } = await run((c) => seen.push(c));
+    expect(ai.calls.filter((c) => c.feature === 'layout-repair')).toHaveLength(1);
+    expect(solves.length).toBeGreaterThanOrEqual(2);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.result.placed.map((i) => i.id).sort()).toEqual([...out.aiItemIds].sort());
+    expect(seen[0]!.result.search.total).toBeGreaterThan(0);
+    expect(seen[0]!.solveMs).toBeGreaterThanOrEqual(0);
+    expect(seen[0]!.input.requests.map((r) => r.itemId).sort()).toEqual(seen[0]!.result.placed.map((i) => i.id).concat(seen[0]!.result.unplaced.map((u) => u.itemId)).sort());
+    const thrown = await run(() => { throw new Error('observer'); });
+    expect(thrown.out.aiItemIds).toEqual(out.aiItemIds);
   });
 
   it('AI-07 E6b: a patch entry trimmed down to { item } leaves the A5 relation in place; one the model sent bare replaces it', async () => {

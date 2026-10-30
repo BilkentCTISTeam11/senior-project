@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aggregate, noiseFromRepeats, type Aggregates, type Noise, type RunComparison } from './aggregate';
+import { aggregate, LAYOUT_METRICS, noiseFromRepeats, type Aggregates, type LayoutComparison, type Noise, type RunComparison } from './aggregate';
 import type { CellResult, EvalMode } from './cell-types';
 import type { MergedJudge } from './judge';
 import { NO_MATCH_CAUSES } from './classify';
@@ -28,12 +28,15 @@ export interface RunResults {
   aggregates: Aggregates;
   /** Paired `scoreAdj` deltas against the compared run and the E6 anchor (AI_EVAL_COMPARE_RUN / AI_EVAL_ANCHOR_RUN). */
   comparisons?: RunComparison[];
+  /** AI-07 E9a: paired layout-metric deltas against the same compared runs (cells that report a layout on both sides). */
+  layoutComparisons?: LayoutComparison[];
   judge?: MergedJudge;
 }
 
 export interface BuildInput {
   runId: string; label: string; mode: EvalMode; matrix: string; split: string; repeat: number;
   catalogue: RunResults['catalogue']; config: RunResults['config']; cells: CellResult[]; cap: number; aborted?: string; comparisons?: RunComparison[];
+  layoutComparisons?: LayoutComparison[];
 }
 
 /** What a compared run must share with this one; `config.hash` legitimately differs (the anchor is another code state). */
@@ -67,6 +70,7 @@ export function buildResults(input: BuildInput): RunResults {
     catalogue: input.catalogue, config: input.config,
     spend: { usd, cap: input.cap, ...(input.aborted ? { aborted: input.aborted } : {}), margin: input.cap - usd },
     cells: input.cells, noise: noiseFromRepeats(input.cells), aggregates: aggregate(input.cells), ...(input.comparisons ? { comparisons: input.comparisons } : {}),
+    ...(input.layoutComparisons ? { layoutComparisons: input.layoutComparisons } : {}),
   };
 }
 
@@ -152,6 +156,24 @@ export function renderReport(r: RunResults, expected?: number): string {
       `${c.relations?.dropped ?? 0}/${c.relations?.trimmed ?? 0}/${c.relations?.forgotten ?? 0}/${c.relations?.bare ?? 0} of ${c.relations?.a5Items ?? 0}`,
       c.unmetCount ?? 0, `${c.surfaceWish?.matched ?? 0}/${c.surfaceWish?.wished ?? 0}`, c.resizeSuggestions ?? 0,
     ])), '');
+  }
+
+  const lay = a.layout;
+  if (lay && lay.cells > 0) {
+    out.push('## Layout (AI-07 E9a, code-scored)', '');
+    out.push(table(['metric', 'n', 'mean'], LAYOUT_METRICS.map((m) => [m, lay.metrics[m].n, f(lay.metrics[m].mean)])), '');
+    out.push(table(['quantity', 'value'], [
+      ['cells with a layout', lay.cells], ['placed / requested', `${lay.placed} / ${lay.requests}`], ['solver unplaced', hist(lay.unplacedHistogram)],
+      ['solve ms p50 / p95 / max', `${f(lay.solveMs.p50, 0)} / ${f(lay.solveMs.p95, 0)} / ${f(lay.solveMs.max, 0)}`],
+      ['search cost mean / max (limit 3 000 000)', `${f(lay.search.costMean, 0)} / ${f(lay.search.costMax, 0)}`],
+      ['validations mean / max (limit 32 768)', `${f(lay.search.totalMean, 0)} / ${f(lay.search.totalMax, 0)}`],
+    ]), '');
+    if (r.layoutComparisons?.length) {
+      out.push('### Paired layout deltas (this run - compared run)', '');
+      out.push(table(['against', 'run', 'metric', 'n', 'delta', 'lo', 'hi'], r.layoutComparisons.map((c) => [
+        c.label, c.runId, c.metric, c.delta.n, f(c.delta.mean, 4), f(c.delta.lo, 4), f(c.delta.hi, 4),
+      ])), '');
+    }
   }
 
   out.push('## Noise', '');

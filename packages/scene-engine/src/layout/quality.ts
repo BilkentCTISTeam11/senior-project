@@ -1,0 +1,291 @@
+import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { effectiveCapturedObjects } from '../capturedEdits';
+import {
+  aabbOf,
+  clearanceToWalls,
+  convexPolygonsOverlap,
+  footprintCorners,
+  polygonDistance,
+} from '../geometry';
+import { pointInPolygon, wallsOf } from '../polygon';
+import { structureCorners } from '../structures';
+import {
+  CURTAIN_CATEGORIES,
+  footprintOf,
+  isCapturedFloorObstacle,
+  productKind,
+  type ProductDims,
+} from '../validation';
+import { walkwayClearance } from '../walkway';
+import { FREE_STANDING_GROUP, layoutKinds } from './kinds';
+import { itemReferences, LayoutRelationsSchema, type LayoutRelation } from './relations';
+import { angleError } from './scoring';
+import { layoutFloorObstacles } from './solve';
+import type { LayoutInput, LayoutResult } from './types';
+
+/** AI-07 E9a thresholds of the layout-quality metrics (spec section 6.1); fixed so two replays measure the same thing. */
+export const QUALITY_LIMITS = Object.freeze({
+  /** An item this close to a room wall or a structure face stands against it. */
+  wallContactM: 0.12,
+  /** An item this close (edge gap) to an item it has a relation with is not floating. */
+  relatedGapM: 0.6,
+  /** A wall-anchored FLOOR item whose front is further than this off the wall normal is mis-oriented. */
+  orientationRad: (10 * Math.PI) / 180,
+  /** An item this close to a window span stands in front of it. */
+  windowFrontM: 0.4,
+  /** Walkway widths tried, widest first (the solver's hard gate is the narrowest). */
+  walkwayWidthsM: [0.9, 0.8, 0.7, 0.6] as readonly number[],
+  /** Density raster cell. */
+  densityCellM: 0.1,
+});
+
+/**
+ * Code-scored layout quality of one solve (AI-07 E9a). Pure and deterministic; computed for both arms of a replay with the same
+ * code, so a metric definition change never favours one arm. Populations: `floatingRatio`, `orientationErrors` and
+ * `nearestRelatedGapM` look at the solver's placed items, the other three at the final scene.
+ */
+export interface LayoutQuality {
+  /** Placed non-rug FLOOR items: the population of `floatingRatio`. */
+  floorItems: number;
+  floating: number;
+  /** `floating / floorItems`, null without a placed non-rug FLOOR item. */
+  floatingRatio: number | null;
+  /** Wall-anchored placed FLOOR items whose orientation was checked. */
+  orientationChecked: number;
+  orientationErrors: number;
+  /** Placed non-rug FLOOR items with a relation edge to another non-rug FLOOR item in the scene. */
+  relatedItems: number;
+  /** Mean edge gap (m) from each of them to the nearest such item; null when there is none. */
+  nearestRelatedGapM: number | null;
+  /** Widest of 0.9/0.8/0.7/0.6 m that keeps every opening reachable; 0 when even 0.6 m does not. */
+  walkwayWidthM: number;
+  densityRatio: number;
+  windowFrontItems: number;
+}
+
+const r4 = (n: number): number => Math.round(n * 1e4) / 1e4;
+
+type Dims = ReadonlyMap<string, ProductDims>;
+
+const cornersOf = (item: PlacedItem, d: ProductDims, polygon: readonly Vec2[]): Vec2[] =>
+  footprintCorners(footprintOf(item, d, polygon));
+
+const isSolidFloor = (item: PlacedItem, products: Dims): boolean => {
+  const d = products.get(item.productId);
+  return d !== undefined && item.anchor === 'FLOOR' && productKind(d, item.anchor) !== 'rug';
+};
+
+/**
+ * Share of the free floor (room polygon minus structures) covered by the union of non-rug FLOOR footprints and captured floor
+ * obstacles, on a 10 cm raster. A tucking seat (validator kind `chair`) that overlaps a table counts as part of the table, not
+ * twice (spec 5 E9e.1). Measured on a final scene; the pre-solve estimate of E9e builds on it.
+ */
+export function layoutDensity(room: RoomDocument, scene: SceneDocument, products: Dims): number {
+  const polygon = room.floorPolygon;
+  const structures = (room.structures ?? []).map((s) => structureCorners(s));
+  const tables = scene.items.flatMap((i) => {
+    const d = products.get(i.productId);
+    return d && i.anchor === 'FLOOR' && productKind(d, i.anchor) === 'table'
+      ? [cornersOf(i, d, polygon)]
+      : [];
+  });
+  const shapes: Vec2[][] = [
+    ...scene.items.flatMap((i) => {
+      if (!isSolidFloor(i, products)) return [];
+      const d = products.get(i.productId)!;
+      const corners = cornersOf(i, d, polygon);
+      if (
+        productKind(d, i.anchor) === 'chair' &&
+        tables.some((t) => convexPolygonsOverlap(corners, t))
+      )
+        return [];
+      return [corners];
+    }),
+    ...effectiveCapturedObjects(room, scene)
+      .filter(isCapturedFloorObstacle)
+      .map((c) =>
+        footprintCorners({
+          cx: c.position.x,
+          cz: c.position.z,
+          width: c.width,
+          depth: c.depth,
+          rotationY: c.rotationY,
+        }),
+      ),
+  ];
+  const boxes = shapes.map((s) => aabbOf(s));
+  const bb = aabbOf(polygon);
+  const cell = QUALITY_LIMITS.densityCellM;
+  const cols = Math.max(1, Math.ceil((bb.maxX - bb.minX) / cell));
+  const rows = Math.max(1, Math.ceil((bb.maxZ - bb.minZ) / cell));
+  let free = 0,
+    used = 0;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const p: Vec2 = [bb.minX + (i + 0.5) * cell, bb.minZ + (j + 0.5) * cell];
+      if (!pointInPolygon(p, polygon) || structures.some((s) => pointInPolygon(p, s))) continue;
+      free++;
+      if (
+        shapes.some(
+          (s, k) =>
+            p[0] >= boxes[k]!.minX &&
+            p[0] <= boxes[k]!.maxX &&
+            p[1] >= boxes[k]!.minZ &&
+            p[1] <= boxes[k]!.maxZ &&
+            pointInPolygon(p, s),
+        )
+      )
+        used++;
+    }
+  return free === 0 ? 0 : used / free;
+}
+
+/** Positional fields: an item with none of them is placed by the solver's free search (spec 5 E9b.3). */
+const hasPositional = (r: LayoutRelation | undefined): boolean =>
+  !!r &&
+  [r.against, r.centeredOn, r.beside, r.under, r.onWindow, r.above, r.onSurface].some(
+    (v) => v !== undefined,
+  );
+
+export function layoutQuality(
+  input: Pick<LayoutInput, 'room' | 'products' | 'relations'>,
+  result: Pick<LayoutResult, 'scene' | 'placed'>,
+): LayoutQuality {
+  const { room, products } = input;
+  const polygon = room.floorPolygon;
+  const walls = wallsOf(polygon);
+  const scene = result.scene;
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  const relations = new Map(parsed.success ? parsed.data.items.map((r) => [r.item, r]) : []);
+  // Undirected relation edges (every item reference, `facing` included); no kind table is involved.
+  const edges = new Map<string, Set<string>>();
+  const link = (a: string, b: string) => {
+    edges.set(a, (edges.get(a) ?? new Set()).add(b));
+    edges.set(b, (edges.get(b) ?? new Set()).add(a));
+  };
+  for (const r of relations.values()) for (const id of itemReferences(r)) link(r.item, id);
+
+  const byId = new Map(scene.items.map((i) => [i.id, i]));
+  const corners = new Map<string, Vec2[]>();
+  const shapeOf = (item: PlacedItem) => {
+    let c = corners.get(item.id);
+    if (!c) {
+      c = cornersOf(item, products.get(item.productId)!, polygon);
+      corners.set(item.id, c);
+    }
+    return c;
+  };
+  const structures = (room.structures ?? []).map((s) => structureCorners(s));
+  const floorItems = result.placed.filter((i) => isSolidFloor(i, products));
+  const sceneFloor = scene.items.filter((i) => isSolidFloor(i, products));
+
+  // floatingRatio and nearestRelatedGapM.
+  let floating = 0;
+  const gaps: number[] = [];
+  for (const item of floorItems) {
+    const own = shapeOf(item);
+    const related = [...(edges.get(item.id) ?? [])]
+      .map((id) => byId.get(id))
+      .filter((o): o is PlacedItem => o !== undefined && isSolidFloor(o, products));
+    const nearest = related.length
+      ? Math.min(...related.map((o) => polygonDistance(own, shapeOf(o))))
+      : Infinity;
+    if (related.length) gaps.push(nearest);
+    const nearWall =
+      Math.min(...clearanceToWalls(own, polygon)) <= QUALITY_LIMITS.wallContactM ||
+      structures.some((s) => polygonDistance(own, s) <= QUALITY_LIMITS.wallContactM);
+    const slug = products.get(item.productId)!.categorySlug ?? '';
+    const group = FREE_STANDING_GROUP[slug];
+    const exempt =
+      group !== undefined &&
+      (group.length === 0 ||
+        sceneFloor.some(
+          (o) =>
+            o.id !== item.id &&
+            layoutKinds(products.get(o.productId)!, o.anchor).some((k) => group.includes(k)),
+        ));
+    if (!nearWall && nearest > QUALITY_LIMITS.relatedGapM && !exempt) floating++;
+  }
+
+  // orientationErrors: a model wall (`against` / `centeredOn wall`), else a wall-hugging or bed kind standing against a wall
+  // without any positional field (what E9b's default anchors). The front must face the wall's inward normal.
+  let checked = 0,
+    errors = 0;
+  const normalAngle = (index: number) =>
+    Math.atan2(walls[index]!.inwardNormal[0], walls[index]!.inwardNormal[1]);
+  for (const item of floorItems) {
+    const r = relations.get(item.id);
+    const named =
+      r?.against?.wallIndex ??
+      (r?.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined);
+    let candidates: number[] = [];
+    if (named !== undefined && walls[named]) candidates = [named];
+    else if (!hasPositional(r)) {
+      const kinds = layoutKinds(products.get(item.productId)!, item.anchor);
+      if (kinds.includes('wallHugging') || kinds.includes('bed'))
+        candidates = clearanceToWalls(shapeOf(item), polygon).flatMap((d, index) =>
+          d <= QUALITY_LIMITS.wallContactM ? [index] : [],
+        );
+    }
+    if (!candidates.length) continue;
+    checked++;
+    // In a corner the item touches two walls; it is right when its back is to one of them.
+    if (
+      candidates.every(
+        (index) => angleError(item.rotationY, normalAngle(index)) > QUALITY_LIMITS.orientationRad,
+      )
+    )
+      errors++;
+  }
+
+  // windowFrontItems: non-curtain FLOOR/WALL items overlapping a window's height band within 0.4 m of its span.
+  const windows = room.openings.flatMap((o) => {
+    const wall = walls[o.wallIndex];
+    if (o.type !== 'WINDOW' || !wall) return [];
+    const at = (t: number): Vec2 => [
+      wall.start[0] + wall.dir[0] * t,
+      wall.start[1] + wall.dir[1] * t,
+    ];
+    const a = at(o.offset),
+      b = at(o.offset + o.width);
+    const n = wall.inwardNormal;
+    const span: Vec2[] = [
+      a,
+      b,
+      [b[0] + n[0] * 1e-3, b[1] + n[1] * 1e-3],
+      [a[0] + n[0] * 1e-3, a[1] + n[1] * 1e-3],
+    ];
+    return [{ span, bottom: o.sillHeight, top: o.sillHeight + o.height }];
+  });
+  const windowFrontItems = scene.items.filter((item) => {
+    const d = products.get(item.productId);
+    if (!d || (item.anchor !== 'FLOOR' && item.anchor !== 'WALL')) return false;
+    if (CURTAIN_CATEGORIES.has(d.categorySlug ?? '') || productKind(d, item.anchor) === 'rug')
+      return false;
+    return windows.some(
+      (w) =>
+        item.position.y + d.height > w.bottom + 1e-6 &&
+        item.position.y < w.top - 1e-6 &&
+        polygonDistance(shapeOf(item), w.span) <= QUALITY_LIMITS.windowFrontM,
+    );
+  }).length;
+
+  const obstacles = layoutFloorObstacles(input, scene);
+  const walkwayWidthM =
+    QUALITY_LIMITS.walkwayWidthsM.find(
+      (w) => walkwayClearance(polygon, room.openings, obstacles, w).length === 0,
+    ) ?? 0;
+
+  return {
+    floorItems: floorItems.length,
+    floating,
+    floatingRatio: floorItems.length ? r4(floating / floorItems.length) : null,
+    orientationChecked: checked,
+    orientationErrors: errors,
+    relatedItems: gaps.length,
+    nearestRelatedGapM: gaps.length ? r4(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null,
+    walkwayWidthM,
+    densityRatio: r4(layoutDensity(room, scene, products)),
+    windowFrontItems,
+  };
+}

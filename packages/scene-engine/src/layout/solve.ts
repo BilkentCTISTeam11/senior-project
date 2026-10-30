@@ -78,12 +78,15 @@ const isPerfect = (score: readonly number[]) => score.slice(0, 4).every((v) => M
 const issueKey = (i: ValidationResult['issues'][number]) =>
   JSON.stringify([i.code, [...i.itemIds].sort(lexical), i.details?.kind]);
 
-/** Explicit reachability uses exactly the validator's floor-obstacle policy. */
-export function layoutUnreachableOpenings(
+/**
+ * The validator's floor-obstacle policy as footprints: non-rug FLOOR items, captured floor obstacles and structures. Shared by
+ * `layoutUnreachableOpenings` and the layout-quality walkway metric (AI-07 E9a), so both measure the same floor.
+ */
+export function layoutFloorObstacles(
   input: Pick<LayoutInput, 'room' | 'products'>,
   scene: SceneDocument,
-): string[] {
-  const obstacles = [
+): Vec2[][] {
+  return [
     ...scene.items.flatMap((i) => {
       const d = input.products.get(i.productId);
       return d && i.anchor === 'FLOOR' && productKind(d, i.anchor) !== 'rug'
@@ -103,7 +106,19 @@ export function layoutUnreachableOpenings(
       ),
     ...(input.room.structures ?? []).map((s) => structureCorners(s)),
   ];
-  return walkwayClearance(input.room.floorPolygon, input.room.openings, obstacles, 0.6);
+}
+
+/** Explicit reachability uses exactly the validator's floor-obstacle policy. */
+export function layoutUnreachableOpenings(
+  input: Pick<LayoutInput, 'room' | 'products'>,
+  scene: SceneDocument,
+): string[] {
+  return walkwayClearance(
+    input.room.floorPolygon,
+    input.room.openings,
+    layoutFloorObstacles(input, scene),
+    0.6,
+  );
 }
 
 /** Pure bounded greedy proposal. Nothing is persisted, and original history is never inferred from a trial. */
@@ -123,6 +138,9 @@ export function solveLayout(input: LayoutInput): LayoutResult {
   let validation: ValidationResult = { ok: false, issues: [], clearances: [] };
   let unreachable: string[] = [];
   let relationFailures: LayoutRelationError[] = [];
+  // Search budget used (see `count` below); declared before `finish`, which reports it on every return path.
+  let total = 0;
+  let cost = 0;
   const fail = (id: string, reason: UnplacedReason, codes: string[] = []) => {
     failures.set(id, { itemId: id, reason, issueCodes: [...new Set(codes)].sort(lexical) });
   };
@@ -154,6 +172,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
           return fixture && fixture.fixtureType !== 'NONE' && !lit.includes(i.id);
         })
         .map((i) => i.id),
+      search: { cost, total },
     };
   };
   const invalid = (codes: string[], reason: UnplacedReason = 'INVALID_RELATION') => {
@@ -518,10 +537,8 @@ export function solveLayout(input: LayoutInput): LayoutResult {
       fail(request.itemId, 'DEPENDENCY_CYCLE');
   }
   const checks = new Map<string, number>();
-  let total = 0;
-  // Wall-clock proxy: a validation costs about (items squared) pair checks plus, for a trial that
-  // adds a floor obstacle, a flood fill over the walkway raster (about 1 unit per 100 cells).
-  let cost = 0;
+  // Wall-clock proxy (`cost`): a validation costs about (items squared) pair checks plus, for a trial
+  // that adds a floor obstacle, a flood fill over the walkway raster (about 1 unit per 100 cells).
   const rasterUnits = Math.ceil((Math.ceil(width / 0.1) * Math.ceil(depth / 0.1)) / 100);
   const canCheck = (id: string) =>
     (checks.get(id) ?? 0) < LAYOUT_LIMITS.perItem &&

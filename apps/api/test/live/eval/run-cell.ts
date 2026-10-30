@@ -1,23 +1,24 @@
-import { layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { layoutQuality, layoutUnreachableOpenings } from '@keyif/scene-engine';
 import { emptyScene, type RoomDocument } from '@keyif/scene-schema';
 import type { AiLease } from '../../../src/ai/ai-lease.service';
 import { AiError } from '../../../src/ai/ai.errors';
 import type { AiOperationUsage } from '../../../src/ai/ai.types';
 import { unitBudgets } from '../../../src/ai/propose/budget';
-import { inlineLayoutRunner, ProposalPipeline, type PipelinePorts } from '../../../src/ai/propose/pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type LayoutCapture, type PipelinePorts } from '../../../src/ai/propose/pipeline';
 import { AiProposalFailedException } from '../../../src/ai/propose/propose.errors';
 import type { ProposalCore } from '../../../src/ai/propose/propose.types';
 import { planSlots, type SlotPlan } from '../../../src/ai/propose/slots';
 import { newOperationId, type PipelineOptions } from '../../../src/ai/propose/stage-runner';
 import { DEFAULT_BUDGET_SHARE, DEFAULT_STYLE_VOCABULARY } from '../../../src/ai/propose/vocabulary';
 import type { CellSpec, RoomKey } from './briefs';
-import { type CellResult, type EvalMode } from './cell-types';
+import { type CellLayout, type CellResult, type EvalMode } from './cell-types';
 import { cellKeyOf } from './config-hash';
 import { classifyNoMatch, type NoMatchCause } from './classify';
 import { CandidateRecorder, cellCandidatePhase, RelationsRecorder, type BriefTrimView, type CandidatePhaseView, type CandidatesPort, type RelationStatsView } from './recorder';
 import { trimBrief } from '../../../src/ai/propose/stages/brief';
 import { EvalStop, ReplayAi, type AiPort, type BriefCache } from './replay-ai';
-import { renderProposalText, type RenderProduct } from './render-proposal';
+import { capturedProposal, LAYOUT_CAPTURE_VERSION, serialiseLayoutInput, type LayoutCaptureFile } from './layout-capture';
+import { renderProposalText, type RenderNames, type RenderProduct } from './render-proposal';
 import {
   OK, STOPPED, budgetFit, cellRelations, cheapPicks, compositeCandidates, composite, coverageOf, e6Metrics, entersScore, expectMet, hardGates, histogram, isFailure,
   ledgerStats, rowsFromCandidates, rowsFromCore, unplacedStats, type ReEval,
@@ -53,12 +54,16 @@ export interface CellContext {
   now?: () => number;
   /** Pipeline options (tests shorten the candidate phase); the harness itself always uses the production defaults. */
   options?: PipelineOptions;
+  /** AI-07 E9a (`AI_EVAL_CAPTURE_LAYOUT=1`): also return the cell's layout capture for `layout-replay.ts`; never changes the cell. */
+  captureLayout?: boolean;
 }
 
 export interface CellOutput {
   cell: CellResult; render?: string; seen: Record<string, { effort: string; maxTokens: number }>;
   /** AI-07 E8 (review R1): the rebuilt slot plan and the pipeline's core, so a spec can check they agree. Never written to results. */
   plan: SlotPlan; core: ProposalCore | null;
+  /** AI-07 E9a: the layout capture when `ctx.captureLayout` is set and the pipeline solved; the harness writes it, never this function. */
+  layoutCapture?: LayoutCaptureFile;
 }
 
 const EMPTY_PLAN: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE } };
@@ -99,10 +104,15 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   });
   const recorder = new CandidateRecorder(ctx.candidates);
   const relationsRecorder = new RelationsRecorder();
+  // AI-07 E9a: the chosen solve, kept by reference; measured and serialised only after the cell's latency is taken.
+  let layoutSeen: LayoutCapture | null = null;
   // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
   const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void; brief(stats: BriefTrimView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
-    observe: { relations: relationsRecorder.relations, candidates: relationsRecorder.candidates, brief: relationsRecorder.brief },
+    observe: {
+      relations: relationsRecorder.relations, candidates: relationsRecorder.candidates, brief: relationsRecorder.brief,
+      layout: (capture: LayoutCapture) => { layoutSeen = capture; },
+    },
   };
   const pipeline = new ProposalPipeline(ports, ctx.options);
 
@@ -183,6 +193,8 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   const budgets = unitBudgets(plan.slots, plan.share, brief.band.max);
 
   const warn = [...(reEval?.warnCodes ?? []), ...(core?.warnings.map((w) => w.code) ?? [])];
+  const seen = layoutSeen as LayoutCapture | null;
+  const layout: CellLayout | undefined = seen ? cellLayout(seen) : undefined;
   const cell: CellResult = {
     cellKey, briefId: brief.id, templateKey, repeat, split: brief.split, tier: brief.bandTier, roomHint: brief.roomHint, expect: brief.expect, mode: ctx.mode,
     outcome: failure.outcome, excluded: !!invalid, ...(invalid ? { excludedReason: invalid } : {}), scored,
@@ -197,14 +209,16 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     downgrades: core?.band.downgrades.length ?? 0, repairUsed: ledger.rows.some((r) => r.feature === 'layout-repair'), warnCodes: histogram(warn),
     briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core),
     ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}),
-    ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), finishedAt: new Date().toISOString(),
+    ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), ...(layout ? { layout } : {}),
+    finishedAt: new Date().toISOString(),
   };
 
-  let render: string | undefined;
-  if (core && failure.outcome === OK && ctx.wantRender?.(spec)) {
+  /** Names of the products a render can show; the capture adds every requested product so a replay arm can be rendered too. */
+  const renderNames = async (extra: readonly string[]): Promise<RenderNames> => {
+    const scene = core!.scene;
     const ids = [...new Set([
-      ...core.scene.items.map((i) => i.productId), core.scene.floor.productId, core.scene.defaultWall.productId, core.scene.ceiling?.productId,
-      ...core.scene.walls.map((w) => w.material.productId), ...core.scene.openings.map((o) => o.productId),
+      ...scene.items.map((i) => i.productId), scene.floor.productId, scene.defaultWall.productId, scene.ceiling?.productId,
+      ...scene.walls.map((w) => w.material.productId), ...scene.openings.map((o) => o.productId), ...extra,
     ].filter((id): id is string => !!id))];
     const [snapshot, rowsByName] = await Promise.all([ctx.catalog.catalogForProductIds(ids), ctx.products.editorBatch(ids)]);
     const names = new Map(rowsByName.map((r) => [r.id, r.name]));
@@ -213,7 +227,28 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
       const d = snapshot.dims.get(id);
       info.set(id, { name: names.get(id) ?? 'urun', category: d?.categorySlug ?? 'urun', dims: [d?.width ?? 0.5, d?.depth ?? 0.5, d?.height ?? 0.5] });
     }
-    render = renderProposalText(core, room, { brief: brief.text, roomName: home.name, products: info });
+    return { brief: brief.text, roomName: home.name, products: info };
+  };
+
+  let render: string | undefined;
+  if (core && failure.outcome === OK && ctx.wantRender?.(spec)) render = renderProposalText(core, room, await renderNames([]));
+  let layoutCapture: LayoutCaptureFile | undefined;
+  if (ctx.captureLayout && seen) {
+    const proposal = core ? capturedProposal(core, await renderNames(seen.input.requests.map((r) => r.productId))) : null;
+    layoutCapture = {
+      version: LAYOUT_CAPTURE_VERSION, cellKey, configHash: ctx.configHash, briefId: brief.id, templateKey, repeat, split: brief.split,
+      solveMs: seen.solveMs, input: serialiseLayoutInput(seen.input), result: JSON.parse(JSON.stringify(seen.result)) as LayoutCaptureFile['result'], proposal,
+    };
   }
-  return { cell, ...(render ? { render } : {}), seen: replay.seen, plan, core };
+  return { cell, ...(render ? { render } : {}), seen: replay.seen, plan, core, ...(layoutCapture ? { layoutCapture } : {}) };
+}
+
+/** AI-07 E9a: the per-cell layout summary (`CellResult.layout`) of the solve the proposal used. */
+export function cellLayout(capture: LayoutCapture): CellLayout {
+  const unplaced: Record<string, number> = {};
+  for (const u of capture.result.unplaced) unplaced[u.reason] = (unplaced[u.reason] ?? 0) + 1;
+  return {
+    solveMs: capture.solveMs, search: { ...capture.result.search }, requests: capture.input.requests.length, placed: capture.result.placed.length,
+    unplaced, quality: layoutQuality(capture.input, capture.result),
+  };
 }

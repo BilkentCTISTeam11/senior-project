@@ -49,6 +49,11 @@ export interface LayoutResult {
   relationErrors: LayoutRelationError[];
   litFixtureItemIds: string[];
   unlitFixtureItemIds: string[];
+  /**
+   * AI-07 E9a diagnostics: the search budget this solve used, against `LAYOUT_LIMITS.cost` and `.total` (validations). Read by
+   * the eval replay so a budget cause of `SEARCH_LIMIT` is visible; never a behaviour input.
+   */
+  search: { cost: number; total: number };
 }
 
 /** Fixed limits are part of the public deterministic contract, not caller overrides. */

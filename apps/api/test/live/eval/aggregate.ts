@@ -129,6 +129,71 @@ export interface Aggregates {
   latency: { p50: number; p95: number };
   hardGateViolations: number;
   e6: E6Aggregates;
+  layout: LayoutAggregates;
+}
+
+/** AI-07 E9a: the `layoutQuality` metrics aggregated and paired (spec 6.1); `orientationErrors` and `windowFrontItems` are counts. */
+export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'nearestRelatedGapM', 'walkwayWidthM', 'densityRatio', 'windowFrontItems'] as const;
+export type LayoutMetric = (typeof LAYOUT_METRICS)[number];
+
+export interface LayoutAggregates {
+  /** Live cells that report a layout. */
+  cells: number;
+  /** Per metric: cells with a value (null values are skipped) and their mean. */
+  metrics: Record<LayoutMetric, { n: number; mean: number }>;
+  solveMs: { p50: number; p95: number; max: number };
+  /** The solver's search budget used per cell: cost (against `LAYOUT_LIMITS.cost`) and validations (against `.total`). */
+  search: { costMean: number; costMax: number; totalMean: number; totalMax: number };
+  placed: number;
+  requests: number;
+  unplacedHistogram: Record<string, number>;
+}
+
+/** Mean of each metric over the given qualities, skipping nulls (shared by the report and `layout-replay.ts`). */
+export function layoutMetricMeans(qualities: readonly { [K in LayoutMetric]: number | null }[]): Record<LayoutMetric, { n: number; mean: number }> {
+  return Object.fromEntries(LAYOUT_METRICS.map((m) => {
+    const values = qualities.map((q) => q[m]).filter((v): v is number => v !== null);
+    return [m, { n: values.length, mean: mean(values) }];
+  })) as Record<LayoutMetric, { n: number; mean: number }>;
+}
+
+export function layoutAggregates(allCells: readonly CellResult[]): LayoutAggregates {
+  const layouts = live(allCells).flatMap((c) => (c.layout ? [c.layout] : []));
+  const max = (values: number[]) => (values.length === 0 ? NaN : Math.max(...values));
+  const unplacedHistogram: Record<string, number> = {};
+  for (const l of layouts) for (const [k, n] of Object.entries(l.unplaced)) unplacedHistogram[k] = (unplacedHistogram[k] ?? 0) + n;
+  const ms = layouts.map((l) => l.solveMs);
+  return {
+    cells: layouts.length,
+    metrics: layoutMetricMeans(layouts.map((l) => l.quality)),
+    solveMs: { p50: quantile(ms, 0.5), p95: quantile(ms, 0.95), max: max(ms) },
+    search: {
+      costMean: mean(layouts.map((l) => l.search.cost)), costMax: max(layouts.map((l) => l.search.cost)),
+      totalMean: mean(layouts.map((l) => l.search.total)), totalMax: max(layouts.map((l) => l.search.total)),
+    },
+    placed: sum(layouts.map((l) => l.placed)),
+    requests: sum(layouts.map((l) => l.requests)),
+    unplacedHistogram,
+  };
+}
+
+/** One paired layout-metric comparison (this run - compared run) over the cells both report, paired by brief, room and repeat. */
+export interface LayoutComparison { label: string; runId: string; metric: LayoutMetric; delta: Interval }
+
+export function compareLayout(label: string, runId: string, baseline: readonly CellResult[], candidate: readonly CellResult[]): LayoutComparison[] {
+  const key = (c: CellResult) => `${c.briefId}|${c.templateKey}|${c.repeat}`;
+  const base = new Map(live(baseline).flatMap((c) => (c.layout ? [[key(c), c.layout.quality] as const] : [])));
+  const pairs = live(candidate).flatMap((c) => {
+    const b = c.layout ? base.get(key(c)) : undefined;
+    return b && c.layout ? [{ key: key(c), base: b, cand: c.layout.quality }] : [];
+  }).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return LAYOUT_METRICS.map((metric) => {
+    const deltas = pairs.flatMap((p) => {
+      const x = p.base[metric], y = p.cand[metric];
+      return x === null || y === null ? [] : [y - x];
+    });
+    return { label, runId, metric, delta: bootstrapMean(deltas) };
+  });
 }
 
 /** AI-07 E6a metrics. Cells written before E6a lack the fields and count as zeros. */
@@ -272,5 +337,6 @@ export function aggregate(allCells: readonly CellResult[]): Aggregates {
     latency: { p50: quantile(cells.map((c) => c.latencyMs), 0.5), p95: quantile(cells.map((c) => c.latencyMs), 0.95) },
     hardGateViolations: cells.filter((c) => c.hardGateViolation).length,
     e6: e6Aggregates(cells, scored),
+    layout: layoutAggregates(allCells),
   };
 }
