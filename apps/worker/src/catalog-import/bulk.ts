@@ -200,6 +200,13 @@ export interface BulkChunkResult {
   batchId: string;
   canary: boolean;
   created: number;
+  /**
+   * Wall time of the chunk (G-B1, the 60 s budget of spec 4.7): `preflightMs` is the public-object HEAD pass before BEGIN, `txMs` the whole transaction
+   * (advisory lock, halt latch, the FULL per-chunk re-plan under FOR SHARE, the inserts, COMMIT), `ms` both together.
+   */
+  ms: number;
+  preflightMs: number;
+  txMs: number;
 }
 export interface BulkApplyResult {
   chunks: BulkChunkResult[];
@@ -210,7 +217,13 @@ export interface BulkApplyResult {
 const sliceOf = (plan: BulkImportPlan, chunk: number) =>
   stableJson(plan.records.filter((r) => r.chunk === chunk));
 
-/** HEAD every object of the chunk's CREATE records through the public URL; any miss, status other than 200 or length mismatch stops before BEGIN. */
+/**
+ * HEAD every object of the chunk's CREATE records through the public URL; any miss, status other than 200 or length mismatch stops before BEGIN.
+ * Deviation from spec 4.7, on purpose: the spec also names the sha256 metadata, which only the object store answers (an authenticated HEAD). The public host
+ * does not, and `apply` holds no S3 credentials (least privilege: the wrapper blanks them for every mode but upload, probe and report). The sha256 is
+ * covered earlier and elsewhere: `upload` HEAD-verifies key, length, content type and sha256 metadata of every object, the plan binds the keys and
+ * lengths, and `report` re-checks every key (and re-hashes a sample) after the apply.
+ */
 export async function preflightBulkChunk(
   plan: BulkImportPlan,
   chunk: number,
@@ -272,7 +285,9 @@ export async function applyBulk(
   const todo = withWork.slice(0, input.maxChunks ?? withWork.length);
   // A kill switch that has been thrown stops the run before anything is read from the bucket.
   await assertBulkNotHalted(client, wave);
-  if (todo.length > 1) {
+  // Any chunk after the canary needs the acknowledgement: this covers repeated `--max-chunks 1` runs after the canary and a canary chunk that has no
+  // CREATE work (nothing of this wave may then be applied without a committed canary batch).
+  if (todo.some((k) => k !== 0)) {
     if (!input.afterCanary) throw new Error('canary_required');
     const canary = await client.query(
       "SELECT 1 FROM catalog_import_batches WHERE id=$1 AND kind='BULK_ABO' AND status='APPLIED' AND selection_sha256=$2 AND report_sha256=$3 AND counts->>'canary'='true'",
@@ -292,18 +307,25 @@ export async function applyBulk(
   for (const chunk of todo) {
     if (results.length) await assertBulkNotHalted(client, wave);
     if (!input.verifyPublicObject) throw new Error('public_object_preflight_unavailable');
+    const started = Date.now();
     // Outside the lock and before BEGIN: no network I/O while the advisory lock is held.
     await preflightBulkChunk(early, chunk, input.target.publicUrl, input.verifyPublicObject);
     const keys = new Set(early.records.filter((r) => r.chunk === chunk).map((r) => r.productKey));
-    results.push(
-      await transaction(client, input.target, async () => {
-        // Inside the lock: a kill switch thrown while this chunk was being HEAD-checked is seen here (it is serialised with us).
-        await assertBulkNotHalted(client, wave);
-        const { plan: current } = await planBulk(client, set, { locked: true, only: keys });
-        if (sliceOf(current, chunk) !== sliceOf(early, chunk)) throw new Error('plan_stale');
-        return writeChunk(client, input, early, chunk, wave);
-      }),
-    );
+    const txStarted = Date.now();
+    const written = await transaction(client, input.target, async () => {
+      // Inside the lock: a kill switch thrown while this chunk was being HEAD-checked is seen here (it is serialised with us).
+      await assertBulkNotHalted(client, wave);
+      const { plan: current } = await planBulk(client, set, { locked: true, only: keys });
+      if (sliceOf(current, chunk) !== sliceOf(early, chunk)) throw new Error('plan_stale');
+      return writeChunk(client, input, early, chunk, wave);
+    });
+    const done = Date.now();
+    results.push({
+      ...written,
+      ms: done - started,
+      preflightMs: txStarted - started,
+      txMs: done - txStarted,
+    });
   }
   return { chunks: results, remainingChunks: withWork.length - todo.length, counts: early.counts };
 }
@@ -372,7 +394,15 @@ async function writeChunk(
       url,
     });
   }
-  return { index: chunk, batchId, canary: chunk === 0, created: creates.length };
+  return {
+    index: chunk,
+    batchId,
+    canary: chunk === 0,
+    created: creates.length,
+    ms: 0,
+    preflightMs: 0,
+    txMs: 0,
+  };
 }
 
 async function insertBulkRecord(
@@ -606,7 +636,10 @@ export async function bulkKillSwitch(
   }
   const wave = input.wave!;
   if (input.planSha256 !== wave.selectionSha256) throw new Error('batch_mismatch');
-  if (!(await bulkBatchesOf(client, wave, true)).length) throw new Error('no_matching_batches');
+  // An empty wave: `deactivate` still throws the latch (so a later apply is refused until `reactivate --wave`) and reports 0 batches; `rollback` has
+  // nothing to roll back (`no_matching_batches`); `reactivate` is judged below (it succeeds when it cleared a latch).
+  if (mode === 'rollback' && !(await bulkBatchesOf(client, wave, true)).length)
+    throw new Error('no_matching_batches');
   if (mode !== 'reactivate') {
     await haltBulk(client, input.target, wave, mode);
     out.halted = true;
@@ -614,7 +647,7 @@ export async function bulkKillSwitch(
   for (const row of await bulkBatchesOf(client, wave))
     record({ batchId: row.id, result: await run(row.id, row.planSha256) });
   if (mode === 'reactivate') out.cleared = await clearBulkHalt(client, input.target, wave);
-  if (!out.batches.length && mode !== 'rollback' && !out.cleared)
+  if (mode === 'reactivate' && !out.batches.length && !out.cleared)
     throw new Error('no_matching_batches');
   return out;
 }

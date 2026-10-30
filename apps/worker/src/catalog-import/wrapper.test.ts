@@ -9,6 +9,7 @@ import {
   writeFileSync,
   existsSync,
   realpathSync,
+  symlinkSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -44,7 +45,7 @@ case "$1" in
       case "$1" in
         ps) if [[ -n "\${STUB_PS_FAIL:-}" ]]; then exit 1; fi; [[ -z "\${STUB_API_ID-api-1}" ]] || echo "\${STUB_API_ID-api-1}"; exit 0 ;;
         exec) shift; shift; shift; if [[ -n "\${STUB_EXEC_SILENT:-}" ]]; then exit 0; fi; API_PORT="\${STUB_PORT:-1}" exec "$@" ;;
-        run) echo "RAN: $*" >> "$STUB_LOG"; env | grep -E '^(DATABASE_URL|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY|CATALOG_IMPORT_[A-Z]+)=' | sort > "$STUB_ENVLOG"; exit 0 ;;
+        run) echo "RAN: $*" >> "$STUB_LOG"; env | grep -E '^(DATABASE_URL|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY|CATALOG_IMPORT_[A-Z]+|COMPOSE_PROJECT_NAME|DOCKER_HOST|DOCKER_CONTEXT)=' | sort > "$STUB_ENVLOG"; exit 0 ;;
       esac
       shift
     done ;;
@@ -577,8 +578,12 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
     writeFileSync(token(), text, { mode });
     chmodSync(token(), mode);
   };
-  const reh = (mode: string, extra: string[] = [], kind = 'bulk') =>
-    wrapper([mode, '--kind', kind, '--rehearsal', ...extra]);
+  const reh = (
+    mode: string,
+    extra: string[] = [],
+    kind = 'bulk',
+    env: Record<string, string> = {},
+  ) => wrapper([mode, '--kind', kind, '--rehearsal', ...extra], env);
   const writeArgs = ['--plan-sha256', SHA, '--ack', ACK, '--yes'];
 
   it('runs the live-rehearsal profile on the rehearsal database with the READ-ONLY token, never printing it', async () => {
@@ -673,6 +678,10 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
       for (const url of [
         'postgres://u:p@postgres:5432/other',
         'postgres://u:p@postgres:5432/keyif?sslmode=disable',
+        'postgresql://u:p@postgres:5432/keyif?schema=public&sslmode=disable',
+        'postgresql://u:p@postgres:5432/keyif?schema=other',
+        'postgresql://u:p@postgres:5432/keyif?options=-csearch_path%3Dx',
+        'postgresql://u:p@postgres:5432/keyif?host=elsewhere',
         'postgres://u:p@postgres:5432/keyif_restore_rehearsal',
       ]) {
         writeFileSync(file, `DATABASE_URL=${url}\n`);
@@ -684,6 +693,120 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
     } finally {
       writeFileSync(file, original);
     }
+  });
+
+  it('derives the rehearsal URL from the documented production URL, carrying `?schema=public` over and nothing else', async () => {
+    putToken();
+    const file = join(root, 'infra', '.env.production');
+    const original = readFileSync(file, 'utf8');
+    try {
+      for (const [live, expected] of [
+        [
+          'postgresql://u:p@postgres:5432/keyif?schema=public',
+          'postgresql://u:p@postgres:5432/keyif_restore_rehearsal?schema=public',
+        ],
+        [
+          'postgres://u:p@postgres:5432/keyif',
+          'postgres://u:p@postgres:5432/keyif_restore_rehearsal',
+        ],
+      ] as const) {
+        writeFileSync(file, `DATABASE_URL=${live}\n`);
+        const r = await reh('plan', ['--scratch', sc()]);
+        expect(r.code, live + r.err).toBe(0);
+        expect(readFileSync(join(root, 'env.log'), 'utf8')).toContain(`DATABASE_URL=${expected}\n`);
+      }
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
+  it('rehearsal writes also need HEAD contained in origin/main (reads do not), keep the banner and skip the api image check', async () => {
+    putToken();
+    const args = ['--scratch', sc(), ...writeArgs, '--max-chunks', '1'];
+    const off = await reh('apply', args, 'bulk', { STUB_ANCESTOR: '1' });
+    expect(off.code).toBe(1);
+    expect(off.err).toMatch(/HEAD is not contained in origin\/main/);
+    expect(off.ran).toBe('');
+    for (const [mode, extra] of [
+      ['deactivate', ['--wave']],
+      ['rollback', ['--wave']],
+      ['reactivate', ['--wave']],
+    ] as const) {
+      const r = await reh(mode, [...writeArgs, ...extra], 'bulk', { STUB_ANCESTOR: '1' });
+      expect(r.code, mode).toBe(1);
+      expect(r.err, mode).toMatch(/not contained in origin\/main/);
+    }
+    // read-only rehearsal modes need no main
+    expect((await reh('plan', ['--scratch', sc()], 'bulk', { STUB_ANCESTOR: '1' })).code).toBe(0);
+    // an api on another image (or down) does not stop a rehearsal write: it touches the restored copy only
+    for (const env of [{ STUB_SERVING: 'sha256:other' }, { STUB_API_ID: '' }]) {
+      const ok = await reh('apply', args, 'bulk', env);
+      expect(ok.code, JSON.stringify(env) + ok.err).toBe(0);
+      expect(ok.err).toMatch(/REHEARSAL WRITE \(apply\) on keyif_restore_rehearsal/);
+    }
+    // a real live write still refuses the other image
+    expect(
+      (await wrapper(['apply', '--kind', 'bulk', ...args], { STUB_SERVING: 'sha256:other' })).code,
+    ).toBe(1);
+  });
+
+  it('refuses a read-write token posing as the read-only one, naming neither value', async () => {
+    putToken();
+    const file = join(root, 'infra', '.env.production');
+    const original = readFileSync(file, 'utf8');
+    try {
+      writeFileSync(
+        file,
+        `${original}S3_ACCESS_KEY_ID=${RO_ID}\nS3_SECRET_ACCESS_KEY=read-write-secret-value\n`,
+      );
+      const r = await reh('plan', ['--scratch', sc()]);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/r2_readonly_token_is_readwrite/);
+      expect(r.err).not.toContain(RO_ID);
+      expect(r.err).not.toContain('read-write-secret-value');
+      expect(r.ran).toBe('');
+      // a different read-write key is the normal case
+      writeFileSync(file, `${original}S3_ACCESS_KEY_ID=DIFFERENTRWKEY12345\n`);
+      expect((await reh('plan', ['--scratch', sc()])).code).toBe(0);
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
+  it('checks the token directory: a real directory of the caller that is not world-writable (0775 is fine)', async () => {
+    putToken();
+    chmodSync(tokenDir(), 0o775);
+    expect((await reh('plan', ['--scratch', sc()])).code).toBe(0);
+    chmodSync(tokenDir(), 0o777);
+    const open = await reh('plan', ['--scratch', sc()]);
+    expect(open.code).toBe(1);
+    expect(open.err).toMatch(/r2_readonly_token_unsafe: .* not world-writable/);
+    expect(open.ran).toBe('');
+    chmodSync(tokenDir(), 0o755);
+    // a symlinked directory is refused
+    const real = join(root, 'real-renoda');
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'r2-readonly.env'), readFileSync(token()), { mode: 0o600 });
+    rmSync(tokenDir(), { recursive: true, force: true });
+    symlinkSync(real, tokenDir());
+    const linked = await reh('plan', ['--scratch', sc()]);
+    expect(linked.code).toBe(1);
+    expect(linked.err).toMatch(/r2_readonly_token_unsafe: .* real directory/);
+    rmSync(tokenDir(), { force: true });
+    rmSync(real, { recursive: true, force: true });
+    putToken();
+  });
+
+  it("clears leftover project and docker selection variables so the compose project is the file's", async () => {
+    putToken();
+    const r = await wrapper(['plan', '--kind', 'bulk', '--scratch', sc()], {
+      COMPOSE_PROJECT_NAME: 'other',
+      DOCKER_HOST: 'tcp://elsewhere:2375',
+      DOCKER_CONTEXT: 'remote',
+    });
+    expect(r.code, r.err).toBe(0);
+    const env = readFileSync(join(root, 'env.log'), 'utf8');
+    expect(env).not.toMatch(/COMPOSE_PROJECT_NAME|DOCKER_HOST|DOCKER_CONTEXT/);
   });
 
   it('a normal live run keeps the read-write settings of .env.production and never sees the rehearsal switch', async () => {

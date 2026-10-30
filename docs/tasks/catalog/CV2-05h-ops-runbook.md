@@ -727,8 +727,11 @@ differs), the owner checks the counts, then `apply` with the new sha. Exit codes
 ### 9.5 Rehearsal on the restored live copy (G-B1)
 
 `--rehearsal` selects the `live-rehearsal` profile: database `keyif_restore_rehearsal` (the live URL with only the database name replaced), the
-object store through the READ-ONLY R2 token in `~/.config/renoda/r2-readonly.env` (`R2_RO_ACCESS_KEY_ID`, `R2_RO_SECRET_ACCESS_KEY`, mode 0600; a missing
-file is a refusal, never a fallback). Allowed: `plan`, `report`, `apply`, `rollback`, `deactivate`, `reactivate`, `snapshot`; refused: `upload`, `probe`,
+object store through the READ-ONLY R2 token in `~/.config/renoda/r2-readonly.env` (`R2_RO_ACCESS_KEY_ID`, `R2_RO_SECRET_ACCESS_KEY`, file mode 0600; the
+directory a real directory of the operator that is not world-writable, 0775 is fine; a missing file is a refusal, never a fallback, and a file that holds the
+read-write access key of `.env.production` is `r2_readonly_token_is_readwrite`). The production `DATABASE_URL` may end in `?schema=public`: that one suffix is carried
+over to the rehearsal URL, any other query is refused. A rehearsal WRITE needs `HEAD` contained in `origin/main` like a live write (the gates deploy from main before the
+rehearsal; a pre-merge rehearsal is not supported); it skips the api image check and the attach capability probe. Allowed: `plan`, `report`, `apply`, `rollback`, `deactivate`, `reactivate`, `snapshot`; refused: `upload`, `probe`,
 `verify`, `stage`, `--purge-objects`, `--assets`, `--metadata`. The rehearsal is `apply` canary then all chunks, `report`, rollback of the last chunk and
 re-apply, `deactivate --wave` and `reactivate --wave`, then the performance checks of spec 8 step 6.
 
@@ -743,3 +746,15 @@ infra/catalog-import.sh deactivate|reactivate|rollback --kind bulk --plan-sha256
 and run-2 report sha), newest first, one transaction each, idempotently; its digest is the r4 bulk selection sha. `deactivate --wave` and `rollback --wave`
 set the halt latch first: a running `apply` stops before its next chunk commits (`bulk_halted`); `reactivate --wave` removes it. An anchor with siblings or
 a reference (favorite, design, inquiry) is retained and reported (exit 3). R2 objects stay after a rollback (immutable, unreferenced); there is no live purge.
+
+### 9.7 Notes for the operator
+
+- **Per-chunk time.** Every chunk in the `apply` output carries `ms` (public-object preflight plus transaction), `preflightMs` and `txMs` (advisory lock, halt latch,
+  the full per-chunk re-plan under FOR SHARE, the inserts, COMMIT). G-B1 confirms the 60 s budget per chunk from these numbers; lower `--chunk-products` otherwise.
+- **The preflight checks status and length, not the sha256 metadata** (a deviation from spec 4.7, on purpose). The sha256 metadata is answered only by the object
+  store; `apply` holds no S3 credentials (least privilege, the wrapper blanks them for every mode but upload, probe and report). `upload` HEAD-verifies key, length,
+  content type and sha256 metadata of every object, the plan binds the keys, and `report` re-checks every key afterwards.
+- **After the canary every further chunk needs `--after-canary`**, also one chunk at a time (`--max-chunks 1` again) and also when the canary chunk itself has no
+  CREATE work.
+- **`deactivate --wave` on a wave with no batch yet** throws the latch (so an `apply` is refused with `bulk_halted` until `reactivate --wave`) and reports 0 batches.
+  `rollback --wave` and `reactivate --wave` on a wave with nothing to act on are `no_matching_batches`.

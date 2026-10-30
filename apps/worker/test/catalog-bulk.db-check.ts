@@ -335,8 +335,14 @@ describe('CV2-05f3 bulk importer on a scratch database', () => {
     );
     timings.restOfWaveMs = Date.now() - started;
     expect(result.chunks.map((c) => c.index)).toEqual([1, 2, 3]);
-    timings.perChunkMsMax = Math.round((Date.now() - started) / 3);
-    expect(timings.restOfWaveMs / 3).toBeLessThan(60_000);
+    // every chunk reports its own time (preflight, the transaction with the full re-plan, both): the G-B1 evidence for the 60 s budget
+    for (const chunk of result.chunks) {
+      expect(chunk.ms).toBe(chunk.preflightMs + chunk.txMs);
+      expect(chunk.txMs).toBeGreaterThan(0);
+      expect(chunk.ms).toBeLessThan(60_000);
+    }
+    timings.perChunkMsMax = Math.max(...result.chunks.map((c) => c.ms));
+    timings.perChunkTxMsMax = Math.max(...result.chunks.map((c) => c.txMs));
     expect(await productsOf(set)).toBe(1200);
     expect(
       await n(
@@ -806,7 +812,7 @@ describe('CV2-05f3 bulk importer on a scratch database', () => {
     const unknown = { selectionSha256: sha256('nobody'), reportSha256: sha256('nobody') };
     await expectCode(
       () =>
-        bulkKillSwitch(db, 'deactivate', {
+        bulkKillSwitch(db, 'rollback', {
           target,
           yes: true,
           planSha256: unknown.selectionSha256,
@@ -814,5 +820,140 @@ describe('CV2-05f3 bulk importer on a scratch database', () => {
         }),
       'no_matching_batches',
     );
+    await expectCode(
+      () =>
+        bulkKillSwitch(db, 'reactivate', {
+          target,
+          yes: true,
+          planSha256: unknown.selectionSha256,
+          wave: unknown,
+        }),
+      'no_matching_batches',
+    );
+  });
+
+  it('after the canary every further chunk needs the acknowledgement, also one chunk at a time and when the canary has no CREATE work', async () => {
+    // (a) repeated `--max-chunks 1` runs
+    const set = makeSet('repeat', 30, 10);
+    const first = await applyBulk(
+      db,
+      applyInput(set, (await planOf(set)).planSha256, { maxChunks: 1 }),
+    );
+    expect(first.chunks[0]).toMatchObject({ index: 0, canary: true });
+    expect(first.chunks[0]!.ms).toBe(first.chunks[0]!.preflightMs + first.chunks[0]!.txMs);
+    const second = await planOf(set);
+    await expectCode(
+      () => applyBulk(db, applyInput(set, second.planSha256, { maxChunks: 1 })),
+      'canary_required',
+    );
+    await expectCode(
+      () =>
+        applyBulk(
+          db,
+          applyInput(set, second.planSha256, { maxChunks: 1, afterCanary: randomUUID() }),
+        ),
+      'canary_unacknowledged',
+    );
+    const ok = await applyBulk(
+      db,
+      applyInput(set, second.planSha256, { maxChunks: 1, afterCanary: first.chunks[0]!.batchId }),
+    );
+    expect(ok.chunks.map((c) => c.index)).toEqual([1]);
+    // (b) a canary chunk whose records are all CONFLICT has no CREATE work: nothing of the wave may be applied without a committed canary
+    const nocanary = makeSet('nocanary', 30, 10);
+    const planned = await planOf(nocanary);
+    const vendor = await one('SELECT vendor_profile_id FROM catalog_import_vendors WHERE slug=$1', [
+      VENDOR_SLUG,
+    ]);
+    for (const r of planned.records.filter((x) => x.chunk === 0)) {
+      const category = await one('SELECT id FROM categories WHERE slug=$1', [r.categorySlug]);
+      await insert(db, 'products', {
+        id: `occupied-${randomUUID()}`,
+        kind: 'OBJECT',
+        vendor_id: vendor.vendor_profile_id,
+        category_id: category.id,
+        name: 'Occupied',
+        slug: r.slug,
+        description: '',
+        price: 1,
+        currency: 'TRY',
+        width: 1,
+        depth: 1,
+        height: 1,
+        anchor_type: 'FLOOR',
+        fixture_type: 'NONE',
+        materials: [],
+        colours: [],
+        style_tags: [],
+        status: 'ACTIVE',
+        is_bundle: false,
+        updated_at: SQL_NOW,
+      });
+    }
+    const conflicted = await planOf(nocanary);
+    expect(conflicted.counts.CONFLICT).toBe(planned.chunks[0]!.products);
+    expect(conflicted.chunks[0]!.index).toBe(0);
+    await expectCode(
+      () => applyBulk(db, applyInput(nocanary, conflicted.planSha256, { maxChunks: 1 })),
+      'canary_required',
+    );
+    expect(
+      await n(
+        "SELECT count(*) AS n FROM catalog_import_batches WHERE kind='BULK_ABO' AND selection_sha256=$1",
+        [waveOf(nocanary).selectionSha256],
+      ),
+    ).toBe(0);
+  });
+
+  it('deactivate --wave on an empty wave still throws the latch (0 batches); rollback --wave and reactivate on nothing are no_matching_batches', async () => {
+    const set = makeSet('empty', 12, 6);
+    const wave = waveOf(set);
+    const res = await bulkKillSwitch(db, 'deactivate', {
+      target,
+      yes: true,
+      planSha256: wave.selectionSha256,
+      wave,
+    });
+    expect(res).toMatchObject({ batches: [], halted: true });
+    await expectCode(() => assertBulkNotHalted(db, wave), 'bulk_halted');
+    // an apply is refused while the latch stands, and writes nothing
+    const plan = await planOf(set);
+    await expectCode(
+      () => applyBulk(db, applyInput(set, plan.planSha256, { maxChunks: 1 })),
+      'bulk_halted',
+    );
+    expect(await productsOf(set)).toBe(0);
+    await expectCode(
+      () =>
+        bulkKillSwitch(db, 'rollback', {
+          target,
+          yes: true,
+          planSha256: wave.selectionSha256,
+          wave,
+        }),
+      'no_matching_batches',
+    );
+    // reactivate removes it even though there is no batch; a second reactivate has nothing to do
+    const back = await bulkKillSwitch(db, 'reactivate', {
+      target,
+      yes: true,
+      planSha256: wave.selectionSha256,
+      wave,
+    });
+    expect(back).toMatchObject({ batches: [], cleared: true });
+    await assertBulkNotHalted(db, wave);
+    await expectCode(
+      () =>
+        bulkKillSwitch(db, 'reactivate', {
+          target,
+          yes: true,
+          planSha256: wave.selectionSha256,
+          wave,
+        }),
+      'no_matching_batches',
+    );
+    expect(
+      (await applyBulk(db, applyInput(set, plan.planSha256, { maxChunks: 1 }))).chunks,
+    ).toHaveLength(1);
   });
 });

@@ -35,7 +35,7 @@
 # RESTORED live copy `keyif_restore_rehearsal`: the database URL is the live one with only the database name replaced, the importer runs with the
 # `live-rehearsal` profile (CATALOG_IMPORT_REHEARSAL=1, never CATALOG_IMPORT_LIVE), and the object store is reached with the READ-ONLY R2 token of
 # ~/.config/renoda/r2-readonly.env (R2_RO_ACCESS_KEY_ID, R2_RO_SECRET_ACCESS_KEY; mode 0600). A missing file is a refusal, never a fallback to the
-# read-write token of .env.production; the values are never printed.
+# read-write token of .env.production; the values are never printed. A rehearsal WRITE needs HEAD contained in origin/main like a live write.
 #
 # `apply --kind attach` additionally needs the `api` container RUNNING on this checkout's image and answering GET /api/v1/health with
 # both `family-read@1` and `family-collapse@1` (the capability probe, finding A1: siblings are ordinary active products, so the
@@ -120,20 +120,34 @@ attach_capability_probe() {
 # prepare_rehearsal ENV_FILE: exports DATABASE_URL (the live URL with ONLY the database name replaced) and the READ-ONLY R2 key pair into this shell,
 # so compose interpolation (the shell beats the env file) hands them to the container without ever putting a value on a command line or in a message.
 prepare_rehearsal() {
-  local env_file="$1" live_url re='^(postgres(ql)?://[^/?#]+)/keyif$' rehearsal_url access secret mode_bits owner
+  local env_file="$1" live_url re='^(postgres(ql)?://[^/?#]+)/keyif(\?schema=public)?$' rehearsal_url access secret rw_access mode_bits owner dir content
   live_url="$(sed -n 's/^DATABASE_URL=//p' "$env_file" | head -n 1)"
-  [[ "$live_url" =~ $re ]] || die "$env_file DATABASE_URL is not <scheme>://<authority>/keyif: the rehearsal URL cannot be derived (rehearsal_url_underivable)"
-  rehearsal_url="${BASH_REMATCH[1]}/keyif_restore_rehearsal"
+  # The documented production URL is postgresql://...@postgres:5432/keyif?schema=public: that one optional suffix is carried over, any other query is refused.
+  [[ "$live_url" =~ $re ]] || die "$env_file DATABASE_URL is not <scheme>://<authority>/keyif[?schema=public]: the rehearsal URL cannot be derived (rehearsal_url_underivable)"
+  rehearsal_url="${BASH_REMATCH[1]}/keyif_restore_rehearsal${BASH_REMATCH[3]}"
   [[ "$rehearsal_url" != "$live_url" ]] || die "the rehearsal URL equals the live URL (rehearsal_url_is_live)"
+  # The token directory: a real directory of this user, not writable by others (the owner's umask policy makes 0775 normal, so only o+w is refused).
+  dir="$(dirname "$RO_TOKEN_FILE")"
+  [[ -e "$dir" || -L "$dir" ]] || die "r2_readonly_token_missing: live-rehearsal needs the read-only R2 token file $RO_TOKEN_FILE; it never falls back to the read-write token"
+  [[ -d "$dir" && ! -L "$dir" ]] || die "r2_readonly_token_unsafe: $dir must be a real directory (not a symlink)"
+  mode_bits="$(stat -c '%a' "$dir" 2>/dev/null || stat -f '%Lp' "$dir")"
+  owner="$(stat -c '%u' "$dir" 2>/dev/null || stat -f '%u' "$dir")"
+  [[ "$owner" == "$(id -u)" ]] && (( (8#$mode_bits & 2) == 0 )) || die "r2_readonly_token_unsafe: $dir must be owned by $(id -un) and not world-writable"
   [[ -f "$RO_TOKEN_FILE" && ! -L "$RO_TOKEN_FILE" ]] \
     || die "r2_readonly_token_missing: live-rehearsal needs the read-only R2 token file $RO_TOKEN_FILE; it never falls back to the read-write token"
   mode_bits="$(stat -c '%a' "$RO_TOKEN_FILE" 2>/dev/null || stat -f '%Lp' "$RO_TOKEN_FILE")"
   owner="$(stat -c '%u' "$RO_TOKEN_FILE" 2>/dev/null || stat -f '%u' "$RO_TOKEN_FILE")"
   [[ "$mode_bits" == 600 && "$owner" == "$(id -u)" ]] || die "r2_readonly_token_unsafe: $RO_TOKEN_FILE must be mode 0600 and owned by $(id -un)"
-  access="$(sed -n 's/^R2_RO_ACCESS_KEY_ID=//p' "$RO_TOKEN_FILE" | head -n 1)"
-  secret="$(sed -n 's/^R2_RO_SECRET_ACCESS_KEY=//p' "$RO_TOKEN_FILE" | head -n 1)"
+  # One read after the checks (narrows the check-then-read window); both values come out of the same text.
+  content="$(cat "$RO_TOKEN_FILE")" || die "r2_readonly_token_unreadable: $RO_TOKEN_FILE"
+  access="$(printf '%s\n' "$content" | sed -n 's/^R2_RO_ACCESS_KEY_ID=//p' | head -n 1)"
+  secret="$(printf '%s\n' "$content" | sed -n 's/^R2_RO_SECRET_ACCESS_KEY=//p' | head -n 1)"
+  content=""
   [[ "$access" =~ ^[A-Za-z0-9]{8,128}$ && "$secret" =~ ^[A-Za-z0-9/+=_-]{8,255}$ ]] \
     || die "r2_readonly_token_invalid: $RO_TOKEN_FILE must define R2_RO_ACCESS_KEY_ID and R2_RO_SECRET_ACCESS_KEY"
+  # The file must hold a DIFFERENT key than the read-write one of the env file: a copy of that token under the read-only name would defeat the barrier.
+  rw_access="$(sed -n 's/^S3_ACCESS_KEY_ID=//p' "$env_file" | head -n 1)"
+  [[ -z "$rw_access" || "$rw_access" != "$access" ]] || die "r2_readonly_token_is_readwrite: $RO_TOKEN_FILE holds the access key of $env_file; create a read-only token"
   export DATABASE_URL="$rehearsal_url" S3_ACCESS_KEY_ID="$access" S3_SECRET_ACCESS_KEY="$secret"
 }
 
@@ -320,7 +334,8 @@ main() {
     die "$env_file has a '\$' in a value the importer reads; compose interpolation would truncate it"
   fi
   unset DATABASE_URL S3_ENDPOINT S3_REGION S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_FORCE_PATH_STYLE \
-    ASSET_PUBLIC_URL CATALOG_IMPORT_LIVE CATALOG_IMPORT_REHEARSAL COMPOSE_PROFILES GIT_SHA
+    ASSET_PUBLIC_URL CATALOG_IMPORT_LIVE CATALOG_IMPORT_REHEARSAL COMPOSE_PROFILES GIT_SHA \
+    COMPOSE_PROJECT_NAME DOCKER_HOST DOCKER_CONTEXT
   local compose=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file "$env_file")
   local profile=live live_switch=(-e CATALOG_IMPORT_LIVE=1)
   if [[ "$rehearsal" -eq 1 ]]; then
@@ -329,23 +344,26 @@ main() {
     prepare_rehearsal "$env_file"
   fi
   if in_list "$mode" "${MUTATING_MODES[@]}"; then
-    # A write must come from the image that is serving: refuse only on a definite mismatch (api down is not one).
+    # A write must come from the image that is serving: refuse only on a definite mismatch (api down is not one). A rehearsal does not touch what the
+    # api serves (it writes the restored copy), so it skips this check.
     local api serving ps_out
-    # A failing `compose ps` is not "api is down": it stops the write (the runbook's break-glass section covers an incident).
-    ps_out="$("${compose[@]}" ps -q api)" || die "docker compose ps failed; cannot tell which image is serving"
-    api="$(printf '%s\n' "$ps_out" | head -n 1)"
-    if [[ -n "$api" ]]; then
-      serving="$(docker inspect --format '{{.Image}}' "$api")" || die "cannot inspect the api container"
-      [[ "$serving" == "$image_id" ]] \
-        || die "the running api uses another image ($serving) than $image_id: finish the deploy first"
+    if [[ "$rehearsal" -eq 0 ]]; then
+      # A failing `compose ps` is not "api is down": it stops the write (the runbook's break-glass section covers an incident).
+      ps_out="$("${compose[@]}" ps -q api)" || die "docker compose ps failed; cannot tell which image is serving"
+      api="$(printf '%s\n' "$ps_out" | head -n 1)"
+      if [[ -n "$api" ]]; then
+        serving="$(docker inspect --format '{{.Image}}' "$api")" || die "cannot inspect the api container"
+        [[ "$serving" == "$image_id" ]] \
+          || die "the running api uses another image ($serving) than $image_id: finish the deploy first"
+      fi
     fi
+    # Live changes, and rehearsals of them, only go through main (AGENTS.md): the gates deploy from main before the rehearsal, so the checkout
+    # must be contained in origin/main either way. A pre-merge rehearsal is not supported.
+    git rev-parse --verify --quiet origin/main >/dev/null || die "origin/main is unknown here (git fetch origin)"
+    git merge-base --is-ancestor HEAD origin/main || die "HEAD is not contained in origin/main: live and rehearsal writes use a commit of main"
     if [[ "$rehearsal" -eq 1 ]]; then
-      # A rehearsal writes the restored copy only (the importer refuses any other database); it runs before the code is live, so HEAD need not be in main.
       echo "catalog-import: REHEARSAL WRITE ($mode) on keyif_restore_rehearsal; the importer re-checks the profile, the digest and --ack" >&2
     else
-      # Live changes only go through main (AGENTS.md): the checkout must be contained in origin/main.
-      git rev-parse --verify --quiet origin/main >/dev/null || die "origin/main is unknown here (git fetch origin)"
-      git merge-base --is-ancestor HEAD origin/main || die "HEAD is not contained in origin/main: live writes use a commit of main"
       echo "catalog-import: LIVE WRITE ($mode) requested; the importer re-checks the profile, the digest and --ack" >&2
     fi
   fi
