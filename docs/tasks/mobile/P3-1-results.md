@@ -80,20 +80,35 @@ is not committed, because it holds the geometry of the owner's home.
 | Its door | leaf 66.5 × 192, frame 83–84 × 203 | 74.8 × 201 | between leaf and frame |
 | Ceiling height, largest room | 275 cm | 271 cm | −4 cm (1.5 %) |
 | Large glazed opening, storey 1 (whole opening) | 214 cm | widest element 167 cm | −47 cm (part of the opening missed) |
-| Storey 1 → 2, floor to floor (15 risers × 21 cm) | 315 cm | 274 cm (StructureBuilder story gap) | −41 cm (13 %) |
+| Storey 1 → 2, floor to floor (15 risers, *estimated* at 21 cm each) | ≈ 315 cm (estimate) | 274 cm (StructureBuilder story gap) | ≈ −41 cm, unconfirmed |
+| Storey 2: salon + kitchen, balcony door → kitchen window | 980 cm | salon floor 981 cm long | +1 cm |
+| Storey 2: salon ceiling | 275 cm | wall height 276 cm | +1 cm |
+| Storey 2: kitchen window | 130 cm | window 124.6 cm | −5 cm |
+| Storey 2: entrance door with frame | 96 × 213 cm (91 without frame) | opening 95.6–96.1 cm wide (2.41 m high) | width ≈ 0; height over-reported |
+| Stair from storey 2 (15 risers measured one by one) | 290.5 cm | storey 2 → 3 gap 298 cm | +7.5 cm (2.6 %), if this stair connects storeys 2 → 3 |
+
+Storey 2 kitchen: the floor is raised by 30 cm and the ceiling has a 20 cm soffit (kitchen-side clear height 247 cm). RoomPlan
+uses one floor plane per room, so the step appears only as a wall height (264 cm on the kitchen side). The M8-11 raised
+area handles it.
 
 Findings:
-- **Horizontal sizes are within 1–3 %, with RoomPlan slightly larger.** Heights are within 1.5 %.
-- **Wide glazed openings are split, and part of them is missed.**
-- **StructureBuilder stacks storeys by the room height, ignoring the slab.**
-  - Its 2.74 m storey gap is almost the ceiling height (2.71 m).
-  - The real floor-to-floor height is 3.15 m, which leaves about 40 cm of slab and floor build-up.
-- **P3-2 / P3-6 consequence:** level elevation must not come from StructureBuilder alone. Correct it from:
-  - the stair (riser count × riser height, once stairs are parametric in P3-6), or
-  - ceiling height plus a slab allowance (default 30–40 cm).
-
-  The review screen should let the user correct a level's height. Until then, P3-2 level elevations are about 13 % low per storey.
-- Door positions in run 1's structure use merged identifiers. The 270 cm bathroom → computer room distance is checked on run 2.
+- **Horizontal sizes are within 0–3 %, with RoomPlan slightly larger in small rooms.** The 9.8 m open-plan length is
+  exact to 1 cm. Ceiling heights are within 1.5 %.
+- **Openings are uneven.**
+  - Wide glazed openings are split into parts, and some parts are missed (storey 1: −47 cm).
+  - Door widths fall between the leaf and the frame size.
+  - Heights of door openings can be over-reported.
+- **Storey height is the open question.**
+  - The precisely measured stair (290.5 cm) agrees with StructureBuilder's 2 → 3 gap within 7.5 cm.
+  - The 1 → 2 figure above rests on an estimated riser height. If that stair resembles the measured one (≈ 19.4 cm
+    average), the real 1 → 2 gap is ≈ 290 cm and StructureBuilder's 274 cm is ≈ 16 cm low, not 41 cm.
+  - The earlier "StructureBuilder ignores the slab" reading is withdrawn until the 1 → 2 stair is measured riser by
+    riser.
+- **P3-2 / P3-6 consequence (unchanged in kind, smaller in size):**
+  - The review screen should let the user correct a level's height.
+  - P3-6 stair parameters (riser count × riser height) become the preferred source for level elevation.
+- Door positions in run 1's structure use merged identifiers. The 270 cm bathroom → computer room distance is checked on
+  run 2.
 
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
