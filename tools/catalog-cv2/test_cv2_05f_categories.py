@@ -506,6 +506,27 @@ class Safety(FlowBase):
         with self.assertRaisesRegex(ValueError, 'control_policy_file'):
             runner.make_control(self.w.base, self.w.tools_sha, 2, False, {}, execute=kit.FakeDocker(self.w), policy_file='../x.json')
 
+    def test_the_kirlent_cap_widening_is_rebindable_but_no_other_cap(self):
+        old_control, old_sha, out = self.prepared()
+        old_policy = json.loads((self.w.base / 'control-v1/cv2-05f-policy.json').read_text())
+
+        def control_with(policy, name):
+            (self.w.base / 'control-v1' / name).write_bytes(base.encode(policy))
+            return runner.make_control(self.w.base, self.w.tools_sha, 2, False, self.new_inputs(out['widenedRoles']['sha256']), execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v2.json', policy_file=name)
+        bad = copy.deepcopy(old_policy)
+        bad.setdefault('categoryCaps', {})['sehpa'] = dict(maxHeightM=2.0)           # another category's cap is not rebindable
+        new = control_with(bad, 'cv2-05f-policy-v2.json')
+        with self.assertRaisesRegex(ValueError, 'rebind_policy_differs_beyond_allowed'):
+            self.rebind(old_control, old_sha, new)
+        (self.w.base / 'control-v1/control-v2.json').unlink()
+        good = copy.deepcopy(old_policy)
+        good.setdefault('categoryCaps', {})['kirlent'] = dict(maxDepthM=1.8, maxHeightM=.92, maxWidthM=1.25)
+        good['status'] = 'fifth staging: kirlent caps widened'
+        new = control_with(good, 'cv2-05f-policy-v3.json')
+        self.rebind(old_control, old_sha, new)
+        ctx2 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', new['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
+        self.assertEqual(ctx2.policy['categoryCaps']['kirlent'], dict(maxDepthM=1.8, maxHeightM=.92, maxWidthM=1.25))
+
     def test_r2_rebind_refuses_a_hand_edited_candidates_file(self):
         old_control, old_sha, out = self.prepared()
         path = self.w.base / 'control-v1/candidates-v2.jsonl'

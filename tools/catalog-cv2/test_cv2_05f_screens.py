@@ -71,6 +71,22 @@ class Scale(unittest.TestCase):
         self.assertTrue(screens.category_cap_exceeded(dict(height=.1, depth=.4, width=.5), 'kirlent', p))
         self.assertFalse(screens.category_cap_exceeded(dict(height=9, depth=9, width=9), 'dolap', p))
 
+    def test_policy_v3_kirlent_caps_take_the_patio_cushions_but_not_kirlent_filed_furniture(self):
+        v3 = json.loads((HERE.parents[1] / 'docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy-v3.json').read_text())
+        v2 = json.loads((HERE.parents[1] / 'docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy-v2.json').read_text())
+        dims = lambda w, h, d: dict(width=w, height=h, depth=d)
+        patio = [dims(.468, .133, .49), dims(1.194, .174, .511), dims(.519, .605, .571), dims(.799, .725, .74), dims(.526, .863, 1.016), dims(.582, .622, 1.663)]
+        furniture = [dims(2.39, 1.091, .907), dims(2.334, .996, .878), dims(.727, 1.099, .745), dims(1.015, .965, .939), dims(1.259, .491, .401)]
+        throw_pillow = dims(.6, .6, .2)
+        for size in patio:
+            self.assertTrue(screens.category_cap_exceeded(size, 'kirlent', v2))
+            self.assertFalse(screens.category_cap_exceeded(size, 'kirlent', v3))
+        for size in furniture:
+            self.assertTrue(screens.category_cap_exceeded(size, 'kirlent', v3))
+        self.assertFalse(screens.category_cap_exceeded(throw_pillow, 'kirlent', v3))
+        self.assertEqual({k: v for k, v in v2['categoryCaps'].items() if k != 'kirlent'}, {k: v for k, v in v3['categoryCaps'].items() if k != 'kirlent'})
+        self.assertEqual({k: v for k, v in v2.items() if k not in ('categoryCaps', 'status')}, {k: v for k, v in v3.items() if k not in ('categoryCaps', 'status')})
+
 
 def population(category, n, positive, magnitude=.2, family_prefix='f'):
     return [dict(id=f'{category}-{i}', category=category, family=f'{family_prefix}-{category}-{i}', c=magnitude if i < positive else -magnitude) for i in range(n)]

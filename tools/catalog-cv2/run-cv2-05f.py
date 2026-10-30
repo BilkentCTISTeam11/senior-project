@@ -1334,8 +1334,10 @@ def make_control(base_dir, tools_sha, concurrency, blkio, inputs, execute=base.b
 # ----------------------------------------------------------------------------- category corrections (owner decisions 2026-10-29)
 
 POLICY_NAME = r'cv2-05f-policy(-v[0-9]+)?\.json'
-# Policy keys a rebind may change (S5-only: the S1-S4 stages never read them): the status text, the front-screen blocking switch and the calibration note about it.
-REBIND_POLICY_KEYS = (('status',), ('frontScreen', 'blocking'), ('calibration', 'frontScreenNote'))
+# Policy keys a rebind may change (S5-only: the S1-S4 stages never read them): the status text, the front-screen blocking switch, the calibration note about it and the
+# kirlent category caps (policy v3, owner decision 2026-10-30: patio cushions moved into kirlent exceeded the depth cap).
+REBIND_POLICY_KEYS = (('status',), ('frontScreen', 'blocking'), ('calibration', 'frontScreenNote'),
+                      ('categoryCaps', 'kirlent', 'maxDepthM'), ('categoryCaps', 'kirlent', 'maxHeightM'), ('categoryCaps', 'kirlent', 'maxWidthM'))
 RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'mountRule'}
 
 
