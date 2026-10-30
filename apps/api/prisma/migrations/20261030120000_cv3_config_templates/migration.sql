@@ -4,6 +4,7 @@
 -- SUSPENDED). Data is written only by the admin API (apps/api/src/config-lines), never by this migration.
 -- Reviewed rollback: prisma/rollbacks/20261030120000_cv3_config_templates.sql (hides the template products first).
 SET LOCAL lock_timeout = '10s';
+SET LOCAL statement_timeout = '120s';
 
 -- CreateEnum
 CREATE TYPE "PlatformVendorPurpose" AS ENUM ('CONFIG_LINE');

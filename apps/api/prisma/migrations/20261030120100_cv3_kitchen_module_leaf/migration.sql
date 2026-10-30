@@ -7,6 +7,7 @@
 -- The one change to an existing rule: an EMPTY allowed-anchor list ("the product decides") becomes valid; every other row
 -- still needs its default anchor among its allowed ones (the admin placement editor keeps requiring that).
 SET LOCAL lock_timeout = '10s';
+SET LOCAL statement_timeout = '120s';
 
 ALTER TABLE category_placement_rules DROP CONSTRAINT category_placement_rules_default_allowed_check;
 ALTER TABLE category_placement_rules ADD CONSTRAINT category_placement_rules_default_allowed_check
@@ -39,6 +40,14 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM categories WHERE parent_id = leaf_id) THEN
     RAISE EXCEPTION 'cv3_kitchen_module_leaf: mutfak-modulu must be a leaf';
+  END IF;
+  -- Fail closed on a pre-existing leaf (review C3): the exclusivity triggers never re-check old rows, so the leaf must
+  -- arrive HIDDEN and empty. Read-only: nothing is repaired.
+  IF EXISTS (SELECT 1 FROM categories WHERE id = leaf_id AND status <> 'HIDDEN') THEN
+    RAISE EXCEPTION 'cv3_kitchen_module_leaf: existing mutfak-modulu is not HIDDEN';
+  END IF;
+  IF EXISTS (SELECT 1 FROM products WHERE category_id = leaf_id) THEN
+    RAISE EXCEPTION 'cv3_kitchen_module_leaf: existing mutfak-modulu already holds products';
   END IF;
 
   INSERT INTO category_placement_rules (category_id, default_anchor, default_fixture, allowed_anchors, carries_items,

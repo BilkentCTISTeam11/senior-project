@@ -378,6 +378,19 @@ async function s3ConfigTemplates(client, refused, accepted) {
   await r('platform vendor approved', ["UPDATE vendor_profiles SET status = 'APPROVED' WHERE id = 'chain-platform'"], 'platform_vendor_suspended');
   await r('a second platform binding for the purpose', ["INSERT INTO platform_vendors (vendor_id, purpose) VALUES ('chain-vendor', 'CONFIG_LINE')"], 'platform_vendors_purpose_key');
   await a('an ordinary vendor status change stays free', ["UPDATE vendor_profiles SET status = 'SUSPENDED' WHERE id = 'chain-vendor'", "UPDATE vendor_profiles SET status = 'APPROVED' WHERE id = 'chain-vendor'"]);
+  // 20261030130000_cv3_reserved_guards: the leaf identity and its rule are fixed; the platform owner's identity is reserved
+  const guard = 'config_module_category_reserved';
+  await r('leaf slug rename', ["UPDATE categories SET slug = 'mutfak-modulu-x' WHERE slug = 'mutfak-modulu'"], guard);
+  await r('leaf moved', ["UPDATE categories SET parent_id = 'chain-cat' WHERE slug = 'mutfak-modulu'"], guard);
+  await r('leaf shown before 05a', ["UPDATE categories SET status = 'ACTIVE' WHERE slug = 'mutfak-modulu'"], guard);
+  await r('leaf deleted', ["DELETE FROM categories WHERE slug = 'mutfak-modulu'"], guard);
+  await r('a child under the leaf', [`INSERT INTO categories (id, parent_id, name, slug, depth) VALUES ('chain-leaf-child', ${leaf}, 'X', 'chain-leaf-child', 2)`], guard);
+  await r('a category moved under the leaf', [`UPDATE categories SET parent_id = ${leaf} WHERE id = 'chain-cat'`], guard);
+  await r('another category takes the slug', ["UPDATE categories SET slug = 'mutfak-modulu' WHERE id = 'chain-cat'"], guard);
+  await r('leaf rule changed', [`UPDATE category_placement_rules SET allowed_anchors = ARRAY['FLOOR','WALL']::"AnchorType"[] WHERE category_id = ${leaf}`], guard);
+  await r('leaf rule deleted', [`DELETE FROM category_placement_rules WHERE category_id = ${leaf}`], guard);
+  await r('platform owner e-mail squatted', ["INSERT INTO users (id, email, password_hash, name, updated_at) VALUES ('chain-squat', 'Platform-Lines@renoda.invalid', 'x', 'Squat', now())"], 'users_platform_owner_email_reserved');
+  await r('platform owner store slug squatted', ["UPDATE vendor_profiles SET slug = 'renoda-standart-seri' WHERE id = 'chain-vendor'"], 'vendor_profiles_platform_owner_slug_reserved');
   return count;
 }
 

@@ -43,6 +43,22 @@ describe('additive mutfak-modulu migration SQL contract (no database)', () => {
     expect(parent).toBeGreaterThan(sql.indexOf('ON CONFLICT (slug) DO NOTHING'));
     expect(sql.slice(parent)).toMatch(/RAISE EXCEPTION 'cv3_kitchen_module_leaf: existing mutfak-modulu has a different parent'/);
     expect(sql.slice(parent)).toMatch(/RAISE EXCEPTION 'cv3_kitchen_module_leaf: mutfak-modulu must be a leaf'/);
+    // Review C3: a pre-existing leaf must be HIDDEN and empty (read-only preflight, before the rule insert).
+    const rule = sql.indexOf('INSERT INTO category_placement_rules');
+    for (const message of ['existing mutfak-modulu is not HIDDEN', 'existing mutfak-modulu already holds products']) {
+      expect(sql.indexOf(message)).toBeGreaterThan(parent);
+      expect(sql.indexOf(message)).toBeLessThan(rule);
+    }
+    expect(sql).toContain("SET LOCAL statement_timeout = '120s';");
+  });
+
+  it('is protected afterwards by the reserved-guards migration (review C1/S1)', () => {
+    const guards = readdirSync(migrations).find((name) => name.endsWith('_cv3_reserved_guards'))!;
+    expect(guards > directory).toBe(true);
+    const guard = readFileSync(resolve(migrations, guards, 'migration.sql'), 'utf8');
+    expect(guard).toContain("CONSTRAINT = 'config_module_category_reserved'");
+    expect(guard).toMatch(/BEFORE INSERT OR UPDATE OF "slug", "parent_id", "status" OR DELETE ON "categories"/);
+    expect(guard).toMatch(/BEFORE UPDATE OR DELETE ON "category_placement_rules"/);
   });
 
   it('keeps the leaf out of every importable or vendor-pickable source (exclusive to template products)', () => {
