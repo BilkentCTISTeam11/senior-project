@@ -65,11 +65,32 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   smoke_detector: null,
 };
 const duplicates = new Set(["sofa", "armchair", "chair", "table", "bed", "wardrobe", "shelf", "cabinet", "tv_unit", "refrigerator", "oven", "dishwasher", "washing_machine", "dryer", "toilet", "bathtub", "television"]);
+/** Minimum max-score for a detected cluster to become a suggestion (M9-1a §7). */
+export const DETECTOR_DEFAULT_THRESHOLD = 0.7;
+/** Thresholds are clamped to [0.5, 1] here and in native: below the 0.5 placement score nothing is fused. */
+export const DETECTOR_THRESHOLD_RANGE = [0.5, 1] as const;
+export function detectorThreshold(cls: string): number {
+  const value = DETECTOR_THRESHOLDS[cls] ?? DETECTOR_DEFAULT_THRESHOLD;
+  return Number.isFinite(value) ? Math.min(DETECTOR_THRESHOLD_RANGE[1], Math.max(DETECTOR_THRESHOLD_RANGE[0], value)) : DETECTOR_DEFAULT_THRESHOLD;
+}
+/**
+ * Raised for the classes that misfired in the office field test (M8-01b-field-results §3, §5) and can still
+ * qualify: troffers became ceiling_fan (up to 0.98); screens and boards became microwave; windows, whiteboards
+ * and screens became mirror or painting_frame. RoomPlan duplicates and unmapped classes never qualify and are
+ * not listed. Every suggestion still needs an explicit "Ekle"; the owner's raw scans set the final values.
+ */
+export const DETECTOR_THRESHOLDS: Readonly<Record<string, number>> = {
+  ceiling_fan: 0.85,
+  microwave: 0.85,
+  mirror: 0.85,
+  painting_frame: 0.85,
+};
 /** Derived from the shared taxonomy, independent of the manual mark picker. */
 export function detectorClassesJSON(locale: 'tr' | 'en'): string {
   return JSON.stringify(Object.entries(DETECTOR_CLASSES).map(([cls, key]) => {
     const def = CAPTURE_REGISTRY.find((entry) => entry.key === key);
     return { cls, key, name: key ? captureKeyLabel(key, locale) : cls,
-      anchors: def?.allowedAnchors ?? [], roomPlanDuplicate: duplicates.has(cls) };
+      anchors: def?.allowedAnchors ?? [], roomPlanDuplicate: duplicates.has(cls),
+      threshold: detectorThreshold(cls) };
   }));
 }

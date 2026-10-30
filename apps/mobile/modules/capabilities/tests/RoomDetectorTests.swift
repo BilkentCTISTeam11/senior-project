@@ -113,6 +113,106 @@ struct RoomDetectorTests {
     assert(d.points.count == 30 && d.n == 40 && d.reason(manual: [],slots: 40) == "roomPlanDuplicate")
     let wrongSurface = DetectorCluster(cls: entry.cls,entry: entry,surface: "floor",surfaceId: nil,n: 3,maxScore: 0.8)
     assert(wrongSurface.reason(manual: [],slots: 40) == "surface")
+    // M9-1a §7: per-class thresholds (from the JSON) run inside reason(), before a limit slot is taken.
+    let classesJSON = #"[{"cls":"ceiling_fan","key":"climate.ceiling_fan","name":"Fan","anchors":["CEILING"],"roomPlanDuplicate":false,"threshold":0.85},"# +
+      #"{"cls":"chandelier","key":"lighting.chandelier","name":"Avize","anchors":["CEILING"],"roomPlanDuplicate":false}]"#
+    let decodedClasses = detectorClassesFromJSON(classesJSON)!
+    assert(decodedClasses[0].threshold == 0.85 && decodedClasses[0].markThreshold == 0.85)
+    assert(decodedClasses[1].threshold == nil && decodedClasses[1].markThreshold == 0.7)
+    // Clamped to [0.5, 1]; nonfinite uses the 0.7 default.
+    for (value, expected) in [(Float(0.5), Float(0.5)), (0.3, 0.5), (-1, 0.5), (0.6, 0.6), (1.5, 1), (.nan, 0.7), (.infinity, 0.7)] {
+      let threshold = RoomDetectorClass(cls: "x", key: "x.y", name: "x", anchors: ["CEILING"], roomPlanDuplicate: false, threshold: value).markThreshold
+      assert(threshold == expected, "\(value) -> \(threshold)")
+    }
+    func cluster(_ e: RoomDetectorClass, _ surface: String, _ surfaceId: String?, _ point: SIMD3<Float>, score: Float, n: Int = 3) -> DetectorCluster {
+      var c = DetectorCluster(cls: e.cls, entry: e, surface: surface, surfaceId: surfaceId)
+      for i in 0..<n { c.add(point: point, size: SIMD2(0.5, 0.4), score: i == 0 ? score : 0.3) }
+      return c
+    }
+    let fan = decodedClasses[0], chandelier = decodedClasses[1]
+    let fanHigh = cluster(fan, "ceiling", nil, SIMD3(0, 2.7, 0), score: 0.84)
+    assert(fanHigh.reason(manual: [], slots: 40) == "score")
+    assert(cluster(fan, "ceiling", nil, .zero, score: 0.85).reason(manual: [], slots: 40) == "eligible")
+    let thirtyNine = (0..<39).map { DetectorManualPoint(key: "lighting.spotlight", position: SIMD3(Float($0), 9, 9)) }
+    // The fan scores highest but is below its 0.85 threshold, so it never takes the one remaining slot.
+    let farChandelier = cluster(chandelier, "ceiling", nil, SIMD3(3, 2.7, 3), score: 0.8)
+    assert(detectorMarkReasons([fanHigh, farChandelier], manual: thirtyNine, liveWalls: []) == ["score", "eligible"])
+    // Manual marks come first in the 40 limit.
+    let forty = (0..<40).map { DetectorManualPoint(key: "lighting.spotlight", position: SIMD3(Float($0), 9, 9)) }
+    assert(detectorMarkReasons([farChandelier], manual: forty, liveWalls: []) == ["limit"])
+    // Manual proximity covers the key's family: a manual pendant suppresses a detected chandelier; a mirror does not.
+    assert(farChandelier.reason(manual: [DetectorManualPoint(key: "lighting.pendant", position: SIMD3(3.2, 2.6, 3))], slots: 40) == "manualProximity")
+    assert(farChandelier.reason(manual: [DetectorManualPoint(key: "decor.mirror", position: SIMD3(3.2, 2.6, 3))], slots: 40) == "eligible")
+    assert(farChandelier.reason(manual: [DetectorManualPoint(key: "lighting.pendant", position: SIMD3(3.6, 2.7, 3))], slots: 40) == "eligible")
+    assert(detectorKeyFamily("lighting.chandelier") == "lighting" && detectorKeyFamily("tables") == "tables")
+    // Cross-class duplicates: same surface within the cluster radius keeps the higher score; ties keep input order.
+    let lamp = RoomDetectorClass(cls: "led_panel", key: "lighting.ceiling", name: "Panel", anchors: ["CEILING"], roomPlanDuplicate: false)
+    let near = cluster(lamp, "ceiling", nil, SIMD3(3.3, 2.7, 3), score: 0.9)
+    assert(detectorMarkReasons([farChandelier, near], manual: [], liveWalls: []) == ["duplicate", "eligible"])
+    assert(detectorMarkReasons([cluster(lamp, "ceiling", nil, SIMD3(3.36, 2.7, 3), score: 0.9), farChandelier], manual: [], liveWalls: []) == ["eligible", "eligible"])
+    let twin = cluster(lamp, "ceiling", nil, SIMD3(3, 2.7, 3), score: 0.8)
+    assert(detectorMarkReasons([farChandelier, twin], manual: [], liveWalls: []) == ["eligible", "duplicate"])
+    // A duplicate takes no slot.
+    assert(detectorMarkReasons([near, farChandelier, cluster(lamp, "ceiling", nil, SIMD3(-3, 2.7, 0), score: 0.7)], manual: thirtyNine, liveWalls: []) == ["eligible", "duplicate", "limit"])
+    // Walls compare by the resolved live wall: a corner's two walls are never duplicates; a re-identified wall is.
+    let wallA = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: 0, yaw: 0, width: 4, height: 2.7, depth: 0.1)
+    let wallB = RoomWallSnapshot(identifier: UUID().uuidString, x: 2, y: 1.35, z: 2, yaw: .pi / 2, width: 4, height: 2.7, depth: 0.1)
+    let mirrorClass = RoomDetectorClass(cls: "mirror", key: "decor.mirror", name: "Ayna", anchors: ["WALL"], roomPlanDuplicate: false, threshold: 0.85)
+    let artClass = RoomDetectorClass(cls: "painting_frame", key: "decor.wall_art", name: "Tablo", anchors: ["WALL"], roomPlanDuplicate: false, threshold: 0.85)
+    let onA = cluster(mirrorClass, "wall", wallA.identifier, SIMD3(1.9, 1.5, 0), score: 0.95)
+    let onB = cluster(artClass, "wall", wallB.identifier, SIMD3(2, 1.5, 0.1), score: 0.9)
+    assert(detectorMarkReasons([onA, onB], manual: [], liveWalls: [wallA, wallB]) == ["eligible", "eligible"])
+    let staleId = cluster(artClass, "wall", UUID().uuidString, SIMD3(1.6, 1.5, 0), score: 0.9) // Resolves to wall A by distance.
+    assert(detectorMarkReasons([onA, staleId], manual: [], liveWalls: [wallA, wallB]) == ["eligible", "duplicate"])
+    // A wall cluster without a live wall is `unplaceable` before the limit and takes no slot.
+    let lost = cluster(mirrorClass, "wall", UUID().uuidString, SIMD3(0, 1.5, 5), score: 0.99)
+    assert(detectorMarkReasons([lost, farChandelier], manual: thirtyNine, liveWalls: [wallA]) == ["unplaceable", "eligible"])
+    // A finite synthesised SurfaceHit per surface, with the new `detector` method.
+    let liveWall = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: -2, yaw: 0, width: 4, height: 2.7, depth: 0.1)
+    let floorHit = detectorSurfaceHit(surface: "floor", surfaceId: nil, position: SIMD3(1, 0, 1), liveWalls: [liveWall])!
+    assert(floorHit.kind == .floor && floorHit.normal == SIMD3(0, 1, 0) && floorHit.method == .detector && floorHit.surfaceId == nil)
+    let ceilingHit = detectorSurfaceHit(surface: "ceiling", surfaceId: nil, position: SIMD3(1, 2.7, 1), liveWalls: [])!
+    assert(ceilingHit.normal == SIMD3(0, -1, 0) && ceilingHit.local == SIMD2(1, 1))
+    let wallHit = detectorSurfaceHit(surface: "wall", surfaceId: liveWall.identifier, position: SIMD3(0.5, 1.5, -2), liveWalls: [liveWall])!
+    assert(wallHit.kind == .wall && wallHit.surfaceId?.uuidString == liveWall.identifier && abs(wallHit.normal.z - 1) < 1e-6)
+    assert(abs(wallHit.local.x - 0.5) < 1e-5 && abs(wallHit.local.y - 0.15) < 1e-5)
+    for hit in [floorHit, ceilingHit, wallHit] {
+      assert([hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.local.x, hit.local.y, hit.distance].allSatisfy { $0.isFinite })
+    }
+    // A changed live id falls back to the nearest wall within 0.3 m; otherwise there is no hit.
+    assert(detectorSurfaceHit(surface: "wall", surfaceId: "gone", position: SIMD3(0.5, 1.5, -1.75), liveWalls: [liveWall])?.surfaceId?.uuidString == liveWall.identifier)
+    assert(detectorSurfaceHit(surface: "wall", surfaceId: "gone", position: SIMD3(0.5, 1.5, -1.6), liveWalls: [liveWall]) == nil)
+    assert(detectorSurfaceHit(surface: "floor", surfaceId: nil, position: SIMD3(.nan, 0, 0), liveWalls: []) == nil)
+    assert(detectorSurfaceHit(surface: "surface", surfaceId: nil, position: .zero, liveWalls: []) == nil)
+    // `origin` serialization: manual marks say so and carry no detector numbers; detected marks carry size/score/n/view.
+    let manualJSON = RoomMark(key: "lighting.chandelier", hit: ceilingHit, position: ceilingHit.worldPoint, arDeltaCm: nil).json
+    assert(manualJSON["origin"] as? String == "manual" && manualJSON["size"] == nil && manualJSON["score"] == nil && manualJSON["n"] == nil && manualJSON["view"] == nil)
+    let detectedMark = detectorRoomMark(cluster(mirrorClass, "wall", liveWall.identifier, SIMD3(0.5, 1.5, -2), score: 0.95, n: 4), liveWalls: [liveWall])!
+    let detectedJSON = detectedMark.json
+    assert(detectedMark.isFinite && detectedJSON["origin"] as? String == "detected" && detectedJSON["method"] as? String == "detector")
+    assert((detectedJSON["size"] as? [Float]) == [0.5, 0.4] && detectedJSON["score"] as? Float == 0.95 && detectedJSON["n"] as? Int == 4)
+    assert(detectedJSON["anchor"] as? String == "WALL" && detectedJSON["surfaceId"] as? String == liveWall.identifier && detectedJSON["view"] == nil)
+    assert(JSONSerialization.isValidJSONObject(["marks": [manualJSON, detectedJSON]]))
+    assert(detectorRoomMark(cluster(RoomDetectorClass(cls: "sink", key: nil, name: "sink", anchors: [], roomPlanDuplicate: false), "floor", nil, .zero, score: 0.9), liveWalls: []) == nil)
+    var nonfinite = detectedMark; nonfinite.size = SIMD2(.nan, 1)
+    assert(!nonfinite.isFinite)
+    // The view direction: the normalised mean of horizontal camera→hit directions, serialized and turned by the fit.
+    let plant = RoomDetectorClass(cls: "potted_plant", key: "decor.plant", name: "Bitki", anchors: ["FLOOR"], roomPlanDuplicate: false)
+    var viewed = DetectorCluster(cls: plant.cls, entry: plant, surface: "floor", surfaceId: nil)
+    for view in [SIMD2<Float>(2, 0), SIMD2(0, 3), nil, SIMD2(.nan, 1), SIMD2(0, 0)] { viewed.add(point: SIMD3(1, 0, 1), size: SIMD2(0.5, 0.8), score: 0.9, view: view) }
+    assert(viewed.views.count == 2 && abs(viewed.view!.x - 0.7071) < 1e-3 && abs(viewed.view!.y - 0.7071) < 1e-3)
+    assert(DetectorCluster(cls: plant.cls, entry: plant, surface: "floor", surfaceId: nil).view == nil)
+    var fused: [DetectorCluster] = []
+    detectorFuse(&fused, cls: plant.cls, entry: plant, point: SIMD3(1, 0, 1), size: SIMD2(0.5, 0.8), score: 0.9, surface: "floor", surfaceId: nil, view: SIMD2(0, -1))
+    assert(fused[0].view == SIMD2(0, -1))
+    let floorMark = detectorRoomMark(viewed, liveWalls: [])!
+    assert((floorMark.json["view"] as? [Float]).map { abs($0[0] - 0.7071) < 1e-3 && abs($0[1] - 0.7071) < 1e-3 } == true)
+    var badView = floorMark; badView.view = SIMD2(.infinity, 0)
+    assert(!badView.isFinite)
+    let turn = RoomRigidFit(yaw: .pi / 2, translationX: 5, translationY: 0, translationZ: -1, rms: 0)
+    let turned = placementFitDirection(SIMD2(1, 0), fit: turn)
+    let expectedTurn = placementFitPoint(SIMD3(1, 0, 0), fit: turn) - placementFitPoint(.zero, fit: turn)
+    assert(abs(turned.x - expectedTurn.x) < 1e-5 && abs(turned.y - expectedTurn.z) < 1e-5)
     // Only synthetic buffers: never a camera sample. Inspect assertions only; no pixel output/artifacts.
     var source: CVPixelBuffer?
     assert(CVPixelBufferCreate(nil, 8, 4, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &source) == kCVReturnSuccess)
@@ -338,7 +438,7 @@ struct RoomDetectorTests {
     assert(RoomDetectorMode(option: "gpu") == .ane) // The GPU switch is DEBUG-only; Release runs compute units .all.
     #endif
     assert(RoomDetectorMode(option: "ane") == .ane && RoomDetectorMode(option: nil) == .off && RoomDetectorMode(option: "x") == .off)
-    print("RoomDetector tests passed (geometry/render, decode/NMS, contract, fusion/gates, statistics, bounded JSON, strided tensors)")
+    print("RoomDetector tests passed (geometry/render, decode/NMS, contract, fusion/gates, per-class thresholds, duplicates, detected marks/origin, statistics, bounded JSON, strided tensors)")
     try await modelStoreTests(bundle: bundle)
   }
 }
@@ -578,7 +678,51 @@ extension RoomDetectorTests {
     try FileManager.default.createDirectory(at: folder.appendingPathComponent(".staging-crashed/package"), withIntermediateDirectories: true)
     _ = store(folder, copying(hostile, counter: counter))
     assert(leftovers(folder) == [unloadable.lastPathComponent])
-    print("DetectorModelStore tests passed (validation, archive decoding/caps, sha before unpack, single flight, clear, terminal failures, LOAD_FAILED, staging cleanup)")
+    // Fix-review 1 (the reviewer's probe): a leased folder pinned to v1 survives ensure(v2, same sha) whose fetch fails.
+    folder = storeRoot()
+    let leasedFolder = folder.appendingPathComponent(sha, isDirectory: true)
+    try FileManager.default.createDirectory(at: leasedFolder.appendingPathComponent("RenodaDetector.mlmodelc"), withIntermediateDirectories: true)
+    try JSONSerialization.data(withJSONObject: ["version": "v1", "sha256": sha, "classOrderSha256": classOrder])
+      .write(to: leasedFolder.appendingPathComponent("model.json"))
+    let probeLease = DetectorModelLease.acquire(in: folder, version: "v1")
+    assert(probeLease?.sha256 == sha)
+    let probe = await store(folder, { _, _ in "DOWNLOAD_FAILED" }).ensure(request(version: "v2", sha256: sha, bytes: 10, classOrder: classOrder))
+    assert(probe.code == "DOWNLOAD_FAILED" && FileManager.default.fileExists(atPath: leasedFolder.appendingPathComponent("RenodaDetector.mlmodelc").path))
+    assert(DetectorModelStore.cachedModel(in: folder, version: "v1")?.sha256 == sha)
+    // Unleased, a failed download still keeps the only usable cache.
+    DetectorModelLease.release(sha)
+    _ = await store(folder, { _, _ in "DOWNLOAD_FAILED" }).ensure(request(version: "v2", sha256: sha, bytes: 10, classOrder: classOrder))
+    assert(DetectorModelStore.cachedModel(in: folder, version: "v1")?.sha256 == sha)
+    // The lease primitives: replace and removeIfUnheld never touch a held folder.
+    let staged = folder.appendingPathComponent(".staging-x/version", isDirectory: true)
+    try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+    _ = DetectorModelLease.acquire(in: folder, version: "v1")
+    let heldReplace = try DetectorModelLease.replace(staged: staged, destination: leasedFolder)
+    assert(!heldReplace && !DetectorModelLease.removeIfUnheld(leasedFolder))
+    assert(FileManager.default.fileExists(atPath: staged.path) && FileManager.default.fileExists(atPath: leasedFolder.path))
+    DetectorModelLease.release(sha)
+    let freeReplace = try DetectorModelLease.replace(staged: staged, destination: leasedFolder)
+    assert(freeReplace && !FileManager.default.fileExists(atPath: staged.path))
+    assert(DetectorModelStore.cachedModel(in: folder) == nil) // The staged folder (no model) replaced the old one.
+    assert(DetectorModelLease.removeIfUnheld(leasedFolder) && !FileManager.default.fileExists(atPath: leasedFolder.path))
+    // Fix-review 2: local disk and I/O errors are STORAGE_FAILED, never remembered; a duplicate entry stays ARCHIVE_INVALID.
+    assert(!DetectorModelStore.terminalCodes.contains("STORAGE_FAILED") && !DetectorModelStore.terminalCodes.contains("IN_USE"))
+    assert(detectorIsStorageError(Errno.noSpace) && detectorIsStorageError(Errno.diskQuotaExceeded) && !detectorIsStorageError(Errno.fileExists))
+    let nested = NSError(domain: "com.apple.CoreML", code: 0, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSCocoaErrorDomain, code: 1,
+      userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])])
+    assert(detectorIsStorageError(nested) && detectorIsStorageError(CocoaError(.fileWriteOutOfSpace)))
+    assert(!detectorIsStorageError(NSError(domain: "com.apple.CoreML", code: 3)) && !detectorIsStorageError(DetectorModelFailure(code: "COMPILE_FAILED")))
+    assert(detectorWriteFailure(Errno.fileExists).code == "ARCHIVE_INVALID" && detectorWriteFailure(CocoaError(.fileWriteFileExists)).code == "ARCHIVE_INVALID")
+    assert(detectorWriteFailure(Errno.noSpace).code == "STORAGE_FAILED" && detectorWriteFailure(CocoaError(.fileWriteNoPermission)).code == "STORAGE_FAILED")
+    let readOnly = scratch.appendingPathComponent("read-only", isDirectory: true)
+    try FileManager.default.createDirectory(at: readOnly, withIntermediateDirectories: true)
+    let readOnlyArchive = scratch.appendingPathComponent("read-only.aar")
+    try makeArchive(good, at: readOnlyArchive)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readOnly.path)
+    do { _ = try detectorUnpackArchive(readOnlyArchive, into: readOnly); fatalError("unpacked into a read-only folder") }
+    catch let failure as DetectorModelFailure { assert(failure.code == "STORAGE_FAILED", failure.code) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readOnly.path)
+    print("DetectorModelStore tests passed (validation, archive decoding/caps, sha before unpack, single flight, clear, terminal failures, LOAD_FAILED, staging cleanup, lease-safe replace, STORAGE_FAILED)")
     try downloadDelegateTests(scratch)
 
     // 5. End to end with the real bundle (read-only source): download → sha → unpack → compile → pin → ready.
@@ -652,6 +796,19 @@ extension RoomDetectorTests {
     assert(counter.count == fetches)
     status = await subject.ensure(real)
     assert(status.state == .ready)
+    // Fix-review 1: while a scan holds the folder, the same archive under another pin is staged and discarded
+    // (IN_USE, not remembered), and a refused pin never removes it; after release the next sync publishes.
+    let held = DetectorModelLease.acquire(in: folder, version: real.version)!
+    let relabel = request(version: "m9-relabel", sha256: real.sha256, bytes: real.bytes, classOrder: real.classOrderSha256)
+    let relabelling = store(folder, copying(archive, counter: counter))
+    status = await relabelling.ensure(relabel)
+    assert(status.code == "IN_USE" && DetectorModelStore.cachedModel(in: folder, version: real.version)?.sha256 == real.sha256)
+    assert(leftovers(folder) == [real.sha256])
+    let refusing = await store(folder, copying(archive, counter: counter)).ensure(wrongPin)
+    assert(refusing.code == "MODEL_CONTRACT" && DetectorModelStore.cachedModel(in: folder, version: real.version) != nil)
+    DetectorModelLease.release(held.sha256)
+    status = await relabelling.ensure(relabel)
+    assert(status == DetectorModelStatus(state: .ready, version: "m9-relabel") && leftovers(folder) == [real.sha256])
     await subject.clear()
     assert(!FileManager.default.fileExists(atPath: folder.path) && DetectorModelStore.cachedModel(in: folder) == nil)
     let clearedStatus = await subject.status()

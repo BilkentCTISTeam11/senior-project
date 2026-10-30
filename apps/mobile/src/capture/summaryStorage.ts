@@ -26,6 +26,7 @@ const warning = z.discriminatedUnion('code', [
   z.object({ code: z.literal('SILLS_CLAMPED'), params: count }),
   z.object({ code: z.literal('OBJECTS_DROPPED'), params: count }),
   z.object({ code: z.literal('MARKS_DROPPED'), params: count }),
+  z.object({ code: z.literal('DETECTED_DROPPED'), params: count }),
 ]);
 const attributes = z.object({
   chairType: z.enum(['dining', 'stool', 'swivel', 'unidentified']).optional(),

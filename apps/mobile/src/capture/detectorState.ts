@@ -66,9 +66,14 @@ export async function clearDetectorModel(): Promise<void> {
 let unsubscribe: (() => void) | null = null;
 /** Called once from the root layout. App start (no previous principal) and token refreshes do not clear. */
 export function installDetectorModelSessionClear(): () => void {
-  unsubscribe ??= useSession.subscribe((state, previous) => {
-    const was = previous.principal?.id;
-    if (was && was !== state.principal?.id) void clearDetectorModel();
-  });
+  if (!unsubscribe) {
+    const stop = useSession.subscribe((state, previous) => {
+      const was = previous.principal?.id;
+      if (was && was !== state.principal?.id) void clearDetectorModel();
+    });
+    // Unsubscribing resets the hook, so a later install listens again.
+    const remove = () => { stop(); if (unsubscribe === remove) unsubscribe = null; };
+    unsubscribe = remove;
+  }
   return unsubscribe;
 }

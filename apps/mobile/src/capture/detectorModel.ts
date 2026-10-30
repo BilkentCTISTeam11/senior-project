@@ -56,8 +56,12 @@ async function prepare(module: DetectorModelModule, owner: string, run: number):
     return null;
   };
   if (detectorReadiness().state === 'off') setDetectorReadiness({ state: 'pending', ...(known ? { version: known.value.version } : {}) });
+  // One endpoint call per sync: a stale answer whose refresh failed is not asked for again below.
+  let refetchFailed = false;
   if (!known || Date.now() - known.fetchedAt >= DETECTOR_ANSWER_REUSE_MS) {
-    if ((await refetch()) === 'disabled') return disable();
+    const failure = await refetch();
+    if (failure === 'disabled') return disable();
+    refetchFailed = failure !== null;
   }
   if (!fresh) {
     // Reused answer or no answer: native status decides; a ready cache needs no endpoint call.
@@ -68,6 +72,7 @@ async function prepare(module: DetectorModelModule, owner: string, run: number):
       return settle({ state: 'ready', ...(status.version ? { version: status.version } : {}) });
     }
     if (!known) return settle({ state: 'pending' });
+    if (refetchFailed) return settle({ state: 'pending', version: known.value.version });
     // A reused answer only names the current version; a download always uses a link fetched for it.
     const failure = await refetch();
     if (failure === 'disabled') return disable();

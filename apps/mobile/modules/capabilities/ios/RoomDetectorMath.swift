@@ -20,7 +20,21 @@ struct RoomDetectorClass: Decodable {
   let name: String
   let anchors: [String]
   let roomPlanDuplicate: Bool
+  /// Per-class mark score from `detectorClasses.ts`; missing or invalid values use the default.
+  var threshold: Float? = nil
 }
+let detectorDefaultMarkScore: Float = 0.7
+/// 0.5 is the placement score: below it nothing is fused, so a lower threshold would mean nothing.
+let detectorMinimumMarkScore: Float = 0.5
+extension RoomDetectorClass {
+  /// Clamped to [0.5, 1]; missing or nonfinite values use the 0.7 default. Every suggestion still needs "Ekle".
+  var markThreshold: Float {
+    guard let threshold, threshold.isFinite else { return detectorDefaultMarkScore }
+    return min(1, max(detectorMinimumMarkScore, threshold))
+  }
+}
+/// The taxonomy family (`lighting` for `lighting.chandelier`): related keys are one object to manual proximity.
+func detectorKeyFamily(_ key: String) -> Substring { key.split(separator: ".", maxSplits: 1).first ?? Substring(key) }
 func detectorClassesFromJSON(_ json: String?) -> [RoomDetectorClass]? {
   guard let json, let data = json.data(using: .utf8), data.count <= 65536 else { return nil }
   return try? JSONDecoder().decode([RoomDetectorClass].self, from: data)
@@ -218,6 +232,8 @@ struct DetectorCluster {
   var maxScore: Float = 0
   var points: [SIMD3<Float>] = []
   var sizes: [SIMD2<Float>] = []
+  /// Horizontal unit directions from the camera to each hit (x, z), kept like `points`.
+  var views: [SIMD2<Float>] = []
   var position: SIMD3<Float> {
     SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
   }
@@ -225,32 +241,103 @@ struct DetectorCluster {
   private func median(_ values: [Float]) -> Float {
     let s = values.sorted(); return s.isEmpty ? 0 : (s[(s.count - 1) / 2] + s[s.count / 2]) / 2
   }
-  mutating func add(point: SIMD3<Float>, size: SIMD2<Float>, score: Float) {
-    n += 1; maxScore = max(maxScore, score); points.append(point); sizes.append(size)
-    if points.count > 30 { points.removeFirst(); sizes.removeFirst() }
+  /// The mean viewing direction on the floor plane: a floor item's fused point is its front-bottom edge, so the
+  /// normaliser moves the centre half a depth further along it.
+  var view: SIMD2<Float>? {
+    let sum = views.reduce(SIMD2<Float>.zero, +)
+    let length = simd_length(sum)
+    return length.isFinite && length > 1e-3 ? sum / length : nil
   }
+  mutating func add(point: SIMD3<Float>, size: SIMD2<Float>, score: Float, view: SIMD2<Float>? = nil) {
+    n += 1; maxScore = max(maxScore, score); points.append(point); sizes.append(size)
+    if let view, view.x.isFinite, view.y.isFinite, simd_length(view) > 1e-3 { views.append(simd_normalize(view)) }
+    if points.count > 30 { points.removeFirst(); sizes.removeFirst() }
+    if views.count > 30 { views.removeFirst() }
+  }
+  /// Rules that need no other cluster. The per-class threshold runs here, before any limit slot is taken.
   func reason(manual: [DetectorManualPoint], slots: Int) -> String {
     guard let key = entry.key else { return "unmapped" }
     if entry.roomPlanDuplicate { return "roomPlanDuplicate" }
     if n < 3 { return "observations" }
-    if maxScore < 0.7 { return "score" }
+    if maxScore < entry.markThreshold { return "score" }
     if !entry.anchors.contains(surface.uppercased()) { return "surface" }
-    if manual.contains(where: { $0.key == key && simd_distance($0.position, position) < 0.5 }) { return "manualProximity" }
+    let family = detectorKeyFamily(key)
+    if manual.contains(where: { detectorKeyFamily($0.key) == family && simd_distance($0.position, position) < 0.5 }) { return "manualProximity" }
     if slots <= 0 { return "limit" }
     return "eligible"
   }
 }
+func detectorClusterRadius(_ surface: String) -> Float { surface == "ceiling" ? 0.35 : surface == "wall" ? 0.4 : 0.6 }
+/// Reasons in input order. Clusters are visited by score (ties keep input order): the single-cluster rules; then the
+/// live surface (a wall cluster whose wall cannot be resolved is `unplaceable`); then the cross-class duplicate pass
+/// (the same object often flips class: a lower-scoring eligible cluster on the same resolved surface within the
+/// cluster radius of a kept one becomes `duplicate`); then the limit, in which the manual marks hold the first
+/// slots. Neither `unplaceable` nor `duplicate` takes a slot.
+func detectorMarkReasons(_ clusters: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
+                         limit: Int = 40) -> [String] {
+  let order = clusters.indices.sorted { clusters[$0].maxScore > clusters[$1].maxScore || (clusters[$0].maxScore == clusters[$1].maxScore && $0 < $1) }
+  var reasons = Array(repeating: "", count: clusters.count)
+  // Walls compare by the resolved live wall, not the id of the first observation (RoomPlan re-identifies walls).
+  var kept: [(kind: PlacementSurfaceKind, wall: UUID?, position: SIMD3<Float>)] = []
+  var slots = max(0, limit - manual.count)
+  for index in order {
+    let cluster = clusters[index]
+    var reason = cluster.reason(manual: manual, slots: 1)
+    if reason == "eligible" {
+      let position = cluster.position, radius = detectorClusterRadius(cluster.surface)
+      if let hit = detectorSurfaceHit(surface: cluster.surface, surfaceId: cluster.surfaceId, position: position, liveWalls: liveWalls) {
+        if kept.contains(where: { $0.kind == hit.kind && $0.wall == hit.surfaceId && simd_distance($0.position, position) <= radius }) {
+          reason = "duplicate"
+        } else {
+          kept.append((hit.kind, hit.surfaceId, position))
+          if slots <= 0 { reason = "limit" } else { slots -= 1 }
+        }
+      } else { reason = "unplaceable" }
+    }
+    reasons[index] = reason
+  }
+  return reasons
+}
+/// The cluster's live surface as a hit for the shared mark reseat: floor +Y, ceiling -Y, a wall its own normal.
+/// A wall cluster needs its live wall (by id, else the nearest within 0.3 m); without one, or with any
+/// nonfinite value, there is no hit.
+func detectorSurfaceHit(surface: String, surfaceId: String?, position: SIMD3<Float>, liveWalls: [RoomWallSnapshot]) -> SurfaceHit? {
+  guard let kind = PlacementSurfaceKind(rawValue: surface), (0..<3).allSatisfy({ position[$0].isFinite }) else { return nil }
+  guard kind == .wall else {
+    return SurfaceHit(kind: kind, surfaceId: nil, worldPoint: position, normal: SIMD3(0, kind == .floor ? 1 : -1, 0),
+      local: SIMD2(position.x, position.z), distance: 0, method: .detector)
+  }
+  let usable = liveWalls.filter { $0.isFinite && $0.width > 0 && $0.height > 0 }
+  let byId = surfaceId.flatMap { id in usable.first { $0.identifier == id } }
+  let nearest = usable.map { ($0, simd_distance(position, placementWallPoint(position, wall: $0))) }
+    .filter { $0.1.isFinite && $0.1 <= 0.3 }.min { $0.1 < $1.1 }?.0
+  guard let wall = byId ?? nearest else { return nil }
+  let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw)))
+  let centre = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
+  let hit = SurfaceHit(kind: .wall, surfaceId: UUID(uuidString: wall.identifier), worldPoint: position, normal: normal,
+    local: SIMD2(simd_dot(position - centre, SIMD3(normal.z, 0, -normal.x)), position.y - centre.y), distance: 0, method: .detector)
+  return [hit.normal.x, hit.normal.y, hit.normal.z, hit.local.x, hit.local.y].allSatisfy({ $0.isFinite }) ? hit : nil
+}
+/// An eligible cluster as a detected mark (origin, size, score, n); nil when it has no key or no finite hit.
+func detectorRoomMark(_ cluster: DetectorCluster, liveWalls: [RoomWallSnapshot]) -> RoomMark? {
+  guard let key = cluster.entry.key,
+    let hit = detectorSurfaceHit(surface: cluster.surface, surfaceId: cluster.surfaceId, position: cluster.position, liveWalls: liveWalls) else { return nil }
+  let mark = RoomMark(key: key, hit: hit, position: hit.worldPoint, arDeltaCm: nil, origin: .detected,
+    size: cluster.size, score: cluster.maxScore, observations: cluster.n, view: cluster.view)
+  return mark.isFinite ? mark : nil
+}
 func detectorFuse(_ clusters: inout [DetectorCluster], cls: String, entry: RoomDetectorClass,
-                  point: SIMD3<Float>, size: SIMD2<Float>, score: Float, surface: String, surfaceId: String?) {
+                  point: SIMD3<Float>, size: SIMD2<Float>, score: Float, surface: String, surfaceId: String?,
+                  view: SIMD2<Float>? = nil) {
   guard (0..<3).allSatisfy({ point[$0].isFinite }), size.x.isFinite, size.y.isFinite, score.isFinite else { return }
-  let radius: Float = surface == "ceiling" ? 0.35 : surface == "wall" ? 0.4 : 0.6
+  let radius = detectorClusterRadius(surface)
   let nearest = clusters.indices.filter { clusters[$0].cls == cls && clusters[$0].entry.key == entry.key && clusters[$0].surface == surface }
     .min { simd_distance(clusters[$0].position, point) < simd_distance(clusters[$1].position, point) }
   if let i = nearest, simd_distance(clusters[i].position, point) <= radius {
-    clusters[i].add(point: point, size: size, score: score)
+    clusters[i].add(point: point, size: size, score: score, view: view)
   } else if clusters.count < 3000 {
     var c = DetectorCluster(cls: cls, entry: entry, surface: surface, surfaceId: surfaceId)
-    c.add(point: point, size: size, score: score); clusters.append(c)
+    c.add(point: point, size: size, score: score, view: view); clusters.append(c)
   }
 }
 /// Keep live coordinates for comparison; add processed coordinates using the marking fit.

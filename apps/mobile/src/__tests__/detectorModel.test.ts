@@ -255,3 +255,28 @@ it('passes no detector to capture when the flag is off', async () => {
   expect(options).not.toHaveProperty('detector');
   expect(options).not.toHaveProperty('detectorClasses');
 });
+
+it('asks the endpoint once when the refresh of a stale answer fails', async () => {
+  GET.mockReturnValue(ok(answer()));
+  await syncDetectorModel(flagged);
+  now += DETECTOR_ANSWER_REUSE_MS;
+  status = { state: 'missing' };
+  GET.mockClear();
+  GET.mockReturnValue(apiError(429, 'TOO_MANY_REQUESTS'));
+  await expect(syncDetectorModel(flagged)).resolves.toEqual({ state: 'pending', version: 'm42' });
+  expect(GET).toHaveBeenCalledTimes(1);
+  expect(native.clearDetectorModel).not.toHaveBeenCalled();
+});
+
+it('unsubscribing the session hook resets it, so a later install listens again', async () => {
+  const first = installDetectorModelSessionClear();
+  first();
+  useSession.setState({ principal: principal('customer-2') });
+  expect(native.clearDetectorModel).not.toHaveBeenCalled();
+  const second = installDetectorModelSessionClear();
+  expect(second).not.toBe(first);
+  expect(installDetectorModelSessionClear()).toBe(second);
+  first(); // A stale unsubscribe does not remove the new hook.
+  useSession.setState({ principal: principal('customer-1') });
+  expect(native.clearDetectorModel).toHaveBeenCalledTimes(1);
+});

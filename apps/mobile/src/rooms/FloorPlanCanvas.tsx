@@ -28,8 +28,11 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [] }: {
-  document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], suggestedObjectIds = [], structures = [], ceilingAreas = [], raisedAreas = [] }: {
+  document: RoomDocument; objects?: RoomDocument['capturedObjects'];
+  /** Detector suggestions: no fill, a copper[600] 2 px outline with a 4 3 dash; hidden objects keep a grey 6 4 dash
+   * and the selection a 4 px stroke. capture-review shows the legend. */
+  suggestedObjectIds?: readonly string[]; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   onPoint?: (point: Vec2) => void; onWall?: (index: number) => void;
   highlightCorner?: number;
   highlightOpeningId?: string;
@@ -97,10 +100,13 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
               </SvgText>
             </G>)}
-            {objects.filter((o) => o.visible || o.id === highlightObjectId).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
-              fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
-              stroke={o.id === highlightObjectId ? colors.copper[600] : colors.ink[700]}
-              strokeWidth={o.id === highlightObjectId ? 4 : 1} strokeDasharray={!o.visible ? '6 4' : undefined} />)}
+            {objects.filter((o) => o.visible || o.id === highlightObjectId).map((o) => {
+              const suggested = suggestedObjectIds.includes(o.id);
+              return <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
+                fill={o.visible && !suggested ? colors.ink[500] : 'none'} fillOpacity={0.4}
+                stroke={o.id === highlightObjectId || suggested ? colors.copper[600] : colors.ink[700]}
+                strokeWidth={o.id === highlightObjectId ? 4 : suggested ? 2 : 1} strokeDasharray={suggested ? '4 3' : !o.visible ? '6 4' : undefined} />;
+            })}
             {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
               points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
               stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 : 0} />)}

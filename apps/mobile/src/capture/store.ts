@@ -9,6 +9,7 @@ import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
 import { isStructureTrusted } from './structures';
+import { isPlacedCaptureObject } from './objectSource';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
@@ -105,7 +106,7 @@ function retypeObject(object: CapturedObject, key: string): CapturedObject | nul
   if (object.category === definition.key) return object;
   const next = { ...object, category: definition.key, source: object.source ?? 'ROOMPLAN', userCorrected: true };
   if (next.anchor && !definition.allowedAnchors.includes(next.anchor)) {
-    if (object.source === 'MANUAL') return null;
+    if (isPlacedCaptureObject(object)) return null;
     delete next.anchor;
   }
   return next;
@@ -118,14 +119,14 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
   const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
   if (!retyped) return false;
-  const size = original.source === 'MANUAL' ? { width: draft.width ?? original.width, depth: draft.depth ?? original.depth, height: draft.height ?? original.height } : {};
+  const size = isPlacedCaptureObject(original) ? { width: draft.width ?? original.width, depth: draft.depth ?? original.depth, height: draft.height ?? original.height } : {};
   if (Object.entries(size).some(([key, n]) => !Number.isFinite(n) || n < (key === 'height' ? 0.01 : 0.05) || n > 10 || (key === 'height' && n > input.ceilingHeight))) return false;
   const resized = Object.entries(size).some(([key, value]) => original[key as 'width' | 'depth' | 'height'] !== value);
   if (retyped === original && !resized && original.visible === draft.visible && !draft.confirm) return 'unchanged';
   const height = size.height ?? original.height;
   const depthDelta = ((size.depth ?? original.depth) - original.depth) / 2;
   const position = { ...retyped.position };
-  if (original.source === 'MANUAL' && resized) {
+  if (isPlacedCaptureObject(original) && resized) {
     if (original.anchor === 'CEILING') position.y = input.ceilingHeight - height;
     if (original.anchor === 'WALL') {
       position.x += Math.sin(original.rotationY) * depthDelta;
@@ -145,7 +146,7 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
 
 export function removeObject(index: number): boolean {
   const { input, roomId, saving, meta, objectEdited, structureOptOut, typeConfirmed, level } = useCaptureStore.getState();
-  if (!input || roomId || saving || !Number.isInteger(index) || input.capturedObjects[index]?.source !== 'MANUAL') return false;
+  if (!input || roomId || saving || !Number.isInteger(index) || !input.capturedObjects[index] || !isPlacedCaptureObject(input.capturedObjects[index])) return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
     meta: { openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
@@ -154,6 +155,29 @@ export function removeObject(index: number): boolean {
       ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
     structureOptOut: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!structureOptOut[i]]),
     typeConfirmed: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!typeConfirmed[i]]),
+  });
+  return true;
+}
+
+/** Suggestions are memory-only `meta.objects[i].suggested` flags on DETECTOR boxes. */
+export function isSuggestedObject(meta: CaptureMeta | null | undefined, index: number): boolean {
+  return !!meta?.objects[index]?.suggested;
+}
+export function suggestedObjectIndices(meta: CaptureMeta | null | undefined, count: number): number[] {
+  return Array.from({ length: count }, (_, index) => index).filter((index) => isSuggestedObject(meta, index));
+}
+/** "Ekle": the box becomes an ordinary editable DETECTOR object. "Kaldır" is `removeObject`. */
+export function acceptSuggestions(indices: readonly number[]): boolean {
+  const { input, roomId, saving, meta } = useCaptureStore.getState();
+  if (!input || !meta || roomId || saving) return false;
+  const accepted = indices.filter((index) => Number.isInteger(index) && input.capturedObjects[index]?.source === 'DETECTOR' && isSuggestedObject(meta, index));
+  if (!accepted.length) return false;
+  useCaptureStore.setState({
+    meta: { ...meta, objects: meta.objects.map((entry, index) => {
+      if (!accepted.includes(index)) return entry;
+      const { suggested: _suggested, ...rest } = entry;
+      return rest;
+    }) },
   });
   return true;
 }

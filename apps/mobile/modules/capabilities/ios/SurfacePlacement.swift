@@ -8,7 +8,8 @@ struct PlacementRay {
 enum PlacementSurfaceKind: String { case wall, floor, ceiling
   var anchor: String { rawValue.uppercased() }
 }
-enum PlacementMethod: String { case capturedRoom, arRaycast }
+/// `detector`: a fused detector cluster synthesised into a hit at Done (M9-1a), never a live ray.
+enum PlacementMethod: String { case capturedRoom, arRaycast, detector }
 struct SurfaceHit {
   let kind: PlacementSurfaceKind
   let surfaceId: UUID?
@@ -57,6 +58,11 @@ func placementFitPoint(_ point: simd_float3, fit: RoomRigidFit) -> simd_float3 {
   let c = Float(cos(fit.yaw)), s = Float(sin(fit.yaw))
   return simd_float3(c * point.x + s * point.z + Float(fit.translationX), point.y + Float(fit.translationY),
     -s * point.x + c * point.z + Float(fit.translationZ))
+}
+/// The fit's rotation alone, for horizontal directions (x, z).
+func placementFitDirection(_ direction: SIMD2<Float>, fit: RoomRigidFit) -> SIMD2<Float> {
+  let c = Float(cos(fit.yaw)), s = Float(sin(fit.yaw))
+  return SIMD2(c * direction.x + s * direction.y, -s * direction.x + c * direction.y)
 }
 func reseatPlacementWall(_ point: simd_float3, match: RoomWallMatch?, fit: RoomRigidFit?) -> (simd_float3, Bool) {
   guard let match else { return (point, false) }
@@ -260,6 +266,8 @@ func placementRay(screenPoint: CGPoint, viewSize: CGSize, frame: FrameMetadata) 
 struct RoomMarkKey: Decodable { let key: String; let name: String; let anchors: [String]; let terms: [String] }
 #endif
 
+/// Payloads without `origin` are manual (M8-19 raw scans).
+enum RoomMarkOrigin: String { case manual, detected }
 struct RoomMark {
   let id = UUID()
   var colorHex: String? = nil
@@ -268,17 +276,32 @@ struct RoomMark {
   var position: simd_float3
   var reseated = false
   let arDeltaCm: Float?
+  var origin: RoomMarkOrigin = .manual
+  /// Detected only: the cluster's median upright size in metres, its max score and its observation count.
+  var size: SIMD2<Float>? = nil
+  var score: Float? = nil
+  var observations: Int? = nil
+  /// Detected only: the mean horizontal view direction (x, z), rotated with the mark by the reseat fit.
+  var view: SIMD2<Float>? = nil
   var isFinite: Bool {
     let numbers = position.array + hit.worldPoint.array + hit.normal.array
       + [hit.local.x, hit.local.y, hit.distance] + (arDeltaCm.map { [$0] } ?? [])
+      + (size.map { [$0.x, $0.y] } ?? []) + (score.map { [$0] } ?? []) + (view.map { [$0.x, $0.y] } ?? [])
     return numbers.allSatisfy { $0.isFinite }
   }
   var json: [String: Any] {
     var value: [String: Any] = ["key": key, "anchor": hit.kind.anchor, "surface": hit.kind.rawValue,
-      "position": [position.x, position.y, position.z], "method": hit.method.rawValue, "reseated": reseated]
+      "position": [position.x, position.y, position.z], "method": hit.method.rawValue, "reseated": reseated,
+      "origin": origin.rawValue]
     if let colorHex, roomColorHexValid(colorHex) { value["colorHex"] = colorHex }
     if let id = hit.surfaceId { value["surfaceId"] = id.uuidString }
     if let delta = arDeltaCm, delta.isFinite { value["arDeltaCm"] = delta }
+    if origin == .detected {
+      if let size, size.x.isFinite, size.y.isFinite { value["size"] = [size.x, size.y] }
+      if let score, score.isFinite { value["score"] = score }
+      if let observations { value["n"] = observations }
+      if let view, view.x.isFinite, view.y.isFinite { value["view"] = [view.x, view.y] }
+    }
     return value
   }
 }

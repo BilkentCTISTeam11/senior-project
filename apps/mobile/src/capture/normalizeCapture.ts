@@ -26,7 +26,7 @@ import {
   type CaptureAttributes,
 } from './types';
 import { normalizedColor, wallEdgeColors } from './colors';
-import { markSize, pickableCaptureKey } from './markDefaults';
+import { FLAT_DETECTED_KEYS, detectedMarkSize, markSize, pickableCaptureKey } from './markDefaults';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -364,7 +364,11 @@ export function normalizeCapture(raw: CaptureResult): {
   }
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
   const objectMeta: CaptureMeta['objects'] = [];
-  let marksDropped = 0;
+  // Detected boxes follow the RoomPlan objects, so the 150 cap drops suggestions first.
+  const detectedObjects: CaptureRoomInput['capturedObjects'] = [];
+  const detectedMeta: CaptureMeta['objects'] = [];
+  let marksDropped = 0,
+    detectedDropped = 0;
   const nearestWall = (point: Vec2) => walls.map((wall) => {
     const along = clamp((point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1], 0, wall.length);
     return { wall, along, distance: segmentDistance(point, wall.start, wall.end) };
@@ -381,17 +385,21 @@ export function normalizeCapture(raw: CaptureResult): {
     return candidates[0]?.p ?? null;
   };
   for (const mark of raw.version === 2 ? raw.marks ?? [] : []) {
+    // Payloads without `origin` are M8-19 manual marks. Detected boxes never count as dropped marks.
+    const detected = mark.origin === 'detected';
+    const drop = () => { if (detected) detectedDropped++; else marksDropped++; };
     const def = getCaptureKeyDef(mark.key);
     if (!pickableCaptureKey(mark.key) || !def?.allowedAnchors.includes(mark.anchor)
       || ({ WALL: 'wall', FLOOR: 'floor', CEILING: 'ceiling', SURFACE: '' })[mark.anchor] !== mark.surface
-      || !Array.isArray(mark.position) || mark.position.length !== 3 || !mark.position.every(finite)) {
-      marksDropped++; continue;
+      || !Array.isArray(mark.position) || mark.position.length !== 3 || !mark.position.every(finite)
+      || (detected && (mark.key === 'openings.glass_door' || !Array.isArray(mark.size) || mark.size.length !== 2 || !mark.size.every(finite)))) {
+      drop(); continue;
     }
     const [wx, wy, wz] = mark.position;
     const point = project({ x: wx, y: wy, z: wz });
     const nearest = nearestWall(point);
     const manualMeta = { manual: true as const, method: mark.method, reseated: mark.reseated };
-    if (mark.anchor === 'WALL' && nearest.distance > 0.3 + 1e-6) { marksDropped++; continue; }
+    if (mark.anchor === 'WALL' && nearest.distance > 0.3 + 1e-6) { drop(); continue; }
     if (mark.key === 'openings.glass_door') {
       const wall = nearest.wall;
       const existing = openingPairs.find(({ opening }) => opening.wallIndex === wall.index
@@ -427,7 +435,9 @@ export function normalizeCapture(raw: CaptureResult): {
       }
       continue;
     }
-    const size = markSize(mark.key, mark.anchor, ceilingHeight);
+    const size = detected && mark.size
+      ? detectedMarkSize(mark.key, mark.anchor, ceilingHeight, mark.size)
+      : markSize(mark.key, mark.anchor, ceilingHeight);
     let xz = point, rotationY = 0;
     const wallAttached = mark.anchor === 'WALL' || (mark.anchor === 'CEILING'
       && def.allowedAnchors.includes('WALL') && nearest.distance <= 0.3 + 1e-6);
@@ -436,13 +446,37 @@ export function normalizeCapture(raw: CaptureResult): {
       xz = [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * size.depth / 2,
         wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * size.depth / 2];
       rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+    } else if (detected && mark.anchor === 'FLOOR' && FLAT_DETECTED_KEYS.includes(mark.key)) {
+      // A flat item (rug) is fused at its centre: it keeps its point and takes a near wall's yaw.
+      if (nearest.distance <= 0.3 + 1e-6) rotationY = Math.atan2(nearest.wall.inwardNormal[0], nearest.wall.inwardNormal[1]);
+    } else if (detected && mark.anchor === 'FLOOR') {
+      // An upright floor item is fused at its front-bottom edge (the box's bottom centre), so its centre lies half a
+      // depth further on: against a near wall, facing into the room, or else along the viewing direction.
+      const { wall, along, distance } = nearest;
+      const view = Array.isArray(mark.view) && mark.view.length === 2 && mark.view.every(finite)
+        ? rotate({ x: mark.view[0], y: 0, z: mark.view[1] }) : null;
+      const length = view ? Math.hypot(view[0], view[1]) : 0;
+      if (distance <= 0.3 + size.depth / 2 + 1e-6) {
+        xz = [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * size.depth / 2,
+          wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * size.depth / 2];
+        rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+      } else if (view && length > 1e-6) {
+        xz = [point[0] + view[0] / length * size.depth / 2, point[1] + view[1] / length * size.depth / 2];
+      }
     }
     const inside = clampPoint(xz);
-    if (!inside) { marksDropped++; continue; }
+    if (!inside) { drop(); continue; }
+    const position = { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
+      ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) };
+    if (detected) {
+      // No id (the server mints it) and no rawCategory (the classifier skips it).
+      detectedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}),
+        category: mark.key, source: 'DETECTOR', anchor: mark.anchor, ...size, position, rotationY, visible: true, userCorrected: false });
+      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated });
+      continue;
+    }
     capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
-      position: { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
-        ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) },
-      rotationY, visible: true, userCorrected: false });
+      position, rotationY, visible: true, userCorrected: false });
     objectMeta.push(manualMeta);
   }
   const orderedOpenings = openingPairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
@@ -497,9 +531,13 @@ export function normalizeCapture(raw: CaptureResult): {
         : {}),
     });
   }
+  capturedObjects.push(...detectedObjects);
+  meta.objects.push(...detectedMeta);
   marksDropped += meta.objects.slice(150).filter((entry) => entry.manual).length;
-  objectsDropped += meta.objects.slice(150).filter((entry) => !entry.manual).length;
+  detectedDropped += meta.objects.slice(150).filter((entry) => entry.detected).length;
+  objectsDropped += meta.objects.slice(150).filter((entry) => !entry.manual && !entry.detected).length;
   if (marksDropped) warnings.push({ code: 'MARKS_DROPPED', params: { count: marksDropped } });
+  if (detectedDropped) warnings.push({ code: 'DETECTED_DROPPED', params: { count: detectedDropped } });
   if (openingsDropped)
     warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });

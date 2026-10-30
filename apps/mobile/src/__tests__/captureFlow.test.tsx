@@ -17,7 +17,7 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
-import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
+import { acceptSuggestions, applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
 import { deriveLevelCandidate } from '../capture/levels';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
@@ -1888,4 +1888,62 @@ it('adjusts ceiling with screen-reader actions, retaining bounds and save locks'
   await act(() => useCaptureStore.setState({ saving: false, roomId: 'saved-room' }));
   await adjust('increment');
   expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2);
+});
+
+describe('detected suggestions (M9-1a)', () => {
+  const detectedScan = () => {
+    const raw = sampleScanV2();
+    raw.marks = [
+      { key: 'climate.radiator', anchor: 'WALL', surface: 'wall', position: [2, 0.5, 0], method: 'detector', reseated: true, origin: 'detected', size: [1, 0.5], score: 0.9, n: 4 },
+      { key: 'decor.plant', anchor: 'FLOOR', surface: 'floor', position: [2.5, 0, 2], method: 'detector', reseated: true, origin: 'detected', size: [0.5, 0.8], score: 0.8, n: 3 },
+    ];
+    return raw;
+  };
+  it('saves only the added DETECTOR boxes, without ids, and leaves suggestions out of the summary', async () => {
+    await AsyncStorage.clear();
+    reviewCapture(detectedScan(), true, 'Detected');
+    expect(acceptSuggestions([2])).toBe(true);
+    await act(async () => { await saveCapture(); });
+    const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+    const sources = body.capturedObjects.map((object: { source: string }) => object.source);
+    expect(sources).toEqual(['ROOMPLAN', 'ROOMPLAN', 'DETECTOR']);
+    expect(body.capturedObjects[2]).toMatchObject({ category: 'climate.radiator', anchor: 'WALL' });
+    expect(body.capturedObjects[2]).not.toHaveProperty('id');
+    expect(body.capturedObjects[2]).not.toHaveProperty('rawCategory');
+    expect(JSON.stringify(body)).not.toMatch(/suggested|detected|score|origin/);
+    expect((await readCaptureSummaries('customer'))[0]?.objects.map((object) => object.category)).not.toContain('decor.plant');
+  });
+  it('excludes suggestions from the count and draws them as suggestions on the plan', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.getByTestId('capture-counts')).toHaveTextContent(/· 2 furniture items/);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    const plan = canvas.mock.calls.at(-1)![0];
+    expect(plan.suggestedObjectIds).toEqual(['object-2', 'object-3']);
+    expect(screen.getByRole('header', { name: 'Suggested items (2)' })).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-suggestion-add-2'));
+    expect(screen.getByTestId('capture-counts')).toHaveTextContent(/· 3 furniture items/);
+    expect(canvas.mock.calls.at(-1)![0].suggestedObjectIds).toEqual(['object-3']);
+  });
+  it('shows a plan legend only while suggestions exist, hidden from screen readers like the plan', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const screen = await renderScreen(CaptureReview);
+    const legend = screen.getByTestId('capture-plan-legend', { includeHiddenElements: true });
+    expect(legend).toHaveTextContent(i18n.t('capture.suggestions.legend'));
+    expect(legend.props.accessibilityElementsHidden).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-suggestions-add-all'));
+    expect(screen.queryByTestId('capture-plan-legend', { includeHiddenElements: true })).toBeNull();
+  });
+  it('keeps DETECTED_DROPPED in the stored summary but never shows it on the review screen', async () => {
+    await AsyncStorage.clear();
+    const raw = detectedScan();
+    raw.marks!.push({ key: 'textiles.rug', anchor: 'WALL', surface: 'wall', position: [2, 1, 0], method: 'detector', reseated: true, origin: 'detected', size: [1, 1] });
+    reviewCapture(raw, true, 'Detected');
+    expect(useCaptureStore.getState().warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 1 } });
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.queryByText(i18n.t('capture.warnings.DETECTED_DROPPED', { count: 1 }))).toBeNull();
+    expect(i18n.t('capture.warnings.DETECTED_DROPPED', { count: 1 })).toMatch(/^1 detected item could/);
+    await act(async () => { await saveCapture(); });
+    expect((await readCaptureSummaries('customer'))[0]?.warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 1 } });
+  });
 });

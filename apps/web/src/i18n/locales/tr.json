@@ -85,7 +85,7 @@
     "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile.",
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
-    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "RETYPE_ANCHOR": "Bu tür, eklenen ya da algılanan eşyanın yerleşimini (duvar, zemin ya da tavan) desteklemiyor.",
     "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı."
   },
   "planNames": {

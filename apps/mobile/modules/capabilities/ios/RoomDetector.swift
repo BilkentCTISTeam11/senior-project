@@ -16,6 +16,11 @@ extension DetectorOrientation {
     }
   }
 }
+/// Numbers only. `eligible` clusters live on the main queue only until they become detected marks.
+struct DetectorSnapshot {
+  let json: [String: Any]?
+  let eligible: [DetectorCluster]
+}
 struct DetectorOverlayResult {
   let timestamp: Double
   let sensor: CGSize
@@ -114,7 +119,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         modelInfo = ["run_id": meta["run_id"] ?? "", "epoch": meta["epoch"] ?? "", "class_order_sha256": meta["class_order_sha256"] ?? "", "classCount": names.count, "computeUnits": mode == .gpu ? "cpuAndGPU" : "all",
           "source": cached == nil ? "bundled" : "downloaded", "version": cached?.version ?? ""]
         lock.lock(); ready = !stopped; lock.unlock()
-      } catch { refuse("MODEL_CONTRACT") }
+      } catch { refuse("LOAD_FAILED") } // Memory pressure or a folder cleared meanwhile; only a mismatch is MODEL_CONTRACT.
     }
   }
   private func recordThermal() {
@@ -194,7 +199,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             if let hit = selected {
               let size = geometry.uprightSize(detection.rect, distance: hit.distance, resolution: resolution,
                 fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
-              detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString)
+              detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString,
+                view: SIMD2(ray.direction.x, ray.direction.z))
               row["placed"] = ["surface": hit.kind.rawValue, "position": [hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z], "distance": hit.distance]
             }
           }
@@ -208,24 +214,28 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       } catch { /* Detection failure cannot fail or stop RoomPlan. */ }
     }
   }
-  /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state.
-  func snapshot(manual: [DetectorManualPoint], completion: @escaping @Sendable ([String: Any]?) -> Void) {
+  /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state:
+  /// the bounded raw-scan block and the eligible clusters (by score) that become detected marks.
+  func snapshot(manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot], completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
     queue.async { [self] in
-      var slots = max(0, 40 - manual.count)
-      let rows = clusters.sorted { $0.maxScore > $1.maxScore }.map { c -> [String: Any] in
-        let reason = c.reason(manual: manual, slots: slots)
-        if reason == "eligible" { slots -= 1 }
+      let reasons = detectorMarkReasons(clusters, manual: manual, liveWalls: liveWalls)
+      let ranked = clusters.indices.sorted { clusters[$0].maxScore > clusters[$1].maxScore || (clusters[$0].maxScore == clusters[$1].maxScore && $0 < $1) }
+      let eligible = ranked.filter { reasons[$0] == "eligible" }.map { clusters[$0] }
+      let rows = ranked.map { index -> [String: Any] in
+        let c = clusters[index], reason = reasons[index]
         var row: [String: Any] = ["cls": c.cls, "key": c.entry.key ?? "", "n": c.n, "maxScore": c.maxScore,
           "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
         if let id = c.surfaceId { row["surfaceId"] = id }
         return row
       }
+      let thresholds = Dictionary(classes.values.filter { $0.markThreshold != detectorDefaultMarkScore }.map { ($0.cls, $0.markThreshold) }, uniquingKeysWith: { first, _ in first })
       func latency(_ values: [Double]) -> [String: Any] {
         ["p50": detectorPercentile(values, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(values, 0.95) as Any? ?? NSNull(), "max": values.max() as Any? ?? NSNull()]
       }
-      completion(detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": 0.7, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
+      let json = detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": detectorDefaultMarkScore, "markThresholds": thresholds, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
         "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
-        "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows]))
+        "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows])
+      completion(DetectorSnapshot(json: json, eligible: eligible))
     }
   }
   func finishSampling() {

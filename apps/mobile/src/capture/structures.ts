@@ -76,9 +76,10 @@ export function deriveRoomStructure(
     return arc ? [arc] : [];
   });
   const objects = input.capturedObjects;
+  // Suggestions are never structure; DETECTOR boxes stay untrusted even after they are added.
   const ordered = objects.map((object, index) => ({ object, index,
     confirmed: object.source === 'MANUAL' || !!typeConfirmed[index],
-  })).filter(({ object }) => object.visible && ['structure.column', 'structure.wall', 'structure.bulkhead']
+  })).filter(({ object, index }) => object.visible && !meta?.objects[index]?.suggested && ['structure.column', 'structure.wall', 'structure.bulkhead']
     .includes(toCaptureKey(object.category, undefined, object.rawCategory)))
     .sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || b.object.width * b.object.depth - a.object.width * a.object.depth || a.index - b.index);
   // Bulkheads compete by area, independently of confirmation priority for solid structures.

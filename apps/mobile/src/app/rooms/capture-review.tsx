@@ -2,7 +2,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
 import { ApiError } from '@keyif/api-client';
 import { Share, Text, View } from 'react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye } from 'lucide-react-native';
 import { queryClient } from '../../api/queryClient';
@@ -12,13 +12,13 @@ import { useSession } from '../../auth/session';
 import { RoomColorsCard } from '../../capture/RoomColorsCard';
 import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
-import { discardCapture, useCaptureStore } from '../../capture/store';
+import { discardCapture, suggestedObjectIndices, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
 import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
-import { ObjectCorrections } from '../../capture/ObjectCorrections';
+import { ObjectCorrections, SuggestedObjects } from '../../capture/ObjectCorrections';
 import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
@@ -34,6 +34,7 @@ export default function CaptureReview() {
   const { input, meta, level: levelState, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
+  const objectsHeader = useRef<Text>(null);
   const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
   const selectObject = (index: number | null) => { setSelectedOpening(null); setSelectedObject(index); };
   const me = useMe();
@@ -49,6 +50,7 @@ export default function CaptureReview() {
   const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.savedArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.savedArea]);
   if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
+  const suggestedIds = suggestedObjectIndices(meta, input.capturedObjects.length);
   const widestWindow = input.openings.reduce((best, opening, index) => opening.type === 'WINDOW'
     && opening.width > hintThresholds.wideWindowMinWidth && (best === null || opening.width > input.openings[best]!.width)
     ? index : best, null as number | null);
@@ -116,12 +118,16 @@ export default function CaptureReview() {
       <View style={{ gap: spacing[4] }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
+          suggestedObjectIds={suggestedIds.map((index) => `object-${index}`)}
           structures={derived.structures} ceilingAreas={derived.ceilingAreas}
           raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={level.level?.wallIndex}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} /></View>
+        {/* A key for the plan's outlines; the plan itself is hidden from screen readers, which use the lists. */}
+        {suggestedIds.length > 0 && <Text testID="capture-plan-legend" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
+          maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.suggestions.legend')}</Text>}
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
           selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} />
@@ -129,7 +135,8 @@ export default function CaptureReview() {
           {t('capture.counts', {
             walls: input.floorPolygon.length,
             openings: input.openings.length,
-            objects: input.capturedObjects.length - convertedIds.length,
+            // Suggestions are never structure or level, so the two lists never overlap.
+            objects: input.capturedObjects.length - convertedIds.length - suggestedIds.length,
           })}
         </Text>
         {derived.convertedIds.length > 0 && <Text testID="capture-building-parts-count">{t('capture.structure.count', { count: derived.convertedIds.length })}</Text>}
@@ -164,7 +171,8 @@ export default function CaptureReview() {
             })}
           </Card>
         )}
-        {warnings.map((warning) => (
+        {/* Dropped detector boxes are never shown: the user did not ask for them (kept in the summary and raw scan). */}
+        {warnings.filter((warning) => warning.code !== 'DETECTED_DROPPED').map((warning) => (
           <Text key={warning.code}>{t(`capture.warnings.${warning.code}`, warning.params)}</Text>
         ))}
         <Field
@@ -201,7 +209,8 @@ export default function CaptureReview() {
             {t('capture.raiseCeiling')}
           </Button>
         </View>
-        <ObjectCorrections input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
+        <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader} />
+        <ObjectCorrections headerRef={objectsHeader} input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
           selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
         {rawScanId && ownerKey && (

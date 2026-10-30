@@ -81,9 +81,17 @@ export interface CaptureMark {
   surface: 'wall' | 'floor' | 'ceiling';
   position: [number, number, number];
   surfaceId?: string;
-  method: 'capturedRoom' | 'arRaycast';
+  method: 'capturedRoom' | 'arRaycast' | 'detector';
   reseated: boolean;
   arDeltaCm?: number;
+  /** Absent in M8-19 payloads, which are manual. */
+  origin?: 'manual' | 'detected';
+  /** Detected only: the fused cluster's upright size in metres (width, height; depth for flat keys). */
+  size?: [number, number];
+  score?: number;
+  n?: number;
+  /** Detected only: the mean horizontal viewing direction (x, z) in world space. */
+  view?: [number, number];
 }
 export interface ManualMarkMeta {
   manual?: true;
@@ -118,6 +126,10 @@ export interface CaptureResultV2 {
 }
 export type CaptureResult = CaptureResultV1 | CaptureResultV2;
 export interface CapturedObjectMeta extends ManualMarkMeta {
+  /** A DETECTOR box from the on-device detector (memory only). */
+  detected?: true;
+  /** Still a suggestion: left out of save, structure, level and counts until the user adds it. */
+  suggested?: true;
   classification?: Classification;
   sourceId?: string;
   confidence?: Confidence;
@@ -153,6 +165,7 @@ export type CaptureWarning =
   | { code: 'OPENINGS_DROPPED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'MARKS_DROPPED'; params: { count: number } }
+  | { code: 'DETECTED_DROPPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };
 
 /** Development-only setup; native Release ignores this option. */

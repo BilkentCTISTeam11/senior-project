@@ -85,7 +85,7 @@
     "VERSION_CONFLICT": "The design was changed elsewhere. Refresh the page.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
-    "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
+    "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
     "CAPTURED_NOT_FOUND": "This scanned item could not be found."
   },
   "planNames": {

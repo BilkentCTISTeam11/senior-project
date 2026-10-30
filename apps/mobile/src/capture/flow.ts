@@ -3,7 +3,7 @@ import { createDesign } from '../rooms/rooms.api';
 import { createCaptureRoom } from './capture.api';
 import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
-import { useCaptureStore } from './store';
+import { suggestedObjectIndices, useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
@@ -52,7 +52,9 @@ export async function saveCapture(): Promise<string | null> {
     let roomId = state.roomId;
     if (!roomId) {
       const derived = deriveRoomStructure(state.input, state.meta, state.typeConfirmed, state.structureOptOut, level.savedArea);
-      const convertedIds = [...derived.convertedIds, ...level.convertedIds];
+      // Suggestions the user did not add are never uploaded.
+      const convertedIds = [...derived.convertedIds, ...level.convertedIds,
+        ...suggestedObjectIndices(state.meta, state.input.capturedObjects.length)];
       const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
       const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
       const room = await createCaptureRoom({

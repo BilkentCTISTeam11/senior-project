@@ -35,6 +35,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var detector: RoomDetector?
   private var detectorResult: [String: Any]?
   private var detectorManualPoints: [DetectorManualPoint] = []
+  /// Eligible clusters as marks, taken before the session stops; joined to `marks` just before the reseat.
+  private var detectedMarks: [RoomMark] = []
+  private var detectorSnapshotToken: UUID?
+  /// The snapshot missed the 3 s stop timeout; recorded in the raw-scan detector block.
+  private var detectorSnapshotLate = false
   #if DEBUG
   private var detectorOverlay: RoomDetectorOverlay?
   private let probe: ProbeConsumer?
@@ -307,10 +312,12 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         #endif
         let (point, reseated) = reseatPlacementWall(mark.position, match: match, fit: fit)
         marks[index].position = point; marks[index].reseated = reseated
+        if let view = mark.view, let fit { marks[index].view = placementFitDirection(view, fit: fit) }
       } else {
         var point = fit.map { placementFitPoint(mark.position, fit: $0) } ?? mark.position
         point.y = mark.hit.kind == .floor ? snapshot.floor : snapshot.ceiling
         marks[index].position = point; marks[index].reseated = fit != nil
+        if let view = mark.view, let fit { marks[index].view = placementFitDirection(view, fit: fit) }
       }
       #if DEBUG
       NSLog("Room mark %ld method=%@ wallLookup=%@ reseated=%d matches=%ld byIdentifier=%ld", index, mark.hit.method.rawValue,
@@ -403,7 +410,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
           guard let self, self.phase == .processing else { return }
           self.frozenLiveRoom = self.latestRoom.close()
           if let live = self.frozenLiveRoom { self.liveWalls = placementWalls(live) }
-          self.captureView.captureSession.stop()
+          // The snapshot comes before stop, so its marks are in place before didPresent reseats them.
+          self.takeDetectorSnapshot()
         }
         return
       }
@@ -413,22 +421,51 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     case .preview:
       guard let room = processedRoom, let session = frozenSession else { return }
       finishButton.isEnabled = false
+      // The raw-scan detector block is the snapshot stored at Done.
       frameTap.whenIdle { [weak self] in
         guard let self, self.phase == .preview else { return }
-        if let detector = self.detector {
-          detector.snapshot(manual: self.detectorManualPoints) { [weak self] snapshot in
-            DispatchQueue.main.async { [weak self] in
-              guard let self, self.phase == .preview else { return }
-              self.detectorResult = snapshot
-              self.completeScan(room, session: session)
-            }
-          }
-          return
-        }
         self.completeScan(room, session: session)
       }
     default: break
     }
+  }
+
+  /// Stops the session once the detector queue answers, or after 3 s so a slow model load never holds the scan.
+  /// A late answer still feeds the raw-scan log (marked `late`), and its marks only while processing has not
+  /// presented yet; marks arriving after that are dropped and counted in the log.
+  private func takeDetectorSnapshot() {
+    guard let detector else { captureView.captureSession.stop(); return }
+    let token = UUID()
+    detectorSnapshotToken = token
+    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls) { [weak self] snapshot in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.phase == .processing || self.phase == .preview else { return }
+        var json = snapshot.json
+        if self.detectorSnapshotLate { json?["late"] = true }
+        if self.phase == .processing {
+          // Wall resolution already ran in the ranking (`unplaceable`); this only drops nonfinite leftovers.
+          let marks = snapshot.eligible.compactMap { detectorRoomMark($0, liveWalls: self.liveWalls) }
+          if marks.count < snapshot.eligible.count { json?["marksNonfinite"] = snapshot.eligible.count - marks.count }
+          self.detectedMarks = marks
+        } else {
+          json?["lateMarksDropped"] = snapshot.eligible.count
+          NSLog("Room detector snapshot arrived after preview; %ld marks dropped", snapshot.eligible.count)
+        }
+        self.detectorResult = json
+        self.stopAfterSnapshot(token)
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+      guard let self, self.detectorSnapshotToken == token else { return }
+      NSLog("Room detector snapshot is late; stopping the session first")
+      self.detectorSnapshotLate = true
+      self.stopAfterSnapshot(token)
+    }
+  }
+  private func stopAfterSnapshot(_ token: UUID) {
+    guard detectorSnapshotToken == token else { return }
+    detectorSnapshotToken = nil
+    if phase == .processing { captureView.captureSession.stop() }
   }
 
   private func completeScan(_ room: CapturedRoom, session: [String: Any]) {
@@ -452,6 +489,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       detectorResult["fit"] = ["matchedWalls": matches.count,
         "byIdentifier": matches.filter { $0.byIdentifier }.count, "applied": fit != nil]
       result["detector"] = detectorBoundedJSON(detectorResult)
+    } else if detector != nil {
+      // Confirm came before a late snapshot: say so instead of leaving the block silently empty.
+      result["detector"] = ["status": "SNAPSHOT_LATE", "late": true]
     }
     #if DEBUG
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
@@ -537,6 +577,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #if DEBUG
       self.probe?.didProcess()
       #endif
+      // Manual marks keep the first of the 40 slots; the snapshot already counted them.
+      self.marks.append(contentsOf: self.detectedMarks.prefix(max(0, 40 - self.marks.count)))
+      self.detectedMarks.removeAll()
       self.reseatMarks(processedResult)
       self.processedRoom = processedResult
       self.phase = .preview
@@ -636,7 +679,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     // Invalidate both timers before stop can trigger any delegate callback.
     stopFrameSampling()
     detector?.stop(); detector = nil
-    detectorManualPoints.removeAll(); detectorResult = nil
+    detectorManualPoints.removeAll(); detectorResult = nil; detectedMarks.removeAll(); detectorSnapshotToken = nil
+    detectorSnapshotLate = false
     #if DEBUG
     detectorOverlay?.stop(); detectorOverlay = nil
     #endif

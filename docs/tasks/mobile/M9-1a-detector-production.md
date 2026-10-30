@@ -266,6 +266,9 @@ Out:
 - In `captureView(didPresent:)`, append the eligible clusters as `RoomMark`s just before `reseatMarks`, so the same
   reseat-onto-processed-room path is reused.
 - The raw-scan log keeps using the stored snapshot.
+- The session stops when the snapshot answers, or after 3 s (review fix, Part 3). A late snapshot is marked `late` in
+  the raw-scan block; marks that arrive after the preview are dropped and counted (`lateMarksDropped`). If Confirm
+  comes before any snapshot, the block is `{ status: "SNAPSHOT_LATE" }`.
 
 **The synthesised `SurfaceHit` for each detected mark:**
 - `kind` comes from the cluster surface;
@@ -280,17 +283,27 @@ taken:
 - the existing rules (`unmapped`, `roomPlanDuplicate`, `observations` n ≥ 3, `surface`, `manualProximity`);
 - **per-class score threshold:**
   - `maxScore ≥ threshold(cls)`, with a default of 0.7;
+  - JS and native clamp every threshold to `[0.5, 1]` (0.5 is the placement score); a nonfinite value uses 0.7. Owner
+    decision (Part 3 review): every suggestion still needs an explicit "Ekle", and the owner's raw scans set the
+    final values;
   - the table lives in `detectorClasses.ts` (passed in the JSON) and is raised to 0.85 for the classes that misfired
     in the office field results and can actually qualify: `ceiling_fan` (troffers), `microwave`, and the mapped wall
     classes from field results §3;
   - classes marked `roomPlanDuplicate` or unmapped (bed, bathtub, toilet, refrigerator, sink) can never qualify and
     are not in the table;
-- **cross-class duplicates:** among eligible clusters on the same surface within the cluster radius, keep the one with
-  the higher score; the other gets `reason = duplicate`;
+  - the 0.85 classes are `ceiling_fan`, `microwave`, `mirror` and `painting_frame`;
+- **manual proximity** covers the key's taxonomy family (the prefix before the first dot): a manual `lighting.pendant`
+  within 0.5 m suppresses a detected `lighting.chandelier`;
+- **surface:** each eligible cluster's live surface is resolved before the limit (a wall by id, else the nearest live
+  wall within 0.3 m). A wall cluster without one is `unplaceable`, takes no slot and has `wouldMark: false`;
+- **cross-class duplicates:** among eligible clusters on the same resolved surface (the same surface kind and, for
+  walls, the same resolved live wall, not the first observation's id) within the cluster radius, keep the one with
+  the higher score; the other gets `reason = duplicate` and takes no slot;
 - **limit:** manual marks come first in the 40 limit, then detected clusters by score.
 
-**Serialized mark JSON** gains `origin: "manual" | "detected"`, `size: [a, b]` (metres, detected only), `score` and
-`n`. Payloads without `origin` mean `manual`.
+**Serialized mark JSON** gains `origin: "manual" | "detected"`, `size: [a, b]` (metres, detected only), `score`,
+`n` and `view: [x, z]` (detected only: the mean horizontal camera-to-hit direction, turned by the reseat fit).
+Payloads without `origin` mean `manual`.
 
 **Normalizer** (`normalizeCapture.ts`), for `origin: detected`:
 - `source: 'DETECTOR'`. No `id` (the server mints it) and **no `rawCategory`**, so `classifyCapturedObjects` skips
@@ -301,13 +314,18 @@ taken:
   - flat keys (`textiles.rug`, `lighting.ceiling`, `lighting.spotlight`, `lighting.track`): width = `size[0]`,
     depth = `size[1]` (foreshortened), height from `markDefaults`;
   - every measured value is clamped to `[0.5×, 2×]` of `markDefaults` and to at least 0.05 m;
-- **yaw:**
+- **position and yaw:**
   - wall anchor: the manual wall-mark rule;
-  - floor items within 0.3 m of a wall: that wall's yaw;
+  - upright floor keys are fused at the box's bottom centre, the front-bottom edge, so the centre is half a depth
+    further on: within `0.3 m + depth/2` of a wall, against that wall with its yaw; otherwise along `view`, with
+    `rotationY = 0` (Part 3 review);
+  - flat floor keys (`textiles.rug`) are fused at their centre: within 0.3 m of a wall they take that wall's yaw;
   - otherwise `rotationY = 0`;
+- `colorHex` passes through as for MANUAL;
 - the existing mark checks apply;
 - **counting:** detected marks dropped by the checks are counted in their own `DETECTED_DROPPED` counter, never in
-  `MARKS_DROPPED` (`normalizeCapture.ts:385-388, 498`).
+  `MARKS_DROPPED` (`normalizeCapture.ts:385-388, 498`). It is kept in the stored summary and the raw scan but not
+  shown as a review-screen warning (Part 3 review).
 
 **Schema and API.** `retypeCapturedObject.ts` (scene-schema) changes its gate to `MANUAL || DETECTOR`. The API retype
 endpoint uses the same function, so this ships with the API part, as the release order requires. The schema shape is
@@ -332,7 +350,11 @@ unchanged; no `confidence` field is added.
   - `saveCapture` filters out entries that are still suggested, next to `convertedIds` (`flow.ts:57, 73`).
   - Reason: precision is about 0.36. False boxes would waste fal money in M9-1c and clutter the editor.
 - **Exclusions:** suggestions are left out of `deriveLevelCandidate`, `deriveRoomStructure` and the object count
-  (`capture-review.tsx:132`). They are drawn distinctly on the plan (dashed outline).
+  (`capture-review.tsx:132`). They are drawn distinctly on the plan (no fill, `copper[600]`, 2 px, `4 3` dash; the
+  selection stays 4 px), with a one-line legend under the plan while suggestions exist.
+- **Focus:** after Ekle / Kaldır, accessibility focus moves to the next suggestion row, else the group header, else
+  the "Eşyalar" header; the result is announced afterwards (queued on iOS). Rows are keyed by object, not index.
+  Labels and announcements name the item with its size and "n/toplam".
 - **Badge:** accepted DETECTOR objects show an "Algılandı" badge (en: "Detected"). They get server ids and work with
   per-design `capturedEdits` like any other object; the editor has no source-specific code.
 - **Text and accessibility:** all strings are in tr/en i18n and Turkish-first. Every control has a label, and the

@@ -37,3 +37,17 @@ export function markSize(key: string, anchor: AnchorType, ceiling: number) {
     : key === 'structure.column' ? [0.4, 0.4, ceiling] : sizes[key] ?? generic[anchor];
   return { width, depth, height: Math.min(height, ceiling) };
 }
+/** Flat detector keys: the box's second side is a foreshortened depth, not a height. */
+export const FLAT_DETECTED_KEYS: readonly string[] = ['textiles.rug', 'lighting.ceiling', 'lighting.spotlight', 'lighting.track'];
+/**
+ * A detected box keeps the measured sides it can see: width and height for upright keys, width and depth for flat
+ * keys; the third side comes from the defaults. Each measured side stays within half and twice its default and at
+ * least 5 cm; heights never exceed the ceiling.
+ */
+export function detectedMarkSize(key: string, anchor: AnchorType, ceiling: number, measured: readonly [number, number]) {
+  const base = markSize(key, anchor, ceiling);
+  const fit = (value: number, reference: number) => Math.max(0.05, Math.min(reference * 2, Math.max(reference * 0.5, value)));
+  return FLAT_DETECTED_KEYS.includes(key)
+    ? { width: fit(measured[0], base.width), depth: fit(measured[1], base.depth), height: base.height }
+    : { width: fit(measured[0], base.width), depth: base.depth, height: Math.min(fit(measured[1], base.height), ceiling) };
+}

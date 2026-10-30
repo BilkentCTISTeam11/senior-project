@@ -99,3 +99,19 @@ test('corner selection highlights the vertex at the start of the selected wall w
   await screen.rerender(<FloorPlanCanvas document={document} />);
   expect(screen.getByTestId('plan-corner-0').props.r).toBe(6);
 });
+
+test('draws detector suggestions unfilled with a copper[600] 2 px 4 3 dash, apart from hidden objects and the 4 px selection', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const box = { id: 'object-0', category: 'decor.plant', source: 'DETECTOR' as const, width: 0.5, depth: 0.5, height: 0.8,
+    position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  const objects = [box, { ...box, id: 'object-1' }, { ...box, id: 'object-2', visible: false }];
+  const screen = await render(<FloorPlanCanvas document={document} objects={objects} suggestedObjectIds={['object-0']} highlightObjectId="object-2" />);
+  const suggested = screen.getByTestId('captured-footprint-object-0');
+  expect(suggested.props.strokeDasharray).toEqual(['4', '3']);
+  expect(suggested.props.strokeWidth).toBe(2);
+  expect(suggested.props.fill).toBeNull();
+  expect(suggested.props.stroke).toEqual({ type: 0, payload: (processColor(colors.copper[600]) as number) >>> 0 });
+  expect(screen.getByTestId('captured-footprint-object-2').props.strokeWidth).toBe(4);
+  expect(screen.getByTestId('captured-footprint-object-1').props.strokeDasharray).toBeUndefined();
+  expect(screen.getByTestId('captured-footprint-object-2').props.strokeDasharray).toEqual(['6', '4']);
+});
