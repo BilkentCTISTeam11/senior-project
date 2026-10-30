@@ -47,3 +47,4 @@ export * from './customFurniture';
 export * from './sceneFilter';
 export * from './config';
 export * from './templateCatalog';
+export * from './carcass';

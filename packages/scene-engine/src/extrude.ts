@@ -250,8 +250,9 @@ const dotV3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * A planar quad a→b→c→d, wound so triangle (a,b,c) faces `normal` — the same "pick the winding
  * that matches the declared normal" trick as `crossSection`/`wedge` below, generalised to any quad
  * so wall faces can be built as several partial quads (around door/window cut-outs) instead of one.
+ * CV3-02a: shared with the carcass `boxMesh`.
  */
-function facingQuad(
+export function facingQuad(
   corners: readonly [V3, V3, V3, V3],
   normal: V3,
   uvs: readonly [Vec2, Vec2, Vec2, Vec2],
@@ -272,8 +273,8 @@ function facingQuad(
   };
 }
 
-/** Concatenates same-shaped mesh parts into one, offsetting each part's indices past the last. */
-function mergeMeshData(parts: readonly MeshData[]): MeshData {
+/** Concatenates same-shaped mesh parts into one, offsetting each part's indices past the last (CV3-02a: exported). */
+export function mergeMeshData(parts: readonly MeshData[]): MeshData {
   const vertexCount = parts.reduce((sum, p) => sum + p.positions.length / 3, 0);
   const indexCount = parts.reduce((sum, p) => sum + p.indices.length, 0);
   const positions = new Float32Array(vertexCount * 3);

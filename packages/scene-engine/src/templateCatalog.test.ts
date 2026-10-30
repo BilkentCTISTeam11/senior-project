@@ -11,6 +11,7 @@ import {
   type TemplateCatalogSource,
 } from './templateCatalog';
 import { validateScene, type ProductDims } from './validation';
+import { CARCASS_DEFAULTS } from './carcass/constants';
 
 const room: RoomDocument = {
   schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 6),
@@ -18,9 +19,10 @@ const room: RoomDocument = {
 };
 const payload = (extra: Record<string, unknown> = {}) => ({
   params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.72, max: 0.72 }, depth: { min: 0.35, max: 0.6, step: 0.01 } },
-  options: { doors: { values: [1, 2], default: 1 } },
+  // CV3-02a: two doors by default and a HOB slot (a plain base carcass), so every width in range is buildable.
+  options: { doors: { values: [1, 2], default: 2 } },
   finishKinds: ['frontFinish'],
-  slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: ['cat-oven'] }],
+  slots: [{ key: 'oven', kind: 'HOB', acceptsCategoryIds: ['cat-oven'] }],
   ...extra,
 });
 const lineOptions = {
@@ -118,6 +120,21 @@ describe('CV3-01b configuredItemProblem (§6.3)', () => {
       { field: 'frontFinish', reason: 'unknown-finish' },
     ]);
     expect(configReasonsOf({})).toEqual([]);
+  });
+
+  it('CV3-02a: a config in range that its carcass cannot build is CONFIG_INVALID `infeasible`, judged with the line carcass', () => {
+    // One door 0.90 m wide: inside the ranges, outside the 0.25–0.60 m leaf rule.
+    expect(configuredItemProblem({ productId: 'module', config: config({ width: 0.9, options: { doors: 1 } }) }, catalog)).toEqual({
+      code: 'CONFIG_INVALID', reasons: [{ field: 'carcass.door-width', reason: 'infeasible' }],
+    });
+    expect(configuredItemProblem({ productId: 'module', config: config({ width: 0.9, options: { doors: 2 } }) }, catalog)).toBeNull();
+    // The catalogue carries all six carcass keys: stored ones win, gaps (and an older API without the field) take the defaults.
+    const partial = templateCatalogOf(source({ lines: [{ id: 'line', options: lineOptions, carcassDefaults: { plinthH: 0.15 } }] }));
+    expect(partial.get('module')!.lineCarcass).toEqual({ panelT: 0.018, backT: 0.008, plinthH: 0.15, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 });
+    expect(catalog.get('module')!.lineCarcass).toEqual(CARCASS_DEFAULTS);
+    // A plinth so high that the 0.72 m envelope leaves no carcass: the same config is infeasible on that line.
+    const high = templateCatalogOf(source({ lines: [{ id: 'line', options: lineOptions, carcassDefaults: { plinthH: 0.5, worktopT: 0.2 } }] }));
+    expect(configuredItemProblem({ productId: 'module', config: config() }, high)?.code).toBe('CONFIG_INVALID');
   });
 
   it('a stale revision names the current one; an invalid config lists every rejection', () => {

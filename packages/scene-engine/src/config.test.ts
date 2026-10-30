@@ -19,6 +19,8 @@ const revisionWith = (includeHidden: boolean): ResolvableRevision => ({
   rev: row.rev,
   payload,
   finishes: allowedFinishIds(payload.finishKinds, lineOptions, { includeHidden }),
+  // The 01a fixture predates the carcass registry (`hinge: 'left'`); feasibility has its own tests (carcass/).
+  carcass: null,
 });
 const revision = revisionWith(false);
 // `hinge` is declared without a default, so every config must name it.

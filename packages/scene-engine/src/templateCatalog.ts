@@ -14,6 +14,7 @@ import {
   type ConfigRevisionPayload,
   type PlacedItem,
 } from '@keyif/scene-schema';
+import { lineCarcassOf, type LineCarcass } from './carcass/constants';
 import { allowedFinishIds, resolveConfig, type ConfigRejection } from './config';
 
 export type ConfigLineStatus = 'DRAFT' | 'ACTIVE' | 'HIDDEN';
@@ -36,6 +37,11 @@ export interface TemplateCatalogEntry extends ProductConfigTemplateRef {
   revisions: ReadonlyMap<number, ConfigRevisionPayload>;
   /** The line's option catalogue, hidden entries included (they stay valid for unchanged items, C1). */
   lineOptions: ConfigLineOptions;
+  /**
+   * CV3-02a §8: the line's carcass defaults, all six keys (frozen once the line leaves DRAFT). A line the reads did not
+   * return reads as the engine defaults, as a stored partial object has its gaps filled from them.
+   */
+  lineCarcass: LineCarcass;
 }
 
 /** Template products by product id. A product missing from it is not a configurable template. */
@@ -45,7 +51,8 @@ export type TemplateCatalog = ReadonlyMap<string, TemplateCatalogEntry>;
 export interface TemplateCatalogSource {
   products: readonly { id: string; available: boolean; configTemplate?: ProductConfigTemplateRef | null }[];
   revisions: readonly { productId: string; rev: number; payloadVersion: number; payload: unknown }[];
-  lines: readonly { id: string; options: unknown }[];
+  /** `carcassDefaults` is absent from an older API's reads (then the engine defaults). */
+  lines: readonly { id: string; options: unknown; carcassDefaults?: unknown }[];
 }
 
 const EMPTY_OPTIONS: ConfigLineOptions = { frontFinish: [], handle: [], carcass: [], worktop: [] };
@@ -58,9 +65,11 @@ const EMPTY_OPTIONS: ConfigLineOptions = { frontFinish: [], handle: [], carcass:
  */
 export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalog {
   const options = new Map<string, ConfigLineOptions>();
+  const carcass = new Map<string, LineCarcass>();
   for (const line of source.lines) {
     const parsed = ConfigLineOptionsSchema.safeParse(line.options);
     options.set(line.id, parsed.success ? parsed.data : EMPTY_OPTIONS);
+    carcass.set(line.id, lineCarcassOf(line.carcassDefaults));
   }
   const revisions = new Map<string, Map<number, ConfigRevisionPayload>>();
   for (const row of source.revisions) {
@@ -82,6 +91,7 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
       available: product.available,
       revisions: template.lineStatus === 'DRAFT' ? new Map() : (revisions.get(product.id) ?? new Map()),
       lineOptions: template.lineStatus === 'DRAFT' ? EMPTY_OPTIONS : (options.get(template.lineId) ?? EMPTY_OPTIONS),
+      lineCarcass: (template.lineStatus === 'DRAFT' ? undefined : carcass.get(template.lineId)) ?? lineCarcassOf(undefined),
     });
   }
   return catalog;
@@ -138,6 +148,7 @@ export function configuredItemProblem(
       rev: entry.currentRev,
       payload,
       finishes: allowedFinishIds(payload.finishKinds, entry.lineOptions, { includeHidden: false }),
+      carcass: { moduleType: entry.moduleType, line: entry.lineCarcass },
     },
     item.config,
     item.productId,

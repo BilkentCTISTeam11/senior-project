@@ -3,15 +3,19 @@
  * editor. Anything the revision does not allow is rejected, never clamped: a size off its range or step, an undeclared
  * option key or value, an unknown finish id. CV3-01b: the revision payload type is derived from the scene-schema
  * `ConfigRevisionPayloadSchema`; the allowed finish ids are not in the payload but come from the line option catalogue,
- * filtered by the revision's `finishKinds` (`allowedFinishIds`).
+ * filtered by the revision's `finishKinds` (`allowedFinishIds`). CV3-02a: a config that passes the ranges must also be
+ * buildable by its carcass generator (`infeasible`).
  */
 import {
   CONFIG_FINISH_KINDS,
   type ConfigFinishKind,
   type ConfigLineOptions,
+  type ConfigModuleType,
   type ConfigRevisionPayload,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
+import { type LineCarcass } from './carcass/constants';
+import { carcassConfigIssues } from './carcass/feasibility';
 
 export type { ConfigDimensionRange, ConfigOptionDeclaration, ConfigRevisionPayload } from '@keyif/scene-schema';
 
@@ -24,6 +28,11 @@ export interface ResolvableRevision {
   rev: number;
   payload: ConfigRevisionPayload;
   finishes: ConfigFinishIds;
+  /**
+   * CV3-02a §5: the template's module type and its line's carcass, for the feasibility check. `null` skips it on purpose
+   * (only the admin API's default-size check, which runs the full write-time feasibility check separately).
+   */
+  carcass: { moduleType: ConfigModuleType; line: LineCarcass } | null;
 }
 
 /**
@@ -51,7 +60,8 @@ export type ConfigRejectionReason =
   | 'undeclared-option'
   | 'missing-option'
   | 'option-value'
-  | 'unknown-finish';
+  | 'unknown-finish'
+  | 'infeasible';
 
 export interface ConfigRejection {
   field: string;
@@ -109,5 +119,21 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
   const defaults = Object.fromEntries(
     Object.entries(payload.options).flatMap(([key, declared]) => (declared.default !== undefined ? [[key, declared.default]] : [])),
   );
-  return { ok: true, config: { ...config, options: { ...defaults, ...config.options } } };
+  const resolved: PlacedItemConfig = { ...config, options: { ...defaults, ...config.options } };
+  // CV3-02a: in range but not buildable (e.g. a custom width with one door wider than 0.60 m). Field `carcass.<reason>`.
+  if (revision.carcass) {
+    const firstSlotKind = payload.slots?.[0]?.kind;
+    const issues = carcassConfigIssues({
+      moduleType: revision.carcass.moduleType,
+      ...(firstSlotKind ? { firstSlotKind } : {}),
+      width: resolved.width,
+      height: resolved.height,
+      depth: resolved.depth,
+      options: resolved.options,
+      line: revision.carcass.line,
+    });
+    const reasons = [...new Set(issues.map((i) => i.reason))];
+    if (reasons.length) return { ok: false, rejections: reasons.map((reason) => ({ field: `carcass.${reason}`, reason: 'infeasible' })) };
+  }
+  return { ok: true, config: resolved };
 }

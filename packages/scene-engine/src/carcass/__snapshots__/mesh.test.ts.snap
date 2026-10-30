@@ -1,0 +1,29 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`CV3-02a partsToMeshData and budgets (§6) > a 25-module U kitchen stays ≤ 15 000 triangles and ≤ 100 slot meshes (worst options: glass, bar handles, in a run) 1`] = `
+{
+  "meshes": 72,
+  "triangles": 2904,
+}
+`;
+
+exports[`CV3-02a partsToMeshData and budgets (§6) > the per-template maxima are pinned (a change is a reviewed geometry change) 1`] = `
+{
+  "acik-raf": 72,
+  "alt-dolap": 168,
+  "alt-dolgu": 48,
+  "boy-dolap": 156,
+  "bulasik-makinesi-kapagi": 48,
+  "buzdolabi-boy": 132,
+  "cekmeceli-alt": 192,
+  "evye-alti": 132,
+  "firin-alti": 120,
+  "firin-boy": 168,
+  "kor-kose-alt": 132,
+  "kose-ust": 132,
+  "l-kose-alt": 180,
+  "ust-dolap": 216,
+  "ust-dolgu": 24,
+  "yan-panel": 24,
+}
+`;

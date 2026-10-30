@@ -1,0 +1,706 @@
+{
+  "note": "CV3-02 §11 frozen Renoda standard kitchen line, version 1. Shared by the engine tests (02a), the seed CLI (02c, which resolves acceptsCategorySlugs to category ids and stores the payloads as template revisions) and the web fixture (02b). Sizes in metres; fridgeSplit in mm from the floor. A change here is a reviewed geometry/data change: write a new version file instead of editing this one once seeded.",
+  "version": 1,
+  "line": {
+    "slug": "renoda-standart",
+    "name": "Renoda Standart",
+    "kind": "KITCHEN",
+    "carcassDefaults": {
+      "panelT": 0.018,
+      "backT": 0.008,
+      "plinthH": 0.1,
+      "worktopT": 0.04,
+      "toeRecess": 0.05,
+      "wallUnitBottom": 1.45
+    },
+    "options": {
+      "frontFinish": [
+        {
+          "id": "white-matt",
+          "labelTr": "Mat beyaz",
+          "labelEn": "Matt white",
+          "colourHex": "#f2f1ec",
+          "materialKey": "front.white-matt",
+          "tier": 0
+        },
+        {
+          "id": "white-gloss",
+          "labelTr": "Parlak beyaz",
+          "labelEn": "Gloss white",
+          "colourHex": "#f7f7f5",
+          "materialKey": "front.white-gloss",
+          "tier": 0
+        },
+        {
+          "id": "grey-light",
+          "labelTr": "Açık gri",
+          "labelEn": "Light grey",
+          "colourHex": "#c9cbcc",
+          "materialKey": "front.grey-light",
+          "tier": 0
+        },
+        {
+          "id": "anthracite-matt",
+          "labelTr": "Mat antrasit",
+          "labelEn": "Matt anthracite",
+          "colourHex": "#3b3d40",
+          "materialKey": "front.anthracite-matt",
+          "tier": 0
+        },
+        {
+          "id": "oak-light",
+          "labelTr": "Açık meşe",
+          "labelEn": "Light oak",
+          "colourHex": "#c8a77c",
+          "materialKey": "front.oak-light",
+          "tier": 1
+        },
+        {
+          "id": "walnut",
+          "labelTr": "Ceviz",
+          "labelEn": "Walnut",
+          "colourHex": "#6b4a33",
+          "materialKey": "front.walnut",
+          "tier": 1
+        }
+      ],
+      "handle": [
+        {
+          "id": "bar-steel",
+          "labelTr": "Çelik çubuk kulp",
+          "labelEn": "Steel bar handle",
+          "colourHex": "#a7a9ac",
+          "materialKey": "handle.bar-steel",
+          "tier": 0
+        },
+        {
+          "id": "bar-black",
+          "labelTr": "Siyah çubuk kulp",
+          "labelEn": "Black bar handle",
+          "colourHex": "#1f1f1f",
+          "materialKey": "handle.bar-black",
+          "tier": 0
+        },
+        {
+          "id": "knob-steel",
+          "labelTr": "Çelik düğme kulp",
+          "labelEn": "Steel knob",
+          "colourHex": "#a7a9ac",
+          "materialKey": "handle.knob-steel",
+          "tier": 0
+        },
+        {
+          "id": "gola",
+          "labelTr": "Gola (kulpsuz)",
+          "labelEn": "Gola (handleless)",
+          "colourHex": "#8c8f93",
+          "materialKey": "handle.gola",
+          "tier": 1
+        }
+      ],
+      "carcass": [
+        {
+          "id": "white",
+          "labelTr": "Beyaz",
+          "labelEn": "White",
+          "colourHex": "#f4f4f2",
+          "materialKey": "carcass.white",
+          "tier": 0
+        },
+        {
+          "id": "anthracite",
+          "labelTr": "Antrasit",
+          "labelEn": "Anthracite",
+          "colourHex": "#3b3d40",
+          "materialKey": "carcass.anthracite",
+          "tier": 0
+        },
+        {
+          "id": "oak-light",
+          "labelTr": "Açık meşe",
+          "labelEn": "Light oak",
+          "colourHex": "#c8a77c",
+          "materialKey": "carcass.oak-light",
+          "tier": 1
+        }
+      ],
+      "worktop": []
+    }
+  },
+  "templates": [
+    {
+      "seedKey": "alt-dolap",
+      "name": "Alt dolap",
+      "moduleType": "BASE",
+      "width": 0.6,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.3,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [0.3, 0.4, 0.45, 0.5, 0.6, 0.8, 0.9, 1.0, 1.2]
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "hinge": {
+            "values": ["L", "R"],
+            "default": "L"
+          },
+          "shelves": {
+            "values": [0, 1, 2],
+            "default": 1
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "evye-alti",
+      "name": "Evye altı",
+      "moduleType": "BASE_SINK",
+      "width": 0.8,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.6,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [0.6, 0.8, 0.9, 1.0, 1.2]
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "hinge": {
+            "values": ["L", "R"],
+            "default": "L"
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"],
+        "slots": [
+          {
+            "key": "evye",
+            "kind": "SINK",
+            "acceptsCategorySlugs": ["evye"]
+          }
+        ]
+      }
+    },
+    {
+      "seedKey": "cekmeceli-alt",
+      "name": "Çekmeceli alt",
+      "moduleType": "BASE_DRAWER",
+      "width": 0.6,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.4,
+            "max": 0.9,
+            "step": 0.01,
+            "standard": [0.4, 0.45, 0.5, 0.6, 0.8, 0.9]
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "drawers": {
+            "values": [2, 3, 4],
+            "default": 3
+          },
+          "drawerSplit": {
+            "values": ["equal", "top-small"],
+            "default": "equal"
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "firin-alti",
+      "name": "Fırın altı",
+      "moduleType": "BASE",
+      "width": 0.6,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.6,
+            "max": 0.6
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "drawers": {
+            "values": [0, 1],
+            "default": 1
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"],
+        "slots": [
+          {
+            "key": "firin",
+            "kind": "OVEN_UNDER",
+            "acceptsCategorySlugs": ["firin"]
+          }
+        ]
+      }
+    },
+    {
+      "seedKey": "bulasik-makinesi-kapagi",
+      "name": "Bulaşık makinesi kapağı",
+      "moduleType": "BASE",
+      "width": 0.6,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.45,
+            "max": 0.6,
+            "step": 0.15,
+            "standard": [0.45, 0.6]
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {},
+        "finishKinds": ["frontFinish", "handle", "carcass"],
+        "slots": [
+          {
+            "key": "bulasik-makinesi",
+            "kind": "DISHWASHER",
+            "acceptsCategorySlugs": ["bulasik-makinesi"]
+          }
+        ]
+      }
+    },
+    {
+      "seedKey": "l-kose-alt",
+      "name": "L köşe alt",
+      "moduleType": "BASE_CORNER_L",
+      "width": 0.9,
+      "height": 0.86,
+      "depth": 0.9,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.9,
+            "max": 0.9
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.9,
+            "max": 0.9
+          }
+        },
+        "options": {},
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "kor-kose-alt",
+      "name": "Kör köşe alt",
+      "moduleType": "BASE_CORNER_BLIND",
+      "width": 1.0,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 1.0,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [1.0, 1.1, 1.2]
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "blindSide": {
+            "values": ["L", "R"],
+            "default": "L"
+          },
+          "hinge": {
+            "values": ["L", "R"],
+            "default": "L"
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "ust-dolap",
+      "name": "Üst dolap",
+      "moduleType": "WALL",
+      "width": 0.6,
+      "height": 0.72,
+      "depth": 0.35,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.3,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [0.3, 0.4, 0.45, 0.5, 0.6, 0.8, 0.9, 1.0, 1.2]
+          },
+          "height": {
+            "min": 0.36,
+            "max": 0.9,
+            "step": 0.18,
+            "standard": [0.36, 0.54, 0.72, 0.9]
+          },
+          "depth": {
+            "min": 0.35,
+            "max": 0.35
+          }
+        },
+        "options": {
+          "hinge": {
+            "values": ["L", "R"],
+            "default": "L"
+          },
+          "shelves": {
+            "values": [0, 1],
+            "default": 1
+          },
+          "glass": {
+            "values": [false, true],
+            "default": false
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "kose-ust",
+      "name": "Köşe üst",
+      "moduleType": "WALL_CORNER",
+      "width": 0.6,
+      "height": 0.72,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.6,
+            "max": 0.6
+          },
+          "height": {
+            "min": 0.72,
+            "max": 0.9,
+            "step": 0.18,
+            "standard": [0.72, 0.9]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {},
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "acik-raf",
+      "name": "Açık raf",
+      "moduleType": "WALL",
+      "width": 0.6,
+      "height": 0.36,
+      "depth": 0.35,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.3,
+            "max": 1.2,
+            "step": 0.01,
+            "standard": [0.3, 0.4, 0.45, 0.5, 0.6, 0.8, 0.9, 1.0, 1.2]
+          },
+          "height": {
+            "min": 0.36,
+            "max": 0.36
+          },
+          "depth": {
+            "min": 0.35,
+            "max": 0.35
+          }
+        },
+        "options": {
+          "doors": {
+            "values": [0],
+            "default": 0
+          },
+          "shelves": {
+            "values": [1],
+            "default": 1
+          }
+        },
+        "finishKinds": ["carcass"]
+      }
+    },
+    {
+      "seedKey": "ust-dolgu",
+      "name": "Üst dolgu",
+      "moduleType": "WALL",
+      "width": 0.05,
+      "height": 0.72,
+      "depth": 0.35,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.03,
+            "max": 0.15,
+            "step": 0.01,
+            "standard": [0.05, 0.1, 0.15]
+          },
+          "height": {
+            "min": 0.36,
+            "max": 0.9,
+            "step": 0.01,
+            "standard": [0.36, 0.54, 0.72, 0.9]
+          },
+          "depth": {
+            "min": 0.35,
+            "max": 0.35
+          }
+        },
+        "options": {
+          "doors": {
+            "values": [0],
+            "default": 0
+          },
+          "panelOnly": {
+            "values": [true],
+            "default": true
+          }
+        },
+        "finishKinds": ["frontFinish", "carcass"]
+      }
+    },
+    {
+      "seedKey": "boy-dolap",
+      "name": "Boy dolap",
+      "moduleType": "TALL",
+      "width": 0.6,
+      "height": 2.2,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.4,
+            "max": 0.6,
+            "step": 0.01,
+            "standard": [0.4, 0.45, 0.5, 0.6]
+          },
+          "height": {
+            "min": 2.1,
+            "max": 2.3,
+            "step": 0.1,
+            "standard": [2.1, 2.2, 2.3]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "hinge": {
+            "values": ["L", "R"],
+            "default": "L"
+          },
+          "shelves": {
+            "values": [3, 4, 5],
+            "default": 4
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"]
+      }
+    },
+    {
+      "seedKey": "firin-boy",
+      "name": "Fırın boy",
+      "moduleType": "TALL_APPLIANCE",
+      "width": 0.6,
+      "height": 2.2,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.6,
+            "max": 0.6
+          },
+          "height": {
+            "min": 2.1,
+            "max": 2.3,
+            "step": 0.1,
+            "standard": [2.1, 2.2, 2.3]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "drawers": {
+            "values": [1, 2],
+            "default": 2
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"],
+        "slots": [
+          {
+            "key": "firin",
+            "kind": "OVEN_TALL",
+            "acceptsCategorySlugs": ["firin"]
+          }
+        ]
+      }
+    },
+    {
+      "seedKey": "buzdolabi-boy",
+      "name": "Buzdolabı boy",
+      "moduleType": "TALL_APPLIANCE",
+      "width": 0.6,
+      "height": 2.2,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.6,
+            "max": 0.6
+          },
+          "height": {
+            "min": 2.1,
+            "max": 2.3,
+            "step": 0.1,
+            "standard": [2.1, 2.2, 2.3]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {
+          "fridgeSplit": {
+            "min": 700,
+            "max": 1000,
+            "step": 10,
+            "default": 820
+          }
+        },
+        "finishKinds": ["frontFinish", "handle", "carcass"],
+        "slots": [
+          {
+            "key": "buzdolabi",
+            "kind": "FRIDGE_INT",
+            "acceptsCategorySlugs": ["buzdolabi"]
+          }
+        ]
+      }
+    },
+    {
+      "seedKey": "alt-dolgu",
+      "name": "Alt dolgu",
+      "moduleType": "FILLER",
+      "width": 0.05,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.03,
+            "max": 0.15,
+            "step": 0.01,
+            "standard": [0.05, 0.1, 0.15]
+          },
+          "height": {
+            "min": 0.86,
+            "max": 0.86
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {},
+        "finishKinds": ["frontFinish", "carcass"]
+      }
+    },
+    {
+      "seedKey": "yan-panel",
+      "name": "Yan panel",
+      "moduleType": "END_PANEL",
+      "width": 0.018,
+      "height": 0.86,
+      "depth": 0.6,
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.018,
+            "max": 0.018
+          },
+          "height": {
+            "min": 0.86,
+            "max": 2.3,
+            "step": 0.01,
+            "standard": [0.86, 2.1, 2.2, 2.3]
+          },
+          "depth": {
+            "min": 0.6,
+            "max": 0.6
+          }
+        },
+        "options": {},
+        "finishKinds": ["carcass"]
+      }
+    }
+  ]
+}

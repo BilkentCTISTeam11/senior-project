@@ -1,0 +1,138 @@
+/**
+ * CV3-02a — carcass constants: the line carcass defaults (six keys, metres), the engine's own constants, the module
+ * envelope rules (§3) and the cabinet material keys (§7). Pure; no three.js.
+ */
+import { ConfigLineCarcassDefaultsSchema, type ConfigLineCarcassDefaults } from '@keyif/scene-schema';
+
+/** A line's carcass defaults with every key present (CV3-02 §4), in metres. */
+export interface LineCarcass {
+  panelT: number;
+  backT: number;
+  plinthH: number;
+  worktopT: number;
+  toeRecess: number;
+  wallUnitBottom: number;
+}
+
+/** The six carcass keys a line must carry before it leaves DRAFT (CV3-02 §4, §8). */
+export const LINE_CARCASS_KEYS = ['panelT', 'backT', 'plinthH', 'worktopT', 'toeRecess', 'wallUnitBottom'] as const satisfies readonly (keyof LineCarcass)[];
+
+/**
+ * The engine's values for a key a DRAFT line has not set yet. A line that left DRAFT carries all six keys and they are
+ * frozen (CV3-02 §8), so these never re-shape a published line; golden snapshots pin them.
+ */
+export const CARCASS_DEFAULTS: Readonly<LineCarcass> = {
+  panelT: 0.018,
+  backT: 0.008,
+  plinthH: 0.1,
+  worktopT: 0.04,
+  toeRecess: 0.05,
+  wallUnitBottom: 1.45,
+};
+
+/** The keys of the six a stored carcass object lacks (empty when complete). */
+export function missingCarcassKeys(defaults: ConfigLineCarcassDefaults): (keyof LineCarcass)[] {
+  return LINE_CARCASS_KEYS.filter((key) => defaults[key] === undefined);
+}
+
+/**
+ * A line's carcass with every key: the stored values, gaps filled from `CARCASS_DEFAULTS`. A stored object that does
+ * not parse (never written by the admin API) reads as the defaults, so a renderer or a check never sees a partial one.
+ */
+export function lineCarcassOf(raw: unknown): LineCarcass {
+  const parsed = ConfigLineCarcassDefaultsSchema.safeParse(raw ?? {});
+  return { ...CARCASS_DEFAULTS, ...(parsed.success ? parsed.data : {}) };
+}
+
+/**
+ * §3: a kitchen run's plinth height is the line's `plinthH`. 03 validates `KitchenRun.plinth.height` against this and
+ * treats the field as the line's value for runs of that line; 02a only records the rule.
+ */
+export const runPlinthHeightOf = (line: LineCarcass): number => line.plinthH;
+
+// ───────────────────────────── engine constants (metres) ─────────────────────────────
+
+/** Front (door, drawer front, filler strip) thickness. */
+export const FRONT_T = 0.018;
+/** Gap between the carcass front and the back of the fronts. */
+export const FRONT_GAP = 0.002;
+/** Gap around and between fronts. */
+export const EDGE_GAP = 0.0015;
+/** Bar handle: length × width × projection. */
+export const HANDLE_BAR = { length: 0.128, width: 0.012, projection: 0.03 } as const;
+/** Knob handle: a cube of this side. */
+export const HANDLE_KNOB = 0.03;
+/** How far a handle stands proud of the envelope front at most (hardware, outside the envelope). */
+export const HANDLE_OVERHANG_MAX = 0.035;
+/** Handle inset from the front's edge. */
+export const HANDLE_INSET = 0.04;
+/** Gola: the recessed rail height; fronts below it are this much lower. */
+export const GOLA_H = 0.03;
+/** Depth of a base unit's top rails. */
+export const RAIL_W = 0.1;
+/** Shelves stand back from the carcass front. */
+export const SHELF_SETBACK = 0.02;
+/** Glass door frame width and pane thickness. */
+export const GLASS_FRAME_W = 0.06;
+export const GLASS_T = 0.004;
+
+/** Envelope depth of each leg of a corner module (base and wall), as the straight modules of the line. */
+export const BASE_LEG_DEPTH = 0.6;
+export const WALL_LEG_DEPTH = 0.35;
+
+/** Built-in oven niche height (BASE + OVEN_UNDER, TALL_APPLIANCE + OVEN_TALL) and its minimum clear width. */
+export const OVEN_NICHE_H = 0.595;
+export const APPLIANCE_NICHE_MIN_W = 0.56;
+/** TALL_APPLIANCE + OVEN_TALL: carcass height below the oven shelf (the base carcass height of the line family). */
+export const TALL_OVEN_BELOW = 0.72;
+/** Integrated fridge niche height (TALL_APPLIANCE + FRIDGE_INT). */
+export const FRIDGE_NICHE_H = 1.78;
+/** Default fridge front split from the floor, mm (`fridgeSplit` when undeclared). */
+export const FRIDGE_SPLIT_DEFAULT_MM = 820;
+/** Integrated dishwasher niche minimum (BASE + DISHWASHER): width, height under the worktop. */
+export const DISHWASHER_NICHE_MIN = { width: 0.45, height: 0.815 } as const;
+
+/** Blind corner: the blind part's width range; the door takes the rest. */
+export const BLIND_PART = { min: 0.55, max: 0.6 } as const;
+/** BASE_DRAWER `drawerSplit: 'top-small'`: the top drawer's pitch. */
+export const TOP_SMALL_DRAWER_PITCH = 0.14;
+
+/** Feasibility limits (CV3-02 §5). */
+export const DOOR_LEAF = { min: 0.25, max: 0.6 } as const;
+export const FRONT_MIN_H = 0.1;
+export const SHELF_PITCH_MIN = 0.12;
+/** One door up to this width when `doors` is not declared; two beyond it. */
+export const AUTO_SINGLE_DOOR_MAX = 0.6;
+
+/**
+ * A floor FILLER or END_PANEL taller than this is a tall-run part (no worktop zone); at or below it, a base-run part
+ * whose top `worktopT` is the reserved worktop zone (§3).
+ */
+export const FLOOR_TALL_MIN_HEIGHT = 1.2;
+
+// ───────────────────────────── materials (§7) ─────────────────────────────
+
+export type MaterialSlot = 'carcass' | 'front' | 'handle' | 'glass';
+export const MATERIAL_SLOTS: readonly MaterialSlot[] = ['carcass', 'front', 'handle', 'glass'];
+
+/**
+ * The renderer material keys (CV3-02 §7). Line option entries name one in `materialKey`; `glass.clear` is selected by
+ * the `glass` option for GLASS_PANE parts and is never a front choice.
+ */
+export const CABINET_MATERIAL_KEYS = {
+  front: ['front.white-matt', 'front.white-gloss', 'front.grey-light', 'front.anthracite-matt', 'front.oak-light', 'front.walnut'],
+  carcass: ['carcass.white', 'carcass.anthracite', 'carcass.oak-light'],
+  handle: ['handle.bar-steel', 'handle.bar-black', 'handle.knob-steel', 'handle.gola'],
+  glass: ['glass.clear'],
+} as const satisfies Record<MaterialSlot, readonly string[]>;
+export type CabinetMaterialKey = (typeof CABINET_MATERIAL_KEYS)[MaterialSlot][number];
+
+/** Handle geometry: a bar, a knob, or gola (no handle part; a recessed rail on the carcass). */
+export type HandleStyle = 'bar' | 'knob' | 'gola';
+
+/** The handle geometry of a handle material key; anything else (or none) draws a bar. */
+export function handleStyleOf(materialKey: string | undefined): HandleStyle {
+  if (materialKey === 'handle.gola') return 'gola';
+  if (materialKey?.startsWith('handle.knob-')) return 'knob';
+  return 'bar';
+}
