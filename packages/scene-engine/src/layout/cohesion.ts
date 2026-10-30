@@ -53,9 +53,12 @@ export function convexIntersectionArea(subject: readonly Vec2[], clip: readonly 
 }
 
 export interface GroupCohesion {
+  /** Groups with at least one judged predicate. */
   groups: number;
   predicates: number;
   satisfied: number;
+  /** Spec 6.1 `groupCohesion`: the mean over those groups of each group's share of satisfied predicates; null without one. */
+  meanShare: number | null;
 }
 
 /**
@@ -95,8 +98,8 @@ export function groupCohesion(
     return area > 0 ? convexIntersectionArea(c, corners(rug)) / area : 0;
   };
   let predicates = 0,
-    satisfied = 0,
-    counted = 0;
+    satisfied = 0;
+  const shares: number[] = [];
   const judge = (ok: boolean) => {
     predicates++;
     if (ok) satisfied++;
@@ -104,7 +107,8 @@ export function groupCohesion(
   for (const group of groups) {
     const anchor = byId.get(group.anchor);
     if (!anchor || !products.get(anchor.productId)) continue;
-    const before = predicates;
+    const before = predicates,
+      satisfiedBefore = satisfied;
     const members = group.members.flatMap((m) => {
       const item = byId.get(m.id);
       return item && products.get(item.productId) ? [{ ...m, item }] : [];
@@ -192,7 +196,12 @@ export function groupCohesion(
         );
       }
     }
-    if (predicates > before) counted++;
+    if (predicates > before) shares.push((satisfied - satisfiedBefore) / (predicates - before));
   }
-  return { groups: counted, predicates, satisfied };
+  return {
+    groups: shares.length,
+    predicates,
+    satisfied,
+    meanShare: shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : null,
+  };
 }

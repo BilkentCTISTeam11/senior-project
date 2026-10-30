@@ -261,6 +261,33 @@ export function candidateScore(
   ];
 }
 
+/**
+ * AI-07 E9c transaction pose vector (architect re-read, required change 4): per-item keys (`hard`, `violation`, `intrusion`,
+ * `windowFront`, `residual`) summed over the anchor and its placed soft members; the count of members the pose could not place
+ * right after `violation`, so no soft preference ever sheds a member; scene-level keys (`comfort`) once, from the anchor's score
+ * on the same trial scene; then the anchor's `facing`, `clearance` and sample:
+ * `[hard, Σviolation, missed, Σintrusion, ΣwindowFront, comfort, Σresidual, facing, clearance, sample]`.
+ */
+export function transactionScore(
+  anchor: readonly number[],
+  members: readonly (readonly number[])[],
+  missed: number,
+): number[] {
+  const sum = (k: number) => members.reduce((n, m) => n + m[k]!, anchor[k]!);
+  return [
+    sum(0),
+    sum(1),
+    missed,
+    sum(2),
+    sum(3),
+    anchor[4]!,
+    sum(5),
+    anchor[6]!,
+    anchor[7]!,
+    anchor[8]!,
+  ];
+}
+
 export function compareScores(a: readonly number[], b: readonly number[]): number {
   for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-9) return a[i]! - b[i]!;
   return 0;

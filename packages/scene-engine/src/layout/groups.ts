@@ -60,6 +60,8 @@ interface Described {
   area: number;
   isSeat: boolean;
   isRug: boolean;
+  /** The kind-table rug (`hali`, spec 3.1): only it takes a group's rug slot without an edge (review finding 2). */
+  isKindRug: boolean;
   isFocal: boolean;
 }
 
@@ -121,6 +123,7 @@ export function detectGroups(
         kinds.includes('solidSeat') ||
         (entity.anchor === 'FLOOR' && productKind(dims, 'FLOOR') === 'chair'),
       isRug: entity.anchor === 'FLOOR' && productKind(dims, 'FLOOR') === 'rug',
+      isKindRug: entity.anchor === 'FLOOR' && kinds.includes('rug'),
       isFocal: kinds.includes('focal'),
     });
   }
@@ -170,26 +173,30 @@ export function detectGroups(
   };
   const free = all.filter((d) => !anchorIds.has(d.entity.id));
   // 1. Edges to an anchor, then edges to a member (repeated until nothing joins).
-  for (let pass = 0, changed = true; changed; pass++) {
-    changed = false;
-    // Pass 0: direct edges to an anchor only; later passes: edges to members joined in an earlier pass.
-    const joined = new Map(groupOfMember);
-    for (const d of free) {
-      if (groupOfMember.has(d.entity.id)) continue;
-      const linked = neighbours(d.entity.id);
-      const candidates = groups.filter(
-        (g) =>
-          (pass === 0
-            ? linked.includes(g.anchor.entity.id)
-            : linked.some((id) => joined.get(id) === g)) && roleIn(g.type, d, false) !== undefined,
-      );
-      const group = candidates[0];
-      if (!group) continue;
-      join(group, d, roleIn(group.type, d, false)!, true);
-      changed = true;
+  const edgePasses = (firstPass: number) => {
+    for (let pass = firstPass, changed = true; changed; pass++) {
+      changed = false;
+      // Pass 0: direct edges to an anchor only; later passes: edges to members joined in an earlier pass.
+      const joined = new Map(groupOfMember);
+      for (const d of free) {
+        if (groupOfMember.has(d.entity.id)) continue;
+        const linked = neighbours(d.entity.id);
+        const candidates = groups.filter(
+          (g) =>
+            (pass === 0
+              ? linked.includes(g.anchor.entity.id)
+              : linked.some((id) => joined.get(id) === g)) &&
+            roleIn(g.type, d, false) !== undefined,
+        );
+        const group = candidates[0];
+        if (!group) continue;
+        join(group, d, roleIn(group.type, d, false)!, true);
+        changed = true;
+      }
+      if (pass === 0) changed = true;
     }
-    if (pass === 0) changed = true;
-  }
+  };
+  edgePasses(0);
   // 2. The kind tables, with capacities, for items without an edge.
   const count = (group: (typeof groups)[number], role: GroupRole) =>
     membersOf.get(group.anchor.entity.id)!.filter((m) => m.role === role).length;
@@ -222,6 +229,7 @@ export function detectGroups(
       return (
         role !== undefined &&
         KIND_ROLES[g.type].includes(role) &&
+        (role !== 'rug' || d.isKindRug) &&
         count(g, role) < capacity(g, role)
       );
     });
@@ -236,9 +244,17 @@ export function detectGroups(
         // Above the coffee table of a seating group: only a group that has one.
         ...options.filter((g) => g.type === 'seating' && count(g, 'coffee') > 0),
       ];
+    // A group that already holds an item this one has an edge to comes first (review finding 3: a rug `under` a coffee table
+    // that joined by the kind tables follows it).
+    const linked = neighbours(d.entity.id);
+    const near = (g: (typeof groups)[number]) =>
+      linked.includes(g.anchor.entity.id) || linked.some((id) => groupOfMember.get(id) === g);
+    options = [...options.filter(near), ...options.filter((g) => !near(g))];
     const group = options[0];
     if (group) join(group, d, roleIn(group.type, d, false)!, false);
   }
+  // 3. Edges to members that joined by the kind tables, for items still without a group.
+  edgePasses(1);
   return groups.map((g) => ({
     type: g.type,
     anchor: g.anchor.entity.id,

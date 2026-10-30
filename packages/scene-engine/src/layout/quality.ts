@@ -63,16 +63,28 @@ export interface LayoutQuality {
   orientationErrorsDefault: number;
   /** Placed non-rug FLOOR items with a relation edge to another non-rug FLOOR item in the scene. */
   relatedItems: number;
-  /** Mean edge gap (m) from each of them to the nearest such item; null when there is none. */
+  /**
+   * Mean edge gap (m) from each of them to the nearest such item; null when there is none. Report only since E9c: it rewards a
+   * coffee table pushed against its sofa over the 0.45 m of spec 3.2 (architect re-read 5).
+   */
   nearestRelatedGapM: number | null;
+  /**
+   * AI-07 E9c gate metric (architect re-read 5): mean over the same items of `max(0, nearest related gap - 0.6 m)` (the
+   * `floatingRatio` threshold, no kind table, S12): how far related items float away from each other. Null without one.
+   */
+  relatedExcessGapM: number | null;
+  /** Share of those items whose nearest related gap exceeds 0.6 m; null without one. */
+  relatedFarShare: number | null;
   /** Widest of 0.9/0.8/0.7/0.6 m that keeps every opening reachable; 0 when even 0.6 m does not. */
   walkwayWidthM: number;
   densityRatio: number;
   /** Non-rug FLOOR furniture taller than the sill within 0.4 m of a window span (window treatments and wall decor never count). */
   windowFrontItems: number;
   /**
-   * AI-07 E9c (spec 6.1): share of satisfied functional-group predicates over every group of the final scene (`cohesion.ts`);
-   * null without a judged predicate. Diagnostic only (S12): the solver's group rules use the same tables.
+   * AI-07 E9c (spec 6.1): mean over the groups of the final scene of each group's share of satisfied predicates (`cohesion.ts`;
+   * a six-chair dining group weighs as much as a bed group); null without a judged predicate. `groupPredicates`/`groupSatisfied`
+   * are the pooled counts. Diagnostic only (S12): the solver's group rules use the same tables, groups are detected over placed
+   * items (a failed sofa makes the largest armchair the metric's anchor) and an unplaced member drops its own predicate.
    */
   groupCohesion: number | null;
   groupPredicates: number;
@@ -310,10 +322,16 @@ export function layoutQuality(
     orientationErrorsDefault: errors - namedErrors,
     relatedItems: gaps.length,
     nearestRelatedGapM: gaps.length ? r4(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null,
+    relatedExcessGapM: gaps.length
+      ? r4(gaps.reduce((a, g) => a + Math.max(0, g - QUALITY_LIMITS.relatedGapM), 0) / gaps.length)
+      : null,
+    relatedFarShare: gaps.length
+      ? r4(gaps.filter((g) => g > QUALITY_LIMITS.relatedGapM + 1e-9).length / gaps.length)
+      : null,
     walkwayWidthM,
     densityRatio: r4(layoutDensity(room, scene, products)),
     windowFrontItems,
-    groupCohesion: cohesion.predicates ? r4(cohesion.satisfied / cohesion.predicates) : null,
+    groupCohesion: cohesion.meanShare === null ? null : r4(cohesion.meanShare),
     groupPredicates: cohesion.predicates,
     groupSatisfied: cohesion.satisfied,
   };

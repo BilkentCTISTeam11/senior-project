@@ -10,6 +10,72 @@ the dist of `AI-07-E9b-replay.md`), with every arm scored by the working-tree `l
 back-computed for E8 and E9b, S1). Solve times: the faster of two solves on this machine; the E8 column is the capture
 pipeline's time (E8 on this machine, from the E9b report: core p95 43 ms, hard p95 111 ms).
 
+## Review fixes (revision 2, after `AI-07-E9c-review.md` and the architect re-read of E9c)
+
+This section supersedes the numbers further down, which are the first revision (`0a60510e`, dist `3957754c`). Gate over
+`e9c0-*` twice (exit 0, identical apart from timings, dist sha256 `25862aefe94e2905`) and over `e9b-*` (exit 0).
+
+What changed:
+- **Finding 1 (major), zones.** A member whose model zone does not overlap its anchor's model zone gets no group default
+  (overlapping zones, e.g. a coffee-table zone inside the living zone, keep it). A group position outside the member's zone
+  goes straight to the zone's own sample grid, and `select` looks at up to 4 x 8 admissible candidates while all of them miss
+  the zone. Replay (`e9c0-*`): 128 group-default members, 119 with a model zone, **107 take the `zoneCentreYields` path, 0 end
+  outside their zone** (before: 14); on `e9b-*`: 124 / 123 / 95 / 0. Unit tests for both repros (`centeredOn` and `zone`-only)
+  and for an anchor without a zone.
+- **Findings 2, 3.** Only a `hali` takes a rug slot by the kind tables; a kind-table step prefers a group that already holds an
+  edge neighbour, and member edges are followed once more after it.
+- **Finding 5 / S-E9c-1 / S-E9c-2.** Comments and spec say "admits no intact pose (no violation, a default wall included)";
+  the per-pose budget check and the kept `facing` are documented.
+- **Finding 6.** The tautology is replaced by a test: a bare nightstand of a failed bed is placed, its default `beside` never a
+  dependency. **Architect 1:** spec 3.4, E9c.2 and the R5 row describe the built design; test: armchair anchor facing its coffee
+  table resolves its mutual order edges deterministically.
+- **Finding 7.** `groupCohesion` is now the mean of per-group shares (spec 6.1); pooled counts stay as `groupPredicates`/
+  `groupSatisfied`. The values below are therefore not directly comparable with the first revision (E8 0.464 -> 0.470).
+- **Finding 8, architect 2, 6.** Spec text: detection tie-break, ring ends first, `zoneCentreYields` recorded as owner
+  decision 7 (open) with the E9f prompt lever as the durable fix, group-aware E9e drop ranking noted (no E9e code).
+- **Architect 3.** Released soft members get their per-item allowance back (cheap; at most 64 checks were charged anyway).
+- **Architect 4.** Transaction vector `[hard, Σviolation, missed, Σintrusion, ΣwindowFront, comfort, Σresidual, facing, clearance,
+  sample]`, with `comfort` once per pose (`transactionScore`, unit-tested: a member with a soft cost is kept, not shed).
+- **Architect 5.** New gate metrics `relatedExcessGapM` and `relatedFarShare` (spec 6.1/6.2); `nearestRelatedGapM` report-only.
+- **Owner decision 5.** Narrowed rule behind `reseatBesideChains` (default still **off**): no bar stools (`tabure`,
+  `bar-taburesi`), and only chains whose `beside` links, seat to seat, reach the table. 377 seats (e9c0) / 397 (e9b) would be
+  re-seated when on.
+
+### E8 -> E9b -> E9c (revision 2), switch off (shipped) and on
+
+| metric (mean per input) | E8 | E9b | E9c off | E9c on |
+| --- | --- | --- | --- | --- |
+| groupCohesion, core / hard / all | 0.503 / 0.321 / 0.470 | 0.693 / 0.474 / 0.653 | 0.761 / 0.603 / **0.732** | 0.838 / 0.724 / 0.818 |
+| groupCohesion, train / validation | 0.556 / 0.393 | 0.736 / 0.604 | 0.796 / 0.688 | 0.870 / 0.773 |
+| relatedExcessGapM, core / hard / all | 0.170 / 0.292 / 0.191 | 0.188 / 0.224 / 0.194 | 0.182 / 0.217 / **0.188** | 0.187 / 0.213 / 0.191 |
+| relatedFarShare, all | 0.162 | 0.139 | **0.135** | 0.146 |
+| nearestRelatedGapM, all (report only) | 0.381 | 0.361 | 0.385 | 0.397 |
+| floatingRatio, core / hard / all | 0.036 / 0.093 / 0.047 | 0.023 / 0.071 / 0.032 | 0.023 / 0.063 / 0.031 | 0.022 / 0.062 / 0.030 |
+| orientationErrorsDefault / Named, all | 0 / 0.527 | 0 / 0.167 | 0 / 0.165 | |
+| placed, all | 2992 | 2995 | 2994 | 2994 |
+| NO_FIT / SEARCH_LIMIT / WALKWAY_BLOCKED, all | 47 / 0 / 63 | 32 / 0 / 70 | 32 / 0 / 71 | 32 / 0 / 71 |
+| curtain unplaced, all | 28 | 15 | 15 | |
+| solve ms p95 / max, all | 155 / 470 | 49 / 191 | 45 / 175 | 41 / 103 |
+
+On the E9b captures (`e9b-*`, 494 inputs, baseline = E9b capture), switch off: groupCohesion 0.653 -> 0.737, relatedExcessGapM
+0.199 -> 0.188, relatedFarShare 0.152 -> 0.143, floatingRatio 0.039 -> 0.036, placed 2969 -> 2966, deterministic 494/494,
+regressed 0. Input-order independence: 497/497 (requests and relations shuffled, two seeds).
+
+### Acceptance (revision 2)
+
+| criterion | result |
+| --- | --- |
+| deterministic, validator ok and reachable | met: 497/497 and 494/494, two replays identical, regressed 0 |
+| groupCohesion up >= 0.15 absolute | met: +0.262 paired against E8 (0.470 -> 0.732); +0.079 against E9b |
+| relatedExcessGapM down against E8, not up against E9b beyond S2 | **borderline**: mean 0.191 -> 0.188 against E8 but the paired delta over the 443 shared inputs is +0.0002 (flat); against E9b 0.194 -> 0.188 (down; on `e9b-*` paired -0.011). `relatedFarShare` falls clearly: 16.2% -> 13.5% (paired -0.0185). The zone fix costs part of the first revision's gain (the reviewer back-computed 0.183 then): members now stay in their own zone, away from a partner in another zone |
+| explicit zone wins | met: 0 group-default members outside their model zone |
+| placed, NO_FIT, SEARCH_LIMIT, curtains, time | met: 2994 vs 2992; 32 vs 47; 0; 15 vs 28; p95 45 ms, max 175 ms |
+| floatingRatio | 0.047 -> 0.031 (E9b 0.032); the hard suite gives back part of the first revision's gain (0.052 -> 0.063), the cost of the zone fix |
+| switch on (decision 5) | cohesion 0.818, placed and unplaced unchanged; relatedExcessGapM 0.188 -> 0.191 and relatedFarShare 13.5% -> 14.6% (not analysed further); not shipped |
+
+The sections below are the first revision, kept for the record. Its statement that remaining zone conflicts are resolved "the
+zone wins" was not true in 14 cases (review finding 1); it is now.
+
 ## What E9c changed
 
 - **`layout/groups.ts` (new): detection (E9c.1).** Anchors: every sofa (else the largest armchair), dining/meeting table, bed,

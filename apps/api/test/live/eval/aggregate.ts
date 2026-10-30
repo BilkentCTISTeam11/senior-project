@@ -153,7 +153,7 @@ export interface Aggregates {
  * E9b adds the default/named split of `orientationErrors`, E9c `groupCohesion` (cells captured before them lack the fields and are
  * skipped; the replay back-computes both arms with the current code, S1).
  */
-export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'orientationErrorsDefault', 'orientationErrorsNamed', 'nearestRelatedGapM', 'walkwayWidthM', 'densityRatio', 'windowFrontItems', 'groupCohesion'] as const;
+export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'orientationErrorsDefault', 'orientationErrorsNamed', 'nearestRelatedGapM', 'relatedExcessGapM', 'relatedFarShare', 'walkwayWidthM', 'densityRatio', 'windowFrontItems', 'groupCohesion'] as const;
 export type LayoutMetric = (typeof LAYOUT_METRICS)[number];
 
 export interface LayoutAggregates {

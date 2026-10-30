@@ -145,12 +145,16 @@ function* floorSamples(
   preferred: Vec2,
   zone?: readonly Vec2[],
   extra: readonly Vec2[] = [],
+  zoneFirst = false,
 ): Generator<Vec2> {
   yield preferred;
   // AI-07 E9b.4: the other kind-pair positions (seats around a table) before the neighbourhood of the first one.
   yield* extra;
+  // AI-07 E9c (review finding 1): a group position outside the item's model zone goes straight to the zone's own grid (around
+  // the group position), so the explicit zone is scored before the admissible-alternatives bound stops the search.
+  const skipNeighbourhood = zoneFirst && zone !== undefined && !pointInPolygon(preferred, zone);
   // Nearby offsets matter for rugs and aesthetic relations when their exact centre is obstructed.
-  for (const d of [0.15, 0.25, 0.5]) {
+  for (const d of skipNeighbourhood ? [] : [0.15, 0.25, 0.5]) {
     for (const [dx, dz] of [
       [-d, 0],
       [d, 0],
@@ -586,7 +590,15 @@ function* generate(
     : [];
   const visited: Vec2[] = [];
   for (const pass of [0, 1]) {
-    for (const point of pass === 0 ? floorSamples(polygon, preferred, zone, pairPoints) : visited) {
+    for (const point of pass === 0
+      ? floorSamples(
+          polygon,
+          preferred,
+          zone,
+          pairPoints,
+          relation.groupDefault === true || relation.pair !== undefined,
+        )
+      : visited) {
       if (pass === 0) visited.push(point);
       const angles = pass === 0 ? [...relationAngles(point), 0, Math.PI / 2] : HALF_TURNS;
       for (const rotationY of angles) {

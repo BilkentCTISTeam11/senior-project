@@ -35,7 +35,14 @@ import {
   layoutRelationErrors,
   type LayoutRelationError,
 } from './relations';
-import { backToSomeWall, candidateScore, compareScores, facingAngle, lexical } from './scoring';
+import {
+  backToSomeWall,
+  candidateScore,
+  compareScores,
+  facingAngle,
+  lexical,
+  transactionScore,
+} from './scoring';
 import {
   LAYOUT_LIMITS,
   type LayoutInput,
@@ -64,6 +71,8 @@ const unsafeCodes = new Set([
 ]);
 /** Admissible candidates examined before the best one is taken (a perfect score stops sooner). */
 const ADMISSIBLE_ALTERNATIVES = 8;
+/** E9c: how many more admissible candidates a zone-bound group member may look at while all of them miss its zone. */
+const ZONE_SEARCH_FACTOR = 4;
 /** Issue codes meaning "the geometry has no room here" rather than a rule violation. */
 const SPACE_CODES = new Set([
   'ITEM_OVERLAP',
@@ -78,7 +87,7 @@ const SPACE_CODES = new Set([
  * Spec 3.3 `[hard, violation, intrusion, windowFront, comfort, residual, facing, clearance, sample]`: every key but the sample
  * index at zero leaves nothing to improve.
  */
-const isPerfect = (score: readonly number[]) => score.slice(0, 8).every((v) => Math.abs(v) < 1e-9);
+const isPerfect = (score: readonly number[]) => score.slice(0, -1).every((v) => Math.abs(v) < 1e-9);
 const issueKey = (i: ValidationResult['issues'][number]) =>
   JSON.stringify([i.code, [...i.itemIds].sort(lexical), i.details?.kind]);
 
@@ -751,6 +760,9 @@ export function solveLayout(input: LayoutInput): LayoutResult {
         const relation = relationMap.get(request.itemId)!;
         const run = layoutCandidates(input, base, request, relation, relations);
         const blockers = floorBlockersOf(base);
+        const zoneBound =
+          (relation.zone !== undefined || relation.centeredOn?.type === 'zone') &&
+          (relation.groupDefault === true || relation.pair !== undefined);
         let best: { scene: SceneDocument; score: number[] } | undefined;
         let validated = 0,
           ordinal = 0,
@@ -803,7 +815,18 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             // Candidates arrive best-first, and the sample index is the last tie-break, so a
             // perfect score cannot be beaten later. Otherwise stop after a bounded number of
             // admissible alternatives instead of validating the whole 512-candidate budget.
-            if (isPerfect(score) || ++good >= ADMISSIBLE_ALTERNATIVES) break;
+            // E9c (review finding 1): a group-positioned item with a model zone keeps looking (up to 4x) while every scored
+            // candidate is outside that zone, so the zone grid is reached and the explicit zone wins.
+            if (isPerfect(score)) break;
+            if (
+              ++good >= ADMISSIBLE_ALTERNATIVES &&
+              !(
+                zoneBound &&
+                best.score[1]! > 0 &&
+                good < ZONE_SEARCH_FACTOR * ADMISSIBLE_ALTERNATIVES
+              )
+            )
+              break;
           }
         }
         lastScore = best?.score;
@@ -893,7 +916,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             addsFloorObstacle(candidate.item) || placedSoft.length > 0,
           );
           if (!admissible(result)) continue;
-          const score = candidateScore(
+          const anchorScore = candidateScore(
             input,
             posed,
             candidate.item,
@@ -902,20 +925,18 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             result.validation,
             position,
           );
-          for (const id of placedSoft) {
-            const item = posed.items.find((i) => i.id === id)!;
-            const own = candidateScore(
+          const memberScores = placedSoft.map((id) =>
+            candidateScore(
               input,
               posed,
-              item,
+              posed.items.find((i) => i.id === id)!,
               relationMap.get(id)!,
               relations,
               result.validation,
               0,
-            );
-            for (let k = 0; k <= 5; k++) score[k]! += own[k]!;
-          }
-          score[5]! += missed;
+            ),
+          );
+          const score = transactionScore(anchorScore, memberScores, missed);
           if (!best || compareScores(score, best.score) < 0)
             best = { scene: posed, score, soft: placedSoft };
           if (isPerfect(score) || ++good >= ADMISSIBLE_ALTERNATIVES) break;
@@ -961,17 +982,20 @@ export function solveLayout(input: LayoutInput): LayoutResult {
           ? select(head, retained, LAYOUT_LIMITS.perItem, env)
           : poseLoop(env, [])?.scene;
       let accepted = attempt(envelope);
-      // The envelope is a preference only: a pose it admits that breaks a model relation (side-on to a named wall, outside a
-      // zone) is dropped for the normal search, which may find an intact pose without the envelope's room.
+      // The envelope is a preference only: a pose it admits that carries a `violation` (a model relation broken, side-on to a
+      // named wall or outside a zone, or a missed default wall) is dropped, so the envelope never outranks intent.
       if (accepted && envelope && (lastScore?.[1] ?? 0) > 0) accepted = undefined;
       let softPlaced: string[] = [];
       if (!accepted && envelope) {
-        // E9c.4: the envelope admits no anchor pose. Transaction over the anchor's poses with its soft members, within at most
-        // 25% of the remaining search budget (R7); members it does not place are released and solved alone later.
+        // E9c.4: the envelope admits no intact anchor pose (none without a `violation`, a default wall included). Transaction
+        // over the anchor's poses with its soft members, within at most 25% of the remaining search budget (R7), checked per
+        // pose (overshoot at most one pose; successive transactions each take 25% of what is left); members it does not
+        // place are released and solved alone later.
         const soft = softMembers();
         if (soft.length) {
           transactions++;
           const costBefore = cost;
+          const checksBefore = new Map(soft.map((m) => [m.itemId, checks.get(m.itemId) ?? 0]));
           const tx = poseLoop(undefined, soft, {
             cost: cost + GROUP_BUDGET_SHARE * Math.max(0, LAYOUT_LIMITS.cost - cost),
             total: total + GROUP_BUDGET_SHARE * Math.max(0, LAYOUT_LIMITS.total - total),
@@ -979,6 +1003,12 @@ export function solveLayout(input: LayoutInput): LayoutResult {
           transactionCost += cost - costBefore;
           accepted = tx?.scene;
           softPlaced = tx?.soft ?? [];
+          // A released member keeps its own search allowance (architect re-read 3): its trials stay charged to the global
+          // `cost`/`total` and to `transactionCost`. Today at most 8 poses x 8 candidates (64) are charged per member, far below
+          // `perItem`; the restore keeps that true if the constants grow.
+          for (const member of soft)
+            if (!softPlaced.includes(member.itemId))
+              checks.set(member.itemId, checksBefore.get(member.itemId)!);
         }
         if (!accepted) accepted = attempt(undefined);
       }

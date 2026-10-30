@@ -123,13 +123,22 @@ overwrite a model field, and are skipped when they would close a dependency cycl
 (`relations.ts:154-224`, e.g. `under` only for rugs). Each default carries an internal `source: 'default'` marker (not in any
 model schema) so the post-pass rule and `orientationErrors` know which items were default-placed.
 
-New internal relation fields (set by solver or server code only, like `onWindowAlign`, `relations.ts:44-48`; never in a model
-schema, so `stages.spec.ts` stays green; included in `dependenciesOf`/`itemReferences`): `frontOf: { itemId, gapM }` and
-`seatOf: { itemId }`.
+As built in E9c (architect re-read of E9c, required change 1; replaces the planned `frontOf`/`seatOf` operators): group
+positions are effective kind-pair rules (`pair`: `front`, `ring`, `seat`) plus default `beside` (nightstand) and `above`
+(pendant), with order-only `after`/`waits` edges. They live only in the per-solve effective map, never in `dependencies`, so they
+never yield `DEPENDENCY_*` and cannot close a dependency cycle; a failed target releases the waiter (the member is placed alone).
+Order cycles are broken by the mutual-pair pass (`after`) or by the round-without-progress rule (any order edge).
+
+Two group rules reinterpret a model field, each behind one constant in `GROUP_OPTIONS` (`effective.ts`): `reseatBesideChains`
+(decision 5, default off) and `zoneCentreYields` (decision 7, default on): a coffee table, armchair, seat or rug whose only
+positional field is `centeredOn` a zone keeps that zone as a `violation` constraint and takes its group position inside it. A
+member whose model zone does not overlap its anchor's model zone gets no group default (review finding 1), and a group position
+outside the member's zone is searched in the zone's own grid first, so the explicit zone wins.
 
 ## 4. Haiku schema and prompt
 
-No change in E9a-E9e. The rules interpret existing fields or fill empty ones, like E6c's code-placed items
+No change in E9a-E9e. (The long-term fix for `zoneCentreYields`, decision 7, is an E9f prompt lever: ask the model to use
+`zone`, not `centeredOn` a zone, for group members.) The rules interpret existing fields or fill empty ones, like E6c's code-placed items
 (`apps/api/src/ai/propose/code-placed.ts:8`). The schema stays within the measured limits (no `oneOf`, no
 `minimum`/`maximum`/`maxItems`, ≤ 16 union parameters, ≤ 10 optional properties, list cuts on the server). Prompt hashes and the
 brief cache stay valid. A prompt lever (E9f) is a separate later experiment, only if the replay shows that missing model
@@ -197,30 +206,36 @@ follow wall edits in the editor; side-on items are not carried today.
 ### E9c — Functional groups
 
 1. **Detection (new `layout/groups.ts`).** Groups seating, dining, bed, desk (anchors and members from 3.1). Membership comes
-   first from relation edges (`under`, `beside`, `facing`, `centeredOn item`, `above`, `frontOf`, `seatOf`); an item without an
-   edge joins the group whose anchor has the largest footprint among the compatible types; among anchors of one type, the
-   first by id (S3). An item is in at most one group.
-2. **Defaults (effective relations, 3.4)** for members without a usable relation: coffee table `frontOf` sofa (0.45 m); rug
-   `under` [sofa, coffee table] (or the bed); nightstand `beside` bed left, then right; tucking/solid seat of a dining table
-   `seatOf` table; desk seat `facing` desk (3.2 position); pendant `above` dining table, else coffee table.
+   first from relation edges (`under`, `beside`, `facing`, `centeredOn item`, `above`; either direction, then through members);
+   an item without an edge joins the compatible group whose anchor has the largest footprint across all compatible groups, then
+   the smaller anchor id (S3; as built, better than "first by id among one type", e.g. for two sofas), preferring a group that
+   already holds an item it has an edge to; only a `hali` takes a rug slot by the kind tables (other rugs need an edge). An item
+   is in at most one group.
+2. **Defaults (effective relations, 3.4)** for members without a positional field: coffee table 0.45 m in front of the sofa
+   (`pair front`); armchair/pouf around the coffee table (`pair ring`, ends first; the E9b `ring` for model-`facing` armchairs
+   takes the ends first too); rug in front of the sofa covering the coffee table and the sofa's front (or the bed's lower two
+   thirds); nightstand `beside` bed left, then right; dining/desk seat at a slot (`pair seat`, 3.2 position), facing the table;
+   pendant `above` dining table, else coffee table.
 3. **Placement, simple path first (S6).** The anchor is placed with its footprint inflated by the group envelope (sofa +
    0.45 m + coffee-table depth; bed + nightstand widths on both sides); the members then follow sequentially with their
    effective relations. The envelope is only a candidate filter for the anchor; members are validated normally.
-4. **Transaction fallback (R6, R7)**, used only when the envelope admits no anchor pose:
+4. **Transaction fallback (R6, R7)**, used only when the envelope admits no intact anchor pose (none without a `violation`, a
+   missed default wall included). Soft members are the members E9c positions (`groupDefault`):
    - Two member classes. *Bound* members are surface guests: indivisible, exactly today's behaviour (`solve.ts:497-508`,
      `:563-567`, `:701-704`). *Soft* members are E9c group members: releasable; a soft member's pre-failure (`UNKNOWN_PRODUCT`,
      `FIXED_ITEM`, `ANCHOR_NOT_ALLOWED`) never fails the anchor, and a soft member with an unmet external dependency is left out
      of the transaction (no readiness deadlock, `solve.ts:557-560`, `:756-761`).
-   - Pose vector: `[hard, Σviolation, Σintrusion, anchor residual + Σ soft-member residual, anchor facing, clearance, sample]`,
-     ties by anchor sample then member id.
+   - Pose vector (as built, architect re-read 4): `[hard, Σviolation, missed, Σintrusion, ΣwindowFront, comfort, Σresidual,
+     anchor facing, anchor clearance, sample]`; per-item keys summed over anchor and placed members, scene-level keys (`comfort`)
+     once, the count of members the pose could not place right after `violation`, so no soft preference sheds a member.
    - In the existing `good`/`ADMISSIBLE_ALTERNATIVES` loop (`solve.ts:669-721`) a pose counts as admissible when the anchor
-     and all bound members fit; soft members that do not fit in that pose add residual 1 each. After the loop, soft members
-     not placed in the chosen pose are released and solved alone afterwards.
+     and all bound members fit; soft members that do not fit in that pose count in `missed`. After the loop, soft members
+     not placed in the chosen pose are released (their per-item allowance restored) and solved alone afterwards.
    - Sub-budget: at most 25% of the remaining `cost` (`solve.ts:524-538`); when exhausted the best pose so far is taken and
      soft members are released. At most 8 soft members per transaction.
-5. **Dining seat slots.** `seatOf` candidates: slots on both long sides at 0.6 m pitch, then the ends for tables ≥ 1.6 m,
-   positions per 3.2 by `productKind`, alternating sides. A model `beside` chain among seats of one table maps to slots
-   (owner decision 5).
+5. **Dining seat slots.** Seat candidates: slots on both long sides at 0.6 m pitch, then the ends, positions per 3.2 by
+   `productKind`, alternating sides. A model `beside` chain maps to slots only with `reseatBesideChains` (owner decision 5,
+   default off) and only when its `beside` links, seat to seat, reach the table; bar stools (`tabure`, `bar-taburesi`) never.
 6. **Bed group.** Head to the wall (rule E9b.3), nightstands back-aligned at the head, rug under the lower two thirds. The bed
    stays flush to the wall (R9 option a: a stand-off by headboard depth, 0.07-0.08 m in the fixture, exceeds
    `WALL_CONTACT_BAND` 0.05 m, `wallReproject.ts:27`, and would separate bed and headboard on a wall edit). A separately
@@ -249,6 +264,10 @@ follow wall edits in the editor; side-on items are not carried today.
 2. **Cap from the corpus (R10).** After E9a, report `densityRatio` per room type against the judge's CRAMPED tags and against
    ordinary rooms (a 3 x 3.5 m bedroom with bed, two nightstands, wardrobe and desk is already ≈ 0.6). Propose a cap, possibly
    per room type, that drops instances in at most 2% of core cells **on the replay**, before any paid run. No value is preset.
+   **Group-aware ranking (architect re-read of E9c, 6):** detect groups at the drop point with `detectGroups(…, [])` (kind
+   tables only, no relations before A5); never drop an anchor while keeping its members; rank kind-table members (a second
+   armchair or pouf, a side table) before their anchor; if an anchor must go, drop its group-positioned members with it; count
+   tucked seats as in `densityRatio`; unit test in `pipeline.spec.ts`.
 3. **Drop point (R11):** right after `codeRelations`, where E6c drops curtains beyond capacity (`pipeline.ts:686-690`), so A5
    never sees the dropped instances and no relation can reference them. Rank: not `mustHave`, then slot priority, then later
    instances of a multi-count slot, then largest footprint, then id. Never a must-have, pinned or moved item.
@@ -265,8 +284,10 @@ follow wall edits in the editor; side-on items are not carried today.
 | --- | --- | --- |
 | `floatingRatio` | placed non-rug FLOOR items neither within 0.12 m of a wall/structure face nor within 0.6 m edge gap of an item they relate to or share a group with, over placed non-rug FLOOR items; free-standing kinds (3.1) with their group present are exempt | ↓ |
 | `orientationErrors` | wall-anchored (model or default) items > 10° off the wall normal | → 0 |
-| `nearestRelatedGapM` | mean edge gap from each item to the nearest item it has a relation edge with (no kind tables) | ↓ |
-| `groupCohesion` (E9c) | mean share of satisfied predicates: seating (focal within 30° of the sofa front and 1.5-3.5 m; coffee table 0.3-0.6 m gap; rug overlaps coffee table ≥ 80% and sofa ≥ 15%; armchairs ≤ 2.5 m from the coffee table, facing within 45°), dining (seat per 3.2 within 0.1 m, facing within 30°; pendant ≤ 0.3 m from table centre), bed (head to wall; nightstands ≤ 0.15 m from the side within 0.3 m of the head), desk (seat per 3.2 within 0.1 m, facing within 30°) | ↑ |
+| `nearestRelatedGapM` | mean edge gap from each item to the nearest item it has a relation edge with (no kind tables); report only since E9c (it rewards a coffee table pushed against its sofa over the 3.2 gap) | report |
+| `relatedExcessGapM` (E9c) | over the same items, mean of `max(0, nearest related gap − 0.6 m)` (the `floatingRatio` threshold, no kind table) | ↓ |
+| `relatedFarShare` (E9c) | share of those items whose nearest related gap exceeds 0.6 m | ↓ |
+| `groupCohesion` (E9c) | mean over a room's groups of each group's share of satisfied predicates (pooled counts reported as `groupPredicates`/`groupSatisfied`; groups detected over placed items, so a failed sofa makes the largest armchair the metric's anchor, and an unplaced member drops its own predicate; S12 caveat): seating (focal within 30° of the sofa front and 1.5-3.5 m; coffee table 0.3-0.6 m gap; rug overlaps coffee table ≥ 80% and sofa ≥ 15%; armchairs ≤ 2.5 m from the coffee table, facing within 45°), dining (seat per 3.2 within 0.1 m, facing within 30°; pendant ≤ 0.3 m from table centre), bed (head to wall; nightstands ≤ 0.15 m from the side within 0.3 m of the head), desk (seat per 3.2 within 0.1 m, facing within 30°) | ↑ |
 | `useZoneIntrusions` (E9d) | item pairs with use-zone overlap > 0.05 m² | ↓ |
 | `walkwayWidthM` | largest of 0.6/0.7/0.8/0.9 m keeping every opening reachable (`walkwayClearance`) | ↑ |
 | `densityRatio` | `layoutDensity` of the final scene | report |
@@ -279,7 +300,8 @@ follow wall edits in the editor; side-on items are not carried today.
 - E9a: byte-identical reproduction (5.E9a.6). Every later part: two replays byte-identical; validator `ok` and reachable on
   100% of results.
 - Target metric: E9b `orientationErrors` = 0, `floatingRatio` ↓ ≥ 30% relative, curtain unplaced not up; E9c `groupCohesion`
-  ↑ ≥ 0.15 absolute, `nearestRelatedGapM` ↓; E9d `useZoneIntrusions` ↓ ≥ 50%; E9e cap per 5.E9e.2.
+  ↑ ≥ 0.15 absolute, `relatedExcessGapM` ↓ against E8 and not up against E9b beyond the S2 tolerance (replaces
+  `nearestRelatedGapM` ↓, architect re-read 5); E9d `useZoneIntrusions` ↓ ≥ 50%; E9e cap per 5.E9e.2.
 - No regression elsewhere (S2): ratios and counts below 0.1 or 5 use absolute tolerances (± 0.02 ratio, ± 1 count per 100
   inputs); larger values ≤ 5% relative.
 - Placed count drops ≤ 2% of items (E9e drops reported separately); `NO_FIT` and `SEARCH_LIMIT` each not up by more than
@@ -348,8 +370,9 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 - More unplaced items: new keys are preferences, not gates (except E9e); placed-count and `NO_FIT`/`SEARCH_LIMIT` gates.
 - Budget starvation by groups: envelope path first, 25% sub-budget, 8-member cap, comfort raster only for admissible
   candidates and charged; cost/total reported per input.
-- Overriding the model: defaults fill only empty fields; `violation` ranks before every code preference; only seat chains of
-  one table are reinterpreted (decision 5).
+- Overriding the model: defaults fill only empty fields; `violation` ranks before every code preference; two rules
+  reinterpret a model field, each behind a constant: seat chains of one table (decision 5, off) and `centeredOn` a zone for
+  group members (decision 7, on).
 - Lexicographic surprises: 3.3 is the single vector; unit tests pin it; the replay lists items moved > 0.5 m for a manual look
   at 10 samples.
 - Metric circularity: cohesion is diagnostic; acceptance is the judge on identical inputs.
@@ -364,10 +387,14 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 3. **`ROOM_FULL` in `scoreAdj`**: count as a missed slot (proposed, no harness change) or as honest unplaced.
 4. **Spend**: corpus run (core with brief reuse ≈ $0.7, hard probes ≈ $0.3), three confirmations ≈ $1 each; Sonnet usage for
    one or two replay judge rounds (Haiku $0).
-5. **Dining seat slots**: code may seat chairs around the table even when Haiku chained them `beside` each other.
+5. **Dining seat slots**: code may seat chairs around the table even when Haiku chained them `beside` each other (narrowed rule
+   and replay numbers on/off in `AI-07-E9c-replay.md`).
 6. **Headboard with a bed**: (a) skip a separately requested `yatak-basligi` when a bed is placed (the fixture beds are
    0.95-1.16 m high and have one) with an honest new unplaced code, or (b) teach `reprojectWallItems` to carry an item standing
    flush against a carried item (web editor change, editor review), then stand the bed off by the headboard depth.
+7. **`zoneCentreYields`** (E9c, default on, still open): a group member whose only positional field is `centeredOn` a zone keeps
+   the zone but takes its group position in it (the main FLOATING/CRAMPED fix for coffee tables: 105 of 150 are zone-centred).
+   Off restores the literal centring; the durable fix is the E9f prompt lever.
 
 ## 11. Review resolution (`AI-07-E9-spec-review.md`, approve with required changes)
 
@@ -377,7 +404,7 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 | R2 wall default: effective relation, fallback, windows | effective relations before `dependencies`; restructured wall branch with free-floor fallback for defaults; `windowFront` key and window-last sampling; curtain reasons in replay | 3.3, 3.4, 5 E9b.3, 5 E9a.4 |
 | R3 explicit slugs | exact slug table; heuristic only for unlisted slugs, never seats/lamps; fixture-iterating test; `kose-kanepe` removed | 3.1, 7 |
 | R4 desk-seat distance vs validator kinds | offsets per `productKind`; `CHAIR_CATEGORIES` not extended | 3.1, 3.2 |
-| R5 missing operators | internal `frontOf`/`seatOf`, in `dependenciesOf`; defaults before the dependency map; cycle/relation-error guards | 3.4, 5 E9c.2 |
+| R5 missing operators | as built: effective `pair` rules plus default `beside`/`above` with order-only edges, never dependencies (no cycle by construction); defaults before the dependency map; relation-error guards | 3.4, 5 E9c.2 |
 | R6 transaction vs surface groups | bound vs soft members, pre-failure rule, pose vector, release rule in the `good` loop, deadlock rule | 5 E9c.4 |
 | R7 group budget | envelope path first; 25% sub-budget; cost/total reported; comfort raster charged | 5 E9c.3-4, 5 E9d.3, 6.2 |
 | R8 intrusion outranks relations | single vector with `violation` first | 3.3, 5 E9d.2 |

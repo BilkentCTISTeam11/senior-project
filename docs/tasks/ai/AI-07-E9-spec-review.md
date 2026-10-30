@@ -292,3 +292,170 @@ low risk after R1-R4. E9c depends on R5-R7. E9d depends on R8 and can be measure
 replay. Determinism and purity hold as long as every new table lives in `packages/scene-engine` and every tie-break ends in id
 order. The tests already planned (solve twice, compare `JSON.stringify`) cover this. `validateScene` and the web editor are
 unaffected provided R4 holds (no change to `CHAIR_CATEGORIES`) and the use zones and the 0.8 m tier stay solver-only.
+
+## Architect re-read (E9c)
+
+Re-read of the E9c group search and transaction as implemented in `0a60510e` (`packages/scene-engine/src/layout/{groups,
+effective,solve,scoring,candidates}.ts`), against R5-R7, spec 3.4 / 5 E9c / 6 and `AI-07-E9c-replay.md`. Read-only: no code,
+no replay, no paid call. Line references are to `0a60510e`.
+
+**Verdict: approve with required changes.** The deviation from spec 3.4 is sound and safer than the spec. The transaction
+meets R6 and R7. `zoneCentreYields` is acceptable only as a recorded, owner-visible reinterpretation. `nearestRelatedGapM ↓`
+is the wrong gate for E9c and should be replaced. Two vector details must be fixed before E9d, and one budget detail now.
+
+### Assessment
+
+**1. `pair` positions plus order-only edges instead of `frontOf`/`seatOf` dependencies (deviation from 3.4), against R5.**
+- *Cycles.* `dependencies` is still built from the model relations only (`solve.ts` `dependencies = new Map(relations.items…)`).
+  The group defaults (`groupDefaults`, `effective.ts`) add `pair`, `beside` (nightstand), `above` (pendant) and `after`/`waits`
+  only to the effective map. They therefore cannot create `DEPENDENCY_CYCLE` or `DEPENDENCY_UNPLACED`. R5 asked for a guard
+  that skips a default which would close a cycle; that guard is now unnecessary. An order-only 2-cycle on `after`, for example
+  an armchair anchor (no sofa) facing its coffee table while the coffee table's default waits for the anchor, is broken by the
+  existing mutual-pair pass. That pass runs after `groupDefaults`. Any other order cycle, including one through `waits`, which
+  that pass does not inspect, is released by the "round without progress ignores order edges" rule. Liveness holds in every
+  case.
+- *Failure release.* If the anchor fails, `failures.has(anchor)` releases the member's order edge. `pairGeometry` then finds no
+  target, and `relationPoint` falls back to the zone, or else the room centre. The member is placed alone. It does not inherit
+  `DEPENDENCY_UNPLACED`. Under the spec's hard `frontOf`/`seatOf`, a failed sofa would have cascaded to the coffee table, the
+  rug and every armchair, which costs placed count. The deviation is the better design.
+- *Explicit wins.* Defaults fill only members without a positional field (`hasPositionalField`). They also keep a model
+  `facing`-derived kind pair, with one exception: a coffee table's generic E9b `front` rule towards a non-group item, which was
+  itself a code default. The only overrides of model fields are the two `GROUP_OPTIONS` switches. The envelope pose is discarded
+  when it carries a `violation` (`lastScore[1] > 0`), so the envelope never outranks a named wall or zone. Soft members are
+  only `groupDefault` members, so a nightstand the model put `beside` the bed keeps its own relation and its hard dependency.
+- *Cost of the deviation.* The spec text is now wrong in three places: 3.4 (`frontOf`/`seatOf` in `dependenciesOf`), the R5
+  row of section 11, and 5 E9c.2 (operator names). Its test bullet "defaults never close a cycle" now holds by construction.
+  Required change 1.
+
+**2. Transaction design, against R6 and R7.**
+- *Envelope first (S6).* `attempt(envelope)` runs before any transaction. The transaction runs only when the envelope admits no
+  intact anchor pose **and** soft members exist. The replay shows 9 transactions in 991 inputs, with a maximum of 3 569 cost
+  units against a cap of 750 000, so the simple path carries the load as intended.
+- *Bound vs soft (R6).* Surface guests are still placed inside each pose, and `if (!trial) continue` rejects a pose a guest
+  cannot follow, so they stay indivisible. Soft members:
+  - a member that is pre-failed, an existing scene item, part of a multi-request root, or has an external dependency or order
+    edge outside {placed, anchor, guests, earlier members} is excluded (`softMembers`);
+  - readiness is re-checked per pose;
+  - member trials cannot set the anchor's failure codes or `searchLimited` (saved and restored).
+  This meets R6, including the deadlock rule.
+- *Pose score.* Keys 0-5 (`hard, violation, intrusion, windowFront, comfort, residual`) are summed over the anchor and its placed
+  members, plus 1 residual per missed member; the anchor's `facing`, `clearance` and sample come last. This is a consistent
+  extension of the R6 vector to the 3.3 keys added later. It is correct today, but not under E9d (below).
+- *Budget (R7).* The cap is 25% of the remaining `cost` and `total`, checked at the start of each anchor pose. The overshoot is
+  at most one pose: ≤ 8 members × 8 candidates plus the guests. Successive transactions each take 25% of what is left, so
+  ≥ 0.75ⁿ of the budget remains after n groups. That is acceptable, and `search.transactions`/`transactionCost` make it
+  visible.
+- *Gap: the per-item budget.* A soft member's trials go through `select` → `count`, which increments that member's own
+  `checks` (`LAYOUT_LIMITS.perItem` = 512). Each pose costs a member up to 8. A transaction that walks about 64 anchor poses
+  (8 admissible plus inadmissible ones) can therefore exhaust a member's allowance. "Released and solved alone later" then
+  ends as `SEARCH_LIMIT` without a real search. This is rare (9 transactions), but it contradicts R7's intent. Required
+  change 3.
+- *Future E9d (use zones, 0.8 m comfort) and E9e (density cap, `ROOM_FULL` before A5).*
+  - `comfort` is a scene-level 0/1 flag. Summing it over the anchor and n members multiplies one fact by n + 1, which biases
+    every failing pose towards fewer members.
+  - The missed-member penalty sits in `residual` (key 5). `intrusion` (2), `windowFront` (3) and `comfort` (4) rank before it.
+    Once E9d makes `intrusion` non-zero, a pose that places a member with 0.01 m² of intrusion into a non-group zone loses to
+    the same pose without that member. Transactions would systematically shed members, and the released member is then
+    placed alone anyway, often with the same intrusion.
+  - Required change 4 fixes both before E9d.
+  - E9e is independent of the transaction because it drops before the solve. Its drop ranking ("largest footprint" among
+    non-must-haves) would drop a sofa or bed before its coffee table, rug or nightstands, leaving floating orphans. At the
+    drop point A5 has not run, so only the kind tables are known. `detectGroups(entities, products, [])` is pure and exported,
+    and can supply them. Required change 6.
+
+**3. `zoneCentreYields` (a member whose only positional field is `centeredOn` a zone takes its group position in that zone).**
+The model is told `centeredOn … zone` means "centre the item on that target" (`stages/common.ts:32`), while `zone` means
+"keep the item inside" (`:39`). Downgrading the first to the second overrides a model field. Spec section 9 states that only
+seat chains (decision 5) are reinterpreted, so this is a second override the spec does not record.
+
+It is still acceptable, for these reasons:
+- it is narrow: only coffee table, armchair, seat and rug roles, only when the zone is the sole positional field, and only
+  when the group gives a position;
+- the zone is kept as a `violation` constraint, which ranks first, so the item never leaves the zone the model named and
+  only its point inside the zone changes;
+- if the anchor fails, `relationPoint` still starts at the zone centre (`relation.zone` is kept), so the item degrades to the
+  E9b behaviour;
+- the evidence is strong: 105 of 150 coffee tables are zone-centred, and E9b left 79 of 112 closer than 0.3 m to the sofa.
+  The literal reading produces the CRAMPED/FLOATING layouts E9 exists to fix.
+
+It needs the same treatment as decision 5 (required change 2). The durable fix is the E9f prompt lever: telling the model to
+use `zone` for group members. This switch is the interim measure.
+
+**4. `nearestRelatedGapM` as an E9c gate.**
+The metric rewards the smallest gap, so a coffee table pushed against the sofa scores better than one at the 0.45 m that spec
+3.2 prescribes. E9c moves 65 coffee tables from below 0.3 m into the 0.3-0.6 m band by design. A monotone "↓" therefore
+contradicts the 3.2 table on exactly the population E9c corrects, and the flat result (0.381 → 0.381; seats and desks closer,
+coffee tables farther) is the expected outcome, not a regression. S12 asked for a metric not derived from `kinds.ts`, to catch
+items that *float away* from their partners. That is an excess-distance question, not a minimum-distance one. Required
+change 5.
+
+**5. Owner decision 5 (re-seat dining chairs the model chained with `beside`).**
+- *Measured.* Cohesion 0.739 → 0.846, placed count unchanged, unplaced reasons unchanged.
+- *Caveat.* The cohesion gain is circular (S12): re-seated chairs satisfy the seat predicate by construction. The real
+  evidence is the zero placement cost, plus the judges' "chairs in a row" tag, which traces to these chains (219 of 497 dining
+  chairs are `beside` another chair, 168 `beside` the table).
+- *Why it is defensible.* `beside` is the only operator the schema gives the model for "near the table", so a chain around a
+  table is a schema limitation rather than a stated preference.
+- **Recommendation: turn it on (default `true`) with one narrowing.**
+  1. Do not re-seat bar stools: `tabure` and `bar-taburesi` chains are often a deliberate row at a counter.
+  2. Re-seat a chain only if, following its `beside` links, it reaches the table anchor. Today a stool or chair `beside` a
+     non-group item (a counter) stays put while the seats chained to it are re-seated around the dining table, which splits
+     one intended row.
+  3. Rerun the $0 replay with the narrowed rule.
+  4. Look at 10 re-seated renders, using the replay's moved > 0.5 m list.
+  5. Run the 6.4 judge comparison with the switch on, so the judge, not cohesion, confirms it.
+- The switch stays one constant, so the decision is reversible.
+
+### Required changes
+
+1. **Spec 3.4, 5 E9c.2, section 11 row R5: describe what was built.**
+   - Group positions are effective `pair` rules (`front`, `ring`, `seat`) plus default `beside`/`above`, with order-only
+     `after`/`waits` edges. They are never in `dependencies`, never yield `DEPENDENCY_*`, and a failed target releases the
+     waiter. Order cycles are broken by the mutual-pair pass (`after`) or the no-progress round (any).
+   - Drop `frontOf`/`seatOf` from the spec.
+   - Add a unit test: an armchair anchor (no sofa) `facing` its coffee table, where both default and E9b order edges point
+     at each other, places both deterministically.
+2. **Record `zoneCentreYields` as a reinterpretation of a model field.**
+   - Spec 3.4 and section 9: replace "only seat chains … are reinterpreted" with both switches.
+   - Section 10: add a decision 7 for the owner. Default on, measured as the main FLOATING/CRAMPED fix for coffee tables.
+   - Section 4/E9f: note the prompt lever as the long-term fix.
+   - The replay should report the count of `relaxedZone` items and of those that ended with a zone `violation`.
+3. **A released soft member keeps its own search allowance.**
+   - Snapshot `checks` for the soft members before `poseLoop` and restore the released members' entries afterwards. Their
+     trials stay charged to the global `cost`/`total` and to `transactionCost`.
+   - Unit test: a member released after a long transaction is still searched normally, not `SEARCH_LIMIT`.
+4. **Before E9d (state it in the E9d spec), the transaction vector:**
+   - (a) scene-level keys (`comfort`, and any later walkway flag) enter once per pose, as the trial scene's value, not summed
+     per member;
+   - (b) the missed-member count gets its own key right after `violation`: `[hard, Σviolation, missed, Σintrusion,
+     ΣwindowFront, comfort, Σresidual, facing, clearance, sample]`. Explicit intent still wins, and a soft preference never
+     sheds a group member.
+   - Today (b) only concerns `windowFront`, so it can land with E9d. Add a unit test where an intruding member is kept rather
+     than released.
+5. **Replace the E9c `nearestRelatedGapM ↓` gate.**
+   - New gate metric: `relatedExcessGapM` = mean over related items of `max(0, nearest related edge gap − 0.6 m)`, ↓ against
+     E8 and not up against E9b beyond the S2 tolerance. Optionally also `relatedFarShare` (share of related items whose gap
+     exceeds 0.6 m).
+   - The 0.6 m threshold is `floatingRatio`'s, so the metric stays free of the kind tables (S12) and measures the failure the
+     metric was meant to catch.
+   - Keep `nearestRelatedGapM` as report-only, with the band explanation.
+   - Back-compute the new metric on the existing E9c replay ($0, `layoutQuality` is pure) before closing the E9c gate. If it
+     is not down against E8, E9c is not accepted on this criterion.
+6. **E9e ranking is group-aware (E9e spec 5.E9e.3).**
+   - Detect groups at the drop point with `detectGroups(…, [])`, using the kind tables only because no relations exist before
+     A5.
+   - Never drop an anchor while keeping its members. Rank kind-table members (a second armchair or pouf, a side table) before
+     their anchor. If an anchor must go, drop its group-positioned members with it.
+   - Count tucked seats as in `densityRatio`.
+   - Unit test in `pipeline.spec.ts`.
+
+### Suggestions
+
+- **S-E9c-1.** Document in the code comment of `poseLoop` that the 25% cap is checked per pose (overshoot ≤ one pose) and that
+  successive transactions take 25% of the remaining budget each.
+- **S-E9c-2.** A coffee table whose E9b generic `front` pair (towards a TV) is replaced by the group position keeps the model's
+  `facing` towards the TV. This is harmless for symmetric tables, but say it in the comment so it is not mistaken for a bug.
+- **S-E9c-3.** `envelopeFits` ignores openings and the walkway. That is fine now. When E9d's use zones land, consider growing the
+  envelope by the anchor's own use zone (sofa front 0.45 m is already the coffee gap), not by the comfort raster.
+- **S-E9c-4.** Keep `GROUP_OPTIONS` out of any caller-visible API (it is a module constant today). Both switches change the
+  deterministic contract and belong in the contract fixture when flipped.

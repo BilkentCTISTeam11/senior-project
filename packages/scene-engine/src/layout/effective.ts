@@ -1,6 +1,6 @@
 import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { distancePointToSegment } from '../geometry';
-import { wallsOf } from '../polygon';
+import { pointInPolygon, wallsOf } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
 import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
 import { layoutKinds, type LayoutKind } from './kinds';
@@ -230,6 +230,52 @@ export function effectiveRelations(
   return out;
 }
 
+/** Whether two zone polygons share area: a 0.1 m grid over the first one's box, any cell centre inside both (pure, bounded). */
+function zonesOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  const xs = a.map((p) => p[0]),
+    zs = a.map((p) => p[1]);
+  const step = 0.1;
+  const x0 = Math.min(...xs),
+    z0 = Math.min(...zs);
+  const nx = Math.min(400, Math.ceil((Math.max(...xs) - x0) / step)),
+    nz = Math.min(400, Math.ceil((Math.max(...zs) - z0) / step));
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < nz; j++) {
+      const p: Vec2 = [x0 + (i + 0.5) * step, z0 + (j + 0.5) * step];
+      if (pointInPolygon(p, a) && pointInPolygon(p, b)) return true;
+    }
+  return false;
+}
+
+/** Bar stools stand in a deliberate row at a counter: a `beside` chain of them is never re-seated (owner decision 5). */
+const BAR_STOOLS = new Set(['tabure', 'bar-taburesi']);
+
+/** The zone a model relation names (`centeredOn` a zone, else `zone`). */
+const zoneOf = (r: LayoutRelation | undefined): string | undefined =>
+  r?.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : r?.zone;
+
+/**
+ * Owner decision 5 (narrowed, architect re-read): a seat's model `beside` links, followed seat to seat, reach the table anchor
+ * of its group. A chain that ends at anything else (a counter, a wall item) is a row the model meant and stays.
+ */
+function besideChainReachesAnchor(
+  start: string,
+  anchor: string,
+  members: readonly { id: string; role: GroupRole }[],
+  relations: ReadonlyMap<string, LayoutRelation>,
+): boolean {
+  const seats = new Set(members.filter((m) => m.role === 'seat').map((m) => m.id));
+  const seen = new Set<string>();
+  for (let id: string | undefined = start; id !== undefined && !seen.has(id);) {
+    seen.add(id);
+    const next: string | undefined = relations.get(id)?.beside?.itemId;
+    if (next === anchor) return true;
+    if (next === undefined || !seats.has(next)) return false;
+    id = next;
+  }
+  return false;
+}
+
 /** Positional fields other than `centeredOn` a zone: an item without them may yield its zone centre to its group. */
 const hasPositionalBesideZone = (r: LayoutRelation): boolean =>
   [r.against, r.beside, r.under, r.onWindow, r.above, r.onSurface].some((v) => v !== undefined) ||
@@ -259,6 +305,9 @@ function groupDefaults(
       .map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
   ];
   const groups = detectGroups(entities, input.products, relations.items);
+  const modelRelations = new Map(relations.items.map((r) => [r.item, r]));
+  const zonePolygon = (id: string | undefined) =>
+    id === undefined ? undefined : relations.zones.find((z) => z.id === id)?.polygon;
   const waitFor = (e: EffectiveRelation, id: string) => {
     if (!requestIds.has(id) || id === e.item) return;
     if (e.after === undefined) e.after = id;
@@ -283,19 +332,27 @@ function groupDefaults(
       const seatChain =
         options.reseatBesideChains &&
         member.role === 'seat' &&
+        !BAR_STOOLS.has(own.slug) &&
         e.beside !== undefined &&
-        (e.beside.itemId === group.anchor ||
-          group.members.some((m) => m.role === 'seat' && m.id === e.beside!.itemId)) &&
         [e.against, e.under, e.onWindow, e.above, e.onSurface, e.centeredOn].every(
           (v) => v === undefined,
-        );
+        ) &&
+        besideChainReachesAnchor(member.id, group.anchor, group.members, modelRelations);
+      // An explicit zone wins (review finding 1): a member whose model zone does not overlap its anchor's model zone keeps E9b
+      // behaviour (its group position could only be reached by leaving the zone). Overlapping zones (a coffee-table zone
+      // inside the living zone) keep the default; the sampler then searches the member's own zone first.
+      const memberZone = zonePolygon(zoneOf(modelRelations.get(member.id)));
+      const anchorZone = zonePolygon(zoneOf(modelRelations.get(group.anchor)));
+      if (memberZone && anchorZone && !zonesOverlap(memberZone, anchorZone)) continue;
       const zoneOnly =
         options.zoneCentreYields &&
         e.centeredOn?.type === 'zone' &&
         !hasPositionalBesideZone(e) &&
         ['coffee', 'armchair', 'seat', 'rug'].includes(member.role);
       if (hasPositionalField(e) && !seatChain && !zoneOnly) continue;
-      // A kind-pair position from the model's own `facing` (E9b) stays, except the generic `front` rule towards a non-group item.
+      // A kind-pair position from the model's own `facing` (E9b) stays, except the generic `front` rule towards a non-group item
+      // (itself a code default). Such a coffee table keeps the model's `facing` (e.g. towards a TV): harmless for a symmetric
+      // table, and deliberate (S-E9c-2).
       if (
         e.pair &&
         !(e.pair.rule === 'front' && e.pair.target !== group.anchor && member.role === 'coffee')
