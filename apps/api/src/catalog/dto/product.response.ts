@@ -1,5 +1,6 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
 import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
@@ -153,6 +154,14 @@ export class AssetVersionResponse {
   @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
 }
 
+/** CV3-01b §5: a template product's small mutable facts; the immutable revisions come from `/config-templates/revisions`. */
+export class ProductConfigTemplateResponse {
+  @ApiProperty({ type: String }) lineId!: string;
+  @ApiProperty({ enum: ['DRAFT', 'ACTIVE', 'HIDDEN'] }) lineStatus!: string;
+  @ApiProperty({ enum: ConfigModuleTypeSchema.options }) moduleType!: string;
+  @ApiProperty({ type: Number }) currentRev!: number;
+}
+
 export class ProductBatchResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
@@ -176,8 +185,11 @@ export class ProductBatchResponse {
   @ApiProperty({ type: BatchAssetResponse, nullable: true, description: 'Strict isCurrent && VALIDATED asset; never a newest or legacy fallback.' }) currentValidatedAsset!: BatchAssetResponse | null;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String }) categorySlug!: string;
+  @ApiProperty({ type: String, description: 'Category id (CV3-01b: template slots accept guests by category id).' }) categoryId!: string;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
-  @ApiProperty({ type: Boolean }) available!: boolean;
+  @ApiProperty({ type: Boolean, description: 'Placeable now. CV3-01b: a platform template product is available while its line is ACTIVE.' }) available!: boolean;
+  @ApiPropertyOptional({ type: ProductConfigTemplateResponse, description: 'CV3-01b: set for a configurable template product (absent once it is deleted).' })
+  configTemplate?: ProductConfigTemplateResponse;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: BatchVariantResponse, isArray: true }) variants!: BatchVariantResponse[];
   @ApiProperty({ type: BatchAssetResponse, nullable: true }) asset!: BatchAssetResponse | null;

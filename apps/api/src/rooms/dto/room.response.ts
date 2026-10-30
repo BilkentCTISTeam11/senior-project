@@ -65,6 +65,11 @@ export class CostResponse implements CostSummary {
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) surfaceLines!: CostSummary['surfaceLines'];
   @ApiProperty() currency!: string;
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) lines!: CostSummary['lines'];
+  @ApiProperty({
+    type: 'array', items: { type: 'object', additionalProperties: true },
+    description: 'CV3-01b: configured modules for a quote {itemId, productId, name, lineId, moduleType, width, height, depth, templateRev, runId?}; no price, no vendor.',
+  })
+  configuredLines!: CostSummary['configuredLines'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) vendors!: CostSummary['vendors'];
   @ApiProperty() total!: number;
   @ApiProperty() itemCount!: number;

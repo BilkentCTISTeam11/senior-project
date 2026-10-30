@@ -2209,6 +2209,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-lines/{id}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A line option catalogue, hidden entries included and flagged; flag-independent (stored designs) */
+        get: operations["ConfigLinesController_options_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-lines/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only) */
+        get: operations["ConfigLinesController_palette_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-templates/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pinned template revisions by (productId, rev); immutable, flag-independent
+         * @description Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when every pair was found, otherwise `private, no-store`.
+         */
+        get: operations["ConfigLinesController_revisions_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/copy-invites/{code}": {
         parameters: {
             query?: never;
@@ -4650,6 +4704,35 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        ConfigLineOptionsReadResponse: {
+            contentVersion: number;
+            id: string;
+            /** @description Option catalogue per finish kind; hidden entries are included and flagged. */
+            options: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "ACTIVE" | "HIDDEN";
+        };
+        ConfigLinePaletteResponse: {
+            /** @description Carcass defaults in metres. */
+            carcassDefaults: {
+                [key: string]: unknown;
+            };
+            contentVersion: number;
+            id: string;
+            /** @enum {string} */
+            kind: "KITCHEN" | "STORAGE";
+            name: string;
+            /** @description Option catalogue per finish kind, hidden entries left out. */
+            options: {
+                [key: string]: unknown;
+            };
+            slug: string;
+            /** @enum {string} */
+            status: "ACTIVE";
+            templates: components["schemas"]["ConfigPaletteTemplateResponse"][];
+        };
         ConfigLineResponse: {
             /** @description Carcass defaults in metres. */
             carcassDefaults: {
@@ -4701,6 +4784,23 @@ export interface components {
             product: components["schemas"]["ConfigTemplateProductResponse"];
             productId: string;
         };
+        ConfigPaletteTemplateResponse: {
+            /** @enum {string} */
+            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            currentRev: number;
+            depth: number;
+            height: number;
+            /** @enum {string} */
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            name: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            payloadVersion: number;
+            productId: string;
+            slug: string;
+            width: number;
+        };
         ConfigRevisionCreatedResponse: {
             currentRev: number;
             depth: number;
@@ -4715,6 +4815,15 @@ export interface components {
             items: components["schemas"]["ConfigRevisionResponse"][];
             lineId: string;
             productId: string;
+        };
+        ConfigRevisionReadResponse: {
+            /** @description The stored payload; read it with the schema of its payloadVersion. */
+            payload: {
+                [key: string]: unknown;
+            };
+            payloadVersion: number;
+            productId: string;
+            rev: number;
         };
         ConfigRevisionResponse: {
             /** Format: date-time */
@@ -4776,6 +4885,10 @@ export interface components {
             website: boolean;
         };
         CostResponse: {
+            /** @description CV3-01b: configured modules for a quote {itemId, productId, name, lineId, moduleType, width, height, depth, templateRev, runId?}; no price, no vendor. */
+            configuredLines: {
+                [key: string]: unknown;
+            }[];
             currency: string;
             itemCount: number;
             lines: {
@@ -5724,9 +5837,14 @@ export interface components {
             anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["BatchAssetResponse"] | null;
             assetVersions: components["schemas"]["AssetVersionResponse"][];
+            /** @description Placeable now. CV3-01b: a platform template product is available while its line is ACTIVE. */
             available: boolean;
             carriesItems: boolean;
+            /** @description Category id (CV3-01b: template slots accept guests by category id). */
+            categoryId: string;
             categorySlug: string;
+            /** @description CV3-01b: set for a configurable template product (absent once it is deleted). */
+            configTemplate?: components["schemas"]["ProductConfigTemplateResponse"];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
@@ -5804,6 +5922,14 @@ export interface components {
             id: string;
             name: string;
             slug: string;
+        };
+        ProductConfigTemplateResponse: {
+            currentRev: number;
+            lineId: string;
+            /** @enum {string} */
+            lineStatus: "DRAFT" | "ACTIVE" | "HIDDEN";
+            /** @enum {string} */
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
         };
         ProductCreditsResponse: {
             /** @description Empty for products without import provenance. */
@@ -6000,6 +6126,10 @@ export interface components {
             name: string;
         };
         PublicShareResponse: {
+            /** @description CV3-01b: option catalogues of their lines (hidden entries flagged). */
+            configLines: components["schemas"]["ConfigLineOptionsReadResponse"][];
+            /** @description CV3-01b: pinned and current revisions of the shown configured modules. */
+            configRevisions: components["schemas"]["ConfigRevisionReadResponse"][];
             design: components["schemas"]["PublicDesignResponse"];
             products: components["schemas"]["ProductBatchResponse"][];
             room: components["schemas"]["PublicRoomResponse"];
@@ -10071,6 +10201,97 @@ export interface operations {
             };
         };
     };
+    ConfigLinesController_options_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigLineOptionsReadResponse"];
+                };
+            };
+            /** @description NOT_FOUND (unknown or DRAFT line) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConfigLinesController_palette_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigLinePaletteResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, unknown or not ACTIVE) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConfigLinesController_revisions_v1: {
+        parameters: {
+            query: {
+                /** @description Comma-separated productId:rev (at most 100) */
+                pairs: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRevisionReadResponse"][];
+                };
+            };
+            /** @description PAIRS_INVALID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     SharingController_preview_v1: {
         parameters: {
             query?: never;
@@ -10306,7 +10527,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_TEMPLATE_UNKNOWN (details.itemIds: string[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10414,7 +10635,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_TEMPLATE_UNKNOWN (details.itemIds: string[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;

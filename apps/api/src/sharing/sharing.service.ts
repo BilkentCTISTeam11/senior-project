@@ -4,6 +4,8 @@ import { filterSceneItems, placementCount } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
+import { ConfigLinesService } from '../config-lines/config-lines.service';
+import { PLATFORM_SHARE_PRODUCT } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,6 +27,7 @@ export class SharingService {
     private readonly designs: DesignsService,
     private readonly rooms: RoomsService,
     private readonly entitlements: EntitlementsService,
+    private readonly configLines: ConfigLinesService,
   ) {}
 
   private async owned(db: Prisma.TransactionClient, userId: string, id: string) {
@@ -114,19 +117,26 @@ export class SharingService {
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
+      where: {
+        id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null,
+        OR: [{ vendor: { status: 'APPROVED' } }, PLATFORM_SHARE_PRODUCT],
+      },
       select: { id: true },
     });
     const publishedIds = new Set(published.map((p) => p.id));
     const { cost } = await this.designs.evaluate(share.design.roomId, scene, scene, publishedIds);
+    // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
+    const shown = filterSceneItems(scene, (i) => publishedIds.has(i.productId));
+    const products = await this.products.editorBatch(published.map((p) => p.id));
+    // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
+    const config = await this.configLines.sceneReads(shown.items, products);
     return {
-      design: {
-        ...toPublicDesign(share.design, cost),
-        // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
-        scene: filterSceneItems(scene, (i) => publishedIds.has(i.productId)),
-      },
+      design: { ...toPublicDesign(share.design, cost), scene: shown },
       room: toPublicRoom(share.design.room),
-      products: await this.products.editorBatch(published.map((p) => p.id)),
+      products,
+      configRevisions: config.revisions,
+      configLines: config.lines,
     };
   }
 

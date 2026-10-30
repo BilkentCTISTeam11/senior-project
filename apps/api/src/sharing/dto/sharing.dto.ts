@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, Max, Min, ValidateIf } from 'class-validator';
 import { ProductBatchResponse } from '../../catalog/dto/product.response';
+import { ConfigLineOptionsReadResponse, ConfigRevisionReadResponse } from '../../config-lines/config-lines.responses';
 
 export class CreateShareDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 365, description: 'Omitted means no expiry.' })
@@ -86,4 +87,8 @@ export class PublicShareResponse {
   @ApiProperty({ type: PublicDesignResponse }) design!: PublicDesignResponse;
   @ApiProperty({ type: PublicRoomResponse }) room!: PublicRoomResponse;
   @ApiProperty({ type: ProductBatchResponse, isArray: true }) products!: ProductBatchResponse[];
+  @ApiProperty({ type: ConfigRevisionReadResponse, isArray: true, description: 'CV3-01b: pinned and current revisions of the shown configured modules.' })
+  configRevisions!: ConfigRevisionReadResponse[];
+  @ApiProperty({ type: ConfigLineOptionsReadResponse, isArray: true, description: 'CV3-01b: option catalogues of their lines (hidden entries flagged).' })
+  configLines!: ConfigLineOptionsReadResponse[];
 }

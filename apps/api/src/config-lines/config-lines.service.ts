@@ -18,11 +18,12 @@ import {
   type ConfigContentIssue,
   type ConfigRevisionPayload,
 } from '@keyif/scene-schema';
-import { resolveConfig } from '@keyif/scene-engine';
+import { resolveConfig, templateRevisionPairs, type ProductConfigTemplateRef } from '@keyif/scene-engine';
 import { type z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { isSlugConflict, uniqueSlug } from '../catalog/product-identity';
+import { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -32,6 +33,28 @@ import {
   type UpdateConfigLineDto,
 } from './config-lines.dto';
 import { ensurePlatformLineOwner } from './platform-owner';
+import { PLATFORM_BINDING_SELECT, placeable } from './template-visibility';
+
+/** At most this many `(productId, rev)` pairs per revisions read (CV3-01b §5). */
+export const REVISION_PAIRS_MAX = 100;
+
+/** A pinned revision as the §5 reads return it (the key columns, the payload version and the stored payload). */
+export interface RevisionRead {
+  productId: string;
+  rev: number;
+  payloadVersion: number;
+  payload: Prisma.JsonValue;
+}
+
+/** A line's option catalogue as the §5 options read returns it (hidden entries included and flagged). */
+export interface LineOptionsRead {
+  id: string;
+  status: string;
+  contentVersion: number;
+  options: Prisma.JsonValue;
+}
+
+const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
 
 type Tx = Prisma.TransactionClient;
 
@@ -75,7 +98,111 @@ export class ConfigLinesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly config: AppConfigService,
   ) {}
+
+  // ───────────────────────── editor and share reads (§5, 01b-2) ─────────────────────────
+  // The SUSPENDED platform owner's products are let back in here (§3.3, fourth place): these reads serve templates by
+  // their line, whatever the owner's status. A DRAFT line is unpublished and is never served.
+
+  /**
+   * Immutable revisions by `(productId, rev)`, flag-independent, for stored designs and the share view. Pairs that do
+   * not exist or belong to a DRAFT line are left out.
+   */
+  async revisionsByPairs(pairs: readonly { productId: string; rev: number }[]): Promise<RevisionRead[]> {
+    if (!pairs.length) return [];
+    const rows = await this.prisma.productConfigTemplateRev.findMany({
+      where: {
+        OR: pairs.map(({ productId, rev }) => ({ productId, rev })),
+        product: { configTemplate: { is: { line: { status: { not: 'DRAFT' } } } } },
+      },
+      select: { productId: true, rev: true, payloadVersion: true, payload: true },
+      orderBy: [{ productId: 'asc' }, { rev: 'asc' }],
+    });
+    return rows;
+  }
+
+  /** A line's option catalogue (hidden entries included, flagged), flag-independent; 404 for an unknown or DRAFT line. */
+  async lineOptions(id: string): Promise<LineOptionsRead> {
+    const line = await this.prisma.configLine.findFirst({
+      where: { id, status: { not: 'DRAFT' } },
+      select: { id: true, status: true, contentVersion: true, options: true },
+    });
+    if (!line) throw notFound();
+    return line;
+  }
+
+  /**
+   * The palette of an ACTIVE line (used from 05a): only while CUSTOM_FURNITURE_ENABLED is on (404 otherwise), non-hidden
+   * options, and its placeable template products with their current revisions.
+   */
+  async palette(slug: string) {
+    if (!this.config.get('CUSTOM_FURNITURE_ENABLED')) throw notFound();
+    const line = await this.prisma.configLine.findFirst({
+      where: { slug, status: 'ACTIVE' },
+      select: {
+        id: true, slug: true, name: true, kind: true, status: true, contentVersion: true, carcassDefaults: true, options: true,
+        templates: {
+          orderBy: [{ createdAt: 'asc' }, { productId: 'asc' }],
+          select: {
+            productId: true, moduleType: true, currentRev: true,
+            product: {
+              select: {
+                name: true, slug: true, anchorType: true, width: true, height: true, depth: true,
+                status: true, deletedAt: true, takenDownAt: true,
+                vendor: { select: { status: true, ...PLATFORM_BINDING_SELECT } },
+              },
+            },
+            currentRevision: { select: { payloadVersion: true, payload: true } },
+          },
+        },
+      },
+    });
+    if (!line) throw notFound();
+    const options = ConfigLineOptionsSchema.parse(line.options);
+    const { templates, ...rest } = line;
+    return {
+      ...rest,
+      options: Object.fromEntries(Object.entries(options).map(([kind, entries]) => [kind, entries.filter((o) => !o.hidden)])),
+      templates: templates
+        .filter((t) => placeable({ ...t.product, configTemplate: { line: { status: line.status } } }))
+        .map((t) => ({
+          productId: t.productId,
+          name: t.product.name,
+          slug: t.product.slug,
+          moduleType: t.moduleType,
+          anchorType: t.product.anchorType,
+          width: t.product.width,
+          height: t.product.height,
+          depth: t.product.depth,
+          currentRev: t.currentRev,
+          payloadVersion: t.currentRevision.payloadVersion,
+          payload: t.currentRevision.payload,
+        })),
+    };
+  }
+
+  /**
+   * The revisions and line catalogues a shared scene needs (§5 "share responses include them"): each configured item's
+   * pinned revision and its template's current one, and the option catalogue of every line involved (DRAFT excluded).
+   */
+  async sceneReads(
+    items: readonly { productId: string; config?: { templateRev: number } }[],
+    products: readonly { id: string; configTemplate?: ProductConfigTemplateRef | null }[],
+  ): Promise<{ revisions: RevisionRead[]; lines: LineOptionsRead[] }> {
+    const templates = new Map(products.flatMap((p) => (p.configTemplate ? [[p.id, p.configTemplate] as const] : [])));
+    if (!templates.size) return { revisions: [], lines: [] };
+    const lineIds = [...new Set([...templates.values()].filter((t) => t.lineStatus !== 'DRAFT').map((t) => t.lineId))];
+    const [revisions, lines] = await Promise.all([
+      this.revisionsByPairs(templateRevisionPairs(items as Parameters<typeof templateRevisionPairs>[0], templates)),
+      this.prisma.configLine.findMany({
+        where: { id: { in: lineIds }, status: { not: 'DRAFT' } },
+        select: { id: true, status: true, contentVersion: true, options: true },
+        orderBy: { id: 'asc' },
+      }),
+    ]);
+    return { revisions, lines };
+  }
 
   // ───────────────────────── reads ─────────────────────────
 

@@ -45,7 +45,10 @@ const SceneWrite = () =>
       type: ErrorResponse,
       description:
         'FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), ' +
-        'CONFIG_TEMPLATE_UNKNOWN (details.itemIds: string[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), ' +
+        'CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), ' +
+        'CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), ' +
+        'CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), ' +
+        'SCENE_ITEM_LIMIT (details.count, details.limit: 400), ' +
         'SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID',
     }),
     ApiPayloadTooLargeResponse({ type: ErrorResponse, description: 'PAYLOAD_TOO_LARGE: the JSON body is over 192 kB' }),

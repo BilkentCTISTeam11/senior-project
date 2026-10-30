@@ -397,9 +397,9 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       await t.http().get(`${api}/vendors/renoda-standart-seri`).expect(404);
       await t.http().get(`${api}/vendors/renoda-standart-seri/reviews`).expect(404);
       expect(body(await t.http().get(`${api}/map/locations`).expect(200))).not.toContain(PLATFORM_LINE_OWNER.vendorId);
-      // 01b-1 leaves the editor batch allow-list to 01b-2: the product is not available like any suspended vendor's.
+      // 01b-2 allow-list (§3.3): the editor batch makes a platform product of an ACTIVE line available, with its template facts.
       const batch = await t.http().get(`${api}/products/batch`).query({ ids: templateId }).expect(200);
-      expect(batch.body).toEqual([expect.objectContaining({ id: templateId, available: false })]);
+      expect(batch.body).toEqual([expect.objectContaining({ id: templateId, available: true, configTemplate: expect.objectContaining({ lineId, lineStatus: 'ACTIVE' }) })]);
     });
 
     it('reviews, questions, favourites and inquiries refuse it; an existing favourite is not listed', async () => {
@@ -418,7 +418,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       await t.http().post(`${api}/inquiries`).set(as).send({ vendorId: PLATFORM_LINE_OWNER.vendorId, body: 'Merhaba' }).expect(404);
     });
 
-    it('a share of a design holding a plain template item shows neither the item nor a price or vendor for it', async () => {
+    it('a share of a design holding a plain template item shows it (01b-2 allow-list) with neither a price nor a vendor subtotal', async () => {
       const user = await registerUser(t);
       emails.push(user.email);
       const as = bearer(user.accessToken);
@@ -434,10 +434,11 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(own.body.cost).toMatchObject({ lines: [], vendors: [], unpriced: ['tpl'], total: 0 });
       const share = await t.http().post(`${api}/designs/${design.body.id}/shares`).set(as).send({}).expect(201);
       const pub = await t.http().get(`${api}/public/shares/${share.body.token}`).expect(200);
-      expect(pub.body.design.scene.items).toEqual([]);
-      expect(pub.body.products).toEqual([]);
-      expect(pub.body.design.cost).toMatchObject({ lines: [], vendors: [], total: 0 });
-      expect(JSON.stringify(pub.body)).not.toContain('renoda-standart-seri');
+      // 01b-2 (§3.3, third allow-list place): the share lets the ACTIVE line's platform product back in; it is never priced.
+      expect(pub.body.design.scene.items.map((i: { id: string }) => i.id)).toEqual(['tpl']);
+      expect(pub.body.products.map((p: { id: string }) => p.id)).toEqual([templateId]);
+      expect(pub.body.design.cost).toMatchObject({ lines: [], vendors: [], configuredLines: [], unpriced: ['tpl'], total: 0 });
+      expect(JSON.stringify(pub.body.design.cost)).not.toContain('renoda-standart-seri');
       // Review S7: with the flag off a copy of it is refused (a template product is custom furniture even as a plain item).
       const invite = await t.http().post(`${api}/designs/${design.body.id}/copy-invites`).set(as).expect(201);
       const other = await registerUser(t);

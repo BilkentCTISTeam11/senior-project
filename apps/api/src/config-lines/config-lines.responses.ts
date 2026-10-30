@@ -90,3 +90,48 @@ export class ConfigRevisionHistoryResponse {
   @ApiProperty() currentRev!: number;
   @ApiProperty({ type: [ConfigRevisionResponse], description: 'Newest first.' }) items!: ConfigRevisionResponse[];
 }
+
+// ───────────────────────── editor and share reads (CV3-01b §5) ─────────────────────────
+
+export class ConfigRevisionReadResponse {
+  @ApiProperty() productId!: string;
+  @ApiProperty() rev!: number;
+  @ApiProperty() payloadVersion!: number;
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'The stored payload; read it with the schema of its payloadVersion.' })
+  payload!: Record<string, unknown>;
+}
+
+export class ConfigLineOptionsReadResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ['ACTIVE', 'HIDDEN'] }) status!: string;
+  @ApiProperty() contentVersion!: number;
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Option catalogue per finish kind; hidden entries are included and flagged.' })
+  options!: Record<string, unknown>;
+}
+
+export class ConfigPaletteTemplateResponse {
+  @ApiProperty() productId!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() slug!: string;
+  @ApiProperty({ enum: CONFIG_MODULE_TYPES }) moduleType!: string;
+  @ApiProperty({ enum: ANCHORS }) anchorType!: string;
+  @ApiProperty() width!: number;
+  @ApiProperty() height!: number;
+  @ApiProperty() depth!: number;
+  @ApiProperty() currentRev!: number;
+  @ApiProperty() payloadVersion!: number;
+  @ApiProperty({ type: 'object', additionalProperties: true }) payload!: Record<string, unknown>;
+}
+
+export class ConfigLinePaletteResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty() slug!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: CONFIG_LINE_KINDS }) kind!: string;
+  @ApiProperty({ enum: ['ACTIVE'] }) status!: string;
+  @ApiProperty() contentVersion!: number;
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Carcass defaults in metres.' }) carcassDefaults!: Record<string, unknown>;
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Option catalogue per finish kind, hidden entries left out.' })
+  options!: Record<string, unknown>;
+  @ApiProperty({ type: [ConfigPaletteTemplateResponse] }) templates!: ConfigPaletteTemplateResponse[];
+}

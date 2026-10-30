@@ -29,9 +29,30 @@ const kitchen: SceneDocument = {
 };
 const CV3 = new Set(['custom-furniture-v1']);
 
-/** `template`: the `module` product is a CV3-01b configurable template owned by the platform vendor. */
-const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean; template?: boolean } = {}) => {
+/** A version-1 revision payload: widths 0.3–1.2 m in 5 cm steps, one oven slot, front finishes from the line. */
+const payload = {
+  params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.72, max: 0.72 }, depth: { min: 0.35, max: 0.6, step: 0.01 } },
+  options: {}, finishKinds: ['frontFinish'], slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: ['cat-oven'] }],
+};
+/** Ordinary products of an approved vendor that a slot may hold (oven) or not (fridge). */
+const appliances = (['oven', 'fridge'] as const).map((id) => ({
+  id, kind: 'OBJECT', isBundle: false, width: 0.6, depth: 0.55, height: 0.6, anchorType: 'FLOOR', categoryId: `cat-${id}`,
+  category: { slug: id, placementRule: null }, assets: [], name: id, price: 100, currency: 'TRY',
+  vendor: { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED', platform: null }, status: 'ACTIVE', deletedAt: null,
+  takenDownAt: null, variants: [], configTemplate: null,
+}));
+const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak' }, { id: 'walnut', labelTr: 'Ceviz', labelEn: 'Walnut', hidden: true }] };
+
+/**
+ * `template`: the `module` product is a CV3-01b configurable template owned by the platform vendor, of a line in
+ * `lineStatus` (ACTIVE) at `currentRev` (1); revisions 1 and 2 exist.
+ */
+const setup = (
+  stored: SceneDocument,
+  flags: { custom?: boolean; raced?: boolean; template?: boolean; lineStatus?: string; currentRev?: number; productStatus?: string } = {},
+) => {
   const templates = flags.template ? [{ productId: 'module' }] : [];
+  const revisions = [1, 2].map((rev) => ({ productId: 'module', rev, payloadVersion: 1, payload }));
   const design = {
     id: 'd', roomId: 'room', userId: 'u', name: 'D', version: 1, scene: stored, itemCount: stored.items.length,
     thumbnailUrl: null, createdAt: new Date(), updatedAt: new Date(),
@@ -45,6 +66,10 @@ const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean
   });
   const prisma = {
     productConfigTemplate: { findMany: vi.fn(async () => templates) },
+    productConfigTemplateRev: {
+      findMany: vi.fn(async ({ where }: { where: { rev: { in: number[] } } }) => revisions.filter((r) => where.rev.in.includes(r.rev))),
+    },
+    configLine: { findMany: vi.fn(async () => [{ id: 'line', options: lineOptions }]) },
     design: {
       findFirst: vi.fn(async () => design),
       updateMany: update,
@@ -54,14 +79,17 @@ const setup = (stored: SceneDocument, flags: { custom?: boolean; raced?: boolean
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
-      findMany: vi.fn(async () => [{
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [{
         id: 'module', kind: 'OBJECT', isBundle: false, width: 0.6, depth: 0.56, height: 0.72, anchorType: 'FLOOR',
         category: { slug: 'mutfak-dolabi', placementRule: null }, assets: [], name: 'Modül', price: 0, currency: 'TRY',
         vendor: flags.template
-          ? { id: 'platform', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri', status: 'SUSPENDED' }
-          : { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED' },
-        status: 'ACTIVE', variants: [], ...(flags.template ? { configTemplate: { lineId: 'line' } } : {}),
-      }]),
+          ? { id: 'platform', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri', status: 'SUSPENDED', platform: { vendorId: 'platform' } }
+          : { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED', platform: null },
+        status: flags.productStatus ?? 'ACTIVE', deletedAt: null, takenDownAt: null, variants: [], categoryId: 'cat-module',
+        ...(flags.template
+          ? { configTemplate: { lineId: 'line', moduleType: 'BASE', currentRev: flags.currentRev ?? 1, line: { status: flags.lineStatus ?? 'ACTIVE' } } }
+          : { configTemplate: null }),
+      }, ...appliances].filter((row) => where.id.in.includes(row.id))),
       updateMany: vi.fn(),
     },
     interactionEvent: { createMany: vi.fn() },
@@ -224,5 +252,73 @@ describe('configurable template products (CV3-01b §6.2)', () => {
     const detail = await setup(placed, { template: true }).service.get('u', 'd');
     expect(detail.cost.vendors).toEqual([]);
     expect(detail.cost.unpriced).toEqual(['t1']);
+  });
+});
+
+describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
+  const kitchenAt = (extra: Partial<NonNullable<PlacedItem['config']>> = {}, items: PlacedItem[] = []): SceneDocument => ({
+    ...kitchen, items: [item('m1', 1, { config: { ...config, ...extra }, runId: 'r1' }), ...items],
+  });
+  const refusal = async (promise: Promise<unknown>) =>
+    promise.then(
+      () => null,
+      (e: { getResponse: () => { code: string; details?: Record<string, unknown> } }) => e.getResponse(),
+    );
+
+  it('flag on: a configured module of an ACTIVE line on its current revision saves; it is listed for a quote, never priced', async () => {
+    const { service, update } = setup(plain, { template: true, custom: true });
+    const saved = await save(service, kitchenAt({ frontFinish: 'oak' }), CV3);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(saved.cost).toMatchObject({ lines: [], vendors: [], unpriced: [], total: 0 });
+    expect(saved.cost.configuredLines).toEqual([
+      { itemId: 'm1', productId: 'module', name: 'Modül', lineId: 'line', moduleType: 'BASE', width: 0.6, height: 0.72, depth: 0.56, templateRev: 1, runId: 'r1' },
+    ]);
+  });
+
+  it.each([
+    ['a HIDDEN line', { lineStatus: 'HIDDEN' }, {}, 'CONFIG_LINE_UNAVAILABLE', { itemIds: ['m1'] }],
+    ['a DRAFT line', { lineStatus: 'DRAFT' }, {}, 'CONFIG_LINE_UNAVAILABLE', { itemIds: ['m1'] }],
+    ['an INACTIVE template product', { productStatus: 'INACTIVE' }, {}, 'CONFIG_LINE_UNAVAILABLE', { itemIds: ['m1'] }],
+    ['a retired revision', { currentRev: 2 }, {}, 'CONFIG_REVISION_STALE', { itemIds: ['m1'], itemId: 'm1', currentRev: 2 }],
+    ['an off-range width', {}, { width: 1.5 }, 'CONFIG_INVALID', { itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'width', reason: 'out-of-range' }] }],
+    ['a hidden finish', {}, { frontFinish: 'walnut' }, 'CONFIG_INVALID', { itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'frontFinish', reason: 'unknown-finish' }] }],
+  ] as const)('flag on: %s is 422 with its code on save and check, nothing written', async (_label, flags, extra, code, details) => {
+    const { service, update } = setup(plain, { template: true, custom: true, ...flags });
+    expect(await refusal(save(service, kitchenAt(extra), CV3))).toMatchObject({ code, details });
+    expect(await refusal(service.check('u', 'd', kitchenAt(extra), CV3))).toMatchObject({ code, details });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag off: a stored kitchen on a retired revision, a hidden finish and a now-hidden line saves and checks (C1 warnings)', async () => {
+    const stored = kitchenAt({ frontFinish: 'walnut' });
+    const moved = { ...stored, items: stored.items.map((i) => ({ ...i, position: { ...i.position, z: 1.5 } })) };
+    for (const flags of [{ currentRev: 2 }, { lineStatus: 'HIDDEN' }, {}]) {
+      const { service, update } = setup(stored, { template: true, ...flags });
+      const saved = await save(service, moved, CV3);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(saved.validation.issues.filter((i) => i.code.startsWith('CONFIG_'))).toEqual([
+        expect.objectContaining({ code: 'CONFIG_REVISION_RETIRED', severity: 'WARNING', itemIds: ['m1'] }),
+      ]);
+      expect(saved.cost.configuredLines.map((l) => l.itemId)).toEqual(['m1']);
+      expect((await service.check('u', 'd', moved, CV3)).validation.ok).toBe(true);
+    }
+  });
+
+  it('§6.4: a slot guest needs a key of the host revision and an accepted category; a run module must be a template', async () => {
+    const oven = (key = 'oven', productId = 'oven') => item('g1', 1, { productId, slot: { hostItemId: 'm1', key } });
+    const blocked = async (scene: SceneDocument) => {
+      const response = await refusal(save(setup(plain, { template: true, custom: true }).service, scene, CV3));
+      return response && { code: response.code, issues: (response.details as { issues: { code: string; severity: string }[] }).issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code) };
+    };
+    expect(await blocked(kitchenAt({}, [oven()]))).toBeNull();
+    expect(await blocked(kitchenAt({}, [oven('dishwasher')]))).toEqual({ code: 'PLACEMENT_BLOCKED', issues: ['SLOT_KEY_UNKNOWN'] });
+    expect(await blocked(kitchenAt({}, [oven('oven', 'fridge')]))).toEqual({ code: 'PLACEMENT_BLOCKED', issues: ['SLOT_GUEST_NOT_ACCEPTED'] });
+    expect(await blocked(kitchenAt({}, [item('m2', 2, { productId: 'oven', runId: 'r1' })]))).toEqual({
+      code: 'PLACEMENT_BLOCKED', issues: ['RUN_ITEM_UNCONFIGURED', 'RUN_MODULE_NOT_TEMPLATE'],
+    });
+    // Unchanged, they only warn (the existing downgrade).
+    const stored = kitchenAt({}, [oven('dishwasher'), item('m2', 2, { productId: 'oven', runId: 'r1' })]);
+    const saved = await save(setup(stored, { template: true }).service, stored, CV3);
+    expect(saved.validation.issues.filter((i) => ['SLOT_KEY_UNKNOWN', 'RUN_MODULE_NOT_TEMPLATE'].includes(i.code)).map((i) => i.severity)).toEqual(['WARNING', 'WARNING']);
   });
 });

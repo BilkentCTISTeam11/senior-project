@@ -18,8 +18,13 @@ import {
 } from '@keyif/scene-schema';
 import {
   changedCustomFurniture,
+  configuredItemProblem,
   customFurnitureBaselineOf,
   placementCount,
+  templateCatalogOf,
+  templateIssues,
+  templateRevisionPairs,
+  type TemplateCatalog,
   type CostSummary,
   productPlacement,
   type RecessResolution,
@@ -38,6 +43,7 @@ import {
   validateScene,
   type ValidationResult,
 } from '@keyif/scene-engine';
+import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -56,6 +62,17 @@ export interface ProductRecessFields extends RecessResolution {
  * appliances fit with room to spare.
  */
 export const MAX_SCENE_ITEMS = 400;
+
+/** CV3-01b §6.3: the `CONFIG_*` refusals of new or changed items, in the order one is chosen when several apply. */
+const CONFIG_REFUSALS = ['CONFIG_REQUIRED', 'CONFIG_TEMPLATE_UNKNOWN', 'CONFIG_LINE_UNAVAILABLE', 'CONFIG_REVISION_STALE', 'CONFIG_INVALID'] as const;
+
+/** The scene's catalogue snapshot (`catalogFor`): engine dims, prices, recess fields and the template catalogue. */
+export interface SceneCatalogue {
+  dims: Map<string, ProductDims>;
+  priced: Map<string, PricedProduct>;
+  recess: Map<string, ProductRecessFields>;
+  templates: TemplateCatalog;
+}
 
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
 export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
@@ -210,6 +227,10 @@ export class DesignsService {
     this.assertSceneCapabilities(storedScene, scene, capabilities);
     await this.assertCustomFurniture(storedScene, scene);
     this.assertItemCount(scene);
+    // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options) serves the CONFIG_* checks
+    // and the validation below.
+    const catalogue = await this.catalogFor(scene, undefined, { templates: true, stored: storedScene });
+    this.assertConfiguredItems(storedScene, scene, catalogue);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
@@ -277,7 +298,7 @@ export class DesignsService {
     // FR-SUB-10 placement quota; §9: a kitchen run is one placement, its modules and slotted appliances are free.
     await this.entitlements.assertUser(userId, 'design.place', placementCount(scene));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
-    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene);
+    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue);
     if (!validation.ok) {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
@@ -351,7 +372,9 @@ export class DesignsService {
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertCustomFurniture(stored, parsed);
     this.assertItemCount(parsed);
-    const { validation, cost } = await this.evaluate(design.roomId, parsed, stored);
+    const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
+    this.assertConfiguredItems(stored, parsed, catalogue);
+    const { validation, cost } = await this.evaluate(design.roomId, parsed, stored, undefined, catalogue);
     return { validation, cost };
   }
 
@@ -415,8 +438,8 @@ export class DesignsService {
    * CV3-01a Part E: new or changed custom-furniture content needs `CUSTOM_FURNITURE_ENABLED`; unchanged stored content
    * stays saveable, so turning the flag off never blocks autosave. CV3-01b §6.2: an item whose product is a
    * configurable template is custom-furniture content even without CV3 fields (so the flag applies), and a new or
-   * changed one must carry a `config` (422 `CONFIG_REQUIRED`). With the flag on, a configured module must name a
-   * template revision; the revision checks arrive with 01b-2, so until then every new configured module is refused.
+   * changed one must carry a `config` (422 `CONFIG_REQUIRED`). The template and revision checks of configured items
+   * follow the catalogue load (`assertConfiguredItems`, 01b-2).
    */
   private async assertCustomFurniture(stored: SceneDocument, scene: SceneDocument): Promise<void> {
     const templates = await this.templateProductIds(scene);
@@ -434,13 +457,34 @@ export class DesignsService {
         message: 'A configurable module needs its size and options.',
         details: { itemIds: unconfigured.slice(0, 10).map((item) => item.id) },
       });
-    const configured = changed.items.filter((item) => item.config);
-    if (configured.length)
-      throw new UnprocessableEntityException({
-        code: 'CONFIG_TEMPLATE_UNKNOWN',
-        message: 'This module refers to a template that does not exist.',
-        details: { itemIds: configured.slice(0, 10).map((item) => item.id) },
-      });
+  }
+
+  /**
+   * CV3-01b §6.3: a new or changed configured item must name a template (`CONFIG_TEMPLATE_UNKNOWN`) of an ACTIVE line
+   * whose product is placeable (`CONFIG_LINE_UNAVAILABLE`), pin its current revision (`CONFIG_REVISION_STALE
+   * {currentRev}`) and resolve against it with non-hidden options (`CONFIG_INVALID {itemId, reasons}`). The shared
+   * engine rule (`templateIssues`) decides; unchanged items only warn (`CONFIG_REVISION_RETIRED`, in the validation).
+   */
+  private assertConfiguredItems(stored: SceneDocument, scene: SceneDocument, { templates, dims }: SceneCatalogue): void {
+    const blocks = templateIssues(scene, templates, dims, customFurnitureBaselineOf(stored, templates)).filter(
+      (issue) => issue.severity === 'BLOCK' && (CONFIG_REFUSALS as readonly string[]).includes(issue.code),
+    );
+    const code = CONFIG_REFUSALS.find((c) => blocks.some((issue) => issue.code === c));
+    if (!code) return;
+    const refused = blocks.filter((issue) => issue.code === code);
+    const itemIds = refused.slice(0, 10).map((issue) => issue.itemIds[0]!);
+    const first = scene.items.find((item) => item.id === itemIds[0])!;
+    const problem = first.config ? configuredItemProblem({ productId: first.productId, config: first.config }, templates) : null;
+    throw new UnprocessableEntityException({
+      code,
+      message: refused[0]!.message,
+      details: {
+        itemIds,
+        ...(code === 'CONFIG_REVISION_STALE' || code === 'CONFIG_INVALID' ? { itemId: first.id } : {}),
+        ...(problem?.code === 'CONFIG_REVISION_STALE' ? { currentRev: problem.currentRev } : {}),
+        ...(problem?.code === 'CONFIG_INVALID' ? { reasons: problem.reasons.slice(0, 20) } : {}),
+      },
+    });
   }
 
   /**
@@ -460,21 +504,22 @@ export class DesignsService {
    * off) built by the shared `productDimsOf`; `recess` is the same slice per product, derived from `dims`.
    * Placed items resolve to OBJECT products only (a SURFACE id among `scene.items` stays unknown, BLOCK);
    * surface materials resolve to priced SURFACE rows (CV2-03r).
+   * CV3-01b §6.1 (opt-in, `templates`): the template catalogue of the scene's template products, with the pinned and
+   * current revisions and the line option catalogues, built by the engine's `templateCatalogOf` as the editor builds
+   * it from the §5 reads. `stored` adds the stored scene's products, so the baseline is judged by the same catalogue.
    */
   async catalogFor(
     scene: SceneDocument,
     productFilter?: ReadonlySet<string>,
-  ): Promise<{
-    dims: Map<string, ProductDims>;
-    priced: Map<string, PricedProduct>;
-    recess: Map<string, ProductRecessFields>;
-  }> {
+    options: { templates?: boolean; stored?: SceneDocument } = {},
+  ): Promise<SceneCatalogue> {
     const recessOn = this.config.get('RECESS_ENABLED');
+    const items = [...scene.items, ...(options.stored?.items ?? [])];
     // Every product the scene refers to (items, surfaces, fitted doors/windows), narrowed to
     // `productFilter` when one is given (a public share shows published products only).
     const ids = [
       ...new Set([
-        ...scene.items.map((i) => i.productId),
+        ...items.map((i) => i.productId),
         ...surfaceProductIds(scene),
         ...openingProductIds(scene),
       ]),
@@ -485,10 +530,10 @@ export class DesignsService {
           include: {
             surface: true,
             opening: true,
-            vendor: { select: { id: true, slug: true, companyName: true, status: true } },
+            vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
             variants: { select: { id: true, name: true, priceDelta: true } },
-            configTemplate: { select: { lineId: true } },
+            configTemplate: { select: TEMPLATE_REF_SELECT },
             assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true }, orderBy: { version: 'desc' }, take: 1 },
           },
         })
@@ -497,8 +542,9 @@ export class DesignsService {
     const priced = new Map<string, PricedProduct>();
     const recess = new Map<string, ProductRecessFields>();
     for (const p of rows) {
-      // Same visibility as the public catalogue (PUBLIC_WHERE): a taken-down product or an unapproved vendor prices nothing new.
-      const visible = p.status === 'ACTIVE' && !p.takenDownAt && p.vendor.status === 'APPROVED';
+      // Same visibility as the public catalogue (PUBLIC_WHERE): a taken-down product or an unapproved vendor prices
+      // nothing new. CV3-01b §3.3: a platform template product of an ACTIVE line is let back in (`placeable`).
+      const visible = placeable(p);
       if (p.kind === 'SURFACE') {
         priced.set(p.id, {
           surface: visible && p.surface ? p.surface : undefined,
@@ -524,6 +570,7 @@ export class DesignsService {
         allowedAnchors: placement.allowedAnchors,
         carriesItems: placement.carriesItems,
         categorySlug: p.category.slug,
+        categoryId: p.categoryId,
         asset: p.assets[0],
         acceptsRecessed: placement.acceptsRecessed,
         resolvedRecessDepth: resolved.resolvedRecessDepth,
@@ -549,23 +596,59 @@ export class DesignsService {
         })),
       });
     }
-    return { dims, priced, recess };
+    const templates = options.templates ? await this.templateCatalogFor(rows, items) : new Map();
+    return { dims, priced, recess, templates };
+  }
+
+  /**
+   * CV3-01b §6.1: the template catalogue of the loaded rows: one query for the pinned and current revisions the items
+   * need, one for the line option catalogues. Same rows and same builder as the editor's §5 reads.
+   */
+  private async templateCatalogFor(
+    rows: (Parameters<typeof placeable>[0] & { id: string; kind: string; configTemplate: Parameters<typeof toTemplateRef>[0] | null })[],
+    items: SceneDocument['items'],
+  ): Promise<TemplateCatalog> {
+    const products = rows.flatMap((p) =>
+      p.kind !== 'SURFACE' && p.configTemplate ? [{ id: p.id, available: placeable(p), configTemplate: toTemplateRef(p.configTemplate) }] : [],
+    );
+    if (!products.length) return new Map();
+    const pairs = templateRevisionPairs(items, new Map(products.map((p) => [p.id, p.configTemplate])));
+    const wanted = new Set(pairs.map((pair) => `${pair.productId}:${pair.rev}`));
+    const [revisions, lines] = await Promise.all([
+      this.prisma.productConfigTemplateRev.findMany({
+        where: { productId: { in: [...new Set(pairs.map((pair) => pair.productId))] }, rev: { in: [...new Set(pairs.map((pair) => pair.rev))] } },
+        select: { productId: true, rev: true, payloadVersion: true, payload: true },
+      }),
+      this.prisma.configLine.findMany({
+        where: { id: { in: [...new Set(products.map((p) => p.configTemplate.lineId))] } },
+        select: { id: true, options: true },
+      }),
+    ]);
+    return templateCatalogOf({ products, revisions: revisions.filter((r) => wanted.has(`${r.productId}:${r.rev}`)), lines });
   }
 
   /**
    * `stored` is the design as saved now; its (productId, anchor) per item is the compat baseline.
-   * `productFilter` narrows the catalogue to published products (a public share).
+   * `productFilter` narrows the catalogue to published products (a public share). `catalogue` is the snapshot the
+   * caller already loaded (save and check: one load, CV3-01b §6.3).
    */
-  async evaluate(roomId: string, scene: SceneDocument, stored: SceneDocument, productFilter?: ReadonlySet<string>) {
+  async evaluate(
+    roomId: string,
+    scene: SceneDocument,
+    stored: SceneDocument,
+    productFilter?: ReadonlySet<string>,
+    catalogue?: SceneCatalogue,
+  ) {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
-    const { dims, priced } = await this.catalogFor(scene, productFilter);
+    const { dims, priced, templates } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
     const validation = validateScene(roomDoc, scene, dims, {
       previousAnchors: previousAnchorsOf(stored),
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
-      previousCustomFurniture: customFurnitureBaselineOf(stored),
+      previousCustomFurniture: customFurnitureBaselineOf(stored, templates),
+      templates,
     });
-    const cost = summarizeCost(scene, priced, roomDoc);
+    const cost = summarizeCost(scene, priced, roomDoc, templates);
     return { validation, cost, dims };
   }
 
