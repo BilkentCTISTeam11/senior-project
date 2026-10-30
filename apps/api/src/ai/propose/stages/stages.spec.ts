@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompactCandidate } from '../../candidate-query.types';
 import { DEFAULT_STYLE_VOCABULARY } from '../vocabulary';
-import { briefMessage, briefPrefix, briefStage } from './brief';
+import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief } from './brief';
 import {
   checkRelationAliases, relationsMessage, relationsParserTolerant, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
   type TolerantSets,
@@ -96,8 +96,24 @@ describe('brief schema', () => {
     expect(zod.safeParse({ ...ok, style: [] }).success).toBe(false);
     expect(zod.safeParse({ ...ok, budgetShare: { ...ok.budgetShare, floor: 1.5 } }).success).toBe(false);
     expect(zod.safeParse({ ...ok, summary: 'x'.repeat(201) }).success).toBe(false);
-    expect(zod.safeParse({ ...ok, slots: Array.from({ length: 21 }, () => ok.slots[0]) }).success).toBe(false);
     expect(zod.safeParse({ ...ok, palette: { ...ok.palette, accents: ['yok', 'gri'] } }).success).toBe(false);
+  });
+  it('AI-07 E8 (review M4): over-long slots, styles and accents parse (their maxItems never reached the provider)', () => {
+    expect(zod.safeParse({ ...ok, slots: Array.from({ length: 26 }, () => ok.slots[0]) }).success).toBe(true);
+    expect(zod.safeParse({ ...ok, style: ['modern', 'klasik', 'loft', 'modern'] }).success).toBe(true);
+    expect(zod.safeParse({ ...ok, palette: { ...ok.palette, accents: ['gri', 'krem', 'yeşil', 'gri', 'krem'] } }).success).toBe(true);
+  });
+  it('AI-07 E8: trimBrief de-duplicates style and accents and keeps the first three; a short brief is unchanged', () => {
+    const parsed = { ...ok, style: ['modern', 'modern', 'klasik', 'loft', 'japandi'], palette: { ...ok.palette, accents: ['gri', 'krem', 'gri', 'yeşil', 'mavi'] } } as unknown as Brief;
+    const { brief, trimmed } = trimBrief(parsed);
+    expect(brief.style).toEqual(['modern', 'klasik', 'loft']);
+    expect(brief.palette.accents).toEqual(['gri', 'krem', 'yeşil']);
+    expect(trimmed).toEqual({ style: 2, accents: 2 });
+    const same = trimBrief(ok as unknown as Brief);
+    expect(same.brief).toEqual(ok);
+    expect(same.trimmed).toEqual({ style: 0, accents: 0 });
+    const long = { ...ok, slots: Array.from({ length: 26 }, () => ok.slots[0]) } as unknown as Brief;
+    expect(trimBrief(long).brief.slots).toHaveLength(26); // slots are capped by planSlots (TOO_MANY_SLOTS), not here
   });
   it('AI-07 E6d: slot colours are required, closed-vocabulary and unbounded in zod (review M4: the server keeps two)', () => {
     const wall = { category: 'boya', surfaceTarget: 'WALL', count: 1, priority: 4, mustHave: false };

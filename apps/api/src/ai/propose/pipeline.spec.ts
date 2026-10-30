@@ -6,6 +6,7 @@ import { CODE_PLACED } from './code-placed';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
+import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
@@ -759,7 +760,7 @@ describe('retry, failure and time policy', () => {
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'brief', 'selection']);
   });
 
-  it('an AI_MAX_TOKENS retry sends a larger maxTokens (A1 2048 -> 3072, A4 4096 -> 6144, A5 4096 -> 6144 and effort low)', async () => {
+  it('an AI_MAX_TOKENS retry sends a larger maxTokens (A1 3072 -> 4096, A4 4096 -> 6144, A5 4096 -> 6144 and effort low)', async () => {
     let a1 = 0; let a4 = 0; let a5 = 0;
     const base = happy();
     const r = rig({
@@ -770,7 +771,7 @@ describe('retry, failure and time policy', () => {
     // Only one retry exists per proposal: the second truncation (A4) is RETRIES_EXHAUSTED, the A1 retry is the sent one.
     await expect(r.pipeline.run(r.input())).rejects.toMatchObject({ reason: 'RETRIES_EXHAUSTED' });
     const briefs = r.ai.calls.filter((c) => c.feature === 'brief');
-    expect(briefs.map((c) => c.request.maxTokens)).toEqual([2048, 3072]);
+    expect(briefs.map((c) => c.request.maxTokens)).toEqual([3072, 4096]);
 
     const only4 = rig({ ...happy(), selection: ((n) => (req: Parameters<Responder>[0], i: number) => (n++ === 0 ? new AiErrorTruncated() : happy().selection!(req, i)))(0) });
     await only4.pipeline.run(only4.input());
@@ -835,6 +836,29 @@ describe('retry, failure and time policy', () => {
       observe: { relations: () => { throw new Error('observer'); } },
     });
     await expect(pipeline.run(r.input())).resolves.toBeDefined();
+  });
+
+  it('AI-07 E8: an over-long brief is cut on the server, not retried; cut slots are TOO_MANY_SLOTS, the observer gets counts', async () => {
+    const used = new Set(briefOut().slots.map((x) => x.category));
+    const extra = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !['kapi', 'pencere', 'perde'].includes(c) && !used.has(c)).slice(0, 25)
+      .map((category) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, colours: [] }));
+    const long = () => {
+      const b = briefOut({ style: ['modern', 'klasik', 'minimalist', 'modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri', 'krem', 'gri', 'mavi'] } });
+      return { ...b, slots: [...b.slots, ...extra] };
+    };
+    const r = rig({ ...happy(), brief: () => long() });
+    const seen: unknown[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, layout: inlineLayoutRunner, model: r.usage.model, catalog: r.world.catalog,
+      observe: { brief: (st) => seen.push(st) },
+    }, { ...DEFAULT_OPTIONS, deadlineMs: 600_000 });
+    const out = await pipeline.run(r.input({ maxNewItems: null }));
+    expect(r.ai.calls.filter((c) => c.feature === 'brief')).toHaveLength(1);
+    const tooMany = out.unplaced.filter((u) => u.reason === 'TOO_MANY_SLOTS');
+    expect(tooMany.length).toBeGreaterThan(0);
+    expect(seen).toEqual([{ slots: tooMany.length, style: 1, accents: 1 }]);
+    expect(out.slots.filter((x) => tooMany.some((u) => u.slotId === x.slotId)).every((x) => x.status === 'UNPLACED')).toBe(true);
+    expect(out.summary.style).toEqual(['modern', 'klasik', 'minimalist']);
   });
 
   it('AI-07 E6b: a majority-unusable answer uses the one retry; a second one is RETRIES_EXHAUSTED (unchanged policy)', async () => {

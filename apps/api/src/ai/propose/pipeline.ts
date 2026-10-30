@@ -23,7 +23,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
-import { briefMessage, briefPrefix, briefStage, type Brief } from './stages/brief';
+import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
   relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
   type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets,
@@ -54,7 +54,7 @@ export interface PipelinePorts extends StagePorts {
   products: { editorBatch(ids: string[]): Promise<EditorRow[]> };
   layout: LayoutRunner;
   /** Optional observer (the AI-07 eval harness); never part of the response, a no-op in production. */
-  observe?: { relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void };
+  observe?: { relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void; brief?(stats: BriefTrimStats): void };
 }
 
 /**
@@ -269,8 +269,9 @@ export class ProposalPipeline {
     let plan: { slots: PlanSlot[]; dropped: DroppedSlot[]; share: ReturnType<typeof normaliseShare> } = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE } };
     if (mode !== 'PLACE_ONLY') {
       const stage = briefStage(input.styles);
-      brief = await runner.run({
-        feature: 'brief', effort: 'low', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 2400,
+      const parsed = await runner.run({
+        // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; the retry stays at the 'brief' cap.
+        feature: 'brief', effort: 'low', firstMaxTokens: 3072, retryMaxTokens: 4096, typicalInputTokens: 2400,
         systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
@@ -280,11 +281,18 @@ export class ProposalPipeline {
         }),
         parse: (json) => stage.zod.parse(json),
       });
+      // AI-07 E8 (review M4): the list bounds the provider cannot see are cut on the server instead of failing the brief:
+      // style/accents silently here, slots in `planSlots` (reported as `TOO_MANY_SLOTS`).
+      const cut = trimBrief(parsed);
+      brief = cut.brief;
       const pinnedObjects = input.pinned.length;
       plan = planSlots({
         brief, room, pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
         maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
       });
+      try {
+        this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed });
+      } catch { /* an observer never fails a proposal */ }
     }
     const dropped = new Map<string, DroppedSlot>(plan.dropped.map((d) => [d.slotId, d]));
     const resizeOptions = new Map<string, CompactCandidate[]>();

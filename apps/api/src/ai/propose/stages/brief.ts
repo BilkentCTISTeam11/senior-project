@@ -22,18 +22,20 @@ export const BriefSlotSchema = z.object({
 export function makeBriefSchema(styles: readonly [string, ...string[]]) {
   return z.object({
     roomType: z.enum(ROOM_TYPES),
-    style: z.array(z.enum(styles)).min(1).max(3),
+    // AI-07 E8 (review M4): no `.max()` on `style`, `accents` or `slots`; `maxItems` is stripped for the provider, so an over-long
+    // list must not fail the whole brief. `trimBrief` cuts style/accents and `planSlots` caps the slots (`MAX_BRIEF_SLOTS`).
+    style: z.array(z.enum(styles)).min(1),
     palette: z.object({
       tone: z.enum(['LIGHT', 'MID', 'DARK']),
       warmth: z.enum(['WARM', 'NEUTRAL', 'COOL']),
-      accents: z.array(z.enum(COLOUR_VOCABULARY)).max(3),
+      accents: z.array(z.enum(COLOUR_VOCABULARY)),
     }).strict(),
     lighting: LightingPresetSchema,
     baseboard: z.boolean(),
     budgetShare: z.object({
       floor: S, wall: S, ceiling: S, openings: S, lighting: S, furniture: S, appliance: S, textile: S,
     }).strict(),
-    slots: z.array(BriefSlotSchema).min(1).max(20),
+    slots: z.array(BriefSlotSchema).min(1),
     summary: z.string().min(1).max(200),
     /**
      * AI-07 E6e: wishes no category, colour or style can express. Display text only (sanitised and clamped by `unmetOf`, never sent
@@ -44,6 +46,32 @@ export function makeBriefSchema(styles: readonly [string, ...string[]]) {
 }
 export type Brief = z.infer<ReturnType<typeof makeBriefSchema>>;
 export type BriefSlot = z.infer<typeof BriefSlotSchema>;
+
+/** Server bounds of the brief's style and accent lists (AI-07 E8, review M4): applied by {@link trimBrief}, never by the schema. */
+export const MAX_BRIEF_STYLES = 3;
+export const MAX_BRIEF_ACCENTS = 3;
+
+/**
+ * What the server cut from a brief (counts only, no content: safe for the eval recorder). `slots` is filled by the pipeline from
+ * `planSlots` (`TOO_MANY_SLOTS`); `style` and `accents` by {@link trimBrief}.
+ */
+export interface BriefTrimStats { slots: number; style: number; accents: number }
+
+const firstUnique = <T>(list: readonly T[], max: number): T[] => [...new Set(list)].slice(0, max);
+
+/**
+ * Deterministic, silent server cut of a parsed brief: `style` and `palette.accents` are de-duplicated and keep their first
+ * entries. The slot list is not touched here: `planSlots` caps it after the pinned filter and the duplicate merge and reports
+ * every cut slot as unplaced (`TOO_MANY_SLOTS`).
+ */
+export function trimBrief(brief: Brief): { brief: Brief; trimmed: Omit<BriefTrimStats, 'slots'> } {
+  const style = firstUnique(brief.style, MAX_BRIEF_STYLES);
+  const accents = firstUnique(brief.palette.accents, MAX_BRIEF_ACCENTS);
+  return {
+    brief: { ...brief, style, palette: { ...brief.palette, accents } },
+    trimmed: { style: brief.style.length - style.length, accents: brief.palette.accents.length - accents.length },
+  };
+}
 
 /** The output enum: the curated vocabulary plus the vetted extra tags (see `allowedStyles`). */
 export const sortedStyles = (extra: readonly string[]): [string, ...string[]] => allowedStyles(extra);

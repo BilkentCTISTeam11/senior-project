@@ -73,5 +73,7 @@ export interface CellResult {
    * slot and the most queries one slot needed, and slots the 5 s phase cut off. Absent on cells written before it.
    */
   candidatePhase?: { phaseMs: number; queries: number; maxSlotMs: number; maxSlotQueries: number; unfinished: number };
+  /** AI-07 E8: the server's brief cut from `observe.brief` (slots as `TOO_MANY_SLOTS`, styles, accents). Absent before E8. */
+  briefTrim?: { slots: number; style: number; accents: number };
   finishedAt: string;
 }

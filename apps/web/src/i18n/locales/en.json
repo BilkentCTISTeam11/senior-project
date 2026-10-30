@@ -3349,6 +3349,7 @@
         "STALE_PRODUCT": "The product changed meanwhile",
         "QUOTA_ITEMS": "Left out because of the plan's item limit",
         "WINDOW_FULL": "No room for another curtain on this window",
+        "TOO_MANY_SLOTS": "Left out: the plan had too many different items",
         "generic": "Could not be placed"
       },
       "unplacedCause": {

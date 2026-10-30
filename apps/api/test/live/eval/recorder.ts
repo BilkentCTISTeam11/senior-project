@@ -38,9 +38,16 @@ export class RelationsRecorder {
   /** AI-07 E6d: the candidate phase timing the pipeline reports through `observe.candidates`. */
   candidatePhase: CandidatePhaseView | null = null;
 
+  /** AI-07 E8: what the server cut from the brief (`observe.brief`, counts only). */
+  briefTrim: BriefTrimView | null = null;
+
   relations = (stats: RelationStatsView): void => { this.last = { ...stats }; };
+  brief = (stats: BriefTrimView): void => { this.briefTrim = { ...stats }; };
   candidates = (stats: CandidatePhaseView): void => { this.candidatePhase = { ...stats, slots: stats.slots.map((s) => ({ ...s })) }; };
 }
+
+/** The pipeline's `BriefTrimStats` (AI-07 E8): slots cut as `TOO_MANY_SLOTS`, styles and accents cut; typed here like the others. */
+export interface BriefTrimView { slots: number; style: number; accents: number }
 
 /** The pipeline's `CandidatePhaseStats` (AI-07 E6d), typed here so the harness does not depend on its declaration. */
 export interface CandidatePhaseView { phaseMs: number; slots: { slotId: string; queries: number; ms: number }[]; unfinished: number }

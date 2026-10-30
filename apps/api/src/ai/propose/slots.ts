@@ -8,6 +8,11 @@ import {
 } from './vocabulary';
 
 export const MAX_BRIEF_ITEMS = 30;
+/**
+ * AI-07 E8 (review M4): at most this many slots after the pinned filter, the duplicate merge and the room checks. The brief schema
+ * has no array bound (the provider never sees `maxItems`); the cut slots are reported as `TOO_MANY_SLOTS`.
+ */
+export const MAX_BRIEF_SLOTS = 20;
 export const MAX_EXPANDED_SLOTS = 40;
 export const MAX_OPENING_SLOTS = 6;
 
@@ -124,6 +129,16 @@ export function planSlots(input: PlanInput): SlotPlan {
       d.accentWallIndex = wall;
     }
     kept.push(d);
+  }
+
+  // AI-07 E8: slot cap. mustHave first, then higher priority, then the model's order; the kept slots stay in the model's order.
+  if (kept.length > MAX_BRIEF_SLOTS) {
+    const keep = new Set(kept.map((d, i) => ({ d, i }))
+      .sort((a, b) => Number(b.d.mustHave) - Number(a.d.mustHave) || b.d.priority - a.d.priority || a.i - b.i)
+      .slice(0, MAX_BRIEF_SLOTS).map(({ d }) => d));
+    const cut = kept.filter((d) => !keep.has(d));
+    kept.splice(0, kept.length, ...kept.filter((d) => keep.has(d)));
+    for (const d of cut) reject(d, 'TOO_MANY_SLOTS');
   }
 
   // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts.

@@ -9,6 +9,7 @@ import { briefCacheKey, EvalStop, MemoryBriefCache, ReplayAi } from '../../../te
 import { describeError, runCell } from '../../../test/live/eval/run-cell';
 import { CandidateRecorder } from '../../../test/live/eval/recorder';
 import { happy, lease, testBrief, unitRig, briefOut } from './support';
+import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from '../propose/vocabulary';
 
 const spec = (over = {}) => ({ brief: testBrief(over), templateKey: 'living-room' as const, repeat: 1 });
 
@@ -103,6 +104,27 @@ describe('replay AI port (MODE=candidates)', () => {
 });
 
 describe('runCell in propose mode over the World', () => {
+  it('AI-07 E8 (review R1): a 22-slot brief: the rebuilt plan matches the pipeline (ids, cut slots) and the cut is recorded', async () => {
+    const base = briefOut().slots as { category: string }[];
+    const used = new Set(base.map((x) => x.category));
+    const extra = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !['kapi', 'pencere', 'perde'].includes(c) && !used.has(c))
+      .slice(0, 22 - base.length).map((category) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, colours: [] }));
+    const slots = [...base, ...extra];
+    expect(slots).toHaveLength(22);
+    const r = unitRig(happy({ slots, style: ['modern', 'modern'] }));
+    const out = await runCell(r.ctx, spec());
+    expect(out.core).not.toBeNull();
+    const core = out.core!;
+    const coreIds = core.slots.map((x) => [x.slotId, x.category]).sort();
+    const planIds = [...out.plan.slots, ...out.plan.dropped].map((x) => [x.slotId, x.category]).sort();
+    expect(planIds).toEqual(coreIds);
+    const tooMany = (reason: string) => reason === 'TOO_MANY_SLOTS';
+    expect(out.plan.dropped.filter((d) => tooMany(d.reason)).map((d) => d.slotId).sort())
+      .toEqual(core.unplaced.filter((u) => tooMany(u.reason)).map((u) => u.slotId).sort());
+    expect(out.plan.dropped.filter((d) => tooMany(d.reason))).toHaveLength(2);
+    expect(out.cell.briefTrim).toEqual({ slots: 2, style: 1, accents: 0 });
+  });
+
   it('produces a scored, gated, costed cell with a deterministic cellKey', async () => {
     const r = unitRig(happy());
     const out = await runCell(r.ctx, { ...spec(), repeat: 1 });
@@ -121,7 +143,7 @@ describe('runCell in propose mode over the World', () => {
     expect(c.latencyMs).toBeGreaterThanOrEqual(0);
     expect(c.stageCosts.map((s) => s.feature)).toEqual(['brief', 'selection', 'relations']);
     expect(c.expectMet).toBeNull();
-    expect(out.seen.brief).toEqual({ effort: 'low', maxTokens: 2048 });
+    expect(out.seen.brief).toEqual({ effort: 'low', maxTokens: 3072 });
     expect(out.seen.selection!.maxTokens).toBe(4096);
     // cellKey: same inputs -> same key; a different repeat, template, config or catalogue -> a different key.
     const again = await runCell(unitRig(happy()).ctx, spec());

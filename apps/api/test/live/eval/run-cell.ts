@@ -14,7 +14,8 @@ import type { CellSpec, RoomKey } from './briefs';
 import { type CellResult, type EvalMode } from './cell-types';
 import { cellKeyOf } from './config-hash';
 import { classifyNoMatch, type NoMatchCause } from './classify';
-import { CandidateRecorder, cellCandidatePhase, RelationsRecorder, type CandidatePhaseView, type CandidatesPort, type RelationStatsView } from './recorder';
+import { CandidateRecorder, cellCandidatePhase, RelationsRecorder, type BriefTrimView, type CandidatePhaseView, type CandidatesPort, type RelationStatsView } from './recorder';
+import { trimBrief } from '../../../src/ai/propose/stages/brief';
 import { EvalStop, ReplayAi, type AiPort, type BriefCache } from './replay-ai';
 import { renderProposalText, type RenderProduct } from './render-proposal';
 import {
@@ -54,7 +55,11 @@ export interface CellContext {
   options?: PipelineOptions;
 }
 
-export interface CellOutput { cell: CellResult; render?: string; seen: Record<string, { effort: string; maxTokens: number }> }
+export interface CellOutput {
+  cell: CellResult; render?: string; seen: Record<string, { effort: string; maxTokens: number }>;
+  /** AI-07 E8 (review R1): the rebuilt slot plan and the pipeline's core, so a spec can check they agree. Never written to results. */
+  plan: SlotPlan; core: ProposalCore | null;
+}
 
 const EMPTY_PLAN: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE } };
 
@@ -95,9 +100,9 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   const recorder = new CandidateRecorder(ctx.candidates);
   const relationsRecorder = new RelationsRecorder();
   // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
-  const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void } } = {
+  const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void; brief(stats: BriefTrimView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
-    observe: { relations: relationsRecorder.relations, candidates: relationsRecorder.candidates },
+    observe: { relations: relationsRecorder.relations, candidates: relationsRecorder.candidates, brief: relationsRecorder.brief },
   };
   const pipeline = new ProposalPipeline(ports, ctx.options);
 
@@ -121,8 +126,11 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   const ledger = await rig.usage.operationUsage(operationId);
   const stats = ledgerStats(ledger, ctx.model);
 
-  // The plan is deterministic from the brief the pipeline used, so it is rebuilt here rather than taken on trust.
-  const plan: SlotPlan = replay.brief ? planSlots({ brief: replay.brief, room, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS }) : EMPTY_PLAN;
+  // The plan is deterministic from the brief the pipeline used, so it is rebuilt here rather than taken on trust. `replay.brief` is
+  // the parsed (untrimmed) brief: it goes through the pipeline's own `trimBrief` and `planSlots` (slot cap, AI-07 E8 review R1).
+  const plan: SlotPlan = replay.brief
+    ? planSlots({ brief: trimBrief(replay.brief).brief, room, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS })
+    : EMPTY_PLAN;
   const eligible = new Set(plan.slots.filter((s) => (recorder.forSlot(s.slotId).at(-1)?.result.candidates.length ?? 0) > 0).map((s) => s.slotId));
   const rows = ctx.mode === 'candidates' ? rowsFromCandidates(plan, eligible) : rowsFromCore(plan, core);
   const coverage = coverageOf(rows, brief.essentials, ctx.emptyStatic);
@@ -188,7 +196,8 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     costUsd: stats.costUsd, tokenCostUsd: stats.tokenCostUsd, calls: stats.calls, tokens: stats.tokens, stageCosts: stats.stageCosts, latencyMs,
     downgrades: core?.band.downgrades.length ?? 0, repairUsed: ledger.rows.some((r) => r.feature === 'layout-repair'), warnCodes: histogram(warn),
     briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core),
-    ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}), finishedAt: new Date().toISOString(),
+    ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}),
+    ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), finishedAt: new Date().toISOString(),
   };
 
   let render: string | undefined;
@@ -206,5 +215,5 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     }
     render = renderProposalText(core, room, { brief: brief.text, roomName: home.name, products: info });
   }
-  return { cell, ...(render ? { render } : {}), seen: replay.seen };
+  return { cell, ...(render ? { render } : {}), seen: replay.seen, plan, core };
 }

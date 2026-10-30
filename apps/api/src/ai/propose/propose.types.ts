@@ -15,6 +15,8 @@ export const UNPLACED_CODES = [
   'NO_MATCH', 'NO_USABLE_ASSET', 'NOT_SELECTED', 'OVER_BUDGET', 'STALE_PRODUCT', 'QUOTA_ITEMS',
   // AI-07 E6c: a curtain beyond its window's capacity (one per window unless two fit the rail); never sent to the solver.
   'WINDOW_FULL',
+  // AI-07 E8: the brief planned more than `MAX_BRIEF_SLOTS` different slots; the lowest-ranked ones are left out of the plan.
+  'TOO_MANY_SLOTS',
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 
