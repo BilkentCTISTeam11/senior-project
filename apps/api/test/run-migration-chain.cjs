@@ -327,7 +327,10 @@ async function s3(name) {
   record('S3 row-level contract', 'ok', `${count} cases`);
 }
 
-/** CV3-01b: the template, revision, leaf and platform-owner guards of 20261030120000/20261030120100 (fixture rows in chain-head.sql). */
+/**
+ * CV3-01b: the template, revision, leaf and platform-owner guards of 20261030120000/20261030120100 (fixture rows in
+ * chain-head.sql); CV3-02a: the carcass freeze of 20261030140000.
+ */
 async function s3ConfigTemplates(client, refused, accepted) {
   const hasConfig = (await client.query("SELECT to_regclass('public.config_lines') AS r")).rows[0].r;
   if (!hasConfig) return 0;
@@ -391,6 +394,27 @@ async function s3ConfigTemplates(client, refused, accepted) {
   await r('leaf rule deleted', [`DELETE FROM category_placement_rules WHERE category_id = ${leaf}`], guard);
   await r('platform owner e-mail squatted', ["INSERT INTO users (id, email, password_hash, name, updated_at) VALUES ('chain-squat', 'Platform-Lines@renoda.invalid', 'x', 'Squat', now())"], 'users_platform_owner_email_reserved');
   await r('platform owner store slug squatted', ["UPDATE vendor_profiles SET slug = 'renoda-standart-seri' WHERE id = 'chain-vendor'"], 'vendor_profiles_platform_owner_slug_reserved');
+  // 20261030140000_cv3_carcass_freeze (CV3-02a §8): carcass defaults change only while DRAFT, leaving DRAFT needs all six
+  // numeric keys, and a line never returns to DRAFT. Its own line, so the cases above are untouched.
+  if ((await client.query("SELECT to_regproc('public.config_lines_carcass_guard') AS r")).rows[0].r) {
+    const six = (panelT = '0.018') => `{"panelT": ${panelT}, "backT": 0.008, "plinthH": 0.1, "worktopT": 0.04, "toeRecess": 0.05, "wallUnitBottom": 1.45}`;
+    const line = (id, status, carcass) =>
+      `INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, status, carcass_defaults, options, updated_at) VALUES ('${id}', '${id}', 'chain-platform', 'PLATFORM', 'F', 'KITCHEN', '${status}', '${carcass}'::jsonb, '{}'::jsonb, now())`;
+    const set = (assignments) => `UPDATE config_lines SET ${assignments} WHERE id = 'chain-line-f'`;
+    await r('line inserted outside DRAFT without all six carcass keys', [line('chain-line-f0', 'ACTIVE', '{"panelT": 0.018}')], 'config_lines_carcass_complete');
+    await a('a DRAFT line with partial carcass defaults', [line('chain-line-f', 'DRAFT', '{"panelT": 0.018}')]);
+    await a('carcass defaults change while DRAFT', [set(`carcass_defaults = '{"panelT": 0.019}'::jsonb`)]);
+    await r('leaving DRAFT without all six keys', [set("status = 'ACTIVE'")], 'config_lines_carcass_complete');
+    await r('a key that is not a number does not count', [set(`carcass_defaults = '${six('"0.018"')}'::jsonb, status = 'ACTIVE'`)], 'config_lines_carcass_complete');
+    await a('leaving DRAFT with all six keys in the same statement', [set(`carcass_defaults = '${six()}'::jsonb, status = 'ACTIVE'`)]);
+    await r('carcass defaults change after DRAFT', [set(`carcass_defaults = '${six('0.019')}'::jsonb`)], 'config_lines_carcass_frozen');
+    await r('carcass key removed after DRAFT', [set(`carcass_defaults = carcass_defaults - 'toeRecess'`)], 'config_lines_carcass_frozen');
+    await r('back to DRAFT', [set("status = 'DRAFT'")], 'config_lines_carcass_frozen');
+    await a('the same defaults in another key order, name, options and HIDDEN stay free', [
+      set(`carcass_defaults = '{"wallUnitBottom": 1.45, "toeRecess": 0.05, "worktopT": 0.04, "plinthH": 0.1, "backT": 0.008, "panelT": 0.018}'::jsonb, name = 'F2', options = '{"handle": []}'::jsonb, status = 'HIDDEN'`),
+    ]);
+    await a('a line without templates is deleted', ["DELETE FROM config_lines WHERE id = 'chain-line-f'"]);
+  }
   return count;
 }
 
