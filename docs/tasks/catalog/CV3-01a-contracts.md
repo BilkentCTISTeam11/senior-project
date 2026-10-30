@@ -91,7 +91,9 @@ endpoint and backfill change no geometry and need no home hook.
 8. **Ensure endpoint and backfill:** `POST /rooms/:id/wall-ids` is an idempotent ensure: owner-only; if ids exist,
    200 with no write; otherwise mint under the same `updatedAt` compare-and-set as `update` (retry once on a lost
    race, then 409 `ROOM_CHANGED`). It bumps `updatedAt`, so an open Ölçüler tab gets `ROOM_CHANGED` and the client
-   refreshes its room cache. Any other room write also mints missing ids. A one-off, idempotent worker CLI
+   refreshes its room cache. Every other write that rebuilds the document (update through `buildDocument`) also
+   mints missing ids; the rename-only update and captured-object retype do not rebuild it and do not mint (a legacy
+   document must still rename; the ensure endpoint and backfill cover those rooms). A one-off, idempotent worker CLI
    (`backfill-wall-ids`, dry-run by default, skips templates and deleted rooms, same compare-and-set) can fill the
    rest; a live run needs the owner's go and a backup.
 9. **Interior walls:** referenced as `{structureId, side}`. Structure ids get the opening-id rule on update (kept
@@ -99,7 +101,8 @@ endpoint and backfill change no geometry and need no home hook.
    `'B'` is `[1]` (`structureOpenings.ts:50`). A rotation edit that swaps the faces swaps the sides; references then
    resolve to the other face, so 03 re-validates them (test included).
 10. **Resolver:** `resolveWall(room, ref) → {index, segment} | null` for `ref = {wallId} | {structureId, side}`;
-    `null` → `RUN_DETACHED` in 03.
+    `null` → `RUN_DETACHED` in 03. For an interior face `index` is the negative, positional face index of
+    `validation.ts` and is valid only for that room snapshot: callers store `{structureId, side}`, never the index.
 11. **DTOs:** `@IsOptional() @IsArray() @ArrayMaxSize(40) @Matches(ID, {each: true})` on `UpdateRoomDto.wallIds`;
     capture takes no ids. Regenerate OpenAPI and the API client.
 12. **Old/rolled-back API safety:** the web sends `wallIds` only when the room it loaded has `walls`; an API that

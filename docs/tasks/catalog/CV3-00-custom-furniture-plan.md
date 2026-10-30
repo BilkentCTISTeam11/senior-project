@@ -179,6 +179,7 @@ SceneDocument += {
 - Standalone fixed-size `tezgah` products stay valid outside runs. The worktop item of z8tj1hpgxy is satisfied by the
   CV3 run worktop; radiators, curtains, blinds and LED strips stay in z8tj1hpgxy.
 - CV2-08/CV2-09 owners (catalog-v2 window) review this in the CV3-04/06 specs.
+- Owner approved 2026-10-30: the worktop part of z8tj1hpgxy belongs to CV3 (note added in ClickUp by the catalog-v2 window).
 
 ## 5. Engine and editor approach
 
