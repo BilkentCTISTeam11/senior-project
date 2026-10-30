@@ -1344,7 +1344,7 @@ RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'm
 def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json', rederive=False, families_path=None, families_sha=None, families_target='abo-families-amended.json'):
     """Applies the pinned `category-rules.json` to an existing candidates file: writes `<target>` exclusively and returns the before -> after table.
 
-    Only the five correction fields (`slug`, `slugMapped`, `categoryRule`, `mountOverride`, `mountRule`) may differ from the source rows; the derivation
+    Only the correction fields (`slug`, `slugMapped`, `categoryRule`, `mountOverride`, `mountRule`, and for a reviewed family detachment `family`, `familyMapped`: seven in all) may differ from the source rows; the derivation
     (`category_rules.derive_rows`, re-run by `rebind`) refuses family splits, moves into or out of the opening category and any move of a seeded sibling.
     Nothing else (primary hashes, images, shard) is touched, so S1 and S1f outputs stay valid.
 
@@ -1448,10 +1448,16 @@ def rebind(base_dir, tools_sha, old_control_path, old_control_sha, new_control_p
         need(set(old.candidates) == set(new.candidates), 'rebind_candidate_set_differs')
         rules = category_rules.compile_rules(base.read(new.tools / 'category-rules.json'))
         old_fam, new_fam = old.control['inputs'].get('families'), new.control['inputs'].get('families')
-        if old_fam != new_fam:      # only the reviewed family detachments of the pinned rules may change the families input: new file == old file with exactly those moves
-            need(any('family' in ov for ov in rules['overrides'].values()), 'rebind_families_changed_without_detachment')
-            amended = category_rules.amend_families(strict(base.read(old_fam['path'], old_fam['sha256'])), rules)
-            need(encode(amended) == base.read(new_fam['path'], new_fam['sha256']), 'rebind_families_not_the_pinned_amendment')
+        detached_before, detached_after = any(r.get('familyMapped') for r in old.candidates.values()), any(r.get('familyMapped') for r in new.candidates.values())
+        if old_fam != new_fam or detached_before or detached_after:
+            # reviewed family detachments: the families input of the NEW control must be the ORIGINAL families (the old file with the old detachments undone) with exactly the
+            # detachments of the pinned rules applied. Judged even when the input is unchanged, and symmetric: a detachment dropped in a later round returns to the original.
+            need(not (old_fam != new_fam and not detached_before and not detached_after), 'rebind_families_changed_without_detachment')
+            original = category_rules.restore_families(strict(base.read(old_fam['path'], old_fam['sha256'])), old.candidates.values())
+            expected = category_rules.amend_families(original, rules)
+            new_raw = base.read(new_fam['path'], new_fam['sha256'])
+            need(category_rules.canonical_families(strict(new_raw)) == category_rules.canonical_families(expected), 'rebind_families_not_the_pinned_amendment')
+            need(not detached_after or encode(expected) == new_raw, 'rebind_families_not_the_pinned_amendment')
         old_roles = strict(base.read(old.control['inputs']['roles']['path'], old.control['inputs']['roles']['sha256']))
         widening_raw = base.read(new.tools / 'category-mount-widening.json')
         # Sound for a later round: is_widened() is true only when the old roles input already holds every mount AND origin rule of the pinned widening, and the next line still

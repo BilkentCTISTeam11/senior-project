@@ -27,6 +27,8 @@ export const BULK_INPUT_KINDS = Object.freeze({
   candidates: 'bulk_candidates',
   siblingOfSeeded: 'bulk_sibling_of_seeded',
 } as const);
+/** CV2-05f: INPUTS.json kind of the amended families file of a run with reviewed family detachments (present only then; not one of the three required kinds). */
+export const BULK_FAMILIES_INPUT_KIND = 'bulk_families';
 /** A09 reason for the siblings of owner-dropped families (CV2-05f F10); may share a base family. */
 export const OWNER_DROP_FAMILY_REASON = 'owner_drop_family';
 
@@ -44,6 +46,13 @@ export interface BulkReviewedPins {
   /** `selection-r4-bulk.json` / `selection-r4-families.json` sha256 (frozen after run 1). */
   selectionR4BulkSha256: string | null;
   selectionR4FamiliesSha256: string | null;
+  /**
+   * CV2-05f: sha256 of the amended `abo-families` file (reviewed family detachments, e.g. the Dalton sofa models). Absent or null: the run has no detachment and the bundle
+   * must not carry a `bulk_families` input; set: the bundle's `bulk_families` input and the gate's `--families` file are this file.
+   */
+  familiesSha256?: string | null;
+  /** CV2-05f: sha256 of `public-name-overrides.json` (reviewed display names); absent or null: no overrides and the CLI refuses the flag. */
+  publicNameOverridesSha256?: string | null;
 }
 /**
  * The reviewed pins of the bulk run as values. They do not exist yet: the policy is committed by
@@ -88,6 +97,8 @@ export interface A09AdditionsInfo {
   sourceIds: string[];
   /** `abo:<modelId>` of every additions record, sorted: the ids the gate evaluates under the bulk profile. */
   gateIds: string[];
+  /** CV2-05f: sha256 of the pinned amended families file; present only for a run with reviewed family detachments. */
+  familiesSha256?: string;
   /** `modelId` of the siblings of seeded families (never anchors), sorted. */
   siblingModelIds: string[];
   /** Quarantined `owner_drop_family` additions that share a (non-seeded) base family, sorted. */
@@ -158,6 +169,16 @@ export function mergeA09Additions(
   input(BULK_INPUT_KINDS.policy, policySha256, 'additions_policy_pin_mismatch');
   input(BULK_INPUT_KINDS.candidates, candidatesSha256, 'additions_candidates_pin_mismatch');
   input(BULK_INPUT_KINDS.siblingOfSeeded, siblingSha256, 'additions_sibling_pin_mismatch');
+  const familyPins = additions.inputs.filter((a) => a.kind === BULK_FAMILIES_INPUT_KIND);
+  if (pins.familiesSha256) {
+    check(
+      HashSchema.safeParse(pins.familiesSha256).success &&
+        familyPins.length === 1 &&
+        familyPins[0]!.root !== 'output' &&
+        familyPins[0]!.sha256 === pins.familiesSha256,
+      'additions_families_pin_mismatch',
+    );
+  } else check(familyPins.length === 0, 'additions_families_unexpected');
   check(
     Number.isSafeInteger(pins.candidateCount) && additions.records.length === pins.candidateCount,
     'additions_count_mismatch',
@@ -242,6 +263,7 @@ export function mergeA09Additions(
     count: additions.records.length,
     sourceIds: additions.records.map((r) => r.sourceId).sort(byteCompare),
     gateIds: additions.records.map((r) => `${r.source}:${r.modelId}`).sort(byteCompare),
+    ...(pins.familiesSha256 ? { familiesSha256: pins.familiesSha256 } : {}),
     siblingModelIds: siblings,
     ownerDropFamilyModelIds: ownerDrop.sort(byteCompare),
     frontReviewer: [...reviewers][0] ?? null,
@@ -326,6 +348,9 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
       hash(pins.additionsManifestSha256) &&
       hash(pins.selectionR4BulkSha256) &&
       hash(pins.selectionR4FamiliesSha256) &&
+      hash(pins.familiesSha256 ?? null) &&
+      hash(pins.publicNameOverridesSha256 ?? null) &&
+      (set === first.length || (pins.familiesSha256 ?? null) === null) &&
       (pins.candidateCount === null ||
         (Number.isSafeInteger(pins.candidateCount) && pins.candidateCount > 0)) &&
       (set === 0 || set === first.length) &&
@@ -339,4 +364,39 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
 export function assertBulkPinsSet(pins: BulkReviewedPins): void {
   assertBulkPinShape(pins);
   check(pins.policySha256 !== null, 'bulk_pins_unset');
+}
+
+/**
+ * CV2-05f: the amended families file of a run with reviewed family detachments is the base families file in which only ids of the additions bundle changed family.
+ * Both are `{ family key: [model ids] }`; the same ids, every id outside `additionIds` in the same family, every moved id in a key that the base file does not have,
+ * no emptied key left behind. (The file itself is pinned by `BulkReviewedPins.familiesSha256`; this proves it cannot touch the 267 seed records or any other base family.)
+ */
+export function assertFamilyAmendment(
+  original: Record<string, string[]>,
+  amended: Record<string, string[]>,
+  additionModelIds: ReadonlySet<string>,
+): void {
+  const owner = (families: Record<string, string[]>) => {
+    const out = new Map<string, string>();
+    for (const [key, ids] of Object.entries(families))
+      for (const id of ids) {
+        check(!out.has(id), 'families_amendment_invalid');
+        out.set(id, key);
+      }
+    return out;
+  };
+  const before = owner(original);
+  const after = owner(amended);
+  check(
+    before.size === after.size && [...before.keys()].every((id) => after.has(id)),
+    'families_amendment_invalid',
+  );
+  for (const [id, key] of before) {
+    const now = after.get(id)!;
+    if (now === key) continue;
+    check(additionModelIds.has(id), 'families_amendment_touches_base');
+    check(!Object.hasOwn(original, now), 'families_amendment_invalid');
+  }
+  for (const key of Object.keys(amended))
+    check(amended[key]!.length > 0, 'families_amendment_invalid');
 }

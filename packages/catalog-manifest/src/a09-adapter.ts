@@ -20,7 +20,7 @@ import {
   type A09Verification,
 } from './a09-final';
 import { CATEGORY_SLUG_ALIASES } from './adapters';
-import type { CategoryOverrides, SamEquivalents } from './a09-inputs';
+import type { CategoryOverrides, PublicNameOverrides, SamEquivalents } from './a09-inputs';
 import {
   parseA09Bundles,
   supplementArtifacts,
@@ -30,7 +30,7 @@ import {
 import { FIXTURE_GENERATOR, FIXTURE_KIND_CATEGORY } from './fixture-policy';
 import { boundsSize, BULK_GATE_PROFILE, SAM_ENDPOINT, WORKER_MOBILE_SOURCES } from './gate';
 import { byteCompare, indexRegistry, sha256, stableJson, type FamilyRegistry } from './identity';
-import { derivePublicName } from './names';
+import { derivePublicName, hasBrandToken } from './names';
 import { generatorParamAxes, referenceDeviation, roundDimensionsMm } from './reference-dimensions';
 import { jsonDepth, parseStrictJson } from './strict-json';
 import {
@@ -251,6 +251,8 @@ export interface A09AdapterContext {
   categoryOverrides?: CategoryOverrides;
   /** K8: owner-approved SAM equivalents (CV2-05a6), hash-pinned B input. */
   samEquivalents?: SamEquivalents;
+  /** CV2-05f: reviewed display names of bulk additions (hash-pinned); each id must be a record of the additions bundle, the name must carry no brand token. */
+  publicNameOverrides?: PublicNameOverrides;
   /** CV2-05a7b: the supplement bundle replacing the 15 allowlisted records (parsed on its own). */
   supplement?: A09SupplementInput;
   /** CV2-05f1b: the bulk additions bundle (profile `bulk-abo-1`); absent → strict-only run. */
@@ -401,6 +403,12 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
   const sourceIds = new Set(parsed.records.map((r) => r.sourceId));
   for (const sourceId of overrides.keys())
     if (!sourceIds.has(sourceId)) throw new Error('category_override_unknown');
+  const nameOverrides = ctx.publicNameOverrides?.bySourceId ?? new Map();
+  for (const [sourceId, { publicName }] of nameOverrides) {
+    if (!sourceIds.has(sourceId)) throw new Error('public_name_override_unknown');
+    if (!bulkSourceIds.has(sourceId)) throw new Error('public_name_override_not_bulk');
+    if (hasBrandToken(publicName)) throw new Error('public_name_override_branded');
+  }
   const equivalents = ctx.samEquivalents?.byModelId ?? new Map();
   for (const modelId of equivalents.keys())
     if (!recordIds.has(idOf('renoda-sam3d', modelId))) throw new Error('equivalent_unknown_model');
@@ -881,7 +889,16 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
       role: roleRow?.role ?? 'other',
       mount,
       privateSourceName,
-      publicName: derivePublicName({ source: r.source, privateSourceName }),
+      ...(nameOverrides.has(r.sourceId)
+        ? { publicNameOverride: nameOverrides.get(r.sourceId)!.publicName }
+        : {}),
+      publicName: derivePublicName({
+        source: r.source,
+        privateSourceName,
+        ...(nameOverrides.has(r.sourceId)
+          ? { publicNameOverride: nameOverrides.get(r.sourceId)!.publicName }
+          : {}),
+      }),
       ...(recordInformation.length ? { information: recordInformation } : {}),
       ...(dimensions ? { dimensions, axisMapping: AXIS_MAPPING } : {}),
       ...(scaleBasis ? { scaleBasis } : {}),

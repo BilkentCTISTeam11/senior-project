@@ -220,22 +220,39 @@ def derive_rows(compiled, rows, roles, defaults, rederive=False):
 
 
 def amend_families(families, compiled):
-    """The families file of a run with reviewed family detachments: `families` is the pinned {family key: [member ids]} of the run, the item overrides with a `family` move their id
-    to that key. Pure and deterministic (a new key is appended after the existing ones, member lists keep their order; an emptied family disappears). Stops when an id is in
-    no family, when a new key already exists in the file, or when ids of one new key come from different families. No family override: returns the input unchanged."""
-    moves = {cid: ov['family'] for cid, ov in compiled['overrides'].items() if 'family' in ov}
+    """The families file of a run with reviewed family detachments: `families` is the pinned {family key: [member ids]} of the run, the item overrides with a `family` move their
+    id to that key. Pure and deterministic (a new key is appended after the existing ones, member lists are sorted, an emptied family disappears). Overrides for ids that are in no
+    family of this file are ignored (the rules file is shared by pilot and test runs; `derive_rows` ignores overrides of absent candidates the same way). Stops when a new key already
+    exists in the file or when ids of one new key come from different families. Nothing to move: returns the input unchanged."""
+    owner = {m: key for key, members in families.items() for m in members}
+    moves = {cid: ov['family'] for cid, ov in compiled['overrides'].items() if 'family' in ov and cid in owner}
     if not moves:
         return families
-    owner = {m: key for key, members in families.items() for m in members}
     out = {key: list(members) for key, members in families.items()}
     sources = {}
     for cid, new_key in sorted(moves.items()):
-        if cid not in owner:
-            fail('family_amendment_id_unknown')
         if new_key in families:
             fail('family_amendment_key_exists')
         if sources.setdefault(new_key, owner[cid]) != owner[cid]:
             fail('family_amendment_mixed_sources')
         out[owner[cid]].remove(cid)
         out.setdefault(new_key, []).append(cid)
+    return {key: sorted(members) for key, members in out.items() if members}      # canonical member order: the same bytes whatever the order of the input file
+
+
+def canonical_families(families):
+    """The comparison form of a families file: empty families dropped, member lists sorted (key order does not matter for dict equality)."""
+    return {key: sorted(members) for key, members in families.items() if members}
+
+
+def restore_families(families, rows):
+    """The families file before the detachments recorded in `rows` (candidates with `familyMapped`): every such id moves back to its mapped family. Used by `rebind` to
+    judge a later round: the new rules are applied to this original, never to an already amended file."""
+    out = {key: list(members) for key, members in families.items()}
+    for row in rows:
+        if row.get('familyMapped'):
+            if row['id'] not in out.get(row['family'], ()):
+                fail('family_restore_id_not_in_family')
+            out[row['family']].remove(row['id'])
+            out.setdefault(row['familyMapped'], []).append(row['id'])
     return {key: members for key, members in out.items() if members}

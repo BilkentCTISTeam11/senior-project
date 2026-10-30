@@ -253,10 +253,15 @@ export function bulkInputPins(siblings: Buffer): A09Record['sourceArtifacts'] {
     kind: BULK_INPUT_KINDS[kind as keyof typeof BULK_INPUT_KINDS],
   }));
 }
-export function additionsBundle(records: A09Record[], siblings: Buffer): A09FinalBundle {
+export function additionsBundle(
+  records: A09Record[],
+  siblings: Buffer,
+  /** CV2-05f: further INPUTS pins of the additions bundle (e.g. the amended families file, kind `bulk_families`). */
+  extraInputs: A09Record['sourceArtifacts'] = [],
+): A09FinalBundle {
   return bundleFor(records, [], {
     inputs: (artifacts) => {
-      for (const pin of bulkInputPins(siblings))
+      for (const pin of [...bulkInputPins(siblings), ...extraInputs])
         if (!artifacts.some((a) => a09RefKey(a) === a09RefKey(pin))) artifacts.push(pin);
     },
   });

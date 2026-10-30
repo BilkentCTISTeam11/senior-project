@@ -21,7 +21,7 @@ A_SHA = 'f51e38193e63c53ba6f5a1b08a15da7748701566981ee21cb44bc97fe940556f'
 SHARED_KINDS = ('fixtures_base', 'fixtures_fix', 'fixtures_fix2', 'abo_mapped', 'abo_families')
 SOURCE_URL = 'https://amazon-berkeley-objects.s3.amazonaws.com/index.html'
 TERMS_URL = 'https://creativecommons.org/licenses/by/4.0/'
-BULK_KINDS = dict(policy='bulk_profile', candidates='bulk_candidates', sibling='bulk_sibling_of_seeded', flags='bulk_flag_decisions')
+BULK_KINDS = dict(policy='bulk_profile', candidates='bulk_candidates', sibling='bulk_sibling_of_seeded', flags='bulk_flag_decisions', families='bulk_families')
 
 
 def load_a(file):
@@ -297,6 +297,9 @@ def build(runner, ctx, a, store, base_inputs_raw, mapped_sha, flag_decisions_spe
     calibration = a.strict(r.base.read(ctx.control_dir / 'calibration-v1.json', ctx.control['calibrationSha256']))
     reasons_table = a.strict(r.base.read(ctx.tools / 'reason-codes.json'))
     flags = a.strict(r.base.read(flag_decisions_spec['path'], flag_decisions_spec['sha256'])) if flag_decisions_spec else None
+    need(all(c['family'] in families for c in ctx.candidates.values()), 'candidate_family_not_in_families')      # every candidate family (detached or not) is a key of the families input
+    rules = r.category_rules.compile_rules(r.base.read(ctx.tools / 'category-rules.json'))
+    detached = any(c.get('familyMapped') for c in ctx.candidates.values())      # what the run actually did (the rules file may name ids that are not in this run)
     b = Build(r, ctx, a, store, reasons_table, mapped, families, roles, calibration, flags)
     b.prepare(items)
     records = [b.record(sid[4:], items[sid]) for sid in sorted(items)]
@@ -307,6 +310,16 @@ def build(runner, ctx, a, store, base_inputs_raw, mapped_sha, flag_decisions_spe
     for key, name, kind in (('policy', ctx.policy_name, BULK_KINDS['policy']), ('candidates', ctx.candidates_name, BULK_KINDS['candidates']), ('sibling', 'sibling_of_seeded.json', BULK_KINDS['sibling'])):
         ref, size = b.pin(ctx.control_dir / name, kind)
         bulk.append(dict(ref, bytes=size, kind=kind))
+    if detached:
+        # Reviewed family detachments (item overrides with a `family`): the manifest `familyKey`s follow the candidates, so the families input of the control is the AMENDED file. It must be
+        # exactly A's pinned `abo_families` file (base INPUTS, kept as it is) with the pinned detachments applied; it is pinned next to the bulk inputs as `bulk_families` (the gate takes
+        # it as `--families`, checks it against `BULK_REVIEWED_PINS.familiesSha256` and proves it differs from A's file only in ids of this bundle).
+        base_fam = next((p for p in base_pins if p['kind'] == 'abo_families'), None)
+        need(base_fam is not None, 'base_inputs_families_missing')
+        original = a.strict(r.base.read(store.path(base_fam), base_fam['sha256']))
+        need(r.encode(r.category_rules.amend_families(original, rules)) == r.base.read(inputs['families']['path'], inputs['families']['sha256']), 'families_not_the_pinned_amendment')
+        ref, size = b.pin(Path(inputs['families']['path']), BULK_KINDS['families'])
+        bulk.append(dict(ref, bytes=size, kind=BULK_KINDS['families']))
     if flag_decisions_spec:
         ref, size = b.pin(flag_decisions_spec['path'], BULK_KINDS['flags'])
         bulk.append(dict(ref, bytes=size, kind=BULK_KINDS['flags']))
