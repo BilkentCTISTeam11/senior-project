@@ -24,7 +24,6 @@ import {
   CURTAIN_RAIL_STANDOFF,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
-  type MeshData,
   nextWallVisibility,
   surfaceVisible,
   WALL_THICKNESS,
@@ -45,15 +44,7 @@ import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfac
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
 import { draggedStructure } from '../structures';
-
-function toGeometry(m: MeshData): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(m.positions, 3));
-  g.setAttribute('normal', new BufferAttribute(m.normals, 3));
-  g.setAttribute('uv', new BufferAttribute(m.uvs, 2));
-  g.setIndex(new BufferAttribute(m.indices, 1));
-  return g;
-}
+import { toGeometry } from './meshData';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;

@@ -5,7 +5,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -40,14 +40,8 @@ import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
-import {
-  createRecessState,
-  filterRecessRaycast,
-  installRecessMasks,
-  type RecessPickMode,
-  shouldRefreshLampShadows,
-  writeRecessCutouts,
-} from './recessMaterials';
+import { filterRecessRaycast } from './recessMaterials';
+import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
@@ -65,6 +59,7 @@ import {
   syncEmissiveTint,
 } from './fixtureEmission';
 import { applyItemFade, itemFadeAlpha } from './shellFade';
+import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
 interface Props {
   item: PlacedItem;
@@ -84,8 +79,16 @@ interface Props {
   glowBrightness?: number;
 }
 
-/** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
-export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
+/**
+ * GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01); a
+ * configured module's own carcass geometry (CV3-02 §9).
+ */
+export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
+  // CV3-02 §9: the configured size is applied here, not in the scene loop, so the loop passes the store's own product
+  // object and this memo holds; the copy changes only with the product or the config object.
+  const config = listed.item.config;
+  const product = useMemo(() => effectiveProduct({ config }, listed.product), [config, listed.product]);
+  const props = { ...listed, product };
   const surfaceCandidate = useEditorStore(
     (s) => s.surfacePick?.hostIds.has(props.item.id) ?? false,
   );
@@ -128,7 +131,13 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
   return (
     <Draggable {...props} touch={touch} cutouts={cutouts}>
       {modelRefused && <RefusedMarker itemId={props.item.id} />}
-      {url && !modelRefused ? (
+      {props.item.config ? (
+        <ConfiguredItemMesh
+          item={props.item}
+          cutouts={cutouts}
+          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+        />
+      ) : url && !modelRefused ? (
         <ModelErrorBoundary
           fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
         >
@@ -208,59 +217,6 @@ function useRecessRole(item: PlacedItem): { participant: boolean; cutouts: reado
     return preview && saved.length < RECESS_MAX_CUTOUTS ? [...saved, preview] : saved;
   }, [entry, preview]);
   return { participant: guest || entry !== undefined || preview !== null, cutouts };
-}
-
-/**
- * Installs the shader discard (colour, depth and distance passes) and the picking filter on `target` while it has
- * openings, and keeps the uniforms current. The patch is applied once, when the first opening appears (or at mount),
- * and stays: later count or pose changes only write uniforms, never shader source or `needsUpdate`.
- */
-function useRecessMasks(
-  target: Object3D | null,
-  cutouts: readonly RecessCutout[],
-  options: { pick?: RecessPickMode; onUnsupported?: () => void; blocked?: boolean } = {},
-) {
-  const { pick = 'band', onUnsupported, blocked = false } = options;
-  const { invalidate } = useThree();
-  const [armed, setArmed] = useState(cutouts.length > 0);
-  if (cutouts.length > 0 && !armed) setArmed(true);
-  // A new state per target: a re-cloned model starts with its own uniform objects.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const state = useMemo(() => createRecessState(), [target]);
-  const refuse = useRef(onUnsupported);
-  useLayoutEffect(() => {
-    refuse.current = onUnsupported;
-  }, [onUnsupported]);
-  useLayoutEffect(() => {
-    if (!target || !armed) return;
-    // A material that could not be cloned is the cached GLTF's own: never hook it, refuse the model instead.
-    if (blocked) {
-      refuse.current?.();
-      return;
-    }
-    const install = installRecessMasks(target, state, { pick });
-    if (state.unsupported > 0) refuse.current?.();
-    return () => install.dispose();
-  }, [target, armed, state, pick, blocked]);
-  const written = useRef<{ state: unknown; count: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!target || !armed || blocked) return;
-    writeRecessCutouts(state, cutouts);
-    const previous = written.current;
-    written.current = { state, count: cutouts.length };
-    const store = useEditorStore.getState();
-    // Static lamp shadow maps must notice a mask change, but not on every pointer move of a drag or a pick preview.
-    if (
-      shouldRefreshLampShadows({
-        first: previous?.state !== state,
-        countChanged: previous?.count !== cutouts.length,
-        dragging: store.dragging,
-        picking: store.surfacePick !== null,
-      })
-    )
-      requestLampShadowRefresh();
-    invalidate();
-  }, [target, armed, blocked, state, cutouts, invalidate]);
 }
 
 /** Marks a host that is shown as a placeholder (see recessRenderIssues.ts) for as long as it is mounted. */
@@ -749,8 +705,8 @@ function variantColour(p: Props): string | null {
 
 /**
  * The model drawn for an item, or null for the proxy box: a recess participant's strict-current model, else the
- * placed asset version's. CV3-01a-2 (review C-F7): a configured module has no model of its own size until 02 builds
- * its geometry, so it is the proxy box at its configured size, never the template's model.
+ * placed asset version's. CV3-01a-2 (review C-F7): a configured module never draws the template's model; CV3-02 §9
+ * `ConfiguredItemMesh` builds its carcass, or falls back to the proxy box at its configured size.
  */
 export function modelUrlOf(
   item: Pick<PlacedItem, 'config' | 'assetVersion'>,

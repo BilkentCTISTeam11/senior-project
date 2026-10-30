@@ -4,7 +4,7 @@ import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { effectiveProduct, sceneBackground } from '@keyif/scene-engine';
+import { sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
@@ -143,7 +143,8 @@ function SceneContents() {
         <RoomMeasurements room={room} mode={mode} />
       )}
       {scene.items.map((item) => {
-        const product = effectiveProduct(item, products[item.productId]);
+        // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
+        const product = products[item.productId];
         if (!product) return null;
         return (
           <PlacedItemMesh
