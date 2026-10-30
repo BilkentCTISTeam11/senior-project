@@ -1,0 +1,857 @@
+import ARKit
+import AVFoundation
+import QuartzCore
+import RoomPlan
+import UIKit
+
+// P3-2b home scanner (docs/tasks/mobile/P3-2-multi-room-capture.md §2.2, §2.3, §3.1). Production code, derived
+// from the DEBUG multi-room probe host without its metrics. One RoomCaptureView with an injected ARSession for the
+// whole home; RoomCaptureView's own processing never runs (shouldPresent is false); each room is built once by
+// RoomBuilder in a detached task and written at once to HomeCaptureStore. StructureBuilder runs after each room
+// from room 2 on, and its result is gauged into the fixed home frame (HomeCaptureMath.swift) before layout.json
+// is written. CON-12: geometry JSON only. No image, depth, ARFrame, mesh, USDZ, texture, CapturedRoomData
+// archive, CapturedRoom/CapturedStructure encoding or ARWorldMap is stored or sent. CapturedRoom values stay in
+// memory for StructureBuilder only and are released at teardown. The ARSession delegate is never set.
+
+enum HomeCaptureOutcome {
+  case finished([String: Any])
+  case failure(String)
+}
+
+/// A built room kept in memory for StructureBuilder; only its whitelisted JSON goes to disk.
+private struct HomeCaptureRoom {
+  let index: Int
+  var room: CapturedRoom?
+  let walls: [RoomWallSnapshot]
+  let floorY: Double
+  var chip: String?
+  var removed = false
+  var final = false
+}
+
+private final class HomeCaptureBackgroundTask {
+  private var id: UIBackgroundTaskIdentifier = .invalid
+  @MainActor init(_ name: String) {
+    id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+      MainActor.assumeIsolated { self?.end() }
+    }
+  }
+  @MainActor func end() {
+    guard id != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(id)
+    id = .invalid
+  }
+}
+
+/// Sendable result of a detached build.
+private enum HomeCaptureBuild<T: Sendable>: Sendable {
+  case success(T)
+  case failure(String)
+}
+
+/// StructureBuilder output reduced to numbers off the main actor.
+private struct HomeCaptureStructureRun: Sendable {
+  let walls: [[RoomWallSnapshot]]
+  let stories: [Int]
+}
+
+@MainActor
+final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
+  private var machine = HomeCapturePhaseMachine()
+  private let labels: [String: String]
+  let ownerKey: String
+  /// session.json's startedAt; nil until the session exists.
+  private(set) var sessionStartedAt: Date?
+  private let sessionId: String
+  private let homeName: String
+  private let store: HomeCaptureStore
+  private var completion: ((HomeCaptureOutcome) -> Void)?
+  private let onEvent: (String, [String: Any]) -> Void
+  private let arSession = ARSession()
+  private let captureView: RoomCaptureView
+  private var captureRunning = false
+  private var sessionCreated = false
+
+  private var rooms: [HomeCaptureRoom] = []
+  private var layout = HomeCaptureLayout()
+  private var selectedChip: String?
+  private var chipTouched = false
+  private var pendingStoryHint: Int?
+  private var scanStartedAt: Double?
+  private var gateWork: DispatchWorkItem?
+  private var stopWatchdog: DispatchWorkItem?
+  private var structureRunning = false
+  private var structureDirty = false
+  /// Live room indices the last completed StructureBuilder run saw.
+  private var structureInputs: [Int] = []
+  private var finalRunsLeft = 2
+  private var finishWatchdog: DispatchWorkItem?
+  private var endReason: String?
+  private var trackingTimer: Timer?
+  private var notAvailableSince: Double?
+  private var thermalObserver: NSObjectProtocol?
+  private var thermalWarned = false
+  private var roomsWarned = false
+  private var buildTask: HomeCaptureBackgroundTask?
+  private var structureTask: HomeCaptureBackgroundTask?
+  private var endTask: HomeCaptureBackgroundTask?
+  private var sceneObserver: NSObjectProtocol?
+  private let sceneActivation = RoomCaptureSceneActivation()
+  private var previousIdleTimerDisabled: Bool?
+
+  private let statusLabel = UILabel()
+  private let warningLabel = UILabel()
+  private let finishHomeButton = UIButton(type: .system)
+  private let finishRoomButton = UIButton(type: .system)
+  private let nextRoomButton = UIButton(type: .system)
+  private let changeFloorButton = UIButton(type: .system)
+  private let removeLastButton = UIButton(type: .system)
+  private var chipButtons: [String: UIButton] = [:]
+  private let chips = UIStackView()
+
+  init(labels: [String: String], ownerKey: String, sessionId: String, homeName: String, store: HomeCaptureStore,
+       onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (HomeCaptureOutcome) -> Void) {
+    self.labels = labels
+    self.ownerKey = ownerKey
+    self.sessionId = sessionId
+    self.homeName = homeName
+    self.store = store
+    self.onEvent = onEvent
+    self.completion = completion
+    captureView = RoomCaptureView(frame: .zero, arSession: arSession)
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { return nil }
+  override func encode(with coder: NSCoder) {}
+
+  // MARK: - UI
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+    captureView.delegate = self
+    captureView.captureSession.delegate = self
+    captureView.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(captureView)
+
+    configure(finishHomeButton, labels["finishHome"])
+    configure(finishRoomButton, labels["finishRoom"])
+    configure(nextRoomButton, labels["nextRoom"])
+    configure(changeFloorButton, labels["changeFloor"])
+    configure(removeLastButton, labels["removeLastRoom"])
+    finishHomeButton.addTarget(self, action: #selector(finishHome), for: .touchUpInside)
+    finishRoomButton.addTarget(self, action: #selector(finishRoom), for: .touchUpInside)
+    nextRoomButton.addTarget(self, action: #selector(nextRoom), for: .touchUpInside)
+    changeFloorButton.addTarget(self, action: #selector(changeFloor), for: .touchUpInside)
+    removeLastButton.addTarget(self, action: #selector(removeLastRoom), for: .touchUpInside)
+    finishHomeButton.accessibilityIdentifier = "home-capture-finish-home"
+    finishRoomButton.accessibilityIdentifier = "home-capture-finish-room"
+    nextRoomButton.accessibilityIdentifier = "home-capture-next-room"
+
+    let top = UIStackView(arrangedSubviews: [finishHomeButton, UIView()])
+    top.spacing = 12
+    chips.axis = .horizontal; chips.spacing = 8
+    for chip in homeCaptureChips {
+      let button = UIButton(type: .system)
+      configure(button, labels["chip." + chip] ?? chip)
+      button.layer.cornerRadius = 8; button.layer.borderWidth = 1
+      button.layer.borderColor = UIColor.systemGray3.cgColor
+      button.widthAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
+      button.addAction(UIAction { [weak self] _ in self?.selectChip(chip) }, for: .touchUpInside)
+      chipButtons[chip] = button
+      chips.addArrangedSubview(button)
+    }
+    let chipScroll = UIScrollView()
+    chipScroll.showsHorizontalScrollIndicator = false
+    chips.translatesAutoresizingMaskIntoConstraints = false
+    chipScroll.addSubview(chips)
+    let actions = UIStackView(arrangedSubviews: [finishRoomButton, nextRoomButton, changeFloorButton, removeLastButton])
+    actions.axis = .horizontal; actions.spacing = 12; actions.distribution = .fillEqually
+    for label in [statusLabel, warningLabel] {
+      label.numberOfLines = 0
+      label.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15), maximumPointSize: 24)
+      label.adjustsFontForContentSizeCategory = true
+    }
+    warningLabel.textColor = .systemOrange
+    warningLabel.isHidden = true
+    let bottom = UIStackView(arrangedSubviews: [chipScroll, actions, warningLabel, statusLabel])
+    bottom.axis = .vertical; bottom.spacing = 8
+    for stack in [top, bottom] {
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(stack)
+    }
+    let safe = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      top.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+      top.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+      top.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+      finishHomeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      captureView.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
+      captureView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      captureView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      captureView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -8),
+      bottom.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+      bottom.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+      bottom.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
+      chipScroll.heightAnchor.constraint(equalToConstant: 44),
+      chips.leadingAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.leadingAnchor),
+      chips.trailingAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.trailingAnchor),
+      chips.topAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.topAnchor),
+      chips.bottomAnchor.constraint(equalTo: chipScroll.contentLayoutGuide.bottomAnchor),
+      chips.heightAnchor.constraint(equalTo: chipScroll.frameLayoutGuide.heightAnchor),
+      actions.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    ])
+    updateControls()
+  }
+
+  private func configure(_ button: UIButton, _ title: String?) {
+    button.setTitle(title, for: .normal)
+    button.accessibilityLabel = title
+    button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+      for: .systemFont(ofSize: 15, weight: .semibold), maximumPointSize: 24)
+    button.titleLabel?.adjustsFontForContentSizeCategory = true
+    button.titleLabel?.numberOfLines = 0
+    button.titleLabel?.textAlignment = .center
+  }
+
+  private func text(_ key: String, _ values: [String: String] = [:]) -> String {
+    var text = labels[key] ?? key
+    for (name, value) in values { text = text.replacingOccurrences(of: "{" + name + "}", with: value) }
+    return text
+  }
+
+  private func status(_ key: String, _ values: [String: String] = [:]) {
+    let value = text(key, values)
+    statusLabel.text = value
+    UIAccessibility.post(notification: .announcement, argument: value)
+  }
+
+  private func warn(_ key: String) {
+    let value = text(key)
+    warningLabel.text = value
+    warningLabel.isHidden = false
+    UIAccessibility.post(notification: .announcement, argument: value)
+  }
+
+  /// The room the chips edit: the one being scanned, or the last built room until "Sonraki oda".
+  private var chipTarget: Int? {
+    switch machine.phase {
+    case .scanning, .stopping, .building: return nil
+    case .between: return rooms.last.flatMap { !$0.removed && !$0.final ? $0.index : nil }
+    default: return nil
+    }
+  }
+
+  private var chipsEnabled: Bool {
+    [.scanning, .stopping].contains(machine.phase) || chipTarget != nil
+  }
+
+  private func selectChip(_ chip: String) {
+    guard chipsEnabled else { return }
+    selectedChip = chip
+    chipTouched = true
+    if let index = chipTarget, let position = rooms.firstIndex(where: { $0.index == index }) {
+      rooms[position].chip = chip
+      do {
+        try store.updateRoom(ownerKey, sessionId: sessionId, index: index, fields: ["chip": chip])
+        onEvent("onHomeCaptureRoom", ["sessionId": sessionId, "index": index])
+      } catch { NSLog("Home capture chip write failed") }
+      persistLayout(touch: true) // A stairs chip changes the storey floors.
+      savedStatus(index)
+    }
+    updateControls()
+  }
+
+  private func updateControls() {
+    let phase = machine.phase
+    finishRoomButton.isEnabled = phase == .scanning
+    nextRoomButton.isEnabled = phase == .between
+    changeFloorButton.isEnabled = phase == .between
+    removeLastButton.isEnabled = phase == .between && rooms.contains { !$0.removed }
+    finishHomeButton.isEnabled = [.scanning, .stopping, .building, .between].contains(phase)
+    let enabled = chipsEnabled
+    for (chip, button) in chipButtons {
+      let selected = chip == selectedChip
+      button.isEnabled = enabled
+      button.backgroundColor = selected ? UIColor.systemBlue.withAlphaComponent(0.2) : .clear
+      button.accessibilityTraits = selected ? [.button, .selected] : .button
+    }
+  }
+
+  // MARK: - Lifecycle
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard machine.phase == .ready else { return }
+    guard let scene = view.window?.windowScene else { perform(machine.handle(.requestEnd("interrupted", keepRoom: false))); return }
+    sceneObserver = NotificationCenter.default.addObserver(
+      forName: UIScene.didEnterBackgroundNotification, object: scene, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.backgrounded() }
+    }
+    sceneActivation.wait(for: scene) { [weak self] foreground in
+      guard let self, self.machine.phase == .ready else { return }
+      guard foreground else { self.perform(self.machine.handle(.requestEnd("interrupted", keepRoom: false))); return }
+      self.beginRun()
+    }
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if machine.phase != .closed && (isBeingDismissed || presentingViewController == nil) {
+      interrupt()
+    }
+  }
+
+  private func beginRun() {
+    do {
+      let started = Date()
+      try store.createSession(ownerKey, sessionId: sessionId, homeName: homeName, startedAt: started)
+      sessionStartedAt = started
+      sessionCreated = true
+    } catch {
+      NSLog("Home capture could not create its session")
+      machine.close()
+      complete(.failure((error as? HomeCaptureStoreError)?.code ?? "STORAGE_FAILED"))
+      return
+    }
+    previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
+    UIApplication.shared.isIdleTimerDisabled = true
+    thermalObserver = NotificationCenter.default.addObserver(
+      forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.thermalChanged() }
+    }
+    let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.checkTracking() }
+    }
+    timer.tolerance = 0.1
+    RunLoop.main.add(timer, forMode: .common)
+    trackingTimer = timer
+    perform(machine.handle(.begin))
+    thermalChanged()
+  }
+
+  private func backgrounded() {
+    guard machine.phase != .closed, machine.phase != .ready else { return }
+    // The room being built finishes inside its background task; a room still being scanned is discarded.
+    if endTask == nil { endTask = HomeCaptureBackgroundTask("home-capture-end") }
+    perform(machine.handle(.requestEnd("background", keepRoom: false)))
+  }
+
+  private func thermalChanged() {
+    switch ProcessInfo.processInfo.thermalState {
+    case .critical:
+      perform(machine.handle(.requestEnd("thermal", keepRoom: true)))
+    case .serious:
+      if !thermalWarned { thermalWarned = true; warn("warningThermal") }
+    default: break
+    }
+  }
+
+  /// Tracking `notAvailable` for 5 s or more while scanning ends the home. Reads only the tracking state; the
+  /// frame reference ends with the autoreleasepool.
+  private func checkTracking() {
+    guard machine.phase == .scanning else { notAvailableSince = nil; return }
+    let notAvailable: Bool = autoreleasepool {
+      guard let frame = captureView.captureSession?.arSession.currentFrame else { return false }
+      if case .notAvailable = frame.camera.trackingState { return true }
+      return false
+    }
+    let now = CACurrentMediaTime()
+    guard notAvailable, now - (scanStartedAt ?? now) >= 1 else { notAvailableSince = nil; return }
+    if notAvailableSince == nil { notAvailableSince = now }
+    if let since = notAvailableSince, now - since >= 5 {
+      perform(machine.handle(.requestEnd("trackingFailure", keepRoom: false)))
+    }
+  }
+
+  // MARK: - Actions from the phase machine
+
+  private func perform(_ actions: [HomeCaptureAction]) {
+    for action in actions {
+      switch action {
+      case .runSession(let gate): startRoom(gate: gate)
+      case .cancelGate: gateWork?.cancel(); gateWork = nil
+      case .stopSession:
+        if captureRunning { captureView.captureSession.stop(pauseARSession: false) }
+      case .armStopWatchdog:
+        stopWatchdog?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            self.captureRunning = false
+            self.perform(self.machine.handle(.stopWatchdog))
+          }
+        }
+        stopWatchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+      case .cancelStopWatchdog: stopWatchdog?.cancel(); stopWatchdog = nil
+      case .armAbandonGrace(let generation):
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            self.perform(self.machine.handle(.abandonGraceElapsed(generation: generation)))
+          }
+        }
+      case .build: break // Started by sessionEnded, which holds the CapturedRoomData.
+      case .roomLost(let code):
+        status("roomLost", ["reason": labels["error." + code] ?? code])
+      case .roomSaved:
+        if let last = rooms.last(where: { !$0.removed }) { savedStatus(last.index) }
+      case .end(let reason): performEnd(reason)
+      case .fail(let code): complete(.failure(code))
+      }
+    }
+    updateControls()
+  }
+
+  // MARK: - Room loop
+
+  private func startRoom(gate: Bool) {
+    selectedChip = nil
+    chipTouched = false
+    scanStartedAt = CACurrentMediaTime()
+    notAvailableSince = nil
+    captureRunning = true
+    captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+    if gate {
+      // §2.3: after a restart the session must report didStartWith within 5 s.
+      let work = DispatchWorkItem { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.perform(self.machine.handle(.restartTimeout))
+        }
+      }
+      gateWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+    }
+    status("scanning", ["n": String(liveRooms.count + 1)])
+  }
+
+  @objc private func finishRoom() {
+    guard machine.phase == .scanning else { return }
+    status("processing")
+    perform(machine.handle(.finishRoom))
+  }
+
+  @objc private func nextRoom() {
+    guard machine.phase == .between else { return }
+    finalizeLastRoom()
+    warningLabel.isHidden = !thermalWarned && !roomsWarned
+    perform(machine.handle(.nextRoom))
+  }
+
+  @objc private func finishHome() {
+    perform(machine.handle(.requestEnd("finished", keepRoom: true)))
+  }
+
+  @objc private func changeFloor() {
+    guard machine.phase == .between else { return }
+    let sheet = UIAlertController(title: labels["changeFloor"], message: labels["changeFloorHint"], preferredStyle: .actionSheet)
+    sheet.addAction(UIAlertAction(title: labels["floorUp"] ?? "+1", style: .default) { [weak self] _ in
+      MainActor.assumeIsolated { self?.setStoryHint(1) }
+    })
+    sheet.addAction(UIAlertAction(title: labels["floorDown"] ?? "-1", style: .default) { [weak self] _ in
+      MainActor.assumeIsolated { self?.setStoryHint(-1) }
+    })
+    sheet.addAction(UIAlertAction(title: labels["cancel"], style: .cancel))
+    sheet.popoverPresentationController?.sourceView = changeFloorButton
+    sheet.popoverPresentationController?.sourceRect = changeFloorButton.bounds
+    present(sheet, animated: true)
+  }
+
+  private func setStoryHint(_ hint: Int) {
+    guard machine.phase == .between else { return }
+    pendingStoryHint = hint
+    status(hint > 0 ? "storyHintUp" : "storyHintDown")
+  }
+
+  /// "Son odayı sil": the latest live room leaves memory and its file is marked removed.
+  @objc private func removeLastRoom() {
+    guard machine.phase == .between, let position = rooms.lastIndex(where: { !$0.removed }) else { return }
+    let index = rooms[position].index
+    // iOS review 8: the file is marked first; on failure the room stays (memory, file, upload) and the user is told.
+    do { try store.markRemoved(ownerKey, sessionId: sessionId, index: index) }
+    catch {
+      NSLog("Home capture remove write failed")
+      status("removeFailed")
+      return
+    }
+    rooms[position].removed = true
+    rooms[position].room = nil
+    onEvent("onHomeCaptureRoom", ["sessionId": sessionId, "index": index])
+    layout.remove(index, liveFloorY: liveFloorY)
+    persistLayout(touch: true)
+    selectedChip = nil
+    status("roomRemoved", ["n": String(liveRooms.count)])
+    updateControls()
+  }
+
+  nonisolated func captureSession(_ session: RoomCaptureSession, didStartWith configuration: RoomCaptureSession.Configuration) {
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.perform(self.machine.handle(.didStart))
+      }
+    }
+  }
+
+  nonisolated func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
+    let failure = error.map(Self.errorCode)
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated { self?.sessionEnded(data, failure: failure) }
+    }
+  }
+
+  private func sessionEnded(_ data: CapturedRoomData, failure: String?) {
+    guard machine.phase == .scanning || machine.phase == .stopping else { return }
+    let actions = machine.handle(.sessionEnded(error: failure))
+    // No actions: a late end of the previous room's session (generation token); the current session still runs.
+    guard !actions.isEmpty else { return }
+    captureRunning = false
+    perform(actions)
+    guard actions.contains(.build) else { return }
+    let task = HomeCaptureBackgroundTask("home-capture-build")
+    buildTask = task
+    let duration = max(0, CACurrentMediaTime() - (scanStartedAt ?? CACurrentMediaTime()))
+    Task.detached(priority: .userInitiated) { [weak self] in
+      let result: HomeCaptureBuild<CapturedRoom>
+      do {
+        result = .success(try await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data))
+      } catch {
+        result = .failure("BUILD_FAILED")
+      }
+      await MainActor.run { [weak self] in
+        self?.roomBuilt(result, duration: duration)
+        task.end()
+      }
+    }
+  }
+
+  nonisolated func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool {
+    false // Each room is built once, by RoomBuilder; RoomCaptureView's own processing never runs.
+  }
+
+  private func roomBuilt(_ result: HomeCaptureBuild<CapturedRoom>, duration: Double) {
+    guard machine.phase == .building else { return }
+    buildTask = nil
+    switch result {
+    case .failure(let code):
+      perform(machine.handle(.built(ok: false, code: code)))
+    case .success(let room):
+      let code = saveRoom(room, duration: duration)
+      perform(machine.handle(.built(ok: code == nil, code: code)))
+    }
+  }
+
+  /// Writes room-<index>.json right after the build; nil on success, else the error code.
+  private func saveRoom(_ room: CapturedRoom, duration: Double) -> String? {
+    let index = rooms.count
+    guard homeCaptureRoomFileName(index) != nil else { return "TOO_MANY_ROOMS" }
+    let scan = RoomCaptureSerializer.serialize(room, session: ["durationSeconds": (duration * 10).rounded() / 10])
+    guard JSONSerialization.isValidJSONObject(scan) else { return "BUILD_FAILED" }
+    if !chipTouched {
+      let sections = (scan["sections"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+      selectedChip = homeCaptureChip(forSectionLabels: sections)
+    }
+    var file: [String: Any] = ["version": 1, "index": index, "captureKey": UUID().uuidString.lowercased(),
+                               "chip": selectedChip ?? NSNull(), "final": false, "scan": scan]
+    if let pendingStoryHint { file["storyHint"] = pendingStoryHint }
+    do { try store.writeRoom(ownerKey, sessionId: sessionId, index: index, json: file) }
+    catch { return "STORAGE_FAILED" }
+    pendingStoryHint = nil
+    let walls = placementWalls(room)
+    let floors = room.floors.map { Double($0.transform.columns.3.y) }.filter(\.isFinite)
+    let floorY = floors.min() ?? walls.map { $0.y - $0.height / 2 }.min() ?? 0
+    rooms.append(HomeCaptureRoom(index: index, room: room, walls: walls, floorY: floorY, chip: selectedChip))
+    onEvent("onHomeCaptureRoom", ["sessionId": sessionId, "index": index])
+    layout.add(index, liveFloorY: liveFloorY)
+    persistLayout(touch: true)
+    if liveRooms.count >= 20 && !roomsWarned { roomsWarned = true; warn("warningRooms") }
+    scheduleStructure()
+    return nil
+  }
+
+  private func savedStatus(_ index: Int) {
+    let live = liveRooms
+    let name: String
+    if let chip = rooms.first(where: { $0.index == index })?.chip {
+      let same = live.filter { $0.chip == chip && $0.index <= index }.count
+      let label = labels["chip." + chip] ?? chip
+      name = same > 1 ? "\(label) \(same)" : label
+    } else {
+      name = text("roomNumbered", ["n": String((live.firstIndex { $0.index == index } ?? live.count) + 1)])
+    }
+    let stories = max(1, layout.stories(roomFloorY: liveFloorY, stairs: stairRooms).count)
+    status("roomSaved", ["name": name, "n": String(live.count), "k": String(stories)])
+  }
+
+  /// Chips stay editable until "Sonraki oda" or the end; then the room file is final for the uploader.
+  private func finalizeLastRoom() {
+    for position in rooms.indices where !rooms[position].final {
+      rooms[position].final = true
+      guard !rooms[position].removed else { continue }
+      let index = rooms[position].index
+      do {
+        try store.updateRoom(ownerKey, sessionId: sessionId, index: index, fields: ["final": true])
+        onEvent("onHomeCaptureRoom", ["sessionId": sessionId, "index": index])
+      } catch { NSLog("Home capture finalise write failed") }
+    }
+  }
+
+  // MARK: - StructureBuilder and layout
+
+  private var liveRooms: [HomeCaptureRoom] { rooms.filter { !$0.removed && $0.room != nil } }
+  private var liveFloorY: [Int: Double] {
+    Dictionary(uniqueKeysWithValues: liveRooms.map { ($0.index, $0.floorY) })
+  }
+  private var stairRooms: Set<Int> { Set(liveRooms.filter { $0.chip == "stairs" }.map(\.index)) }
+
+  private func persistLayout(touch: Bool) {
+    if touch { layout.touch() }
+    guard layout.revision > 0 else { return }
+    do {
+      try store.writeLayout(ownerKey, sessionId: sessionId, json: layout.json(roomFloorY: liveFloorY, stairs: stairRooms))
+      onEvent("onHomeCaptureLayout", ["sessionId": sessionId, "revision": layout.revision])
+    } catch { NSLog("Home capture layout write failed") }
+  }
+
+  /// One run at a time; rooms built during a run are folded into one follow-up run.
+  private func scheduleStructure() {
+    let inputs = liveRooms
+    guard inputs.count >= 2 else { if machine.phase == .finishing { finishEnd() }; return }
+    guard !structureRunning else { structureDirty = true; return }
+    guard inputs.map(\.index) != structureInputs else { if machine.phase == .finishing { finishEnd() }; return }
+    if machine.phase == .finishing {
+      // iOS review 4: at most one final run plus one retry after a failed run.
+      guard finalRunsLeft > 0 else { finishEnd(); return }
+      finalRunsLeft -= 1
+    }
+    structureRunning = true
+    structureDirty = false
+    let indices = inputs.map(\.index)
+    let captured = inputs.compactMap(\.room)
+    let task = HomeCaptureBackgroundTask("home-capture-structure")
+    structureTask = task
+    Task.detached(priority: .userInitiated) { [weak self] in
+      let result: HomeCaptureBuild<HomeCaptureStructureRun>
+      do {
+        let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: captured)
+        result = .success(HomeCaptureStructureRun(walls: structure.rooms.map(placementWalls),
+                                                  stories: structure.rooms.map(\.story)))
+      } catch {
+        result = .failure("STRUCTURE_FAILED")
+      }
+      await MainActor.run { [weak self] in
+        self?.structureBuilt(result, indices: indices)
+        task.end()
+      }
+    }
+  }
+
+  private func structureBuilt(_ result: HomeCaptureBuild<HomeCaptureStructureRun>, indices: [Int]) {
+    guard machine.phase != .closed else { return }
+    structureRunning = false
+    structureTask = nil
+    // Only a successful run counts as done; a failed one is retried by the next room or the end.
+    if case .success = result { structureInputs = indices }
+    // Rooms removed while the run was in progress are left out of the fit.
+    let walls = Dictionary(uniqueKeysWithValues: liveRooms.filter { indices.contains($0.index) }.map { ($0.index, $0.walls) })
+    switch result {
+    case .failure(let code): layout.fail(code)
+    case .success(let run): layout.apply(walls: walls, structure: run.walls, structureStories: run.stories)
+    }
+    persistLayout(touch: false)
+    if structureDirty || liveRooms.map(\.index) != indices { scheduleStructure() }
+    else if machine.phase == .finishing { scheduleStructure() } // Retries a failed final run once, else finishes.
+    else if machine.phase == .between, let last = liveRooms.last { savedStatus(last.index) }
+  }
+
+  // MARK: - Ending
+
+  private func performEnd(_ reason: String) {
+    guard endReason == nil else { return }
+    endReason = reason
+    gateWork?.cancel(); gateWork = nil
+    stopWatchdog?.cancel(); stopWatchdog = nil
+    if captureRunning { captureView.captureSession.stop(pauseARSession: true) }
+    captureRunning = false
+    arSession.pause()
+    trackingTimer?.invalidate(); trackingTimer = nil
+    if endTask == nil { endTask = HomeCaptureBackgroundTask("home-capture-end") }
+    status("finishing")
+    finalizeLastRoom()
+    // iOS review 5: StructureBuilder may hang; the session ends after 15 s whatever it does.
+    let watchdog = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.finishEnd() } }
+    finishWatchdog = watchdog
+    DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: watchdog)
+    // The final StructureBuilder run; finishEnd runs when no run is needed or the last one returns.
+    if !structureRunning { scheduleStructure() }
+  }
+
+  private func finishEnd() {
+    guard machine.phase == .finishing, let reason = endReason else { return }
+    finishWatchdog?.cancel(); finishWatchdog = nil
+    do { try store.endSession(ownerKey, sessionId: sessionId, reason: reason) }
+    catch { NSLog("Home capture session end write failed") }
+    store.setActive(ownerKey, sessionId: sessionId, false)
+    machine.close()
+    complete(.finished(["sessionId": sessionId, "rooms": liveRooms.count, "endReason": reason]))
+  }
+
+  nonisolated private static func errorCode(_ error: Error) -> String {
+    guard let error = error as? RoomCaptureSession.CaptureError else { return "INTERRUPTED" }
+    switch error {
+    case .exceedSceneSizeLimit: return "SCENE_TOO_LARGE"
+    case .deviceTooHot: return "TOO_HOT"
+    case .worldTrackingFailure: return "TRACKING_LOST"
+    case .invalidARConfiguration, .deviceNotSupported, .internalError: return "INTERRUPTED"
+    @unknown default: return "INTERRUPTED"
+    }
+  }
+
+  private func complete(_ outcome: HomeCaptureOutcome) {
+    guard let callback = completion else { return }
+    tearDown()
+    callback(outcome)
+  }
+
+  /// JS teardown or an unexpected dismissal: the rooms on disk are kept, the session ends as interrupted.
+  func interrupt() {
+    guard completion != nil else { return }
+    if sessionCreated {
+      // iOS review 1: also after performEnd (final run still pending) the session gets its end and resolves.
+      let reason = endReason ?? "interrupted"
+      finalizeLastRoom()
+      try? store.endSession(ownerKey, sessionId: sessionId, reason: reason)
+      complete(.finished(["sessionId": sessionId, "rooms": liveRooms.count, "endReason": reason]))
+    } else {
+      complete(.failure("INTERRUPTED"))
+    }
+  }
+
+  /// Idempotent. Releases every CapturedRoom and the ARSession.
+  func tearDown() {
+    guard completion != nil || machine.phase != .closed else { return }
+    machine.close()
+    completion = nil
+    if sessionCreated { store.setActive(ownerKey, sessionId: sessionId, false) }
+    gateWork?.cancel(); gateWork = nil
+    stopWatchdog?.cancel(); stopWatchdog = nil
+    finishWatchdog?.cancel(); finishWatchdog = nil
+    trackingTimer?.invalidate(); trackingTimer = nil
+    sceneActivation.cancel()
+    for observer in [sceneObserver, thermalObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
+    sceneObserver = nil; thermalObserver = nil
+    if let previous = previousIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = previous }
+    previousIdleTimerDisabled = nil
+    // Keep shouldPresent installed during stop so it declines built-in processing.
+    captureView.captureSession.stop()
+    captureView.delegate = nil
+    captureView.captureSession.delegate = nil
+    arSession.pause()
+    rooms.removeAll()
+    buildTask?.end(); buildTask = nil
+    structureTask?.end(); structureTask = nil
+    endTask?.end(); endTask = nil
+  }
+}
+
+/// Bridge lifecycle for startHomeCapture, mirroring the probe presenter: camera authorisation, scene activation,
+/// full-screen presentation and a 2 s settle safety net.
+@MainActor
+final class HomeCapturePresenter {
+  private var host: HomeCaptureHost?
+  private var completion: ((HomeCaptureOutcome) -> Void)?
+  private let sceneActivation = RoomCaptureSceneActivation()
+  private var dismissalAfterPresentation: (() -> Void)?
+  private var finishing = false
+  private let presenter: () -> UIViewController?
+
+  init(presenter: @escaping () -> UIViewController?) { self.presenter = presenter }
+
+  func start(labels: [String: String], ownerKey: String, sessionId: String, homeName: String, store: HomeCaptureStore,
+             onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (HomeCaptureOutcome) -> Void) {
+    self.completion = completion
+    guard RoomCaptureSession.isSupported else { finish(.failure("UNSUPPORTED")); return }
+    let authorization = AVCaptureDevice.authorizationStatus(for: .video)
+    guard authorization != .denied && authorization != .restricted else { finish(.failure("CAMERA_DENIED")); return }
+    let present = { [weak self] in
+      self?.present(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName, store: store,
+                    onEvent: onEvent)
+    }
+    if authorization == .notDetermined {
+      AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            guard let self, !self.finishing, self.completion != nil else { return }
+            if granted { present() } else { self.finish(.failure("CAMERA_DENIED")) }
+          }
+        }
+      }
+    } else {
+      present()
+    }
+  }
+
+  private func present(labels: [String: String], ownerKey: String, sessionId: String, homeName: String,
+                       store: HomeCaptureStore, onEvent: @escaping (String, [String: Any]) -> Void) {
+    guard let presenter = presenter(), let scene = presenter.viewIfLoaded?.window?.windowScene, !finishing,
+      !presenter.isBeingDismissed, !presenter.isBeingPresented else { finish(.failure("INTERRUPTED")); return }
+    sceneActivation.wait(for: scene) { [weak self, weak presenter] foreground in
+      guard let self, !self.finishing, self.completion != nil else { return }
+      guard foreground, let presenter, presenter.viewIfLoaded?.window?.windowScene === scene,
+        !presenter.isBeingDismissed, !presenter.isBeingPresented else { self.finish(.failure("INTERRUPTED")); return }
+      let host = HomeCaptureHost(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName,
+                                 store: store, onEvent: onEvent) { [weak self] outcome in
+        self?.finish(outcome)
+      }
+      self.host = host
+      host.modalPresentationStyle = .fullScreen
+      host.isModalInPresentation = true
+      presenter.present(host, animated: true) { [weak self, weak host] in
+        guard let self, let host, self.host === host else { return }
+        let dismiss = self.dismissalAfterPresentation
+        self.dismissalAfterPresentation = nil
+        dismiss?()
+      }
+    }
+  }
+
+  /// JS teardown (module destroy) interrupts a running scan; the rooms on disk are kept.
+  /// Re-review B: a withdrawal purge interrupts only a scan of the same owner inside the cutoff.
+  func interruptForPurge(ownerKey: String, beforeEpochMs: Double?) {
+    guard let host, host.ownerKey == ownerKey,
+      homeCaptureWithinPurge(startedAt: host.sessionStartedAt, beforeEpochMs: beforeEpochMs) else { return }
+    host.interrupt()
+  }
+
+  func interrupt() {
+    if let host { host.interrupt() } else { finish(.failure("INTERRUPTED")) }
+  }
+
+  private func finish(_ outcome: HomeCaptureOutcome) {
+    guard !finishing, let callback = completion else { return }
+    finishing = true
+    sceneActivation.cancel()
+    host?.tearDown()
+    let settle = { [weak self] in
+      guard let self, self.finishing else { return }
+      self.finishing = false
+      self.dismissalAfterPresentation = nil
+      self.host = nil
+      self.completion = nil
+      callback(outcome)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { settle() } }
+    guard let host else { settle(); return }
+    let dismiss = {
+      if host.presentingViewController != nil { host.dismiss(animated: true) { MainActor.assumeIsolated { settle() } } }
+      else { settle() }
+    }
+    if host.isBeingPresented { dismissalAfterPresentation = dismiss }
+    else { dismiss() }
+  }
+}
