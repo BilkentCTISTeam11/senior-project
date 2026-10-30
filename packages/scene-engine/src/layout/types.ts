@@ -53,7 +53,13 @@ export interface LayoutResult {
    * AI-07 E9a diagnostics: the search budget this solve used, against `LAYOUT_LIMITS.cost` and `.total` (validations). Read by
    * the eval replay so a budget cause of `SEARCH_LIMIT` is visible; never a behaviour input.
    */
-  search: { cost: number; total: number };
+  search: {
+    cost: number;
+    total: number;
+    /** AI-07 E9c (R7): group transactions run and the search cost they used; present only when a transaction ran. */
+    transactions?: number;
+    transactionCost?: number;
+  };
 }
 
 /** Fixed limits are part of the public deterministic contract, not caller overrides. */

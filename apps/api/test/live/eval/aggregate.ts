@@ -52,6 +52,11 @@ export interface Noise { sigmaC: number; sigmaDelta32: number; sigmaDelta16: num
  * `sigmaDelta16` the validation one (the validation baseline runs once). Zero repeats give zero: candidates mode is deterministic.
  */
 export function noiseFromRepeats(cells: readonly CellResult[], scoreOf: (c: CellResult) => number | null = (c) => c.scoreAdj): Noise {
+  return noiseFromDiffs(repeatDiffs(cells, scoreOf));
+}
+
+/** The repeat differences `score(rep1) - score(rep2)` over the scored train cells of one run. */
+export function repeatDiffs(cells: readonly CellResult[], scoreOf: (c: CellResult) => number | null = (c) => c.scoreAdj): number[] {
   const train = scoredCells(cells).filter((c) => c.split === 'train');
   const byPair = new Map<string, Map<number, number>>();
   for (const c of train) {
@@ -60,9 +65,20 @@ export function noiseFromRepeats(cells: readonly CellResult[], scoreOf: (c: Cell
     const id = pairId(c);
     byPair.set(id, (byPair.get(id) ?? new Map()).set(c.repeat, s));
   }
-  const d = [...byPair.values()].filter((m) => m.has(1) && m.has(2)).map((m) => m.get(1)! - m.get(2)!);
+  return [...byPair.values()].filter((m) => m.has(1) && m.has(2)).map((m) => m.get(1)! - m.get(2)!);
+}
+
+const noiseFromDiffs = (d: readonly number[]): Noise => {
   const sigmaC = d.length < 2 ? 0 : sd(d) / Math.SQRT2;
   return { sigmaC, sigmaDelta32: sigmaDelta(sigmaC, 32, 2), sigmaDelta16: sigmaDelta(sigmaC, 16, 1), pairs: d.length };
+};
+
+/**
+ * AI-07 E9c harness fix: the noise of several runs of one comparison batch (e.g. the train runs `ta`/`tb` beside a
+ * validation-only run), pooling each run's own repeat differences (runs are never mixed into one pairing).
+ */
+export function pooledNoise(runs: readonly (readonly CellResult[])[]): Noise {
+  return noiseFromDiffs(runs.flatMap((cells) => repeatDiffs(cells)));
 }
 
 export const sigmaDelta = (sigmaC: number, n: number, baselineRepeats: 1 | 2): number => sigmaC * Math.sqrt((baselineRepeats === 2 ? 1.5 : 2) / n);
@@ -134,9 +150,10 @@ export interface Aggregates {
 
 /**
  * AI-07 E9a: the `layoutQuality` metrics aggregated and paired (spec 6.1); `orientationErrors` and `windowFrontItems` are counts.
- * E9b adds the default/named split of `orientationErrors` (cells captured before it lack the fields and are skipped).
+ * E9b adds the default/named split of `orientationErrors`, E9c `groupCohesion` (cells captured before them lack the fields and are
+ * skipped; the replay back-computes both arms with the current code, S1).
  */
-export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'orientationErrorsDefault', 'orientationErrorsNamed', 'nearestRelatedGapM', 'walkwayWidthM', 'densityRatio', 'windowFrontItems'] as const;
+export const LAYOUT_METRICS = ['floatingRatio', 'orientationErrors', 'orientationErrorsDefault', 'orientationErrorsNamed', 'nearestRelatedGapM', 'walkwayWidthM', 'densityRatio', 'windowFrontItems', 'groupCohesion'] as const;
 export type LayoutMetric = (typeof LAYOUT_METRICS)[number];
 
 export interface LayoutAggregates {
@@ -264,23 +281,41 @@ function e6Aggregates(cells: readonly CellResult[], scored: readonly CellResult[
   };
 }
 
-/** One paired `scoreAdj` comparison of this run with an earlier one (AI-07 E6 non-inferiority: `Δ >= -2 x σΔ`). */
-export interface RunComparison { label: string; runId: string; split: string; delta: Interval; dropped: number; sigmaDelta: number; nonInferior: boolean }
+/**
+ * One paired `scoreAdj` comparison of this run with an earlier one (AI-07 E6 non-inferiority: `Δ >= -2 x σΔ`). `nonInferior` is
+ * null when no σ is available (no repeat pairs anywhere): the test cannot be run, which is not a failure (AI-07 E9c fix).
+ */
+export interface RunComparison {
+  label: string; runId: string; split: string; delta: Interval; dropped: number; sigmaDelta: number; nonInferior: boolean | null;
+  /** Where σ came from: the baseline's repeats, the candidate's, the batch's train runs (`AI_EVAL_NOISE_RUNS`), or none. */
+  sigmaSource: 'baseline' | 'candidate' | 'batch' | 'none';
+}
 
 /**
- * Paired deltas per split against `baseline`, with σΔ(32) for train and σΔ(16) for validation from the baseline's repeats (the
- * candidate's when the baseline has fewer than two repeat pairs). Hard cells are never compared.
+ * Paired deltas per split against `baseline`, with σΔ(32) for train and σΔ(16) for validation from the baseline's repeats, else
+ * the candidate's, else the pooled train repeats of the other runs of the same comparison batch (`batch`, e.g. `ta`/`tb` for a
+ * validation-only run), each needing at least two repeat pairs. Without any, σ is unavailable and `nonInferior` is null. Hard
+ * cells are never compared.
  */
-export function compareRuns(label: string, runId: string, baseline: readonly CellResult[], candidate: readonly CellResult[]): RunComparison[] {
-  const baseNoise = noiseFromRepeats(baseline);
-  const noise = baseNoise.pairs >= 2 ? baseNoise : noiseFromRepeats(candidate);
+export function compareRuns(
+  label: string, runId: string, baseline: readonly CellResult[], candidate: readonly CellResult[], batch: readonly (readonly CellResult[])[] = [],
+): RunComparison[] {
+  const options: [RunComparison['sigmaSource'], Noise][] = [
+    ['baseline', noiseFromRepeats(baseline)], ['candidate', noiseFromRepeats(candidate)], ['batch', pooledNoise(batch)],
+  ];
+  const [sigmaSource, noise] = options.find(([, n]) => n.pairs >= 2 && n.sigmaC > 0) ?? ['none' as const, noiseFromDiffs([])];
   const splits = [...new Set(scoredCells(candidate).map((c) => c.split))].filter((s) => s !== 'hard').sort();
   return splits.map((split) => {
     const diff = pairedDifference(baseline.filter((c) => c.split === split), candidate.filter((c) => c.split === split));
     const sigma = split === 'train' ? noise.sigmaDelta32 : noise.sigmaDelta16;
-    return { label, runId, split, delta: diff.interval, dropped: diff.dropped, sigmaDelta: sigma, nonInferior: diff.interval.n > 0 && diff.interval.mean >= -2 * sigma };
+    const nonInferior = sigmaSource === 'none' ? null : diff.interval.n > 0 && diff.interval.mean >= -2 * sigma;
+    return { label, runId, split, delta: diff.interval, dropped: diff.dropped, sigmaDelta: sigma, nonInferior, sigmaSource };
   });
 }
+
+/** The report's non-inferiority cell: `yes`, `NO`, or `sigma unavailable` when no σ could be estimated. */
+export const nonInferiorText = (c: Pick<RunComparison, 'nonInferior'>): string =>
+  c.nonInferior === null ? 'sigma unavailable' : c.nonInferior ? 'yes' : 'NO';
 
 /** Everything the report and the loop need, from the non-excluded cells only. */
 export function aggregate(allCells: readonly CellResult[]): Aggregates {

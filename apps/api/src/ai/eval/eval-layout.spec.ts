@@ -203,7 +203,7 @@ describe('AI-07 E9a layout capture (eval only)', () => {
   });
 
   it('aggregates the layout of live cells and pairs layout metrics by brief, room and repeat', () => {
-    const quality: LayoutQuality = { floorItems: 4, floating: 1, floatingRatio: 0.25, floatingByCategory: { sehpa: 1 }, orientationChecked: 2, orientationErrors: 1, orientationErrorsDefault: 0, orientationErrorsNamed: 1, relatedItems: 2, nearestRelatedGapM: 0.4, walkwayWidthM: 0.8, densityRatio: 0.3, windowFrontItems: 1 };
+    const quality: LayoutQuality = { floorItems: 4, floating: 1, floatingRatio: 0.25, floatingByCategory: { sehpa: 1 }, orientationChecked: 2, orientationErrors: 1, orientationErrorsDefault: 0, orientationErrorsNamed: 1, relatedItems: 2, nearestRelatedGapM: 0.4, walkwayWidthM: 0.8, densityRatio: 0.3, windowFrontItems: 1, groupCohesion: 0.5, groupPredicates: 4, groupSatisfied: 2 };
     const layout = (over: Partial<LayoutQuality> = {}, solveMs = 100) => ({ solveMs, search: { cost: 1000, total: 50 }, requests: 5, placed: 4, unplaced: { NO_FIT: 1 }, quality: { ...quality, ...over } });
     const base = [fakeCell({ briefId: 'b01', layout: layout() }), fakeCell({ briefId: 'b02', layout: layout({ nearestRelatedGapM: null }) }), fakeCell({ briefId: 'b03' })];
     const cand = [

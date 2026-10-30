@@ -11,7 +11,7 @@ import { snapFootprintToWalls } from '../snap';
 import { angleError, besidePoint, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
-import { footprintOf } from '../validation';
+import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
 import { namedWallOf, pairGeometry, type EffectiveRelation } from './effective';
 import type { LayoutRelations } from './relations';
@@ -313,10 +313,18 @@ function* generate(
   }
   const facing = relation.facing && scene.items.find((item) => item.id === relation.facing);
   /** Relation-derived angles (match a neighbour's orientation, face a target), best first. */
+  // AI-07 E9c: a rug under (or at) a group anchor takes the anchor's rotation first, so its long side runs along the sofa or
+  // across the bed.
+  const rugHost =
+    productKind(dims, request.anchor) === 'rug'
+      ? (relation.under?.[0] ?? relation.pair?.target)
+      : undefined;
+  const rugAlign = rugHost && scene.items.find((item) => item.id === rugHost);
   function relationAngles(point: Vec2): number[] {
     const beside =
       relation.beside && scene.items.find((item) => item.id === relation.beside?.itemId);
     const first = beside ? [placedItemRotationY(beside, polygon)] : [];
+    if (rugAlign) first.push(placedItemRotationY(rugAlign, polygon));
     if (facing) first.push(Math.atan2(facing.position.x - point[0], facing.position.z - point[1]));
     return first;
   }

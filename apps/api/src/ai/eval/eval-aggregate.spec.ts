@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aggregate, bootstrapMean, compareRuns, mean, noiseFromRepeats, pairedDifference, quantile, sd, sigmaDelta } from '../../../test/live/eval/aggregate';
+import { aggregate, bootstrapMean, compareRuns, mean, noiseFromRepeats, nonInferiorText, pairedDifference, pooledNoise, quantile, sd, sigmaDelta } from '../../../test/live/eval/aggregate';
 import { baselineProblem, buildResults, loadBaseline, renderReport } from '../../../test/live/eval/report';
 import { fakeCell } from './support';
 
@@ -164,6 +164,36 @@ describe('AI-07 E6a aggregates, comparisons and the hard-probe report', () => {
     expect(train.nonInferior).toBe(train.delta.mean >= -2 * noise.sigmaDelta32);
     expect(out[1]!.sigmaDelta).toBeCloseTo(noise.sigmaDelta16, 10);
     expect(out[1]!.nonInferior).toBe(false); // -0.4 is far below -2 sigmaDelta(16)
+  });
+
+  it('AI-07 E9c: a validation-only comparison without repeats reports sigma unavailable, not NO, or takes sigma from the batch', () => {
+    const base = [fakeCell({ briefId: 'b04', split: 'validation', scoreAdj: 0.5 }), fakeCell({ briefId: 'b05', split: 'validation', scoreAdj: 0.6 })];
+    const cand = [fakeCell({ briefId: 'b04', split: 'validation', scoreAdj: 0.49 }), fakeCell({ briefId: 'b05', split: 'validation', scoreAdj: 0.59 })];
+    const alone = compareRuns('previous', 'e9c0-v', base, cand);
+    expect(alone).toHaveLength(1);
+    expect(alone[0]).toMatchObject({ split: 'validation', sigmaSource: 'none', nonInferior: null, sigmaDelta: 0 });
+    expect(nonInferiorText(alone[0]!)).toBe('sigma unavailable');
+    // Train repeats of two other runs of the batch (ta, tb): their differences pool, the runs are never paired with each other.
+    const pair = (briefId: string, a: number, b: number) => [fakeCell({ briefId, repeat: 1, scoreAdj: a }), fakeCell({ briefId, repeat: 2, scoreAdj: b })];
+    const ta = [...pair('b01', 0.6, 0.5), ...pair('b02', 0.5, 0.6)];
+    const tb = [...pair('b01', 0.9, 0.6), ...pair('b03', 0.4, 0.4)];
+    const pooled = pooledNoise([ta, tb]);
+    expect(pooled.pairs).toBe(4);
+    expect(pooled.sigmaC).toBeCloseTo(sd([0.1, -0.1, 0.3, 0]) / Math.SQRT2, 10);
+    const withBatch = compareRuns('previous', 'e9c0-v', base, cand, [ta, tb]);
+    expect(withBatch[0]).toMatchObject({ sigmaSource: 'batch', nonInferior: true });
+    expect(withBatch[0]!.sigmaDelta).toBeCloseTo(pooled.sigmaDelta16, 10);
+    expect(nonInferiorText(withBatch[0]!)).toBe('yes');
+    // A baseline with its own repeats keeps using them.
+    expect(compareRuns('anchor', 'x', [...ta, ...base], cand, [tb])[0]!.sigmaSource).toBe('baseline');
+    // The report prints the unavailable case in words.
+    const results = buildResults({
+      runId: 'run-v', label: 'e9c-v', mode: 'propose', matrix: 'core', split: 'validation', repeat: 1, cap: 0.5, cells: cand,
+      catalogue: { hash: 'h', products: 1, emptyCategories: [], categoryEmptyStatic: [] },
+      config: { hash: 'c', diffHash: 'd', diffStat: '', headSha: 'sha', model: 'm', effort: {}, maxTokens: {}, env: {}, promptHashes: {}, briefsHash: 'b' },
+      comparisons: alone,
+    });
+    expect(renderReport(results)).toMatch(/\| none \| 0 \| sigma unavailable \|/);
   });
 
   it('the report prints the E6 metrics, both paired deltas and a hard-probe section with ids and numbers only', () => {

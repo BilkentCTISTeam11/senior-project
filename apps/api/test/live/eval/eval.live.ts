@@ -106,7 +106,9 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
   const state: {
     ctx?: CellContext; prisma?: PrismaService; spent: number; done: Set<string>; aborted?: string; seen: Record<string, { effort: string; maxTokens: number }>;
     baselines: { label: string; runId: string; cells: CellResult[] }[];
-  } = { spent: 0, done: new Set(), seen: {}, baselines: [] };
+    /** AI-07 E9c: `AI_EVAL_NOISE_RUNS` (comma-separated run ids): train runs of the same batch giving σ to a run without repeats. */
+    noiseRuns: CellResult[][];
+  } = { spent: 0, done: new Set(), seen: {}, baselines: [], noiseRuns: [] };
   const cellsFile = ENABLED ? join(plan.dir, 'cells.jsonl') : '';
 
   beforeAll(async () => {
@@ -116,6 +118,8 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
     for (const [label, runId] of [['previous', process.env.AI_EVAL_COMPARE_RUN], ['anchor', process.env.AI_EVAL_ANCHOR_RUN]] as const) {
       if (runId) state.baselines.push({ label, runId, cells: loadBaseline(runDir(runId), runId, key) });
     }
+    for (const runId of (process.env.AI_EVAL_NOISE_RUNS ?? '').split(',').map((v) => v.trim()).filter(Boolean))
+      state.noiseRuns.push(loadBaseline(runDir(runId), runId, key));
     const config = liveConfig();
     mkdirSync(join(plan.dir, 'renders'), { recursive: true });
     const prior = readCells(cellsFile);
@@ -189,7 +193,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
   it('writes results.json and report.md and finds no hard-gate violation', { timeout: 60_000 }, async () => {
     const cells: CellResult[] = readCells(cellsFile);
     const emptyStatic = [...state.ctx!.emptyStatic].sort();
-    const comparisons: RunComparison[] = state.baselines.flatMap((b) => compareRuns(b.label, b.runId, b.cells, cells));
+    const comparisons: RunComparison[] = state.baselines.flatMap((b) => compareRuns(b.label, b.runId, b.cells, cells, state.noiseRuns));
     const layoutComparisons = state.baselines.flatMap((b) => compareLayout(b.label, b.runId, b.cells, cells));
     if (plan.captureLayout) {
       const manifest = writeManifest(plan.dir, {

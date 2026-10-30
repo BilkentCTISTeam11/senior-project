@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LAYOUT_LIMITS } from '@keyif/scene-engine';
-import { aggregate, LAYOUT_METRICS, noiseFromRepeats, type Aggregates, type LayoutComparison, type Noise, type RunComparison } from './aggregate';
+import { aggregate, LAYOUT_METRICS, noiseFromRepeats, nonInferiorText, type Aggregates, type LayoutComparison, type Noise, type RunComparison } from './aggregate';
 import type { CellResult, EvalMode } from './cell-types';
 import type { MergedJudge } from './judge';
 import { NO_MATCH_CAUSES } from './classify';
@@ -145,9 +145,14 @@ export function renderReport(r: RunResults, expected?: number): string {
 
   if (r.comparisons?.length) {
     out.push('## Paired deltas (scoreAdj, this run - compared run)', '');
-    out.push(table(['against', 'run', 'split', 'n', 'delta', 'lo', 'hi', 'sigmaDelta', '-2 sigmaDelta', 'dropped', 'non-inferior'], r.comparisons.map((c) => [
-      c.label, c.runId, c.split, c.delta.n, f(c.delta.mean, 4), f(c.delta.lo, 4), f(c.delta.hi, 4), f(c.sigmaDelta, 4), f(-2 * c.sigmaDelta, 4), c.dropped, c.nonInferior ? 'yes' : 'NO',
-    ])), '');
+    out.push(table(['against', 'run', 'split', 'n', 'delta', 'lo', 'hi', 'sigmaDelta', '-2 sigmaDelta', 'sigma from', 'dropped', 'non-inferior'], r.comparisons.map((c) => {
+      // Older results.json files lack `sigmaSource` and stored a boolean; a zero σ there was the validation-only artefact.
+      const none = c.nonInferior === null || (c.sigmaSource === undefined && c.sigmaDelta === 0);
+      return [
+        c.label, c.runId, c.split, c.delta.n, f(c.delta.mean, 4), f(c.delta.lo, 4), f(c.delta.hi, 4), none ? '-' : f(c.sigmaDelta, 4), none ? '-' : f(-2 * c.sigmaDelta, 4),
+        c.sigmaSource ?? '-', c.dropped, none ? 'sigma unavailable' : nonInferiorText(c),
+      ];
+    })), '');
   }
 
   const hard = r.cells.filter((c) => c.split === 'hard' && !c.excluded);

@@ -11,6 +11,7 @@ import { pointInPolygon, wallsOf } from '../polygon';
 import { structureCorners } from '../structures';
 import { footprintOf, isCapturedFloorObstacle, productKind, type ProductDims } from '../validation';
 import { walkwayClearance } from '../walkway';
+import { groupCohesion } from './cohesion';
 import { hasPositionalField } from './effective';
 import { areGroupPartners, FREE_STANDING_ALWAYS, layoutKinds } from './kinds';
 import { itemReferences, LayoutRelationsSchema } from './relations';
@@ -69,6 +70,13 @@ export interface LayoutQuality {
   densityRatio: number;
   /** Non-rug FLOOR furniture taller than the sill within 0.4 m of a window span (window treatments and wall decor never count). */
   windowFrontItems: number;
+  /**
+   * AI-07 E9c (spec 6.1): share of satisfied functional-group predicates over every group of the final scene (`cohesion.ts`);
+   * null without a judged predicate. Diagnostic only (S12): the solver's group rules use the same tables.
+   */
+  groupCohesion: number | null;
+  groupPredicates: number;
+  groupSatisfied: number;
 }
 
 const r4 = (n: number): number => Math.round(n * 1e4) / 1e4;
@@ -282,6 +290,7 @@ export function layoutQuality(
     );
   }).length;
 
+  const cohesion = groupCohesion(input, scene, [...relations.values()]);
   const obstacles = layoutFloorObstacles(input, scene);
   const walkwayWidthM =
     QUALITY_LIMITS.walkwayWidthsM.find(
@@ -304,5 +313,8 @@ export function layoutQuality(
     walkwayWidthM,
     densityRatio: r4(layoutDensity(room, scene, products)),
     windowFrontItems,
+    groupCohesion: cohesion.predicates ? r4(cohesion.satisfied / cohesion.predicates) : null,
+    groupPredicates: cohesion.predicates,
+    groupSatisfied: cohesion.satisfied,
   };
 }

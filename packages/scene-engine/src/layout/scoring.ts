@@ -60,6 +60,11 @@ export function relationCentre(
     });
     if (corners.length) return polygonCentre(corners);
   }
+  // AI-07 E9c: an item with a group position or a seat/ring/focal kind-pair position is held in its zone by the `violation` key
+  // alone; the zone's centre would pull it away from the item it belongs to. The generic E9b `front` rule (1 m in front of a
+  // facing target) stays a compromise with the zone centre, as in E9b.
+  const e = r as EffectiveRelation;
+  if (e.groupDefault || (e.pair && e.pair.rule !== 'front')) return undefined;
   const zone = r.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : r.zone;
   const polygon = relations.zones.find((z) => z.id === zone)?.polygon;
   return polygon ? polygonCentre(polygon) : undefined;

@@ -28,7 +28,7 @@ import {
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
-import { effectiveRelations, namedWallOf } from './effective';
+import { effectiveRelations, namedWallOf, type EffectiveRelation } from './effective';
 import {
   dependenciesOf,
   LayoutRelationsSchema,
@@ -125,6 +125,61 @@ export function layoutUnreachableOpenings(
   );
 }
 
+/** E9c.4: soft members per transaction, and its share of the remaining search budget (R7). */
+const GROUP_TRANSACTION_MEMBERS = 8;
+const GROUP_BUDGET_SHARE = 0.25;
+
+/** E9c.3: how far a group anchor's footprint grows (anchor-local metres) to keep room for its members. */
+interface Envelope {
+  front: number;
+  back: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * The group envelope of each anchor (spec E9c.3): in front of a sofa or desk its coffee table or seat (gap plus depth), beside a
+ * bed its nightstands (gap plus width) on their sides, along a dining table's long sides its seats (one side for one seat). Only
+ * FLOOR members that are requests and have a position relative to the anchor count; an anchor without one has no envelope.
+ */
+function groupEnvelopes(
+  input: LayoutInput,
+  relationMap: ReadonlyMap<string, EffectiveRelation>,
+  requests: ReadonlyMap<string, LayoutRequest>,
+): Map<string, Envelope> {
+  const out = new Map<string, Envelope>();
+  const seats = new Map<string, number[]>();
+  for (const [id, e] of [...relationMap].sort(([a], [b]) => lexical(a, b))) {
+    const anchorId = e.group?.anchor;
+    const request = requests.get(id);
+    const anchor = anchorId === undefined ? undefined : requests.get(anchorId);
+    if (!anchorId || anchorId === id || !request || !anchor || request.anchor !== 'FLOOR') continue;
+    const d = input.products.get(request.productId);
+    if (!d || productKind(d, 'FLOOR') === 'rug') continue;
+    const env = out.get(anchorId) ?? { front: 0, back: 0, left: 0, right: 0 };
+    if (e.pair?.target === anchorId && e.pair.rule === 'front')
+      env.front = Math.max(env.front, e.pair.offsetM + d.depth / 2);
+    else if (e.pair?.target === anchorId && e.pair.rule === 'seat')
+      seats.set(anchorId, [...(seats.get(anchorId) ?? []), e.pair.offsetM + d.depth / 2]);
+    else if (e.beside?.itemId === anchorId)
+      env[e.beside.side] = Math.max(env[e.beside.side], e.beside.gapM + d.width);
+    else continue;
+    out.set(anchorId, env);
+  }
+  for (const [anchorId, reach] of seats) {
+    const env = out.get(anchorId) ?? { front: 0, back: 0, left: 0, right: 0 };
+    const d = input.products.get(requests.get(anchorId)!.productId);
+    const extent = Math.max(...reach);
+    // The seat slots' first long side is the table's front (`pairGeometry`); a second seat opens the other long side.
+    const long: Array<keyof Envelope> =
+      !d || d.width >= d.depth ? ['front', 'back'] : ['right', 'left'];
+    for (const side of long.slice(0, reach.length > 1 ? 2 : 1))
+      env[side] = Math.max(env[side], extent);
+    out.set(anchorId, env);
+  }
+  return out;
+}
+
 /** Pure bounded greedy proposal. Nothing is persisted, and original history is never inferred from a trial. */
 export function solveLayout(input: LayoutInput): LayoutResult {
   // A non-cloneable scene must reach the schema check below and come back as INVALID_INPUT.
@@ -145,6 +200,8 @@ export function solveLayout(input: LayoutInput): LayoutResult {
   // Search budget used (see `count` below); declared before `finish`, which reports it on every return path.
   let total = 0;
   let cost = 0;
+  let transactions = 0,
+    transactionCost = 0;
   const fail = (id: string, reason: UnplacedReason, codes: string[] = []) => {
     failures.set(id, { itemId: id, reason, issueCodes: [...new Set(codes)].sort(lexical) });
   };
@@ -176,7 +233,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
           return fixture && fixture.fixtureType !== 'NONE' && !lit.includes(i.id);
         })
         .map((i) => i.id),
-      search: { cost, total },
+      search: { cost, total, ...(transactions ? { transactions, transactionCost } : {}) },
     };
   };
   const invalid = (codes: string[], reason: UnplacedReason = 'INVALID_RELATION') => {
@@ -558,7 +615,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
     total++;
     cost += Math.max(1, trial.items.length) ** 2 + (walkway ? rasterUnits : 0);
   };
-  const priority = (a: LayoutRequest, b: LayoutRequest) => {
+  const basePriority = (a: LayoutRequest, b: LayoutRequest) => {
     const ad = input.products.get(a.productId),
       bd = input.products.get(b.productId);
     const aa = ad ? ad.width * ad.depth : 0,
@@ -567,8 +624,63 @@ export function solveLayout(input: LayoutInput): LayoutResult {
       ba - aa || ba * (bd?.height ?? 0) - aa * (ad?.height ?? 0) || lexical(a.itemId, b.itemId)
     );
   };
+  /**
+   * AI-07 E9c.3: a member the group positions (`groupDefault`) sorts right after its anchor (by role order, then id); everything
+   * else, members the model positioned included, keeps the footprint order (they already wait for their target through it).
+   */
+  const groupOf = (r: LayoutRequest) => {
+    const e = relationMap.get(r.itemId);
+    const g = e?.group;
+    if (!g || !requests.has(g.anchor)) return undefined;
+    return g.anchor === r.itemId || e.groupDefault ? g : undefined;
+  };
+  const priority = (a: LayoutRequest, b: LayoutRequest) => {
+    const ga = groupOf(a),
+      gb = groupOf(b);
+    const ha = ga ? requests.get(ga.anchor)! : a,
+      hb = gb ? requests.get(gb.anchor)! : b;
+    if (ha.itemId !== hb.itemId) return basePriority(ha, hb);
+    return (ga?.order ?? 0) - (gb?.order ?? 0) || lexical(a.itemId, b.itemId);
+  };
   const membersOf = (root: string) =>
     input.requests.filter((r) => groupRoot.get(r.itemId) === root);
+  /** Order-only edges of a request (E9b `after`, E9c `waits`). */
+  const orderEdgesOf = (id: string): string[] => {
+    const e = relationMap.get(id);
+    return e ? [...(e.after === undefined ? [] : [e.after]), ...(e.waits ?? [])] : [];
+  };
+  const envelopes = groupEnvelopes(input, relationMap, requests);
+  const structureShapes = (input.room.structures ?? []).map((st) => {
+    const corners = structureCorners(st);
+    return { corners, box: aabbOf(corners) };
+  });
+  /** E9c.3: the anchor's footprint grown by its group envelope fits the room and overlaps no solid floor item or structure. */
+  const envelopeFits = (item: PlacedItem, env: Envelope, blockers: FloorBlockers): boolean => {
+    const d = input.products.get(item.productId);
+    if (!d) return true;
+    const fp = footprintOf(item, d, polygon);
+    const s = Math.sin(fp.rotationY),
+      c = Math.cos(fp.rotationY);
+    const hw = fp.width / 2,
+      hd = fp.depth / 2;
+    const corner = (x: number, z: number): Vec2 => [fp.cx + c * x + s * z, fp.cz - s * x + c * z];
+    const corners = [
+      corner(-hw - env.left, -hd - env.back),
+      corner(hw + env.right, -hd - env.back),
+      corner(hw + env.right, hd + env.front),
+      corner(-hw - env.left, hd + env.front),
+    ];
+    if (!footprintInsidePolygon(corners, polygon)) return false;
+    const box = aabbOf(corners);
+    const apart = (other: ReturnType<typeof aabbOf>) =>
+      box.maxX < other.minX + 1e-4 ||
+      other.maxX < box.minX + 1e-4 ||
+      box.maxZ < other.minZ + 1e-4 ||
+      other.maxZ < box.minZ + 1e-4;
+    return ![...blockers.items, ...blockers.captured, ...structureShapes].some(
+      (other) => !apart(other.box) && convexPolygonsOverlap(corners, other.corners),
+    );
+  };
   const pending = new Set(input.requests.map((r) => groupRoot.get(r.itemId)!));
   // AI-07 E9b.4a: order-only `facing` edges. A root waits while an `after` target outside its group is still to be solved; a
   // failed target releases it, and a round without progress ignores the order edges (never a dependency, never a failure).
@@ -578,15 +690,15 @@ export function solveLayout(input: LayoutInput): LayoutResult {
       waited = false;
     const readyRoots = [...pending].map((id) => requests.get(id)!).sort(priority);
     for (const root of readyRoots) {
+      // An E9c transaction may have placed a later root of this round already.
+      if (!pending.has(root.itemId)) continue;
       const members = membersOf(root.itemId),
         ids = new Set(members.map((r) => r.itemId));
       const external = members
         .flatMap((r) => dependencies.get(r.itemId) ?? [])
         .filter((id) => !ids.has(id));
       if (external.some((id) => !failures.has(id) && !placed.has(id))) continue;
-      const after = members
-        .map((r) => relationMap.get(r.itemId)?.after)
-        .filter((id): id is string => id !== undefined && !ids.has(id));
+      const after = members.flatMap((r) => orderEdgesOf(r.itemId)).filter((id) => !ids.has(id));
       if (
         !ignoreOrder &&
         after.some((id) => requests.has(id) && !failures.has(id) && !placed.has(id))
@@ -623,8 +735,10 @@ export function solveLayout(input: LayoutInput): LayoutResult {
         continue;
       }
       const retained = { ...scene, items: scene.items.filter((i) => !ids.has(i.id)) };
-      const codes = new Set<string>();
+      let codes = new Set<string>();
       let searchLimited = false;
+      /** Score of the pose the last `select`/`poseLoop` returned (E9c: an envelope pose must not break explicit intent). */
+      let lastScore: number[] | undefined;
       /** Cheap exact pre-filter; returns the validator issue code it stands in for. */
       const quickReject = (candidate: LayoutCandidate, blockers: FloorBlockers) =>
         quickRejectFloor(candidate.item, blockers);
@@ -632,6 +746,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
         request: LayoutRequest,
         base: SceneDocument,
         batchLimit: number = LAYOUT_LIMITS.perItem,
+        envelope?: Envelope,
       ): SceneDocument | undefined => {
         const relation = relationMap.get(request.itemId)!;
         const run = layoutCandidates(input, base, request, relation, relations);
@@ -660,6 +775,8 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             codes.add(quick);
             continue;
           }
+          // E9c.3: the group envelope only filters the anchor's candidates; it is not a validator code.
+          if (envelope && !envelopeFits(candidate.item, envelope, blockers)) continue;
           validated++;
           const trial = {
             ...base,
@@ -689,20 +806,29 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             if (isPerfect(score) || ++good >= ADMISSIBLE_ALTERNATIVES) break;
           }
         }
+        lastScore = best?.score;
         return best?.scene;
       };
-      // Root alternatives are bounded by the same per-item and total counters as guest trials.
-      let accepted: SceneDocument | undefined;
-      if (ordered.length === 1) accepted = select(ordered[0]!, retained);
-      else {
+      /**
+       * The anchor and its bound surface guests over the head's candidates (the indivisible group, unchanged), plus, in the E9c
+       * transaction (R6, R7), soft group members: each pose places the ready members it can (`select`, 8 candidates each);
+       * a member that does not fit adds 1 to the residual. The pose vector is spec 3.3 summed over the anchor and the placed
+       * members (residual too), the anchor's facing, clearance and sample last. `budget` caps the search cost and validations.
+       */
+      const poseLoop = (
+        envelope: Envelope | undefined,
+        soft: readonly LayoutRequest[],
+        budget?: { cost: number; total: number },
+      ): { scene: SceneDocument; soft: string[] } | undefined => {
         const head = ordered[0]!;
         const headRelation = relationMap.get(head.itemId)!;
         const run = layoutCandidates(input, retained, head, headRelation, relations);
         const blockers = floorBlockersOf(retained);
-        let best: { scene: SceneDocument; score: number[] } | undefined;
+        let best: { scene: SceneDocument; score: number[]; soft: string[] } | undefined;
         let ordinal = 0,
           good = 0;
         for (;;) {
+          if (budget && (cost >= budget.cost || total >= budget.total)) break;
           const step = run.next();
           if (step.done) {
             if (step.value.truncated) searchLimited = true;
@@ -719,6 +845,7 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             codes.add(quick);
             continue;
           }
+          if (envelope && !envelopeFits(candidate.item, envelope, blockers)) continue;
           let trial: SceneDocument | undefined = {
             ...retained,
             items: [...retained.items, candidate.item],
@@ -738,40 +865,143 @@ export function solveLayout(input: LayoutInput): LayoutResult {
             trial = select(guest, trial, 8);
             if (!trial) break;
           }
-          if (trial) {
-            const result = evaluate(trial, addsFloorObstacle(candidate.item));
-            const score = candidateScore(
+          if (!trial) continue;
+          let posed: SceneDocument = trial;
+          const placedSoft: string[] = [];
+          let missed = 0;
+          if (soft.length) {
+            // Member trials never decide the anchor's failure reason.
+            const ownCodes = codes,
+              ownLimited = searchLimited;
+            codes = new Set();
+            for (const member of soft) {
+              const base = posed;
+              const ready = (dependencies.get(member.itemId) ?? []).every((id) =>
+                base.items.some((i) => i.id === id),
+              );
+              const next: SceneDocument | undefined = ready ? select(member, base, 8) : undefined;
+              if (next) {
+                posed = next;
+                placedSoft.push(member.itemId);
+              } else missed++;
+            }
+            codes = ownCodes;
+            searchLimited = ownLimited;
+          }
+          const result = evaluate(
+            posed,
+            addsFloorObstacle(candidate.item) || placedSoft.length > 0,
+          );
+          if (!admissible(result)) continue;
+          const score = candidateScore(
+            input,
+            posed,
+            candidate.item,
+            headRelation,
+            relations,
+            result.validation,
+            position,
+          );
+          for (const id of placedSoft) {
+            const item = posed.items.find((i) => i.id === id)!;
+            const own = candidateScore(
               input,
-              trial,
-              candidate.item,
-              headRelation,
+              posed,
+              item,
+              relationMap.get(id)!,
               relations,
               result.validation,
-              position,
+              0,
             );
-            if (admissible(result)) {
-              if (!best || compareScores(score, best.score) < 0) best = { scene: trial, score };
-              if (isPerfect(score) || ++good >= ADMISSIBLE_ALTERNATIVES) break;
-            }
+            for (let k = 0; k <= 5; k++) score[k]! += own[k]!;
           }
+          score[5]! += missed;
+          if (!best || compareScores(score, best.score) < 0)
+            best = { scene: posed, score, soft: placedSoft };
+          if (isPerfect(score) || ++good >= ADMISSIBLE_ALTERNATIVES) break;
         }
-        accepted = best?.scene;
+        lastScore = best?.score;
+        return best && { scene: best.scene, soft: best.soft };
+      };
+      /**
+       * E9c transaction members (R6): pending single-request members of this anchor's group, not pre-failed, not an existing
+       * scene item, whose model dependencies and order edges point only at placed items, the anchor, its guests or earlier
+       * members. At most 8, in group order.
+       */
+      const softMembers = (): LayoutRequest[] => {
+        const head = ordered[0]!.itemId;
+        const chosen: LayoutRequest[] = [];
+        const inside = (id: string) =>
+          ids.has(id) || chosen.some((c) => c.itemId === id) || placed.has(id) || !requests.has(id);
+        const candidates = input.requests
+          .filter((r) => relationMap.get(r.itemId)?.group?.anchor === head && r.itemId !== head)
+          // Soft members are the members E9c positions (R6); a member the model positioned keeps its own order.
+          .filter((r) => relationMap.get(r.itemId)?.groupDefault)
+          .sort(priority);
+        for (const r of candidates) {
+          if (chosen.length >= GROUP_TRANSACTION_MEMBERS) break;
+          if (
+            !pending.has(r.itemId) ||
+            groupRoot.get(r.itemId) !== r.itemId ||
+            membersOf(r.itemId).length !== 1 ||
+            failures.has(r.itemId) ||
+            oldItems.has(r.itemId)
+          )
+            continue;
+          const deps = [...(dependencies.get(r.itemId) ?? []), ...orderEdgesOf(r.itemId)];
+          if (deps.every((id) => inside(id) || failures.has(id))) chosen.push(r);
+        }
+        return chosen;
+      };
+      // Root alternatives are bounded by the same per-item and total counters as guest trials.
+      const head = ordered[0]!;
+      const envelope = head.anchor === 'FLOOR' ? envelopes.get(head.itemId) : undefined;
+      const attempt = (env: Envelope | undefined): SceneDocument | undefined =>
+        ordered.length === 1
+          ? select(head, retained, LAYOUT_LIMITS.perItem, env)
+          : poseLoop(env, [])?.scene;
+      let accepted = attempt(envelope);
+      // The envelope is a preference only: a pose it admits that breaks a model relation (side-on to a named wall, outside a
+      // zone) is dropped for the normal search, which may find an intact pose without the envelope's room.
+      if (accepted && envelope && (lastScore?.[1] ?? 0) > 0) accepted = undefined;
+      let softPlaced: string[] = [];
+      if (!accepted && envelope) {
+        // E9c.4: the envelope admits no anchor pose. Transaction over the anchor's poses with its soft members, within at most
+        // 25% of the remaining search budget (R7); members it does not place are released and solved alone later.
+        const soft = softMembers();
+        if (soft.length) {
+          transactions++;
+          const costBefore = cost;
+          const tx = poseLoop(undefined, soft, {
+            cost: cost + GROUP_BUDGET_SHARE * Math.max(0, LAYOUT_LIMITS.cost - cost),
+            total: total + GROUP_BUDGET_SHARE * Math.max(0, LAYOUT_LIMITS.total - total),
+          });
+          transactionCost += cost - costBefore;
+          accepted = tx?.scene;
+          softPlaced = tx?.soft ?? [];
+        }
+        if (!accepted) accepted = attempt(undefined);
       }
       if (accepted && admissible(evaluate(accepted, true))) {
+        const committed = new Set([...ids, ...softPlaced]);
         // Preserve the original ordering of replacements; append only genuinely new requests.
         const replacements = new Map(
-          accepted.items.filter((i) => ids.has(i.id)).map((i) => [i.id, i]),
+          accepted.items.filter((i) => committed.has(i.id)).map((i) => [i.id, i]),
         );
         scene = {
           ...accepted,
           items: [
             ...scene.items.map((i) => replacements.get(i.id) ?? i),
             ...accepted.items.filter(
-              (i) => ids.has(i.id) && !scene.items.some((s) => s.id === i.id),
+              (i) => committed.has(i.id) && !scene.items.some((s) => s.id === i.id),
             ),
           ],
         };
         members.forEach((r) => placed.set(r.itemId, replacements.get(r.itemId)!));
+        for (const id of softPlaced) {
+          placed.set(id, replacements.get(id)!);
+          pending.delete(id);
+        }
       } else {
         const reason: UnplacedReason = searchLimited
           ? 'SEARCH_LIMIT'
@@ -804,8 +1034,13 @@ export function solveLayout(input: LayoutInput): LayoutResult {
   }
   // Soft facing never creates hard cycles, and an unsafe rotation leaves the accepted scene intact.
   // AI-07 E9b.2: never rotate an item off its wall (named or default) or a `beside` target its neighbours were aligned to.
+  // E9c (S5): nor an item that effective relations align to (a `beside` or kind-pair target) or a group anchor with members.
   const besideTargets = new Set(
-    relations.items.flatMap((r) => (r.beside ? [r.beside.itemId] : [])),
+    [...relationMap.values()].flatMap((r) => [
+      ...(r.beside ? [r.beside.itemId] : []),
+      ...(r.pair ? [r.pair.target] : []),
+      ...(r.group && r.group.anchor !== r.item ? [r.group.anchor] : []),
+    ]),
   );
   for (const request of [...input.requests].sort((a, b) => lexical(a.itemId, b.itemId))) {
     const item = placed.get(request.itemId),

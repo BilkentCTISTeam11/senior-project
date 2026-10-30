@@ -2,6 +2,7 @@ import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { distancePointToSegment } from '../geometry';
 import { wallsOf } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
+import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
 import { layoutKinds, type LayoutKind } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
@@ -23,6 +24,22 @@ export interface EffectivePair {
 }
 
 /**
+ * AI-07 E9c switches for the two group rules that reinterpret a model field. Both are easy to flip and covered by tests.
+ * - `reseatBesideChains` (owner decision 5, open): a dining/desk seat the model chained with `beside` (to its table or to another
+ *   seat of that table) is re-seated around the table. Conservative default: off, only seats without a positional field get slots.
+ * - `zoneCentreYields`: a group member whose only positional field is `centeredOn` a zone keeps that zone as a constraint (a
+ *   `violation` outside it) but takes its group position inside it instead of the zone's centre.
+ */
+export interface GroupOptions {
+  reseatBesideChains: boolean;
+  zoneCentreYields: boolean;
+}
+export const GROUP_OPTIONS: Readonly<GroupOptions> = Object.freeze({
+  reseatBesideChains: false,
+  zoneCentreYields: true,
+});
+
+/**
  * A relation as the solver uses it (spec 3.4): the model relation plus code defaults that only fill absent fields. Built per solve,
  * never written back to the input, never part of a model schema. `source: 'default'` marks an item whose placement intent came
  * from code (the wall default), so the facing post-pass and the metrics can tell it apart.
@@ -35,6 +52,14 @@ export interface EffectiveRelation extends LayoutRelation {
   pair?: EffectivePair;
   /** E9b.4a: an order-only edge. The ready order prefers `after` first; never a dependency, never a failure reason. */
   after?: string;
+  /** E9c: more order-only edges (a rug waits for its sofa and its coffee table); same semantics as `after`. */
+  waits?: string[];
+  /** E9c: the functional group (spec E9c.1) this request belongs to; the anchor has `order` 0, members their role order. */
+  group?: { anchor: string; order: number; role?: GroupRole };
+  /** E9c: the group filled a default field (coffee table position, rug, nightstand side, seat slot, pendant). */
+  groupDefault?: true;
+  /** E9c: `centeredOn` a zone was reduced to the zone constraint because the group gives the position (`zoneCentreYields`). */
+  relaxedZone?: true;
 }
 
 /** Spec 3.2 offsets (metres). */
@@ -51,6 +76,10 @@ export const PAIR_OFFSETS = Object.freeze({
   viewGap: 2.0,
   /** Pitch of the seat positions tried along a table edge. */
   seatPitch: 0.6,
+  /** E9c: how far a default seating rug reaches past the coffee table (or the coffee-table gap). */
+  rugMargin: 0.1,
+  /** E9c: a default nightstand's gap to the bed's side. */
+  nightstandGap: 0.05,
 });
 
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
@@ -86,6 +115,7 @@ export const namedWallOf = (r: LayoutRelation): number | undefined =>
 export function effectiveRelations(
   input: LayoutInput,
   relations: LayoutRelations,
+  options: GroupOptions = GROUP_OPTIONS,
 ): Map<string, EffectiveRelation> {
   const requests = new Map(input.requests.map((r) => [r.itemId, r]));
   const sceneItems = new Map(input.scene.items.map((i) => [i.id, i]));
@@ -165,6 +195,8 @@ export function effectiveRelations(
     if (requests.has(id)) effective.after = id;
   }
 
+  groupDefaults(input, relations, out, describe, options);
+
   // R1b: seating that faces a TV unit without a position puts the TV on the wall the seat faces (the seat, larger, goes first).
   // Several seats facing one TV: the largest footprint, then the smaller id, wins, whatever order the model listed them in.
   const seatsFirst = [...relations.items].sort((a, b) => {
@@ -196,6 +228,167 @@ export function effectiveRelations(
     else delete effective.after;
   }
   return out;
+}
+
+/** Positional fields other than `centeredOn` a zone: an item without them may yield its zone centre to its group. */
+const hasPositionalBesideZone = (r: LayoutRelation): boolean =>
+  [r.against, r.beside, r.under, r.onWindow, r.above, r.onSurface].some((v) => v !== undefined) ||
+  (r.centeredOn !== undefined && r.centeredOn.type !== 'zone');
+
+/**
+ * AI-07 E9c.2: group defaults (spec 3.4: they fill absent fields only, add no dependency, so they can neither close a dependency
+ * cycle nor fail `layoutRelationErrors`). Members of a group without a positional field get: coffee table in front of the sofa
+ * (0.45 m); armchair or pouf around the coffee table (ends first), facing it; rug in front of the sofa covering the coffee
+ * table and the sofa's front, or under the lower
+ * two thirds of the bed; nightstand beside the bed, left then right; seat at a slot around its dining table or desk (spec 3.2
+ * per `productKind`); pendant above the dining table, else the coffee table. Every member waits (order only) for what it is
+ * placed against, and carries its group so the solver places it right after its anchor.
+ */
+function groupDefaults(
+  input: LayoutInput,
+  relations: LayoutRelations,
+  out: Map<string, EffectiveRelation>,
+  describe: (id: string) => Described | undefined,
+  options: GroupOptions,
+): void {
+  const requestIds = new Set(input.requests.map((r) => r.itemId));
+  const entities = [
+    ...input.requests.map((r) => ({ id: r.itemId, productId: r.productId, anchor: r.anchor })),
+    ...input.scene.items
+      .filter((i) => !requestIds.has(i.id))
+      .map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
+  ];
+  const groups = detectGroups(entities, input.products, relations.items);
+  const waitFor = (e: EffectiveRelation, id: string) => {
+    if (!requestIds.has(id) || id === e.item) return;
+    if (e.after === undefined) e.after = id;
+    else if (e.after !== id && !(e.waits ?? []).includes(id)) e.waits = [...(e.waits ?? []), id];
+  };
+  for (const group of groups) {
+    const anchor = out.get(group.anchor);
+    if (anchor) anchor.group = { anchor: group.anchor, order: 0 };
+    const anchorInfo = describe(group.anchor);
+    if (!anchorInfo) continue;
+    const coffee = group.members.find((m) => m.role === 'coffee')?.id;
+    // Sides of the bed the model already gave a `beside` item.
+    const takenSides = new Set(
+      relations.items.flatMap((r) => (r.beside?.itemId === group.anchor ? [r.beside.side] : [])),
+    );
+    for (const member of group.members) {
+      const e = out.get(member.id);
+      if (!e) continue;
+      e.group = { anchor: group.anchor, order: ROLE_ORDER[member.role], role: member.role };
+      const own = describe(member.id);
+      if (!own) continue;
+      const seatChain =
+        options.reseatBesideChains &&
+        member.role === 'seat' &&
+        e.beside !== undefined &&
+        (e.beside.itemId === group.anchor ||
+          group.members.some((m) => m.role === 'seat' && m.id === e.beside!.itemId)) &&
+        [e.against, e.under, e.onWindow, e.above, e.onSurface, e.centeredOn].every(
+          (v) => v === undefined,
+        );
+      const zoneOnly =
+        options.zoneCentreYields &&
+        e.centeredOn?.type === 'zone' &&
+        !hasPositionalBesideZone(e) &&
+        ['coffee', 'armchair', 'seat', 'rug'].includes(member.role);
+      if (hasPositionalField(e) && !seatChain && !zoneOnly) continue;
+      // A kind-pair position from the model's own `facing` (E9b) stays, except the generic `front` rule towards a non-group item.
+      if (
+        e.pair &&
+        !(e.pair.rule === 'front' && e.pair.target !== group.anchor && member.role === 'coffee')
+      )
+        continue;
+      const apply = () => {
+        if (seatChain) delete e.beside;
+        if (zoneOnly && e.centeredOn?.type === 'zone') {
+          e.zone ??= e.centeredOn.zoneId;
+          delete e.centeredOn;
+          e.relaxedZone = true;
+        }
+        e.groupDefault = true;
+      };
+      switch (member.role) {
+        case 'coffee':
+          if (anchorInfo.anchor !== 'FLOOR') break;
+          apply();
+          e.pair = {
+            rule: 'front',
+            target: group.anchor,
+            offsetM: PAIR_OFFSETS.coffeeGap + own.dims.depth / 2,
+          };
+          e.facing ??= group.anchor;
+          waitFor(e, group.anchor);
+          break;
+        case 'armchair':
+          if (!coffee) break;
+          apply();
+          e.pair = {
+            rule: 'ring',
+            target: coffee,
+            offsetM: PAIR_OFFSETS.coffeeGap + own.dims.depth / 2,
+          };
+          e.facing ??= coffee;
+          waitFor(e, coffee);
+          break;
+        case 'rug':
+          if (group.type === 'seating') {
+            // In front of the sofa: the rug's far edge 0.1 m past the coffee table (or 0.55 m past the sofa's front without one),
+            // so it covers the whole coffee table and the sofa's front legs (spec 6.1: >= 80% / >= 15%).
+            const coffeeInfo = coffee ? describe(coffee) : undefined;
+            const reach =
+              PAIR_OFFSETS.coffeeGap +
+              (coffeeInfo ? coffeeInfo.dims.depth : 0) +
+              PAIR_OFFSETS.rugMargin;
+            apply();
+            e.pair = { rule: 'front', target: group.anchor, offsetM: reach - own.dims.depth / 2 };
+            waitFor(e, group.anchor);
+            if (coffee) waitFor(e, coffee);
+          } else if (group.type === 'bed') {
+            // Under the lower two thirds: the rug's centre a third of the bed's half length towards the foot.
+            apply();
+            e.pair = { rule: 'front', target: group.anchor, offsetM: -anchorInfo.dims.depth / 3 };
+            waitFor(e, group.anchor);
+          }
+          break;
+        case 'nightstand': {
+          const side = (['left', 'right'] as const).find((s) => !takenSides.has(s));
+          if (!side) break;
+          takenSides.add(side);
+          apply();
+          e.beside = { itemId: group.anchor, side, gapM: PAIR_OFFSETS.nightstandGap };
+          waitFor(e, group.anchor);
+          break;
+        }
+        case 'seat': {
+          apply();
+          const tucks =
+            productKind(own.dims, 'FLOOR') === 'chair' &&
+            productKind(anchorInfo.dims, 'FLOOR') === 'table';
+          e.pair = {
+            rule: 'seat',
+            target: group.anchor,
+            offsetM: tucks ? PAIR_OFFSETS.tuck : own.dims.depth / 2 + PAIR_OFFSETS.solidSeatGap,
+          };
+          e.facing ??= group.anchor;
+          waitFor(e, group.anchor);
+          break;
+        }
+        case 'pendant': {
+          const target = group.type === 'dining' ? group.anchor : coffee;
+          if (!target || own.anchor !== 'CEILING') break;
+          apply();
+          e.above = target;
+          waitFor(e, target);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
 }
 
 /** World frame of a placed item's footprint: centre, front (+Z) and right (+X) unit vectors, half extents. */
@@ -281,8 +474,11 @@ export function pairGeometry(
           if (k * pitch <= side.half + 1e-9)
             points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
   };
+  // An armchair around a coffee table (`ring`) takes the ends first, so the sofa side and the side across stay open; seats
+  // around a table (`seat`) take the long sides first.
+  if (pair.rule === 'ring') for (const side of short) points.push(side.origin);
   along(long, 0);
-  for (const side of short) points.push(side.origin);
+  if (pair.rule !== 'ring') for (const side of short) points.push(side.origin);
   // Half-pitch fill on the long sides.
   for (let k = 0.5; k * pitch <= Math.max(...long.map((s) => s.half)) + 1e-9; k += 1)
     for (const sign of [1, -1])

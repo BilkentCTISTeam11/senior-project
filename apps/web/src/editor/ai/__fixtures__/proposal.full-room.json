@@ -1005,11 +1005,11 @@
           "variantId": null,
           "assetVersion": 2,
           "position": {
-            "x": 2.7,
+            "x": 3.6495000000000006,
             "y": 0,
-            "z": 2.1
+            "z": 1.7000000000000002
           },
-          "rotationY": 0,
+          "rotationY": 1.5707963267948966,
           "anchor": "FLOOR",
           "origin": "AI"
         },
@@ -1034,9 +1034,9 @@
           "variantId": null,
           "assetVersion": 2,
           "position": {
-            "x": 2.625,
+            "x": 2.7,
             "y": 0,
-            "z": 2.625
+            "z": 2.1
           },
           "rotationY": 0,
           "anchor": "FLOOR",
@@ -1050,9 +1050,9 @@
           "position": {
             "x": 4.625,
             "y": 0,
-            "z": 1.875
+            "z": 1.375
           },
-          "rotationY": 1.5707963267948966,
+          "rotationY": -1.5707963267948966,
           "anchor": "FLOOR",
           "origin": "AI"
         }
@@ -1607,11 +1607,11 @@
           "variantId": null,
           "assetVersion": 2,
           "position": {
-            "x": 2.7,
+            "x": 3.6495000000000006,
             "y": 0,
-            "z": 2.1
+            "z": 1.7000000000000002
           },
-          "rotationY": 0,
+          "rotationY": 1.5707963267948966,
           "anchor": "FLOOR",
           "origin": "AI"
         },
@@ -1636,9 +1636,9 @@
           "variantId": null,
           "assetVersion": 2,
           "position": {
-            "x": 2.625,
+            "x": 2.7,
             "y": 0,
-            "z": 2.625
+            "z": 2.1
           },
           "rotationY": 0,
           "anchor": "FLOOR",
@@ -1652,9 +1652,9 @@
           "position": {
             "x": 4.625,
             "y": 0,
-            "z": 1.875
+            "z": 1.375
           },
-          "rotationY": 1.5707963267948966,
+          "rotationY": -1.5707963267948966,
           "anchor": "FLOOR",
           "origin": "AI"
         }

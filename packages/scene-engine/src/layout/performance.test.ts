@@ -80,6 +80,70 @@ function timed(input: LayoutInput) {
   return { result, ms: performance.now() - started };
 }
 
+/**
+ * AI-07 E9c (spec 7): a salon of 25 bare items in three functional groups (seating with coffee table, rug, armchairs and a
+ * pendant; dining with eight chairs and a pendant; a reading corner sofa) plus storage, 8 x 6 m.
+ */
+function salon(): LayoutInput {
+  const products = new Map<string, ProductDims>();
+  const requests: LayoutRequest[] = [];
+  const items: unknown[] = [];
+  const add = (
+    id: string,
+    categorySlug: string,
+    width: number,
+    depth: number,
+    height: number,
+    anchor: LayoutRequest['anchor'] = 'FLOOR',
+  ) => {
+    products.set(id, { productId: id, categorySlug, width, depth, height, anchorType: anchor });
+    requests.push({ itemId: id, productId: id, variantId: null, assetVersion: 1, anchor });
+    items.push({ item: id });
+  };
+  add('sofa', 'kanepe', 2.2, 0.95, 0.8);
+  add('coffee', 'sehpa', 1.1, 0.6, 0.45);
+  add('rug', 'hali', 2.3, 1.6, 0.01);
+  add('arm-1', 'berjer', 0.75, 0.8, 0.8);
+  add('arm-2', 'koltuk', 0.8, 0.85, 0.8);
+  add('pouf', 'puf', 0.5, 0.5, 0.45);
+  add('pendant-1', 'avize-sarkit', 0.5, 0.5, 0.6, 'CEILING');
+  add('table', 'yemek-masasi', 2.0, 0.95, 0.75);
+  for (let k = 1; k <= 8; k++) add(`chair-${k}`, 'sandalye', 0.45, 0.5, 0.9);
+  add('pendant-2', 'avize-sarkit', 0.6, 0.6, 0.6, 'CEILING');
+  add('sofa-2', 'kanepe', 1.6, 0.85, 0.8);
+  add('tv', 'tv-unitesi', 1.8, 0.45, 0.5);
+  add('shelf-1', 'kitaplik', 0.9, 0.35, 1.9);
+  add('shelf-2', 'kitaplik', 0.9, 0.35, 1.9);
+  add('console', 'konsol-dresuar', 1.2, 0.4, 0.8);
+  add('cabinet', 'vitrin', 1.0, 0.45, 1.8);
+  add('plant', 'bitki', 0.4, 0.4, 1.2);
+  add('side', 'yan-sehpa', 0.45, 0.45, 0.55);
+  return {
+    room: rectangle(8, 6),
+    scene: emptyScene('perf'),
+    products,
+    fixtures: new Map(),
+    requests,
+    relations: { items },
+  };
+}
+
+describe('E9c functional groups (benchmark-style budget)', () => {
+  it('solves a 25-item salon with three groups in 8x6 m in under 3 s', { timeout: 20_000 }, () => {
+    const input = salon();
+    expect(input.requests).toHaveLength(25);
+    const { result, ms } = timed(input);
+    console.info(
+      `[perf] E9c salon 25 / 8x6: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}`,
+    );
+    expect(ms).toBeLessThan(3_000);
+    expect(result.placed.length).toBeGreaterThanOrEqual(20);
+    expect(result.validation.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    expect(result.unreachableOpeningIds).toEqual([]);
+    expect(result.unplaced.filter((u) => u.reason === 'SEARCH_LIMIT')).toEqual([]);
+  });
+});
+
 describe('layout solver runtime and coverage (benchmark-style budgets)', () => {
   it('places 40 small floor items in a 10x8 m room well within budget', { timeout: 20_000 }, () => {
     const { result, ms } = timed(crowd(40, { width: 0.5, depth: 0.5 }, rectangle(10, 8)));
