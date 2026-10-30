@@ -35,7 +35,8 @@ export interface CodePlacedItem { alias: string; category: string; width: number
  * `curtainWindows` order, first one per window, then a second where both fit the span (`w1 + w2 <= L`, i.e. `2w <= L` for one
  * product). A single curtain hangs `centre`, a pair `start` / `end` of that span. A window is full when a curtain of the
  * scene already hangs over its span (F4) or when its span overlaps the span of an earlier window on the same wall (each part
- * of a rail is given once). Curtains beyond the capacity are returned in `full` (never sent to the solver; unplaced
+ * of a rail is given once), and a window takes no curtain that, centred on it, would run past its wall's ends. Curtains
+ * beyond the capacity are returned in `full` (never sent to the solver; unplaced
  * `WINDOW_FULL`). Spots take the existing zones round-robin in `SPOT_ZONE_ORDER`; no zone gives `{}` (primary anchor).
  */
 export function codeRelations(
@@ -60,11 +61,14 @@ export function codeRelations(
       const along = alongOf(wall, i.position.x, i.position.z);
       return overlaps(along - width / 2, along + width / 2);
     });
-    return [{ id: o.id, length: span.end - span.start, full: shared || taken, hung: [] as CodePlacedItem[] }];
+    const centre = o.offset + o.width / 2;
+    // A curtain centred on the window must stay on its wall (a 1.7 m curtain cannot hang at a 0.8 m window on a 1 m bay wall).
+    const fits = (width: number) => centre - width / 2 >= -1e-6 && centre + width / 2 <= wall.length + 1e-6;
+    return [{ id: o.id, length: span.end - span.start, full: shared || taken, fits, hung: [] as CodePlacedItem[] }];
   });
 
   const waiting = items.filter((i) => hangsOnWindow(i.category));
-  for (const w of windows) if (!w.full && waiting.length > 0) w.hung.push(waiting.shift()!);
+  for (const w of windows) if (!w.full && waiting.length > 0 && w.fits(waiting[0]!.width)) w.hung.push(waiting.shift()!);
   for (const w of windows) {
     const first = w.hung[0];
     const next = waiting[0];
