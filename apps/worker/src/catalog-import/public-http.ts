@@ -6,7 +6,7 @@
  */
 import http from 'node:http';
 import https from 'node:https';
-import { LOCAL_PUBLIC_HOSTS } from './profile.js';
+import { isLiveClass, LOCAL_PUBLIC_HOSTS, type ImportProfile } from './profile.js';
 
 export interface HttpPolicy {
   protocols: readonly ('http:' | 'https:')[];
@@ -102,8 +102,8 @@ export function httpRequest(
 }
 
 /** The apply preflight (F6): HEAD through the public URL, local profiles loopback only, live R2 only. */
-export function publicVerifier(profile: 'e2e' | 'local-catalog' | 'live', remoteAssets = false) {
-  const policy = profile === 'live' || remoteAssets ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
+export function publicVerifier(profile: ImportProfile, remoteAssets = false) {
+  const policy = isLiveClass(profile) || remoteAssets ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
   return async (input: { url: string; key: string; bytes: number }) => {
     const result = await httpRequest(input.url, 'HEAD', policy);
     return { status: result.status, bytes: result.bytes };

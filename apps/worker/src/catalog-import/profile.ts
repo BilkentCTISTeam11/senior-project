@@ -1,5 +1,13 @@
 /** No ambient configuration loading. Resolve and validate before creating any connection. */
-export type ImportProfile = 'e2e' | 'local-catalog' | 'live';
+export type ImportProfile = 'e2e' | 'local-catalog' | 'live' | 'live-rehearsal';
+/**
+ * CV2-05f3 (B1): the live-class profiles talk to the production-shaped stack: host `postgres`, bucket `renoda-demo`, the R2 endpoint and
+ * `https://assets.renoda.app`. `live-rehearsal` is the restored live copy (database `keyif_restore_rehearsal`) with the real, already uploaded objects.
+ * Every guard that once tested `profile === 'live'` asks this predicate instead, so a new live-class profile cannot silently take a local branch.
+ */
+export const isLiveClass = (profile: string): profile is 'live' | 'live-rehearsal' =>
+  profile === 'live' || profile === 'live-rehearsal';
+export const REHEARSAL_DATABASE = 'keyif_restore_rehearsal';
 export interface ImportTarget {
   profile: ImportProfile;
   databaseUrl: string;
@@ -43,7 +51,7 @@ export function resolveProfile(
   const fail = () => {
     throw new Error('unexpected_target');
   };
-  if (!['e2e', 'local-catalog', 'live'].includes(profile)) return fail();
+  if (!['e2e', 'local-catalog', 'live', 'live-rehearsal'].includes(profile)) return fail();
   let url: URL;
   try {
     url = new URL(env.DATABASE_URL ?? '');
@@ -51,16 +59,23 @@ export function resolveProfile(
     return fail();
   }
   const database =
-    profile === 'live' ? 'keyif' : profile === 'e2e' ? 'keyif_catalog_e2e' : 'keyif_catalog';
+    profile === 'live'
+      ? 'keyif'
+      : profile === 'live-rehearsal'
+        ? REHEARSAL_DATABASE
+        : profile === 'e2e'
+          ? 'keyif_catalog_e2e'
+          : 'keyif_catalog';
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  const bucket = profile === 'live' ? 'renoda-demo' : 'keyif-catalog';
+  const liveClass = isLiveClass(profile);
+  const bucket = liveClass ? 'renoda-demo' : 'keyif-catalog';
   const publicUrl = env.ASSET_PUBLIC_URL ?? '';
   if (
     !['postgres:', 'postgresql:'].includes(url.protocol) ||
     url.pathname !== `/${database}` ||
     url.hash ||
     [...url.searchParams].some(([k, v]) => k !== 'schema' || v !== 'public') ||
-    (profile === 'live' ? url.hostname !== 'postgres' : !local) ||
+    (liveClass ? url.hostname !== 'postgres' : !local) ||
     (url.port || '5432') !== '5432' ||
     env.S3_BUCKET !== bucket
   )
@@ -72,10 +87,16 @@ export function resolveProfile(
     return fail();
   }
   if (assets.username || assets.password || assets.search || assets.hash) return fail();
-  if (profile === 'live') {
+  if (liveClass) {
+    // `live` needs CATALOG_IMPORT_LIVE=1; `live-rehearsal` needs CATALOG_IMPORT_REHEARSAL=1 and refuses CATALOG_IMPORT_LIVE (set -> unexpected_target),
+    // and `live` refuses the rehearsal switch, so neither switch can open the other profile.
+    const switches =
+      profile === 'live'
+        ? env.CATALOG_IMPORT_LIVE === '1' && !env.CATALOG_IMPORT_REHEARSAL
+        : env.CATALOG_IMPORT_REHEARSAL === '1' && !env.CATALOG_IMPORT_LIVE;
     if (
       publicUrl !== 'https://assets.renoda.app' ||
-      env.CATALOG_IMPORT_LIVE !== '1' ||
+      !switches ||
       (mutating && (!planSha?.match(/^[a-f0-9]{64}$/) || ack !== planSha.slice(0, 12)))
     )
       return fail();
@@ -97,4 +118,41 @@ export function resolveProfile(
     bucket,
     publicUrl,
   };
+}
+
+/**
+ * `live-rehearsal` mode and flag allowlist (spec 4.11), checked before any input is read: `plan`, `report`, `apply`, `rollback` (without
+ * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk` or `--kind attach`. Everything else is `unexpected_target`:
+ * `upload`, `probe`, `local-seed`, `generate`, `stage`, `verify`, `cleanup-demo-objects`, `--purge-objects`, `--assets`, `--metadata`, the seed kind.
+ * Other profiles are not restricted here.
+ */
+export const REHEARSAL_MODES: readonly string[] = Object.freeze([
+  'plan',
+  'report',
+  'apply',
+  'rollback',
+  'deactivate',
+  'reactivate',
+  'snapshot',
+]);
+export const REHEARSAL_KINDS: readonly string[] = Object.freeze(['bulk', 'attach']);
+export const REHEARSAL_REFUSED_FLAGS: readonly string[] = Object.freeze([
+  '--purge-objects',
+  '--assets',
+  '--metadata',
+]);
+export function assertRehearsalInvocation(
+  profile: string | undefined,
+  mode: string,
+  kind: string,
+  flags: Iterable<string>,
+): void {
+  if (profile !== 'live-rehearsal') return;
+  const refused = new Set(REHEARSAL_REFUSED_FLAGS);
+  if (
+    !REHEARSAL_MODES.includes(mode) ||
+    !REHEARSAL_KINDS.includes(kind) ||
+    [...flags].some((flag) => refused.has(flag))
+  )
+    throw new Error('unexpected_target');
 }

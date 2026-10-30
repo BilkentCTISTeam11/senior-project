@@ -13,7 +13,12 @@ import {
   type BoundBulkStage,
   type VerifiedBulkImport,
 } from '@keyif/catalog-manifest/bulk-import';
-import { bulkMeasureSource, verifyBulkBundle, type BulkBundle } from './bulk-bundle.js';
+import {
+  bulkMeasureSource,
+  verifyBulkBundle,
+  type BulkBundle,
+  type BulkExportIndex,
+} from './bulk-bundle.js';
 import { ensurePrivateDir, readRegular, writeNewFile } from './fsutil.js';
 import { measureRecords } from './measure.js';
 
@@ -71,14 +76,33 @@ export async function runBulkStage(input: {
   return bound;
 }
 
-/** Loads `stage.json` and proves it belongs to these verified inputs and this export index (canonical bytes, same anchors, same facts). */
+/**
+ * Loads `stage.json` and proves it belongs to these verified inputs and this export index (canonical bytes, same anchors, same facts). With the
+ * parsed export index (`bundle.index` or `readBulkIndex`) it also proves that the decoded image format of every staged image is the one the index
+ * records (`stage_image_format_mismatch`): upload derives content types and object keys from the stage's formats, the bundle's index must agree.
+ */
 export async function loadBulkStage(
   outDir: string,
   verified: Pick<VerifiedBulkImport, 'anchors' | 'hashes'>,
   exportIndexSha256: string,
+  index?: Pick<BulkExportIndex, 'files'>,
 ): Promise<BoundBulkStage> {
   const raw = await readRegular(join(outDir, 'stage.json'), STAGE_READ_CAP).catch((error) => {
     throw new Error('stage_missing', { cause: error });
   });
-  return bindBulkStage(raw, exportIndexSha256, verified);
+  const bound = bindBulkStage(raw, exportIndexSha256, verified);
+  if (index) assertStageFormatsMatchIndex(bound.stage.imageFormats, index);
+  return bound;
+}
+
+/** M3: `stage.imageFormats[sha]` must equal `index.files[sha].format` for every staged image. */
+export function assertStageFormatsMatchIndex(
+  imageFormats: Readonly<Record<string, string>>,
+  index: Pick<BulkExportIndex, 'files'>,
+): void {
+  for (const [sha, format] of Object.entries(imageFormats)) {
+    const entry = Object.hasOwn(index.files, sha) ? index.files[sha] : undefined;
+    if (!entry || entry.kind !== 'image' || entry.format !== format)
+      throw new Error('stage_image_format_mismatch');
+  }
 }

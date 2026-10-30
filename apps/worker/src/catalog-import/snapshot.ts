@@ -35,6 +35,18 @@ export function scopeOfSource(source: PlanSource): SnapshotScope {
     productSlugs: source.records.map((s) => s.record.slug),
   };
 }
+/** Scope of a bulk plan (CV2-05f3): the one vendor and the anchors' product ids and slugs; the snapshot query itself is the anchor-only one below. */
+export function scopeOfBulk(
+  vendor: { slug: string; email: string },
+  records: ReadonlyArray<{ ids: { productId: string }; slug: string }>,
+): SnapshotScope {
+  return {
+    vendorSlugs: [vendor.slug],
+    vendorEmails: [vendor.email.toLowerCase()],
+    productIds: records.map((r) => r.ids.productId),
+    productSlugs: records.map((r) => r.slug),
+  };
+}
 /**
  * Preflight: a database without the `vendor_free` plan was never bootstrapped, so every record would BLOCK with
  * `plan_vendor_free_missing`. Say so once, with one stable code, instead of thousands of per-record issues. The

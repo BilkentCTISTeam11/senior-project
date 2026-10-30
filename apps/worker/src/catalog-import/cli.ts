@@ -16,6 +16,8 @@ import {
 import { apply, type StagedRecord } from './apply.js';
 import { runAttach } from './attach-cli.js';
 import type { AttachDeps } from './attach-inputs.js';
+import { runBulk } from './bulk-cli.js';
+import type { BulkDeps } from './bulk-set.js';
 import {
   openBundle,
   parseSidecar,
@@ -28,7 +30,7 @@ import { readRegular } from './fsutil.js';
 import { demoCleanup } from './demo-cleanup.js';
 import { localSeed } from './local-seed.js';
 import { createHttpSource, type MirrorSource } from './mirror.js';
-import { resolveProfile } from './profile.js';
+import { assertRehearsalInvocation, resolveProfile } from './profile.js';
 import { publicVerifier } from './public-http.js';
 import { buildReport } from './report.js';
 import { assertPurgePreconditions, changeStatus, purgeObjects, rollback } from './rollback.js';
@@ -39,7 +41,7 @@ import { connectStore, connectTarget } from './target.js';
 import { probeConditionalPut, uploadObjects, type ConditionalMode } from './upload.js';
 
 /** Code-level seams for tests (never reachable from argv): the metadata and the mirror source. */
-export interface CliDeps extends AttachDeps {
+export interface CliDeps extends AttachDeps, BulkDeps {
   metadata?: LoadedSeedMetadata;
   mirrorSource?: MirrorSource;
   /** Synthetic pins and embedded data for synthetic bundles (the CLI itself always uses the reviewed pins). */
@@ -75,6 +77,9 @@ function parseFlags(args: string[]) {
     const key = args[i]!;
     if (!key.startsWith('--') || flags.has(key)) throw new Error('invalid_arguments');
     if (BOOLEAN_FLAGS.has(key)) flags.set(key, '1');
+    // `--wave` is the whole-wave switch of `--kind bulk` (no value) and the sub-wave selector of `--kind attach` (`seeded|new`).
+    else if (key === '--wave' && (args[i + 1] === undefined || args[i + 1]!.startsWith('--')))
+      flags.set(key, '1');
     else {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new Error('invalid_arguments');
@@ -217,10 +222,13 @@ export async function run(
 
   // ---- CV2-05v-6c: `--kind attach` is its own path; the seed path below is unchanged ----
   const kind = flags.get('--kind') ?? 'seed';
-  if (kind !== 'seed' && kind !== 'attach') throw new Error('invalid_arguments');
+  if (kind !== 'seed' && kind !== 'attach' && kind !== 'bulk') throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');
+  // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.
+  assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
   if (kind === 'attach') return runAttach(mode!, flags, env, deps);
+  if (kind === 'bulk') return runBulk(mode!, flags, env, deps);
 
   // ---- modes that never open a database connection ----
   if (mode === 'verify' || mode === 'stage' || mode === 'generate') {
@@ -469,6 +477,12 @@ const CODE_PREFIXES = [
   'family_',
   'attach_',
   'bulk_',
+  'slug_',
+  'asset_',
+  'chunk_',
+  'category_',
+  'selection_',
+  'additions_',
   'labels_',
   'anchor_',
   'no_matching_',

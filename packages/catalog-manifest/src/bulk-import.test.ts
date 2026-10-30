@@ -1209,6 +1209,35 @@ describe('planBulkImport', () => {
   });
 });
 
+describe('--chunk-products (spec 4.7 transaction sizing)', () => {
+  const v = syntheticVerified(260, { categories: REAL_OBJECT_CATEGORIES.slice(4) });
+  const stage = syntheticStage(v);
+  const snapshot = openSnapshot(v);
+  const plan = (chunkProducts?: number) =>
+    planBulkImport({ verified: v, stage, snapshot, chunkProducts });
+
+  it('defaults to 500, is recorded in the plan body and moves the plan sha', () => {
+    expect(plan().chunkProducts).toBe(500);
+    expect(plan(500).planSha256).toBe(plan().planSha256);
+    const small = plan(50);
+    expect(small.chunkProducts).toBe(50);
+    expect(small.planSha256).not.toBe(plan().planSha256);
+    expect(small.chunks.length).toBeGreaterThan(plan().chunks.length);
+    expect(small.chunks.filter((c) => c.index > 0).every((c) => c.products <= 50)).toBe(true);
+    // the canary is the same set whatever the size; only the chunks after it change
+    expect(small.canary).toEqual(plan().canary);
+    expect(BulkImportPlanSchema.safeParse(small).success).toBe(true);
+  });
+
+  it('refuses a size outside 1..500', () => {
+    for (const bad of [0, -1, 501, 1.5, Number.NaN])
+      expect(
+        code(() => plan(bad)),
+        String(bad),
+      ).toBe('chunk_products_invalid');
+  });
+});
+
 describe('canary composition (spec 4.4.1)', () => {
   const item = (i: number, over: Partial<CanaryItem> = {}): CanaryItem => ({
     productKey: `abo:family:${String(i).padStart(32, '0')}`,

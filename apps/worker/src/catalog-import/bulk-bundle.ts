@@ -234,3 +234,20 @@ export const bulkMeasureSource = (bundle: BulkBundle): MeasureSource => ({
 });
 
 export type { BundleIndex };
+
+/** The export index alone (`bulk-export-index.json`), read and strictly parsed WITHOUT scanning the shards: what `plan`, `apply` and `report` need. */
+export async function readBulkIndex(
+  dir: string,
+): Promise<{ indexSha256: string; index: BulkExportIndex }> {
+  const raw = await readRegular(join(dir, BULK_INDEX_NAME), INDEX_READ_CAP).catch((error) => {
+    throw new Error('bundle_index_missing', { cause: error });
+  });
+  try {
+    return {
+      indexSha256: sha256(raw),
+      index: BulkExportIndexSchema.parse(parseStrictJson(raw.toString('utf8'))),
+    };
+  } catch (error) {
+    throw new Error('bundle_index_invalid', { cause: error });
+  }
+}

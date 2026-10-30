@@ -172,3 +172,35 @@ describe('stage --kind bulk on a multi-shard bundle (spec 5.2, 7.2)', () => {
     expect(() => readdirSync(o.out)).toThrow();
   });
 });
+
+describe('M3: the staged image formats agree with the export index', () => {
+  it('loadBulkStage with the index refuses a format the index does not record', async () => {
+    const { bundle, out } = await open(good);
+    const bound = await runBulkStage({ bundle, verified: good.verified, outDir: out });
+    expect((await loadBulkStage(out, good.verified, bundle.indexSha256, bundle.index)).sha256).toBe(
+      bound.sha256,
+    );
+    const first = Object.keys(bound.stage.imageFormats)[0]!;
+    const wrongFormat = {
+      files: { ...bundle.index.files, [first]: { ...bundle.index.files[first]!, format: 'png' } },
+    };
+    expect(
+      await code(() => loadBulkStage(out, good.verified, bundle.indexSha256, wrongFormat)),
+    ).toBe('stage_image_format_mismatch');
+    const missing = {
+      files: Object.fromEntries(Object.entries(bundle.index.files).filter(([k]) => k !== first)),
+    };
+    expect(await code(() => loadBulkStage(out, good.verified, bundle.indexSha256, missing))).toBe(
+      'stage_image_format_mismatch',
+    );
+    const wrongKind = {
+      files: {
+        ...bundle.index.files,
+        [first]: { ...bundle.index.files[first]!, kind: 'glb' as const },
+      },
+    };
+    expect(await code(() => loadBulkStage(out, good.verified, bundle.indexSha256, wrongKind))).toBe(
+      'stage_image_format_mismatch',
+    );
+  });
+});

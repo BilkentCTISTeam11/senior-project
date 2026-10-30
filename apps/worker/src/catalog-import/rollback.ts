@@ -4,7 +4,7 @@ import type pg from 'pg';
 import { sha256, stableJson } from '@keyif/catalog-manifest';
 import type { SeedObject } from '@keyif/catalog-manifest/seed-import';
 import { transaction, insert, vendorFingerprint } from './apply.js';
-import type { ImportTarget } from './profile.js';
+import { isLiveClass, type ImportTarget } from './profile.js';
 import type { ObjectStore } from './target.js';
 export interface BatchMutation {
   batchId: string;
@@ -282,7 +282,7 @@ export async function assertPurgePreconditions(
   batchId: string,
   uploadPlan: readonly SeedObject[],
 ) {
-  if (target.profile === 'live' || target.bucket !== store.bucket)
+  if (isLiveClass(target.profile) || target.bucket !== store.bucket)
     throw new Error('purge_local_only');
   const row = (
     await client.query(

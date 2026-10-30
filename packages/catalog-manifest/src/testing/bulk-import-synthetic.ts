@@ -282,6 +282,8 @@ export interface SyntheticOptions {
   productKey?: (i: number) => string | undefined;
   publicName?: (i: number) => string;
   categories?: readonly string[];
+  /** Prefix of model ids, product keys and names: two synthetic sets with different tags never share an identity (database checks). */
+  tag?: string;
 }
 /**
  * 44 object categories of the real defaults (the real run has 44 anchor categories), the four categories 05f3a widened first so that even a small
@@ -306,9 +308,11 @@ export function syntheticVerified(n: number, options: SyntheticOptions = {}): Ve
     const category = categories[i % categories.length]!;
     const mounts = REAL_BULK_ROLES[category]!.mounts;
     const mount = mounts[Math.floor(i / categories.length) % mounts.length]!;
-    const modelId = `S${String(i).padStart(6, '0')}`;
+    const tag = options.tag ?? '';
+    const modelId = `S${tag}${String(i).padStart(6, '0')}`;
     const modelKey = `abo:model:${modelId}`;
-    const productKey = options.productKey?.(i) ?? `abo:family:${hex32(`syn-bulk-family-${i}`)}`;
+    const productKey =
+      options.productKey?.(i) ?? `abo:family:${hex32(`syn-bulk-family-${tag}${i}`)}`;
     const imageCount = options.images?.(i) ?? (i % 5 === 0 ? 4 : i % 7 === 0 ? 3 : 2);
     const licence = {
       id: 'CC-BY-4.0',
@@ -354,7 +358,7 @@ export function syntheticVerified(n: number, options: SyntheticOptions = {}): Ve
       record,
       productKey,
       modelKey,
-      publicName: options.publicName?.(i) ?? `Synthetic Article ${i}`,
+      publicName: options.publicName?.(i) ?? `Synthetic Article ${tag}${i}`,
       scaleEvidence: 'dataset-attested-not-real-world-size',
       familyOriginalKey: `${category}|synthetic ${i}`,
       frontUnscreened: options.frontUnscreened?.(i) ?? i % 17 === 0,

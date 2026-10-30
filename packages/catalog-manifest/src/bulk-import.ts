@@ -897,7 +897,6 @@ export function selectBulkCanary(items: readonly CanaryItem[]): {
  * Spec 4.4 (B3): chunk 0 is the canary, the remaining anchors follow in `productKey` byte order in chunks of `size`. A pure function of the full
  * frozen anchor set: a record keeps its chunk on every rerun whatever the live snapshot or its class.
  */
-// TODO(05f3-3): wire `--chunk-products` into `planBulkImport` (the size argument below) and record the size in the plan body.
 export function assignBulkChunks(
   productKeys: readonly string[],
   canary: ReadonlySet<string>,
@@ -1149,6 +1148,8 @@ export const BulkImportPlanSchema = z.strictObject({
       keysSha256: HashSchema,
     }),
   ),
+  /** Products per chunk after the canary (`--chunk-products`); part of the plan body, so the approved sha names it. */
+  chunkProducts: z.number().int().min(1).max(BULK_CHUNK_PRODUCTS),
   canary: z.strictObject({
     productKeys: z.array(z.string()),
     composition: z.strictObject({
@@ -1185,6 +1186,11 @@ export interface BulkPlanInput {
   /** The bound stage (its image formats, height maps and measured bounds); a plan without it is refused (`stage_binding_missing`). */
   stage: BoundBulkStage;
   snapshot?: BulkSnapshot;
+  /**
+   * `--chunk-products` (spec 4.7 "Transaction sizing"): products per chunk after the canary, 1 to `BULK_CHUNK_PRODUCTS` (default). Lowered only when the
+   * rehearsal measures more than 60 s per chunk; the size is recorded in the plan body, so another size is another plan sha.
+   */
+  chunkProducts?: number;
 }
 
 /**
@@ -1237,9 +1243,15 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
   const canary = selectBulkCanary(items);
   // Steps 1-4 of the canary alone exceed the cap: a STOP (exit 2 before any write), like the count tripwire; not expected (<= 71 with the real set).
   need(!canary.tooLarge, 'canary_too_large');
+  const chunkProducts = input.chunkProducts ?? BULK_CHUNK_PRODUCTS;
+  need(
+    Number.isInteger(chunkProducts) && chunkProducts >= 1 && chunkProducts <= BULK_CHUNK_PRODUCTS,
+    'chunk_products_invalid',
+  );
   const chunkOf = assignBulkChunks(
     items.map((i) => i.productKey),
     new Set(canary.productKeys),
+    chunkProducts,
   );
 
   const slugCount = new Map<string, number>();
@@ -1423,6 +1435,7 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
     records,
     chunks,
     canary: { productKeys: canary.productKeys, composition: canary.composition },
+    chunkProducts,
     counts,
     uploadPlanSha256: sha256(stableJson(uploadPlan)),
   };
