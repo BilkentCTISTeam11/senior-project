@@ -393,6 +393,32 @@ describe('CandidateQueryService opening slots', () => {
     const r = await run(w, objectSlot({ category: 'pencere' }), ctx({ openingId: 'win1', openingKind: 'WINDOW' }));
     expect(r.candidates[0]).toMatchObject({ opening: { type: 'WINDOW' } });
   });
+  it('AI-07 E6f: ANY_SIZE returns a 1.4 m window for a 1.2 m opening, TOLERANCE does not', async () => {
+    const w = objectRow('d', { opening: { openingType: 'WINDOW' }, width: 1.4, height: 1.25, depth: 0.1, categorySlug: 'pencere' });
+    const s = objectSlot({ category: 'pencere' });
+    const tolerance = await run(w, s, ctx({ openingId: 'win1', openingKind: 'WINDOW' }));
+    expect(tolerance).toMatchObject({ candidates: [], emptyReason: 'NO_FIT' });
+    const explicit = await run(w, s, ctx({ openingId: 'win1', openingKind: 'WINDOW', openingFit: 'TOLERANCE' }));
+    expect(explicit.candidates).toEqual([]);
+    const anySize = await run(w, s, ctx({ openingId: 'win1', openingKind: 'WINDOW', openingFit: 'ANY_SIZE' }));
+    expect(anySize.candidates[0]).toMatchObject({ id: 'd', opening: { type: 'WINDOW', frameSizeM: [1.4, 1.25] } });
+  });
+  it('AI-07 E6f: ANY_SIZE reads past the limit, keeps only frames within the caps and returns the nearest sizes first', async () => {
+    const win = (id: string, width: number, height: number, price: number) =>
+      objectRow(id, { opening: { openingType: 'WINDOW' }, width, height, depth: 0.1, categorySlug: 'pencere', price });
+    // Listed cheapest first (PRICE_ASC): the nearest frame (1.3 x 1.3 for the 1.2 x 1.3 opening) is the dearest, listed last.
+    const rows = [win('far', 1.9, 1.3, 100), win('mid', 1.6, 1.3, 200), win('huge', 2.4, 1.3, 300), win('near', 1.3, 1.3, 400)];
+    const h = harness({ pages: [['far', 'mid', 'huge', 'near']], rows });
+    const r = await h.service.candidatesFor(objectSlot({ category: 'pencere' }), ctx({ openingId: 'win1', openingKind: 'WINDOW', openingFit: 'ANY_SIZE', limit: 2 }));
+    expect(ids(r)).toEqual(['near', 'mid']);
+  });
+  it('AI-07 E6f: ANY_SIZE keeps the type check and is refused without an opening', async () => {
+    const door = doorRow({ width: 1.4 });
+    const anySize = await run(door, objectSlot({ category: 'pencere' }), ctx({ openingId: 'win1', openingKind: 'WINDOW', openingFit: 'ANY_SIZE' }));
+    expect(anySize.emptyReason).toBe('NO_FIT');
+    await expect(harness({ pages: [['d']], rows: [door] }).service.candidatesFor(objectSlot(), ctx({ openingFit: 'ANY_SIZE' })))
+      .rejects.toMatchObject({ code: 'AI_SLOT_INVALID' });
+  });
 });
 
 describe('CandidateQueryService SURFACE readiness', () => {

@@ -115,6 +115,9 @@ export function sameBody(a: ProposeBody, b: ProposeBody): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/** AI-07 E6f: an opening's size and offset in a suggestion. */
+const OpeningSpanGuard = z.object({ width: z.number().positive(), height: z.number().positive(), offset: z.number().nonnegative() });
+
 /** Lenient guard for the response (an older server's receipt must never crash the panel): a bad shape gives `null`. */
 const ProposalGuard = z.object({
   proposalId: z.string(),
@@ -183,6 +186,22 @@ const ProposalGuard = z.object({
   unlitFixtureItemIds: z.array(z.string()).default([]),
   /** AI-07 E6e: display text only; a malformed list is dropped, never the whole proposal. */
   unmet: z.array(z.string()).optional().catch(undefined),
+  /** AI-07 E6f: a malformed list is dropped (no suggestion card), never the whole proposal. */
+  openingResizes: z
+    .array(
+      z.object({
+        slotId: z.string(),
+        openingId: z.string(),
+        openingKind: z.enum(['DOOR', 'WINDOW']),
+        productId: z.string(),
+        variantId: z.null().catch(null),
+        unitPrice: z.number(),
+        from: OpeningSpanGuard,
+        to: OpeningSpanGuard,
+      }),
+    )
+    .optional()
+    .catch(undefined),
   allowance: z.object({ remaining: z.number() }),
 });
 

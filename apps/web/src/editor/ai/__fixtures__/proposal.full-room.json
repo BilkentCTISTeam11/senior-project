@@ -43,6 +43,16 @@
         "sillHeight": 0.9,
         "offset": 1.5,
         "swing": "NONE"
+      },
+      {
+        "id": "window-side",
+        "wallIndex": 0,
+        "type": "WINDOW",
+        "width": 1.8,
+        "height": 1.2,
+        "sillHeight": 0.9,
+        "offset": 3,
+        "swing": "NONE"
       }
     ],
     "capturedObjects": [],
@@ -849,6 +859,43 @@
         "openingType": "WINDOW",
         "operation": "SINGLE_LEAF"
       }
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000003b6",
+      "slug": "00000000-0000-4000-8000-0000000003b6",
+      "name": "PVC Pencere 200",
+      "price": 2400,
+      "currency": "TRY",
+      "kind": "OBJECT",
+      "categorySlug": "pencere",
+      "fixtureType": "NONE",
+      "thumbnailUrl": null,
+      "available": true,
+      "vendor": {
+        "id": "v1",
+        "slug": "lal-ev",
+        "companyName": "Lâl Ev"
+      },
+      "assetVersions": [],
+      "variants": [],
+      "width": 2,
+      "depth": 0.1,
+      "height": 1.3,
+      "anchorType": "FLOOR",
+      "allowedAnchors": [
+        "FLOOR"
+      ],
+      "asset": {
+        "id": "asset-00000000-0000-4000-8000-0000000003b6",
+        "version": 2,
+        "tier": "TIER_1",
+        "glbUrl": "https://example.test/m.glb"
+      },
+      "opening": {
+        "productId": "00000000-0000-4000-8000-0000000003b6",
+        "openingType": "WINDOW",
+        "operation": "SINGLE_LEAF"
+      }
     }
   ],
   "request": {
@@ -1108,11 +1155,11 @@
           "productId": "00000000-0000-4000-8000-000000000068",
           "name": "Mat Boya Gri",
           "variantName": null,
-          "area": 49.38000000000001,
-          "quantity": 9.9,
+          "area": 47.22,
+          "quantity": 9.5,
           "unit": "LITRE",
           "unitPrice": 520,
-          "total": 5148,
+          "total": 4940,
           "vendorId": "v1"
         }
       ],
@@ -1188,17 +1235,17 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 204889.4
+          "subtotal": 204681.4
         }
       ],
-      "total": 204889.4,
+      "total": 204681.4,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
       "max": 190000,
-      "proposalTotal": 187389.4,
+      "proposalTotal": 187181.4,
       "withinMax": true,
       "belowMin": false,
       "downgrades": [
@@ -1213,12 +1260,6 @@
           "fromProductId": "00000000-0000-4000-8000-000000000079",
           "toProductId": "00000000-0000-4000-8000-000000000078",
           "savedTry": 4900
-        },
-        {
-          "slotId": "s6-o1",
-          "fromProductId": "00000000-0000-4000-8000-00000000007b",
-          "toProductId": "00000000-0000-4000-8000-00000000007a",
-          "savedTry": 7300
         }
       ]
     },
@@ -1314,6 +1355,17 @@
         "target": {
           "openingId": "window-main"
         }
+      },
+      {
+        "slotId": "s5-o2",
+        "layer": "WINDOW",
+        "category": "pencere",
+        "status": "UNPLACED",
+        "productId": null,
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": null,
+        "rationale": null
       },
       {
         "slotId": "s6-o1",
@@ -1426,6 +1478,13 @@
     ],
     "unplaced": [
       {
+        "slotId": "s5-o2",
+        "itemId": null,
+        "category": "pencere",
+        "reason": "NO_FIT",
+        "issueCodes": []
+      },
+      {
         "slotId": "s10",
         "itemId": null,
         "category": "berjer",
@@ -1438,6 +1497,26 @@
     "unlitFixtureItemIds": [],
     "unmet": [
       "piyano"
+    ],
+    "openingResizes": [
+      {
+        "slotId": "s5-o2",
+        "openingId": "window-side",
+        "openingKind": "WINDOW",
+        "productId": "00000000-0000-4000-8000-0000000003b6",
+        "variantId": null,
+        "unitPrice": 2400,
+        "from": {
+          "width": 1.8,
+          "height": 1.2,
+          "offset": 3
+        },
+        "to": {
+          "width": 2,
+          "height": 1.3,
+          "offset": 2.9
+        }
+      }
     ],
     "usage": {
       "replayed": false,
@@ -1678,11 +1757,11 @@
           "productId": "00000000-0000-4000-8000-000000000068",
           "name": "Mat Boya Gri",
           "variantName": null,
-          "area": 49.38000000000001,
-          "quantity": 9.9,
+          "area": 47.22,
+          "quantity": 9.5,
           "unit": "LITRE",
           "unitPrice": 520,
-          "total": 5148,
+          "total": 4940,
           "vendorId": "v1"
         }
       ],
@@ -1758,17 +1837,17 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 204889.4
+          "subtotal": 204681.4
         }
       ],
-      "total": 204889.4,
+      "total": 204681.4,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
       "max": 190000,
-      "proposalTotal": 187389.4,
+      "proposalTotal": 187181.4,
       "withinMax": true,
       "belowMin": false,
       "downgrades": [
@@ -1783,12 +1862,6 @@
           "fromProductId": "00000000-0000-4000-8000-000000000079",
           "toProductId": "00000000-0000-4000-8000-000000000078",
           "savedTry": 4900
-        },
-        {
-          "slotId": "s6-o1",
-          "fromProductId": "00000000-0000-4000-8000-00000000007b",
-          "toProductId": "00000000-0000-4000-8000-00000000007a",
-          "savedTry": 7300
         }
       ]
     },
@@ -1868,6 +1941,17 @@
           "reason": "STYLE_MATCH",
           "note": null
         }
+      },
+      {
+        "slotId": "s5-o2",
+        "layer": "WINDOW",
+        "category": "pencere",
+        "status": "UNPLACED",
+        "productId": null,
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": null,
+        "rationale": null
       },
       {
         "slotId": "s6-o1",
@@ -1977,6 +2061,13 @@
     ],
     "unplaced": [
       {
+        "slotId": "s5-o2",
+        "itemId": null,
+        "category": "pencere",
+        "reason": "NO_FIT",
+        "issueCodes": []
+      },
+      {
         "slotId": "s10",
         "itemId": null,
         "category": "berjer",
@@ -1989,6 +2080,26 @@
     "unlitFixtureItemIds": [],
     "unmet": [
       "piyano"
+    ],
+    "openingResizes": [
+      {
+        "slotId": "s5-o2",
+        "openingId": "window-side",
+        "openingKind": "WINDOW",
+        "productId": "00000000-0000-4000-8000-0000000003b6",
+        "variantId": null,
+        "unitPrice": 2400,
+        "from": {
+          "width": 1.8,
+          "height": 1.2,
+          "offset": 3
+        },
+        "to": {
+          "width": 2,
+          "height": 1.3,
+          "offset": 2.9
+        }
+      }
     ],
     "usage": {
       "replayed": false,

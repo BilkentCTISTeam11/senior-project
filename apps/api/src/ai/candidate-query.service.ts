@@ -6,7 +6,7 @@ import { ProductSort, type ProductQueryDto } from '../catalog/dto/product-query.
 import { surfaceSpecProblem } from '../catalog/surface-spec';
 import { ProductsService } from '../catalog/products.service';
 import { RoomType } from '../generated/prisma/client';
-import { fitsRoomAndMax, openingFits } from './candidate-fit';
+import { fitsRoomAndMax, openingFits, withinResizeCaps } from './candidate-fit';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate, PinnedResult } from './candidate-query.types';
 import { AiError } from './ai.errors';
 
@@ -48,6 +48,7 @@ const contextSchema = z.object({
   openingKind: z.enum(['DOOR', 'WINDOW']).optional(),
   limit: z.number().int().min(1).max(CANDIDATE_MAX_LIMIT).optional(),
   diagnostics: z.enum(['FULL', 'NONE']).optional(),
+  openingFit: z.enum(['TOLERANCE', 'ANY_SIZE']).optional(),
 });
 
 const invalid = (): never => {
@@ -83,7 +84,7 @@ export class CandidateQueryService {
 
   /** Bounded, public, usable catalogue choices for one slot. Never relaxes a filter when nothing matches. */
   async candidatesFor(slotInput: CandidateSlot, ctxInput: CandidateContext): Promise<CandidateResult> {
-    const { slot, room, limit, opening, diagnostics } = this.validate(slotInput, ctxInput);
+    const { slot, room, limit, opening, diagnostics, anySize } = this.validate(slotInput, ctxInput);
     const base: ProductQueryDto = {
       kind: slot.kind,
       category: slot.category,
@@ -107,7 +108,9 @@ export class CandidateQueryService {
     let unusable = 0;
     let fit = 0;
 
-    for (let page = 1; page <= CANDIDATE_MAX_PAGES && candidates.length < limit; page++) {
+    // AI-07 E6f: the any-size query reads every page (bounded) and keeps the frames NEAREST to the opening, not the cheapest.
+    const enough = () => !anySize && candidates.length >= limit;
+    for (let page = 1; page <= CANDIDATE_MAX_PAGES && !enough(); page++) {
       // S-8: facets are never used here, and the total is only needed once; later pages skip both aggregate queries.
       const listed = await this.products.list({ ...base, page }, { skipFacets: true, skipCount: page > 1 });
       if (page === 1) total = listed.total;
@@ -120,13 +123,13 @@ export class CandidateQueryService {
       const tagById = new Map(tagRows.map((t) => [t.id, t]));
 
       for (const item of listed.items) {
-        if (candidates.length >= limit) break;
+        if (enough()) break;
         examined++;
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         const row = rowById.get(item.id);
         const tagRow = tagById.get(item.id);
-        const verdict: Verdict = row && tagRow ? this.evaluate(row, tagRow, slot, room, opening) : { reject: 'unusable' };
+        const verdict: Verdict = row && tagRow ? this.evaluate(row, tagRow, slot, room, opening, anySize) : { reject: 'unusable' };
         if ('candidate' in verdict) candidates.push(verdict.candidate);
         else if (verdict.reject === 'fit') fit++;
         else unusable++;
@@ -134,6 +137,14 @@ export class CandidateQueryService {
       if (listed.items.length < CANDIDATE_PAGE_SIZE) break;
     }
 
+    if (anySize && opening) {
+      const distance = (c: CompactCandidate) => {
+        const [w, h] = c.kind === 'OBJECT' && c.opening ? c.opening.frameSizeM : [Infinity, Infinity];
+        return Math.round((Math.abs(w - opening.width) + Math.abs(h - opening.height)) * 1000);
+      };
+      candidates.sort((a, b) => distance(a) - distance(b) || a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      candidates.splice(limit);
+    }
     const result: CandidateResult = { slotId: slot.slotId, candidates, scanned: examined, truncated: examined < total };
     if (candidates.length === 0) {
       result.emptyReason = examined === 0 ? 'NO_MATCH' : fit > 0 ? 'NO_FIT' : unusable > 0 ? 'NO_USABLE_ASSET' : 'NO_MATCH';
@@ -201,13 +212,17 @@ export class CandidateQueryService {
     if ((ctx.openingId === undefined) !== (ctx.openingKind === undefined)) return invalid();
     if (categoryKind && (ctx.openingKind !== categoryKind)) return invalid();
     let opening: { kind: 'DOOR' | 'WINDOW'; width: number; height: number } | undefined;
+    // AI-07 E6f: the any-size query only makes sense for a door/window slot.
+    if (ctx.openingFit === 'ANY_SIZE' && ctx.openingId === undefined) return invalid();
     if (ctx.openingId !== undefined && ctx.openingKind !== undefined) {
       if (slot.kind !== 'OBJECT') return invalid();
       const found = roomOpenings(room).find((o) => o.id === ctx.openingId);
       if (!found || found.type !== ctx.openingKind) return invalid();
       opening = { kind: ctx.openingKind, width: found.width, height: found.height };
     }
-    return { slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT, diagnostics: ctx.diagnostics ?? 'FULL' };
+    return {
+      slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT, diagnostics: ctx.diagnostics ?? 'FULL', anySize: ctx.openingFit === 'ANY_SIZE',
+    };
   }
 
   private evaluate(
@@ -216,6 +231,7 @@ export class CandidateQueryService {
     slot: z.infer<typeof slotSchema>,
     room: RoomDocument,
     opening: { kind: 'DOOR' | 'WINDOW'; width: number; height: number } | undefined,
+    anySize = false,
   ): Verdict {
     const unusable: Verdict = { reject: 'unusable' };
     if (!p.available || p.kind !== slot.kind || p.currency !== 'TRY' || p.isBundle) return unusable;
@@ -264,7 +280,9 @@ export class CandidateQueryService {
     if (!fitsRoomAndMax(dims, room, slot.maxDims)) return { reject: 'fit' };
     if (opening && p.opening) {
       if (p.opening.openingType !== opening.kind) return { reject: 'fit' };
-      if (!openingFits({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
+      // AI-07 E6f: `ANY_SIZE` skips only the size tolerance (the nearest-size suggestion); type, room fit, asset and price stay.
+      if (!anySize && !openingFits({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
+      if (anySize && !withinResizeCaps({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
     }
     return {
       candidate: {

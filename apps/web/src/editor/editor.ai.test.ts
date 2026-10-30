@@ -173,3 +173,60 @@ describe('computeReplacement', () => {
     expect(computeReplacement(room!, scene!, products, 'nope', sofaAlt).ok).toBe(false);
   });
 });
+
+describe('AI-07 E6f fitOpeningProduct', () => {
+  const resize = () => proposalOf().openingResizes![0]!;
+  /** The room after the approved PATCH: the side window at the suggestion's `to` size and offset. */
+  const resizeRoom = () => {
+    const r = resize();
+    store().setRoom({ ...store().room!, openings: store().room!.openings.map((o) => (o.id === r.openingId ? { ...o, ...r.to } : o)) });
+  };
+  const userRail = { id: 'user-rail', wallIndex: 0, offset: 2.85, length: 2.1, height: 2.25 };
+
+  it('is locked while a proposal is pending or in review, and works after the apply', () => {
+    const r = resize();
+    for (const phase of ['pending', 'review'] as const) {
+      store().setAiPhase(phase);
+      const before = store().scene;
+      store().fitOpeningProduct(r.openingId, { productId: r.productId });
+      expect(store().scene).toBe(before);
+      expect(store().past).toHaveLength(0);
+    }
+    store().setAiPhase('review');
+    expect(store().applyAiProposal(proposalOf(), ALL_SELECTED).ok).toBe(true);
+    expect(store().aiPhase).toBe('idle');
+    store().fitOpeningProduct(r.openingId, { productId: r.productId });
+    expect(store().scene!.openings.find((o) => o.openingId === r.openingId)?.productId).toBe(r.productId);
+    expect(store().past).toHaveLength(2);
+  });
+
+  it('fits the product and widens a user-made rail over the old window in ONE undo step; the room change stays', () => {
+    const r = resize();
+    store().commit((s) => ({ ...s, curtainRails: [userRail] }));
+    const before = store().scene!;
+    resizeRoom();
+    const pastBefore = store().past.length;
+    store().fitOpeningProduct(r.openingId, { productId: r.productId }, { oldSpan: { offset: r.from.offset, width: r.from.width } });
+    expect(store().past).toHaveLength(pastBefore + 1);
+    const after = store().scene!;
+    expect(after.openings.find((o) => o.openingId === r.openingId)?.productId).toBe(r.productId);
+    const rail = after.curtainRails!.find((x) => x.id === 'user-rail')!;
+    // railForWindow of the 2.00 m window at 2.90: 2.75 .. 5.05; never shorter than the user's rail.
+    expect(rail.offset).toBeCloseTo(2.75, 6);
+    expect(rail.offset + rail.length).toBeCloseTo(5.05, 6);
+    expect(rail.height).toBeGreaterThanOrEqual(userRail.height);
+    store().undo();
+    expect(store().scene!.openings).toEqual(before.openings);
+    expect(store().scene!.curtainRails).toEqual([userRail]);
+    expect(store().room!.openings.find((o) => o.id === r.openingId)).toMatchObject(r.to);
+  });
+
+  it('leaves rails elsewhere alone and needs no rail patch for a door', () => {
+    const r = resize();
+    const other = { id: 'other', wallIndex: 2, offset: 1.35, length: 2.7, height: 2.4 };
+    store().commit((s) => ({ ...s, curtainRails: [other] }));
+    resizeRoom();
+    store().fitOpeningProduct(r.openingId, { productId: r.productId }, { oldSpan: { offset: r.from.offset, width: r.from.width } });
+    expect(store().scene!.curtainRails).toEqual([other]);
+  });
+});

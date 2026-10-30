@@ -3358,6 +3358,39 @@
         "matched": "İstenen renk: {{colours}}",
         "unmatched": "İstenen renk ({{colours}}) bu katalogda/bütçede bulunamadı"
       },
+      "resize": {
+        "title": "Ölçüsü değişecek açıklıklar",
+        "product": "Önerilen ürün",
+        "kind": {
+          "WINDOW": "Pencere",
+          "DOOR": "Kapı"
+        },
+        "change": "{{kind}} {{from}} → {{to}} olacak",
+        "afterApply": "Öneriyi uyguladıktan sonra onaylayabilirsiniz.",
+        "roomPlan": "Bu değişiklik oda planını değiştirir; \"Geri al\" ile geri alınmaz.",
+        "currentOnly": "Değişiklik yalnızca bu tasarımda kontrol edilir.",
+        "otherDesigns": {
+          "WINDOW": "Bu oda {{count}} tasarımda kullanılıyor; pencere hepsinde değişir. Diğer tasarımlar kontrol edilmez: oradaki eşyalar yeni pencere ölçüsüne göre denetlenmez, o tasarımlarda bu pencereye takılı ürün artık uymasa da kalır.",
+          "DOOR": "Bu oda {{count}} tasarımda kullanılıyor; kapı hepsinde değişir. Diğer tasarımlar kontrol edilmez: oradaki eşyalar yeni kapı ölçüsüne göre denetlenmez, o tasarımlarda bu kapıya takılı ürün artık uymasa da kalır."
+        },
+        "scanned": "Taranmış odada bu değişiklik oda kontrolünü yeniden başlatır.",
+        "approve": {
+          "WINDOW": "Pencereyi değiştir ve tak",
+          "DOOR": "Kapıyı değiştir ve tak"
+        },
+        "confirmOthers": "Değişiklik bu odanın {{count}} tasarımının hepsini etkiler. Yine de değiştirilsin mi?",
+        "confirm": "Evet, değiştir ve tak",
+        "notNow": "Şimdi değil",
+        "done": {
+          "WINDOW": "Pencere değişti ve ürün takıldı. Ölçü değişikliği kalıcıdır; düzenleyicideki \"Geri al\" yalnızca ürünü ve korniş genişletmesini geri alır.",
+          "DOOR": "Kapı değişti ve ürün takıldı. Ölçü değişikliği kalıcıdır; düzenleyicideki \"Geri al\" yalnızca ürünü geri alır."
+        },
+        "stale": "Oda değişti, öneri artık geçerli değil.",
+        "unavailable": "Önerilen ürün artık kullanılamıyor.",
+        "draftOpen": "Önce eklemekte olduğunuz kapı/pencereyi onaylayın ya da vazgeçin.",
+        "retry": "Oda yenilendi; öneri hâlâ geçerli, tekrar deneyin.",
+        "notFitted": "Ölçü değişti ama ürün takılamadı (düzenleyici kilitli). Panel serbest kalınca tekrar dokunun."
+      },
       "unmet": {
         "title": "Katalogda karşılığı olmayan istekler",
         "hint": "Bu istekler için katalogda ürün grubu yok."

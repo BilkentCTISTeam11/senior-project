@@ -321,7 +321,7 @@ describe('review', () => {
   it('an unplaced slot from before the cause existed shows the reason alone', async () => {
     render();
     await toReview((p) => {
-      delete (p as unknown as { unplaced: { cause?: string }[] }).unplaced[0]!.cause;
+      delete (p as unknown as { unplaced: { category: string; cause?: string }[] }).unplaced.find((u) => u.category === 'berjer')!.cause;
     });
     const row = q('[data-testid="ai-group-unplaced"]')!;
     expect(row.textContent).toContain('editor.ai.unplaced.NO_MATCH');
@@ -331,7 +331,7 @@ describe('review', () => {
   it('AI-07 E6d: shows the ROOM_TYPE cause', async () => {
     render();
     await toReview((p) => {
-      (p as unknown as { unplaced: { cause?: string }[] }).unplaced[0]!.cause = 'ROOM_TYPE';
+      (p as unknown as { unplaced: { category: string; cause?: string }[] }).unplaced.find((u) => u.category === 'berjer')!.cause = 'ROOM_TYPE';
     });
     expect(q('[data-testid="ai-group-unplaced"]')!.textContent).toContain('editor.ai.unplacedCause.ROOM_TYPE');
   });
@@ -381,7 +381,7 @@ describe('review', () => {
   it('renders a rationale note as plain text', async () => {
     render();
     await toReview((p) => {
-      p.slots[6]!.rationale!.note = '<img src=x onerror=alert(1)>';
+      p.slots.find((s) => s.slotId === 's7')!.rationale!.note = '<img src=x onerror=alert(1)>';
     });
     expect(q('[data-testid="ai-review-row-s7"]')!.textContent).toContain('<img src=x onerror=alert(1)>');
     expect(host.querySelector('img[onerror]')).toBeNull();
@@ -531,6 +531,127 @@ describe('review', () => {
     });
     expect(q('[data-testid="ai-over-budget"]')).toBeTruthy();
     expect(q('[data-testid="ai-apply"]')).toHaveProperty('disabled', false);
+  });
+});
+
+describe('AI-07 E6f opening suggestion', () => {
+  const resize = () => (fixture.response as unknown as { openingResizes: { slotId: string; openingId: string; productId: string }[] }).openingResizes[0]!;
+  const roomView = (over: Record<string, unknown> = {}) => ({
+    id: 'room-1', name: 'Salon', source: 'TEMPLATE', originClass: 'A', isTemplate: false, templateKey: null, area: 22.68, ceilingHeight: 2.85,
+    document: structuredClone(fixture.room), designCount: 1, createdAt: 'x', updatedAt: '2026-10-30T10:00:00.000Z', ...over,
+  });
+  /** Review, then "Uygula"; the GET of the room answers with `room` (or never, while `room` is null). */
+  async function toApplied(room: Record<string, unknown> | null) {
+    render();
+    await toReview();
+    apiMock.mockImplementation(async (path) => {
+      if (String(path) === '/rooms/room-1') return room ?? new Promise(() => undefined);
+      return String(path).endsWith('/accept') ? { ok: true } : proposal();
+    });
+    click(q('[data-testid="ai-apply"]'));
+    expect(ai().phase).toBe('applied');
+    await flush();
+  }
+
+  it('the review shows the suggestion in the NO_FIT row, joined by slotId: name, price, the change and the after-apply hint', async () => {
+    render();
+    await toReview();
+    const row = q(`[data-testid="ai-resize-row-${resize().slotId}"]`)!;
+    expect(row.textContent).toContain('PVC Pencere 200');
+    expect(row.textContent).toContain('editor.ai.resize.change');
+    expect(row.textContent).toContain('"from":"1,80 × 1,20 m","to":"2,00 × 1,30 m"');
+    expect(row.textContent).toContain('editor.ai.resize.afterApply');
+    expect(row.querySelector('[role="switch"]')).toBeNull();
+    expect(q('[data-testid="ai-group-unplaced"]')!.textContent).not.toContain('editor.ai.unplaced.NO_FIT');
+    // Not in the totals: the suggested product is not part of the merged preview.
+    expect(ai().previewScene!.openings.some((o) => o.productId === resize().productId)).toBe(false);
+  });
+
+  it('a malformed list is dropped, the NO_FIT row stays a plain line', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { openingResizes: unknown }).openingResizes = [{ slotId: 1 }];
+    });
+    expect(q(`[data-testid="ai-resize-row-${resize().slotId}"]`)).toBeNull();
+    expect(q('[data-testid="ai-group-unplaced"]')!.textContent).toContain('editor.ai.unplaced.NO_FIT');
+  });
+
+  it('the applied card waits for the room query, then states the room-plan change; one design: no other-designs line', async () => {
+    await toApplied(null);
+    expect(q('[data-testid="ai-resize-cards"]')).toBeNull();
+    act(() => client.setQueryData(['room', 'room-1'], roomView()));
+    await flush();
+    const card = q(`[data-testid="ai-resize-card-${resize().slotId}"]`)!;
+    expect(card.textContent).toContain('editor.ai.resize.roomPlan');
+    expect(card.textContent).toContain('editor.ai.resize.currentOnly');
+    expect(q(`[data-testid="ai-resize-others-${resize().slotId}"]`)).toBeNull();
+    expect(q(`[data-testid="ai-resize-scanned-${resize().slotId}"]`)).toBeNull();
+    expect(q(`[data-testid="ai-resize-approve-${resize().slotId}"]`)!.textContent).toBe('editor.ai.resize.approve.WINDOW');
+  });
+
+  it('a room in several designs warns that the others are not checked and asks again; a scanned room shows the re-check note', async () => {
+    await toApplied(roomView({ designCount: 3, source: 'CAPTURE' }));
+    const id = resize().slotId;
+    expect(q(`[data-testid="ai-resize-others-${id}"]`)!.textContent).toBe('editor.ai.resize.otherDesigns.WINDOW {"count":3}');
+    expect(q(`[data-testid="ai-resize-scanned-${id}"]`)!.textContent).toBe('editor.ai.resize.scanned');
+    click(q(`[data-testid="ai-resize-approve-${id}"]`));
+    expect(text()).toContain('editor.ai.resize.confirmOthers {"count":3}');
+    expect(apiMock.mock.calls.some(([, init]) => (init as { method?: string } | undefined)?.method === 'PATCH')).toBe(false);
+    expect(q(`[data-testid="ai-resize-approve-${id}"]`)!.textContent).toBe('editor.ai.resize.confirm');
+  });
+
+  it('a non-owner (room query 404) sees no card', async () => {
+    render();
+    await toReview();
+    apiMock.mockImplementation(async (path) => {
+      if (String(path) === '/rooms/room-1') throw err(404, 'NOT_FOUND');
+      return String(path).endsWith('/accept') ? { ok: true } : proposal();
+    });
+    click(q('[data-testid="ai-apply"]'));
+    await flush();
+    await flush();
+    expect(q('[data-testid="ai-resize-cards"]')).toBeNull();
+  });
+
+  it('"Pencereyi değiştir ve tak" resizes through the room PATCH and fits the product; "Geri al" of the apply is gone, the card says it stays', async () => {
+    const r = (fixture.response as unknown as { openingResizes: { slotId: string; openingId: string; productId: string; to: { width: number; height: number; offset: number } }[] }).openingResizes[0]!;
+    const resized = { ...structuredClone(fixture.room), openings: fixture.room.openings.map((o) => (o.id === r.openingId ? { ...o, ...r.to } : o)) };
+    await toApplied(roomView());
+    expect(q('[data-testid="ai-undo"]')).toBeTruthy();
+    apiMock.mockImplementation(async (path, init) => {
+      if ((init as { method?: string } | undefined)?.method === 'PATCH') return roomView({ document: resized, updatedAt: '2026-10-30T10:05:00.000Z' });
+      if (String(path) === '/rooms/room-1') return roomView();
+      return { ok: true };
+    });
+    click(q(`[data-testid="ai-resize-approve-${r.slotId}"]`));
+    await flush();
+    expect(apiMock.mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method === 'PATCH')).toHaveLength(1);
+    expect(editor().room!.openings.find((o) => o.id === r.openingId)).toMatchObject(r.to);
+    expect(editor().scene!.openings.find((o) => o.openingId === r.openingId)?.productId).toBe(r.productId);
+    expect(q(`[data-testid="ai-resize-card-${r.slotId}"]`)!.textContent).toContain('editor.ai.resize.done.WINDOW');
+    expect(q('[data-testid="ai-undo"]')).toBeNull();
+    // The editor's undo takes the product (and rail) back; the card offers "tak" again, the room stays changed.
+    act(() => editor().undo());
+    expect(q(`[data-testid="ai-resize-card-${r.slotId}"]`)!.textContent).not.toContain('editor.ai.resize.done.WINDOW');
+    expect(q(`[data-testid="ai-resize-approve-${r.slotId}"]`)).toBeTruthy();
+    expect(editor().room!.openings.find((o) => o.id === r.openingId)).toMatchObject(r.to);
+  });
+
+  it('security L2: the card shows the current product price, not the receipt price', async () => {
+    const r = resize();
+    vi.mocked(fetchProductsBatch).mockResolvedValue(structuredClone(fixture.products).map((p) => (p.id === r.productId ? { ...p, price: 3_100 } : p)));
+    await toApplied(roomView());
+    const card = q(`[data-testid="ai-resize-card-${r.slotId}"]`)!;
+    expect(card.textContent).toContain('3.100');
+    expect(card.textContent).not.toContain('2.400');
+  });
+
+  it('"Şimdi değil" hides the card and leaves the room untouched', async () => {
+    await toApplied(roomView());
+    const room = editor().room;
+    click(q(`[data-testid="ai-resize-dismiss-${resize().slotId}"]`));
+    expect(q(`[data-testid="ai-resize-card-${resize().slotId}"]`)).toBeNull();
+    expect(editor().room).toBe(room);
   });
 });
 

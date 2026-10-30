@@ -88,12 +88,13 @@ describe('parseProposal (contract fixture)', () => {
 
   it('keeps the NO_MATCH cause of an unplaced slot and still parses an entry without one (receipts stored before it)', () => {
     const full = proposalOf();
-    expect(full.unplaced.map((u) => [u.category, u.reason, u.cause])).toEqual([['berjer', 'NO_MATCH', 'CATEGORY_EMPTY']]);
-    const raw = clone(fixture.response) as unknown as { unplaced: { cause?: string }[] };
-    delete raw.unplaced[0]!.cause;
+    // AI-07 E6f: the side window's NO_FIT row carries no cause (its detail is in `openingResizes`).
+    expect(full.unplaced.map((u) => [u.category, u.reason, u.cause])).toEqual([['pencere', 'NO_FIT', undefined], ['berjer', 'NO_MATCH', 'CATEGORY_EMPTY']]);
+    const raw = clone(fixture.response) as unknown as { unplaced: { category: string; cause?: string }[] };
+    delete raw.unplaced.find((u) => u.category === 'berjer')!.cause;
     const old = parseProposal(raw);
-    expect(old?.unplaced[0]).toMatchObject({ category: 'berjer', reason: 'NO_MATCH' });
-    expect(old?.unplaced[0]?.cause).toBeUndefined();
+    expect(old?.unplaced.find((u) => u.category === 'berjer')).toMatchObject({ category: 'berjer', reason: 'NO_MATCH' });
+    expect(old?.unplaced.find((u) => u.category === 'berjer')?.cause).toBeUndefined();
   });
 
   it('AI-07 E6d/E6e: keeps unmet and slots[].wish; a receipt without them parses; a malformed one drops only that field', () => {

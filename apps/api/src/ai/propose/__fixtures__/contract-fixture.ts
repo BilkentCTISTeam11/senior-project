@@ -1,5 +1,5 @@
 import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from './world';
+import { FakeAi, FakeUsage, livingRoom, World, uuid, type Responder, type WorldProduct } from './world';
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from '../pipeline';
 import { ProposalResponseSchema, type ProposalResponse } from '../propose.types';
 import { DEFAULT_OPTIONS } from '../stage-runner';
@@ -105,9 +105,29 @@ export interface ContractFixture {
   responseWithoutTarget: Omit<ProposalResponse, 'slots'> & { slots: Omit<ProposalResponse['slots'][number], 'target'>[] };
 }
 
+/**
+ * The living-room template plus a second, narrower window (AI-07 E6f): no catalogue window (2.40 x 1.35 m) fits its 1.80 x 1.20 m,
+ * so its slot ends `NO_FIT` with a nearest-size suggestion (`openingResizes`, the 2.00 x 1.30 m window added below), while the main
+ * window is still fitted.
+ */
+function fixtureRoom(): RoomDocument {
+  const room = livingRoom();
+  return {
+    ...room,
+    openings: [...room.openings, { id: 'window-side', wallIndex: 0, type: 'WINDOW', width: 1.8, height: 1.2, sillHeight: 0.9, offset: 3, swing: 'NONE' }],
+  };
+}
+
 /** Runs the real pipeline once over the in-memory world and returns the fixture. Deterministic. */
 export async function buildContractFixture(): Promise<ContractFixture> {
-  const world = new World();
+  const world = new World(fixtureRoom());
+  // AI-07 E6f: the nearest size for the side window (2.00 x 1.30 m), cheap enough to stay within the band with the proposal.
+  const sideWindow: WorldProduct = {
+    id: uuid(950), name: 'PVC Pencere 200', category: 'pencere', kind: 'OBJECT', price: 2_400, dims: [2.0, 0.1, 1.3], anchor: 'FLOOR', allowed: ['FLOOR'],
+    assetVersion: 2, tags: { style: ['modern'], colour: ['beyaz'], material: [] }, opening: { type: 'WINDOW', width: 2.0, height: 1.3 },
+  };
+  world.products.push(sideWindow);
+  world.byId.set(sideWindow.id, sideWindow);
   const usage = new FakeUsage();
   const ai = new FakeAi(usage, { brief: () => brief(), selection, relations });
   const pipeline = new ProposalPipeline(

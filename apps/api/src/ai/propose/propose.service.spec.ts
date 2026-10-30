@@ -129,6 +129,26 @@ describe('AiProposeService.propose', () => {
     expect('wish' in out2.slots[0]!).toBe(false);
   });
 
+  it('AI-07 E6f: a replay keeps openingResizes; a receipt stored before it (no key) still replays', async () => {
+    const resize = {
+      slotId: 's5-o1', openingId: 'window-main', openingKind: 'WINDOW' as const, productId: uuid(7), variantId: null, unitPrice: 14_500,
+      from: { width: 1.2, height: 1.2, offset: 1.5 }, to: { width: 1.4, height: 1.25, offset: 1.4 },
+    };
+    const first = make({ run: async () => ({ ...core(), openingResizes: [resize] }) });
+    await first.service.propose('u1', designId, dto());
+    const again = make({ receipt: () => first.receipts[0] });
+    const out = await again.service.propose('u1', designId, dto());
+    expect(out.replayed).toBe(true);
+    expect(out.openingResizes).toEqual([resize]);
+
+    const stored = first.receipts[0] as { proposalJson: Record<string, unknown> };
+    const { openingResizes: _resizes, ...before } = stored.proposalJson;
+    const replay = make({ receipt: () => ({ ...stored, proposalJson: before }) });
+    const out2 = await replay.service.propose('u1', designId, dto());
+    expect(out2.replayed).toBe(true);
+    expect('openingResizes' in out2).toBe(false);
+  });
+
   it('a new key with a stale baseVersion is VERSION_CONFLICT with zero spend; the same key with another body is the entitlement 409', async () => {
     const h = make({ design: { version: 5 } });
     await expect(h.service.propose('u1', designId, dto())).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT', details: { currentVersion: 5 } } });

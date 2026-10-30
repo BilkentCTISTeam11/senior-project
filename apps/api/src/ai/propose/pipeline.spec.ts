@@ -65,8 +65,7 @@ interface Rig {
   phases: CandidatePhaseStats[];
 }
 
-function rig(responders: Partial<Record<string, Responder>>, options: Partial<PipelineOptions> = {}, clock?: Clock): Rig {
-  const world = new World();
+function rig(responders: Partial<Record<string, Responder>>, options: Partial<PipelineOptions> = {}, clock?: Clock, world = new World()): Rig {
   const usage = new FakeUsage();
   const ai = new FakeAi(usage, responders);
   const stats: RelationStats[] = [];
@@ -1172,6 +1171,148 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
       for (let b = a + 1; b < placed.length; b++)
         expect(Math.hypot(placed[a]!.position.x - placed[b]!.position.x, placed[a]!.position.z - placed[b]!.position.z)).toBeGreaterThanOrEqual(0.1 - 1e-6);
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection']);
+  });
+});
+
+describe('AI-07 E6f nearest-size opening suggestion', () => {
+  /** The living room with its window cut down to the draft default 1.20 x 1.20 m (no catalogue window fits it). */
+  const smallWindowWorld = (withNear = true, nearPrice = 6_000) => {
+    const base = new World();
+    const room = { ...base.room, openings: base.room.openings.map((o) => (o.type === 'WINDOW' ? { ...o, width: 1.2, height: 1.2 } : o)) };
+    const world = new World(room);
+    if (withNear) {
+      const near: WorldProduct = {
+        id: uuid(990), name: 'PVC Pencere 140', category: 'pencere', kind: 'OBJECT', price: nearPrice, dims: [1.4, 0.1, 1.25], anchor: 'FLOOR', allowed: ['FLOOR'],
+        assetVersion: 2, tags: { style: ['modern'], colour: ['beyaz'], material: [] }, opening: { type: 'WINDOW', width: 1.4, height: 1.25 },
+      };
+      world.products.push(near);
+      world.byId.set(near.id, near);
+    }
+    return world;
+  };
+  const withWindow = () => briefOut({
+    slots: [...(briefOut().slots as Record<string, unknown>[]), { category: 'pencere', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, colours: [] }],
+  });
+  const responders = () => ({ ...happy(), brief: () => withWindow() });
+  const band = { min: 0, max: 200_000 };
+
+  it('a 1.2 m window and a 1.4 m catalogue window: the slot stays NO_FIT without a cause and one variant-free suggestion is returned', async () => {
+    const world = smallWindowWorld();
+    const before = JSON.stringify(world.room);
+    const r = rig(responders(), {}, undefined, world);
+    const out = await r.pipeline.run(r.input({ priceBand: band }));
+    const slot = out.slots.find((s) => s.category === 'pencere')!;
+    expect(slot).toMatchObject({ status: 'UNPLACED', productId: null });
+    const unplaced = out.unplaced.find((u) => u.slotId === slot.slotId)!;
+    expect(unplaced.reason).toBe('NO_FIT');
+    expect(unplaced).not.toHaveProperty('cause');
+    expect(out.openingResizes).toEqual([{
+      slotId: slot.slotId, openingId: 'window-main', openingKind: 'WINDOW', productId: uuid(990), variantId: null, unitPrice: 6_000,
+      from: { width: 1.2, height: 1.2, offset: 1.5 }, to: { width: 1.4, height: 1.25, offset: 1.4 },
+    }]);
+    // Never part of the scene, the AI items or the totals; the room is untouched.
+    expect(out.scene.openings.some((o) => o.productId === uuid(990))).toBe(false);
+    expect(out.scene.items.some((i) => i.productId === uuid(990))).toBe(false);
+    expect(JSON.stringify(world.room)).toBe(before);
+    const anySize = r.world.candidateCalls.filter((c) => c.ctx.openingFit === 'ANY_SIZE');
+    expect(anySize).toHaveLength(1);
+    expect(anySize[0]!.slot).toMatchObject({ category: 'pencere', priceMin: 0 });
+    expect(anySize[0]!.ctx).toMatchObject({ openingId: 'window-main', openingKind: 'WINDOW', limit: 20 });
+    expect(ProposalResponseSchema.shape.openingResizes.safeParse(out.openingResizes).success).toBe(true);
+
+    // The same proposal without the suggestable product: identical total (the suggestion is never priced in).
+    const plain = rig(responders(), {}, undefined, smallWindowWorld(false));
+    const without = await plain.pipeline.run(plain.input({ priceBand: band }));
+    expect(without.openingResizes).toEqual([]);
+    expect(out.band.proposalTotal).toBe(without.band.proposalTotal);
+    expect(out.scene).toEqual(without.scene);
+  });
+
+  it('is not offered when the proposal plus the product would leave the band', async () => {
+    const plain = rig(responders(), {}, undefined, smallWindowWorld(false));
+    const total = (await plain.pipeline.run(plain.input({ priceBand: band }))).band.proposalTotal;
+    // Within the slot's relaxed price window, but the proposal total plus its price is above the band maximum.
+    const price = Math.ceil(band.max - total) + 1;
+    const r = rig(responders(), {}, undefined, smallWindowWorld(true, price));
+    const out = await r.pipeline.run(r.input({ priceBand: band }));
+    expect(out.band.proposalTotal).toBe(total);
+    const anySize = r.world.candidateCalls.find((c) => c.ctx.openingFit === 'ANY_SIZE')!;
+    expect(anySize.slot.priceMax).toBeGreaterThanOrEqual(price);
+    expect(out.openingResizes).toEqual([]);
+    expect(out.unplaced.find((u) => u.category === 'pencere')).toMatchObject({ reason: 'NO_FIT' });
+  });
+
+  const addWindow = (world: World, id: number, width: number, height: number, price: number) => {
+    const p: WorldProduct = {
+      id: uuid(id), name: `Pencere ${id}`, category: 'pencere', kind: 'OBJECT', price, dims: [width, 0.1, height], anchor: 'FLOOR', allowed: ['FLOOR'],
+      assetVersion: 2, tags: { style: ['modern'], colour: ['beyaz'], material: [] }, opening: { type: 'WINDOW', width, height },
+    };
+    world.products.push(p);
+    world.byId.set(p.id, p);
+  };
+
+  it('review F3: the band filter runs before ranking, so a farther in-band window is offered when the nearest is over the band', async () => {
+    const plain = rig(responders(), {}, undefined, smallWindowWorld(false));
+    const total = (await plain.pipeline.run(plain.input({ priceBand: band }))).band.proposalTotal;
+    const world = smallWindowWorld(true, Math.ceil(band.max - total) + 1);
+    addWindow(world, 991, 1.6, 1.2, 1_000);
+    const r = rig(responders(), {}, undefined, world);
+    const out = await r.pipeline.run(r.input({ priceBand: band }));
+    expect(out.openingResizes).toHaveLength(1);
+    expect(out.openingResizes![0]).toMatchObject({ productId: uuid(991), unitPrice: 1_000, to: { width: 1.6, height: 1.2 } });
+  });
+
+  it('review F3: a nearest window that changed since the query falls back to the next one', async () => {
+    const world = smallWindowWorld();
+    addWindow(world, 991, 1.6, 1.2, 1_000);
+    world.unavailable.add(uuid(990));
+    const r = rig(responders(), {}, undefined, world);
+    const out = await r.pipeline.run(r.input({ priceBand: band }));
+    expect(out.openingResizes?.map((x) => x.productId)).toEqual([uuid(991)]);
+  });
+
+  it('several suggestions are checked against the band jointly, in slot order', async () => {
+    const narrowDoor = (world: World) => {
+      const room = { ...world.room, openings: world.room.openings.map((o) => (o.type === 'DOOR' ? { ...o, width: 0.8 } : o)) };
+      const next = new World(room);
+      for (const p of world.products.filter((x) => !next.byId.has(x.id))) { next.products.push(p); next.byId.set(p.id, p); }
+      return next;
+    };
+    const first = rig(responders(), {}, undefined, narrowDoor(smallWindowWorld(true, 1)));
+    const both = await first.pipeline.run(first.input({ priceBand: band }));
+    expect(both.openingResizes!.map((x) => x.openingKind).sort()).toEqual(['DOOR', 'WINDOW']);
+    const door = both.openingResizes!.find((x) => x.openingKind === 'DOOR')!;
+    const headroom = band.max - both.band.proposalTotal;
+    // Each alone fits what is left of the band, both together do not: only the first in slot order (the door) is offered.
+    const windowPrice = Math.floor(headroom - door.unitPrice) + 1;
+    expect(windowPrice).toBeLessThanOrEqual(headroom);
+    const second = rig(responders(), {}, undefined, narrowDoor(smallWindowWorld(true, windowPrice)));
+    const out = await second.pipeline.run(second.input({ priceBand: band }));
+    expect(out.band.proposalTotal).toBe(both.band.proposalTotal);
+    expect(second.world.candidateCalls.find((c) => c.ctx.openingFit === 'ANY_SIZE' && c.ctx.openingKind === 'WINDOW')!.slot.priceMax).toBeGreaterThanOrEqual(windowPrice);
+    expect(out.openingResizes!.map((x) => x.openingKind)).toEqual(['DOOR']);
+  });
+
+  it('is not offered when the product changed since the query (revalidation)', async () => {
+    const r = rig(responders(), {}, undefined, smallWindowWorld());
+    r.world.unavailable.add(uuid(990));
+    const out = await r.pipeline.run(r.input({ priceBand: band }));
+    expect(out.openingResizes).toEqual([]);
+  });
+
+  it('a fitting catalogue window fills the slot as today: FINISH, no any-size query, no suggestion', async () => {
+    const r = rig(responders());
+    const out = await r.pipeline.run(r.input({ priceBand: band }));
+    expect(out.slots.find((s) => s.category === 'pencere')).toMatchObject({ status: 'FINISH', target: { openingId: 'window-main' } });
+    expect(r.world.candidateCalls.some((c) => c.ctx.openingFit === 'ANY_SIZE')).toBe(false);
+    expect(out.openingResizes).toEqual([]);
+  });
+
+  it('PLACE_ONLY has no opening slots and returns []', async () => {
+    const r = rig({ relations: relationsResponder }, {}, undefined, smallWindowWorld());
+    const sofa = r.world.product('kanepe', 1);
+    const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', pinned: [{ id: sofa.id, categorySlug: 'kanepe', candidate: toCandidate(sofa) }] }));
+    expect(out.openingResizes).toEqual([]);
   });
 });
 

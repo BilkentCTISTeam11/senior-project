@@ -26,6 +26,7 @@ import {
 } from '../ai/aiReview';
 import { newBlockIssues, newWarningIssues } from '../ai/mergeProposal';
 import { AiAlternatives } from './AiAlternatives';
+import { OpeningResizeRow } from './AiOpeningResize';
 import { useAiAllowance } from './AiUpsell';
 
 const NOTE_MAX = 80;
@@ -367,6 +368,8 @@ function ReviewBody() {
   const hasUnpriced = proposal.slots.some((s) => s.status !== 'UNPLACED' && s.productId && s.unitPrice === null);
   const repairSkipped = proposal.warnings.some((w) => w.code === 'REPAIR_SKIPPED') && proposal.unplaced.length > 0;
   // AI-07 E6e: server-sanitised display text, rendered as plain React text nodes only; the client clamps again.
+  // AI-07 E6f: an unplaced NO_FIT opening row with a nearest-size suggestion shows the suggestion instead of the plain line.
+  const resizeBySlot = new Map((proposal.openingResizes ?? []).map((r) => [r.slotId, r]));
   const unmet = (proposal.unmet ?? []).slice(0, 5).map((text) => text.slice(0, 60)).filter((text) => text.trim() !== '');
   const downgrades = proposal.band.downgrades
     .map((d) => products[d.toProductId]?.name)
@@ -452,12 +455,16 @@ function ReviewBody() {
         <section data-testid="ai-group-unplaced">
           <h3 className="mb-1.5 text-sm font-semibold text-ink-950">{t('editor.ai.groups.unplaced')}</h3>
           <ul className="space-y-1 text-sm text-ink-700">
-            {review.unplaced.map((entry, index) => (
-              <li key={`${entry.slotId}-${entry.itemId ?? index}`}>
-                {entry.category} · {t(`editor.ai.unplaced.${entry.reason}`, { defaultValue: t('editor.ai.unplaced.generic') })}
-                {entry.cause ? ` — ${t(`editor.ai.unplacedCause.${entry.cause}`, { defaultValue: '' })}` : ''}
-              </li>
-            ))}
+            {review.unplaced.map((entry, index) => {
+              const resize = entry.reason === 'NO_FIT' && entry.itemId === null ? resizeBySlot.get(entry.slotId) : undefined;
+              if (resize) return <OpeningResizeRow key={`${entry.slotId}-resize`} resize={resize} />;
+              return (
+                <li key={`${entry.slotId}-${entry.itemId ?? index}`}>
+                  {entry.category} · {t(`editor.ai.unplaced.${entry.reason}`, { defaultValue: t('editor.ai.unplaced.generic') })}
+                  {entry.cause ? ` — ${t(`editor.ai.unplacedCause.${entry.cause}`, { defaultValue: '' })}` : ''}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

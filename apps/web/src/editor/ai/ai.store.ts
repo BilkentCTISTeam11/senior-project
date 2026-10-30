@@ -340,6 +340,8 @@ export const useAiStore = create<AiState>()((set, get) => {
     const ids = new Set<string>(editorProductIds(proposal.scene, room));
     for (const slot of proposal.slots) if (slot.productId) ids.add(slot.productId);
     for (const d of proposal.band.downgrades) ids.add(d.toProductId);
+    // AI-07 E6f: the suggested door/window products (named in the review and the applied card).
+    for (const r of proposal.openingResizes ?? []) ids.add(r.productId);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const products = await Promise.race([

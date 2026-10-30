@@ -34,4 +34,13 @@ describe('AI-06 contract fixture (web tests read it)', () => {
     for (const layer of ['FLOOR', 'WALL', 'CEILING', 'WINDOW', 'DOOR', 'FURNITURE', 'LIGHTING']) expect([...layers], layer).toContain(layer);
     expect(response.scene.items.filter((i) => i.origin === 'AI').length).toBeGreaterThanOrEqual(4);
   });
+
+  it('AI-07 E6f: carries one opening suggestion, joined by slotId to a NO_FIT slot without a cause, outside the scene', async () => {
+    const { response } = await buildContractFixture();
+    expect(response.openingResizes).toHaveLength(1);
+    const resize = response.openingResizes![0]!;
+    expect(response.unplaced.find((u) => u.slotId === resize.slotId)).toEqual({ slotId: resize.slotId, itemId: null, category: 'pencere', reason: 'NO_FIT', issueCodes: [] });
+    expect(response.scene.openings.some((o) => o.openingId === resize.openingId && o.productId)).toBe(false);
+    expect(resize.variantId).toBeNull();
+  });
 });

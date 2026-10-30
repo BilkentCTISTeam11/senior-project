@@ -14,10 +14,11 @@ import {
 } from './budget';
 import { codeRelations, isCodePlaced, type CodeRelation } from './code-placed';
 import { composeFinishes } from './compose';
+import { rankOpeningProducts } from './opening-resize';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
 import {
-  type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
+  MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
 } from './propose.types';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
@@ -95,6 +96,8 @@ const CANDIDATE_LIMIT = 8;
 /** The relaxed query reads this many rows (the service maximum) so the nearest-to-budget ones can be chosen before the limit. */
 const RELAXED_POOL = 20;
 const CANDIDATE_CONCURRENCY = 4;
+/** AI-07 E6f: options tried per opening when the nearest suggestion changed since the candidate list. */
+const RESIZE_TRIES = 3;
 const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'NO_SUPPORT', 'NO_WINDOW', 'INVALID_RELATION']);
 const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
 const isRepairableReason = (reason: string): boolean => REPAIRABLE.has(reason) || reason.startsWith('DEPENDENCY_');
@@ -149,8 +152,11 @@ export function roomTypeRetrySlotFor(strict: CandidateSlot, budget: UnitBudget, 
   return { ...rest, priceMin: 0, priceMax: Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget)) };
 }
 
-/** A slot's candidates and, when empty, the cause the response reports (AI-07 E6d adds `ROOM_TYPE`). */
-type SlotCandidates = CandidateResult & { cause?: UnplacedCause };
+/**
+ * A slot's candidates and, when empty, the cause the response reports (AI-07 E6d adds `ROOM_TYPE`). AI-07 E6f: an opening slot that
+ * ended `NO_FIT` also carries the door/window products of any size (`resizeOptions`); they never fill the slot.
+ */
+type SlotCandidates = CandidateResult & { cause?: UnplacedCause; resizeOptions?: CompactCandidate[] };
 
 const folded = (tags: readonly string[]): Set<string> => new Set(tags.map((t) => t.normalize('NFKC').toLocaleLowerCase('tr-TR')));
 /**
@@ -281,6 +287,7 @@ export class ProposalPipeline {
       });
     }
     const dropped = new Map<string, DroppedSlot>(plan.dropped.map((d) => [d.slotId, d]));
+    const resizeOptions = new Map<string, CompactCandidate[]>();
 
     // ── A3 candidates ─────────────────────────────────────────────────────────────────────────────────────────────
     const available = Math.max(0, input.priceBand.max - pinnedTotal);
@@ -289,6 +296,7 @@ export class ProposalPipeline {
     const eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[] = [];
     for (const slot of plan.slots) {
       const result = found.get(slot.slotId);
+      if (result?.resizeOptions?.length) resizeOptions.set(slot.slotId, result.resizeOptions);
       if (result && result.candidates.length > 0) eligible.push({ slot, candidates: result.candidates });
       else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH', ...(result?.cause ? { cause: result.cause } : {}) });
     }
@@ -393,9 +401,12 @@ export class ProposalPipeline {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'SAVE_RULES' });
     }
 
+    // AI-07 E6f: suggestions only; nothing here touches the room, the scene or the totals.
+    const openingResizes = await this.suggestResizes(plan.slots, dropped, resizeOptions, budgets, room, added.total, input.priceBand.max);
+
     return this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
-      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total,
+      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes,
     });
   }
 
@@ -476,6 +487,15 @@ export class ProposalPipeline {
           // A category that is empty only because of the roomType filter (the service says so): one retry without it. A truly empty category costs nothing.
           if (result.hiddenByRoomType) result = this.afterRoomTypeRetry(result, inTime() ? await withoutRoomType(candidateSlot) : null);
         }
+        // AI-07 E6f: an outer-wall opening that no product fits gets one query of any size, relaxed window, for the suggestion only.
+        if (result.candidates.length === 0 && result.emptyReason === 'NO_FIT' && slot.openingId && inTime()
+          && room.openings.some((o) => o.id === slot.openingId)) {
+          const { roomType: _roomType, ...withoutType } = candidateSlot;
+          const base = result.hiddenByRoomType ? withoutType : candidateSlot;
+          const priceMax = Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget));
+          const anySize = await query({ ...base, priceMin: 0, priceMax }, { ...ctx, openingFit: 'ANY_SIZE', limit: RELAXED_POOL });
+          if (anySize.candidates.length > 0) result = { ...result, resizeOptions: anySize.candidates };
+        }
         finish(result);
       }
     };
@@ -505,6 +525,54 @@ export class ProposalPipeline {
     if (nothing) return { ...hidden, cause: 'ROOM_TYPE' };
     const { cause: _cause, ...rest } = hidden;
     return { ...rest, emptyReason: retry.emptyReason, ...(retry.emptyCause ? { cause: retry.emptyCause } : {}) };
+  }
+
+  /**
+   * AI-07 E6f: the nearest-size product per opening slot that ended `NO_FIT` (one per opening, at most `MAX_OPENING_RESIZES`).
+   * Band (orchestrator default 5), jointly: the proposal total plus every suggestion offered so far (slot order) stays within the
+   * band, and the band filter runs before ranking, so an in-band option is offered when the nearest one is not. Each offer must
+   * be unchanged since the candidate list (available, TRY, no bundle, same opening type, asset version, price and frame size);
+   * when the best one is stale the next one is tried (at most `RESIZE_TRIES` per opening). Variant-free.
+   */
+  private async suggestResizes(
+    slots: readonly PlanSlot[], dropped: ReadonlyMap<string, DroppedSlot>, options: ReadonlyMap<string, CompactCandidate[]>,
+    budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, addedTotal: number, bandMax: number,
+  ): Promise<OpeningResize[]> {
+    const headroom = bandMax - addedTotal;
+    const wanted: { slot: PlanSlot; ranked: ReturnType<typeof rankOpeningProducts> }[] = [];
+    const openings = new Set<string>();
+    for (const slot of slots) {
+      if (!slot.openingId || !slot.openingKind || dropped.get(slot.slotId)?.reason !== 'NO_FIT' || openings.has(slot.openingId)) continue;
+      const opening = room.openings.find((o) => o.id === slot.openingId);
+      const found = options.get(slot.slotId);
+      if (!opening || !found?.length) continue;
+      const ranked = rankOpeningProducts(found, opening, room, budgets.get(slot.slotId)?.unitBudget ?? 0, headroom).slice(0, RESIZE_TRIES);
+      if (ranked.length === 0) continue;
+      openings.add(slot.openingId);
+      wanted.push({ slot, ranked });
+    }
+    if (wanted.length === 0) return [];
+    const ids = [...new Set(wanted.flatMap((w) => w.ranked.map((r) => r.candidate.id)))];
+    const rows = new Map((await this.ports.products.editorBatch(ids)).map((r) => [r.id, r]));
+    const same = (a: number, b: number) => Math.abs(a - b) < 0.0015;
+    const out: OpeningResize[] = [];
+    let left = headroom;
+    for (const { slot, ranked } of wanted) {
+      if (out.length >= MAX_OPENING_RESIZES) break;
+      const pick = ranked.find(({ candidate: c }) => {
+        const row = rows.get(c.id);
+        return c.price <= left + 1e-9 && !!row && row.available && row.kind === 'OBJECT' && row.currency === 'TRY' && !row.isBundle
+          && Math.abs(row.price - c.price) < 0.005 && row.opening?.openingType === slot.openingKind && row.currentValidatedAsset?.version === c.assetVersion
+          && same(row.width, c.opening.frameSizeM[0]) && same(row.height, c.opening.frameSizeM[1]);
+      });
+      if (!pick) continue;
+      left -= pick.candidate.price;
+      out.push({
+        slotId: slot.slotId, openingId: slot.openingId!, openingKind: slot.openingKind!, productId: pick.candidate.id, variantId: null,
+        unitPrice: pick.candidate.price, from: { ...pick.from }, to: { ...pick.to },
+      });
+    }
+    return out;
   }
 
   // ── A4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -834,6 +902,7 @@ export class ProposalPipeline {
     relationLog: RelationLog;
     evaluated: { validation: ValidationResult; cost: CostSummary };
     addedTotal: number;
+    openingResizes: OpeningResize[];
   }): ProposalCore {
     const { input, brief } = s;
     const mode = input.mode;
@@ -899,6 +968,8 @@ export class ProposalPipeline {
       unlitFixtureItemIds: s.result?.unlitFixtureItemIds ?? [],
       // AI-07 E6e: display text only (sanitised, at most 5); it never reaches a prompt. PLACE_ONLY has no brief: [].
       unmet: unmetOf(brief, brief?.slots.map((x) => x.category) ?? []),
+      // AI-07 E6f: suggestions the user approves in the editor; the room and the scene above are unchanged by them.
+      openingResizes: s.openingResizes,
     };
   }
 }

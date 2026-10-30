@@ -3360,6 +3360,39 @@
         "matched": "Requested colour: {{colours}}",
         "unmatched": "The requested colour ({{colours}}) was not found in this catalogue/budget"
       },
+      "resize": {
+        "title": "Openings whose size will change",
+        "product": "Suggested product",
+        "kind": {
+          "WINDOW": "Window",
+          "DOOR": "Door"
+        },
+        "change": "{{kind}} {{from}} → {{to}}",
+        "afterApply": "You can approve this after applying the proposal.",
+        "roomPlan": "This changes the room plan; \"Undo\" does not reverse it.",
+        "currentOnly": "Only this design is checked for the change.",
+        "otherDesigns": {
+          "WINDOW": "This room is used in {{count}} designs; the window changes in all of them. Other designs are not checked: their items are not validated against the new window size, and a product fitted to this window there stays even if it no longer fits.",
+          "DOOR": "This room is used in {{count}} designs; the door changes in all of them. Other designs are not checked: their items are not validated against the new door size, and a product fitted to this door there stays even if it no longer fits."
+        },
+        "scanned": "In a scanned room this change restarts the room check.",
+        "approve": {
+          "WINDOW": "Change the window and fit",
+          "DOOR": "Change the door and fit"
+        },
+        "confirmOthers": "The change affects all {{count}} designs of this room. Change it anyway?",
+        "confirm": "Yes, change and fit",
+        "notNow": "Not now",
+        "done": {
+          "WINDOW": "The window changed and the product is fitted. The size change is permanent; the editor's \"Undo\" only reverts the product and the rail widening.",
+          "DOOR": "The door changed and the product is fitted. The size change is permanent; the editor's \"Undo\" only reverts the product."
+        },
+        "stale": "The room changed; this suggestion no longer applies.",
+        "unavailable": "The suggested product is no longer available.",
+        "draftOpen": "First confirm or cancel the door/window you are adding.",
+        "retry": "The room was refreshed; the suggestion still applies, try again.",
+        "notFitted": "The size changed but the product could not be fitted (the editor is locked). Tap again once it is free."
+      },
       "unmet": {
         "title": "Requests the catalogue cannot meet",
         "hint": "The catalogue has no product group for these requests."

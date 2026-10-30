@@ -397,6 +397,12 @@ export interface EditorState {
    * it out again so the procedural style and colour show. One undo step either way.
    */
   setOpeningProduct: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
+  /**
+   * AI-07 E6f: after an approved opening resize (the room PATCH already went through `setRoom`), fits the suggested product and
+   * widens the curtain rails over the old opening span in ONE commit, so one undo takes both back (the room change stays, as
+   * in task 50-A). Locked like every editing action while a proposal is pending or in review.
+   */
+  fitOpeningProduct: (openingId: string, product: { productId: string }, railPatch?: OpeningRailPatch) => void;
   setExteriorLight: (
     patch: Omit<Partial<ExteriorLight>, 'colorTemp'> & {
       /** `null` clears back to the mode's implicit default (daylight white). */
@@ -514,6 +520,63 @@ export function hangCurtains(
     return { ...item, position: { x: hung.x, y: hung.y, z: hung.z } };
   });
   return changed ? { ...scene, items } : scene;
+}
+
+/** The scene with a door/window product fitted into (or, with null, taken out of) an opening's finish (task 50-A). */
+function withOpeningProduct(
+  s: SceneDocument,
+  openingId: string,
+  product: { productId: string; variantId?: string } | null,
+): SceneDocument {
+  const existing = s.openings ?? [];
+  const { productId: _p, variantId: _v, ...rest } = existing.find((o) => o.openingId === openingId) ?? { openingId };
+  const next: OpeningFinish = {
+    ...rest,
+    openingId,
+    ...(product ? { productId: product.productId, ...(product.variantId ? { variantId: product.variantId } : {}) } : {}),
+  };
+  const others = existing.filter((o) => o.openingId !== openingId);
+  // A finish left with nothing but its id is dropped, so taking a product out restores the
+  // scene byte for byte when no style or colour was ever set.
+  return { ...s, openings: Object.keys(next).length > 1 ? [...others, next] : others };
+}
+
+/** AI-07 E6f: the opening's span on its wall before the resize; rails that covered it follow the new opening. */
+export interface OpeningRailPatch {
+  oldSpan: { offset: number; width: number };
+}
+
+/**
+ * AI-07 E6f: the scene after an approved opening resize: the product fitted, and every rail on the opening's wall whose span
+ * covered the old opening (any rail, also one the user made; review M5e) widened to at least `railForWindow` of the resized
+ * opening, never shrunk. Curtains on a widened rail re-hang (`hangCurtains`). `room` is the resized room.
+ */
+export function fitOpeningScene(
+  scene: SceneDocument,
+  room: RoomDocument,
+  openingId: string,
+  product: { productId: string },
+  products: Record<string, EditorProduct>,
+  railPatch?: OpeningRailPatch,
+): SceneDocument {
+  const fitted = withOpeningProduct(scene, openingId, product);
+  const opening = room.openings.find((o) => o.id === openingId && o.type === 'WINDOW');
+  const wall = opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
+  if (!railPatch || !opening || !wall || !fitted.curtainRails?.length) return fitted;
+  const { offset, width } = railPatch.oldSpan;
+  let widened = false;
+  const curtainRails = fitted.curtainRails.map((rail) => {
+    const covers = rail.wallIndex === opening.wallIndex && rail.offset <= offset + 1e-6 && rail.offset + rail.length >= offset + width - 1e-6;
+    if (!covers) return rail;
+    const fresh = railForWindow(opening, wall, room.ceilingHeight, rail.id);
+    const start = Math.min(rail.offset, fresh.offset);
+    const end = Math.max(rail.offset + rail.length, fresh.offset + fresh.length);
+    const height = Math.max(rail.height, fresh.height);
+    if (Math.abs(start - rail.offset) < 1e-6 && Math.abs(end - start - rail.length) < 1e-6 && Math.abs(height - rail.height) < 1e-6) return rail;
+    widened = true;
+    return { ...rail, offset: start, length: end - start, height };
+  });
+  return widened ? hangCurtains({ ...fitted, curtainRails }, room, products) : fitted;
 }
 
 /** The room with one opening, outer wall or interior wall (50-E), changed. */
@@ -2598,23 +2661,12 @@ const state: EditorState = {
         ],
       };
     }),
-  setOpeningProduct: (openingId, product) =>
-    get().commit((s) => {
-      const existing = s.openings ?? [];
-      const { productId: _p, variantId: _v, ...rest } =
-        existing.find((o) => o.openingId === openingId) ?? { openingId };
-      const next: OpeningFinish = {
-        ...rest,
-        openingId,
-        ...(product
-          ? { productId: product.productId, ...(product.variantId ? { variantId: product.variantId } : {}) }
-          : {}),
-      };
-      const others = existing.filter((o) => o.openingId !== openingId);
-      // A finish left with nothing but its id is dropped, so taking a product out restores the
-      // scene byte for byte when no style or colour was ever set.
-      return { ...s, openings: Object.keys(next).length > 1 ? [...others, next] : others };
-    }),
+  setOpeningProduct: (openingId, product) => get().commit((s) => withOpeningProduct(s, openingId, product)),
+  fitOpeningProduct: (openingId, product, railPatch) => {
+    const { room, products } = get();
+    if (!room) return;
+    get().commit((s) => fitOpeningScene(s, room, openingId, product, products, railPatch));
+  },
   setExteriorLight: (patch, options) => {
     const mutate = (scene: SceneDocument): SceneDocument => {
       const current = scene.lighting.exterior;

@@ -47,6 +47,16 @@ const CostSummarySchema = z.object({
   unpriced: z.array(z.string()),
 }).strict();
 
+/** At most one suggestion per opening slot (`MAX_OPENING_SLOTS`). */
+export const MAX_OPENING_RESIZES = 6;
+const OpeningSpanSchema = z.object({ width: z.number(), height: z.number(), offset: z.number() }).strict();
+const OpeningResizeSchema = z.object({
+  slotId: z.string(), openingId: z.string(), openingKind: z.enum(['DOOR', 'WINDOW']),
+  productId: z.string(), variantId: z.null(), unitPrice: z.number(),
+  from: OpeningSpanSchema, to: OpeningSpanSchema,
+}).strict();
+export type OpeningResize = z.infer<typeof OpeningResizeSchema>;
+
 /** The response of `POST /designs/:id/ai/propose`; also re-validates a replayed snapshot. */
 export const ProposalResponseSchema = z.object({
   proposalId: z.string(),
@@ -82,6 +92,12 @@ export const ProposalResponseSchema = z.object({
    * never fed into a later prompt; optional for receipts stored before it existed.
    */
   unmet: z.array(z.string().max(60)).max(5).optional(),
+  /**
+   * AI-07 E6f: nearest-size door/window suggestions for opening slots that ended `NO_FIT` (owner decision 2026-10-30). Never part of
+   * `scene`, `aiItemIds` or `band.proposalTotal`; the slot stays `NO_FIT` without a cause and the web joins by `slotId`. Variant-free
+   * (the base product and price). The room changes only when the user approves it in the editor; optional for older receipts.
+   */
+  openingResizes: z.array(OpeningResizeSchema).max(MAX_OPENING_RESIZES).optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),

@@ -5,12 +5,17 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { useAiStore } from '../ai/ai.store';
 import { useEditorStore } from '../editor.store';
+import { OpeningResizeCards } from './AiOpeningResize';
 import { useAiAllowance } from './AiUpsell';
 
-/** After "Uygula": the summary, "Geri al" (while the apply is still the last step) and the PICK_ONLY leftovers. */
+/**
+ * After "Uygula": the summary, "Geri al" (while the apply is still the last step; an approved opening change makes it go, AI-07
+ * E6f), the nearest-size opening suggestions and the PICK_ONLY leftovers.
+ */
 export function AiApplied({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const applied = useAiStore((s) => s.applied);
+  const resizes = useAiStore((s) => s.proposal?.openingResizes);
   const placePicked = useAiStore((s) => s.placePicked);
   const backToForm = useAiStore((s) => s.backToForm);
   const scene = useEditorStore((s) => s.scene);
@@ -33,6 +38,7 @@ export function AiApplied({ onClose }: { onClose: () => void }) {
           {t('editor.ai.undo')}
         </Button>
       )}
+      {resizes && resizes.length > 0 && <OpeningResizeCards resizes={resizes} />}
       {picked.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-ink-950">{t('editor.ai.groups.picked')}</h3>

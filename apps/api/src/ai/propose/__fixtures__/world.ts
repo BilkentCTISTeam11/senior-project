@@ -1,10 +1,11 @@
 import {
-  summarizeCost, validateScene, previousAnchorsOf, previousSurfaceBindingsOf,
+  productFitsOpening, roomOpenings, summarizeCost, validateScene, previousAnchorsOf, previousSurfaceBindingsOf,
   type FixtureDims, type FixtureType, type PricedProduct, type ProductDims,
 } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withinResizeCaps } from '../../candidate-fit';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from '../../candidate-query.types';
 import { aiCostMicroUsd } from '../../ai-pricing';
 import { AI_TOKEN_CAPS, type AiOperationUsage, type AiRequest, type AiResult } from '../../ai.types';
@@ -109,7 +110,8 @@ const pricedOf = (p: WorldProduct): PricedProduct => ({
 });
 
 export class World {
-  readonly room = livingRoom();
+  /** AI-07 E6f: a test or the contract fixture may use another room (an opening no catalogue window fits). */
+  constructor(readonly room: RoomDocument = livingRoom()) {}
   readonly products = worldCatalogue();
   readonly byId = new Map(this.products.map((p) => [p.id, p]));
   candidateCalls: { slot: CandidateSlot; ctx: CandidateContext }[] = [];
@@ -131,12 +133,19 @@ export class World {
         .filter((p) => !ctx.openingKind || p.opening?.type === ctx.openingKind)
         // Like the real service (`p.colours && $colour`): a colour filter keeps products with any of the colours.
         .filter((p) => slot.colour.length === 0 || (p.tags?.colour ?? []).some((c) => slot.colour.includes(c)));
-      const found = inCategory
-        .filter((p) => p.price <= slot.priceMax && p.price >= (slot.priceMin ?? 0))
-        .sort((a, b) => a.price - b.price)
+      const priced = inCategory.filter((p) => p.price <= slot.priceMax && p.price >= (slot.priceMin ?? 0));
+      // Like the real service: a door/window product must fit its opening within the tolerance unless the query asks for any size.
+      const opening = ctx.openingId ? roomOpenings(ctx.room).find((o) => o.id === ctx.openingId) : undefined;
+      const anySize = ctx.openingFit === 'ANY_SIZE' && opening !== undefined;
+      const fitting = priced.filter((p) => !opening || !p.opening || (anySize ? withinResizeCaps(p.opening, opening) : productFitsOpening(p.opening, opening)));
+      // Like the real service: the any-size query returns the frames nearest to the opening first.
+      const distance = (p: WorldProduct) => (anySize && p.opening ? Math.round((Math.abs(p.opening.width - opening!.width) + Math.abs(p.opening.height - opening!.height)) * 1000) : 0);
+      const found = fitting
+        .sort((a, b) => distance(a) - distance(b) || a.price - b.price)
         .slice(0, ctx.limit ?? 10)
         .map(toCandidate);
-      for (const c of found) this.shown.add(c.id);
+      if (ctx.openingFit !== 'ANY_SIZE') for (const c of found) this.shown.add(c.id);
+      if (found.length === 0 && priced.length > 0) return { slotId: slot.slotId, candidates: [], scanned: priced.length, truncated: false, emptyReason: 'NO_FIT' };
       // Like the real service: an empty NO_MATCH says whether the category has nothing at all or only nothing in the window.
       return {
         slotId: slot.slotId, candidates: found, scanned: found.length, truncated: false,

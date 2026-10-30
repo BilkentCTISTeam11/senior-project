@@ -59,6 +59,29 @@ export interface AiUnplaced {
   issueCodes: string[];
 }
 
+/** AI-07 E6f: an opening's size and left edge along its wall (metres). */
+export interface AiOpeningSpan {
+  width: number;
+  height: number;
+  offset: number;
+}
+
+/**
+ * AI-07 E6f: the nearest-size door/window product for an opening no product fits. Not part of the scene or the totals; joined to
+ * the `NO_FIT` unplaced row by `slotId`. The opening changes only when the user approves it after "Uygula" (a room PATCH).
+ */
+export interface AiOpeningResize {
+  slotId: string;
+  openingId: string;
+  openingKind: 'DOOR' | 'WINDOW';
+  productId: string;
+  /** Always null: the suggestion is the base product at its base price. */
+  variantId: null;
+  unitPrice: number;
+  from: AiOpeningSpan;
+  to: AiOpeningSpan;
+}
+
 export interface AiProposal {
   proposalId: string;
   replayed: boolean;
@@ -81,6 +104,8 @@ export interface AiProposal {
   unlitFixtureItemIds: string[];
   /** AI-07 E6e: wishes the catalogue cannot express. Server-sanitised display text; always rendered as plain text. */
   unmet?: string[];
+  /** AI-07 E6f: nearest-size opening suggestions; absent on older receipts. */
+  openingResizes?: AiOpeningResize[];
   allowance: { remaining: number };
 }
 

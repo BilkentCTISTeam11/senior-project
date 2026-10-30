@@ -52,6 +52,18 @@ export function fitsRoomAndMax(product: Size3, room: Pick<RoomDocument, 'floorPo
   return maxDims === undefined || fitsBound(product, maxDims);
 }
 
+/**
+ * AI-07 E6f: the largest change of an opening the nearest-size suggestion may propose (spec values, owner question 4). A product
+ * further away than this is never offered: the user would be asked to rebuild the opening rather than fit a frame.
+ */
+export const MAX_RESIZE_WIDTH_M = 0.8;
+export const MAX_RESIZE_HEIGHT_M = 0.4;
+
+/** True when a frame is within the suggestion caps of the opening (`MAX_RESIZE_WIDTH_M`, `MAX_RESIZE_HEIGHT_M`). */
+export function withinResizeCaps(product: { width: number; height: number }, opening: { width: number; height: number }): boolean {
+  return Math.abs(product.width - opening.width) <= MAX_RESIZE_WIDTH_M + 1e-9 && Math.abs(product.height - opening.height) <= MAX_RESIZE_HEIGHT_M + 1e-9;
+}
+
 /** Frame-inclusive listing size within the editor's resize tolerance of the opening (never a licence to resize it). */
 export function openingFits(product: { width: number; height: number }, opening: { width: number; height: number }): boolean {
   if (![product.width, product.height, opening.width, opening.height].every(positiveFinite)) return false;

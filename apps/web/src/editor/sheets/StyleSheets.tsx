@@ -25,7 +25,8 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
-import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { useUpdateRoom } from '../../rooms/rooms.api';
+import { toOpeningInput, toStructureOpeningInput } from '../openingInput';
 import { resolveLights } from '../three/fixtureLights';
 import { OpeningProductPicker } from './OpeningProductPicker';
 import {
@@ -401,32 +402,6 @@ const sizeDraftOf = (o: Pick<AnyOpening, 'width' | 'height' | 'sillHeight'>): Si
   height: cm(o.height),
   sillHeight: cm(o.sillHeight),
 });
-
-function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
-  return {
-    id: o.id,
-    structureId: o.structureId,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
-
-function toOpeningInput(o: RoomOpening): OpeningInput {
-  return {
-    id: o.id,
-    wallIndex: o.wallIndex,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
 
 const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
 

@@ -33,6 +33,13 @@ export type CandidateContext = {
    * skips them, for a query whose empty diagnostics the caller never reads (the colour query without roomType).
    */
   diagnostics?: 'FULL' | 'NONE';
+  /**
+   * AI-07 E6f: `TOLERANCE` (default) keeps only door/window products within `OPENING_PRODUCT_TOLERANCE` of the opening;
+   * `ANY_SIZE` replaces that check with the suggestion caps (`withinResizeCaps`; type, room fit, asset and price rules unchanged),
+   * reads every page (bounded) and returns the frames nearest to the opening first, for the nearest-size suggestion of an opening
+   * slot that came back `NO_FIT`. Never used to fill a slot.
+   */
+  openingFit?: 'TOLERANCE' | 'ANY_SIZE';
 };
 
 export type CompactCommon = {
