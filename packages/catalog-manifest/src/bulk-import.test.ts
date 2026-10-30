@@ -541,6 +541,17 @@ describe('stage and export index are bound into the plan (05f3-2, spec 4.1)', ()
     );
   });
 
+  it('the canonical stage encoding is stableJson content in a compact form (same value, same key order)', () => {
+    const compact = serializeBulkStage(bound.stage);
+    expect(JSON.parse(compact)).toEqual(JSON.parse(stableJson(bound.stage)));
+    expect(compact.endsWith('\n')).toBe(true);
+    expect(compact.trimEnd()).not.toContain('\n');
+    expect(compact.length).toBeLessThan(stableJson(bound.stage).length);
+    expect(Object.keys(JSON.parse(compact).records)).toEqual(
+      Object.keys(JSON.parse(stableJson(bound.stage)).records),
+    );
+  });
+
   it('bindBulkStage accepts only the canonical bytes of a stage that covers the anchors', () => {
     const bytes = serializeBulkStage(bound.stage);
     const ok = bindBulkStage(bytes, bound.exportIndexSha256, v);

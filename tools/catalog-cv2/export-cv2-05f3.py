@@ -179,12 +179,15 @@ def collect_anchors(manifests, anchor_ids):
             need(isinstance(images, list), 'images_missing')
             kept, shas = [], set()
             for image in images:
-                need(isinstance(image, dict) and image.get('role') in IMAGE_ROLES, 'image_role')
+                need(isinstance(image, dict), 'image_role')
                 image_sha = pin(image.get('sha256'), 'record_sha256_shape')
                 if image_sha in shas or len(kept) >= MAX_IMAGES:
                     continue
                 shas.add(image_sha)
                 kept.append(image)
+            # Same rule as `selectBulkImages` of the importer: only the KEPT images are looked at (a dropped duplicate or fifth image is never exported).
+            for image in kept:
+                need(image.get('role') in IMAGE_ROLES, 'image_role')
             need(len(kept) >= 2, 'image_set_insufficient')
             for image in kept:
                 add(image, 'image', record_id, image['role'])

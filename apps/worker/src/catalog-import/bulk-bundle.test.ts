@@ -1,10 +1,21 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bulkAnchorListBytes } from '@keyif/catalog-manifest/bulk-import';
 import { sha256 } from '@keyif/catalog-manifest';
-import { FILE_CAP, INDEX_CAP, MEMBER_CAP, TOTAL_CAP, readMember } from './bundle.js';
+import { FILE_CAP, INDEX_CAP, MEMBER_CAP, TOTAL_CAP, openBundle, readMember } from './bundle.js';
+import { loadBulkStage, runBulkStage } from './bulk-stage.js';
 import {
   BULK_INDEX_NAME,
   openBulkBundle,
@@ -304,6 +315,22 @@ describe('bulk shard reader (spec 5.2, 7.2)', () => {
     expect(await code(seedLike.open)).toBe('bundle_index_invalid');
   });
 
+  it('refuses a member count the index does not agree with (bundle_shard_members_mismatch)', async () => {
+    const lying = await opened({
+      index: (index) => {
+        (index.shards as { members: number }[])[0]!.members += 1;
+      },
+    });
+    expect(await code(lying.open)).toBe('bundle_shard_members_mismatch');
+  });
+
+  it('a shard is not a seed bundle: openBundle refuses its index schema', async () => {
+    const { path } = await opened();
+    expect(await code(() => openBundle(join(path, 'bulk-export-000.tar')))).toBe(
+      'bundle_index_invalid',
+    );
+  });
+
   it('parses the per-shard sidecar strictly', () => {
     const h = sha256('x');
     expect(parseShardSidecar('bulk-export-007.tar', `${h}  bulk-export-007.tar\n`)).toBe(h);
@@ -333,5 +360,102 @@ describe('bulk shard reader (spec 5.2, 7.2)', () => {
     writeFileSync(tarPath, bytes);
     expect(await code(() => readMember(shard, hash))).toBe('bundle_hash_mismatch');
     expect(readdirSync(path).length).toBeGreaterThan(s.shardCount);
+  });
+});
+
+describe('compatibility with tools/catalog-cv2/export-cv2-05f3.py (the real writer)', () => {
+  it('reads the shards the Python export tool writes, verifies them and stages them', async () => {
+    const home = mkdtempSync(join(realpathSync(tmpdir()), 'cv2-05f3-export-'));
+    try {
+      const roots: Record<string, string> = {};
+      for (const alias of ['catalog', 'abo', 'fixtures', 'sam']) {
+        roots[alias] = join(home, alias);
+        mkdirSync(roots[alias], { recursive: true });
+      }
+      // The assets of the scenario written where the tool expects them, and manifests that cite them by `a09/<alias>/<path>`.
+      const place = (alias: string, rel: string, sha256Hex: string) => {
+        const target = join(roots[alias]!, ...rel.split('/'));
+        mkdirSync(join(target, '..'), { recursive: true });
+        writeFileSync(target, s.files.get(sha256Hex)!);
+        return `a09/${alias}/${rel}`;
+      };
+      const records = s.verified.anchors.map((a) => {
+        const id = a.record.modelId;
+        const ref = (alias: string, rel: string, facts: { sha256: string; bytes: number }) => ({
+          path: place(alias, rel, facts.sha256),
+          sha256: facts.sha256,
+          bytes: facts.bytes,
+        });
+        return {
+          source: 'abo',
+          modelId: id,
+          primary: ref('catalog', `${id}/primary.glb`, a.record.primary!),
+          mobile: ref('catalog', `${id}/mobile.glb`, a.record.mobile as never),
+          images: a.images.map((image, k) => ({
+            ...ref('abo', `img/${id}-${k}.jpg`, image),
+            role: image.role,
+          })),
+        };
+      });
+      const run = join(home, 'run');
+      mkdirSync(join(run, 'dry-run'), { recursive: true });
+      const manifests = Buffer.from(JSON.stringify([{ records }]));
+      const report = Buffer.from(
+        JSON.stringify({
+          gate: {
+            seedAdmissible: true,
+            records: s.verified.anchors.map((a) => ({
+              id: `abo:${a.record.modelId}`,
+              admitted: true,
+            })),
+          },
+          adapter: { bulk: { policySha256: sha(Buffer.from('policy')) } },
+        }),
+      );
+      const anchors = Buffer.from(bulkAnchorListBytes(s.verified));
+      writeFileSync(join(run, 'dry-run', 'manifests.json'), manifests);
+      writeFileSync(join(run, 'dry-run', 'report.json'), report);
+      writeFileSync(join(run, 'anchors.json'), anchors);
+      const out = join(home, 'export');
+      const tool = new URL('../../../../tools/catalog-cv2/export-cv2-05f3.py', import.meta.url)
+        .pathname;
+      const python = `
+import importlib.util, json, pathlib
+spec = importlib.util.spec_from_file_location('exp', ${JSON.stringify(tool)})
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+roots = {k: pathlib.Path(v) for k, v in ${JSON.stringify(roots)}.items()}
+print(json.dumps(mod.export(${JSON.stringify(run)}, ${JSON.stringify(sha(manifests))}, ${JSON.stringify(sha(report))}, ${JSON.stringify(sha(anchors))}, ${JSON.stringify(out)}, roots, max_shard_members=6)))
+`;
+      const result = spawnSync('python3', ['-I', '-B', '-c', python], { encoding: 'utf8' });
+      expect(result.status, result.stderr).toBe(0);
+      const summary = JSON.parse(result.stdout.trim());
+      expect(summary).toMatchObject({ anchors: s.verified.anchors.length, files: s.hashes.length });
+      expect(summary.shards).toBeGreaterThanOrEqual(3);
+
+      const bundle = await openBulkBundle(out);
+      expect(bundle.indexSha256).toBe(summary.index_sha256);
+      expect(bundle.shards).toHaveLength(summary.shards);
+      // the files of the tool are the files of the scenario, byte for byte
+      expect([...bundle.where.keys()].sort()).toEqual(s.hashes);
+      for (const hash of s.hashes)
+        expect((await readBulkMember(bundle, hash)).equals(s.files.get(hash)!)).toBe(true);
+      // the importer's side of the same facts: hashes of the files the tool read
+      const verified = {
+        ...s.verified,
+        hashes: { ...s.verified.hashes, manifests: sha(manifests), report: sha(report) },
+      };
+      const checked = verifyBulkBundle(bundle, verified);
+      expect(checked.files).toBe(s.hashes.length);
+      expect(Object.values(checked.imageFormats).every((f) => f === 'jpeg')).toBe(true);
+      // and the stage runs on it, across the tool's shards
+      const stageDir = join(home, 'stage');
+      const bound = await runBulkStage({ bundle, verified, outDir: stageDir });
+      expect(bound.exportIndexSha256).toBe(summary.index_sha256);
+      expect((await loadBulkStage(stageDir, verified, bundle.indexSha256)).sha256).toBe(
+        bound.sha256,
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

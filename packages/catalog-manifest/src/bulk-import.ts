@@ -928,6 +928,9 @@ export function bulkAnchorListBytes(verified: Pick<VerifiedBulkImport, 'anchors'
   return `${JSON.stringify({ modelIds, schema: BULK_ANCHORS_SCHEMA })}\n`;
 }
 
+// Same key order and content as `stableJson`, but compact: `stableJson` indents by two and puts every array element on its own line, which would make
+// the height maps of ~4,300 anchors (2 x 256 numbers each) about 2.5 times larger; the bytes are therefore NOT identical and `stableJson` is not used here.
+// A test pins that the two encodings parse to the same value.
 const compactJson = (value: unknown): string => {
   const sort = (v: unknown): unknown =>
     Array.isArray(v)

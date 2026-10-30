@@ -238,6 +238,35 @@ class ExportTests(unittest.TestCase):
         self.write_inputs()
         self.assert_refused('image_set_insufficient')
 
+    def test_image_role_is_checked_on_kept_images_only(self):
+        # the fifth image of A is dropped (only four distinct are kept): its role is never looked at
+        self.records[0]['images'][5]['role'] = 'not-a-role'
+        self.write_inputs()
+        self.assertEqual(self.go(out=self.base / 'ok')['anchors'], 3)
+        # a kept image with an unknown role is refused
+        self.records[0]['images'][0]['role'] = 'not-a-role'
+        self.write_inputs()
+        self.assert_refused('image_role')
+
+    def test_pack_shards_boundaries_with_the_real_constants(self):
+        cap_bytes = e.TOTAL_CAP - e.SHARD_INDEX_RESERVE
+        # 40,000 one-byte files: a shard holds index.json plus 19,999 files (20,000 members)
+        many = {'%064x' % i: dict(bytes=1) for i in range(40000)}
+        sizes = [len(shard) for shard in e.pack_shards(many, cap_bytes, e.SHARD_MEMBER_CAP)]
+        self.assertEqual(sizes, [19999, 19999, 2])
+        exact = {'%064x' % i: dict(bytes=1) for i in range(19999)}
+        self.assertEqual([len(s) for s in e.pack_shards(exact, cap_bytes, e.SHARD_MEMBER_CAP)], [19999])
+        # sizes: 31 files of 64 MiB fit under 2 GiB - 8 MiB (31.875 files), the 32nd opens a new shard
+        big = {'%064x' % i: dict(bytes=e.FILE_CAP) for i in range(32)}
+        self.assertEqual([len(s) for s in e.pack_shards(big, cap_bytes, e.SHARD_MEMBER_CAP)], [31, 1])
+        # exactly the cap fits one shard, one byte more splits at that file
+        at_cap = {'%064x' % 0: dict(bytes=cap_bytes - 5), '%064x' % 1: dict(bytes=5)}
+        self.assertEqual([len(s) for s in e.pack_shards(at_cap, cap_bytes, e.SHARD_MEMBER_CAP)], [2])
+        over = {'%064x' % 0: dict(bytes=cap_bytes - 5), '%064x' % 1: dict(bytes=6)}
+        self.assertEqual([len(s) for s in e.pack_shards(over, cap_bytes, e.SHARD_MEMBER_CAP)], [1, 1])
+        # the reader's caps are the exporter's: member data <= TOTAL_CAP together with an index of at most the reserve
+        self.assertEqual((e.TOTAL_CAP, e.SHARD_INDEX_RESERVE, e.SHARD_MEMBER_CAP), (2 * 1024 ** 3, 8 * 1024 ** 2, 20000))
+
     def test_duplicate_json_key_refused(self):
         self.manifests_raw = b'[{"records":[],"records":[]}]'
         (self.run / 'dry-run' / 'manifests.json').write_bytes(self.manifests_raw)
