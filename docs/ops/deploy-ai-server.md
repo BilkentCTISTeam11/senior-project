@@ -106,6 +106,14 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
+**Scene capabilities and wall ids (CV3-01a, from this release on)**: deploy the API before the web
+app, always (one `deploy.sh` run builds both from the same commit). Once any design uses a scene
+capability key (`custom-furniture-v1`: kitchen runs, configured modules) or any room has wall ids
+(`walls`), never roll back below CV3-01a: an older API strips the unknown scene fields and the room
+`walls` on its next write, and a later re-deploy would mint new wall ids that detach every run and
+reference. `CUSTOM_FURNITURE_ENABLED` stays `false` until the owner enables it; turning it off
+again is safe (unchanged stored content stays saveable).
+
 ## 4. First data on a fresh server
 
 A deploy only runs migrations. They create the categories, placement rules and policies, but **no plan definitions**: until
