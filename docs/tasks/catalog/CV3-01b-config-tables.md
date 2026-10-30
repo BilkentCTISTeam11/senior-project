@@ -1,7 +1,7 @@
 # CV3-01b — Configurable templates: tables, platform line owner, admin API, save-path checks, configured cost lines
 
-ClickUp: `z8tj1hrvfc` (parent `z8tj1hrvfa`). Status: spec rev 2.1, 2026-10-30 (rev 2.1 records the accepted 01b-1
-implementation deviations and review decisions, §13). Rev 1 had an independent architect
+ClickUp: `z8tj1hrvfc` (parent `z8tj1hrvfa`). Status: spec rev 2.2, 2026-10-30 (rev 2.2 records the accepted 01b-2
+implementation deviations and the decisions on its code and API/security reviews, §14; rev 2.1 the 01b-1 ones, §13). Rev 1 had an independent architect
 review ([CV3-01b-architect-review.md](CV3-01b-architect-review.md), APPROVE WITH CHANGES, F1–F11); all findings
 are accepted and applied (§12).
 Plan: [CV3-00](CV3-00-custom-furniture-plan.md) §4.1, §5.1, §5.2, D8 (Q8), D9. Builds on
@@ -89,6 +89,10 @@ New or changed configs may use only non-hidden options; unchanged items keep hid
 - Favourites: adding a platform product is refused in 01b as not found (`404 NOT_FOUND`, the existing `APPROVED`
   predicate; no distinct code, so no existence oracle); an existing favourite is not listed. 05a chooses the code when
   it opens favourites behind the flag (rev 2.1, review S8).
+- Vendor block (rev 2.2, 01b-2 review S6): the batch and the public share keep `vendor {id, slug, companyName}` for
+  platform products. The id and slug are fixed reserved values, and every surface keyed on them refuses or 404s. The
+  web never links them: cost groups and lines exclude template products (a web test pins it). 03/05a add an explicit
+  marker (e.g. `vendor.platform: true`) when a product panel or palette first shows template products.
 
 ### 3.4 Category leaf
 `mutfak-modulu` under `mutfak`, guarded additive migration, created **HIDDEN** (shown from 05a). Placement rule:
@@ -115,23 +119,41 @@ authored content is published as moderated at write time (staff-authored). Every
 Regenerate OpenAPI and the client with the repo scripts.
 
 ## 5. Reads (01b-2)
-- `GET /config-templates/revisions?pairs=productId:rev,…` — **flag-independent**, authenticated, immutable
-  responses (`Cache-Control: private, max-age=31536000, immutable`), ≤ 100 pairs; returns payloads for templates
-  whose line is not deleted. Used by the editor for stored designs and by the share view.
+- `GET /config-templates/revisions?pairs=productId:rev,…` — **flag-independent**, authenticated, ≤ 100 pairs with
+  `rev` ≤ 999 999 999; returns the found pairs, never those of a DRAFT line. `Cache-Control: private,
+  max-age=31536000, immutable` only when at least one pair was asked and all were found, otherwise `private,
+  no-store` (rev 2.2). `pairs` is optional (missing or empty → `[]`); a repeated or non-string `pairs` is 400
+  `PAIRS_INVALID` (rev 2.2; the same for `/products/batch` `ids`, 400 `IDS_INVALID`). Used by the editor.
 - `GET /config-lines/:id/options` — flag-independent option catalogue (incl. hidden, flagged) for rendering stored
-  designs.
-- `GET /products/batch` adds only the small mutable `configTemplate {lineId, lineStatus, moduleType, currentRev}`;
-  `available` is true for platform products of ACTIVE lines.
+  designs; 404 for a DRAFT or unknown line.
+- `GET /products/batch` adds only the small mutable `configTemplate {lineId, lineStatus, moduleType, currentRev}` and
+  `categoryId`; `available` is true for platform products of ACTIVE lines. Rev 2.2 (review S5): a template of a
+  DRAFT line has `configTemplate: null` (its line id and revision are not served).
 - `GET /config-lines/:slug` (palette) — flag on only, ACTIVE lines, non-hidden options, templates with current
   revisions (used from 05a).
-- Public share responses include the revisions and option catalogue the shared scene needs.
+- Public share responses include what the read-only shared scene needs (rev 2.2, review S4): only the revisions the
+  shown items pin, and per line its non-hidden options plus the hidden ones the shown configs use; plus
+  `features {customFurniture}` (review C2), so the share lists configured modules only while the flag is on.
 
 ## 6. Engine and save/check (01b-2, except §6.2 in 01b-1)
 ### 6.1 Engine template catalogue
-`TemplateCatalog = Map<productId, {lineId, lineStatus, moduleType, currentRev, revisions: Map<rev, payload>,
-lineOptions}>` is a new input to `validateScene`, `summarizeCost` and `customFurnitureBaselineOf` (web and API pass
-the same structure; the web builds it from §5 reads). `resolveConfig` gets the allowed finishes from
-`lineOptions` filtered by `finishKinds` and by hidden-ness (new/changed vs unchanged).
+`TemplateCatalog = Map<productId, {lineId, lineStatus, moduleType, currentRev, available, revisions: Map<rev,
+payload>, lineOptions}>` is a new input to `validateScene`, `summarizeCost` and `customFurnitureBaselineOf` (web and API
+pass the same structure, both built by the engine's `templateCatalogOf`; the web builds it from §5 reads).
+`resolveConfig` gets the allowed finishes from `lineOptions` filtered by `finishKinds` and by hidden-ness
+(new/changed vs unchanged).
+Rev 2.2:
+- `available` (01b-2 deviation 1) is the product's placeability by the §3.3 rule (`placeable`, the batch `available`).
+  A template whose line is not ACTIVE is never placeable, whoever owns the line (review S7).
+- `customFurnitureBaselineOf(stored, templates: TemplateCatalog | null)`: the catalogue argument is required.
+  Structural callers pass `null` on purpose and the template rules are then not run. The editor always runs them,
+  with an empty catalogue when a design has none (review C3).
+- DRAFT lines contribute no revisions and no options (review C6). The server leaves DRAFT templates out of its
+  catalogue, as the batch does (S5).
+- The editor tolerates failed revisions or options reads. The catalogue then lacks them, kept modules only warn,
+  new ones block, and the server re-checks every save (review C4).
+- **05a (review C8):** the editor catalogue is built at load; `addProducts` must refresh it for template products
+  added in-session (palette), otherwise the editor flags them `CONFIG_TEMPLATE_UNKNOWN` while the server accepts them.
 
 ### 6.2 `CONFIG_REQUIRED` (01b-1)
 A template product placed without `config` → 422 `CONFIG_REQUIRED` for new/changed items; `changedCustomFurniture`
@@ -145,6 +167,18 @@ revisions + line options) → `CONFIG_*` checks for new/changed configured items
 hidden options or now-hidden lines → WARNING `CONFIG_REVISION_RETIRED` (C1).
 **Visibility:** a template product that is INACTIVE or whose line is HIDDEN blocks new/changed placements
 (`CONFIG_LINE_UNAVAILABLE`) and warns for unchanged ones (explicit, since `catalogFor` builds dims regardless).
+Rev 2.2:
+- **DRAFT lines (review S5):** a template of a DRAFT line is unknown to both sides, so `CONFIG_TEMPLATE_UNKNOWN`
+  (and `RUN_MODULE_NOT_TEMPLATE` in a run). `CONFIG_LINE_UNAVAILABLE` covers HIDDEN lines and unplaceable products.
+- **Unchanged = same CV3 identity** (01b-2 deviation 5): id, product, variant, config, run and slot. A copy of a stored
+  broken item blocks, and a slot downgrade needs guest and host unchanged. Consequence: changing only `variantId` of a
+  stored module on a retired revision turns its warning into a BLOCK (it must be reconfigured to the current revision).
+- **422 details:** every code carries `itemIds`; STALE adds `itemId` and `currentRev`, INVALID adds `itemId` and
+  `reasons [{field, reason}]`. They are built from the refused issue itself, never from another item sharing its id
+  (C5/S9).
+- **Revision query:** the server reads exactly the `(productId, rev)` pairs it uses (S3).
+- **`config.templateRev` bound:** at most 999 999 999 in the schema, so an oversized value is 400 `SCENE_INVALID`,
+  never a database error (S1).
 
 ### 6.4 §9 restrictions (`validateScene` BLOCKs with the unchanged downgrade)
 `RUN_MODULE_NOT_TEMPLATE`; `SLOT_KEY_UNKNOWN` (key not in the host's pinned revision); `SLOT_GUEST_NOT_ACCEPTED`
@@ -154,7 +188,10 @@ hidden options or now-hidden lines → WARNING `CONFIG_REVISION_RETIRED` (C1).
 Built only from the catalogue snapshot: `[{itemId, productId, name, lineId, moduleType, width, height, depth,
 templateRev, runId?}]`, no price, no vendor. Totals, vendor subtotals, `withInquiryFlags` and inquiry snapshots are
 unchanged and never carry `configuredLines` (test). `itemCount` keeps `items.length` (decision). The web cost panel
-lists them as "Ölçüye özel (fiyat teklifle)" when the flag is on.
+lists them as "Ölçüye özel (fiyat teklifle)" when the flag is on; its "no products placed" text shows only when
+there are neither vendor groups nor configured lines (rev 2.2, review C1). The reserved `mutfak-modulu` leaf marks a
+template product for the web cost even when the batch serves `configTemplate: null` (DRAFT line), so it is never
+priced under the platform owner.
 
 ## 8. Files (expected)
 Prisma schema, two migrations, rollback script, migration-chain fixtures; new `apps/api/src/config-lines/` (admin and
@@ -222,3 +259,27 @@ Reviews: [CV3-01b-1-code-review.md](CV3-01b-1-code-review.md) (C1–C10), [CV3-0
 | Favourites (S8) | §3.3 above. |
 | Request bodies | A JSON body nested deeper than 64 levels is 400 `PAYLOAD_TOO_DEEP` on every route (`configureBodyParsers`). |
 
+## 14. Rev 2.2 — accepted 01b-2 deviations and review decisions (2026-10-30)
+Reviews: [CV3-01b-2-code-review.md](CV3-01b-2-code-review.md) (C1–C8), [CV3-01b-2-api-security-review.md](CV3-01b-2-api-security-review.md) (S1–S9), both APPROVE WITH CHANGES.
+| Item | Decision as implemented |
+|---|---|
+| Deviation 1 (`available` on the catalogue entry) | Accepted; in the §6.1 type. |
+| Deviation 2 (DRAFT never served) | Accepted; extended by S5 (batch `configTemplate: null`) and C6. |
+| Deviation 3 (immutable only when complete) | Accepted; empty questions `no-store` too (S8). |
+| Deviation 5 (unchanged = same CV3 identity) | Accepted; variant-only consequence recorded in §6.3. |
+| Deviation 6 (rules skipped without a catalogue) | Accepted with C3: required `TemplateCatalog \| null`; the editor always runs the rules; `cancelDrag` validates through the editor entry. |
+| Deviation 8 (`itemCount`) | Accepted: the design column stays `items.length`; `CostSummary.itemCount` stays the priced-line count. |
+| S1 (MAJOR) | `templateRev ≤ 999 999 999` in the schema; `templateRevisionPairs` drops anything outside 1..999 999 999. |
+| S2 | Repeated or non-string `pairs` → 400 `PAIRS_INVALID`; `/products/batch` `ids` → 400 `IDS_INVALID`. |
+| S3 | Exact-pair revision query in `catalogFor`. |
+| S4 | Share: pinned revisions only; non-hidden options plus the hidden ones its configs use. |
+| S5 | Batch `configTemplate: null` for a DRAFT line; DRAFT templates are `CONFIG_TEMPLATE_UNKNOWN` on both sides. |
+| S6 | Vendor block kept (§3.3); web test: no store or product link for a platform product. |
+| S7 | `placeable` refuses a template whose line is not ACTIVE before the vendor check. |
+| S8 | `pairs` optional in OpenAPI; empty → `[]` with `no-store`. |
+| C1 | Cost panel empty text only without vendor groups and configured lines. |
+| C2 | `PublicShareResponse.features`; the share page passes it to the store. |
+| C4 | Revisions/options reads settled individually; the design always opens. |
+| C5/S9 | 422 details from the refused issue (`configReasonsOf`). |
+| C7 | The web asks no DRAFT pairs. |
+| C8 | 05a note in §6.1 (refresh the catalogue in `addProducts`). |
