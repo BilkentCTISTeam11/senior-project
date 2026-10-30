@@ -24,6 +24,74 @@ private struct MultiRoomProbeRoom {
   let index: Int
   let rescanOf: Int?
   let room: CapturedRoom?
+  var walls: [RoomWallSnapshot] = []
+  var hidden: [String: [Double]] = [:]
+}
+
+/// P3-1b H3 probe result: top-level Codable key names and whitelisted 16-number transforms only.
+private struct MultiRoomHiddenPose: Sendable {
+  let keys: [String]
+  let transforms: [String: [Double]]
+  static let empty = MultiRoomHiddenPose(keys: [], transforms: [:])
+}
+
+private struct MultiRoomBuiltRoom: Sendable {
+  let room: CapturedRoom
+  let hidden: MultiRoomHiddenPose
+}
+
+/// The live room's walls for the current room only (numbers). `begin` opens a room, `freeze` closes it; updates
+/// outside an open room (a late didUpdate of the previous run) are ignored.
+private final class MultiRoomLiveWalls: @unchecked Sendable {
+  private let lock = NSLock()
+  private var open = false
+  private var walls: [RoomWallSnapshot]?
+  private(set) var updates = 0
+  func begin() { lock.lock(); defer { lock.unlock() }; open = true; walls = nil; updates = 0 }
+  func offer(_ value: [RoomWallSnapshot]) {
+    lock.lock(); defer { lock.unlock() }
+    guard open else { return }
+    walls = value; updates += 1
+  }
+  func freeze() -> (walls: [RoomWallSnapshot]?, updates: Int) {
+    lock.lock(); defer { lock.unlock() }
+    open = false
+    return (walls, updates)
+  }
+}
+
+/// Weak, Sendable reference to the host for the detector queue's completions (read only on the main actor).
+private final class MultiRoomWeakHost: @unchecked Sendable {
+  weak var host: MultiRoomProbeHost?
+  init(_ host: MultiRoomProbeHost) { self.host = host }
+}
+
+/// One numbers-only read of the current camera (the frame reference ends with the autoreleasepool).
+private struct MultiRoomCameraRead {
+  let matrix: [Double]
+  let timestamp: Double
+  let normal: Bool
+  let tracking: String
+  let anchors: Int
+}
+
+/// Per-room frame evidence (§4.2), reset in startRoom.
+private struct MultiRoomFrameState {
+  var generation = 0
+  var preRun: ProbePose?
+  var preRunJSON: Any = NSNull()
+  var postStart: ProbePose?
+  var postStartJSON: Any = NSNull()
+  var postStart1sJSON: Any = NSNull()
+  var atFinishJSON: Any = NSNull()
+  var startUptime: Double?
+  var sameARSession: Any = NSNull()
+  var arConfiguration: Any = NSNull()
+  var anchorsPreRun: Any = NSNull()
+  var anchorsPostStart: Any = NSNull()
+  var camera: [ProbeVector] = []
+  var liveWalls: [RoomWallSnapshot]?
+  var liveUpdates = 0
 }
 
 private final class MultiRoomBackgroundTask {
@@ -63,7 +131,8 @@ private struct MultiRoomScaleRow: Sendable {
 @MainActor
 final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
   private enum Phase: String { case ready, scanning, stopping, building, between, finishing, ended, scaling, closed }
-  static let roomNames = ["salon", "kitchen", "bedroom", "bathroom", "corridor", "stairs", "other"]
+  static let roomNames = ["salon", "kitchen", "bedroom", "bathroom", "corridor", "stairs", "balcony", "storage", "garden",
+                          "other"]
 
   private var phase: Phase = .ready
   private let labels: [String: String]
@@ -100,6 +169,22 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
   private let sceneActivation = RoomCaptureSceneActivation()
   private var previousIdleTimerDisabled: Bool?
 
+  // P3-1b frame diagnosis and optional detector (docs/tasks/mobile/P3-1b-probe-fixes.md §4, §7).
+  private var frame = MultiRoomFrameState()
+  private var frameVerdicts: [Int: String] = [:]
+  private var sharedFrame = false
+  private nonisolated let liveWalls = MultiRoomLiveWalls()
+  /// Never closed (close() is terminal); between rooms it still holds the previous room, which only the detector reads.
+  private nonisolated let liveRoom = LiveRoomMailbox()
+  private nonisolated let detectorMode: RoomDetectorMode
+  private let frameTap = RoomFrameTap()
+  private var detector: RoomDetector?
+  private var detectorStatsRequested = Set<Int>()
+  private var pendingDetectorStats: [Int: [String: Any]] = [:]
+  private var detectorInfo: [String: Any] = [:]
+  private var detectorStopFallback: DispatchWorkItem?
+  private let detectorLabel = UILabel()
+
   private let statusLabel = UILabel()
   private let finishHomeButton = UIButton(type: .system)
   private let finishRoomButton = UIButton(type: .system)
@@ -110,9 +195,11 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
   private var chipButtons: [String: UIButton] = [:]
   private let chips = UIStackView()
 
-  init(labels: [String: String], presentFallback: Bool, completion: @escaping (MultiRoomProbeOutcome) -> Void) {
+  init(labels: [String: String], presentFallback: Bool, detectorMode: RoomDetectorMode = .off,
+       detectorClasses: [RoomDetectorClass]? = nil, completion: @escaping (MultiRoomProbeOutcome) -> Void) {
     self.labels = labels
     self.presentFallback = presentFallback
+    self.detectorMode = detectorMode
     self.completion = completion
     captureView = RoomCaptureView(frame: .zero, arSession: arSession)
     var system = utsname()
@@ -123,6 +210,18 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     document = MultiRoomRunDocument(device: machine, osVersion: UIDevice.current.systemVersion,
       startedAt: Self.iso(Date()), mode: presentFallback ? "presentFallback" : "roomBuilder")
     super.init(nibName: nil, bundle: nil)
+    // Detector (thermal/memory/battery measurement only): one consumer for the whole session, registered before
+    // the tap ever starts. With .off nothing is registered and the tap never runs.
+    if detectorMode != .off {
+      let consumer = RoomDetector(mode: detectorMode, classes: detectorClasses, room: liveRoom)
+      detector = consumer
+      frameTap.register(consumer)
+      consumer.deliver = { [weak self] result in
+        DispatchQueue.main.async { [weak self] in
+          MainActor.assumeIsolated { self?.detectorDelivered(frames: result.frames, p95: result.p95, count: result.count, status: result.status) }
+        }
+      }
+    }
   }
 
   required init?(coder: NSCoder) { return nil }
@@ -178,7 +277,11 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     actions.axis = .horizontal; actions.spacing = 12; actions.distribution = .fillEqually
     statusLabel.numberOfLines = 0
     statusLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15), maximumPointSize: 24)
-    let bottom = UIStackView(arrangedSubviews: [chipScroll, actions, statusLabel])
+    detectorLabel.numberOfLines = 0
+    detectorLabel.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 12), maximumPointSize: 20)
+    detectorLabel.textColor = .secondaryLabel
+    detectorLabel.isHidden = detector == nil
+    let bottom = UIStackView(arrangedSubviews: [chipScroll, actions, statusLabel, detectorLabel])
     bottom.axis = .vertical; bottom.spacing = 8
     for stack in [top, bottom] {
       stack.translatesAutoresizingMaskIntoConstraints = false
@@ -297,6 +400,10 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     }
     previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
     UIApplication.shared.isIdleTimerDisabled = true
+    if let detector {
+      document.detector = ["mode": detectorMode.rawValue, "status": NSNull()]
+      detector.start() // Loads the model once for the whole session.
+    }
     let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.sample() }
     }
@@ -345,28 +452,59 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     case .critical: thermal = "critical"
     @unknown default: thermal = "critical"
     }
-    // Read only the tracking state; the frame reference is released at the end of the pool.
-    let tracking: String = autoreleasepool {
-      guard let state = arSession.currentFrame?.camera.trackingState else { return "none" }
-      switch state {
-      case .normal: return "normal"
-      case .notAvailable: return "notAvailable"
-      case .limited(let reason):
-        switch reason {
-        case .initializing: return "limited.initializing"
-        case .excessiveMotion: return "limited.excessiveMotion"
-        case .insufficientFeatures: return "limited.insufficientFeatures"
-        case .relocalizing: return "limited.relocalizing"
-        @unknown default: return "limited.unknown"
-        }
-      }
-    }
+    // Numbers only: tracking state and camera pose; the frame reference is released at the end of the pool.
+    let read = readCamera()
+    let pose = read.flatMap { ProbePose(matrix: $0.matrix) }
     accumulator.add(t: t, room: currentRoomIndex, phase: phase.rawValue, thermal: thermal,
-                    footprint: Self.physFootprint(), available: UInt64(os_proc_available_memory()), tracking: tracking)
+                    footprint: Self.physFootprint(), available: UInt64(os_proc_available_memory()), tracking: read?.tracking ?? "none",
+                    camera: pose?.position, yawDegrees: pose?.yawDegrees)
+    // This room's camera positions in the ARKit world, after didStartWith, normal tracking only (§4.2 item 6).
+    if phase == .scanning, let start = frame.startUptime, let read, read.normal, read.timestamp > start, let pose {
+      frame.camera.append(pose.position)
+    }
     if phase == .scanning,
       accumulator.notAvailableSeconds(at: t, notBefore: (scanStartedAt ?? runStart) - runStart) >= 5 {
       requestEnd("trackingFailure")
     }
+  }
+
+  private static func trackingCode(_ state: ARCamera.TrackingState) -> String {
+    switch state {
+    case .normal: return "normal"
+    case .notAvailable: return "notAvailable"
+    case .limited(let reason):
+      switch reason {
+      case .initializing: return "limited.initializing"
+      case .excessiveMotion: return "limited.excessiveMotion"
+      case .insufficientFeatures: return "limited.insufficientFeatures"
+      case .relocalizing: return "limited.relocalizing"
+      @unknown default: return "limited.unknown"
+      }
+    }
+  }
+
+  /// Reads RoomPlan's current ARSession (which may differ from the injected one; see sameARSession).
+  private func readCamera() -> MultiRoomCameraRead? {
+    autoreleasepool {
+      guard let current = captureView.captureSession?.arSession.currentFrame else { return nil }
+      let t = current.camera.transform
+      let matrix = [t.columns.0, t.columns.1, t.columns.2, t.columns.3].flatMap {
+        [Double($0.x), Double($0.y), Double($0.z), Double($0.w)]
+      }
+      let state = current.camera.trackingState
+      let normal: Bool
+      if case .normal = state { normal = true } else { normal = false }
+      return MultiRoomCameraRead(matrix: matrix, timestamp: current.timestamp, normal: normal,
+                                 tracking: Self.trackingCode(state), anchors: current.anchors.count)
+    }
+  }
+
+  private func poseJSON(_ read: MultiRoomCameraRead?, stale: Bool = false) -> Any {
+    guard let read else { return NSNull() }
+    var extra: [String: Any] = ["t": probeNumber(CACurrentMediaTime() - runStart, scale: 100),
+                                "frameTimestamp": probeNumber(read.timestamp, scale: 1000), "tracking": read.tracking]
+    if stale { extra["stale"] = true }
+    return probePoseJSON(read.matrix, extra: extra) ?? NSNull()
   }
 
   private static func physFootprint() -> UInt64? {
@@ -387,6 +525,16 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     currentRescanOf = rescanOf
     selectedName = rescanOf.flatMap { (document.rooms[$0]["name"] as? String) }
     scanStartedAt = CACurrentMediaTime(); scanEndedAt = nil; didStartAt = nil
+    // §4.2: fresh frame evidence; preRun is read immediately before run (nil for room 0: no session yet).
+    let generation = frame.generation + 1
+    frame = MultiRoomFrameState()
+    frame.generation = generation
+    if !document.rooms.isEmpty, let read = readCamera() {
+      frame.preRun = ProbePose(matrix: read.matrix)
+      frame.preRunJSON = poseJSON(read)
+      frame.anchorsPreRun = read.anchors
+    }
+    liveWalls.begin()
     captureRunning = true
     captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
     if !gateRecorded && !document.rooms.isEmpty {
@@ -412,6 +560,10 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     phase = .stopping
     status("processing")
     updateControls()
+    frame.atFinishJSON = poseJSON(readCamera())
+    let live = liveWalls.freeze()
+    frame.liveWalls = live.walls; frame.liveUpdates = live.updates
+    stopDetectorTap(statsFor: document.rooms.count)
     // Keep the ARSession running so the next room shares the same world frame.
     captureView.captureSession.stop(pauseARSession: false)
   }
@@ -430,9 +582,11 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
 
   nonisolated func captureSession(_ session: RoomCaptureSession, didStartWith configuration: RoomCaptureSession.Configuration) {
     let now = CACurrentMediaTime()
+    let uptime = ProcessInfo.processInfo.systemUptime
     DispatchQueue.main.async { [weak self] in
       guard let self, self.phase == .scanning, self.didStartAt == nil else { return }
       self.didStartAt = now
+      self.roomDidStart(uptime: uptime)
       let latency = now - (self.scanStartedAt ?? now)
       if let work = self.gateWork, !self.gateRecorded {
         work.cancel(); self.gateWork = nil; self.gateRecorded = true
@@ -456,6 +610,12 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     guard phase == .scanning || phase == .stopping else { return }
     captureRunning = false
     stopWatchdog?.cancel(); stopWatchdog = nil
+    if phase == .scanning {
+      // Ended without "Odayı bitir" (error or unexpected stop): close this room's live walls and detector numbers.
+      let live = liveWalls.freeze()
+      frame.liveWalls = live.walls; frame.liveUpdates = live.updates
+      stopDetectorTap(statsFor: document.rooms.count)
+    }
     if let failure {
       appendRoom(nil, processSeconds: nil, error: failure, roomPlanCode: roomPlanCode)
       phase = .between // The failed room is recorded; performEnd must not add a discarded copy.
@@ -487,10 +647,11 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     buildTask = task
     let started = CACurrentMediaTime()
     Task.detached(priority: .userInitiated) { [weak self] in
-      let result: MultiRoomBuild<CapturedRoom>
+      let result: MultiRoomBuild<MultiRoomBuiltRoom>
       do {
         let room = try await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data)
-        result = .success(room, seconds: CACurrentMediaTime() - started)
+        let seconds = CACurrentMediaTime() - started
+        result = .success(MultiRoomBuiltRoom(room: room, hidden: Self.hiddenPose(room)), seconds: seconds)
       } catch {
         result = .failure(Self.errorName(error), seconds: CACurrentMediaTime() - started)
       }
@@ -516,18 +677,85 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
       guard let self, self.presentFallback, self.phase == .stopping || self.phase == .building else { return }
       self.captureRunning = false
       let seconds = now - (self.scanEndedAt ?? now)
-      self.roomBuilt(failure.map { .failure($0, seconds: seconds) } ?? .success(processedResult, seconds: seconds))
+      self.roomBuilt(failure.map { .failure($0, seconds: seconds) }
+        ?? .success(MultiRoomBuiltRoom(room: processedResult, hidden: Self.hiddenPose(processedResult)), seconds: seconds))
     }
   }
 
-  nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {}
+  nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+    // Numbers for the live -> built comparison, and the latest room for the detector's placement.
+    liveWalls.offer(placementWalls(room))
+    if detectorMode != .off { liveRoom.offer(room) } // Only the detector reads the live room.
+  }
 
-  private func roomBuilt(_ result: MultiRoomBuild<CapturedRoom>) {
+  /// §4.2 items 1 and 3, §7.2: evidence at didStartWith; the detector tap starts here, not right after run.
+  private func roomDidStart(uptime: Double) {
+    frame.startUptime = uptime
+    let session = captureView.captureSession.arSession
+    frame.sameARSession = session === arSession
+    if let configuration = session.configuration {
+      let alignment: String
+      switch configuration.worldAlignment {
+      case .gravity: alignment = "gravity"
+      case .gravityAndHeading: alignment = "gravityAndHeading"
+      case .camera: alignment = "camera"
+      @unknown default: alignment = "unknown"
+      }
+      frame.arConfiguration = ["type": String(describing: type(of: configuration)), "worldAlignment": alignment]
+    }
+    pollPostStart(generation: frame.generation, after: uptime, attempt: 0)
+    if let detector {
+      detector.setOrientation(view.window?.windowScene?.interfaceOrientation ?? .portrait)
+      frameTap.start(session: session) { [weak self] in self?.phase == .scanning }
+    }
+  }
+
+  /// postStart: the first normal-tracking frame captured after didStartWith (polled at 10 Hz for up to 3 s), plus
+  /// a second read 1 s later. Without one, the last read is kept as stale and does not feed the verdict.
+  private func pollPostStart(generation: Int, after uptime: Double, attempt: Int) {
+    guard frame.generation == generation, phase == .scanning || phase == .stopping else { return }
+    let read = readCamera()
+    if let read, read.normal, read.timestamp > uptime {
+      frame.postStart = ProbePose(matrix: read.matrix)
+      frame.postStartJSON = poseJSON(read)
+      frame.anchorsPostStart = read.anchors
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, self.frame.generation == generation else { return }
+          self.frame.postStart1sJSON = self.poseJSON(self.readCamera())
+        }
+      }
+      return
+    }
+    guard attempt < 30 else { frame.postStartJSON = poseJSON(read, stale: true); return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+      MainActor.assumeIsolated { self?.pollPostStart(generation: generation, after: uptime, attempt: attempt + 1) }
+    }
+  }
+
+  /// §4.2 item 7 (H3): encode the built room in memory only, keep the sorted top-level key names and any
+  /// whitelisted key whose value is 16 finite numbers (flat or 4 x 4). The encoded data is dropped at once.
+  nonisolated private static func hiddenPose(_ room: CapturedRoom) -> MultiRoomHiddenPose {
+    autoreleasepool {
+      guard let data = try? JSONEncoder().encode(room),
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .empty }
+      var transforms: [String: [Double]] = [:]
+      for (key, value) in object
+      where key.range(of: "transform|origin|reference", options: [.regularExpression, .caseInsensitive]) != nil {
+        let flat = (value as? [Double]) ?? (value as? [[Double]]).map { $0.flatMap { $0 } }
+        if let flat, flat.count == 16, flat.allSatisfy(\.isFinite) { transforms[key] = flat }
+      }
+      return MultiRoomHiddenPose(keys: object.keys.sorted(), transforms: transforms)
+    }
+  }
+
+  private func roomBuilt(_ result: MultiRoomBuild<MultiRoomBuiltRoom>) {
     guard phase == .building || (presentFallback && phase == .stopping) else { return }
     presentTimeout?.cancel(); presentTimeout = nil
     stopWatchdog?.cancel(); stopWatchdog = nil
     switch result {
-    case .success(let room, let seconds): appendRoom(room, processSeconds: seconds, error: nil, roomPlanCode: 0)
+    case .success(let built, let seconds):
+      appendRoom(built.room, processSeconds: seconds, error: nil, roomPlanCode: 0, hidden: built.hidden)
     case .failure(let code, let seconds): appendRoom(nil, processSeconds: seconds, error: code, roomPlanCode: 0)
     }
     if let pending = pendingEnd { phase = .between; performEnd(pending); return }
@@ -536,7 +764,8 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     updateControls()
   }
 
-  private func appendRoom(_ room: CapturedRoom?, processSeconds: Double?, error: String?, roomPlanCode: Int) {
+  private func appendRoom(_ room: CapturedRoom?, processSeconds: Double?, error: String?, roomPlanCode: Int,
+                          hidden: MultiRoomHiddenPose = .empty) {
     let index = document.rooms.count
     let scanSeconds = max(0, (scanEndedAt ?? CACurrentMediaTime()) - (scanStartedAt ?? CACurrentMediaTime()))
     var metrics: [String: Any] = [
@@ -566,10 +795,49 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
       if JSONSerialization.isValidJSONObject(serialized) { entry["room"] = serialized }
       else { metrics["buildError"] = "serializationFailed" }
     }
+    let walls = room.map(placementWalls) ?? []
+    let frameJSON = frameMetrics(index: index, room: room, walls: walls, hidden: hidden)
+    metrics["frame"] = frameJSON
+    if let stats = pendingDetectorStats.removeValue(forKey: index) { metrics["detector"] = stats }
     entry["metrics"] = metrics
     document.rooms.append(entry)
-    built.append(MultiRoomProbeRoom(index: index, rescanOf: currentRescanOf, room: room))
+    built.append(MultiRoomProbeRoom(index: index, rescanOf: currentRescanOf, room: room, walls: walls,
+                                    hidden: hidden.transforms))
     persist()
+  }
+
+  /// §4.2: per-room frame evidence and verdict (numbers only).
+  private func frameMetrics(index: Int, room: CapturedRoom?, walls: [RoomWallSnapshot], hidden: MultiRoomHiddenPose) -> [String: Any] {
+    let liveToBuilt = room == nil ? nil : frame.liveWalls.flatMap { probeShapeFit(reference: $0, moving: walls) }
+    let cameraInBuilt = room == nil ? nil : probeCameraInRoom(frame.camera, walls: walls)
+    let cameraInLive = frame.liveWalls.flatMap { probeCameraInRoom(frame.camera, walls: $0) }
+    let verdict = probeFrameVerdict(index: index, preRun: frame.preRun, postStart: frame.postStart,
+                                    liveToBuilt: liveToBuilt?.fit, cameraInBuilt: cameraInBuilt,
+                                    cameraSamples: frame.camera.count)
+    if room != nil { frameVerdicts[index] = verdict.verdict }
+    var value: [String: Any] = [
+      "preRun": frame.preRunJSON, "postStart": frame.postStartJSON, "postStart1s": frame.postStart1sJSON,
+      "atFinish": frame.atFinishJSON, "sameARSession": frame.sameARSession, "arConfiguration": frame.arConfiguration,
+      "anchorCount": ["preRun": frame.anchorsPreRun, "postStart": frame.anchorsPostStart],
+      "liveUpdates": frame.liveUpdates, "liveToBuilt": liveToBuilt?.json ?? NSNull(),
+      "cameraInBuilt": cameraInBuilt.map { probeNumber($0, scale: 100) } ?? NSNull(),
+      "cameraInLive": cameraInLive.map { probeNumber($0, scale: 100) } ?? NSNull(),
+      "cameraSamples": frame.camera.count, "codableKeys": hidden.keys,
+      "hiddenTransforms": hidden.transforms.mapValues { $0.map { probeNumber($0, scale: 10_000) } },
+    ]
+    for (key, item) in verdict.json { value[key] = item }
+    if let room {
+      let floors = room.floors.map { Double($0.transform.columns.3.y) }.filter(\.isFinite)
+      value["floorY"] = floors.min().map { probeNumber($0, scale: 1000) } ?? NSNull()
+      let bases = walls.map { $0.y - $0.height / 2 }
+      value["wallBaseY"] = bases.min().map { probeNumber($0, scale: 1000) } ?? NSNull()
+      if !walls.isEmpty {
+        let n = Double(walls.count)
+        value["centroid"] = ["x": probeNumber(walls.reduce(0) { $0 + $1.x } / n, scale: 1000),
+                             "z": probeNumber(walls.reduce(0) { $0 + $1.z } / n, scale: 1000)]
+      }
+    }
+    return value
   }
 
   // MARK: - Ending and StructureBuilder
@@ -599,6 +867,11 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     if phase == .scanning || phase == .stopping {
       // The in-progress room was never built; record it so room indices match the sampler.
       if scanEndedAt == nil { scanEndedAt = CACurrentMediaTime() }
+      if phase == .scanning {
+        let live = liveWalls.freeze()
+        frame.liveWalls = live.walls; frame.liveUpdates = live.updates
+      }
+      stopDetectorTap(statsFor: document.rooms.count)
       appendRoom(nil, processSeconds: nil, error: "discardedAtEnd", roomPlanCode: 0)
     }
     phase = .finishing
@@ -618,37 +891,85 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     let task = MultiRoomBackgroundTask("multiroom-end")
     endTask = task
 
+    endDetector()
+
     let inputs = built.filter { $0.rescanOf == nil && $0.room != nil }
+    let rescans = built.filter { $0.rescanOf == 0 && $0.room != nil }
     structureInputs = inputs.map(\.index)
-    document.doorResiduals = matchProbeDoors(inputs.flatMap { Self.doors($0.room!, room: $0.index) }).json
-    if let original = built.first(where: { $0.index == 0 })?.room {
-      document.loopClosure = built.filter { $0.rescanOf == 0 && $0.room != nil }.map { rescan -> [String: Any] in
-        var value = probeLoopClosure(original: placementWalls(original), rescan: placementWalls(rescan.room!)).json
-        value["room"] = rescan.index
-        return value
+    // §4.2 run level first, then the residuals that depend on it (§5).
+    let diagnosis = probeFrameDiagnosis(inputs.compactMap { frameVerdicts[$0.index] })
+    document.frameDiagnosis = diagnosis
+    sharedFrame = diagnosis["sharedFrame"] as? Bool == true
+    let preMerge = matchProbeDoors(inputs.flatMap { Self.doors($0.room!, room: $0.index) })
+    document.doorResidualsPreMerge = probeTagResiduals(preMerge, frame: sharedFrame ? "world" : "perRoom", excluded: !sharedFrame)
+    if let original = built.first(where: { $0.index == 0 && $0.room != nil }) {
+      // §6.1: repeatability (frame-free), hidden-transform drift, and the shared-frame fit only when it means something.
+      document.loopClosure = rescans.map { rescan -> [String: Any] in
+        var worldFit: [String: Any] = ["frame": "perRoom", "excluded": true]
+        if sharedFrame {
+          worldFit = probeLoopClosure(original: original.walls, rescan: rescan.walls).json
+          worldFit["frame"] = "world"
+        }
+        return ["room": rescan.index,
+                "shapeFit": probeShapeFit(reference: original.walls, moving: rescan.walls)?.json ?? NSNull(),
+                "hiddenFit": probeHiddenFit(original: original.walls, originalTransforms: original.hidden,
+                                            rescan: rescan.walls, rescanTransforms: rescan.hidden) ?? NSNull(),
+                "worldFit": worldFit]
       }
     }
     let rooms = inputs.map { $0.room! }
+    let rescanRooms = inputs.first?.index == 0 ? rescans.map { $0.room! } : []
     persist()
     guard !rooms.isEmpty else {
       document.structure = ["ok": false, "error": "noRooms", "inputRooms": [Int]()]
       finishEnd(task)
       return
     }
-    let started = CACurrentMediaTime()
     Task.detached(priority: .userInitiated) { [weak self] in
-      let result: MultiRoomBuild<CapturedStructure>
-      do {
-        let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms)
-        result = .success(structure, seconds: CACurrentMediaTime() - started)
-      } catch {
-        result = .failure(Self.errorName(error), seconds: CACurrentMediaTime() - started)
+      func build(_ input: [CapturedRoom]) async -> MultiRoomBuild<CapturedStructure> {
+        let started = CACurrentMediaTime()
+        do {
+          let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: input)
+          return .success(structure, seconds: CACurrentMediaTime() - started)
+        } catch {
+          return .failure(Self.errorName(error), seconds: CACurrentMediaTime() - started)
+        }
       }
+      let result = await build(rooms)
+      // The primary structure and residuals are written before the diagnostic run starts.
+      let proceed = await MainActor.run { [weak self] () -> Bool in
+        guard let self, self.phase == .finishing else { task.end(); return false }
+        self.structureBuilt(result, inputs: inputs)
+        self.persist()
+        return true
+      }
+      guard proceed else { return }
+      // §6.1 item 2: a separate diagnostic run with the rescans appended; never replaces the primary structure.
+      let diagnostic: MultiRoomBuild<CapturedStructure>? = rescanRooms.isEmpty ? nil : await build(rooms + rescanRooms)
       await MainActor.run { [weak self] in
         guard let self, self.phase == .finishing else { task.end(); return }
-        self.structureBuilt(result, inputs: inputs)
+        if let diagnostic { self.diagnosticBuilt(diagnostic, inputs: inputs, rescans: rescans) }
         self.finishEnd(task)
       }
+    }
+  }
+
+  private func diagnosticBuilt(_ result: MultiRoomBuild<CapturedStructure>, inputs: [MultiRoomProbeRoom],
+                               rescans: [MultiRoomProbeRoom]) {
+    switch result {
+    case .failure(let code, let seconds):
+      // invalidRoomLocation or a merge is an expected outcome for a full-overlap rescan, not an error to chase.
+      document.structureFit = ["ok": false, "error": code, "seconds": probeNumber(seconds, scale: 100),
+                               "expectedOutcome": code == "invalidRoomLocation"]
+    case .success(let structure, let seconds):
+      let walls = inputs.map(\.walls) + rescans.map(\.walls)
+      let placed = structure.rooms.map(placementWalls)
+      document.structureFit = ["ok": true, "seconds": probeNumber(seconds, scale: 100), "rooms": structure.rooms.count,
+        "rescans": rescans.enumerated().map { offset, rescan -> [String: Any] in
+          var value = probeStructureLoopClosure(inputs: walls, structure: placed, original: 0, rescan: inputs.count + offset)
+          value["room"] = rescan.index
+          return value
+        }]
     }
   }
 
@@ -665,17 +986,17 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
       if JSONSerialization.isValidJSONObject(serialized) { value["result"] = serialized }
       else { value["result"] = NSNull(); value["serializationFailed"] = true }
       document.structure = value
-      let movement = probeMergeMovement(inputs: inputs.map { placementWalls($0.room!) },
-                                        structure: structure.rooms.map(placementWalls))
-      // StructureBuilder may share one door element between rooms; skip those identical pairs.
-      var after = matchProbeDoors(structure.rooms.enumerated().flatMap { Self.doors($0.element, room: $0.offset) },
-                                  skipSharedIdentifiers: true).json
-      after["optional"] = true
-      document.mergeMovement = ["rooms": movement.map { item -> [String: Any] in
+      let movement = probeMergeMovement(inputs: inputs.map(\.walls), structure: structure.rooms.map(placementWalls))
+      // §5: the primary door metric. StructureBuilder may share one door element between rooms; skip those pairs.
+      document.doorResiduals = probeTagResiduals(
+        matchProbeDoors(structure.rooms.enumerated().flatMap { Self.doors($0.element, room: $0.offset) },
+                        skipSharedIdentifiers: true), frame: "structure")
+      // With per-room frames the translation is the room's placement, not a drift correction.
+      document.mergeMovement = ["frame": sharedFrame ? "world" : "perRoom", "rooms": movement.map { item -> [String: Any] in
         var row = item.json
         row["room"] = inputs[item.input].index
         return row
-      }, "doorResidualsAfterMerge": after]
+      }]
     }
   }
 
@@ -740,6 +1061,96 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     guard phase == .ended else { return }
     complete(.finished(["fileUrl": runURL?.absoluteString ?? NSNull(), "rooms": document.rooms.count,
                         "builtRooms": builtRoomCount, "endReason": endReason ?? "finished"]))
+  }
+
+  // MARK: - Detector (P3-1b §7; numbers only, never detections)
+
+  /// Stops the tap and requests this room's detector numbers once; the result lands in the room's metrics by
+  /// whichever arrives later, the stats or appendRoom.
+  private func stopDetectorTap(statsFor index: Int) {
+    guard let detector else { return }
+    frameTap.stop()
+    guard !detectorStatsRequested.contains(index) else { return }
+    detectorStatsRequested.insert(index)
+    let rate = frameTap.effectiveRate
+    let owner = MultiRoomWeakHost(self)
+    frameTap.whenIdle {
+      detector.roomStats { row in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated { owner.host?.detectorStatsArrived(index: index, row: row, rate: rate) }
+        }
+      }
+    }
+  }
+
+  private func detectorStatsArrived(index: Int, row: [String: Any], rate: Double) {
+    guard phase != .closed else { return }
+    var value = row
+    for key in ["status", "modelLoadMs", "computeUnits"] { detectorInfo[key] = value.removeValue(forKey: key) }
+    value["effectiveRate"] = probeNumber(rate, scale: 100)
+    if index < document.rooms.count, var metrics = document.rooms[index]["metrics"] as? [String: Any] {
+      metrics["detector"] = value
+      document.rooms[index]["metrics"] = metrics
+      persist()
+    } else {
+      pendingDetectorStats[index] = value
+    }
+  }
+
+  /// End of the run: no more frames, a final numbers-only read for the session summary, then stop (2 s fallback).
+  private func endDetector() {
+    guard let detector else { return }
+    frameTap.stop()
+    detector.finishSampling()
+    // Fallback: no final read within 2 s; write what detectorInfo already holds, then stop.
+    let fallback = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, self.phase != .closed else { return }
+        self.writeDetectorSummary()
+        self.stopDetector()
+      }
+    }
+    detectorStopFallback = fallback
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: fallback)
+    let owner = MultiRoomWeakHost(self)
+    frameTap.whenIdle {
+      detector.roomStats { row in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            guard let self = owner.host, self.phase != .closed else { return }
+            for key in ["status", "modelLoadMs", "computeUnits"] { self.detectorInfo[key] = row[key] ?? NSNull() }
+            self.writeDetectorSummary()
+            self.stopDetector()
+          }
+        }
+      }
+    }
+  }
+
+  private func stopDetector() {
+    detectorStopFallback?.cancel(); detectorStopFallback = nil
+    detector?.stop()
+  }
+
+  private func writeDetectorSummary() {
+    guard detector != nil else { return }
+    var value: [String: Any] = ["mode": detectorMode.rawValue]
+    for key in ["status", "modelLoadMs", "computeUnits"] { value[key] = detectorInfo[key] ?? NSNull() }
+    document.detector = value
+    persist()
+  }
+
+  private func detectorDelivered(frames: Int, p95: Double?, count: Int, status code: String?) {
+    guard phase == .scanning else { return }
+    if let code {
+      detectorLabel.text = code
+      detectorInfo["status"] = code
+      return
+    }
+    detectorLabel.text = (labels["detectorStatus"] ?? "{n} · {ms} ms · {k}")
+      .replacingOccurrences(of: "{n}", with: String(frames))
+      .replacingOccurrences(of: "{ms}", with: p95.map { String(Int($0.rounded())) } ?? "—")
+      .replacingOccurrences(of: "{k}", with: String(count))
   }
 
   // MARK: - Helpers
@@ -836,6 +1247,9 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     captureView.delegate = nil
     captureView.captureSession.delegate = nil
     arSession.pause()
+    frameTap.stop()
+    detectorStopFallback?.cancel(); detectorStopFallback = nil
+    detector?.stop(); detector = nil
     built.removeAll()
     buildTask?.end(); buildTask = nil
     endTask?.end(); endTask = nil
@@ -855,7 +1269,13 @@ final class MultiRoomProbePresenter {
 
   init(presenter: @escaping () -> UIViewController?) { self.presenter = presenter }
 
-  func start(labels: [String: String], presentFallback: Bool, completion: @escaping (MultiRoomProbeOutcome) -> Void) {
+  private var detectorMode: RoomDetectorMode = .off
+  private var detectorClasses: [RoomDetectorClass]?
+
+  func start(labels: [String: String], presentFallback: Bool, detectorMode: RoomDetectorMode = .off,
+             detectorClasses: [RoomDetectorClass]? = nil, completion: @escaping (MultiRoomProbeOutcome) -> Void) {
+    self.detectorMode = detectorMode
+    self.detectorClasses = detectorClasses
     self.completion = completion
     guard RoomCaptureSession.isSupported else { finish(.failure("UNSUPPORTED")); return }
     let authorization = AVCaptureDevice.authorizationStatus(for: .video)
@@ -882,7 +1302,8 @@ final class MultiRoomProbePresenter {
       guard let self, !self.finishing, self.completion != nil else { return }
       guard foreground, let presenter, presenter.viewIfLoaded?.window?.windowScene === scene,
         !presenter.isBeingDismissed, !presenter.isBeingPresented else { self.finish(.failure("INTERRUPTED")); return }
-      let host = MultiRoomProbeHost(labels: labels, presentFallback: presentFallback) { [weak self] outcome in
+      let host = MultiRoomProbeHost(labels: labels, presentFallback: presentFallback, detectorMode: self.detectorMode,
+                                    detectorClasses: self.detectorClasses) { [weak self] outcome in
         self?.finish(outcome)
       }
       self.host = host

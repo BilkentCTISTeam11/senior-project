@@ -1471,6 +1471,9 @@
         "bathroom": "Banyo",
         "corridor": "Koridor",
         "stairs": "Merdiven",
+        "balcony": "Balkon",
+        "storage": "Depo",
+        "garden": "Bahçe",
         "other": "Diğer"
       },
       "native": {

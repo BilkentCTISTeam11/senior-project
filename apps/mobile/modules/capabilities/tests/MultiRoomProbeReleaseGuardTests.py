@@ -14,7 +14,7 @@ PROBE_FILES = ['MultiRoomProbeHost.swift', 'MultiRoomProbeMath.swift', 'MultiRoo
 PROBE_REFERENCE = re.compile(
     r'MultiRoomProbe|multiRoomProbe|MultiRoomRun|MultiRoomSession|startMultiRoomProbe|listMultiRoomProbes|'
     r'deleteMultiRoomProbes|serializeStructure|roomPlanCaptureErrorCode|matchProbeDoors|probeLoopClosure|'
-    r'probeMergeMovement')
+    r'probeMergeMovement|probeShapeFit|probeFrameVerdict')
 
 
 def unguarded_probe_lines(text):

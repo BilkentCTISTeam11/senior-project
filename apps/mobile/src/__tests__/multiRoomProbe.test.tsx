@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { Platform, Share } from 'react-native';
@@ -7,6 +9,7 @@ import {
   deleteMultiRoomProbes,
   isMultiRoomProbeAvailable,
   listMultiRoomProbes,
+  MULTI_ROOM_NAMES,
   multiRoomProbeLabels,
   startMultiRoomProbe,
   type MultiRoomProbeRun,
@@ -84,6 +87,37 @@ it.each(['en', 'tr'])('passes %s labels and the fallback toggle to the native pr
   expect(labels['room.corridor']).toBe(i18n.t('dev.multiroom.rooms.corridor'));
   expect(Object.values(labels).every((value) => typeof value === 'string' && value.length > 0 && !value.startsWith('dev.'))).toBe(true);
   if (language === 'tr') expect(labels.nextRoom).toBe('Sonraki oda');
+  expect(labels.detectorStatus).toBeUndefined();
+  expect(options.detector).toBeUndefined();
+});
+
+it.each([
+  ['en', ['Balcony', 'Storage', 'Garden']],
+  ['tr', ['Balkon', 'Depo', 'Bahçe']],
+])('offers the balcony, storage and garden chips in %s', async (language, names) => {
+  await i18n.changeLanguage(language);
+  const labels = multiRoomProbeLabels();
+  expect([labels['room.balcony'], labels['room.storage'], labels['room.garden']]).toEqual(names);
+});
+
+it('keeps the chip order identical to the native list', () => {
+  const swift = readFileSync(join(__dirname, '../../modules/capabilities/ios/MultiRoomProbeHost.swift'), 'utf8');
+  const match = /static let roomNames = \[([^\]]*)\]/.exec(swift);
+  expect(match).not.toBeNull();
+  const native = [...match![1]!.matchAll(/"([a-z]+)"/g)].map((item) => item[1]);
+  expect(native).toEqual([...MULTI_ROOM_NAMES]);
+  expect(MULTI_ROOM_NAMES).toEqual(expect.arrayContaining(['balcony', 'storage', 'garden']));
+});
+
+it('sends the ANE detector with its classes and status label only when chosen', async () => {
+  await startMultiRoomProbe({ presentFallback: false, detector: 'ane' });
+  const [labels, options] = native.startMultiRoomProbe.mock.calls[0]!;
+  expect(options).toEqual({ presentFallback: '0', detector: 'ane', detectorClasses: expect.any(String) });
+  expect(JSON.parse(options.detectorClasses)).toBeTruthy();
+  expect(labels.detectorStatus).toBe(i18n.t('capture.detector.status'));
+  native.startMultiRoomProbe.mockClear();
+  await startMultiRoomProbe({ presentFallback: false, detector: 'off' });
+  expect(native.startMultiRoomProbe.mock.calls[0]![1]).toEqual({ presentFallback: '0' });
 });
 
 it('lists runs, starts with the fallback toggle, shares and deletes all', async () => {
@@ -107,6 +141,24 @@ it('lists runs, starts with the fallback toggle, shares and deletes all', async 
   await fireEvent.press(screen.getByTestId('multiroom-delete-confirm'));
   await waitFor(() => expect(native.deleteMultiRoomProbes).toHaveBeenCalledTimes(1));
   expect(await screen.findByText(i18n.t('dev.multiroom.empty'))).toBeTruthy();
+});
+
+it('starts with the detector radio and shows the run version and detector', async () => {
+  native.listMultiRoomProbes.mockResolvedValue([
+    run, { ...run, id: 'run-2', version: 2, sharedFrame: false, detector: 'ane' },
+  ]);
+  const screen = await renderScreen();
+  await screen.findByTestId(`multiroom-run-${run.id}`);
+  // A v1 file (no version from older native lists) renders as v1.
+  expect(screen.getByText(/· v1/)).toBeTruthy();
+  expect(screen.getByText(/· v2 · ANE/)).toBeTruthy();
+  expect(screen.getByTestId('multiroom-detector-off').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('multiroom-detector-ane'));
+  await fireEvent.press(screen.getByTestId('multiroom-start'));
+  await waitFor(() => expect(native.startMultiRoomProbe).toHaveBeenCalledWith(
+    expect.objectContaining({ detectorStatus: expect.any(String) }),
+    expect.objectContaining({ detector: 'ane', presentFallback: '0' }),
+  ));
 });
 
 it('shows the native error code when the probe fails', async () => {

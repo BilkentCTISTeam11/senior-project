@@ -1477,6 +1477,9 @@
         "bathroom": "Bathroom",
         "corridor": "Corridor",
         "stairs": "Stairs",
+        "balcony": "Balcony",
+        "storage": "Storage",
+        "garden": "Garden",
         "other": "Other"
       },
       "native": {

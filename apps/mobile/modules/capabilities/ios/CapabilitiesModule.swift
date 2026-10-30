@@ -222,7 +222,11 @@ public class CapabilitiesModule: Module {
     activeOperation = .multiRoomProbe
     let operation = MultiRoomProbePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
     multiRoomProbe = operation
-    operation.start(labels: labels, presentFallback: options["presentFallback"] == "1") { [weak self, weak operation] outcome in
+    // P3-1b §7: the detector runs only to measure thermal/memory/battery; ANE only (anything else is off).
+    let detectorMode: RoomDetectorMode = options["detector"] == RoomDetectorMode.ane.rawValue ? .ane : .off
+    let detectorClasses = detectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    operation.start(labels: labels, presentFallback: options["presentFallback"] == "1", detectorMode: detectorMode,
+                    detectorClasses: detectorClasses) { [weak self, weak operation] outcome in
       if let self, self.multiRoomProbe === operation { self.multiRoomProbe = nil; self.activeOperation = nil }
       switch outcome {
       case .finished(let result): promise.resolve(result)

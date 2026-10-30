@@ -7,6 +7,7 @@ import {
   isMultiRoomProbeAvailable,
   listMultiRoomProbes,
   startMultiRoomProbe,
+  type MultiRoomDetectorMode,
   type MultiRoomProbeRun,
 } from '../../capture/multiRoomProbe';
 import i18n from '../../i18n';
@@ -27,6 +28,7 @@ function MultiRoomProbeScreen() {
   const [runs, setRuns] = useState<MultiRoomProbeRun[]>([]);
   const [busy, setBusy] = useState(false);
   const [fallback, setFallback] = useState(false);
+  const [detector, setDetector] = useState<MultiRoomDetectorMode>('off');
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +53,7 @@ function MultiRoomProbeScreen() {
     setBusy(true);
     setError(null);
     try {
-      const result = await startMultiRoomProbe({ presentFallback: fallback });
+      const result = await startMultiRoomProbe({ presentFallback: fallback, detector });
       toast.show(t('dev.multiroom.saved', { rooms: result.rooms, built: result.builtRooms, reason: result.endReason }));
     } catch (failure) {
       setError(t('dev.multiroom.failed', { code: captureNativeErrorCode(failure) ?? 'UNKNOWN' }));
@@ -93,6 +95,15 @@ function MultiRoomProbeScreen() {
             {t('dev.multiroom.fallback')}
           </Chip>
         </ChipRow>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.detector.title')}</Text>
+        <ChipRow>
+          {(['off', 'ane'] as const).map((mode) => (
+            <Chip key={mode} testID={`multiroom-detector-${mode}`} active={detector === mode} accessibilityRole="radio"
+              accessibilityState={{ checked: detector === mode }} disabled={busy} onPress={() => setDetector(mode)}>
+              {t(`capture.detector.${mode}`)}
+            </Chip>
+          ))}
+        </ChipRow>
         <Button testID="multiroom-start" block loading={busy} disabled={!available || busy} onPress={() => void start()}>
           {t('dev.multiroom.start')}
         </Button>
@@ -111,6 +122,8 @@ function MultiRoomProbeScreen() {
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>
                   {t(run.structureOk ? 'dev.multiroom.structureOk' : 'dev.multiroom.structureFailed')}
                   {run.charging ? ` · ${t('dev.multiroom.charging')}` : ''}
+                  {` · v${run.version ?? 1}`}
+                  {run.detector && run.detector !== 'off' ? ` · ${t(`capture.detector.${run.detector}`, { defaultValue: run.detector })}` : ''}
                 </Text>
                 <Button variant="secondary" disabled={busy} testID={`multiroom-share-${run.id}`}
                   accessibilityLabel={t('dev.multiroom.shareLabel', { date })} onPress={() => void share(run)}>

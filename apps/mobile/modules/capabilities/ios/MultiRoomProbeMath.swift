@@ -74,7 +74,7 @@ struct ProbeDoorResiduals {
     let tangential = pairs.map { abs($0.tangential) * 100 }
     return ["pairs": pairs.map(\.json), "doorCount": doorCount, "openingCount": openingCount,
             "unmatchedDoors": unmatchedDoors, "unmatchedOpenings": unmatchedOpenings, "sharedDoors": sharedDoors,
-            "tangentialAbsCm": probeStats(tangential)]
+            "tangentialAbsCm": probeStats(tangential), "withinTangential35Cm": tangential.filter { $0 <= 35 }.count]
   }
 }
 
@@ -286,7 +286,8 @@ struct MultiRoomSessionAccumulator {
   private var tracking: (code: String, since: Double, room: Int?)?
   private var finished = false
 
-  mutating func add(t: Double, room: Int?, phase: String, thermal: String, footprint: UInt64?, available: UInt64?, tracking code: String) {
+  mutating func add(t: Double, room: Int?, phase: String, thermal: String, footprint: UInt64?, available: UInt64?, tracking code: String,
+                    camera: ProbeVector? = nil, yawDegrees: Double? = nil) {
     guard !finished, t.isFinite else { return }
     if let last { thermalSeconds[last.thermal, default: 0] += max(0, t - last.t) }
     last = (t, thermal)
@@ -300,6 +301,9 @@ struct MultiRoomSessionAccumulator {
     var row: [String: Any] = ["t": probeNumber(t), "room": room ?? NSNull(), "phase": phase, "thermal": thermal, "tracking": code]
     row["footprintMB"] = footprint.map { probeNumber(Double($0) / 1_048_576) } ?? NSNull()
     row["availableMB"] = available.map { probeNumber(Double($0) / 1_048_576) } ?? NSNull()
+    // P3-1b: the ARKit-world camera trajectory (metres at 1 mm), so any frame jump is visible.
+    row["cam"] = camera.flatMap { probeIsFinite($0) ? [$0.x, $0.y, $0.z].map { probeNumber($0, scale: 1000) } : nil } ?? NSNull()
+    row["yaw"] = yawDegrees.map { probeNumber($0) } ?? NSNull()
     samples.append(row)
   }
 
@@ -336,6 +340,347 @@ struct MultiRoomSessionAccumulator {
   }
 }
 
+// MARK: - P3-1b frame diagnosis (docs/tasks/mobile/P3-1b-probe-fixes.md §4, §6)
+
+/// A camera pose from a column-major 4x4 (ARKit camera transform). Yaw is the heading of the camera -Z axis on
+/// XZ in degrees: 0 at identity (a gravity-aligned reset puts the device there), +90 when facing +X.
+struct ProbePose {
+  let position: ProbeVector
+  let yawDegrees: Double
+  let matrix: [Double]
+
+  init?(matrix: [Double]) {
+    guard matrix.count == 16, matrix.allSatisfy(\.isFinite) else { return nil }
+    self.matrix = matrix
+    position = ProbeVector(matrix[12], matrix[13], matrix[14])
+    let heading = ProbeVector(-matrix[8], -matrix[9], -matrix[10])
+    yawDegrees = abs(heading.x) + abs(heading.z) < 1e-9 ? 0 : atan2(heading.x, -heading.z) * 180 / .pi
+  }
+
+  func json(extra: [String: Any] = [:]) -> [String: Any] {
+    var value: [String: Any] = ["position": [position.x, position.y, position.z].map { probeNumber($0, scale: 1000) },
+                                "yawDegrees": probeNumber(yawDegrees, scale: 100),
+                                "matrix": matrix.map { probeNumber($0, scale: 10_000) }]
+    for (key, item) in extra { value[key] = item }
+    return value
+  }
+}
+
+/// Pose JSON from a raw column-major matrix; a non-finite matrix gives nil (written as null).
+func probePoseJSON(_ matrix: [Double], extra: [String: Any] = [:]) -> [String: Any]? {
+  ProbePose(matrix: matrix)?.json(extra: extra)
+}
+
+/// Absolute difference of two headings in degrees, folded to [0, 180].
+func probeYawDifferenceDegrees(_ a: Double, _ b: Double) -> Double {
+  let difference = abs((a - b).truncatingRemainder(dividingBy: 360))
+  return min(difference, 360 - difference)
+}
+
+/// Moves walls by a rigid fit (RoomRigidFit convention: positive yaw rotates X toward -Z).
+func probeApplyFitToWalls(_ fit: RoomRigidFit, _ walls: [RoomWallSnapshot]) -> [RoomWallSnapshot] {
+  walls.map { wall in
+    let moved = probeApplyFit(fit, ProbeVector(wall.x, wall.y, wall.z))
+    return RoomWallSnapshot(identifier: wall.identifier, x: moved.x, y: moved.y, z: moved.z, yaw: wall.yaw + fit.yaw,
+                            width: wall.width, height: wall.height, depth: wall.depth)
+  }
+}
+
+/// Places walls through a column-major 4x4; `inverse` uses the rigid inverse (R^T, -R^T t).
+func probeTransformWalls(_ walls: [RoomWallSnapshot], _ m: [Double], inverse: Bool = false) -> [RoomWallSnapshot] {
+  guard m.count == 16, m.allSatisfy(\.isFinite) else { return [] }
+  var c0 = ProbeVector(m[0], m[1], m[2]), c1 = ProbeVector(m[4], m[5], m[6]), c2 = ProbeVector(m[8], m[9], m[10])
+  var t = ProbeVector(m[12], m[13], m[14])
+  if inverse {
+    let r0 = c0, r1 = c1, r2 = c2
+    c0 = ProbeVector(r0.x, r1.x, r2.x); c1 = ProbeVector(r0.y, r1.y, r2.y); c2 = ProbeVector(r0.z, r1.z, r2.z)
+    t = -ProbeVector(probeDot(r0, t), probeDot(r1, t), probeDot(r2, t))
+  }
+  func apply(_ p: ProbeVector) -> ProbeVector { c0 * p.x + c1 * p.y + c2 * p.z }
+  return walls.filter(\.isFinite).map { wall in
+    let p = apply(ProbeVector(wall.x, wall.y, wall.z)) + t
+    let x = apply(ProbeVector(cos(wall.yaw), 0, -sin(wall.yaw)))
+    return RoomWallSnapshot(identifier: wall.identifier, x: p.x, y: p.y, z: p.z, yaw: atan2(-x.z, x.x),
+                            width: wall.width, height: wall.height, depth: wall.depth)
+  }
+}
+
+private func probeTagged(_ walls: [RoomWallSnapshot], _ prefix: String) -> [RoomWallSnapshot] {
+  walls.map { RoomWallSnapshot(identifier: prefix + $0.identifier, x: $0.x, y: $0.y, z: $0.z, yaw: $0.yaw,
+                               width: $0.width, height: $0.height, depth: $0.depth) }
+}
+
+/// Geometric-only nearest-wall matches (identifiers namespaced so a reused UUID cannot short-circuit).
+func probeGeometricMatches(live: [RoomWallSnapshot], processed: [RoomWallSnapshot]) -> [RoomWallMatch] {
+  matchRoomWalls(live: probeTagged(live, "l:"), processed: probeTagged(processed, "p:"))
+}
+
+struct ProbeShapeFit {
+  let fit: RoomRigidFit
+  let matched: Int
+  let byIdentifier: Int
+  let method: String
+  let ambiguous: Bool
+  let planeOffsets: [Double]
+
+  var json: [String: Any] {
+    var value = probeFitJSON(fit)
+    value["matchedWalls"] = matched; value["byIdentifier"] = byIdentifier; value["method"] = method
+    value["ambiguous"] = ambiguous
+    value["translationAbsCm"] = probeNumber(hypot(hypot(fit.translationX, fit.translationZ), fit.translationY) * 100)
+    value["planeOffsetCm"] = probeStats(planeOffsets.map { $0 * 100 })
+    return value
+  }
+}
+
+/// Rigid moving -> reference fit of two wall sets that may sit in unrelated frames (§6.2). Identifier matches
+/// first; otherwise 4 yaw candidates from the dominant wall directions, centroid-aligned, each refined twice by
+/// nearest-wall matching on the moved set. The final fit is computed directly from the chosen correspondences.
+func probeShapeFit(reference: [RoomWallSnapshot], moving: [RoomWallSnapshot]) -> ProbeShapeFit? {
+  let reference = reference.filter(\.isFinite), moving = moving.filter(\.isFinite)
+  guard reference.count >= 2, moving.count >= 2 else { return nil }
+  func offsets(_ matches: [RoomWallMatch], _ fit: RoomRigidFit) -> [Double] {
+    matches.map { match in
+      let moved = probeApplyFit(fit, ProbeVector(match.live.x, match.live.y, match.live.z))
+      let delta = moved - ProbeVector(match.processed.x, match.processed.y, match.processed.z)
+      return abs(probeDot(delta, probeWallNormal(match.processed)))
+    }
+  }
+  // Identifier path.
+  let ids = Set(reference.map(\.identifier))
+  let idMatches = matchRoomWalls(live: moving.filter { ids.contains($0.identifier) }, processed: reference)
+    .filter(\.byIdentifier)
+  if idMatches.count >= 2, let fit = fitRoomWalls(idMatches), fit.rms <= 0.3 {
+    return ProbeShapeFit(fit: fit, matched: idMatches.count, byIdentifier: idMatches.count, method: "identifier",
+                         ambiguous: false, planeOffsets: offsets(idMatches, fit))
+  }
+  // Search path.
+  func dominant(_ walls: [RoomWallSnapshot]) -> Double {
+    var c = 0.0, s = 0.0
+    for wall in walls { c += wall.width * cos(4 * wall.yaw); s += wall.width * sin(4 * wall.yaw) }
+    return atan2(s, c) / 4
+  }
+  func centroid(_ walls: [RoomWallSnapshot]) -> ProbeVector {
+    let n = Double(walls.count)
+    return ProbeVector(walls.reduce(0) { $0 + $1.x } / n, walls.reduce(0) { $0 + $1.y } / n, walls.reduce(0) { $0 + $1.z } / n)
+  }
+  let byId = Dictionary(moving.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+  let cr = centroid(reference), cm = centroid(moving)
+  let base = dominant(reference) - dominant(moving)
+  struct Candidate { let fit: RoomRigidFit; let matches: [RoomWallMatch] }
+  var candidates: [Candidate] = []
+  for k in 0..<4 {
+    let yaw = base + Double(k) * .pi / 2
+    let c = cos(yaw), s = sin(yaw)
+    var fit = RoomRigidFit(yaw: yaw, translationX: cr.x - (c * cm.x + s * cm.z), translationY: cr.y - cm.y,
+                           translationZ: cr.z - (-s * cm.x + c * cm.z), rms: .infinity)
+    var best: Candidate?
+    for _ in 0..<3 {
+      let moved = probeApplyFitToWalls(fit, moving)
+      let geometric = probeGeometricMatches(live: moved, processed: reference)
+      // Map each pair back to the original moving wall, then fit directly.
+      let direct = geometric.compactMap { match -> RoomWallMatch? in
+        guard let original = byId[String(match.live.identifier.dropFirst(2))] else { return nil }
+        let processed = RoomWallSnapshot(identifier: String(match.processed.identifier.dropFirst(2)), x: match.processed.x,
+          y: match.processed.y, z: match.processed.z, yaw: match.processed.yaw, width: match.processed.width,
+          height: match.processed.height, depth: match.processed.depth)
+        return RoomWallMatch(live: original, processed: processed, byIdentifier: false)
+      }
+      guard let refined = fitRoomWalls(direct) else { break }
+      best = Candidate(fit: refined, matches: direct)
+      fit = refined
+    }
+    if let best { candidates.append(best) }
+  }
+  candidates.sort {
+    if $0.matches.count != $1.matches.count { return $0.matches.count > $1.matches.count }
+    return $0.fit.rms < $1.fit.rms
+  }
+  guard let winner = candidates.first else { return nil }
+  let ambiguous = candidates.dropFirst().contains {
+    $0.matches.count == winner.matches.count && abs($0.fit.rms - winner.fit.rms) <= 0.01
+      && probeYawDifferenceDegrees($0.fit.yaw * 180 / .pi, winner.fit.yaw * 180 / .pi) > 10
+  }
+  return ProbeShapeFit(fit: winner.fit, matched: winner.matches.count, byIdentifier: 0, method: "search",
+                       ambiguous: ambiguous, planeOffsets: offsets(winner.matches, winner.fit))
+}
+
+/// Fraction of camera positions (ARKit world) whose (x, z) lies inside the walls' endpoint bounding box grown by
+/// `margin`. Nil with fewer than 3 positions or no finite walls.
+func probeCameraInRoom(_ camera: [ProbeVector], walls: [RoomWallSnapshot], margin: Double = 0.5) -> Double? {
+  let camera = camera.filter(probeIsFinite), walls = walls.filter(\.isFinite)
+  guard camera.count >= 3, !walls.isEmpty else { return nil }
+  var minX = Double.infinity, maxX = -Double.infinity, minZ = Double.infinity, maxZ = -Double.infinity
+  for wall in walls {
+    let dx = cos(wall.yaw) * wall.width / 2, dz = -sin(wall.yaw) * wall.width / 2
+    for (x, z) in [(wall.x - dx, wall.z - dz), (wall.x + dx, wall.z + dz)] {
+      minX = min(minX, x); maxX = max(maxX, x); minZ = min(minZ, z); maxZ = max(maxZ, z)
+    }
+  }
+  let inside = camera.filter { $0.x >= minX - margin && $0.x <= maxX + margin && $0.z >= minZ - margin && $0.z <= maxZ + margin }
+  return Double(inside.count) / Double(camera.count)
+}
+
+struct ProbeFrameThresholds {
+  static let continuousCm = 25.0, continuousYawDegrees = 5.0, resetCm = 50.0
+  static let resetOriginM = 0.25, resetYawDegrees = 5.0, resetPreRunM = 0.5
+  static let inWorld = 0.8, local = 0.2, minCameraSamples = 3
+  static let identityCm = 10.0, identityDegrees = 2.0, reframedCm = 50.0, reframedDegrees = 10.0
+  static var json: [String: Any] {
+    ["continuousCm": continuousCm, "continuousYawDegrees": continuousYawDegrees, "resetCm": resetCm,
+     "resetOriginM": resetOriginM, "resetYawDegrees": resetYawDegrees, "resetPreRunM": resetPreRunM,
+     "cameraInWorld": inWorld, "cameraLocal": local, "cameraMargin": 0.5, "minCameraSamples": minCameraSamples,
+     "identityCm": identityCm, "identityDegrees": identityDegrees, "reframedCm": reframedCm, "reframedDegrees": reframedDegrees]
+  }
+}
+
+struct ProbeFrameVerdict {
+  let continuityCm: Double?
+  let continuityYawDegrees: Double?
+  let continuous: Bool?
+  let sessionReset: Bool?
+  let roomInWorld: Bool?
+  let builderReframed: Bool?
+  let verdict: String
+
+  var json: [String: Any] {
+    ["continuityCm": continuityCm.map { probeNumber($0) } ?? NSNull(),
+     "continuityYawDegrees": continuityYawDegrees.map { probeNumber($0, scale: 100) } ?? NSNull(),
+     "continuous": continuous ?? NSNull(), "sessionReset": sessionReset ?? NSNull(),
+     "roomInWorld": roomInWorld ?? NSNull(), "builderReframed": builderReframed ?? NSNull(), "verdict": verdict]
+  }
+}
+
+/// §4.2 item 8. The verdict needs `roomInWorld`; the builder flag is reported beside it. Room 0 is always
+/// `undetermined`: its ARKit origin is where its own scan starts, so a world frame and a room-local frame both put
+/// the camera inside the room (its flags are still reported).
+func probeFrameVerdict(index: Int, preRun: ProbePose?, postStart: ProbePose?, liveToBuilt: RoomRigidFit?,
+                       cameraInBuilt: Double?, cameraSamples: Int) -> ProbeFrameVerdict {
+  typealias T = ProbeFrameThresholds
+  var continuityCm: Double?, continuityYaw: Double?, continuous: Bool?, reset: Bool?
+  if index > 0, let pre = preRun, let post = postStart {
+    let distance = probeLength(post.position - pre.position)
+    let yaw = probeYawDifferenceDegrees(post.yawDegrees, pre.yawDegrees)
+    continuityCm = distance * 100; continuityYaw = yaw
+    let signature = probeLength(post.position) <= T.resetOriginM && abs(post.yawDegrees) <= T.resetYawDegrees
+      && probeLength(pre.position) > T.resetPreRunM
+    reset = signature || distance * 100 > T.resetCm
+    continuous = reset == true ? false : (distance * 100 <= T.continuousCm && yaw <= T.continuousYawDegrees)
+  }
+  var inWorld: Bool?
+  if cameraSamples >= T.minCameraSamples, let fraction = cameraInBuilt {
+    inWorld = fraction >= T.inWorld ? true : (fraction <= T.local ? false : nil)
+  }
+  var reframed: Bool?
+  if let fit = liveToBuilt {
+    let cm = hypot(hypot(fit.translationX, fit.translationZ), fit.translationY) * 100
+    let degrees = abs(fit.yaw) * 180 / .pi
+    if cm <= T.identityCm && degrees <= T.identityDegrees { reframed = false }
+    else if cm > T.reframedCm || degrees > T.reframedDegrees { reframed = true }
+  }
+  let sameWorld = continuous == true
+  let verdict: String
+  switch (inWorld, sameWorld, reset == true) {
+  case _ where index == 0: verdict = "undetermined"
+  case (true?, true, _): verdict = "world"
+  case (true?, false, true): verdict = "sessionReset"
+  case (false?, true, _): verdict = "roomLocal"
+  case (false?, false, true): verdict = "both"
+  default: verdict = "unknown"
+  }
+  return ProbeFrameVerdict(continuityCm: continuityCm, continuityYawDegrees: continuityYaw, continuous: continuous,
+                           sessionReset: reset, roomInWorld: inWorld, builderReframed: reframed, verdict: verdict)
+}
+
+/// Run-level summary over the built non-rescan rooms' verdicts. `sharedFrame` rests on rooms >= 1 only (room 0 is
+/// `undetermined`); with no such room it is null.
+func probeFrameDiagnosis(_ all: [String]) -> [String: Any] {
+  var counts: [String: Int] = [:]
+  for verdict in all { counts[verdict, default: 0] += 1 }
+  let verdicts = all.filter { $0 != "undetermined" }
+  let shared: Any
+  if verdicts.contains(where: { ["sessionReset", "roomLocal", "both"].contains($0) }) { shared = false }
+  else if !verdicts.isEmpty && verdicts.allSatisfy({ $0 == "world" }) { shared = true }
+  else { shared = NSNull() }
+  return ["sharedFrame": shared, "counts": counts, "thresholds": ProbeFrameThresholds.json]
+}
+
+/// Tags door residuals with their frame (§5). Excluded pre-merge residuals keep their pairs but lose the summary.
+func probeTagResiduals(_ residuals: ProbeDoorResiduals, frame: String, excluded: Bool = false) -> [String: Any] {
+  var value = residuals.json
+  value["frame"] = frame
+  if excluded { value["excluded"] = true; value["tangentialAbsCm"] = NSNull(); value["withinTangential35Cm"] = NSNull() }
+  return value
+}
+
+/// §6.1 item 3: loop closure through hidden per-room transforms. Tries the transform and its inverse; keeps the
+/// direction with more matches, then the lower RMS. Nil when no shared 16-number key gives a fit.
+func probeHiddenFit(original: [RoomWallSnapshot], originalTransforms: [String: [Double]],
+                    rescan: [RoomWallSnapshot], rescanTransforms: [String: [Double]]) -> [String: Any]? {
+  let keys = Set(originalTransforms.keys).intersection(rescanTransforms.keys)
+    .filter { originalTransforms[$0]!.count == 16 && rescanTransforms[$0]!.count == 16 }.sorted()
+  guard let key = keys.first else { return nil }
+  var best: (direction: String, matches: Int, fit: RoomRigidFit)?
+  for (direction, inverse) in [("forward", false), ("inverse", true)] {
+    let a = probeTransformWalls(original, originalTransforms[key]!, inverse: inverse)
+    let b = probeTransformWalls(rescan, rescanTransforms[key]!, inverse: inverse)
+    let matches = probeGeometricMatches(live: b, processed: a)
+    guard let fit = fitRoomWalls(matches) else { continue }
+    if best == nil || matches.count > best!.matches || (matches.count == best!.matches && fit.rms < best!.fit.rms - 1e-6) {
+      best = (direction, matches.count, fit)
+    }
+  }
+  guard let best else { return nil }
+  var value = probeFitJSON(best.fit)
+  value["key"] = key; value["direction"] = best.direction; value["matchedWalls"] = best.matches
+  value["translationAbsCm"] = probeNumber(hypot(hypot(best.fit.translationX, best.fit.translationZ), best.fit.translationY) * 100)
+  return value
+}
+
+/// §6.1 item 2: the rescan's and room 0's structure rooms (assigned by probeMergeMovement) fitted in the one
+/// structure frame. `merged` when the structure has fewer rooms than inputs.
+func probeStructureLoopClosure(inputs: [[RoomWallSnapshot]], structure: [[RoomWallSnapshot]], original: Int,
+                               rescan: Int) -> [String: Any] {
+  let movement = probeMergeMovement(inputs: inputs, structure: structure)
+  var value: [String: Any] = ["merged": structure.count < inputs.count, "inputRooms": inputs.count,
+                              "structureRooms": structure.count]
+  guard original < movement.count, rescan < movement.count,
+    let a = movement[original].structureRoom, let b = movement[rescan].structureRoom, a != b else {
+    value["fit"] = NSNull(); return value
+  }
+  let matches = probeGeometricMatches(live: structure[b], processed: structure[a])
+  value["matchedWalls"] = matches.count
+  value["fit"] = fitRoomWalls(matches).map(probeFitJSON) ?? NSNull()
+  return value
+}
+
+/// Nearest-rank percentile, the same rule as `detectorPercentile` (RoomDetectorMath.swift), kept here so the host
+/// tests do not need the RoomPlan-dependent detector sources.
+func probePercentile(_ values: [Double], _ fraction: Double) -> Double? {
+  let sorted = values.filter { $0.isFinite && $0 >= 0 }.sorted()
+  guard !sorted.isEmpty else { return nil }
+  return sorted[min(sorted.count - 1, max(0, Int(ceil(Double(sorted.count) * fraction)) - 1))]
+}
+
+/// §7.2: per-room detector deltas. Marks clamp to the current counts, so a call after the detector's arrays were
+/// cleared (stop) never slices out of range.
+struct ProbeDetectorRoomMarks {
+  private var seen = 0, inferred = 0, skippedBusy = 0, unplaced = 0, inference = 0
+
+  mutating func take(seen: Int, inferred: Int, skippedBusy: Int, unplaced: Int, inference values: [Double]) -> [String: Any] {
+    let from = min(inference, values.count)
+    let slice = Array(values[from...])
+    let row: [String: Any] = [
+      "framesSeen": max(0, seen - self.seen), "inferred": max(0, inferred - self.inferred),
+      "skippedBusy": max(0, skippedBusy - self.skippedBusy), "unplacedTracking": max(0, unplaced - self.unplaced),
+      "inferenceP50Ms": probePercentile(slice, 0.5).map { probeNumber($0) } ?? NSNull(),
+      "inferenceP95Ms": probePercentile(slice, 0.95).map { probeNumber($0) } ?? NSNull()]
+    self.seen = seen; self.inferred = inferred; self.skippedBusy = skippedBusy; self.unplaced = unplaced
+    inference = values.count
+    return row
+  }
+}
+
 // MARK: - Run file (crash-safe)
 
 /// The run document. It is written with `end: null` before room 1 and rewritten atomically after
@@ -354,22 +699,29 @@ struct MultiRoomRunDocument {
   var structure: Any = NSNull()
   var structureScaling: Any = NSNull()
   var restartGate: Any = NSNull()
+  // Version 2 (P3-1b).
+  var frameDiagnosis: Any = NSNull()
+  var doorResidualsPreMerge: Any = NSNull()
+  var structureFit: Any = NSNull()
+  var detector: Any = NSNull()
   var end: (reason: String, at: String)?
   /// True while StructureBuilder runs after an ending: the reason is known, the results are not yet written.
   var endPending = false
 
   var json: [String: Any] {
-    ["version": 1, "device": device, "osVersion": osVersion, "buildConfig": "Debug", "startedAt": startedAt,
+    ["version": 2, "device": device, "osVersion": osVersion, "buildConfig": "Debug", "startedAt": startedAt,
      "mode": mode, "rooms": rooms, "samples": samples, "session": session, "doorResiduals": doorResiduals,
      "loopClosure": loopClosure, "mergeMovement": mergeMovement, "structure": structure,
-     "structureScaling": structureScaling, "restartGate": restartGate,
+     "structureScaling": structureScaling, "restartGate": restartGate, "frameDiagnosis": frameDiagnosis,
+     "doorResidualsPreMerge": doorResidualsPreMerge, "structureFit": structureFit, "detector": detector,
      "end": end.map { endPending ? ["reason": $0.reason, "at": $0.at, "pending": true] as [String: Any]
                                  : ["reason": $0.reason, "at": $0.at] as [String: Any] } ?? NSNull()]
   }
 }
 
 /// Summary row for the dev list. `end: null` (or a missing/malformed end) means the app died mid-run,
-/// unless the file is the currently active run.
+/// unless the file is the currently active run. Reads version 1 and 2 files: a missing version is 1, and the
+/// v2-only fields default to null / "off".
 func multiRoomRunListEntry(name: String, json: [String: Any], active: Bool = false) -> [String: Any] {
   let rooms = json["rooms"] as? [[String: Any]] ?? []
   let end = json["end"] as? [String: Any]
@@ -380,7 +732,9 @@ func multiRoomRunListEntry(name: String, json: [String: Any], active: Bool = fal
           "rooms": rooms.count, "builtRooms": rooms.filter { $0["room"] is [String: Any] }.count,
           "endReason": reason, "structureOk": structure?["ok"] as? Bool ?? false,
           "charging": session?["charging"] as? Bool ?? false, "mode": json["mode"] as? String ?? "",
-          "endPending": end?["pending"] as? Bool ?? false]
+          "endPending": end?["pending"] as? Bool ?? false, "version": json["version"] as? Int ?? 1,
+          "sharedFrame": (json["frameDiagnosis"] as? [String: Any])?["sharedFrame"] as? Bool ?? NSNull(),
+          "detector": (json["detector"] as? [String: Any])?["mode"] as? String ?? "off"]
 }
 
 /// Run file names are `run-<13-digit epoch ms>.json`; anything else in the folder is ignored.
