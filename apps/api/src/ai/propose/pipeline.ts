@@ -708,7 +708,7 @@ export class ProposalPipeline {
     const a5: RelationsParse = a5Instances.length === 0
       ? { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 }
       : await runner.run({
-        feature: 'relations', effort: 'medium', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
+        feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
         systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
         messages: relationsMessage({
           style: brief?.style ?? [], room: roomSummary(room), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),

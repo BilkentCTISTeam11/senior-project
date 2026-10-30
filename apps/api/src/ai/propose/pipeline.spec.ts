@@ -780,7 +780,7 @@ describe('retry, failure and time policy', () => {
     await only5.pipeline.run(only5.input());
     const rel = only5.ai.calls.filter((c) => c.feature === 'relations');
     expect(rel.map((c) => c.request.maxTokens)).toEqual([4096, 6144]);
-    expect(rel.map((c) => c.request.effort)).toEqual(['medium', 'low']);
+    expect(rel.map((c) => c.request.effort)).toEqual(['low', 'low']);
   });
 
   it('refuses a retry whose worst case would exceed the cost cap (COST_CAP)', async () => {
