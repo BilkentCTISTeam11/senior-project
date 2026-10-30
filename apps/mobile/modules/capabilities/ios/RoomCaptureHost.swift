@@ -32,11 +32,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private let addButton = UIButton(type: .system)
   private let centreButton = UIButton(type: .system)
   private let undoButton = UIButton(type: .system)
-  #if DEBUG
   private var detector: RoomDetector?
-  private var detectorOverlay: RoomDetectorOverlay?
   private var detectorResult: [String: Any]?
   private var detectorManualPoints: [DetectorManualPoint] = []
+  #if DEBUG
+  private var detectorOverlay: RoomDetectorOverlay?
   private let probe: ProbeConsumer?
   private nonisolated let probeEnabled: Bool
   private var configurationCheck: DispatchWorkItem?
@@ -61,7 +61,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   #if DEBUG
   init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], probeSetup: RoomProbeSetup = .off, detectorMode: RoomDetectorMode = .off, detectorClasses: [RoomDetectorClass]? = nil,
-       completion: @escaping (RoomCaptureOutcome) -> Void) {
+       detectorVersion: String? = nil, completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.markKeys = markKeys
@@ -77,21 +77,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       colorSampler = sampler; frameTap.register(sampler)
     }
     if let probe { frameTap.register(probe); frameTap.observer = probe }
-    if detectorMode != .off {
-      let consumer = RoomDetector(mode: detectorMode, classes: detectorClasses, room: latestRoom)
-      detector = consumer; frameTap.register(consumer)
-      consumer.deliver = { [weak self] result in
-        DispatchQueue.main.async { [weak self] in
-          guard let self, self.phase == .scanning else { return }
-          let orientation = self.view.window?.windowScene?.interfaceOrientation ?? .portrait
-          let metadata = RoomFrameTap.metadata(session: self.captureView.captureSession.arSession, viewport: self.captureView.bounds.size, orientation: orientation)
-          self.detectorOverlay?.update(result, display: metadata?.displayTransform)
-        }
-      }
-    }
+    installDetector(mode: detectorMode, classes: detectorClasses, version: detectorVersion)
   }
   #else
-  init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], completion: @escaping (RoomCaptureOutcome) -> Void) {
+  init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], detectorMode: RoomDetectorMode = .off, detectorClasses: [RoomDetectorClass]? = nil,
+       detectorVersion: String? = nil, completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.markKeys = markKeys
@@ -102,8 +92,26 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       let sampler = RoomColorSampler(room: latestRoom, marks: colorMarks)
       colorSampler = sampler; frameTap.register(sampler)
     }
+    installDetector(mode: detectorMode, classes: detectorClasses, version: detectorVersion)
   }
   #endif
+
+  /// Registers before the tap starts. A missing or refused model only logs its status; the scan never waits for it.
+  private func installDetector(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, version: String?) {
+    guard mode != .off else { return }
+    let consumer = RoomDetector(mode: mode, classes: classes, room: latestRoom, modelVersion: version)
+    detector = consumer; frameTap.register(consumer)
+    #if DEBUG
+    consumer.deliver = { [weak self] result in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.phase == .scanning else { return }
+        let orientation = self.view.window?.windowScene?.interfaceOrientation ?? .portrait
+        let metadata = RoomFrameTap.metadata(session: self.captureView.captureSession.arSession, viewport: self.captureView.bounds.size, orientation: orientation)
+        self.detectorOverlay?.update(result, display: metadata?.displayTransform)
+      }
+    }
+    #endif
+  }
 
   // RoomCaptureViewDelegate inherits NSCoding. Capture controllers are intentionally never restored.
   required init?(coder: NSCoder) { return nil }
@@ -182,9 +190,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    #if DEBUG
     detector?.setOrientation(view.window?.windowScene?.interfaceOrientation ?? .portrait)
-    #endif
   }
 
   private func message(_ key: String, name: String = "", surface: String = "") {
@@ -351,9 +357,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       self.frameTap.start(session: self.captureView.captureSession.arSession) { [weak self] in
         self?.phase == .scanning
       }
-      #if DEBUG
       self.detector?.setOrientation(self.view.window?.windowScene?.interfaceOrientation ?? .portrait)
       self.detector?.start()
+      #if DEBUG
       self.probe?.start(tap: self.frameTap)
       #endif
     }
@@ -384,15 +390,14 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       stopFrameSampling()
       #if DEBUG
       detectorOverlay?.stop(); detectorOverlay = nil
+      #endif
       detectorManualPoints = marks.map { DetectorManualPoint(key: $0.key, position: $0.position) }
       detector?.finishSampling()
-      #endif
       clearMarkMode(); addButton.isEnabled = false
       undoTimer?.invalidate(); undoTimer = nil; undoButton.isHidden = true
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
       UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
-      #if DEBUG
       if detector != nil {
         frameTap.whenIdle { [weak self] in
           guard let self, self.phase == .processing else { return }
@@ -402,7 +407,6 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         }
         return
       }
-      #endif
       frozenLiveRoom = latestRoom.close()
       if let live = frozenLiveRoom { liveWalls = placementWalls(live) }
       captureView.captureSession.stop()
@@ -411,7 +415,6 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       finishButton.isEnabled = false
       frameTap.whenIdle { [weak self] in
         guard let self, self.phase == .preview else { return }
-        #if DEBUG
         if let detector = self.detector {
           detector.snapshot(manual: self.detectorManualPoints) { [weak self] snapshot in
             DispatchQueue.main.async { [weak self] in
@@ -422,7 +425,6 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
           }
           return
         }
-        #endif
         self.completeScan(room, session: session)
       }
     default: break
@@ -438,7 +440,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let droppedMarks = marks.count - finiteMarks.count
     if droppedMarks > 0 { NSLog("Room marks dropped nonfinite: %ld", droppedMarks) }
     result["marks"] = finiteMarks.map { $0.json }
-    #if DEBUG
+    // Numbers and class names only (< 1 MB); never pixels. A bad block is dropped, never the scan.
     if var detectorResult {
       let matches = matchRoomWalls(live: liveWalls, processed: PlacementRoom(room).walls)
       let fit = fitRoomWalls(matches)
@@ -451,11 +453,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         "byIdentifier": matches.filter { $0.byIdentifier }.count, "applied": fit != nil]
       result["detector"] = detectorBoundedJSON(detectorResult)
     }
+    #if DEBUG
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
     #endif
-    #if DEBUG
     if !JSONSerialization.isValidJSONObject(result) { result.removeValue(forKey: "detector") }
-    #endif
     guard JSONSerialization.isValidJSONObject(result) else {
       end(.failure("PROCESSING_FAILED")); return
     }
@@ -634,9 +635,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     phase = .ended
     // Invalidate both timers before stop can trigger any delegate callback.
     stopFrameSampling()
-    #if DEBUG
     detector?.stop(); detector = nil
-    detectorOverlay?.stop(); detectorOverlay = nil; detectorManualPoints.removeAll(); detectorResult = nil
+    detectorManualPoints.removeAll(); detectorResult = nil
+    #if DEBUG
+    detectorOverlay?.stop(); detectorOverlay = nil
     #endif
     if let sampler = colorSampler { frameTap.clearColorSampler(sampler) }
     clearMarkMode(); marks.removeAll(); colorMarks.offer([]); frozenLiveRoom = nil

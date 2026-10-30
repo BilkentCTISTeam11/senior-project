@@ -9,6 +9,7 @@ import Settings from '../app/settings/index';
 import { useMe, client } from '../api/client';
 import { useSession } from '../auth/session';
 import * as captureNative from '../capture/capture';
+import * as detectorModel from '../capture/detectorModel';
 import { CaptureNormalizationError } from '../capture/types';
 import type { CaptureScan } from '../capture/capture';
 import * as rawScans from '../capture/rawScans';
@@ -1796,6 +1797,38 @@ it('RAISED_AREA_INVALID shows the localized toast and keeps the review open for 
     expect(router.push).not.toHaveBeenCalled();
     expect(createDesign).not.toHaveBeenCalled();
   } finally { show.mockRestore(); }
+});
+
+it('starts the detector-model sync on open and never waits for it before scanning', async () => {
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  const flaggedMe = { ...me(true, [consent]), data: { ...me(true, [consent]).data, features: ['ROOM_DETECTOR'] } };
+  (useMe as jest.Mock).mockReturnValue(flaggedMe);
+  const sync = jest.spyOn(detectorModel, 'syncDetectorModel').mockReturnValue(new Promise(() => {}));
+  const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code: 'CANCELLED' });
+  const screen = await renderScreen(Capture);
+  expect(sync).toHaveBeenCalledWith(flaggedMe.data);
+  await fireEvent.press(screen.getByTestId('capture-start'));
+  await waitFor(() => expect(native).toHaveBeenCalledTimes(1));
+});
+
+it('does not sync the detector model while a capture is running (M9-1a review fix 3)', async () => {
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  const flagged = (consents = [consent]) => ({ ...me(true, consents), data: { ...me(true, consents).data, features: ['ROOM_DETECTOR'] } });
+  (useMe as jest.Mock).mockReturnValue(flagged());
+  const sync = jest.spyOn(detectorModel, 'syncDetectorModel').mockResolvedValue({ state: 'off' });
+  let finish!: (value: CaptureScan) => void;
+  jest.spyOn(captureNative, 'startCapture').mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const screen = await renderScreen(Capture);
+  expect(sync).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByTestId('capture-start'));
+  (useMe as jest.Mock).mockReturnValue(flagged([{ ...consent }])); // /me refreshes mid-scan
+  await screen.rerender(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
+      <Capture />
+    </SafeAreaProvider>,
+  );
+  expect(sync).toHaveBeenCalledTimes(1);
+  await act(async () => { finish({ scan: sampleScanV2(), rawScan: null }); });
 });
 
 it('selects a DEBUG detector independently from the probe', async () => {

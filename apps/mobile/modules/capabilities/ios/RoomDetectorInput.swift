@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import CoreImage
 import CoreML
@@ -119,4 +118,3 @@ func detectorDecodeArrays(boxes: MLMultiArray, scores: MLMultiArray, classes: In
                           decoder: DetectorArrayDecoder = DetectorArrayDecoder()) -> [DetectorBox] {
   decoder.decode(boxes: boxes, scores: scores, classes: classes, image: image)
 }
-#endif

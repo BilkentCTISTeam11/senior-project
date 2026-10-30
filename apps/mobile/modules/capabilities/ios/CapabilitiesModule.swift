@@ -74,6 +74,21 @@ public class CapabilitiesModule: Module {
       self.startCapture(labels: labels, options: options, promise: promise)
     }.runOnQueue(.main)
 
+    // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
+    // presigned link: it is validated natively and never logged or echoed back.
+    AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in
+      guard let request = DetectorModelRequest(request) else {
+        return DetectorModelStatus(state: .error, code: "INVALID_REQUEST").json
+      }
+      return await DetectorModelStore.shared.ensure(request).json
+    }
+    AsyncFunction("detectorModelStatus") { () async -> [String: Any] in
+      await DetectorModelStore.shared.status().json
+    }
+    AsyncFunction("clearDetectorModel") { () async in
+      await DetectorModelStore.shared.clear()
+    }
+
     // Expo's default serial queue handles file work independently of the capture operation.
     AsyncFunction("listRoomScans") { (ownerKey: String, promise: Promise) in
       do { promise.resolve(try RoomScanStore.list(ownerKey)) }
@@ -192,9 +207,10 @@ public class CapabilitiesModule: Module {
     }
   }
 
-  #if DEBUG
   private var roomDetectorMode: RoomDetectorMode = .off
   private var roomDetectorClasses: [RoomDetectorClass]?
+  private var roomDetectorVersion: String?
+  #if DEBUG
   private var roomProbeSetup: RoomProbeSetup = .off
   #endif
 
@@ -223,9 +239,11 @@ public class CapabilitiesModule: Module {
     if let json = options["markKeys"], let data = json.data(using: .utf8), data.count <= 65536 {
       roomMarkKeys = (try? JSONDecoder().decode([RoomMarkKey].self, from: data)) ?? []
     }
-    #if DEBUG
-    roomDetectorMode = RoomDetectorMode(rawValue: options["detector"] ?? "off") ?? .off
+    roomDetectorMode = RoomDetectorMode(option: options["detector"])
     roomDetectorClasses = roomDetectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    roomDetectorVersion = options["detectorVersion"]
+    if let version = roomDetectorVersion, !detectorVersionValid(version) { roomDetectorMode = .off; roomDetectorClasses = nil }
+    #if DEBUG
     roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
     #endif
     capturePromise = promise
@@ -270,13 +288,15 @@ public class CapabilitiesModule: Module {
       }
       #if DEBUG
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses,
+                        detectorVersion: self.roomDetectorVersion) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
       #else
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, detectorMode: self.roomDetectorMode,
+                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }

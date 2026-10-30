@@ -1,9 +1,19 @@
-#if DEBUG
 import Foundation
 import CoreGraphics
 import simd
 
-enum RoomDetectorMode: String { case off, ane, gpu }
+enum RoomDetectorMode: String {
+  case off, ane, gpu
+  /// The GPU switch is a DEBUG experiment; Release runs the Neural Engine mode (compute units `.all`) only.
+  init(option: String?) {
+    let mode = option.flatMap(RoomDetectorMode.init(rawValue:)) ?? .off
+    #if DEBUG
+    self = mode
+    #else
+    self = mode == .gpu ? .ane : mode
+    #endif
+  }
+}
 struct RoomDetectorClass: Decodable {
   let cls: String
   let key: String?
@@ -301,4 +311,3 @@ func detectorBoundedJSON(_ value: [String: Any]) -> [String: Any]? {
   }
   return JSONSerialization.isValidJSONObject(result) ? result : nil
 }
-#endif

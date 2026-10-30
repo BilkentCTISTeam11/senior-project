@@ -14,8 +14,11 @@ import '../capabilities';
 import { queryClient } from '../api/queryClient';
 import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
+import { installDetectorModelSessionClear } from '../capture/detectorState';
 
 void SplashScreen.preventAutoHideAsync();
+// Sign-out and account switches remove the detector model, whether or not the capture screen was opened.
+installDetectorModelSessionClear();
 
 export default function RootLayout() {
   useEffect(() => { void restoreLanguage(); }, []);

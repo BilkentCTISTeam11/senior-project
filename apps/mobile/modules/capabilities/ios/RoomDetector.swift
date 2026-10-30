@@ -1,4 +1,3 @@
-#if DEBUG
 import ARKit
 import CoreImage
 import CoreML
@@ -34,6 +33,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var busy = false
   private var stopped = false
   private var ready = false
+  /// Set when the model is missing or refused: frames are no longer admitted or counted.
+  private var refused = false
+  private var leased: String?
   private var orientation: DetectorOrientation = .portrait
   private let renderer = DetectorRenderer()
   private let decoder = DetectorArrayDecoder()
@@ -58,8 +60,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var thermalObserver: NSObjectProtocol?
   var deliver: (@Sendable (DetectorOverlayResult) -> Void)?
 
-  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox) {
-    self.mode = mode; self.room = room
+  private let modelVersion: String?
+  /// `modelVersion` pins the downloaded model JS considers current; nil accepts the newest cached one.
+  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil) {
+    self.mode = mode; self.room = room; self.modelVersion = modelVersion
     classesValid = classes != nil
     modelInfo = ["classCount": NSNull(), "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
     self.classes = Dictionary((classes ?? []).map { ($0.cls, $0) }, uniquingKeysWith: { first, _ in first })
@@ -87,16 +91,28 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       if !classesValid { refuse("CLASSES_INVALID") }
       let start = CACurrentMediaTime()
       defer { loadMs = (CACurrentMediaTime() - start) * 1000 }
-      guard let url = Bundle.main.url(forResource: "RenodaDetector", withExtension: "mlmodelc") else { refuse("MODEL_MISSING"); return }
+      // Source order: a DEBUG bundled model (KEYIF_DETECTOR=1, refused in Release by the guard), else the
+      // downloaded model with the class order pinned by the endpoint.
+      #if DEBUG
+      let bundled = Bundle.main.url(forResource: "RenodaDetector", withExtension: "mlmodelc")
+      #else
+      let bundled: URL? = nil
+      #endif
+      // Leased until stop(): a model published meanwhile never removes the folder this scan loads.
+      let cached = bundled == nil ? DetectorModelLease.acquire(in: try? DetectorModelStore.defaultRoot(create: false), version: modelVersion) : nil
+      leased = cached?.sha256
+      guard let url = bundled ?? cached?.url else { refuse("MODEL_MISSING"); return }
       do {
         let config = MLModelConfiguration(); config.computeUnits = mode == .gpu ? .cpuAndGPU : .all
         let loaded = try MLModel(contentsOf: url, configuration: config)
         let description = loaded.modelDescription
         let meta = description.metadata[.creatorDefinedKey] as? [String: String] ?? [:]
         guard let names = detectorModelLabels(description) else { refuse("MODEL_CONTRACT"); return }
+        if let cached, !detectorClassOrderMatches(description, pin: cached.classOrderSha256) { refuse("MODEL_CONTRACT"); return }
         guard active else { return }
         model = loaded; labels = names
-        modelInfo = ["run_id": meta["run_id"] ?? "", "epoch": meta["epoch"] ?? "", "class_order_sha256": meta["class_order_sha256"] ?? "", "classCount": names.count, "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
+        modelInfo = ["run_id": meta["run_id"] ?? "", "epoch": meta["epoch"] ?? "", "class_order_sha256": meta["class_order_sha256"] ?? "", "classCount": names.count, "computeUnits": mode == .gpu ? "cpuAndGPU" : "all",
+          "source": cached == nil ? "bundled" : "downloaded", "version": cached?.version ?? ""]
         lock.lock(); ready = !stopped; lock.unlock()
       } catch { refuse("MODEL_CONTRACT") }
     }
@@ -107,6 +123,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   }
   private func refuse(_ code: String) {
     status = code
+    if code != "CLASSES_INVALID" { lock.lock(); refused = true; lock.unlock() }
     if active { deliver?(DetectorOverlayResult(timestamp: CACurrentMediaTime(), sensor: .zero, boxes: [], frames: inferred, p95: nil, count: 0, status: code)) }
   }
   func roomFrameTap(didSample sample: FrameSample) {
@@ -115,7 +132,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     let wasBusy = busy
     let rotation = orientation
     if allowed { busy = true }
-    let running = !stopped
+    let running = !stopped && !refused
     lock.unlock()
     guard running else { return }
     queue.async { [self] in seen += 1; if wasBusy { skippedBusy += 1 } }
@@ -158,7 +175,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           let cls = labels[detection.cls], entry = classes[labels[detection.cls]]
           let rect = geometry.sensorBox(detection.rect).intersection(CGRect(origin: .zero, size: geometry.sensor))
           guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
-          if detection.score >= 0.7 { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
+          if deliver != nil, detection.score >= 0.7 { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
           var row: [String: Any] = ["t": t, "cls": cls, "score": detection.score,
             "box": [rect.minX / geometry.sensor.width, rect.minY / geometry.sensor.height, rect.maxX / geometry.sensor.width, rect.maxY / geometry.sensor.height].map { ($0 * 1000).rounded() / 1000 }]
           if normal, detection.score >= 0.5, let entry, entry.key != nil,
@@ -221,10 +238,14 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   func stop() {
     lock.lock(); stopped = true; ready = false; lock.unlock()
     finishSampling()
-    queue.async { [self] in model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll() }
+    queue.async { [self] in
+      if let leased { DetectorModelLease.release(leased) }; leased = nil
+      model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll() }
   }
 }
 
+/// The live box overlay is a DEBUG tool; Release builds show no boxes during the scan.
+#if DEBUG
 @MainActor
 final class RoomDetectorOverlay: UIView {
   private var boxes: [(CGRect, String)] = []

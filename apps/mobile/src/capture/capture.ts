@@ -4,7 +4,8 @@ import { capabilityClass } from '../capabilities';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import type { CaptureProbeSetup, CaptureResult } from './types';
-import type { DetectorMode, detectorClassesJSON as BuildDetectorClassesJSON } from './detectorClasses';
+import { detectorClassesJSON, type DetectorMode } from './detectorClasses';
+import { detectorReadiness } from './detectorState';
 import { markKeysJSON } from './markDefaults';
 import type { RawScanRecord } from './rawScans';
 
@@ -18,7 +19,7 @@ export interface CaptureOptions { probe?: CaptureProbeSetup; detector?: Detector
 type RoomCaptureModule = {
   startCapture(
     labels: Record<string, string>,
-    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; markKeys: string },
+    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; detectorVersion?: string; markKeys: string },
   ): Promise<CaptureResult | { result: CaptureResult; rawScan: RawScanRecord | null }>;
   listRoomScans?: unknown;
 };
@@ -45,13 +46,18 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
     ...Object.fromEntries(['addItem', 'searchItems', 'markPrompt', 'markCentre', 'markAdded', 'markMiss', 'markSteady', 'markLimit', 'markAnchor', 'undo', 'surfaceWall', 'surfaceFloor', 'surfaceCeiling', 'surfaceSurface'].map((key) => [key, i18n.t(`capture.native.${key}`)])),
   };
   // Expo rejects extra arguments on old clients, so feature-detect before calling.
-  let detectorOptions: { detector?: DetectorMode; detectorClasses?: string } = {};
-  if (__DEV__ && options.detector && options.detector !== 'off') {
-    // Metro removes this development-only require from Release bundles.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { detectorClassesJSON } = require('./detectorClasses') as { detectorClassesJSON: typeof BuildDetectorClassesJSON };
-    detectorOptions = { detector: options.detector, detectorClasses: detectorClassesJSON(i18n.language.startsWith('tr') ? 'tr' : 'en') };
-  }
+  // The flagged-account detector (Release too) runs on the Neural Engine with the downloaded model; the DEBUG
+  // switch can still force a mode. A missing model never blocks the scan: native logs MODEL_MISSING instead.
+  const readiness = detectorReadiness();
+  const devMode = __DEV__ && options.detector && options.detector !== 'off' ? options.detector : undefined;
+  const mode = devMode ?? (readiness.state !== 'off' ? 'ane' : undefined);
+  const detectorOptions: { detector?: DetectorMode; detectorClasses?: string; detectorVersion?: string } = mode
+    ? {
+        detector: mode,
+        detectorClasses: detectorClassesJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'),
+        ...(readiness.state !== 'off' && readiness.version ? { detectorVersion: readiness.version } : {}),
+      }
+    : {};
   const nativeOptions = { ownerKey, ...detectorOptions, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
   const result = native.listRoomScans
     ? await native.startCapture(labels, nativeOptions)

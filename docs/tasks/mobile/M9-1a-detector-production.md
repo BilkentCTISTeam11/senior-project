@@ -220,7 +220,11 @@ Out:
      3. Download with the `ARUsdzDownload` pattern:
         - the byte cap is enforced during the transfer and on redirects (https only);
         - the size must equal `bytes`;
-        - timeout.
+        - timeout;
+        - redirects stay on the presigned host (plus the dev origin in Debug);
+        - network (review fix 6, 2026-10-30): Low Data Mode never downloads (`allowsConstrainedNetworkAccess = false`,
+          code `NETWORK_CONSTRAINED`); ordinary cellular is allowed (the model is about 17 MB). Revisit before real
+          users.
      4. Verify the sha256 with CryptoKit before unpacking.
      5. Unpack by decoding the headers yourself (`ArchiveStream.decodeStream`, reading `TYP` / `PAT` / `DAT`):
         - accept only `D` and `F` entries whose path components are not empty, `.` or `..`;

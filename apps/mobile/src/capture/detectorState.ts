@@ -1,0 +1,74 @@
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+import { useSession } from '../auth/session';
+import { capabilityClass } from '../capabilities';
+
+/**
+ * Detector state shared by capture and the model sync. No API imports: the root layout loads this module at start
+ * so sign-out and account switches clear the model even if the capture screen never opened.
+ *
+ * `off`: capture passes no detector option. `pending`/`ready`: capture passes the detector; native loads the cached
+ * model (of `version` when known) or logs MODEL_MISSING and scans without it. Capture never waits for a download.
+ */
+export type DetectorReadiness = { state: 'off' } | { state: 'pending' | 'ready'; version?: string };
+export interface DetectorModelStatus {
+  state: 'ready' | 'downloading' | 'missing' | 'error';
+  version?: string;
+  code?: string;
+}
+export interface DetectorModelRequest {
+  version: string;
+  sha256: string;
+  bytes: number;
+  classOrderSha256: string;
+  url: string;
+}
+export interface DetectorModelModule {
+  ensureDetectorModel(request: DetectorModelRequest): Promise<DetectorModelStatus>;
+  detectorModelStatus(): Promise<DetectorModelStatus>;
+  clearDetectorModel(): Promise<void>;
+}
+
+let readiness: DetectorReadiness = { state: 'off' };
+let generation = 0;
+
+export function detectorReadiness(): DetectorReadiness {
+  return readiness;
+}
+export function setDetectorReadiness(next: DetectorReadiness): void {
+  readiness = next;
+}
+/** Bumped by every clear; a sync started under an older generation never writes state again. */
+export function detectorGeneration(): number {
+  return generation;
+}
+
+export function detectorModelNative(): DetectorModelModule | null {
+  if (Platform.OS !== 'ios' || capabilityClass !== 'A') return null;
+  const module = requireOptionalNativeModule<Partial<DetectorModelModule>>('KeyifCapabilities');
+  // Older dev clients lack the store; they only run the detector through the DEBUG switch.
+  return module?.ensureDetectorModel && module.detectorModelStatus && module.clearDetectorModel
+    ? (module as DetectorModelModule)
+    : null;
+}
+
+/** Kill switch: forget the answer and remove the cached model (flag gone, DISABLED/NONE, sign-out, account switch). */
+export async function clearDetectorModel(): Promise<void> {
+  generation += 1;
+  readiness = { state: 'off' };
+  try {
+    await detectorModelNative()?.clearDetectorModel();
+  } catch {
+    // The next capture-screen open clears again.
+  }
+}
+
+let unsubscribe: (() => void) | null = null;
+/** Called once from the root layout. App start (no previous principal) and token refreshes do not clear. */
+export function installDetectorModelSessionClear(): () => void {
+  unsubscribe ??= useSession.subscribe((state, previous) => {
+    const was = previous.principal?.id;
+    if (was && was !== state.principal?.id) void clearDetectorModel();
+  });
+  return unsubscribe;
+}
