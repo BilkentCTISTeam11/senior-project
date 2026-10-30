@@ -193,7 +193,7 @@ export async function downloadImportTemplate(): Promise<void> {
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'keyif-urun-sablonu.csv';
+  link.download = 'renoda-urun-sablonu.csv';
   link.click();
   URL.revokeObjectURL(url);
 }

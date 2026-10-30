@@ -6,11 +6,13 @@ import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection } from '../components/catalog/CreditLines';
+import { FamilyPicker } from '../components/catalog/FamilyPicker';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
+import { familyIsEffective } from '../catalog/family';
 import { cn } from '../lib/cn';
 
 /**
@@ -27,6 +29,17 @@ export function ProductPage() {
   const [variantId, setVariantId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  // CV2-05v-3a: choosing a family option swaps the slug under this same component, so the per-product view state
+  // (gallery position, tint choice, open viewers) is reset whenever the shown product changes.
+  const shownSlug = product.data?.slug;
+  const [seenSlug, setSeenSlug] = useState(shownSlug);
+  if (shownSlug !== seenSlug) {
+    setSeenSlug(shownSlug);
+    setImageIndex(0);
+    setVariantId(null);
+    setViewerOpen(false);
+    setModelOpen(false);
+  }
 
   if (product.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (product.isError || !product.data)
@@ -38,9 +51,12 @@ export function ProductPage() {
   const primaryLocation = p.vendor.locations[0];
   // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
+  const family = p.family && familyIsEffective(p.family) ? p.family : null;
+  // The previous product stays on screen (marked busy) while a chosen sibling loads.
+  const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
 
   return (
-    <article className="pb-28 md:pb-8">
+    <article className="pb-28 md:pb-8" aria-busy={switching || undefined}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
         <div>
           <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]">
@@ -100,6 +116,15 @@ export function ProductPage() {
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
             </p>
           </div>
+
+          {family && (
+            <FamilyPicker
+              family={family}
+              selectedId={p.id}
+              busy={switching}
+              onSelect={(member) => navigate(`/p/${member.slug}`, { replace: true })}
+            />
+          )}
 
           {p.variants.length > 0 && (
             <div>
@@ -204,7 +229,7 @@ export function ProductPage() {
             <Button
               size="sm"
               className="h-10 rounded-lg"
-              disabled={!p.asset && !p.isBundle}
+              disabled={switching || (!p.asset && !p.isBundle)}
               title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
               onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
             >
@@ -215,6 +240,7 @@ export function ProductPage() {
                 size="sm"
                 variant="secondary"
                 className="h-10 rounded-lg"
+                disabled={switching}
                 onClick={() => navigate(`/messages/new?product=${p.slug}`)}
               >
                 {t('catalog.askVendor')}
@@ -269,7 +295,7 @@ export function ProductPage() {
         <div className="flex gap-3">
           <Button
             block
-            disabled={!p.asset && !p.isBundle}
+            disabled={switching || (!p.asset && !p.isBundle)}
             title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
             onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
           >
@@ -279,6 +305,7 @@ export function ProductPage() {
             <Button
               block
               variant="secondary"
+              disabled={switching}
               onClick={() => navigate(`/messages/new?product=${p.slug}`)}
             >
               {t('catalog.askVendor')}

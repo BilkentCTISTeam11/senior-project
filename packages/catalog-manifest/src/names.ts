@@ -2,6 +2,10 @@ import type { CatalogRecord } from './schema';
 /** One Unicode whole-word matcher for both admission and stripping (e.g. "riveted" is not Rivet). */
 const BRAND_TOKENS =
   /(?<![\p{L}\p{N}_])(?:(?:marque|marca|marchio|marke)\s+amazon|amazon(?:\s*basics|\s+brand|\s+marke)?|rivet|stone\s*&\s*beam|solimo|ravenna\s+home|movian)(?![\p{L}\p{N}_])/giu;
+/** The value with every brand token replaced by a space (whitespace is not collapsed; callers tokenise). */
+export function stripBrandTokens(value: string): string {
+  return value.replace(BRAND_TOKENS, ' ');
+}
 export function hasBrandToken(value: string): boolean {
   return value.search(BRAND_TOKENS) !== -1;
 }

@@ -100,6 +100,7 @@ const product: ProductDetail = {
   colours: [],
   styleTags: [],
   otherFromVendor: [],
+  family: null,
   externalUrl: null,
   vendor: {
     id: 'vendor',

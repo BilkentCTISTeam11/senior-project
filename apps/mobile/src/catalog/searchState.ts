@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ProductCard, ProductDetail } from '@keyif/api-client';
 import type { ProductFilters } from './catalog';
+import { cardFamilyFromDetail } from './family';
 
 const HISTORY_KEY = 'keyif.searchHistory';
 const RECENT_KEY = 'keyif.recentlyViewed';
@@ -78,5 +79,6 @@ export function cardFromDetail(detail: ProductDetail): ProductCard {
     // The detail contract does not expose bundle fields yet; the app does not show bundles.
     isBundle: false, bundleItemCount: 0,
     averageScore: detail.averageScore, reviewCount: detail.reviewCount,
+    family: cardFamilyFromDetail(detail),
     width: detail.width, height: detail.height, depth: detail.depth };
 }

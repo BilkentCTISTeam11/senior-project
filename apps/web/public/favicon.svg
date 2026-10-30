@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Renoda">
+  <defs><clipPath id="c"><rect x="0" y="6" width="32" height="20"/></clipPath></defs>
+  <rect width="32" height="32" rx="7" fill="#1f1b16"/>
+  <g clip-path="url(#c)" fill="none" stroke="#f7f4ef" stroke-width="3" stroke-linejoin="miter">
+    <path d="M9.7 6V26M9.7 7.5H17.3A4.7 4.7 0 0 1 17.3 16.9H9.7M15.6 17L23.3 28"/>
+  </g>
+  <circle cx="14.2" cy="12.2" r="1.5" fill="#c17d40"/>
+</svg>

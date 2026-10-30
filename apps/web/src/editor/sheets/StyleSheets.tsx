@@ -45,7 +45,8 @@ import {
   structureTargetId,
 } from '../editor.store';
 import { structureSurfaceRef } from '../surfaceProducts';
-import { availableVariants } from '../variants';
+import { availableVariants, hasFamily } from '../variants';
+import { FamilyOptionsSection } from './FamilyOptionsSection';
 import {
   DOOR_STYLES,
   OPENING_COLORS,
@@ -1484,6 +1485,7 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
   const setVariant = useEditorStore((s) => s.setVariant);
   if (!item || !product) return null;
   const variants = availableVariants(product);
+  const family = hasFamily(product);
   const option = (active: boolean) =>
     cn(
       'flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2 text-left text-sm ring-1 transition-shadow',
@@ -1492,8 +1494,9 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t('editor.variant')} onClose={onClose}>
       <p className="mb-3 text-sm text-ink-700">{product.name}</p>
+      {family && <FamilyOptionsSection item={item} product={product} />}
       {variants.length === 0 ? (
-        <p className="text-sm text-ink-500">{t('editor.noVariants')}</p>
+        family ? null : <p className="text-sm text-ink-500">{t('editor.noVariants')}</p>
       ) : (
         <div className="space-y-2">
           <button
@@ -1528,7 +1531,8 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       )}
-      <p className="mt-4 text-xs text-ink-500">{t('catalog.variantsNote')}</p>
+      {/* Tint options keep the size; a family option may not, so the note belongs to the tint list only. */}
+      {variants.length > 0 && <p className="mt-4 text-xs text-ink-500">{t('catalog.variantsNote')}</p>}
     </Sheet>
   );
 }

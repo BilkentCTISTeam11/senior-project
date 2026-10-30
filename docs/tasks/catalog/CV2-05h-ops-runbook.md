@@ -51,6 +51,7 @@ precheck() {
 | 4    | R2 upload of the 1,068 objects (05c)                                                                                                               | **G-R1**                          | 4       |
 | 5    | fresh DB backup + restore rehearsal, live apply (05d), verification                                                                                | **G-B1**, **G-A1**                | 5       |
 | 6    | kill switch, rollback, restore, break-glass                                                                                                        | as needed                         | 6       |
+| 8    | wave 2: attach the ABO siblings of imported anchors as family variants (`--kind attach`), canary, kill switch                                      | G-L/S, G-R1, G-B1, G-A1/2         | 8       |
 
 `infra/deploy.sh` never runs the importer. The importer is the `importer` service (profile `ops`) of both compose files, started only by `infra/catalog-import.sh`, which derives `IMAGE_TAG` from the
 checkout, refuses a dirty tree, a missing image, an image whose `org.opencontainers.image.revision` label is not the checkout's commit and (for writes) a HEAD that is not contained in `origin/main`,
@@ -212,6 +213,16 @@ The 45 legacy Kenney objects are `products/<slug>/<file>`.
 
 Only with the owner's go, after 1.5 printed `G-D1 GO/NO-GO: GO.`: `infra/deploy.sh origin/main`. It builds the images with `GIT_SHA` baked in, runs `migrate` and restarts the stack. If it fails at a migration, follow
 the failure recovery in `CV2-03c-validation.md` ("If it fails").
+
+**Lock timeout of `20261030090000_catalog_family_provenance` (CV2-05v-6a).** The migration runs in one transaction and starts with `SET LOCAL lock_timeout = '10s'`; the foreign keys it adds take SHARE ROW EXCLUSIVE on `products`, so a long write transaction on `products` makes it fail with `55P03 canceling statement due to lock timeout`. Nothing is applied (no column, no table), the old stack keeps serving (`migrate` has `restart: 'no'` and `api` waits for it), and `deploy.sh` fails visibly. Prisma, however, keeps a started-but-unfinished row in `_prisma_migrations`, and **every later `migrate deploy` is refused** (P3009) until that row is resolved. Recovery, through the migrate container with the production env (no sudo, no manual SQL):
+
+```bash
+c run --rm --no-deps -T migrate npx prisma migrate resolve --rolled-back 20261030090000_catalog_family_provenance
+# then wait for a quiet moment (no long write transactions on products) and redeploy:
+infra/deploy.sh origin/main
+```
+
+Check beforehand with the `long_transactions` query of 1.2 (it must be 0). Do **not** set `PGOPTIONS='-c lock_timeout=...'` for this migration: its own `SET LOCAL lock_timeout = '10s'` runs later and wins, so the variable has no effect on it (it only bounds the 05v-1 migration `20261029110000_product_families`, which sets none, if that one is still pending). The `migrate deploy` rehearsal of 1.5 should also be run once with a second session holding an open write on `products` to see the failure and the recovery, if time allows.
 
 ### 2.1 Bootstrap the fresh live database (after the deploy, before anything else; **untested on the server**)
 
@@ -438,6 +449,8 @@ wc -l < "$BK/breakglass-deactivated-$UTC.txt"       # the number of products hid
 
 (Rehearsed locally for syntax and a zero-row batch only. The importer's own `reactivate` does not know about a manual deactivate; to undo it, set `status = 'ACTIVE'` for exactly the saved ids, again restoring `content_version`.)
 
+Once wave-2 siblings are attached (section 8), **never roll the API image back below 05v-2 (`family-read@1`, `family-collapse@1`) while attached siblings are ACTIVE**: the old API would list each of them as its own card. Deactivate the attach batches first (8.7), then redeploy the old tag. The manual statements below hide only the products of `catalog_source_products` (anchors); for siblings use the wrapper's `deactivate --kind attach`, which also works with the api down.
+
 ### 6.2 Last-resort database restore (restore first, swap after; the live database is never dropped before a verified copy exists)
 
 Which dump: the **pre-apply** dump matches the running image and schema, so after the swap `c start api worker backup` is enough. The **pre-deploy** dump has the old schema: after the swap redeploy the previous tag
@@ -482,7 +495,177 @@ wc -l < "$BK/purge-keys-$UTC.txt"                                               
 ## 7. What the wrapper refuses (for the operator)
 
 `stage`, `generate`, `local-seed`, `cleanup-demo-objects` (Mac/local only); `--profile`, `--tool-commit`; `--metadata` with `apply`/`upload` (the live apply needs the bundle path so `family_original_key` exists, review m10);
-`:` or `,` in `--scratch`; a dirty checkout; an image that is missing or built from another commit; a write mode without `--yes`; for writes also a running `api` on another image, a failing `compose ps`, an unknown `origin/main`
+`:` or `,` in `--scratch`; `--kind` other than `seed` or `attach`, `--kind attach` with `verify`, `snapshot`, `probe`, `self-check`, `smoke` or `--metadata`, `--max-chunks` outside `apply --kind attach`, `--wave` outside the attach kill switch or together with `--batch`; for `apply --kind attach` also an `api` that is not running on this image or does not report `family-read@1` and `family-collapse@1` (8.6); a dirty checkout; an image that is missing or built from another commit; a write mode without `--yes`; for writes also a running `api` on another image, a failing `compose ps`, an unknown `origin/main`
 and a HEAD that is not contained in `origin/main`; a `$` in a value of `.env.production` that the importer reads (compose would truncate it). It unsets ambient `DATABASE_URL`, `S3_*`, `ASSET_PUBLIC_URL`, `CATALOG_IMPORT_LIVE`,
 `COMPOSE_PROFILES` and `GIT_SHA` from your shell before compose runs (a variable exported in your shell would otherwise beat the env file), blanks the R2 key pair for modes that never use the store (everything except `upload`,
 `probe`, `report`), and runs `compose run` with `-T`. `self-check`, `smoke` and `verify` run with `--network none`, a read-only root filesystem, all capabilities dropped and no environment file.
+
+## 8. Wave 2: attach the ABO siblings to their anchors (CV2-05v-6c; **untested on the server**)
+
+Spec: `CV2-05v-2-6-wave2-spec.md` rev 3b, sections 9 and 11. Evidence of the local rehearsal: `CV2-05v-6c-validation.md`. Every statement below that touches the live host is **untested**; the importer, the wrapper and the capability probe were rehearsed locally (scratch database, loopback fake S3, stub `docker`).
+
+**What it does.** About 2,700 sibling models (717 of the 267 seeded families, about 2,009 of the wave-1 families) become ordinary `Product` rows that are **members of their anchor's `ProductFamily`**; the public API shows one card per family. Nothing existing is updated: anchors, their prices, names, statuses and memberships stay exactly as they are. A family is attached by whole families, a chunk is one transaction.
+
+**The hard invariant: no duplicate cards.** Siblings are ACTIVE products and appear in every listing the moment they are inserted, so the collapse code (`family-read@1` from 05v-2a, `family-collapse@1` from 05v-2b) must be serving **before** the first one exists. The wrapper enforces it (below); and **never roll the API image back below 05v-2 while attached siblings are ACTIVE** (the old API would list every sibling as its own card): run `deactivate --kind attach` first (8.7), then redeploy the old tag.
+
+**Inputs** (`--scratch DIR`, mounted read-only; same sha-verified owner scp as 3.3):
+
+| path | content |
+| ---- | ------- |
+| `in/manifests.json`, `registry.json`, `report.json` | the pinned run-2 inputs (the report must carry the `bulk` block; the gate is recomputed) |
+| `in/sibling_of_seeded.json`, `selection-r4-bulk.json`, `selection-r4-families.json` | the frozen selection and the families file (its sha256 is the **families sha**, see 8.7) |
+| `in/variant-labels-r1.json` | option labels, axes, swatch colours, photo-chip and hold flags (owner-reviewed at G-L) |
+| `bundle/seed-export.tar` + `.sha256` | the SIBLING bytes only (primary and mobile GLBs, images), same tar format as the seed bundle |
+| `out/stage.json`, `out/derived/` | the stage output for the sibling models (height maps, derived mobile files) |
+
+The pins of these files are constants in `packages/catalog-manifest/src/family-attach-types.ts` (`FAMILY_ATTACH_PINS`). **Until a reviewed commit fills them every attach command stops with `bulk_pins_unset` (exit 2) and nothing is read, planned or written.** The producer of the sibling bundle and of `out/` (the 05f3 generalisation of `export-cv2-05b.py` and `stage`) is not part of this change; do not start the sequence below before the pins and the scratch set exist.
+
+### 8.1 Order of events
+
+| step | what | gate | section |
+| ---- | ---- | ---- | ------- |
+| 1 | `infra/deploy.sh origin/main` with 05v-2a, 2b and the two family migrations; post-deploy checks incl. the capability probe | **G-D1** | 8.2 |
+| 2 | the owner reviews the label coverage report and a sample of labels | **G-L** | 8.3 |
+| 3 | the sibling smoke sheet (05f section 5, private artifact) is approved for the sibling set | **G-S** | 8.3 |
+| 4 | scratch directory, `plan --kind attach` (read-only), STAGED / CONFLICT list reviewed | none | 8.4 |
+| 5 | R2 upload of the plan's objects (printed objects and bytes) | **G-R1** | 8.5 |
+| 6 | fresh dump and restore rehearsal | **G-B1** | 8.6 |
+| 7 | canary: `apply --kind attach --max-chunks 1`, `report`, a phone check | **G-A1** | 8.6 |
+| 8 | the remaining chunks: re-plan (new digest), approval, `apply`, `report`, 05f4 verification | **G-A2** (3a, 3b and 4 deployed first) | 8.6 |
+| - | kill switch, rollback | as needed | 8.7 |
+
+The 717 siblings of the **seeded** families only need the seed to be live and may run steps 4 to 8 before wave 1; the planner makes both sub-waves one operation (`family_not_bound` stages the siblings of an anchor that wave 1 has not imported yet).
+
+### 8.2 G-D1: deploy and the first checks
+
+Same rehearsal as 1.5 (the `migrate deploy` copy now includes `20261029110000_product_families`, `20261030090000_catalog_family_provenance` and `20261030100000_family_axis_material`; confirm which of them are already applied before wording the go). After `infra/deploy.sh origin/main`:
+
+```bash
+# the provenance and family tables exist and are empty
+c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -At <<'SQL'
+SELECT (SELECT count(*) FROM product_families) AS families, (SELECT count(*) FROM product_family_members) AS members, (SELECT count(*) FROM catalog_source_families) AS source_families;   -- 0|0|0
+SELECT count(*) FROM catalog_import_batches WHERE kind = 'FAMILY_ATTACH';                                                                                                                     -- 0
+SELECT count(*) FROM catalog_source_models m JOIN catalog_source_products p ON p.id = m.source_product_id WHERE m.product_id <> p.product_id;                                                   -- 0 (no sibling model yet)
+SQL
+# the capability probe, by hand: the same call the wrapper makes before every attach apply
+c exec -T api node -e 'fetch("http://127.0.0.1:"+(process.env.API_PORT||3000)+"/api/v1/health").then(r=>r.json()).then(j=>console.log(JSON.stringify(j.capabilities)))'
+#   expect: ["family-read@1","family-collapse@1"]; anything else (no key, one key): STOP, the running api is not 05v-2a+2b
+```
+
+Capture the five golden listing queries of 05v-7 (`GET /api/v1/products` pages) before and after the deploy; total and ids must be equal (zero memberships: the collapse is the identity). The public credits page must be unchanged.
+
+### 8.3 G-L and G-S (owner review, no command)
+
+G-L: the label coverage report of 05v-5 (how many families got colour, material and size words, how many a photo chip, how many members are held for identical photos) and a sample of labels. G-S: the sibling smoke sheet. Held siblings (`label_indistinguishable`) are simply not imported; their count belongs to the G-L text.
+
+### 8.4 The scratch directory and `plan --kind attach` (read-only)
+
+```bash
+export SCRATCH_DIR=$HOME/catalog-scratch/cv2-05v-attach
+mkdir -p "$SCRATCH_DIR" && chmod 700 "$SCRATCH_DIR"
+# owner scp from the Mac (in the owner's pane), then verify the shas as in 3.3:
+( cd "$SCRATCH_DIR" && sha256sum in/*.json bundle/seed-export.tar out/stage.json && cat bundle/seed-export.tar.sha256 )
+UTC=$(stamp)
+infra/catalog-import.sh plan --kind attach --scratch "$SCRATCH_DIR" | tee "$BK/attach-plan-$UTC.json"; echo "plan exit ${PIPESTATUS[0]}"
+```
+
+`plan` verifies every pin and the gate recompute first (a wrong input stops with `input_pin_mismatch:*`, `gate_recompute_mismatch`, `anchor_mismatch:<productKey>` and exit 2, before any classification), prints the target (`{"database":"keyif",...}`: anything else exits 5) and then:
+
+* `counts`: `families` and `members` per class (CREATE, NOOP, STAGED, CONFLICT, BLOCK), `codes` (`<CLASS>:<code>` to number), `mountDiffers`, `withheldAnchorInactive`, `createInUnpackedFamilies` (planned but never applied), `waves`;
+* `chunks`: chunk 0 is a stratified canary of at most 25 families and 100 new products of the first wave, then chunks of whole families up to 500 products; `canary.covered` and `canary.uncovered` name the strata (axis class, mount, photo chip, mount-differing) it does and does not contain;
+* `objects` and `bytes`: the **G-R1 figures**, computed as the sum over the CREATE members of `1 + (mobile ? 1 : 0) + images` objects; `uploadPlanSha256`, `planSha256`;
+* `issues`: every BLOCK and CONFLICT member.
+
+Exit codes: 0 ok (STAGED is reported, not an error), 2 gate / pin / BLOCK / `anchor_mismatch` (no writes), 3 CONFLICT, 4 stale plan, 5 unexpected target. **A BLOCK or a CONFLICT anywhere stops the apply** (`plan_blocked`, `plan_conflict`); fix the cause and plan again. STAGED is the normal waiting state: `family_not_bound` (the anchor is not imported yet), `anchor_inactive` (decision OD-3: new siblings wait while the anchor is INACTIVE; already attached siblings are untouched), `anchor_withdrawn`, `anchor_not_object`, `family_category_diverged`, `label_indistinguishable`.
+
+Remedies for the CONFLICT classes (nothing is repaired by the importer, which never updates a row):
+
+* `member_changed` (a bound sibling's `record_sha256` differs from the input): the input changed after the sibling went live. Investigate which file changed; then either restore the pinned input, or roll back that batch (8.7) and plan again, or have the owner approve a re-pin.
+* `member_foreign_binding` (the model is bound to another family key or product): provenance and the input disagree. Investigate; the same two options.
+* `id_taken`, `slug_taken`, `family_id_taken`, `family_vendor_mismatch`, `family_anchor_not_member`: a row that the importer did not create already holds the deterministic id, slug or family. Inspect it (`SELECT ... WHERE id = ...`), decide with the owner whether it is stale; the importer will not adopt it.
+
+An admin restoring thousands of listings through a quota-checked path (`entitlements.service.ts`, `listing.activate`) can fail for the placeholder importer vendor, because the importer itself bypasses the quota. For a mass restore use `reactivate --kind attach` (8.7), not the admin UI.
+
+### 8.5 G-R1: the R2 upload
+
+The owner's go quotes `uploadPlanSha256`, the object count and the byte total printed by `plan`, bucket `renoda-demo`. The key layout is per sibling (`products/<siblingProductId>/assets/<assetId>.glb`, `.mobile.glb`, `images/<imageId>.<ext>`); no seed or anchor object is touched, and an existing key with other bytes is `object_exists_different` (STOP).
+
+```bash
+U="<uploadPlanSha256 from the plan>"
+UTC=$(stamp)
+# the If-None-Match probe of 4.1 was done for the seed; repeat it when more than a day has passed or R2 settings changed
+infra/catalog-import.sh upload --kind attach --scratch "$SCRATCH_DIR" --upload-plan-sha256 "$U" --ack "${U:0:12}" --yes | tee "$BK/attach-upload-$UTC.json"; echo "upload exit ${PIPESTATUS[0]}"
+```
+
+`upload` checks the bundle first (exactly the sibling files, sizes and index, `bundle_file_missing` / `bundle_file_extra`) and HEAD-classifies every key before the first PUT; resume = rerun (an equal object is skipped), `--conditional head-then-put` only if the 4.1 probe says R2 does not enforce `If-None-Match`. The final line `{"objects":N,"bytes":B,"uploaded":U,"equal":E}` is the evidence; `objects` and `bytes` equal the plan's figures. Post-upload inventory as in 4 (plan keys only; a purge is never derived from a before/after difference).
+
+### 8.6 G-B1, G-A1 (canary) and G-A2
+
+1. G-B1: a fresh dump after the deploy and the upload, named `pre-attach-$UTC.dump`, and the restore rehearsal of 1.4, exactly as in section 5 step 1.
+2. Repeat `plan` immediately before the go; the digest must equal the quoted one.
+3. **G-A1** quotes: the plan sha256, the counts, the canary strata, the dump's file name and sha256, and the sentence **"the canary's siblings become publicly visible immediately, as variants of their anchors"**. Do not apply during a demo.
+
+```bash
+P="<planSha256 from step 2>"
+UTC=$(stamp)
+echo "$P" > "$BK/attach-plan-sha256-$UTC.txt"
+infra/catalog-import.sh apply  --kind attach --scratch "$SCRATCH_DIR" --plan-sha256 "$P" --ack "${P:0:12}" --yes --max-chunks 1 | tee "$BK/attach-apply-canary-$UTC.json"; echo "apply exit ${PIPESTATUS[0]}"
+infra/catalog-import.sh report --kind attach --scratch "$SCRATCH_DIR" --sample 25; echo "report exit $?"
+```
+
+**The canary is enforced.** An `apply --kind attach` that would run **more than one chunk** is refused (`canary_required`, exit 2) unless it names, with `--after-canary BATCHID`, a **committed canary batch** (chunk 0 of a plan of this families file, `status APPLIED`, i.e. not rolled back); a batch that is not a canary, is rolled back, or belongs to another families file is `canary_unacknowledged`. So a forgotten `--max-chunks 1` at G-A1 cannot apply the whole plan under a one-chunk approval, and the canary's id (printed by the canary `apply` as `chunks[0].batchId`, also in the batch listing of 8.7) is the explicit acknowledgement for the rest. A run of exactly one chunk (`--max-chunks 1`, or a plan that has only one chunk left) needs none.
+
+Before the first byte is written the wrapper's capability probe runs (below), the importer checks the kill-switch latch (8.7), recomputes the plan from a fresh read-only snapshot (`plan_stale` on any difference), validates the stage facts of **every** chunk it is about to run, and **before each chunk's BEGIN** it HEADs the primary and the mobile GLB **and every image** of **every** CREATE member of the chunk through `https://assets.renoda.app` (about 3-4 HEADs per sibling, 1,500 or more per chunk): one miss, non-200 status or length mismatch stops with `public_object_preflight_failed` before a write. The measured duration of the canary (plan, HEADs and the chunk transaction, which holds the importer lock and `FOR SHARE` on the chunk's anchors the whole time) is the basis for sizing the remaining chunks: note it at G-A1, and if it is more than a few seconds per hundred products ask before G-A2. Inside the transaction (importer advisory lock, `lock_timeout 10s`, `statement_timeout 300s`) the chunk's families are re-planned with `FOR SHARE` and their slice must equal the approved slice; a drift stops that chunk with no write (`plan_stale`, exit 4) and leaves earlier chunks committed.
+
+Expected after the canary: `report` prints `"ok":true`, `"problems":[]`, `families.applied` equal to the canary's family count, `members.attached` equal to its `created`, `members.pending` the rest, `objects` all `equal`, `publicSample` all ok, and one `{productKey, familyId, members}` line per family for the operations log. Then the **manual phone check**: one size family and one colour family: the card appears once, the picker lists the options, the editor swap and its undo work, the credits page shows one credit line per member.
+
+4. **G-A2** (only after 05v-3a, 3b and 4 are deployed, so the pickers and the editor swap exist before the bulk of the siblings appears): `plan` again. The canary is applied, so this is a **resume plan**: `canary.alreadyRun` is true, the canary's members are NOOP, the remaining families are packed in ordinary chunks and the digest is **new** and must be approved again (counts show what remains).
+
+```bash
+P2="<the new planSha256, approved by the owner>"
+CANARY="<batchId of the canary, printed by the G-A1 apply as chunks[0].batchId>"
+infra/catalog-import.sh apply  --kind attach --scratch "$SCRATCH_DIR" --plan-sha256 "$P2" --ack "${P2:0:12}" --yes --after-canary "$CANARY" | tee "$BK/attach-apply-rest-$(stamp).json"; echo "apply exit ${PIPESTATUS[0]}"
+infra/catalog-import.sh report --kind attach --scratch "$SCRATCH_DIR" --sample 25; echo "report exit $?"
+```
+
+A crashed or stopped run is resumed the same way (plan again, approve the new digest): completed families are NOOP. `apply` is create-only: a rerun with nothing left writes nothing and no batch row. After G-A2 the 05f4 verification is extended with: card count equals family count, every member URL answers 200, one credit line per member.
+
+**The wrapper's capability probe (finding A1).** For `apply --kind attach` (and only for it) the wrapper refuses unless the `api` container is **running**, on **this checkout's image**, and answers `GET /api/v1/health` with both `family-read@1` and `family-collapse@1`; unlike every other mode "api down" is a refusal here. Messages: `it is down`, `it is not` (running), `another image (...)`, `docker compose ps failed`, `does not report family-read@1 family-collapse@1 (...)` (an old image has no `capabilities` key at all), `cannot read GET /api/v1/health` (down, non-200, malformed), `printed no verdict`. It fails closed and runs immediately before the write (one probe, right before `docker compose run`; the plan and the per-chunk HEADs that follow can take minutes). Remedy: finish the deploy of the commit that contains 05v-2a and 2b, wait for the api to be healthy, run the probe of 8.2 by hand, retry.
+
+### 8.7 Kill switch and rollback (`--kind attach`)
+
+Look up the batches with their digests (one `FAMILY_ATTACH` batch per chunk, each carries its wave and chunk index in `counts`):
+
+```bash
+c exec -T postgres psql -U keyif -d keyif -At -F ' | ' -c "SELECT id, status, plan_sha256, selection_sha256, counts->>'wave' AS wave, counts->>'canary' AS canary, counts->'chunk' AS chunk, created_at FROM catalog_import_batches WHERE kind = 'FAMILY_ATTACH' ORDER BY created_at"
+F="<selection_sha256: the families file's sha256, identical for every batch>"
+```
+
+**Stop a running apply first.** `deactivate` and `rollback` act on the batches that exist when they start. The importer also throws a **latch** (below) that the apply checks before its next chunk and again inside the lock, so a chunk that has not started cannot commit after the kill; but a chunk that is **already inside its transaction** finishes first (the switch waits for the importer lock). Interrupt the running `apply` (Ctrl-C in its shell, then confirm with `ps` that no `catalog-import` container is left) before you rely on the result, and **do not resume an apply after a kill switch until the cause is fixed**: a resume plans the missing siblings again and creates them.
+
+**The kill switch is a latch.** `deactivate` and `rollback --kind attach` write a persistent mark (a row of `system_settings`, key `catalog_import.attach_halted.<families sha>.<all|seeded|new>`: `all` when no `--wave`, the wave of the batch with `--batch`). While a mark covers a chunk's wave, `apply --kind attach` stops with `attach_halted` (exit 2) before it reads anything and before each further chunk. `reactivate --kind attach` removes the marks (all scopes without `--wave`; only that wave's mark with `--wave` or `--batch`: a whole-file mark is not lifted by a wave-level `reactivate`, the summary line prints `stillHalted`). To lift the latch after a rollback, run `reactivate` with the same digest (it succeeds when it clears a mark, even if no sibling is left to reactivate). Inspect: `SELECT key, value FROM system_settings WHERE key LIKE 'catalog_import.attach_halted.%'`.
+
+**A switch that matches nothing is an error.** A digest that matches no `FAMILY_ATTACH` batch, or a `deactivate` / `reactivate` that finds nothing to walk (a wave with no batch), exits 2 with `no_matching_batches` and sets nothing; it is never a silent success. The command prints one `{"batch":...}` line per batch as it completes (so a failure on batch *k* still leaves the record of batches 1 to *k-1*) and a final `{"summary":{"batches","halted","cleared","stillHalted"}}` line; a Postgres lock or statement timeout is reported as `lock_timeout` / `statement_timeout`.
+
+Order, fastest first: **deactivate**, verify, then **rollback** only if the siblings must go. `deactivate` and `reactivate` change only `status` of the batch's sibling products (only ACTIVE to INACTIVE, content versions restored, REACTIVATE only for products a DEACTIVATE changed); anchors, families and memberships are untouched. A family with fewer than two visible members stops being a card family and its default falls back dynamically.
+
+```bash
+# the wave-level kill switch: every non-rolled-back FAMILY_ATTACH batch of this families file, newest first, one transaction each, idempotent
+infra/catalog-import.sh deactivate --kind attach --plan-sha256 "$F" --ack "${F:0:12}" --yes; echo "exit $?"
+# only the second sub-wave (the 717 and the 2,009 share the families sha; --wave tells them apart)
+infra/catalog-import.sh deactivate --kind attach --wave new    --plan-sha256 "$F" --ack "${F:0:12}" --yes
+infra/catalog-import.sh deactivate --kind attach --wave seeded --plan-sha256 "$F" --ack "${F:0:12}" --yes
+# one chunk: the digest is THAT batch's plan_sha256
+infra/catalog-import.sh deactivate --kind attach --batch "$B" --plan-sha256 "$P" --ack "${P:0:12}" --yes
+infra/catalog-import.sh reactivate --kind attach [--wave W | --batch B] ...      # the same arguments
+infra/catalog-import.sh rollback   --kind attach [--wave W | --batch B] ...      # exit 3 when a sibling is retained
+```
+
+`rollback --kind attach` (one transaction per batch, under the importer lock, ownership from the persisted batch rows only):
+
+1. removes the memberships of **every** sibling the batch created, including the ones that stay;
+2. a sibling that anything else references (a saved design scene, favourite, review, inquiry, bundle, model request, ...) is **retained** as a standalone product and **set INACTIVE in the same transaction** (content version restored), so a rollback never leaves a standalone ACTIVE card and does not need a prior `deactivate`; its provenance rows stay; the others are deleted in FK order (images, model, assets, product);
+3. a family this importer created that has no member besides its anchor left is removed with its provenance row (only when the creating batch is this one or already rolled back; a family of an otherwise active batch is never deleted because members became invisible; a family without a `catalog_source_families` row is never touched);
+4. the batch row is kept: `ROLLED_BACK` only when nothing is retained; the outcome is written to `counts.rollback` (`removed`, `retained`, `familiesRemoved`), the retained ids are printed. A repeat is a no-op (or retries the retained ones once their references are gone).
+
+A retained sibling is never re-attached by a later plan (it stays NOOP and INACTIVE); reconciling the retained ids by hand is the operator's task. The anchors' own batch cannot be rolled back under live siblings (`anchorHasSiblings`). Objects are never deleted by the importer (`rollback --purge-objects` is refused for `--kind attach`); R2 stays as in 6.3, only for plan-listed keys and with the owner. Schema rollback is the last resort and only after the batch rollback.

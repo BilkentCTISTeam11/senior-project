@@ -51,14 +51,22 @@ export function useProductsInfinite(filters: ProductFilters) {
   });
 }
 
+const priceFormats = new Map<string, Intl.NumberFormat>();
+function priceFormat(locale: string, currency?: string): Intl.NumberFormat {
+  const key = `${locale.startsWith('tr') ? 'tr' : 'en'}|${currency ?? ''}`;
+  let format = priceFormats.get(key);
+  if (!format) {
+    const tag = locale.startsWith('tr') ? 'tr-TR' : 'en-US';
+    format = new Intl.NumberFormat(tag, currency ? { style: 'currency', currency, maximumFractionDigits: 0 } : { maximumFractionDigits: 0 });
+    priceFormats.set(key, format);
+  }
+  return format;
+}
+
 export function formatPrice(amount: number, currency: string, locale: string): string {
   if (currency === 'TRY') {
-    const number = new Intl.NumberFormat(locale.startsWith('tr') ? 'tr-TR' : 'en-US', {
-      maximumFractionDigits: 0,
-    }).format(amount);
+    const number = priceFormat(locale).format(amount);
     return locale.startsWith('tr') ? `${number} ₺` : `₺${number}`;
   }
-  return new Intl.NumberFormat(locale.startsWith('tr') ? 'tr-TR' : 'en-US', {
-    style: 'currency', currency, maximumFractionDigits: 0,
-  }).format(amount);
+  return priceFormat(locale, currency).format(amount);
 }

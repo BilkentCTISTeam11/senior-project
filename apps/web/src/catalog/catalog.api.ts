@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 
 export interface ProductCard {
   id: string;
@@ -24,6 +25,8 @@ export interface ProductCard {
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
   category: { id: string; slug: string; name: string };
+  /** CV2-05v-2a: colour/material/size siblings; null (or absent on older payloads) without an effective family. */
+  family?: ProductCardFamily | null;
 }
 
 export interface ProductPage {
@@ -123,6 +126,8 @@ export interface ProductDetail {
     parent: { slug: string; name: string } | null;
   };
   otherFromVendor: ProductCard[];
+  /** CV2-05v-2a: the visible picker members of this product's family (each with its own price, size and mount). */
+  family?: ProductFamilyDetail | null;
   /** task 19: this product is a set — placed together with one click in the editor. */
   isBundle: boolean;
   bundleMembers: {
@@ -221,11 +226,22 @@ export const useInfiniteProducts = (query: Omit<ProductQuery, 'page'>) =>
     placeholderData: keepPreviousData,
   });
 
+/** Keeps the shown product only while the requested slug is one of ITS family members; any other slug starts clean. */
+export const siblingPlaceholder =
+  (slug: string | undefined) =>
+  (previous: ProductDetail | undefined): ProductDetail | undefined =>
+    previous && previous.family?.members.some((member) => member.slug === slug)
+      ? previous
+      : undefined;
+
 export const useProduct = (slug: string | undefined) =>
   useQuery({
     queryKey: ['product', slug],
     queryFn: () => api<ProductDetail>(`/products/${slug}`),
     enabled: Boolean(slug),
+    // CV2-05v-3a: picking a family option navigates to the sibling's slug; the page keeps the previous product on screen
+    // (marked busy) instead of flashing a loader. Only for a sibling: any other navigation shows the normal loader.
+    placeholderData: siblingPlaceholder(slug),
   });
 
 export const useVendor = (slug: string | undefined) =>

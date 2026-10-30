@@ -3,7 +3,9 @@ import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } fr
 import { Public } from '../common/decorators/public.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { MapLocationResponse, VendorProfileResponse } from './dto/vendor.response';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { groupCountByVendor, newestGroupIds } from './product-families.query';
 import { ProductsService } from './products.service';
 
 /** Public vendor profile (FR-CAT-08) and the map data source (FR-MAP-01/02/03). */
@@ -23,15 +25,14 @@ export class VendorsPublicController {
   async profile(@Param('slug') slug: string) {
     const v = await this.prisma.vendorProfile.findFirst({
       where: { slug, status: 'APPROVED' },
-      include: { locations: true, _count: { select: { products: { where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null } } } } },
+      include: { locations: true },
     });
     if (!v) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
-    const ids = await this.prisma.product.findMany({
-      where: { vendorId: v.id, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
-      orderBy: { createdAt: 'desc' },
-      take: 48,
-      select: { id: true },
-    });
+    // CV2-05v-2b: the 48 newest FAMILIES (family age, default member as the card) and the family-distinct count, independent of that limit.
+    const [ids, counts] = await Promise.all([
+      newestGroupIds(this.prisma, { extra: Prisma.sql`p.vendor_id = ${v.id}`, limit: 48 }),
+      groupCountByVendor(this.prisma, [v.id]),
+    ]);
     return {
       id: v.id,
       slug: v.slug,
@@ -41,9 +42,9 @@ export class VendorsPublicController {
       contactEmail: v.contactEmail,
       averageRating: Number(v.averageRating),
       ratingCount: v.ratingCount,
-      productCount: v._count.products,
+      productCount: counts.get(v.id) ?? 0,
       locations: v.locations.map(({ vendorId: _v, ...l }) => l),
-      products: ids.length ? await this.products.cardsByIds(ids.map((i) => i.id)) : [],
+      products: ids.length ? await this.products.cardsByIds(ids) : [],
     };
   }
 
@@ -68,8 +69,10 @@ export class VendorsPublicController {
         },
         ...(city ? { city: { equals: city, mode: 'insensitive' } } : {}),
       },
-      include: { vendor: { select: { id: true, slug: true, companyName: true, _count: { select: { products: { where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null } } } } } } },
+      include: { vendor: { select: { id: true, slug: true, companyName: true } } },
     });
+    // CV2-05v-2b: `productCount` counts families once.
+    const counts = await groupCountByVendor(this.prisma, [...new Set(rows.map((l) => l.vendor.id))]);
     return rows.map((l) => ({
       id: l.id,
       name: l.name,
@@ -78,7 +81,7 @@ export class VendorsPublicController {
       district: l.district,
       latitude: l.latitude!,
       longitude: l.longitude!,
-      vendor: { id: l.vendor.id, slug: l.vendor.slug, companyName: l.vendor.companyName, productCount: l.vendor._count.products },
+      vendor: { id: l.vendor.id, slug: l.vendor.slug, companyName: l.vendor.companyName, productCount: counts.get(l.vendor.id) ?? 0 },
     }));
   }
 }

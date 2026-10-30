@@ -106,6 +106,13 @@ export interface ProductImage {
   sortOrder: number;
 }
 
+/** CV2-05v-3c: read-only family context of a listing (the Renoda team manages the options). */
+export interface VendorFamilyContext {
+  id: string;
+  label: string;
+  memberCount: number;
+}
+
 export interface VendorProduct extends Omit<ProductInput, 'bundleMembers'> {
   id: string;
   slug: string;
@@ -119,6 +126,8 @@ export interface VendorProduct extends Omit<ProductInput, 'bundleMembers'> {
   updatedAt: string;
   takenDownAt: string | null;
   takedownReason: string | null;
+  /** Present on the detail response; null when the listing is not a family member. */
+  family?: VendorFamilyContext | null;
 }
 
 export interface VendorProductListItem {
@@ -140,9 +149,10 @@ export interface VendorProductListItem {
   viewCount: number;
   placeCount: number;
   updatedAt: string;
-  /** A11: taken down by the Keyif team; hidden from customers until the team restores it. */
+  /** A11: taken down by the Renoda team; hidden from customers until the team restores it. */
   takenDownAt: string | null;
   takedownReason: string | null;
+  family?: VendorFamilyContext | null;
 }
 
 export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';

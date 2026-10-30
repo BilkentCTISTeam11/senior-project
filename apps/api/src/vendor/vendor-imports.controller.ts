@@ -61,7 +61,7 @@ export class VendorImportsController {
 
   @Get('template')
   @Header('Content-Type', 'text/csv; charset=utf-8')
-  @Header('Content-Disposition', 'attachment; filename="keyif-urun-sablonu.csv"')
+  @Header('Content-Disposition', 'attachment; filename="renoda-urun-sablonu.csv"')
   @ApiOperation({ summary: 'Example CSV with the expected columns' })
   template(): string {
     return importTemplate();

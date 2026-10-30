@@ -1,4 +1,11 @@
-/** Local-only OPS-01 IO. Personal rows and subprocess output never reach stdout/stderr. */
+/**
+ * OPS-01b owner import IO. Personal rows and subprocess output never reach stdout/stderr: only counts, safe stage
+ * codes and file hashes are printed. The owner's e-mail comes from the environment and is never written to a file.
+ *
+ *   OPS_OUT_DIR=<abs dir outside the repo> OWNER_EMAIL=... node --import <tsx loader> cli.mts <stage> [flags]
+ *
+ * Stages: export | snapshot <local-db|file.json> | build | apply | verify-db   (see README.md)
+ */
 import { createRequire } from 'node:module';
 import {
   chmodSync,
@@ -7,59 +14,68 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
-  unlinkSync,
 } from 'node:fs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { resolve, relative, isAbsolute } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   COLUMNS,
-  MAIN_WORKTREE,
+  REPO_ROOT,
+  TIMESTAMP_COLUMNS,
   transform,
   mapCatalog,
   generateSql,
+  generateRollbackSql,
+  parseExpectDb,
   parsePlanCode,
   computeQuota,
+  scanStorageRefs,
+  validateSnapshot,
   type Bundle,
+  type CaptureMode,
   type CatalogSnapshot,
+  type RoomFilter,
 } from './core.mts';
 
-const scratch = '/private/tmp/keyif-ops-import';
-const ownerEmail = 'ulascete12@hotmail.com';
-const requireMain = createRequire(resolve(MAIN_WORKTREE, 'apps/api/package.json'));
-const { Client } = requireMain('pg');
-const target = 'keyif_ops_import';
-const dbConfig = (database: string) => {
-  if (!['keyif_mobile', target].includes(database)) throw new Error('DatabaseForbidden');
-  return {
-    host: '127.0.0.1',
-    port: 5432,
-    user: 'keyif',
-    password: 'keyif',
-    database,
-    options: '-c default_transaction_read_only=on',
-    application_name: 'ops01_readonly',
-  };
+const requireApi = createRequire(resolve(REPO_ROOT, 'apps/api/package.json'));
+const { Client } = requireApi('pg');
+
+const SOURCE_DB = 'keyif_mobile';
+const REHEARSAL_DB = 'keyif_owner_rehearsal';
+const PG_CONTAINER = 'keyif-postgres-1';
+const LIVE_BUCKET = 'renoda-demo';
+
+function fail(code: string): never {
+  throw new Error(code);
+}
+const outDir = (() => {
+  const dir = process.env.OPS_OUT_DIR;
+  if (!dir || !isAbsolute(dir)) return null;
+  const rel = relative(REPO_ROOT, dir);
+  if (!rel.startsWith('..') && !isAbsolute(rel)) fail('OutDirInsideRepo'); // artefacts hold personal data
+  return dir;
+})();
+function secureDir(): string {
+  if (!outDir) fail('OpsOutDirRequired');
+  if (!existsSync(outDir)) mkdirSync(outDir, { mode: 0o700, recursive: true });
+  const s = lstatSync(outDir);
+  if (s.isSymbolicLink() || !s.isDirectory() || s.uid !== process.getuid?.()) fail('OutDirUnsafe');
+  chmodSync(outDir, 0o700);
+  return outDir;
+}
+const file = (name: string) => {
+  if (!/^[a-z0-9-]+\.(json|sql|log)$/.test(name)) fail('ArtifactNameInvalid');
+  return resolve(secureDir(), name);
 };
-function secureDir() {
-  if (!existsSync(scratch)) mkdirSync(scratch, { mode: 0o700 });
-  const s = lstatSync(scratch);
-  if (s.isSymbolicLink() || !s.isDirectory() || s.uid !== process.getuid?.())
-    throw new Error('ScratchUnsafe');
-  chmodSync(scratch, 0o700);
-}
-function file(name: string) {
-  if (!/^[a-z-]+\.(json|sql|log)$/.test(name)) throw new Error('ArtifactNameInvalid');
-  return resolve(scratch, name);
-}
-function save(name: string, value: unknown) {
-  const p = file(name),
-    fd = openSync(p, 'wx', 0o600);
+/** Artefacts are rewritten by a later run (a fresh snapshot, a new build); the mode stays 0600 and `load` checks it. */
+function save(name: string, value: unknown, overwrite = true) {
+  const p = file(name);
+  const fd = openSync(p, overwrite ? 'w' : 'wx', 0o600);
   try {
-    writeFileSync(fd, typeof value === 'string' ? value : JSON.stringify(value));
+    writeFileSync(fd, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
   } finally {
     closeSync(fd);
   }
@@ -73,66 +89,80 @@ function load(name: string): any {
     (stat.mode & 0o777) !== 0o600 ||
     stat.uid !== process.getuid?.()
   )
-    throw new Error('ArtifactUnsafe');
+    fail('ArtifactUnsafe');
   return JSON.parse(readFileSync(p, 'utf8'));
 }
-function emit(value: unknown) {
-  console.log(JSON.stringify(value));
+const emit = (value: unknown) => console.log(JSON.stringify(value));
+/** Belt and braces: whatever psql prints, the owner's address is replaced before a log is written. */
+const redact = (text: string) => {
+  const email = process.env.OWNER_EMAIL?.trim();
+  return email
+    ? text.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '<owner email>')
+    : text;
+};
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const ownerEmail = () => {
+  const email = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('OwnerEmailRequired');
+  return email;
+};
+function flags(argv: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (!a.startsWith('--')) fail('FlagInvalid');
+    const [k, v] = a.slice(2).split('=');
+    out[k!] = v ?? argv[++i] ?? fail('FlagValueMissing');
+  }
+  return out;
 }
-async function readDb(database: string, callback: (db: any) => Promise<any>) {
-  const db = new Client(dbConfig(database));
+
+// ───────────────────────────── export (source, read only) ─────────────────────────────
+
+const selectList = (table: keyof typeof COLUMNS) =>
+  COLUMNS[table]
+    .map((c) => (TIMESTAMP_COLUMNS.has(c) ? `"${c}"::text AS "${c}"` : `"${c}"`))
+    .join(',');
+
+async function exportOwner() {
+  const email = ownerEmail();
+  const db = new Client({
+    host: '127.0.0.1',
+    port: 5432,
+    user: 'keyif',
+    password: 'keyif', // local dev container credentials (.env.example)
+    database: SOURCE_DB,
+    options: '-c default_transaction_read_only=on',
+    application_name: 'ops01b_readonly',
+  });
   await db.connect();
   try {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const guard = await db.query(
       "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro",
     );
-    if (guard.rows[0].db !== database || guard.rows[0].ro !== 'on')
-      throw new Error('ReadOnlyGuard');
-    const result = await callback(db);
-    await db.query('COMMIT');
-    return result;
-  } finally {
-    await db.end();
-  }
-}
-async function exportOwner() {
-  const bundle: Bundle = await readDb('keyif_mobile', async (db) => {
-    const cols = (table: keyof typeof COLUMNS) =>
-      COLUMNS[table].map((c) => '"' + c + '"').join(',');
+    if (guard.rows[0].db !== SOURCE_DB || guard.rows[0].ro !== 'on') fail('ReadOnlyGuard');
     const users = await db.query(
-      `SELECT ${cols('users')} FROM users WHERE lower(email)=$1 AND deleted_at IS NULL`,
-      [ownerEmail],
+      'SELECT id, role FROM users WHERE lower(email)=$1 AND deleted_at IS NULL',
+      [email],
     );
-    if (users.rows.length !== 1 || users.rows[0].role !== 'END_USER')
-      throw new Error('OwnerAmbiguous');
-    const user = users.rows[0];
-    user.email = user.email.toLowerCase();
-    const consents = (
-      await db.query(
-        `SELECT ${cols('user_consents')} FROM user_consents WHERE user_id=$1 ORDER BY id`,
-        [user.id],
-      )
-    ).rows;
+    if (users.rows.length !== 1 || users.rows[0].role !== 'END_USER') fail('OwnerAmbiguous');
+    const uid: string = users.rows[0].id;
     const rooms = (
       await db.query(
-        `SELECT ${cols('rooms')} FROM rooms WHERE user_id=$1 AND deleted_at IS NULL ORDER BY id`,
-        [user.id],
+        `SELECT ${selectList('rooms')} FROM rooms WHERE user_id=$1 AND deleted_at IS NULL ORDER BY created_at, id`,
+        [uid],
       )
     ).rows;
     const designs = (
       await db.query(
-        `SELECT ${cols('designs')} FROM designs WHERE user_id=$1 AND deleted_at IS NULL AND room_id=ANY($2::text[]) ORDER BY id`,
-        [user.id, rooms.map((r: any) => r.id)],
+        `SELECT ${selectList('designs')} FROM designs WHERE user_id=$1 AND deleted_at IS NULL AND room_id=ANY($2::text[]) ORDER BY created_at, id`,
+        [uid, rooms.map((r: any) => r.id)],
       )
     ).rows;
-    const items = designs.flatMap((d: any) => (Array.isArray(d.scene?.items) ? d.scene.items : []));
-    const productIds = [
-      ...new Set(items.map((i: any) => i.productId).filter((i: any) => typeof i === 'string')),
-    ];
-    const variantIds = [
-      ...new Set(items.map((i: any) => i.variantId).filter((i: any) => typeof i === 'string')),
-    ];
+    const items = designs.flatMap((d: any) => collectRefs(d.scene));
+    const productIds = [...new Set(items.map((i: any) => i.productId))];
+    const variantIds = [...new Set(items.map((i: any) => i.variantId).filter(Boolean))];
     const products = (
       await db.query('SELECT id,slug FROM products WHERE id=ANY($1::text[])', [productIds])
     ).rows;
@@ -142,261 +172,298 @@ async function exportOwner() {
         [variantIds],
       )
     ).rows;
-    return { user, consents, rooms, designs, products, variants };
-  });
-  save('export.json', bundle);
-  emit({
-    stage: 'export',
-    users: 1,
-    consents: bundle.consents.length,
-    rooms: bundle.rooms.length,
-    designs: bundle.designs.length,
-    referenced_products: bundle.products.length,
-    referenced_variants: bundle.variants.length,
-  });
+    // Counts of what this tool deliberately does not move (numbers only).
+    const count = async (sql: string) => Number((await db.query(sql, [uid])).rows[0].n);
+    const notMoved = {
+      soft_deleted_rooms: await count(
+        'SELECT count(*) n FROM rooms WHERE user_id=$1 AND deleted_at IS NOT NULL',
+      ),
+      soft_deleted_designs: await count(
+        'SELECT count(*) n FROM designs WHERE user_id=$1 AND deleted_at IS NOT NULL',
+      ),
+      consents: await count('SELECT count(*) n FROM user_consents WHERE user_id=$1'),
+      favorites: await count('SELECT count(*) n FROM favorites WHERE user_id=$1'),
+      interaction_events: await count('SELECT count(*) n FROM interaction_events WHERE user_id=$1'),
+      inquiry_threads: await count('SELECT count(*) n FROM inquiry_threads WHERE user_id=$1'),
+      product_reviews: await count('SELECT count(*) n FROM product_reviews WHERE user_id=$1'),
+      store_reviews: await count('SELECT count(*) n FROM store_reviews WHERE user_id=$1'),
+      product_questions: await count('SELECT count(*) n FROM product_questions WHERE user_id=$1'),
+      sessions_refresh_tokens: await count(
+        'SELECT count(*) n FROM refresh_tokens WHERE user_id=$1',
+      ),
+      user_tokens: await count('SELECT count(*) n FROM user_tokens WHERE user_id=$1'),
+    };
+    await db.query('COMMIT');
+    const bundle: Bundle = { sourceUserId: uid, rooms, designs, products, variants };
+    save('export.json', bundle);
+    save('not-moved.json', notMoved);
+    emit({
+      stage: 'export',
+      rooms: rooms.length,
+      capture_rooms: rooms.filter((r: any) => r.source === 'CAPTURE').length,
+      designs: designs.length,
+      referenced_products: products.length,
+      referenced_variants: variants.length,
+      not_moved: notMoved,
+    });
+  } finally {
+    await db.end();
+  }
 }
-async function catalog() {
-  const planCode = parsePlanCode(process.env.KEYIF_IMPORT_PLAN_CODE);
-  const snapshot: CatalogSnapshot = await readDb(target, async (db) => {
-    let plan: CatalogSnapshot['plan'];
-    if (planCode) {
-      const plans = (
-        await db.query(
-          "SELECT id,code,room_quota,design_quota,ai_allowance FROM plan_definitions WHERE code=$1 AND audience='END_USER'",
-          [planCode],
-        )
-      ).rows;
-      if (plans.length !== 1) throw new Error('ImportPlanUnknown');
-      plan = { ...plans[0], source: 'explicit' as const };
-    } else {
-      const plans = (
-        await db.query(
-          "SELECT id,code,room_quota,design_quota,ai_allowance FROM plan_definitions WHERE audience='END_USER' AND is_default",
-        )
-      ).rows;
-      if (plans.length !== 1) throw new Error('DefaultPlanAmbiguous');
-      plan = { ...plans[0], source: 'default' as const };
-    }
-    const products = (
-      await db.query(
-        `SELECT p.id,p.slug,coalesce(a.version,1) AS "assetVersion",coalesce((SELECT json_agg(json_build_object('id',v.id,'name',v.name) ORDER BY v.id) FROM product_variants v WHERE v.product_id=p.id),'[]'::json) AS variants FROM products p LEFT JOIN LATERAL (SELECT version FROM assets_3d WHERE product_id=p.id AND is_current AND status='VALIDATED' ORDER BY version DESC LIMIT 1) a ON true WHERE p.deleted_at IS NULL ORDER BY p.id`,
-      )
-    ).rows;
-    return { products, plan };
-  });
+/** Every product/variant reference of a stored scene (items, material refs, opening finishes). */
+function collectRefs(scene: any): { productId: string; variantId?: string | null }[] {
+  const s = typeof scene === 'string' ? JSON.parse(scene) : scene;
+  if (!s || typeof s !== 'object') return [];
+  const refs: any[] = [
+    ...(Array.isArray(s.items) ? s.items : []),
+    s.floor,
+    s.defaultWall,
+    s.ceiling,
+    ...(Array.isArray(s.walls) ? s.walls.map((w: any) => w?.material) : []),
+    ...(Array.isArray(s.structureFinishes) ? s.structureFinishes.map((f: any) => f?.material) : []),
+    ...(Array.isArray(s.openings) ? s.openings : []),
+  ];
+  return refs.filter((r) => r && typeof r.productId === 'string');
+}
+
+// ───────────────────────────── snapshot (target catalogue) ─────────────────────────────
+
+function dockerPsql(database: string, args: string[], input: string) {
+  return spawnSync(
+    'docker',
+    ['exec', '-i', PG_CONTAINER, 'psql', '-X', '-U', 'keyif', '-d', database, ...args],
+    { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 },
+  );
+}
+function snapshotStage(source?: string) {
+  if (!source) fail('SnapshotSourceRequired');
+  let text: string;
+  if (source.endsWith('.json')) {
+    text = readFileSync(resolve(source), 'utf8');
+  } else {
+    if (source !== REHEARSAL_DB) fail('SnapshotDatabaseForbidden');
+    const r = dockerPsql(
+      source,
+      ['-At', '-v', 'ON_ERROR_STOP=1'],
+      readFileSync(resolve(REPO_ROOT, 'tools/ops/owner-import/snapshot.sql'), 'utf8'),
+    );
+    if (r.status !== 0) fail('SnapshotQueryFailed');
+    text = r.stdout;
+  }
+  // psql output is `BEGIN`, one JSON line, `ROLLBACK`; a saved snapshot is the JSON alone (maybe pretty-printed).
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    const line = text.split('\n').find((l) => l.startsWith('{')) ?? fail('SnapshotEmpty');
+    parsed = JSON.parse(line);
+  }
+  const snapshot = validateSnapshot(parsed);
   save('catalog.json', snapshot);
   emit({
     stage: 'snapshot',
+    database: snapshot.database,
+    migrations: snapshot.migrations.length,
     products: snapshot.products.length,
-    variants: snapshot.products.reduce((n, p) => n + p.variants.length, 0),
-    plan_code: snapshot.plan.code,
-    plan_source: snapshot.plan.source,
-    room_quota: snapshot.plan.room_quota,
-    design_quota: snapshot.plan.design_quota,
-    ai_allowance: snapshot.plan.ai_allowance,
+    objects: snapshot.products.filter((p) => p.kind === 'OBJECT').length,
+    surfaces: snapshot.products.filter((p) => p.kind === 'SURFACE').length,
+    plans: snapshot.plans.map((p) => p.code),
   });
 }
-function build() {
-  const transformed = transform(load('export.json'));
+
+// ───────────────────────────── build ─────────────────────────────
+
+const repoMigrations = () =>
+  readdirSync(resolve(REPO_ROOT, 'apps/api/prisma/migrations'), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+
+function build(argv: string[]) {
+  const f = flags(argv);
+  const expectDb = parseExpectDb(f['expect-db']);
+  const planCode = parsePlanCode(f['plan']);
+  const rooms = (f['rooms'] ?? 'all') as RoomFilter;
+  const captureMode = (f['capture-status'] ?? 'keep') as CaptureMode;
+  if (!['all', 'capture'].includes(rooms) || !['keep', 'pending'].includes(captureMode))
+    fail('FlagInvalid');
+  const slugMap: Record<string, string> = f['slug-map']
+    ? JSON.parse(readFileSync(resolve(f['slug-map']), 'utf8'))
+    : {};
+  const snapshot: CatalogSnapshot = validateSnapshot(load('catalog.json'));
+  const migrations = repoMigrations();
+  if (snapshot.database !== expectDb) fail('SnapshotDatabaseMismatch');
+  if (JSON.stringify(snapshot.migrations) !== JSON.stringify(migrations))
+    fail('SnapshotMigrationMismatch');
+
+  const transformed = transform(load('export.json'), { rooms, captureMode });
+  if (transformed.semantic.length) {
+    // Same validators as RoomsService: a room the API would reject on edit is not moved. Codes and ids only.
+    save('semantic-issues.json', transformed.semantic);
+    fail('RoomSemanticInvalid');
+  }
+  const mapped = mapCatalog(transformed.bundle, snapshot, slugMap);
+  // Storage: nothing in a room or scene may point at a bucket any more.
+  const refs = [
+    ...mapped.bundle.rooms.flatMap((r) => scanStorageRefs(r.document, `room.${r.id}`)),
+    ...mapped.bundle.designs.flatMap((d) => scanStorageRefs(d.scene, `design.${d.id}`)),
+  ];
+  if (refs.length) {
+    save('storage-refs.json', refs, true);
+    fail('UnexpectedStorageReference');
+  }
+  const sql = generateSql(mapped.bundle, snapshot, { expectDb, planCode, migrations });
+  const plan = snapshot.plans.find((p) => p.code === planCode)!;
   save('transformed.json', transformed.bundle);
   save('transform-report.json', transformed.report);
-  const snapshot: CatalogSnapshot = load('catalog.json'),
-    mapped = mapCatalog(transformed.bundle, snapshot);
   save('mapped.json', mapped.bundle);
   save('map-report.json', mapped.report);
-  save('import.sql', generateSql(mapped.bundle, snapshot));
+  save('unmapped-products.json', mapped.unmapped);
+  save('import.sql', sql);
+  save('rollback.sql', generateRollbackSql(mapped.bundle, { expectDb }));
+  save('build-options.json', { expectDb, planCode, rooms, captureMode, slugMap: !!f['slug-map'] });
+  save('upload-manifest.json', {
+    targetBucket: LIVE_BUCKET,
+    entries: [],
+    note: 'Raw scans stay on the device and are never uploaded by the app; thumbnails and texture URLs are cleared. Nothing to upload.',
+    cleared: {
+      design_thumbnails: transformed.report.thumbnails_cleared,
+      captured_object_textures: transformed.cleared.textureKeys,
+    },
+  });
   emit({ stage: 'transform', ...transformed.report });
-  emit({ stage: 'map', ...mapped.report });
-  emit(computeQuota(mapped.bundle, snapshot));
-}
-function child(command: string, args: string[], env = process.env, input?: string) {
-  return spawnSync(command, args, {
-    cwd: MAIN_WORKTREE,
-    env,
-    input,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
+  emit({ stage: 'map', ...mapped.report, unmapped_distinct: mapped.unmapped.length });
+  emit(computeQuota(mapped.bundle, plan));
+  emit({
+    stage: 'sql',
+    expect_db: expectDb,
+    plan: planCode,
+    bytes: sql.length,
+    sha256: sha256(sql),
+    upload_entries: 0,
   });
 }
-async function seed() {
-  const { S3Client, HeadBucketCommand } = requireMain('@aws-sdk/client-s3');
-  const storage = new S3Client({
-    endpoint: 'http://127.0.0.1:9000',
-    region: 'us-east-1',
-    forcePathStyle: true,
-    credentials: { accessKeyId: 'keyifadmin', secretAccessKey: 'keyifsecret' },
-  });
-  try {
-    try {
-      await storage.send(new HeadBucketCommand({ Bucket: 'keyif-ops-import' }));
-      throw new Error('ImportBucketExists');
-    } catch (error: any) {
-      if (error?.$metadata?.httpStatusCode !== 404) throw error;
-    }
-  } finally {
-    storage.destroy();
-  }
-  // Explicit overrides prevent dotenv or inherited app settings selecting other DB/storage.
-  const env = {
-    ...process.env,
-    DATABASE_URL: 'postgresql://keyif:keyif@127.0.0.1:5432/keyif_ops_import?schema=public',
-    S3_ENDPOINT: 'http://127.0.0.1:9000',
-    S3_REGION: 'us-east-1',
-    S3_FORCE_PATH_STYLE: 'true',
-    S3_ACCESS_KEY_ID: 'keyifadmin',
-    S3_SECRET_ACCESS_KEY: 'keyifsecret',
-    S3_BUCKET: 'keyif-ops-import',
-    ASSET_PUBLIC_URL: 'http://127.0.0.1:9000/keyif-ops-import',
-    ADMIN_EMAIL: 'ops-admin@example.invalid',
-    ADMIN_PASSWORD: randomBytes(32).toString('hex'),
-  };
-  const result = child('pnpm', ['seed'], env);
-  save('seed.log', (result.stdout ?? '') + (result.stderr ?? ''));
-  if (result.status !== 0) throw new Error('SeedFailed');
-  emit({ stage: 'seed', completed: 1, isolated_bucket: 1 });
-}
+
+// ───────────────────────────── apply / verify (local rehearsal database only) ─────────────────────────────
+
 function apply() {
-  // Re-generate from validated protected inputs rather than executing mutable SQL from disk.
-  const bundle: Bundle = load('mapped.json'),
-    snapshot: CatalogSnapshot = load('catalog.json');
-  const sql = generateSql(bundle, snapshot);
-  if (sql !== readFileSync(file('import.sql'), 'utf8')) throw new Error('SqlArtifactChanged');
-  const result = child(
-    'docker',
-    [
-      'exec',
-      '-i',
-      'keyif-postgres-1',
-      'psql',
-      '-X',
-      '-q',
-      '-U',
-      'keyif',
-      '-d',
-      target,
-      '-v',
-      'ON_ERROR_STOP=1',
-      '--single-transaction',
-    ],
-    process.env,
-    sql,
-  );
-  save('apply.log', (result.stdout ?? '') + (result.stderr ?? ''));
-  if (result.status !== 0) throw new Error('ApplyFailed');
-  emit({ stage: 'apply', transactions: 1 });
-}
-async function verify() {
+  const opts = load('build-options.json');
+  if (opts.expectDb !== REHEARSAL_DB) fail('ApplyOnlyOnRehearsal');
   const bundle: Bundle = load('mapped.json');
   const snapshot: CatalogSnapshot = load('catalog.json');
-  const counts = await readDb(target, async (db) => {
-    const out: Record<string, number> = {};
-    for (const table of [
-      'users',
-      'user_consents',
-      'rooms',
-      'room_openings',
-      'designs',
-      'user_subscriptions',
-    ]) {
-      const where =
-        table === 'users'
-          ? 'id=$1'
-          : table === 'room_openings'
-            ? 'room_id IN (SELECT id FROM rooms WHERE user_id=$1)'
-            : 'user_id=$1';
-      out[table] = Number(
-        (await db.query(`SELECT count(*) AS n FROM "${table}" WHERE ${where}`, [bundle.user.id]))
-          .rows[0].n,
-      );
-    }
-    const expected = {
-      users: 1,
-      user_consents: bundle.consents.length,
-      rooms: bundle.rooms.length,
-      room_openings: bundle.openings!.length,
-      designs: bundle.designs.length,
-      user_subscriptions: 1,
-    };
-    for (const [k, v] of Object.entries(expected))
-      if (out[k] !== v) throw new Error('VerifyCountMismatch');
-    const allowance = await db.query(
-      'SELECT s.ai_allowance_remaining=p.ai_allowance AS ok FROM user_subscriptions s JOIN plan_definitions p ON p.id=s.plan_id WHERE s.user_id=$1',
-      [bundle.user.id],
-    );
-    if (allowance.rows.length !== 1 || !allowance.rows[0].ok)
-      throw new Error('VerifyAllowanceMismatch');
-    const planCheck = await db.query(
-      'SELECT p.code FROM user_subscriptions s JOIN plan_definitions p ON p.id=s.plan_id WHERE s.user_id=$1',
-      [bundle.user.id],
-    );
-    if (planCheck.rows.length !== 1 || planCheck.rows[0].code !== snapshot.plan.code)
-      throw new Error('VerifyPlanMismatch');
-    return out;
+  const sql = generateSql(bundle, snapshot, {
+    expectDb: opts.expectDb,
+    planCode: opts.planCode,
+    migrations: repoMigrations(),
   });
-  const { PrismaClient } = requireMain('./src/generated/prisma/client.ts');
-  const { PrismaPg } = requireMain('@prisma/adapter-pg');
-  const url = new URL('postgresql://keyif:keyif@127.0.0.1:5432/keyif_ops_import');
-  url.searchParams.set('options', '-c default_transaction_read_only=on');
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.href }) });
-  const mod = await import(
-    pathToFileURL(resolve(MAIN_WORKTREE, 'apps/api/src/rooms/designs.service.ts')).href
-  );
-  const DesignsService = mod.DesignsService ?? mod.default?.DesignsService;
-  const service = new DesignsService(prisma, undefined);
-  let evaluated = 0,
-    failed = 0,
-    blocked = 0,
-    issues = 0;
-  try {
-    for (const design of bundle.designs) {
-      try {
-        // Exact main GET path: owned/read/parse, room parse, current asset geometry and cost.
-        const view = await service.get(bundle.user.id, design.id);
-        if (
-          view.scene.roomId !== design.room_id ||
-          view.itemCount !== view.scene.items.length ||
-          view.thumbnailUrl !== null
-        )
-          throw new Error('VerifyDesignMismatch');
-        evaluated++;
-        if (!view.validation.ok) blocked++;
-        issues += view.validation.issues.length;
-      } catch {
-        failed++;
-      }
-    }
-  } finally {
-    await prisma.$disconnect();
-  }
-  const report = {
-    stage: 'verify',
-    ...counts,
-    designs_evaluated: evaluated,
-    designs_failed: failed,
-    designs_geometrically_blocked: blocked,
-    geometric_issues: issues,
-  };
-  save('verify-report.json', report);
-  emit(report);
-  if (failed) throw new Error('VerifyEvaluationFailed');
-  unlinkSync(file('import.sql'));
-  emit({ stage: 'cleanup', sql_files_deleted: 1 });
+  if (sql !== readFileSync(file('import.sql'), 'utf8')) fail('SqlArtifactChanged');
+  const email = ownerEmail();
+  // The e-mail is a psql variable of this one process; it is not in the SQL file.
+  const result = dockerPsql(REHEARSAL_DB, ['-q', '-v', `owner_email=${email}`, '-f', '-'], sql);
+  let n = 1;
+  while (existsSync(file(`apply-${n}.log`))) n++;
+  const log = redact((result.stdout ?? '') + (result.stderr ?? ''));
+  save(`apply-${n}.log`, log);
+  const counts = [...log.matchAll(/ImportCounts (\{.*\})/g)].map((m) => JSON.parse(m[1]!));
+  const error = /(Import[A-Za-z]+)/.exec(log)?.[1] ?? null;
+  emit({
+    stage: 'apply',
+    attempt: n,
+    exit: result.status,
+    refusal: result.status === 0 ? null : error,
+    counts,
+  });
+  if (result.status !== 0) process.exitCode = 1;
 }
-secureDir();
+
+function rollback() {
+  const opts = load('build-options.json');
+  if (opts.expectDb !== REHEARSAL_DB) fail('RollbackOnlyOnRehearsal');
+  const bundle: Bundle = load('mapped.json');
+  const sql = generateRollbackSql(bundle, { expectDb: opts.expectDb });
+  if (sql !== readFileSync(file('rollback.sql'), 'utf8')) fail('SqlArtifactChanged');
+  const result = dockerPsql(
+    REHEARSAL_DB,
+    ['-q', '-v', `owner_email=${ownerEmail()}`, '-f', '-'],
+    sql,
+  );
+  const log = redact((result.stdout ?? '') + (result.stderr ?? ''));
+  let n = 1;
+  while (existsSync(file(`rollback-${n}.log`))) n++;
+  save(`rollback-${n}.log`, log);
+  const counts = [...log.matchAll(/RollbackCounts (\{.*\})/g)].map((m) => JSON.parse(m[1]!));
+  const error = /(Rollback[A-Za-z]+)/.exec(log)?.[1] ?? null;
+  emit({
+    stage: 'rollback',
+    exit: result.status,
+    refusal: result.status === 0 ? null : error,
+    counts,
+  });
+  if (result.status !== 0) process.exitCode = 1;
+}
+
+async function verifyDb() {
+  const bundle: Bundle = load('mapped.json');
+  const opts = load('build-options.json');
+  const sql = `
+SELECT json_build_object(
+  'rooms', (SELECT count(*) FROM rooms WHERE id = ANY($1::text[])),
+  'openings', (SELECT count(*) FROM room_openings WHERE room_id = ANY($1::text[])),
+  'designs', (SELECT count(*) FROM designs WHERE id = ANY($2::text[])),
+  'active_plan', (SELECT p.code FROM user_subscriptions s JOIN plan_definitions p ON p.id=s.plan_id JOIN users u ON u.id=s.user_id WHERE lower(u.email)=$3 AND s.status='ACTIVE'),
+  'active_subs', (SELECT count(*) FROM user_subscriptions s JOIN users u ON u.id=s.user_id WHERE lower(u.email)=$3 AND s.status='ACTIVE'),
+  'owner_matches', (SELECT count(*) FROM rooms r JOIN users u ON u.id=r.user_id WHERE lower(u.email)=$3 AND r.id = ANY($1::text[]))
+)::text AS j`;
+  if (opts.expectDb !== REHEARSAL_DB) fail('VerifyDbOnlyOnRehearsal');
+  const db = new Client({
+    host: '127.0.0.1',
+    port: 5432,
+    user: 'keyif',
+    password: 'keyif',
+    database: REHEARSAL_DB,
+    options: '-c default_transaction_read_only=on',
+  });
+  await db.connect();
+  try {
+    const r = JSON.parse(
+      (
+        await db.query(sql, [
+          bundle.rooms.map((x) => x.id),
+          bundle.designs.map((x) => x.id),
+          ownerEmail(),
+        ])
+      ).rows[0].j,
+    );
+    const ok =
+      r.rooms === bundle.rooms.length &&
+      r.owner_matches === bundle.rooms.length &&
+      r.openings === bundle.openings!.length &&
+      r.designs === bundle.designs.length &&
+      r.active_subs === 1 &&
+      r.active_plan === opts.planCode;
+    emit({ stage: 'verify-db', ...r, ok });
+    if (!ok) process.exitCode = 1;
+  } finally {
+    await db.end();
+  }
+}
+
 const stage = process.argv[2];
 try {
   if (stage === 'export') await exportOwner();
-  else if (stage === 'seed') await seed();
-  else if (stage === 'snapshot') await catalog();
-  else if (stage === 'build') build();
+  else if (stage === 'snapshot') snapshotStage(process.argv[3]);
+  else if (stage === 'build') build(process.argv.slice(3));
   else if (stage === 'apply') apply();
-  else if (stage === 'verify') await verify();
-  else throw new Error('StageUnknown');
+  else if (stage === 'rollback') rollback();
+  else if (stage === 'verify-db') await verifyDb();
+  else fail('StageUnknown');
 } catch (error: any) {
+  // OPS_DEBUG=1 prints the raw message to stderr for the operator at the keyboard (may contain row detail).
+  if (process.env.OPS_DEBUG === '1') console.error(error?.stack ?? error);
   emit({
     stage: 'failed',
     failed: 1,
-    error_type: /^[A-Za-z0-9_]{1,50}$/.test(error?.name ?? '') ? error.name : 'Error',
+    error_type: /^[A-Za-z0-9_]{1,50}$/.test(error?.message ?? '') ? error.message : 'Error',
     database_code: /^[0-9A-Z]{5}$/.test(error?.code ?? '') ? error.code : null,
   });
   process.exitCode = 1;

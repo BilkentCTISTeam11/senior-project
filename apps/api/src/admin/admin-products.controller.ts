@@ -1,5 +1,5 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
@@ -13,6 +13,8 @@ import { AssetStatus, type Prisma, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { AdminFamilyResponse, UpdateFamilyMemberDto } from './admin-product-family.dto';
+import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService, type QueueView } from './admin-product-moderation.service';
 
 class ProductQueueQuery extends PageQueryDto {
@@ -106,6 +108,7 @@ export class AdminProductsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly moderation: AdminProductModerationService,
+    private readonly families: AdminProductFamilyService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
     private readonly storage: StorageService,
@@ -170,11 +173,13 @@ export class AdminProductsController {
       },
     });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
-    const [checks, activeProducts, takedowns, rejectedAssets] = await Promise.all([
+    const [checks, activeProducts, takedowns, rejectedAssets, family] = await Promise.all([
       this.moderation.checks(id),
       this.prisma.product.count({ where: { vendorId: product.vendorId, status: 'ACTIVE', deletedAt: null, takenDownAt: null } }),
       this.prisma.adminAuditLog.count({ where: { action: 'product.take_down', metadata: { path: ['vendorId'], equals: product.vendorId } } }),
       this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED } }),
+      // CV2-05v-3c: the family this product belongs to, hidden members included, so one colour is moderated with its context.
+      this.families.forProduct(id),
     ]);
     const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, ...rest } = product as typeof product & { searchVector?: unknown };
     // Same rule as the asset detail: no raw model URL before approval; the admin gets a short-lived signed link.
@@ -198,7 +203,20 @@ export class AdminProductsController {
         !product.takenDownAt && product.status === 'ACTIVE' && (product.moderatedVersion === null || product.moderatedVersion < product.contentVersion),
       ),
       vendorSummary: { activeProducts, previousTakedowns: takedowns, rejectedAssets },
+      family,
     };
+  }
+
+  @Patch(':id/family-member')
+  @AdminAreas('catalog')
+  @ApiOperation({
+    summary:
+      'CV2-05v-3c: edit the label, swatch colour, axis, order or default of a product family member (audited, admin only). The product name is not changed.',
+  })
+  @ApiOkResponse({ type: AdminFamilyResponse })
+  @ApiConflictResponse({ description: 'FAMILY_LABEL_TAKEN or FAMILY_DEFAULT_CONFLICT' })
+  updateFamilyMember(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFamilyMemberDto, @CurrentUser() admin: AuthUser): Promise<AdminFamilyResponse> {
+    return this.families.updateMember(id, dto, admin.id);
   }
 
   @Post(':id/reviewed')
@@ -242,8 +260,9 @@ export class AdminProductsController {
         throw claimLost(exists, { code: 'PRODUCT_ALREADY_TAKEN_DOWN', message: 'This product is already taken down.' }, 'Product not found.');
       }
       const row = await tx.product.findUniqueOrThrow({ where: { id }, select: { name: true, vendorId: true } });
+      const familyId = await this.familyIdOf(tx, id);
       await this.audit.record(
-        { actorId: admin.id, action: 'product.take_down', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendorId } },
+        { actorId: admin.id, action: 'product.take_down', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendorId, ...(familyId ? { familyId } : {}) } },
         tx,
       );
       return row;
@@ -268,8 +287,9 @@ export class AdminProductsController {
         throw claimLost(exists, { code: 'PRODUCT_NOT_TAKEN_DOWN', message: 'This product is not taken down.' }, 'Product not found.');
       }
       const row = await tx.product.findUniqueOrThrow({ where: { id }, select: { name: true, vendorId: true } });
+      const familyId = await this.familyIdOf(tx, id);
       await this.audit.record(
-        { actorId: admin.id, action: 'product.restore', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendorId } },
+        { actorId: admin.id, action: 'product.restore', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendorId, ...(familyId ? { familyId } : {}) } },
         tx,
       );
       return row;
@@ -277,6 +297,11 @@ export class AdminProductsController {
     const to = await this.vendorEmail(product.vendorId);
     if (to) void this.mail.sendProductRestored(to, product.name);
     return { id, takenDown: false };
+  }
+
+  /** The product family a product belongs to (CV2-05v-3c: take-down and restore audit rows carry it), or null. */
+  private async familyIdOf(tx: Prisma.TransactionClient, productId: string): Promise<string | null> {
+    return (await tx.productFamilyMember.findUnique({ where: { productId }, select: { familyId: true } }))?.familyId ?? null;
   }
 
   /** Claims a queued product: of two concurrent decisions one wins, the other answers 409. */

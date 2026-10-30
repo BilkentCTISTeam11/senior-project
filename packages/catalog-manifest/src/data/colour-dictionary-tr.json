@@ -1,0 +1,692 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-05v-5-colour-1",
+  "note": "Colour dictionary for family option labels (CV2-05v-5). Words are lower-case ASCII English phrases matched on whole words (longest phrase first); `tr` is the public label, `hex` the swatch (lower-case #rrggbb), `facet` a token of seed/catalog.json (null when the seed catalogue has no token for the colour; Product.colours stays empty then). Wood species and finishes are colours here, never materials. Other languages wait for a second round.",
+  "entries": [
+    {
+      "words": ["white", "pure white", "snow white", "bright white", "arctic white"],
+      "tr": "Beyaz",
+      "hex": "#f5f5f2",
+      "facet": "beyaz"
+    },
+    {
+      "words": [
+        "off white",
+        "offwhite",
+        "antique white",
+        "warm white",
+        "soft white",
+        "whitewash",
+        "whitewashed",
+        "linen white",
+        "eggshell",
+        "chalk"
+      ],
+      "tr": "Kırık beyaz",
+      "hex": "#ece7dc",
+      "facet": "kırık beyaz"
+    },
+    {
+      "words": ["ivory"],
+      "tr": "Fildişi",
+      "hex": "#f3efdc",
+      "facet": "fildişi"
+    },
+    {
+      "words": ["ecru"],
+      "tr": "Ekru",
+      "hex": "#e8dfc8",
+      "facet": "ekru"
+    },
+    {
+      "words": ["cream", "creme", "vanilla", "buttercream"],
+      "tr": "Krem",
+      "hex": "#f1e7cc",
+      "facet": "krem"
+    },
+    {
+      "words": ["beige", "buff", "fawn"],
+      "tr": "Bej",
+      "hex": "#d8c8a8",
+      "facet": "bej"
+    },
+    {
+      "words": ["sand", "sandy", "sandstone", "dune", "wheat"],
+      "tr": "Kum",
+      "hex": "#d8c3a0",
+      "facet": "kum"
+    },
+    {
+      "words": ["oatmeal", "oat", "flax", "parchment"],
+      "tr": "Yulaf",
+      "hex": "#d9ccb0",
+      "facet": "ekru",
+      "nearest": false
+    },
+    {
+      "words": ["bone"],
+      "tr": "Kemik",
+      "hex": "#e3dac5",
+      "facet": "ekru",
+      "nearest": false
+    },
+    {
+      "words": ["tan", "saddle"],
+      "tr": "Taba",
+      "hex": "#b88a58",
+      "facet": null
+    },
+    {
+      "words": ["taupe", "greige", "mushroom", "stone grey", "stone gray"],
+      "tr": "Vizon",
+      "hex": "#8b7f74",
+      "facet": null
+    },
+    {
+      "words": ["khaki"],
+      "tr": "Haki",
+      "hex": "#8a8556",
+      "facet": null
+    },
+    {
+      "words": ["stone"],
+      "tr": "Taş",
+      "hex": "#a8a396",
+      "facet": "taş"
+    },
+    {
+      "words": [
+        "grey",
+        "gray",
+        "medium grey",
+        "medium gray",
+        "heather grey",
+        "heather gray",
+        "ash grey",
+        "ash gray",
+        "silver grey",
+        "silver gray",
+        "dove grey",
+        "dove gray",
+        "smoke grey",
+        "smoke gray",
+        "storm grey",
+        "storm gray",
+        "gunmetal grey",
+        "fog",
+        "pewter",
+        "nickel"
+      ],
+      "tr": "Gri",
+      "hex": "#8a8a8a",
+      "facet": "gri"
+    },
+    {
+      "words": [
+        "light grey",
+        "light gray",
+        "pale grey",
+        "pale gray",
+        "pearl grey",
+        "pearl gray",
+        "soft grey",
+        "soft gray",
+        "cloud",
+        "mist",
+        "platinum",
+        "pebble"
+      ],
+      "tr": "Açık gri",
+      "hex": "#c4c4c4",
+      "facet": "açık gri"
+    },
+    {
+      "words": [
+        "dark grey",
+        "dark gray",
+        "deep grey",
+        "deep gray",
+        "charcoal grey",
+        "charcoal gray",
+        "graphite grey"
+      ],
+      "tr": "Koyu gri",
+      "hex": "#4d4d4d",
+      "facet": "antrasit"
+    },
+    {
+      "words": [
+        "charcoal",
+        "anthracite",
+        "graphite",
+        "slate",
+        "slate grey",
+        "slate gray",
+        "gunmetal"
+      ],
+      "tr": "Antrasit",
+      "hex": "#3b3f44",
+      "facet": "antrasit",
+      "listingOnlyWords": ["char"]
+    },
+    {
+      "words": ["smoke", "smoked", "smokey", "smoky"],
+      "tr": "Füme",
+      "hex": "#6e6a68",
+      "facet": "füme"
+    },
+    {
+      "words": ["silver", "metallic silver", "chrome", "polished chrome"],
+      "tr": "Gümüş",
+      "hex": "#c3c5c8",
+      "facet": null,
+      "listingOnlyWords": ["steel", "stainless steel", "brushed steel"]
+    },
+    {
+      "words": ["black", "jet black", "onyx", "ebony", "noir", "obsidian", "pitch black"],
+      "tr": "Siyah",
+      "hex": "#1c1c1c",
+      "facet": "siyah"
+    },
+    {
+      "words": [
+        "matte black",
+        "matt black",
+        "flat black",
+        "satin black",
+        "black matte",
+        "textured black"
+      ],
+      "tr": "Mat siyah",
+      "hex": "#2a2a2a",
+      "facet": "mat siyah"
+    },
+    {
+      "words": [
+        "brown",
+        "medium brown",
+        "chestnut",
+        "walnut brown",
+        "coffee",
+        "cocoa",
+        "mocha",
+        "espresso",
+        "umber",
+        "sepia"
+      ],
+      "tr": "Kahverengi",
+      "hex": "#6f4e37",
+      "facet": null
+    },
+    {
+      "words": ["dark brown", "deep brown", "chocolate", "dark chocolate"],
+      "tr": "Koyu kahverengi",
+      "hex": "#3e2a1f",
+      "facet": null
+    },
+    {
+      "words": [
+        "light brown",
+        "pale brown",
+        "caramel",
+        "toffee",
+        "hazelnut",
+        "honey",
+        "cinnamon",
+        "biscuit",
+        "camel",
+        "cognac",
+        "amber"
+      ],
+      "tr": "Açık kahverengi",
+      "hex": "#a67c52",
+      "facet": null
+    },
+    {
+      "words": ["walnut", "dark walnut", "black walnut", "brown walnut", "american walnut"],
+      "tr": "Ceviz",
+      "hex": "#5c4033",
+      "facet": "ceviz",
+      "nearest": false
+    },
+    {
+      "words": ["oak", "brown oak", "sonoma oak", "golden oak", "medium oak", "rustic oak"],
+      "tr": "Meşe",
+      "hex": "#b0824f",
+      "facet": "meşe",
+      "nearest": false
+    },
+    {
+      "words": ["natural oak", "natural"],
+      "tr": "Doğal meşe",
+      "hex": "#c8a46e",
+      "facet": "doğal meşe",
+      "nearest": false
+    },
+    {
+      "words": ["light oak", "white oak", "pale oak", "bleached oak", "blonde oak", "limed oak"],
+      "tr": "Açık meşe",
+      "hex": "#d8bd8c",
+      "facet": "açık meşe",
+      "nearest": false
+    },
+    {
+      "words": ["honey oak", "golden brown"],
+      "tr": "Bal meşe",
+      "hex": "#c18b3f",
+      "facet": "bal meşe",
+      "nearest": false
+    },
+    {
+      "words": [
+        "natural wood",
+        "light wood",
+        "dark wood",
+        "weathered wood",
+        "reclaimed wood",
+        "driftwood",
+        "distressed wood"
+      ],
+      "tr": "Ahşap",
+      "hex": "#a67b5b",
+      "facet": "doğal ahşap",
+      "listingOnlyWords": ["wood", "wooden", "wood grain"],
+      "nearest": false
+    },
+    {
+      "words": ["cherry", "cherry wood"],
+      "tr": "Kiraz",
+      "hex": "#7b2d26",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["mahogany"],
+      "tr": "Maun",
+      "hex": "#4e1a10",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["teak"],
+      "tr": "Tik",
+      "hex": "#a2793c",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["pine"],
+      "tr": "Çam",
+      "hex": "#d1a96b",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["maple"],
+      "tr": "Akçaağaç",
+      "hex": "#c9a068",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["birch"],
+      "tr": "Huş",
+      "hex": "#e0c9a0",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["ash", "ash wood"],
+      "tr": "Dişbudak",
+      "hex": "#cdb89a",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["red", "bright red", "scarlet", "crimson", "cherry red", "fire red"],
+      "tr": "Kırmızı",
+      "hex": "#b3261e",
+      "facet": null
+    },
+    {
+      "words": ["burgundy", "maroon", "oxblood", "garnet"],
+      "tr": "Bordo",
+      "hex": "#6d1a2b",
+      "facet": null
+    },
+    {
+      "words": ["wine", "merlot", "plum wine", "claret"],
+      "tr": "Şarap",
+      "hex": "#5e1f2b",
+      "facet": null
+    },
+    {
+      "words": ["cranberry"],
+      "tr": "Kızılcık",
+      "hex": "#8f2a3a",
+      "facet": null
+    },
+    {
+      "words": ["ruby"],
+      "tr": "Yakut",
+      "hex": "#9b1b30",
+      "facet": null
+    },
+    {
+      "words": ["orange", "tangerine", "pumpkin"],
+      "tr": "Turuncu",
+      "hex": "#e8782a",
+      "facet": null
+    },
+    {
+      "words": ["rust", "rusty", "burnt orange", "copper rust"],
+      "tr": "Pas",
+      "hex": "#a4451f",
+      "facet": null
+    },
+    {
+      "words": ["terracotta", "terra cotta", "brick"],
+      "tr": "Terracotta",
+      "hex": "#c4623f",
+      "facet": "terracotta"
+    },
+    {
+      "words": ["coral"],
+      "tr": "Mercan",
+      "hex": "#f07a6a",
+      "facet": "mercan"
+    },
+    {
+      "words": ["salmon"],
+      "tr": "Somon",
+      "hex": "#f1927e",
+      "facet": null
+    },
+    {
+      "words": ["peach", "apricot"],
+      "tr": "Şeftali",
+      "hex": "#f4b08a",
+      "facet": null
+    },
+    {
+      "words": ["pink", "hot pink", "baby pink", "light pink", "pale pink"],
+      "tr": "Pembe",
+      "hex": "#f0a3b9",
+      "facet": null
+    },
+    {
+      "words": ["rose", "dusty rose", "blush", "rose pink", "mauve pink"],
+      "tr": "Gül kurusu",
+      "hex": "#d9a1a3",
+      "facet": null
+    },
+    {
+      "words": ["fuchsia", "magenta", "raspberry"],
+      "tr": "Fuşya",
+      "hex": "#c2287f",
+      "facet": null
+    },
+    {
+      "words": ["purple", "violet", "amethyst", "aubergine", "eggplant"],
+      "tr": "Mor",
+      "hex": "#6d4c8c",
+      "facet": null
+    },
+    {
+      "words": ["plum"],
+      "tr": "Erik",
+      "hex": "#6b3a5a",
+      "facet": null
+    },
+    {
+      "words": ["lavender", "lilac", "orchid", "wisteria"],
+      "tr": "Lavanta",
+      "hex": "#b6a4d3",
+      "facet": null
+    },
+    {
+      "words": ["mauve"],
+      "tr": "Eflatun",
+      "hex": "#a58ba5",
+      "facet": null
+    },
+    {
+      "words": ["yellow", "lemon", "sunshine", "canary", "citron"],
+      "tr": "Sarı",
+      "hex": "#f0d03c",
+      "facet": null
+    },
+    {
+      "words": ["mustard", "ochre", "saffron", "curry"],
+      "tr": "Hardal",
+      "hex": "#c9a227",
+      "facet": "hardal"
+    },
+    {
+      "words": [
+        "gold",
+        "golden",
+        "brass gold",
+        "antique gold",
+        "champagne gold",
+        "satin gold",
+        "brushed gold",
+        "polished gold"
+      ],
+      "tr": "Altın",
+      "hex": "#c9a54a",
+      "facet": null
+    },
+    {
+      "words": ["champagne"],
+      "tr": "Şampanya",
+      "hex": "#e8d8b4",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["brass", "antique brass", "satin brass", "brushed brass", "polished brass"],
+      "tr": "Pirinç",
+      "hex": "#b5975a",
+      "facet": "pirinç"
+    },
+    {
+      "words": ["bronze", "oil rubbed bronze", "antique bronze"],
+      "tr": "Bronz",
+      "hex": "#8c6a3f",
+      "facet": null
+    },
+    {
+      "words": ["copper", "antique copper", "rose gold", "rosegold"],
+      "tr": "Bakır",
+      "hex": "#b87333",
+      "facet": null
+    },
+    {
+      "words": [
+        "blue",
+        "medium blue",
+        "bright blue",
+        "sky",
+        "sky blue",
+        "baby blue",
+        "light blue",
+        "pale blue",
+        "powder blue",
+        "cornflower",
+        "azure",
+        "ocean"
+      ],
+      "tr": "Mavi",
+      "hex": "#3f6fb5",
+      "facet": "mavi"
+    },
+    {
+      "words": ["dark blue", "deep blue", "midnight", "midnight blue", "twilight"],
+      "tr": "Koyu mavi",
+      "hex": "#1f3a68",
+      "facet": "mavi",
+      "listingOnlyWords": ["ink"]
+    },
+    {
+      "words": ["navy", "navy blue", "indigo", "denim", "marine"],
+      "tr": "Lacivert",
+      "hex": "#1f2a4d",
+      "facet": null
+    },
+    {
+      "words": ["royal blue", "cobalt", "sapphire", "electric blue"],
+      "tr": "Saks mavisi",
+      "hex": "#2a4fa8",
+      "facet": "mavi"
+    },
+    {
+      "words": [
+        "blue grey",
+        "blue gray",
+        "grey blue",
+        "gray blue",
+        "slate blue",
+        "steel blue",
+        "denim grey"
+      ],
+      "tr": "Mavi-gri",
+      "hex": "#7c8da3",
+      "facet": "mavi-gri"
+    },
+    {
+      "words": ["teal", "petrol", "deep teal", "dark teal"],
+      "tr": "Petrol",
+      "hex": "#1f6f78",
+      "facet": null
+    },
+    {
+      "words": ["turquoise", "aqua", "aquamarine", "cyan", "seafoam", "sea green"],
+      "tr": "Turkuaz",
+      "hex": "#2fb5b0",
+      "facet": null
+    },
+    {
+      "words": ["green", "medium green", "bright green", "kelly green", "grass"],
+      "tr": "Yeşil",
+      "hex": "#4a8a4f",
+      "facet": "yeşil"
+    },
+    {
+      "words": [
+        "dark green",
+        "forest",
+        "forest green",
+        "hunter green",
+        "hunter",
+        "emerald",
+        "emerald green",
+        "evergreen",
+        "pine green",
+        "bottle green",
+        "moss",
+        "jungle"
+      ],
+      "tr": "Koyu yeşil",
+      "hex": "#2d5a3a",
+      "facet": "yeşil"
+    },
+    {
+      "words": ["light green", "pale green", "lime", "lime green", "apple green", "pistachio"],
+      "tr": "Açık yeşil",
+      "hex": "#9ccf7a",
+      "facet": "yeşil"
+    },
+    {
+      "words": ["olive", "olive green", "army green", "military green"],
+      "tr": "Zeytin",
+      "hex": "#6b6b35",
+      "facet": "yeşil"
+    },
+    {
+      "words": ["sage", "sage green", "eucalyptus", "celadon", "jade"],
+      "tr": "Adaçayı",
+      "hex": "#9caf88",
+      "facet": "yeşil"
+    },
+    {
+      "words": ["mint", "mint green", "seafoam green"],
+      "tr": "Nane",
+      "hex": "#a8d8bf",
+      "facet": "yeşil"
+    },
+    {
+      "words": ["clear", "transparent", "translucent"],
+      "tr": "Şeffaf",
+      "hex": "#e6f0f2",
+      "facet": "opal",
+      "listingOnlyWords": ["crystal", "glass"],
+      "nearest": false
+    },
+    {
+      "words": ["opal", "frosted", "milk glass"],
+      "tr": "Opal",
+      "hex": "#eef2f0",
+      "facet": "opal",
+      "nearest": false
+    },
+    {
+      "words": [
+        "multi",
+        "multicolor",
+        "multicolour",
+        "multi color",
+        "multi colour",
+        "multicolored",
+        "multicoloured",
+        "rainbow"
+      ],
+      "tr": "Çok renkli",
+      "hex": "#9a9a9a",
+      "facet": null,
+      "listingOnlyWords": ["assorted", "mixed", "patterned", "pattern"],
+      "nearest": false
+    },
+    {
+      "words": ["pearl", "pearlescent", "mother of pearl"],
+      "tr": "İnci",
+      "hex": "#efe9df",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["sage grey"],
+      "tr": "Gri yeşil",
+      "hex": "#9aa39a",
+      "facet": null,
+      "nearest": false
+    },
+    {
+      "words": ["natural linen"],
+      "tr": "Keten rengi",
+      "hex": "#dcd2b8",
+      "facet": null,
+      "listingOnlyWords": ["linen", "flax linen"],
+      "nearest": false
+    },
+    {
+      "words": ["brick red"],
+      "tr": "Kiremit",
+      "hex": "#a8452f",
+      "facet": "kiremit"
+    },
+    {
+      "words": ["slate brown"],
+      "tr": "Kahve-gri",
+      "hex": "#4a3b33",
+      "facet": null
+    },
+    {
+      "words": ["beech"],
+      "tr": "Kayın",
+      "hex": "#d9b88f",
+      "facet": null,
+      "nearest": false
+    }
+  ]
+}

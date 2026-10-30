@@ -45,7 +45,7 @@ test.describe('guest first launch and account flows', () => {
     page,
   }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Keyif' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Renoda' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
     await expect(page).not.toHaveURL(/login/);
   });

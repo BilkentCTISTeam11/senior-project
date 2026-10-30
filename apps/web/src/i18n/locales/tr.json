@@ -29,6 +29,8 @@
     "RATE_LIMITED": "Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.",
     "INTERNAL_ERROR": "Beklenmeyen bir hata oluştu. Tekrar dene.",
     "SKU_TAKEN": "Bu stok kodu (SKU) başka bir ürününde kullanılıyor.",
+    "FAMILY_MEMBER_NOT_BUNDLE": "Seçenek grubuna (renk veya ölçü) bağlı bir ürün paket ürüne çevrilemez.",
+    "FAMILY_CONSTRAINT": "Bu değişiklik, ürünün bağlı olduğu seçenek grubunun kurallarını bozar. Sayfayı yenileyip tekrar dene.",
     "QUOTA_EXCEEDED": "Planının kotası doldu. Devam etmek için planını yükselt.",
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
@@ -272,7 +274,14 @@
     "inquiries": "Sorular",
     "locations": "Mağaza konumları",
     "notGeocoded": "Haritada konum henüz belirlenmedi.",
-    "inbox": "Gelen kutusu"
+    "inbox": "Gelen kutusu",
+    "family": {
+      "title": "Ürün ailesi",
+      "line_one": "Aile: {{label}} ({{count}} seçenek)",
+      "line_other": "Aile: {{label}} ({{count}} seçenek)",
+      "hint": "Bu ürün bir seçenek grubunun (renk, malzeme veya boyut) üyesi. Etiketi, sırayı ve varsayılan seçeneği Renoda ekibi yönetir; burada yalnızca görüntülenir.",
+      "noBundle": "Bir ürün ailesinin üyesi paket ürün olamaz."
+    }
   },
   "vendorProducts": {
     "nav": {
@@ -2310,6 +2319,83 @@
       "retry": "Yeniden dene",
       "inspect": "İncele",
       "retried": "İş yeniden kuyruğa alındı."
+    },
+    "family": {
+      "title": "Ürün ailesi",
+      "subtitle": "Bu ürün bir seçenek grubunun (renk, malzeme, boyut) üyesi. Gizli ve silinmiş üyeler de listelenir.",
+      "membersLabel": "Aile üyeleri",
+      "summary": "{{total}} üye · {{visible}} tanesi müşterilere görünür",
+      "notEffective": "Müşterilere seçenek grubu olarak görünmesi için en az iki görünür üye gerekir.",
+      "thisProduct": "Bu ürün",
+      "default": "Varsayılan",
+      "takenDown": "Yayından kaldırıldı",
+      "nameDiffers": "Ad ve etiket farklı",
+      "productName": "Ürün adı",
+      "order": "Sıra",
+      "edit": "Düzenle",
+      "editFor": "{{label}} seçeneğini düzenle",
+      "status": {
+        "ACTIVE": "Yayında",
+        "DRAFT": "Taslak",
+        "INACTIVE": "Pasif",
+        "DELETED": "Silinmiş"
+      },
+      "axes": {
+        "COLOUR": "Renk",
+        "MATERIAL": "Malzeme",
+        "SIZE": "Boyut",
+        "COLOUR_MATERIAL": "Renk · Malzeme",
+        "COLOUR_SIZE": "Renk · Boyut",
+        "MATERIAL_SIZE": "Malzeme · Boyut",
+        "COLOUR_MATERIAL_SIZE": "Renk · Malzeme · Boyut",
+        "OTHER": "Diğer (metin veya fotoğraf)"
+      },
+      "form": {
+        "title": "{{label}} seçeneğini düzenle",
+        "label": "Seçenek etiketi",
+        "labelHint": "{{count}}/{{max}} karakter. Ailede benzersiz olmalı (büyük/küçük harf fark etmez).",
+        "renameNote": "Etiketi değiştirmek ürün adını değiştirmez: ürün adı “{{name}}” olarak kalır. Ad için normal ürün araçlarını kullanın.",
+        "axis": "Eksen (etiket neyi anlatıyor?)",
+        "colour": "Renk örneği",
+        "colourPicker": "Renk seç",
+        "colourHex": "Renk kodu (#rrggbb)",
+        "colourClear": "Rengi kaldır",
+        "colourHint": "Boş bırakılırsa müşteriler renk yerine metin düğmesi görür.",
+        "colourNone": "Bu eksen renk örneği taşımaz.",
+        "colourDropped": "Bu eksen renk örneği taşımaz; kayıtlı renk kaydederken silinir.",
+        "order": "Sıra",
+        "orderHint": "0 ile 1000 arasında bir tam sayı; küçük sayı önce gösterilir.",
+        "default": "Varsayılan seçenek yap",
+        "defaultHint": "Başka bir seçenek varsayılansa o varsayılan olmaktan çıkar.",
+        "defaultLocked": "Bu seçenek zaten varsayılan. Değiştirmek için başka bir seçeneği varsayılan yapın.",
+        "save": "Kaydet",
+        "cancel": "Vazgeç",
+        "saved": "“{{label}}” kaydedildi.",
+        "audited": "Her değişiklik İşlem Geçmişi’ne kaydedilir. Burada seçenek eklenemez, silinemez veya başka aileye taşınamaz.",
+        "defaultHidden": "Bu seçenek müşterilere görünmüyor (taslak, pasif veya yayından kaldırılmış); henüz varsayılan olamaz."
+      },
+      "validation": {
+        "label": {
+          "required": "Etiket boş olamaz.",
+          "length": "Etiket en fazla 40 karakter olabilir.",
+          "characters": "Etiket satır sonu, görünmez karakter veya özel boşluk içeremez."
+        },
+        "colour": "Renk #rrggbb biçiminde olmalı (ör. #8e8e8e).",
+        "order": "Sıra 0 ile 1000 arasında bir tam sayı olmalı."
+      },
+      "errors": {
+        "FAMILY_LABEL_TAKEN": "Ailedeki başka bir seçenek bu etiketi zaten kullanıyor.",
+        "FAMILY_LABEL_INVALID": "Etiket kabul edilmedi (1–40 karakter, görünmez karakter yok).",
+        "FAMILY_COLOUR_INVALID": "Renk #rrggbb biçiminde olmalı.",
+        "FAMILY_COLOUR_AXIS": "Bu eksen renk örneği taşımaz; rengi kaldırın veya renk içeren bir eksen seçin.",
+        "FAMILY_DEFAULT_REQUIRED": "Varsayılan seçenek, başka bir seçenek varsayılan yapılmadan kaldırılamaz.",
+        "FAMILY_DEFAULT_CONFLICT": "Varsayılan seçenek az önce değişti; sayfayı yenileyip tekrar deneyin.",
+        "FAMILY_MEMBER_NOT_FOUND": "Bu ürün artık bir ürün ailesinin üyesi değil; sayfayı yenileyin.",
+        "FAMILY_UPDATE_EMPTY": "Değiştirilecek bir alan yok.",
+        "VALIDATION_FAILED": "Girilen değerler geçersiz; alanları kontrol edin.",
+        "CONFLICT": "Aile başka biri tarafından değiştirilmiş olabilir; sayfayı yenileyip tekrar deneyin.",
+        "FAMILY_DEFAULT_NOT_VISIBLE": "Yalnızca müşterilerin görebildiği bir seçenek varsayılan yapılabilir."
+      }
     }
   },
   "common": {
@@ -2403,7 +2489,21 @@
     "mediaViewer": "Medya görüntüleyici",
     "addToFavorites": "Favorilere ekle",
     "removeFromFavorites": "Favorilerden çıkar",
-    "surfaceBadge": "Yüzey üstü"
+    "surfaceBadge": "Yüzey üstü",
+    "family": {
+      "colour": "Renk",
+      "material": "Malzeme",
+      "size": "Boyut",
+      "options": "Seçenekler",
+      "more": "+{{count}}",
+      "priceFrom": "{{price}}'{{suffix}}",
+      "photoOption": "Fotoğraflı seçenek: {{label}}",
+      "openOption": "{{name}}: {{label}} seçeneği",
+      "notMatching": "seçili filtrelere uymuyor",
+      "unavailableOption": "Şu an yok",
+      "moreOptions_one": "{{count}} seçenek daha",
+      "moreOptions_other": "{{count}} seçenek daha"
+    }
   },
   "favorites": {
     "title": "Favorilerim",
@@ -3130,6 +3230,24 @@
       "change": "Değiştir",
       "affectsDesigns_one": "Bu, odanın {{count}} tasarımını değiştirir.",
       "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
+    },
+    "family": {
+      "title": "Model seçenekleri",
+      "swapFailed": "Seçenek değiştirilemedi. Tekrar dene.",
+      "notSibling": "Bu ürün, yerleştirdiğin ürünün ailesinden değil.",
+      "unavailable": "Bu seçenek şu an satışta değil.",
+      "sizeChanged": "Seçenek değişti; boyutu farklı olduğu için yerleşimi kontrol et. İstersen geri alabilirsin.",
+      "sizeBlocked": "Bu seçenek buraya sığmıyor (çakışma ya da oda dışı). Geri alabilir ya da eşyayı taşıyabilirsin.",
+      "noModel": "Bu seçeneğin 3D modeli yok.",
+      "mountSwapUnsupported": "Bu seçeneğe yerleşim türü (tavan ya da yüzey) değiştirilerek geçilemez; katalogdan ekleyin.",
+      "remountWall": "duvara taşınır",
+      "remountFloor": "yere iner",
+      "inPlace": "yerinde değişir",
+      "variantReset": "Önceki ürünün renk seçeneği yeni modele taşınmadı.",
+      "loading": "Seçenekler yükleniyor…",
+      "loadFailed": "Seçenekler yüklenemedi.",
+      "retry": "Tekrar dene",
+      "swapping": "Değiştiriliyor…"
     }
   },
   "messages": {

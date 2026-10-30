@@ -29,6 +29,8 @@
     "RATE_LIMITED": "Too many attempts. Wait a moment and try again.",
     "INTERNAL_ERROR": "Something unexpected went wrong. Try again.",
     "SKU_TAKEN": "Another of your products already uses this stock code (SKU).",
+    "FAMILY_MEMBER_NOT_BUNDLE": "A product that is part of a set of options (colour or size) cannot be turned into a bundle.",
+    "FAMILY_CONSTRAINT": "This change would break the rules of the option set this product belongs to. Reload and try again.",
     "QUOTA_EXCEEDED": "Your plan quota is used up. Upgrade your plan to continue.",
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",
@@ -272,7 +274,14 @@
     "inquiries": "Inquiries",
     "locations": "Store locations",
     "notGeocoded": "Not placed on the map yet.",
-    "inbox": "Inbox"
+    "inbox": "Inbox",
+    "family": {
+      "title": "Product family",
+      "line_one": "Family: {{label}} ({{count}} option)",
+      "line_other": "Family: {{label}} ({{count}} options)",
+      "hint": "This listing is a member of a set of options (colour, material or size). The Renoda team manages its label, order and default option; you can only see them here.",
+      "noBundle": "A member of a product family cannot be a bundle."
+    }
   },
   "vendorProducts": {
     "nav": {
@@ -2310,6 +2319,83 @@
       "retry": "Retry",
       "inspect": "Inspect",
       "retried": "The job was queued again."
+    },
+    "family": {
+      "title": "Product family",
+      "subtitle": "This product is a member of a set of options (colour, material, size). Hidden and deleted members are listed too.",
+      "membersLabel": "Family members",
+      "summary": "{{total}} members · {{visible}} visible to customers",
+      "notEffective": "A family is shown to customers as a set of options only when at least two members are visible.",
+      "thisProduct": "This product",
+      "default": "Default",
+      "takenDown": "Taken down",
+      "nameDiffers": "Name and label differ",
+      "productName": "Product name",
+      "order": "Order",
+      "edit": "Edit",
+      "editFor": "Edit the {{label}} option",
+      "status": {
+        "ACTIVE": "Live",
+        "DRAFT": "Draft",
+        "INACTIVE": "Inactive",
+        "DELETED": "Deleted"
+      },
+      "axes": {
+        "COLOUR": "Colour",
+        "MATERIAL": "Material",
+        "SIZE": "Size",
+        "COLOUR_MATERIAL": "Colour · Material",
+        "COLOUR_SIZE": "Colour · Size",
+        "MATERIAL_SIZE": "Material · Size",
+        "COLOUR_MATERIAL_SIZE": "Colour · Material · Size",
+        "OTHER": "Other (text or photo)"
+      },
+      "form": {
+        "title": "Edit the {{label}} option",
+        "label": "Option label",
+        "labelHint": "{{count}}/{{max}} characters. Must be unique in the family (case does not matter).",
+        "renameNote": "Changing the label does not rename the product: its name stays “{{name}}”. Use the normal product tools to rename it.",
+        "axis": "Axis (what does the label describe?)",
+        "colour": "Swatch colour",
+        "colourPicker": "Pick a colour",
+        "colourHex": "Colour code (#rrggbb)",
+        "colourClear": "Remove colour",
+        "colourHint": "Left empty, customers see a text button instead of a colour dot.",
+        "colourNone": "This axis does not carry a swatch colour.",
+        "colourDropped": "This axis does not carry a swatch colour; the stored colour is removed on save.",
+        "order": "Order",
+        "orderHint": "A whole number from 0 to 1000; the smaller number is shown first.",
+        "default": "Make this the default option",
+        "defaultHint": "If another option is the default, it stops being the default.",
+        "defaultLocked": "This option is already the default. Make another option the default to change it.",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saved": "“{{label}}” saved.",
+        "audited": "Every change is written to the audit log. Options cannot be added, removed or moved to another family here.",
+        "defaultHidden": "This option is not visible to customers (draft, inactive or taken down), so it cannot be the default yet."
+      },
+      "validation": {
+        "label": {
+          "required": "The label cannot be empty.",
+          "length": "The label can have at most 40 characters.",
+          "characters": "The label cannot contain line breaks, invisible characters or special spaces."
+        },
+        "colour": "The colour must be written as #rrggbb (for example #8e8e8e).",
+        "order": "The order must be a whole number from 0 to 1000."
+      },
+      "errors": {
+        "FAMILY_LABEL_TAKEN": "Another option of this family already uses this label.",
+        "FAMILY_LABEL_INVALID": "The label was not accepted (1 to 40 characters, no invisible characters).",
+        "FAMILY_COLOUR_INVALID": "The colour must be written as #rrggbb.",
+        "FAMILY_COLOUR_AXIS": "This axis does not carry a swatch colour; remove the colour or pick an axis with colour.",
+        "FAMILY_DEFAULT_REQUIRED": "The default option cannot be removed without making another option the default.",
+        "FAMILY_DEFAULT_CONFLICT": "The default option just changed; reload the page and try again.",
+        "FAMILY_MEMBER_NOT_FOUND": "This product is no longer a member of a product family; reload the page.",
+        "FAMILY_UPDATE_EMPTY": "There is nothing to change.",
+        "VALIDATION_FAILED": "Some values are not valid; check the fields.",
+        "CONFLICT": "The family may have been changed by someone else; reload the page and try again.",
+        "FAMILY_DEFAULT_NOT_VISIBLE": "Only an option that customers can see can be made the default."
+      }
     }
   },
   "common": {
@@ -2403,7 +2489,21 @@
     "mediaViewer": "Media viewer",
     "addToFavorites": "Save to favorites",
     "removeFromFavorites": "Remove from favorites",
-    "surfaceBadge": "Surface item"
+    "surfaceBadge": "Surface item",
+    "family": {
+      "colour": "Colour",
+      "material": "Material",
+      "size": "Size",
+      "options": "Options",
+      "more": "+{{count}}",
+      "priceFrom": "from {{price}}",
+      "photoOption": "Photo option: {{label}}",
+      "openOption": "{{name}}: {{label}} option",
+      "notMatching": "does not match the current filters",
+      "unavailableOption": "Not available",
+      "moreOptions_one": "{{count}} more option",
+      "moreOptions_other": "{{count}} more options"
+    }
   },
   "favorites": {
     "title": "Favorites",
@@ -3132,6 +3232,24 @@
       "change": "Change",
       "affectsDesigns_one": "This changes the 1 design of this room.",
       "affectsDesigns_other": "This changes all {{count}} designs of this room."
+    },
+    "family": {
+      "title": "Model options",
+      "swapFailed": "Couldn't switch the option. Try again.",
+      "notSibling": "This product is not part of the placed product's family.",
+      "unavailable": "This option isn't available right now.",
+      "sizeChanged": "Option switched. Its size differs, so check the placement. You can undo.",
+      "sizeBlocked": "This option doesn't fit here (overlap or outside the room). Undo, or move the item.",
+      "noModel": "This option has no 3D model.",
+      "mountSwapUnsupported": "This option can't be reached by changing the placement type (ceiling or surface); add it from the catalogue.",
+      "remountWall": "moves to the wall",
+      "remountFloor": "goes to the floor",
+      "inPlace": "switches in place",
+      "variantReset": "The previous product's colour option wasn't carried over to the new model.",
+      "loading": "Loading options…",
+      "loadFailed": "Couldn't load the options.",
+      "retry": "Try again",
+      "swapping": "Switching…"
     }
   },
   "messages": {

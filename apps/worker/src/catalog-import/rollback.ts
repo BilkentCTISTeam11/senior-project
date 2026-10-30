@@ -13,6 +13,11 @@ export interface BatchMutation {
   target: ImportTarget;
 }
 const ident = (value: string) => `"${value.replace(/"/g, '""')}"`;
+/** Batch kinds that created anchor products (one model per product): the existing seed path (CV2-05v-6a, F3). */
+export const SEED_BATCH_KINDS = ['SEED', 'BULK_ABO'] as const;
+/** Batch kinds that attach sibling models to an existing anchor (wave 2; the attach rollback itself is 05v-6c). */
+export const ATTACH_BATCH_KINDS = ['FAMILY_ATTACH'] as const;
+export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH';
 
 /** Tables that must always show up in the discovered FK set; a smaller set aborts before any delete. */
 const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
@@ -22,6 +27,10 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'product_reviews',
     'inquiry_threads',
     'model_requests',
+    // CV2-05v-6a: family membership, the provenance model row of a product and the family a batch created.
+    'product_family_members',
+    'catalog_source_models',
+    'catalog_source_families',
   ],
   assets_3d: ['catalog_source_models'],
   product_images: ['catalog_source_images'],
@@ -58,15 +67,15 @@ export async function referencingColumns(client: pg.Client, table: string): Prom
     if (!tables.has(required)) throw new Error('reference_scan_incomplete');
   return refs;
 }
-type ReferenceMap = Readonly<Record<string, readonly Reference[]>>;
-async function loadReferences(client: pg.Client): Promise<ReferenceMap> {
+export type ReferenceMap = Readonly<Record<string, readonly Reference[]>>;
+export async function loadReferences(client: pg.Client): Promise<ReferenceMap> {
   const result: Record<string, Reference[]> = {};
   for (const table of Object.keys(MINIMUM_REFERENCES))
     result[table] = await referencingColumns(client, table);
   return result;
 }
 /** Every FK is examined, so adding a new reference table cannot silently make rollback destructive. */
-async function referenced(
+export async function referenced(
   client: pg.Client,
   refs: ReferenceMap,
   table: string,
@@ -84,7 +93,7 @@ async function referenced(
   return false;
 }
 /** Rows of `table` owned by `productId` that anything other than the importer's provenance points at. */
-async function childReferenced(
+export async function childReferenced(
   client: pg.Client,
   refs: ReferenceMap,
   table: 'assets_3d' | 'product_images',
@@ -101,16 +110,35 @@ async function childReferenced(
       return true;
   return false;
 }
-async function batch(client: pg.Client, input: BatchMutation) {
+export async function batch(
+  client: pg.Client,
+  input: BatchMutation,
+  kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
+) {
   if (!input.yes || !/^[a-f0-9]{64}$/.test(input.planSha256))
     throw new Error('mutation_ack_required');
   const result = await client.query('SELECT * FROM catalog_import_batches WHERE id=$1 FOR UPDATE', [
     input.batchId,
   ]);
   const row = result.rows[0];
-  if (!row || row.kind !== 'SEED' || row.plan_sha256 !== input.planSha256)
+  if (!row || !kinds.includes(row.kind) || row.plan_sha256 !== input.planSha256)
     throw new Error('batch_mismatch');
   return row;
+}
+/**
+ * Anchors that still carry family siblings: the source product has a model of another batch or of another product
+ * (an attached sibling), or the family was created for it (`catalog_source_families`). Such an anchor is never
+ * removed by the batch that created it; the retain rule must run BEFORE any provenance row is deleted.
+ */
+async function anchorsWithSiblings(client: pg.Client, batchId: string) {
+  const rows = await client.query(
+    `SELECT sp.product_id FROM catalog_source_products sp WHERE sp.batch_id=$1 AND (
+       EXISTS (SELECT 1 FROM catalog_source_models m WHERE m.source_product_id=sp.id AND (m.batch_id<>$1 OR m.product_id<>sp.product_id))
+       OR EXISTS (SELECT 1 FROM catalog_source_families f WHERE f.source=sp.source AND f.product_key=sp.product_key)
+     )`,
+    [batchId],
+  );
+  return new Set<string>(rows.rows.map((r) => r.product_id as string));
 }
 /**
  * Removes the batch's products that nothing references. Products that are referenced are kept and reported,
@@ -120,27 +148,38 @@ async function batch(client: pg.Client, input: BatchMutation) {
 export async function rollback(client: pg.Client, input: BatchMutation) {
   return transaction(client, input.target, async () => {
     const b = await batch(client, input);
-    if (b.status === 'ROLLED_BACK') return { removed: [], retained: [] };
+    if (b.status === 'ROLLED_BACK') return { removed: [], retained: [], anchorHasSiblings: [] };
     const refs = await loadReferences(client);
     const products = await client.query(
       'SELECT p.id,p.product_id FROM catalog_source_products p JOIN products t ON t.id=p.product_id WHERE p.batch_id=$1 ORDER BY p.product_id FOR UPDATE OF t',
       [input.batchId],
     );
     const removed: string[] = [],
-      retained: string[] = [];
+      retained: string[] = [],
+      anchorHasSiblings: string[] = [];
+    // Retain rule (CV2-05v-6a): decided for the whole batch before the first delete below.
+    const withSiblings = await anchorsWithSiblings(client, input.batchId);
     // m3: one pass over `designs` for the whole batch instead of one scan per product.
     const inScenes = await scenesReferencing(
       client,
       products.rows.map((p) => p.product_id as string),
     );
     for (const product of products.rows) {
+      if (withSiblings.has(product.product_id)) {
+        retained.push(product.product_id);
+        anchorHasSiblings.push(product.product_id);
+        continue;
+      }
       const scene = { rowCount: inScenes.has(product.product_id) ? 1 : 0 };
       // Ignored: only the importer's own provenance rows and the asset/image rows deleted below. Every
-      // other FK (variants, favourites, reviews, bundles, requests, ...) keeps the product (R2-1, F19).
+      // other FK (variants, favourites, reviews, bundles, requests, family membership, ...) keeps the product
+      // (R2-1, F19). `catalog_source_models` is ignored here only because the retain rule above already kept
+      // every anchor that has a model other than its own.
       if (
         scene.rowCount ||
         (await referenced(client, refs, 'products', product.product_id, [
           'catalog_source_products',
+          'catalog_source_models',
           'assets_3d',
           'product_images',
         ])) ||
@@ -151,12 +190,13 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
         continue;
       }
       await client.query(
-        'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT id FROM catalog_source_models WHERE source_product_id=$1)',
-        [product.id],
+        'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT id FROM catalog_source_models WHERE source_product_id=$1 AND product_id=$2)',
+        [product.id, product.product_id],
       );
-      await client.query('DELETE FROM catalog_source_models WHERE source_product_id=$1', [
-        product.id,
-      ]);
+      await client.query(
+        'DELETE FROM catalog_source_models WHERE source_product_id=$1 AND product_id=$2',
+        [product.id, product.product_id],
+      );
       await client.query('DELETE FROM catalog_source_products WHERE id=$1', [product.id]);
       await client.query('DELETE FROM product_images WHERE product_id=$1', [product.product_id]);
       await client.query('DELETE FROM assets_3d WHERE product_id=$1', [product.product_id]);
@@ -190,14 +230,14 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
     if (retained.length)
       await client.query(
         'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
-        [b.id, JSON.stringify({ rollback: { removed, retained } })],
+        [b.id, JSON.stringify({ rollback: { removed, retained, anchorHasSiblings } })],
       );
     else
       await client.query(
         "UPDATE catalog_import_batches SET status='ROLLED_BACK',rolled_back_at=now() WHERE id=$1",
         [b.id],
       );
-    return { removed, retained };
+    return { removed, retained, anchorHasSiblings };
   });
 }
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -246,7 +286,7 @@ export async function assertPurgePreconditions(
     throw new Error('purge_local_only');
   const row = (
     await client.query(
-      "SELECT upload_plan_sha256 FROM catalog_import_batches WHERE id=$1 AND kind='SEED'",
+      "SELECT upload_plan_sha256 FROM catalog_import_batches WHERE id=$1 AND kind IN ('SEED','BULK_ABO')",
       [batchId],
     )
   ).rows[0];
@@ -325,13 +365,16 @@ export async function changeStatus(
   client: pg.Client,
   input: BatchMutation,
   kind: 'DEACTIVATE' | 'REACTIVATE',
+  kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
 ) {
   return transaction(client, input.target, async () => {
-    const b = await batch(client, input);
+    const b = await batch(client, input, kinds);
     // Guarded on the provenance rows, not on the batch status: a batch that still has products (a partial
-    // rollback) keeps its kill switch.
+    // rollback) keeps its kill switch. The bound products are the products of the batch's model rows
+    // (CV2-05v-6a): identical to the source products' for a seed batch (one model per product), and the siblings
+    // (never their anchor) for an attach batch.
     const bound = await client.query(
-      'SELECT product_id FROM catalog_source_products WHERE batch_id=$1',
+      'SELECT product_id FROM catalog_source_models WHERE batch_id=$1 ORDER BY product_id',
       [b.id],
     );
     if (!bound.rowCount) throw new Error('batch_rolled_back');
@@ -349,7 +392,18 @@ export async function changeStatus(
     // Status kill-switch is not a content edit. The existing BEFORE trigger includes status;
     // capture its metadata under row locks and restore only those metadata columns afterward.
     // The trigger ignores metadata-only UPDATE, all inside the same transaction.
-    const candidates = kind === 'DEACTIVATE' ? boundIds : boundIds.filter((id) => pending.has(id));
+    let candidates = kind === 'DEACTIVATE' ? boundIds : boundIds.filter((id) => pending.has(id));
+    // CV2-05v-6c: a sibling that a partial attach rollback retained is a standalone product without a family membership; reviving it
+    // would show it as its own card (the duplicate the whole wave is built to avoid). An attach batch therefore only reactivates
+    // products that are still family members; the others stay INACTIVE and pending.
+    if (kind === 'REACTIVATE' && kinds.includes('FAMILY_ATTACH') && candidates.length) {
+      const members = await client.query(
+        'SELECT product_id FROM product_family_members WHERE product_id=ANY($1::text[])',
+        [candidates],
+      );
+      const kept = new Set<string>(members.rows.map((r) => r.product_id));
+      candidates = candidates.filter((id) => kept.has(id));
+    }
     const before = await client.query(
       'SELECT id,content_version,content_updated_at FROM products WHERE id=ANY($1::text[]) FOR UPDATE',
       [candidates],

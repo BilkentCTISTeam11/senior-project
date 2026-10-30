@@ -18,6 +18,18 @@
       "import": "./dist/seed-import.js",
       "require": "./dist/seed-import.cjs",
       "default": "./dist/seed-import.js"
+    },
+    "./variant-labels": {
+      "types": "./dist/variant-labels.d.ts",
+      "import": "./dist/variant-labels.js",
+      "require": "./dist/variant-labels.cjs",
+      "default": "./dist/variant-labels.js"
+    },
+    "./family-attach": {
+      "types": "./dist/family-attach.d.ts",
+      "import": "./dist/family-attach.js",
+      "require": "./dist/family-attach.cjs",
+      "default": "./dist/family-attach.js"
     }
   },
   "files": [

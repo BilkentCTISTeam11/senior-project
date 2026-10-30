@@ -997,6 +997,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/products/{id}/family-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** CV2-05v-3c: edit the label, swatch colour, axis, order or default of a product family member (audited, admin only). The product name is not changed. */
+        patch: operations["AdminProductsController_updateFamilyMember_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/products/{id}/request-changes": {
         parameters: {
             query?: never;
@@ -2580,6 +2597,26 @@ export interface paths {
         };
         /** Editor lookup: dimensions, price, variants and current 3D asset for a set of product ids */
         get: operations["ProductsController_batch_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{id}/family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lazy family read: the visible colour/material/size members of a product family (CV2-05v-2a)
+         * @description Returns null for a product without an effective family (fewer than two visible members). The requested product may be inactive or taken down (returned as available:false); a draft, deleted or unknown product yields null and never its public siblings.
+         */
+        get: operations["ProductsController_family_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4219,6 +4256,37 @@ export interface components {
             password: string;
             token: string;
         };
+        AdminFamilyMemberResponse: {
+            /** @enum {string} */
+            axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
+            colourHex: string | null;
+            /** @description The member product id. */
+            id: string;
+            isDefault: boolean;
+            label: string;
+            /** @description The product name (a creation-time snapshot; a label edit does not change it). */
+            name: string;
+            slug: string;
+            sortOrder: number;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            takenDown: boolean;
+            thumbnailUrl: string | null;
+            /** @description Publicly visible: ACTIVE, not deleted, not taken down. */
+            visible: boolean;
+        };
+        AdminFamilyResponse: {
+            /**
+             * @description Union of the axes of the family members.
+             * @enum {string}
+             */
+            axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
+            id: string;
+            /** @description Every member, hidden and deleted ones included. */
+            members: components["schemas"]["AdminFamilyMemberResponse"][];
+            /** @description Members that customers can see; a family needs two to be shown as one. */
+            visibleCount: number;
+        };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnswerDto: {
@@ -4889,6 +4957,56 @@ export interface components {
             name: string;
             period: string;
         };
+        /** @enum {string} */
+        FamilyAxis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "OTHER" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE";
+        FamilyMemberResponse: {
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
+            /** @description false only for the requested row of the by-id route when it is inactive or taken down. */
+            available: boolean;
+            axis: components["schemas"]["FamilyAxis"];
+            /**
+             * @description colour dot, text chip, or the member own photo (ordinal label).
+             * @enum {string}
+             */
+            chip: "colour" | "text" | "photo";
+            /** @description Lowercase #rrggbb, only on colour-bearing axes. */
+            colourHex: string | null;
+            currency: string;
+            depth: number;
+            /** @description A current VALIDATED 3D model exists. */
+            has3d: boolean;
+            height: number;
+            /** @description Public Turkish option label. */
+            label: string;
+            /** @description The member satisfies the whole current list predicate (visible = matches where there is none). */
+            matches: boolean;
+            price: number;
+            productId: string;
+            selected: boolean;
+            slug: string;
+            thumbnailUrl: string | null;
+            width: number;
+        };
+        FamilySwatchResponse: {
+            axis: components["schemas"]["FamilyAxis"];
+            /**
+             * @description colour dot, text chip, or the member own photo (ordinal label).
+             * @enum {string}
+             */
+            chip: "colour" | "text" | "photo";
+            /** @description Lowercase #rrggbb, only on colour-bearing axes. */
+            colourHex: string | null;
+            /** @description A current VALIDATED 3D model exists. */
+            has3d: boolean;
+            /** @description Public Turkish option label. */
+            label: string;
+            /** @description The member satisfies the whole current list predicate (visible = matches where there is none). */
+            matches: boolean;
+            productId: string;
+            slug: string;
+            thumbnailUrl: string | null;
+        };
         FavoriteAddedResponse: {
             /** @enum {boolean} */
             favorited: true;
@@ -4914,6 +5032,14 @@ export interface components {
             termsUrl: string | null;
         };
         HealthResponse: {
+            /**
+             * @description Build-time capability keys of this API image (`<name>@<version>`); the catalogue importer requires them before it attaches family siblings.
+             * @example [
+             *       "family-read@1",
+             *       "family-collapse@1"
+             *     ]
+             */
+            capabilities: string[];
             /** @enum {string} */
             status: "ok";
             /** Format: date-time */
@@ -5325,6 +5451,11 @@ export interface components {
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
             depth: number;
+            familyAxis: components["schemas"]["FamilyAxis"] | null;
+            /** @description Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it. */
+            familyId: string | null;
+            /** @description Visible picker members of the family; 0 without a family. */
+            familyMemberCount: number;
             /** @enum {string} */
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
             height: number;
@@ -5351,6 +5482,16 @@ export interface components {
             vendor: components["schemas"]["ProductVendorResponse"];
             width: number;
         };
+        ProductCardFamilyResponse: {
+            axis: components["schemas"]["FamilyAxis"];
+            id: string;
+            /** @description Visible picker members, this card product included. */
+            memberCount: number;
+            priceMax: number;
+            priceMin: number;
+            /** @description This card product first, then sort order, at most 6. */
+            swatches: components["schemas"]["FamilySwatchResponse"][];
+        };
         ProductCardResponse: {
             acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
@@ -5361,6 +5502,8 @@ export interface components {
             category: components["schemas"]["ProductCategoryResponse"];
             currency: string;
             depth: number;
+            /** @description Colour/material/size siblings; null without a family or with fewer than two visible members. */
+            family: components["schemas"]["ProductCardFamilyResponse"] | null;
             has3d: boolean;
             height: number;
             id: string;
@@ -5440,6 +5583,8 @@ export interface components {
             depth: number;
             description: string;
             externalUrl: string | null;
+            /** @description Visible members of this product family (the requested one flagged selected), or null. */
+            family: components["schemas"]["ProductFamilyDetailResponse"] | null;
             /** @enum {string} */
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
             height: number;
@@ -5497,6 +5642,11 @@ export interface components {
             colours: string[];
             materials: string[];
             styles: string[];
+        };
+        ProductFamilyDetailResponse: {
+            axis: components["schemas"]["FamilyAxis"];
+            id: string;
+            members: components["schemas"]["FamilyMemberResponse"][];
         };
         ProductImageResponse: {
             height: number | null;
@@ -5958,6 +6108,20 @@ export interface components {
         UpdateDraftDto: {
             rules?: components["schemas"]["RuleDto"][];
             summary?: string;
+        };
+        UpdateFamilyMemberDto: {
+            /**
+             * @description Picker axes only; MOUNT and unknown values are refused.
+             * @enum {string}
+             */
+            axis?: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
+            /** @description Swatch colour #rrggbb, only for axes that carry a colour; null clears it. */
+            colourHex?: string | null;
+            /** @description true makes this the family default (the previous default is cleared in the same transaction); false is refused for the current default. */
+            isDefault?: boolean;
+            /** @description Public option label (NFC, no control characters, unique within the family, case-insensitively). */
+            label?: string;
+            sortOrder?: number;
         };
         UpdateFieldDto: {
             key?: string;
@@ -7692,6 +7856,38 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_updateFamilyMember_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFamilyMemberDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFamilyResponse"];
+                };
+            };
+            /** @description FAMILY_LABEL_TAKEN or FAMILY_DEFAULT_CONFLICT */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10253,6 +10449,45 @@ export interface operations {
             };
         };
     };
+    ProductsController_family_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Product id (lowercase or uppercase UUID). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductFamilyDetailResponse"] | null;
+                };
+            };
+            /** @description The id is not a UUID. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ReviewsPublicController_ask_v1: {
         parameters: {
             query?: never;
@@ -11951,6 +12186,13 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

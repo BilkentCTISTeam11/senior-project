@@ -4,12 +4,108 @@
  * Pure constants, types and validators only: no database access, no Prisma client import. The tables, CHECKs and
  * triggers live in migration 20261029110000_product_families; these values mirror them so the importer, the API
  * services (05v-2) and the tests share one definition. The read contract (visibility predicate, collapse SQL,
- * swatch assembly) and the vendor PATCH 409 preflight arrive with 05v-2 in this same module.
+ * swatch assembly) arrives with 05v-2a/2b; the write-side guards (error codes, trigger-message mapping) are here since 05v-2c
+ * and the vendor PATCH 409 preflight is in product-families.query.ts.
  */
 
-/** Mirrors the `FamilyAxis` enum; a local union so this module does not depend on a regenerated Prisma client. */
-export const FAMILY_AXES = ['COLOUR', 'SIZE', 'COLOUR_SIZE', 'OTHER'] as const;
+/**
+ * Mirrors the `FamilyAxis` enum (05v-1 values first, then the 05v-1b material combinations, in database order); a local union
+ * so this module does not depend on a regenerated Prisma client. A future `MOUNT` (CV2-12g) is deliberately not listed: it is
+ * not a picker axis (`isPickerMember`).
+ */
+export const FAMILY_AXES = [
+  'COLOUR',
+  'SIZE',
+  'COLOUR_SIZE',
+  'OTHER',
+  'MATERIAL',
+  'COLOUR_MATERIAL',
+  'MATERIAL_SIZE',
+  'COLOUR_MATERIAL_SIZE',
+] as const;
 export type FamilyAxisName = (typeof FAMILY_AXES)[number];
+
+/** The dimensions a member's label expresses. `OTHER` is the empty set (a text or photo chip that is not colour, material or size). */
+export interface FamilyAxisFlags {
+  colour: boolean;
+  material: boolean;
+  size: boolean;
+}
+
+const AXIS_FLAGS: Record<FamilyAxisName, FamilyAxisFlags> = {
+  COLOUR: { colour: true, material: false, size: false },
+  SIZE: { colour: false, material: false, size: true },
+  COLOUR_SIZE: { colour: true, material: false, size: true },
+  OTHER: { colour: false, material: false, size: false },
+  MATERIAL: { colour: false, material: true, size: false },
+  COLOUR_MATERIAL: { colour: true, material: true, size: false },
+  MATERIAL_SIZE: { colour: false, material: true, size: true },
+  COLOUR_MATERIAL_SIZE: { colour: true, material: true, size: true },
+};
+
+/** colour / material / size flags of an axis value. */
+export function familyAxisFlags(axis: FamilyAxisName): FamilyAxisFlags {
+  return { ...AXIS_FLAGS[axis] };
+}
+
+/** Inverse of `familyAxisFlags`; no flag set means `OTHER`. */
+export function familyAxisFromFlags(flags: FamilyAxisFlags): FamilyAxisName {
+  const hit = FAMILY_AXES.find((axis) => {
+    const f = AXIS_FLAGS[axis];
+    return f.colour === flags.colour && f.material === flags.material && f.size === flags.size;
+  });
+  return hit ?? 'OTHER';
+}
+
+/**
+ * The allow-list of axes that appear in pickers, cards and swatches: the eight values above. It is an allow-list and never
+ * `axis !== 'MOUNT'` (that literal raises an invalid enum value in PostgreSQL and a TS2367 error until CV2-12g adds it, and an
+ * allow-list also fails closed for any future axis). Used in TS here, as `FAMILY_PICKER_AXES` in SQL, and mirrored by the client.
+ */
+export const FAMILY_PICKER_AXES: readonly FamilyAxisName[] = [
+  'COLOUR',
+  'SIZE',
+  'COLOUR_SIZE',
+  'MATERIAL',
+  'COLOUR_MATERIAL',
+  'MATERIAL_SIZE',
+  'COLOUR_MATERIAL_SIZE',
+  'OTHER',
+];
+export function isPickerMember(axis: unknown): axis is FamilyAxisName {
+  return typeof axis === 'string' && (FAMILY_PICKER_AXES as readonly string[]).includes(axis);
+}
+
+/** OR of the flags of the picker members' axes (card/detail `axis`); non-picker values are ignored; no flag means `OTHER`. */
+export function familyUnionAxis(axes: readonly unknown[]): FamilyAxisName {
+  const union: FamilyAxisFlags = { colour: false, material: false, size: false };
+  for (const axis of axes) {
+    if (!isPickerMember(axis)) continue;
+    const f = AXIS_FLAGS[axis];
+    union.colour ||= f.colour;
+    union.material ||= f.material;
+    union.size ||= f.size;
+  }
+  return familyAxisFromFlags(union);
+}
+
+/** Turkish picker heading of an axis: `Renk`, `Malzeme`, `Boyut`, combinations joined with ` · `, no flag `Seçenekler`. */
+export function familyAxisHeading(axis: FamilyAxisName): string {
+  const f = AXIS_FLAGS[axis];
+  const parts = [f.colour ? 'Renk' : null, f.material ? 'Malzeme' : null, f.size ? 'Boyut' : null].filter((x): x is string => x !== null);
+  return parts.length > 0 ? parts.join(' · ') : 'Seçenekler';
+}
+
+/**
+ * The ordinal fallback label `Seçenek <n>` (a member that no word label tells apart); the UI shows such a member's own photo.
+ * A photo-chip member whose mount differs from its anchor's carries the mount phrase: `Seçenek <n> · <mount phrase>`
+ * (CV2-05v-6b; parity with `isOrdinalOptionLabel` in `@keyif/catalog-manifest/variant-labels`, asserted by its test).
+ */
+export const ORDINAL_MOUNT_PHRASES = ['Zemin', 'Duvara monte', 'Tavana monte', 'Yüzey üstü'] as const;
+const ORDINAL_LABEL = new RegExp(`^Seçenek [1-9][0-9]*(?: · (?:${ORDINAL_MOUNT_PHRASES.join('|')}))?$`, 'u');
+export function isOrdinalLabel(label: string): boolean {
+  return ORDINAL_LABEL.test(label);
+}
 
 /** Public option label bound (product_family_members_label_valid). */
 export const FAMILY_LABEL_MAX_LENGTH = 40;
@@ -32,6 +128,63 @@ export const FAMILY_CONSTRAINTS = {
   oneDefault: 'product_family_members_one_default',
   labelUnique: 'product_family_members_family_id_label_key',
 } as const;
+
+/** Stable API error codes of the write-side family guards (CV2-05v-2c); the web maps them in `apiErrors.<CODE>`. */
+export const FAMILY_ERROR_CODES = {
+  /** A family member cannot be turned into a bundle (vendor PATCH preflight or the database trigger). */
+  memberNotBundle: 'FAMILY_MEMBER_NOT_BUNDLE',
+  /** Any other family trigger refusal (object-only, vendor match, vendor immutability). */
+  constraint: 'FAMILY_CONSTRAINT',
+} as const;
+
+export const FAMILY_MEMBER_NOT_BUNDLE_MESSAGE = 'A product that belongs to a product family cannot be a bundle.';
+
+/**
+ * The trigger-raised refusals (SQLSTATE 23514) the API maps to a 409, keyed by constraint name, with the exact message the
+ * migration raises. The Prisma pg adapter drops the constraint name from its error (it keeps only SQLSTATE and message),
+ * so the message is the second identification; a unit test pins these texts to the migration SQL. An unlisted 23514 is
+ * never mapped.
+ */
+export const FAMILY_TRIGGER_MESSAGES = {
+  [FAMILY_CONSTRAINTS.objectOnly]: 'A product family member must be an OBJECT product',
+  [FAMILY_CONSTRAINTS.notBundle]: 'A product family member cannot be a bundle',
+  [FAMILY_CONSTRAINTS.vendorMatch]: 'A product family member must belong to the family vendor',
+  [FAMILY_CONSTRAINTS.productVendorImmutable]: 'Product vendor cannot be changed',
+  [FAMILY_CONSTRAINTS.familyVendorImmutable]: 'Product family vendor cannot be changed',
+} as const;
+
+type FamilyTriggerConstraint = keyof typeof FAMILY_TRIGGER_MESSAGES;
+
+const isFamilyTriggerConstraint = (name: unknown): name is FamilyTriggerConstraint =>
+  typeof name === 'string' && Object.prototype.hasOwnProperty.call(FAMILY_TRIGGER_MESSAGES, name);
+
+/**
+ * The family trigger constraint a thrown database error stands for, or null. Walks the error, its `cause` and the
+ * Prisma wrappers (`meta.driverAdapterError`, including the failed-COMMIT shape of the deferred triggers) looking for
+ * SQLSTATE 23514 together with a known constraint name (native `pg` errors) or a known trigger message (Prisma adapter).
+ */
+export function familyConstraintViolation(error: unknown): FamilyTriggerConstraint | null {
+  const seen = new Set<object>();
+  const queue: unknown[] = [error];
+  while (queue.length > 0 && seen.size < 12) {
+    const node = queue.shift();
+    if (typeof node !== 'object' || node === null || seen.has(node)) continue;
+    seen.add(node);
+    const e = node as Record<string, unknown>;
+    if ((e.code === '23514' || e.originalCode === '23514') && typeof e.constraint === 'string' && isFamilyTriggerConstraint(e.constraint)) {
+      return e.constraint;
+    }
+    if (e.code === '23514' || e.originalCode === '23514') {
+      for (const text of [e.originalMessage, e.message]) {
+        const hit = (Object.keys(FAMILY_TRIGGER_MESSAGES) as FamilyTriggerConstraint[]).find((k) => FAMILY_TRIGGER_MESSAGES[k] === text);
+        if (hit) return hit;
+      }
+    }
+    const meta = e.meta;
+    queue.push(e.cause, e.driverAdapterError, e.originalError, typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>).driverAdapterError : undefined);
+  }
+  return null;
+}
 
 /** True when the label satisfies the database CHECK: 1..40 characters, no leading/trailing space. */
 export function isValidFamilyLabel(label: string): boolean {
@@ -77,7 +230,7 @@ export function isValidFamilyColourHex(value: string): boolean {
 
 /** A swatch colour is only meaningful for colour-bearing axes (product_family_members_colour_axis). */
 export function familyAxisAllowsColour(axis: FamilyAxisName): boolean {
-  return axis === 'COLOUR' || axis === 'COLOUR_SIZE';
+  return AXIS_FLAGS[axis].colour;
 }
 
 export interface FamilyMemberInput {
