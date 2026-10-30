@@ -24,6 +24,8 @@ const payload = {
   options: {}, finishKinds: ['frontFinish'], slots: [],
 };
 const options = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak' }] };
+/** CV3-02a §8: the options read carries the line's six carcass defaults (here a 0.12 m plinth). */
+const lineCarcass = { panelT: 0.018, backT: 0.008, plinthH: 0.12, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 };
 const product = (id: string, extra: Partial<EditorProduct> = {}): EditorProduct => ({
   id, slug: id, name: id === 'module' ? 'Alt modül' : 'Kanepe', price: id === 'module' ? 0 : 100, currency: 'TRY', width: 0.6, depth: 0.56,
   height: 0.72, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'x', categoryId: `cat-${id}`, fixtureType: 'NONE',
@@ -41,7 +43,7 @@ const item = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({
 const reads = (path: string) => {
   if (path.startsWith('/config-templates/revisions'))
     return Promise.resolve([1, 2].map((rev) => ({ productId: 'module', rev, payloadVersion: 1, payload })));
-  if (path.startsWith('/config-lines/')) return Promise.resolve({ id: template.configTemplate!.lineId, status: 'ACTIVE', contentVersion: 1, options });
+  if (path.startsWith('/config-lines/')) return Promise.resolve({ id: template.configTemplate!.lineId, status: 'ACTIVE', contentVersion: 1, options, carcassDefaults: lineCarcass });
   return Promise.reject(new Error(`unexpected ${path}`));
 };
 
@@ -64,6 +66,7 @@ describe('fetchTemplateCatalog (CV3-01b §5, §6.1)', () => {
     ]);
     expect(catalog.get('module')).toMatchObject({ lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 2, available: true });
     expect([...catalog.get('module')!.revisions.keys()]).toEqual([1, 2]);
+    expect(catalog.get('module')!.lineCarcass).toEqual(lineCarcass);
   });
 
   it('asks nothing of a DRAFT line, neither its options nor its revision pairs (review C7)', async () => {
@@ -81,6 +84,7 @@ describe('fetchTemplateCatalog (CV3-01b §5, §6.1)', () => {
     api.mockImplementation((path: string) => (path.startsWith('/config-lines/') ? Promise.reject(new Error('404')) : reads(path)));
     const noOptions = await fetchTemplateCatalog({ items: [item('m1', { config })] }, [template]);
     expect(noOptions.get('module')!.lineOptions).toEqual({ frontFinish: [], handle: [], carcass: [], worktop: [] });
+    expect(noOptions.get('module')!.lineCarcass).toEqual({ ...lineCarcass, plinthH: 0.1 });
     expect([...noOptions.get('module')!.revisions.keys()]).toEqual([1, 2]);
   });
 });

@@ -68,8 +68,8 @@ export class AdminConfigLinesController {
   @ApiOkResponse({ type: ConfigLineResponse, description: 'The line; values equal to the stored ones change nothing (no version bump, no audit).' })
   @ApiBadRequestResponse({ description: 'NOTHING_TO_UPDATE (no field sent)' })
   @ApiNotFoundResponse({ description: 'NOT_FOUND' })
-  @ApiConflictResponse({ description: 'CONFIG_LINE_VERSION_CONFLICT' })
-  @ApiUnprocessableEntityResponse({ description: 'CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID' })
+  @ApiConflictResponse({ description: 'CONFIG_LINE_VERSION_CONFLICT; CONFIG_CARCASS_FROZEN (carcass defaults after DRAFT); CONFIG_LINE_PUBLISHED (back to DRAFT)' })
+  @ApiUnprocessableEntityResponse({ description: 'CONFIG_OPTIONS_INVALID; CONFIG_CARCASS_INVALID (incl. leaving DRAFT without all six keys, or new defaults a template cannot be built with: details.infeasible)' })
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateConfigLineDto, @CurrentUser() admin: AuthUser) {
     return this.lines.updateLine(id, dto, admin);
   }
@@ -79,7 +79,7 @@ export class AdminConfigLinesController {
   @ApiCreatedResponse({ type: ConfigTemplateCreatedResponse })
   @ApiNotFoundResponse({ description: 'NOT_FOUND (line)' })
   @ApiConflictResponse({ description: 'CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING' })
-  @ApiUnprocessableEntityResponse({ description: 'CONFIG_PAYLOAD_INVALID' })
+  @ApiUnprocessableEntityResponse({ description: 'CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible)' })
   createTemplate(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateConfigTemplateDto, @CurrentUser() admin: AuthUser) {
     return this.lines.createTemplate(id, dto, admin);
   }
@@ -98,7 +98,7 @@ export class AdminConfigTemplatesController {
   @ApiCreatedResponse({ type: ConfigRevisionCreatedResponse })
   @ApiNotFoundResponse({ description: 'NOT_FOUND (template)' })
   @ApiConflictResponse({ description: 'REVISION_CONFLICT (details.currentRev)' })
-  @ApiUnprocessableEntityResponse({ description: 'CONFIG_PAYLOAD_INVALID' })
+  @ApiUnprocessableEntityResponse({ description: 'CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible)' })
   createRevision(@Param('productId', ParseUUIDPipe) productId: string, @Body() dto: CreateConfigRevisionDto, @CurrentUser() admin: AuthUser) {
     return this.lines.createRevision(productId, dto, admin);
   }

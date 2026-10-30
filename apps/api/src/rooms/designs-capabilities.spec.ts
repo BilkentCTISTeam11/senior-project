@@ -29,10 +29,13 @@ const kitchen: SceneDocument = {
 };
 const CV3 = new Set(['custom-furniture-v1']);
 
-/** A version-1 revision payload: widths 0.3–1.2 m in 5 cm steps, one oven slot, front finishes from the line. */
+/**
+ * A version-1 revision payload: widths 0.3–1.2 m in 5 cm steps, one guest slot, front finishes from the line. CV3-02a: the
+ * slot is a HOB so the carcass is a plain base (an OVEN_UNDER slot draws an oven niche the 0.72 m envelope cannot hold).
+ */
 const payload = {
   params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.72, max: 0.72 }, depth: { min: 0.35, max: 0.6, step: 0.01 } },
-  options: {}, finishKinds: ['frontFinish'], slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: ['cat-oven'] }],
+  options: {}, finishKinds: ['frontFinish'], slots: [{ key: 'oven', kind: 'HOB', acceptsCategoryIds: ['cat-oven'] }],
 };
 /** Ordinary products of an approved vendor that a slot may hold (oven) or not (fridge). */
 const appliances = (['oven', 'fridge'] as const).map((id) => ({

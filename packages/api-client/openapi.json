@@ -1076,6 +1076,43 @@
         ],
         "type": "object"
       },
+      "ConfigLineCarcassResponse": {
+        "properties": {
+          "backT": {
+            "description": "Back panel thickness, metres.",
+            "type": "number"
+          },
+          "panelT": {
+            "description": "Carcass panel thickness, metres.",
+            "type": "number"
+          },
+          "plinthH": {
+            "description": "Plinth height; also the plinth height of kitchen runs of this line, metres.",
+            "type": "number"
+          },
+          "toeRecess": {
+            "description": "Plinth toe recess from the front, metres.",
+            "type": "number"
+          },
+          "wallUnitBottom": {
+            "description": "Wall unit bottom above the floor, metres.",
+            "type": "number"
+          },
+          "worktopT": {
+            "description": "Worktop thickness, metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "panelT",
+          "backT",
+          "plinthH",
+          "worktopT",
+          "toeRecess",
+          "wallUnitBottom"
+        ],
+        "type": "object"
+      },
       "ConfigLineDetailResponse": {
         "properties": {
           "carcassDefaults": {
@@ -1159,6 +1196,9 @@
       },
       "ConfigLineOptionsReadResponse": {
         "properties": {
+          "carcassDefaults": {
+            "$ref": "#/components/schemas/ConfigLineCarcassResponse"
+          },
           "contentVersion": {
             "type": "number"
           },
@@ -1182,16 +1222,15 @@
           "id",
           "status",
           "contentVersion",
-          "options"
+          "options",
+          "carcassDefaults"
         ],
         "type": "object"
       },
       "ConfigLinePaletteResponse": {
         "properties": {
           "carcassDefaults": {
-            "additionalProperties": true,
-            "description": "Carcass defaults in metres.",
-            "type": "object"
+            "$ref": "#/components/schemas/ConfigLineCarcassResponse"
           },
           "contentVersion": {
             "type": "number"
@@ -10642,10 +10681,10 @@
             "description": "NOT_FOUND"
           },
           "409": {
-            "description": "CONFIG_LINE_VERSION_CONFLICT"
+            "description": "CONFIG_LINE_VERSION_CONFLICT; CONFIG_CARCASS_FROZEN (carcass defaults after DRAFT); CONFIG_LINE_PUBLISHED (back to DRAFT)"
           },
           "422": {
-            "description": "CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID"
+            "description": "CONFIG_OPTIONS_INVALID; CONFIG_CARCASS_INVALID (incl. leaving DRAFT without all six keys, or new defaults a template cannot be built with: details.infeasible)"
           }
         },
         "security": [
@@ -10700,7 +10739,7 @@
             "description": "CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING"
           },
           "422": {
-            "description": "CONFIG_PAYLOAD_INVALID"
+            "description": "CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible)"
           }
         },
         "security": [
@@ -10792,7 +10831,7 @@
             "description": "REVISION_CONFLICT (details.currentRev)"
           },
           "422": {
-            "description": "CONFIG_PAYLOAD_INVALID"
+            "description": "CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible)"
           }
         },
         "security": [

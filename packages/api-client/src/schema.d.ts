@@ -4678,6 +4678,20 @@ export interface components {
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
         };
+        ConfigLineCarcassResponse: {
+            /** @description Back panel thickness, metres. */
+            backT: number;
+            /** @description Carcass panel thickness, metres. */
+            panelT: number;
+            /** @description Plinth height; also the plinth height of kitchen runs of this line, metres. */
+            plinthH: number;
+            /** @description Plinth toe recess from the front, metres. */
+            toeRecess: number;
+            /** @description Wall unit bottom above the floor, metres. */
+            wallUnitBottom: number;
+            /** @description Worktop thickness, metres. */
+            worktopT: number;
+        };
         ConfigLineDetailResponse: {
             /** @description Carcass defaults in metres. */
             carcassDefaults: {
@@ -4705,6 +4719,7 @@ export interface components {
             updatedAt: string;
         };
         ConfigLineOptionsReadResponse: {
+            carcassDefaults: components["schemas"]["ConfigLineCarcassResponse"];
             contentVersion: number;
             id: string;
             /** @description Option catalogue per finish kind; hidden entries are included and flagged. */
@@ -4715,10 +4730,7 @@ export interface components {
             status: "ACTIVE" | "HIDDEN";
         };
         ConfigLinePaletteResponse: {
-            /** @description Carcass defaults in metres. */
-            carcassDefaults: {
-                [key: string]: unknown;
-            };
+            carcassDefaults: components["schemas"]["ConfigLineCarcassResponse"];
             contentVersion: number;
             id: string;
             /** @enum {string} */
@@ -7706,14 +7718,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description CONFIG_LINE_VERSION_CONFLICT */
+            /** @description CONFIG_LINE_VERSION_CONFLICT; CONFIG_CARCASS_FROZEN (carcass defaults after DRAFT); CONFIG_LINE_PUBLISHED (back to DRAFT) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID */
+            /** @description CONFIG_OPTIONS_INVALID; CONFIG_CARCASS_INVALID (incl. leaving DRAFT without all six keys, or new defaults a template cannot be built with: details.infeasible) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7759,7 +7771,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description CONFIG_PAYLOAD_INVALID */
+            /** @description CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7833,7 +7845,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description CONFIG_PAYLOAD_INVALID */
+            /** @description CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible) */
             422: {
                 headers: {
                     [name: string]: unknown;

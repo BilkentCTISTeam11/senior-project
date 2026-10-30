@@ -39,11 +39,15 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
   });
   const payload = (extra: Record<string, unknown> = {}) => ({
     params: { width: { min: 0.3, max: 1.2, step: 0.05, standard: [0.6, 0.9] }, height: { min: 0.72, max: 0.72 }, depth: { min: 0.35, max: 0.6, step: 0.01 } },
-    options: { doors: { values: [1, 2], default: 1 } },
+    // CV3-02a: a well-known option every module type here reads, and a HOB slot (plain base carcass; OVEN_UNDER would need
+    // an oven niche the 0.72 m envelope does not have).
+    options: { shelves: { values: [0, 1], default: 0 } },
     finishKinds: ['frontFinish', 'handle'],
-    slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: [ovenLeafId] }],
+    slots: [{ key: 'oven', kind: 'HOB', acceptsCategoryIds: [ovenLeafId] }],
     ...extra,
   });
+  /** CV3-02a §4: a line leaves DRAFT only with all six carcass keys. */
+  const carcassDefaults = { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 };
   const template = (extra: Record<string, unknown> = {}) => ({ name: `Alt modül ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.72, depth: 0.56, payload: payload(), ...extra });
 
   async function purgePlatformOwner(): Promise<void> {
@@ -142,7 +146,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       const moderator = await staff('MODERATOR');
       const vendorOps = await staff('VENDOR_OPS');
       const [a, b] = await Promise.all([
-        t.http().post(`${api}/admin/config-lines`).set(bearer(moderator)).send({ slug: `renoda-mutfak-${stamp}`, name: 'Renoda Mutfak', kind: 'KITCHEN', options: options(), carcassDefaults: { panelT: 0.018 } }),
+        t.http().post(`${api}/admin/config-lines`).set(bearer(moderator)).send({ slug: `renoda-mutfak-${stamp}`, name: 'Renoda Mutfak', kind: 'KITCHEN', options: options(), carcassDefaults }),
         t.http().post(`${api}/admin/config-lines`).set(bearer(vendorOps)).send({ slug: `renoda-depo-${stamp}`, name: 'Renoda Depolama', kind: 'STORAGE' }),
       ]);
       expect([a.status, b.status]).toEqual([201, 201]);
@@ -217,13 +221,14 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(await issues({ payload: payload({ params: { ...payload().params, width: { min: 0.3, max: 1.2, step: 0.05, standard: [0.62, 1.5] } } }) })).toEqual([
         'params.width.standard[0]:standard-off-step', 'params.width.standard[1]:standard-outside',
       ]);
-      expect(await issues({ payload: payload({ slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: [kitchenRootId, 'missing'] }] }) })).toEqual([
+      expect(await issues({ payload: payload({ slots: [{ key: 'oven', kind: 'HOB', acceptsCategoryIds: [kitchenRootId, 'missing'] }] }) })).toEqual([
         `slots.oven.acceptsCategoryIds.${kitchenRootId}:category-unknown`, 'slots.oven.acceptsCategoryIds.missing:category-unknown',
       ]);
-      expect(await issues({ payload: payload({ options: { hinge: { values: ['left', 'right'] } } }) })).toEqual(['default.options.hinge:missing-option']);
+      // CV3-02a: `hinge` is well known ('L' | 'R'), so its values are refused too.
+      expect(await issues({ payload: payload({ options: { hinge: { values: ['left', 'right'] } } }) })).toEqual(['default.options.hinge:missing-option', 'options.hinge:option-value']);
       expect(await issues({ width: 1.3 })).toEqual(['default.width:out-of-range']);
       // Review C8: slots never accept the reserved leaf or a HIDDEN category.
-      expect(await issues({ payload: payload({ slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: [leafId, hiddenCategoryId] }] }) })).toEqual([
+      expect(await issues({ payload: payload({ slots: [{ key: 'oven', kind: 'HOB', acceptsCategoryIds: [leafId, hiddenCategoryId] }] }) })).toEqual([
         `slots.oven.acceptsCategoryIds.${leafId}:category-reserved`, `slots.oven.acceptsCategoryIds.${hiddenCategoryId}:category-hidden`,
       ]);
       // `layout` is refused until 02 defines it; the 32 kB cap still holds.
@@ -261,7 +266,7 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       expect(await race([append(1), append(1)])).toEqual([201, 409]);
       const stale = await append(1).expect(409);
       expect(stale.body).toMatchObject({ code: 'REVISION_CONFLICT', details: { currentRev: 2 } });
-      await append(2, payload({ options: { doors: { values: [1, 2, 3], default: 2 } } })).expect(201);
+      await append(2, payload({ options: { shelves: { values: [0, 1, 2], default: 2 } } })).expect(201);
       const after = await t.prisma.product.findUniqueOrThrow({ where: { id: templateId }, include: { configTemplate: true } });
       expect(after.configTemplate!.currentRev).toBe(3);
       expect(after.contentVersion).toBe(before.contentVersion + 2);
@@ -283,6 +288,63 @@ describe('CV3-01b-1 configurable lines and the platform owner', () => {
       });
       // The DB keeps every revision immutable; direct deletes are refused while the product exists.
       await expect(t.prisma.productConfigTemplateRev.deleteMany({ where: { productId: templateId } })).rejects.toThrow();
+    });
+  });
+
+  describe('CV3-02a carcass: registry, feasibility, frozen defaults', () => {
+    const six = { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 };
+    const base = (extra: Record<string, unknown> = {}) => ({
+      params: { width: { min: 0.3, max: 1.2, step: 0.01, standard: [0.6, 0.9] }, height: { min: 0.86, max: 0.86 }, depth: { min: 0.6, max: 0.6 } },
+      options: {},
+      finishKinds: ['frontFinish'],
+      ...extra,
+    });
+
+    it('a revision is refused with the first infeasible size × value combination, or a well-known key it may not declare (422)', async () => {
+      const line = await t.http().post(`${api}/admin/config-lines`).set(bearer(admin)).send({ slug: `renoda-govde-${stamp}`, name: 'Gövde', kind: 'KITCHEN', carcassDefaults: six }).expect(201);
+      const create = (moduleType: string, payloadBody: object, extra: object = {}) =>
+        t.http().post(`${api}/admin/config-lines/${line.body.id}/templates`).set(bearer(admin)).send({ name: `Gövde ${stamp}`, moduleType, width: 0.6, height: 0.86, depth: 0.6, payload: payloadBody, ...extra });
+      const doors = (await create('BASE', base({ options: { doors: { values: [1, 2], default: 1 } } })).expect(422)).body;
+      expect(doors).toMatchObject({ code: 'CONFIG_PAYLOAD_INVALID', details: { issues: [{ path: 'feasibility', code: 'door-width' }] } });
+      expect(doors.details.infeasible).toEqual({ reason: 'door-width', part: 'door-1', combination: { width: 0.3, height: 0.86, depth: 0.6, options: { doors: 2 }, handle: 'bar' } });
+      const registry = (await create('WALL', base({ options: { drawers: { values: [1], default: 1 }, glass: { values: ['yes'], default: 'yes' } } }), { height: 0.86 }).expect(422)).body;
+      expect(registry.details.issues).toEqual([{ path: 'options.drawers', code: 'option-not-applicable' }, { path: 'options.glass', code: 'option-value' }]);
+      expect((await create('TALL_APPLIANCE', base()).expect(422)).body.details.issues).toEqual([{ path: 'slots', code: 'carcass-unsupported' }]);
+      // The same rules on the revision path; a feasible one is accepted.
+      const ok = (await create('BASE', base({ options: { shelves: { values: [0, 1, 2], default: 1 } } })).expect(201)).body.productId as string;
+      const append = (body: object) => t.http().post(`${api}/admin/config-templates/${ok}/revisions`).set(bearer(admin)).send({ baseRev: 1, payload: body });
+      expect((await append(base({ options: { shelves: { values: [5], default: 5 } } })).expect(422)).body.details.issues).toEqual([{ path: 'feasibility', code: 'shelf-pitch' }]);
+      await append(base({ options: { doors: { values: [2], default: 2 } }, params: { ...base().params, width: { min: 0.6, max: 1.2, step: 0.01 } } })).expect(201);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { productId: ok } })).toBe(2);
+      await t.prisma.product.delete({ where: { id: ok } });
+    });
+
+    it('carcass defaults: change while DRAFT (re-checked against the templates), all six to leave DRAFT, then frozen (service and trigger)', async () => {
+      const created = await t.http().post(`${api}/admin/config-lines`).set(bearer(admin)).send({ slug: `renoda-sabit-${stamp}`, name: 'Sabit', kind: 'KITCHEN', carcassDefaults: { panelT: 0.018 } }).expect(201);
+      const id = created.body.id as string;
+      const version = async () => (await t.prisma.configLine.findUniqueOrThrow({ where: { id } })).contentVersion;
+      const patch = async (body: object, status: number) =>
+        (await t.http().patch(`${api}/admin/config-lines/${id}`).set(bearer(admin)).send({ contentVersion: await version(), ...body }).expect(status)).body;
+      await t.http().post(`${api}/admin/config-lines/${id}/templates`).set(bearer(admin)).send({ name: `Sabit alt ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.86, depth: 0.6, payload: base({ options: { shelves: { values: [2], default: 2 } } }) }).expect(201);
+      // While DRAFT the defaults may change, but not so that a template stops being buildable (two shelves in a 0.21 m carcass).
+      const tooHigh = (await patch({ carcassDefaults: { ...six, plinthH: 0.45, worktopT: 0.2 } }, 422));
+      expect(tooHigh).toMatchObject({ code: 'CONFIG_CARCASS_INVALID', details: { issues: [{ path: expect.stringMatching(/^templates\./), code: 'shelf-pitch' }] } });
+      await patch({ carcassDefaults: { panelT: 0.019 } }, 200);
+      const incomplete = (await patch({ status: 'ACTIVE' }, 422));
+      expect(incomplete).toMatchObject({ code: 'CONFIG_CARCASS_INVALID' });
+      expect(incomplete.details.issues.map((i: { path: string }) => i.path)).toEqual(['backT', 'plinthH', 'worktopT', 'toeRecess', 'wallUnitBottom']);
+      await patch({ carcassDefaults: six, status: 'ACTIVE' }, 200);
+      expect((await t.http().get(`${api}/config-lines/${id}/options`).set(bearer(admin)).expect(200)).body.carcassDefaults).toEqual(six);
+      expect((await patch({ carcassDefaults: { ...six, panelT: 0.019 } }, 409)).code).toBe('CONFIG_CARCASS_FROZEN');
+      expect((await patch({ status: 'DRAFT' }, 409)).code).toBe('CONFIG_LINE_PUBLISHED');
+      const same = await patch({ carcassDefaults: six, status: 'HIDDEN', name: 'Sabit 2' }, 200);
+      expect(same).toMatchObject({ status: 'HIDDEN', carcassDefaults: six });
+      // The trigger backs the service: a direct write is refused too.
+      await expect(t.prisma.configLine.update({ where: { id }, data: { carcassDefaults: { ...six, backT: 0.01 } } })).rejects.toThrow(/23514.*frozen once it leaves DRAFT/s);
+      await expect(t.prisma.configLine.update({ where: { id }, data: { status: 'DRAFT' } })).rejects.toThrow(/23514.*cannot return to it/s);
+      expect((await t.prisma.configLine.findUniqueOrThrow({ where: { id } })).carcassDefaults).toEqual(six);
+      // The leaf's product count stays as the later placement-overview check expects.
+      await t.prisma.product.deleteMany({ where: { configTemplate: { lineId: id } } });
     });
   });
 

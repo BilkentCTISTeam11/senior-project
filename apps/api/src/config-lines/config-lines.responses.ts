@@ -101,12 +101,23 @@ export class ConfigRevisionReadResponse {
   payload!: Record<string, unknown>;
 }
 
+/** CV3-02a §8: a line's carcass defaults in metres, all six keys (frozen once the line leaves DRAFT). */
+export class ConfigLineCarcassResponse {
+  @ApiProperty({ description: 'Carcass panel thickness, metres.' }) panelT!: number;
+  @ApiProperty({ description: 'Back panel thickness, metres.' }) backT!: number;
+  @ApiProperty({ description: 'Plinth height; also the plinth height of kitchen runs of this line, metres.' }) plinthH!: number;
+  @ApiProperty({ description: 'Worktop thickness, metres.' }) worktopT!: number;
+  @ApiProperty({ description: 'Plinth toe recess from the front, metres.' }) toeRecess!: number;
+  @ApiProperty({ description: 'Wall unit bottom above the floor, metres.' }) wallUnitBottom!: number;
+}
+
 export class ConfigLineOptionsReadResponse {
   @ApiProperty() id!: string;
   @ApiProperty({ enum: ['ACTIVE', 'HIDDEN'] }) status!: string;
   @ApiProperty() contentVersion!: number;
   @ApiProperty({ type: 'object', additionalProperties: true, description: 'Option catalogue per finish kind; hidden entries are included and flagged.' })
   options!: Record<string, unknown>;
+  @ApiProperty({ type: ConfigLineCarcassResponse }) carcassDefaults!: ConfigLineCarcassResponse;
 }
 
 export class ConfigPaletteTemplateResponse {
@@ -130,7 +141,7 @@ export class ConfigLinePaletteResponse {
   @ApiProperty({ enum: CONFIG_LINE_KINDS }) kind!: string;
   @ApiProperty({ enum: ['ACTIVE'] }) status!: string;
   @ApiProperty() contentVersion!: number;
-  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Carcass defaults in metres.' }) carcassDefaults!: Record<string, unknown>;
+  @ApiProperty({ type: ConfigLineCarcassResponse }) carcassDefaults!: ConfigLineCarcassResponse;
   @ApiProperty({ type: 'object', additionalProperties: true, description: 'Option catalogue per finish kind, hidden entries left out.' })
   options!: Record<string, unknown>;
   @ApiProperty({ type: [ConfigPaletteTemplateResponse] }) templates!: ConfigPaletteTemplateResponse[];

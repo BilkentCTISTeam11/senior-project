@@ -13,6 +13,7 @@ import {
 } from '@keyif/scene-engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppConfigService } from '../src/config/app-config.service';
+import { DesignsService } from '../src/rooms/designs.service';
 import { PLATFORM_LINE_OWNER } from '../src/config-lines/platform-owner';
 import { type Prisma } from '../src/generated/prisma/client';
 import { adminToken, bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
@@ -46,8 +47,11 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
     params: { width, height: { min: 0.72, max: 0.72 }, depth: { min: 0.35, max: 0.6, step: 0.01 } },
     options: {},
     finishKinds: ['frontFinish'],
-    slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: [guest.categoryId] }],
+    // CV3-02a: a HOB slot keeps the plain base carcass (OVEN_UNDER would draw a 0.595 m oven niche the 0.72 m envelope lacks).
+    slots: [{ key: 'oven', kind: 'HOB', acceptsCategoryIds: [guest.categoryId] }],
   });
+  /** CV3-02a §4: a line leaves DRAFT only with all six carcass keys. */
+  const carcassDefaults = { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 };
   const config = (extra: Record<string, unknown> = {}) => ({ templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {}, ...extra });
   const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w0' }, start: 0, end: 4, fixedEnd: 'START' as const };
   const item = (id: string, x: number, extra: Partial<PlacedItem> = {}): PlacedItem => ({
@@ -130,7 +134,7 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
     const g = await t.prisma.product.findFirstOrThrow({ where: { ...ordinary, category: leaf }, orderBy: { id: 'asc' } });
     guest = { id: g.id, categoryId: g.categoryId, vendorId: g.vendorId };
     otherGuest = await t.prisma.product.findFirstOrThrow({ where: { ...ordinary, categoryId: { not: g.categoryId } }, orderBy: { id: 'asc' } });
-    const line = await t.http().post(`${api}/admin/config-lines`).set(bearer(admin)).send({ slug: `renoda-mutfak-${stamp}`, name: 'Renoda Mutfak', kind: 'KITCHEN', options: lineOptions }).expect(201);
+    const line = await t.http().post(`${api}/admin/config-lines`).set(bearer(admin)).send({ slug: `renoda-mutfak-${stamp}`, name: 'Renoda Mutfak', kind: 'KITCHEN', options: lineOptions, carcassDefaults }).expect(201);
     lineId = line.body.id;
     moduleId = (await t.http().post(`${api}/admin/config-lines/${lineId}/templates`).set(bearer(admin)).send({ name: `Alt modül ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.72, depth: 0.56, payload: payload() }).expect(201)).body.productId;
     await t.http().patch(`${api}/admin/config-lines/${lineId}`).set(bearer(admin)).send({ contentVersion: 1, status: 'ACTIVE' }).expect(200);
@@ -192,6 +196,8 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       const as = bearer(user.accessToken);
       const res = await t.http().get(`${api}/config-lines/${lineId}/options`).set(as).expect(200);
       expect(res.body).toMatchObject({ id: lineId, status: 'ACTIVE', options: { frontFinish: lineOptions.frontFinish } });
+      // CV3-02a §8: the line's carcass defaults, all six keys.
+      expect(res.body.carcassDefaults).toEqual(carcassDefaults);
       await t.http().get(`${api}/config-lines/${draftLineId}/options`).set(as).expect(404);
       await t.http().get(`${api}/config-lines/01900000-0000-7000-8000-000000000000/options`).set(as).expect(404);
       await t.http().get(`${api}/config-lines/${lineId}/options`).expect(401);
@@ -208,7 +214,7 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
         await t.http().patch(`${api}/admin/config-lines/${lineId}`).set(bearer(admin))
           .send({ contentVersion: line.contentVersion, options: { frontFinish: [lineOptions.frontFinish[0], { ...lineOptions.frontFinish[1], hidden: true }] } }).expect(200);
         const palette = await t.http().get(`${api}/config-lines/renoda-mutfak-${stamp}`).set(as).expect(200);
-        expect(palette.body).toMatchObject({ id: lineId, status: 'ACTIVE', options: { frontFinish: [{ id: 'oak' }] } });
+        expect(palette.body).toMatchObject({ id: lineId, status: 'ACTIVE', carcassDefaults, options: { frontFinish: [{ id: 'oak' }] } });
         expect(palette.body.options.frontFinish).toHaveLength(1);
         expect(palette.body.templates).toEqual([expect.objectContaining({ productId: moduleId, currentRev: 1, payloadVersion: 1, payload: payload() })]);
         await t.http().get(`${api}/config-lines/renoda-taslak-${stamp}`).set(as).expect(404);
@@ -278,6 +284,45 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       }
     });
 
+    it('CV3-02a: editor and server catalogues carry the same line carcass; a config its carcass cannot build is `infeasible` on both', async () => {
+      // A revision written before the 02a write-time check (inserted directly, as the admin API now refuses it): one door
+      // over the whole 0.30–1.20 m range, so a 0.90 m module with one door is in range but not buildable.
+      const productId = (await t.http().post(`${api}/admin/config-lines/${lineId}/templates`).set(bearer(admin))
+        .send({ name: `Eski alt ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.72, depth: 0.56, payload: payload() }).expect(201)).body.productId as string;
+      const legacy = { ...payload(), options: { doors: { values: [1, 2], default: 1 } } };
+      expect((await t.http().post(`${api}/admin/config-templates/${productId}/revisions`).set(bearer(admin)).send({ baseRev: 1, payload: legacy }).expect(422)).body)
+        .toMatchObject({ code: 'CONFIG_PAYLOAD_INVALID', details: { issues: [{ path: 'feasibility', code: 'door-width' }], infeasible: { combination: { width: 0.3, options: { doors: 2 } } } } });
+      await t.prisma.$transaction([
+        t.prisma.productConfigTemplateRev.create({ data: { productId, rev: 2, payloadVersion: 1, payload: legacy, createdById: (await t.prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } })).id } }),
+        t.prisma.productConfigTemplate.update({ where: { productId }, data: { currentRev: 2 } }),
+      ]);
+      flagOn = true;
+      try {
+        const d = await fresh();
+        const stored = SceneDocumentSchema.parse(emptyScene(d.roomId));
+        const module = (options: Record<string, number>) => kitchen(d.roomId, [item('m1', 1, { productId, config: config({ templateRev: 2, width: 0.9, options }), runId: 'r1' })]);
+        const server = await d.check(module({ doors: 1 }));
+        expect([server.status, server.body.code]).toEqual([422, 'CONFIG_INVALID']);
+        expect(server.body.details).toEqual({ itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'carcass.door-width', reason: 'infeasible' }] });
+        const web = await webView(d.as, d.roomId, module({ doors: 1 }), stored);
+        const issue = web.validation.issues.find((i) => i.code === 'CONFIG_INVALID')!;
+        expect([issue.severity, issue.details?.reasons]).toEqual(['BLOCK', 'carcass.door-width:infeasible']);
+        // Two doors build: accepted on both sides.
+        expect((await d.check(module({ doors: 2 }))).status).toBe(201);
+        expect((await webView(d.as, d.roomId, module({ doors: 2 }), stored)).validation.issues.filter((i) => CUSTOM.test(i.code) && i.severity === 'BLOCK')).toEqual([]);
+        // Parity of the carcass itself: the server's catalogue and the editor's (from the HTTP reads) agree.
+        const designs = t.app.get(DesignsService);
+        const serverCatalogue = (await designs.catalogFor(module({ doors: 2 }), undefined, { templates: true })).templates;
+        expect(serverCatalogue.get(productId)!.lineCarcass).toEqual(carcassDefaults);
+        const options = (await t.http().get(`${api}/config-lines/${lineId}/options`).set(d.as).expect(200)).body;
+        const products = (await t.http().get(`${api}/products/batch`).query({ ids: productId }).expect(200)).body;
+        expect(templateCatalogOf({ products, revisions: [], lines: [options] }).get(productId)!.lineCarcass).toEqual(serverCatalogue.get(productId)!.lineCarcass);
+      } finally {
+        flagOn = false;
+        await t.prisma.product.delete({ where: { id: productId } });
+      }
+    });
+
     it('flag off: a stored kitchen saves after its revision is retired and a finish hidden (C1 warnings, same in the editor)', async () => {
       const scene = (roomId: string) => kitchen(roomId, [item('m1', 1, { config: config({ frontFinish: 'walnut' }), runId: 'r1' }), item('g1', 1, { productId: guest.id, slot: { hostItemId: 'm1', key: 'oven' } })]);
       const d = await fresh(scene);
@@ -323,7 +368,7 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
       expect(pub.products.map((p: { id: string }) => p.id).sort()).toEqual([moduleId, guest.id].sort());
       // Only the pinned revision (rev 2 is current but no shown item pins it), and the line's visible plus used options.
       expect(pub.configRevisions.map((r: { productId: string; rev: number }) => `${r.productId}:${r.rev}`)).toEqual([`${moduleId}:1`]);
-      expect(pub.configLines).toEqual([expect.objectContaining({ id: lineId })]);
+      expect(pub.configLines).toEqual([expect.objectContaining({ id: lineId, carcassDefaults })]);
       expect(pub.configLines[0].options.frontFinish.map((o: { id: string }) => o.id)).toEqual(['oak', 'walnut']);
       expect(JSON.stringify(pub)).not.toContain('secret');
       expect(pub.features).toEqual({ customFurniture: false });
