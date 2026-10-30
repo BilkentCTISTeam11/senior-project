@@ -263,3 +263,8 @@ Code review: [CV3-02a-code-review.md](CV3-02a-code-review.md) (findings 1–15),
 | 13 | `lineCarcassKnown`: false when the reads did not return the line's carcass; the editor then leaves feasibility to the server and 02b draws the proxy. |
 | 14 | Leg depths and the 1.2 m threshold recorded in §4. |
 | 15 | One golden file per template (`carcass/__golden__/<seedKey>.txt`); per-template maxima pinned inside each budget test. |
+
+## 15. Owner decision 2026-10-30 — dark finishes in unlit rooms
+Dark finishes (e.g. `front.anthracite-matt`) rendering near-black in a room lit only by ambient light is the
+intended look ("koyu ürünlerin karanlıkta koyu görünmesi normal"). Global ambient light and tone mapping stay
+unchanged; no follow-up task. The 02b review's handle metalness fix and the perf design's ceiling lamp stand.
