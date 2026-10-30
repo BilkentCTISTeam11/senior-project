@@ -95,7 +95,13 @@ const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
   required: ['id', 'kind', 'x', 'z', 'width', 'depth'],
   properties: {
-    id: { type: 'string' },
+    id: {
+      type: 'string',
+      description:
+        'On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an ' +
+        'id is kept only when it names a structure of this room; any other is replaced by a server id, and ' +
+        'structureOpenings in the same request that name the sent id follow it (CV3-01a).',
+    },
     kind: { type: 'string', enum: ['COLUMN', 'WALL'] },
     shape: { type: 'string', enum: ['RECT', 'ROUND'], default: 'RECT' },
     x: { type: 'number' },
@@ -242,7 +248,8 @@ export class UpdateRoomDto {
       'names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit ' +
       'that adds or removes a corner; without it ids carry over only when the walls clearly stay in place.',
   })
-  @IsOptional()
+  // Not @IsOptional: that would let `null` through to the service.
+  @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(40)
   @Matches(WALL_ID_PATTERN, { each: true })
@@ -303,7 +310,8 @@ export class UpdateRoomDto {
   ceilingFrame?: unknown;
   @ApiPropertyOptional({
     description:
-      'Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all',
+      'Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all. ' +
+      'An id that does not name a structure of this room is replaced by a server id (CV3-01a).',
     type: 'array',
     items: STRUCTURE_ITEM_SCHEMA,
   })

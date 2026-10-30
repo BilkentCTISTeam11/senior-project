@@ -4484,6 +4484,7 @@ export interface components {
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
                 kind: "COLUMN" | "WALL";
@@ -4692,6 +4693,7 @@ export interface components {
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
                 kind: "COLUMN" | "WALL";
@@ -4825,6 +4827,7 @@ export interface components {
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
                 kind: "COLUMN" | "WALL";
@@ -6318,10 +6321,11 @@ export interface components {
             }[];
             /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
             structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
-            /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all */
+            /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all. An id that does not name a structure of this room is replaced by a server id (CV3-01a). */
             structures?: {
                 /** @description metres; the thickness of an interior wall */
                 depth: number;
+                /** @description On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a). */
                 id: string;
                 /** @enum {string} */
                 kind: "COLUMN" | "WALL";

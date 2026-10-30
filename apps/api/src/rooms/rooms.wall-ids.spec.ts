@@ -143,6 +143,11 @@ describe('update with wallIds', () => {
   });
 });
 
+it('treats wallIds: null like an absent field (the DTO already answers 400; no TypeError here)', async () => {
+  await service.update('owner', 'room', { floorPolygon: rect, wallIds: null as unknown as string[] });
+  expect(ids(written())).toEqual(ids(room()));
+});
+
 describe('update without wallIds (older clients)', () => {
   it('carries ids for the same order and when a wall moves outward in the stored frame', async () => {
     await service.update('owner', 'room', { ceilingHeight: 2.8 });
@@ -226,6 +231,26 @@ describe('structure ids (opening-id rule)', () => {
     expect(repeated!.id).not.toBe('col');
     expect(minted!.id).not.toBe('client-wall');
     expect(written().structureOpenings![0]!.structureId).toBe(minted!.id);
+  });
+});
+
+describe('structure id validation (review S2, S4)', () => {
+  const column = { kind: 'COLUMN', shape: 'RECT', x: 1, z: 1, width: 0.3, depth: 0.3, rotationY: 0 };
+
+  it.each([[{ ...column }], [{ ...column, id: 123 }]])('update rejects a missing or non-string id: %j', async (structure) => {
+    const error = await service.update('owner', 'room', { structures: [structure] }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 400, response: { code: 'STRUCTURE_INVALID', details: [expect.objectContaining({ code: 'STRUCTURE_SCHEMA' })] } });
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('create keeps a client id in the wall-id charset and rejects any other', async () => {
+    const created = await service.createRect('owner', { name: 'r', ceilingHeight: 2.7, width: 4, depth: 3, structures: [{ ...column, id: 's-0' }] });
+    expect(created.document.structures![0]!.id).toBe('s-0');
+    for (const id of ['a b', 'x'.repeat(65), '']) {
+      await expect(
+        service.createPolygon('owner', { name: 'p', ceilingHeight: 2.7, floorPolygon: rect, structures: [{ ...column, id }] }),
+      ).rejects.toMatchObject({ status: 400, response: { code: 'STRUCTURE_INVALID', details: [expect.objectContaining({ code: 'STRUCTURE_SCHEMA', path: '0.id' })] } });
+    }
   });
 });
 

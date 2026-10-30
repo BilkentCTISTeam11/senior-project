@@ -13,6 +13,7 @@ import {
   RaisedAreaSchema,
   RoomStructureSchema,
   SCHEMA_VERSION,
+  WALL_ID_PATTERN,
   rectangularRoomPolygon,
   type Vec2,
 } from '@keyif/scene-schema';
@@ -110,6 +111,7 @@ export class RoomsService {
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
+    assertCreateStructureIds(dto.structures);
     const polygon = rectangularRoomPolygon(dto.width, dto.depth);
     return this.create(
       userId,
@@ -127,6 +129,7 @@ export class RoomsService {
   }
 
   async createPolygon(userId: string, dto: CreatePolygonRoomDto): Promise<RoomView> {
+    assertCreateStructureIds(dto.structures);
     return this.create(
       userId,
       dto.name,
@@ -201,7 +204,7 @@ export class RoomsService {
     if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
       throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
     // CV3-01a: wall ids describe the edges of the polygon sent with them, one id per edge.
-    if (dto.wallIds !== undefined && dto.wallIds.length !== dto.floorPolygon?.length)
+    if (dto.wallIds != null && dto.wallIds.length !== dto.floorPolygon?.length)
       throw new BadRequestException({ code: 'WALL_IDS_INVALID', message: 'Send one wall id per edge of floorPolygon.' });
     // Renames must work even for legacy documents and cannot overwrite geometry.
     if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || dto[key as keyof UpdateRoomDto] === undefined)) {
@@ -289,7 +292,7 @@ export class RoomsService {
       structureOpenings,
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
-      (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds).walls,
+      (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
     );
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
@@ -859,14 +862,33 @@ function keepRoomIds(value: unknown, existing: ReadonlySet<string>, minted: Map<
   return value.map((item: unknown) => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
     const sent = (item as { id?: unknown }).id;
-    if (typeof sent === 'string' && existing.has(sent) && !used.has(sent)) {
+    // A missing or non-string id is malformed: the schema answers STRUCTURE_SCHEMA, as on create.
+    if (typeof sent !== 'string') return item;
+    if (existing.has(sent) && !used.has(sent)) {
       used.add(sent);
       return item;
     }
     const id = randomUUID();
-    if (typeof sent === 'string' && !existing.has(sent) && !minted.has(sent)) minted.set(sent, id);
+    if (!existing.has(sent) && !minted.has(sent)) minted.set(sent, id);
     return { ...item, id };
   });
+}
+
+/**
+ * Create keeps the client's structure ids (capture replaces them), and CV3 stores `{structureId, side}`
+ * references, so a client id gets the wall-id charset and length. Stored rooms are not re-checked; a
+ * non-string id is left to the schema (STRUCTURE_SCHEMA).
+ */
+function assertCreateStructureIds(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  const details = value.flatMap((item: unknown, index) => {
+    const id = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    return typeof id === 'string' && !WALL_ID_PATTERN.test(id)
+      ? [{ code: 'STRUCTURE_SCHEMA', path: `${index}.id`, message: 'A structure id is 1–64 characters of A–Z, a–z, 0–9, _ or -.' }]
+      : [];
+  });
+  if (details.length > 0)
+    throw new BadRequestException({ code: 'STRUCTURE_INVALID', message: details[0]!.message, details });
 }
 
 /** Capture ids are local indices. Preserve malformed values for the existing schema errors. */

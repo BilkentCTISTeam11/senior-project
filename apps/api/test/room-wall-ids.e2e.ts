@@ -51,6 +51,9 @@ it('rejects malformed wall ids, ids without a polygon and clockwise polygons wit
     [{ floorPolygon: polygon, wallIds: ['x'.repeat(65), ...walls.slice(1)] }, 'VALIDATION_FAILED'],
     [{ floorPolygon: polygon, wallIds: Array.from({ length: 41 }, (_, i) => `w${i}`) }, 'VALIDATION_FAILED'],
     [{ floorPolygon: polygon, wallIds: 'S' }, 'VALIDATION_FAILED'],
+    [{ floorPolygon: polygon, wallIds: null }, 'VALIDATION_FAILED'],
+    [{ structures: [{ kind: 'COLUMN', x: 1, z: 1, width: 0.3, depth: 0.3 }] }, 'STRUCTURE_INVALID'],
+    [{ structures: [{ id: 7, kind: 'COLUMN', x: 1, z: 1, width: 0.3, depth: 0.3 }] }, 'STRUCTURE_INVALID'],
     [{ floorPolygon: [...polygon].reverse() }, 'POLYGON_WINDING'],
     [{ floorPolygon: [...polygon].reverse(), wallIds: walls }, 'POLYGON_WINDING'],
   ];
@@ -83,4 +86,15 @@ it('ensure is idempotent, owner-only and safe under two concurrent calls', async
   const again = await app.http().post(path).set(bearer(token)).expect(200);
   expect(ids(again.body)).toEqual(ids(a.body));
   expect((await app.prisma.room.findUniqueOrThrow({ where: { id: room.id } })).updatedAt).toEqual(minted.updatedAt);
+});
+
+it('create keeps structure ids in the wall-id charset and rejects others (review S4)', async () => {
+  const column = { kind: 'COLUMN', x: 1, z: 1, width: 0.3, depth: 0.3 };
+  const bad = await app.http().post('/api/v1/rooms/rect').set(bearer(token))
+    .send({ name: 'Bad structure id', width: 4, depth: 3, ceilingHeight: 2.7, structures: [{ ...column, id: 'a b' }] }).expect(400);
+  expect(bad.body.code).toBe('STRUCTURE_INVALID');
+  expect(bad.body.details[0]).toMatchObject({ code: 'STRUCTURE_SCHEMA', path: '0.id' });
+  const ok = await app.http().post('/api/v1/rooms/rect').set(bearer(token))
+    .send({ name: 'Good structure id', width: 4, depth: 3, ceilingHeight: 2.7, structures: [{ ...column, id: 's-0' }] }).expect(201);
+  expect(ok.body.document.structures[0].id).toBe('s-0');
 });
