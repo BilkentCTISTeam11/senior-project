@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { keepModuleEntries } from './moduleEntries';
 import { type Material, type Mesh } from 'three';
+
+test.beforeEach(keepModuleEntries);
 
 async function runtime(page: Page) {
   return page.evaluate(async () => {
@@ -224,6 +227,10 @@ function floorLightProbe(page: Page) {
         root.scene.traverse((node: Mesh) => {
           if (node.name === 'shell-shadow-caster') node.castShadow = block;
         });
+        // The probe changes shadow casters behind the store's back: tell the static shadow maps (the sun's map is drawn
+        // on demand since CV3-02b review 3a).
+        const lampShadows = resources.find((n) => n.includes('/src/editor/three/lampShadows.ts'));
+        if (lampShadows) (await import(/* @vite-ignore */ lampShadows)).requestLampShadowRefresh();
         const point = root.camera.position
           .clone()
           .set(world[0], world[1], world[2])
