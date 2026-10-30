@@ -48,6 +48,7 @@ import {
   IMAGE_FORMATS,
   LicenceBlock,
   ObjectSchema,
+  HeightMapSchema,
   PlanRecordSchema,
   SEED_IMPORT_PINS,
   seedObjectKeys,
@@ -896,6 +897,7 @@ export function selectBulkCanary(items: readonly CanaryItem[]): {
  * Spec 4.4 (B3): chunk 0 is the canary, the remaining anchors follow in `productKey` byte order in chunks of `size`. A pure function of the full
  * frozen anchor set: a record keeps its chunk on every rerun whatever the live snapshot or its class.
  */
+// TODO(05f3-3): wire `--chunk-products` into `planBulkImport` (the size argument below) and record the size in the plan body.
 export function assignBulkChunks(
   productKeys: readonly string[],
   canary: ReadonlySet<string>,
@@ -911,6 +913,184 @@ export function assignBulkChunks(
     n++;
   }
   return chunkOf;
+}
+
+/* ------------------------------------------------------------ export + stage */
+
+/** Schema literal of `anchors.json`, the sha-pinned anchor list the exporter reads (`tools/catalog-cv2/export-cv2-05f3.py`). */
+export const BULK_ANCHORS_SCHEMA = 'keyif.cv2-05f3-anchors/1';
+/**
+ * The exact bytes of `anchors.json` for the verified anchors: `{"modelIds":[sorted ABO model ids],"schema":...}` plus a newline. `verify --kind bulk`
+ * prints its sha256 for the export command line, and the export index must name that very sha (`bundle_anchor_set_mismatch`).
+ */
+export function bulkAnchorListBytes(verified: Pick<VerifiedBulkImport, 'anchors'>): string {
+  const modelIds = verified.anchors.map((a) => a.record.modelId).sort(byteCompare);
+  return `${JSON.stringify({ modelIds, schema: BULK_ANCHORS_SCHEMA })}\n`;
+}
+
+const compactJson = (value: unknown): string => {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sort)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v)
+              .sort(([a], [b]) => byteCompare(a, b))
+              .map(([k, x]) => [k, sort(x)]),
+          )
+        : v;
+  return `${JSON.stringify(sort(value))}\n`;
+};
+const BoundsValueSchema = z.strictObject({
+  min: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+  max: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+});
+const MeasuredModelSchema = z.strictObject({
+  sha256: HashSchema,
+  bytes: z.number().int().positive(),
+  triangles: z.number().int().nonnegative(),
+  bounds: BoundsValueSchema,
+});
+/**
+ * `out/stage.json` of `stage --kind bulk` (spec 5.2): per anchor the height map insertRecord stores and the measured primary and mobile facts (bytes,
+ * triangles, bounds), plus the decoded image formats. Bound to the run-2 inputs and to the export index it was measured from. Canonical bytes
+ * (`serializeBulkStage`), so its sha256 is a function of its content alone and the plan can bind it.
+ */
+export const BulkStageSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  inputs: z.strictObject({
+    manifestsSha256: HashSchema,
+    registrySha256: HashSchema,
+    reportSha256: HashSchema,
+    defaultsSha256: HashSchema,
+    /** sha256 of `bulk-export-index.json`: the bundle the measurements come from. */
+    exportIndexSha256: HashSchema,
+  }),
+  records: z.record(
+    z.string(),
+    z.strictObject({
+      heightMap: HeightMapSchema,
+      primary: MeasuredModelSchema,
+      mobile: MeasuredModelSchema,
+    }),
+  ),
+  /** sha256 -> `jpeg|png|webp` (decoded and cross-checked against the export index), for the kept images of every anchor. */
+  imageFormats: z.record(HashSchema, z.enum(['jpeg', 'png', 'webp'])),
+});
+export type BulkStage = z.infer<typeof BulkStageSchema>;
+/** The canonical bytes of a stage (sorted keys, compact, trailing newline): what is written and what the plan binds. */
+export const serializeBulkStage = (stage: BulkStage): string =>
+  compactJson(BulkStageSchema.parse(stage));
+/** A stage proven to belong to these verified inputs and this export index, with the sha256 of its canonical bytes. */
+export interface BoundBulkStage {
+  /** sha256 of `serializeBulkStage(stage)` (the bytes of `stage.json`). */
+  sha256: string;
+  /** sha256 of `bulk-export-index.json`. */
+  exportIndexSha256: string;
+  stage: BulkStage;
+}
+const STAGE_EPSILON = 1e-6;
+const sameBounds = (
+  a: { min: readonly number[]; max: readonly number[] },
+  b: { min: readonly number[]; max: readonly number[] },
+) =>
+  (['min', 'max'] as const).every((side) =>
+    [0, 1, 2].every((axis) => Math.abs(a[side][axis]! - b[side][axis]!) <= STAGE_EPSILON),
+  );
+
+/**
+ * The stage must describe exactly these anchors: same run-2 inputs and export index, one record per anchor whose measured primary and mobile are the
+ * manifest's (sha256, bytes, triangles, bounds within 1e-6), and image formats for exactly the kept images. Throws `stage_*` codes.
+ */
+export function assertBulkStageCovers(
+  verified: Pick<VerifiedBulkImport, 'anchors' | 'hashes'>,
+  stage: BulkStage,
+  exportIndexSha256: string,
+): void {
+  const want = {
+    manifestsSha256: verified.hashes.manifests,
+    registrySha256: verified.hashes.registry,
+    reportSha256: verified.hashes.report,
+    defaultsSha256: verified.hashes.defaults,
+    exportIndexSha256,
+  };
+  need(stableJson(stage.inputs) === stableJson(want), 'stage_inputs_mismatch');
+  const keys = Object.keys(stage.records).sort(byteCompare);
+  const anchorKeys = verified.anchors.map((a) => a.modelKey).sort(byteCompare);
+  need(
+    keys.length === anchorKeys.length && keys.every((k, i) => k === anchorKeys[i]),
+    'stage_records_mismatch',
+  );
+  const shas = new Set<string>();
+  for (const a of verified.anchors) {
+    const staged = stage.records[a.modelKey]!;
+    const primary = a.record.primary!;
+    const mobile = a.record.mobile as NonNullable<CatalogRecord['primary']>;
+    for (const [measured, manifest] of [
+      [staged.primary, primary],
+      [staged.mobile, mobile],
+    ] as const) {
+      need(
+        measured.sha256 === manifest.sha256 &&
+          measured.bytes === manifest.bytes &&
+          measured.triangles === manifest.triangles,
+        'stage_record_mismatch',
+      );
+      need(sameBounds(measured.bounds, manifest.bounds), 'stage_bounds_mismatch');
+    }
+    for (const image of a.images) shas.add(image.sha256);
+  }
+  const formats = Object.keys(stage.imageFormats).sort(byteCompare);
+  const wanted = [...shas].sort(byteCompare);
+  need(
+    formats.length === wanted.length && formats.every((k, i) => k === wanted[i]),
+    'stage_image_formats_mismatch',
+  );
+}
+
+/**
+ * Reads the bytes of `stage.json`: strict parse, canonical form (the bytes are `serializeBulkStage` of what they say, so the sha256 stands for the
+ * content), and `assertBulkStageCovers`. The result is what `planBulkImport` and `apply` consume.
+ */
+export function bindBulkStage(
+  raw: Uint8Array | string,
+  exportIndexSha256: string,
+  verified: Pick<VerifiedBulkImport, 'anchors' | 'hashes'>,
+): BoundBulkStage {
+  need(HashSchema.safeParse(exportIndexSha256).success, 'stage_binding_missing');
+  const bytes = typeof raw === 'string' ? Buffer.from(raw, 'utf8') : raw;
+  const parsed = BulkStageSchema.safeParse(strict(bytes));
+  need(parsed.success, 'stage_invalid');
+  need(serializeBulkStage(parsed.data!) === text(bytes), 'stage_not_canonical');
+  assertBulkStageCovers(verified, parsed.data!, exportIndexSha256);
+  return { sha256: sha256(bytes), exportIndexSha256, stage: parsed.data! };
+}
+
+/** The staged facts of one anchor (the height map `insertRecord` stores, the measured bounds); `stage_record_missing` for a model the stage lacks. */
+export function bulkStageRecord(bound: BoundBulkStage, modelKey: string) {
+  const record = Object.hasOwn(bound.stage.records, modelKey)
+    ? bound.stage.records[modelKey]
+    : undefined;
+  need(record !== undefined, 'stage_record_missing');
+  return record!;
+}
+
+/**
+ * The apply-side contract: a plan is applicable only when it names the stage and the export index the worker loaded. A plan without the two shas
+ * (an older plan, a hand-edited one) is `plan_stage_unbound`; a plan for other measurements is `plan_stage_mismatch`.
+ */
+export function assertBulkPlanBound(plan: unknown, bound: BoundBulkStage): void {
+  const inputs = (plan as { inputs?: Record<string, unknown> } | null)?.inputs;
+  need(
+    !!inputs &&
+      HashSchema.safeParse(inputs.stageSha256).success &&
+      HashSchema.safeParse(inputs.exportIndexSha256).success,
+    'plan_stage_unbound',
+  );
+  need(
+    inputs!.stageSha256 === bound.sha256 && inputs!.exportIndexSha256 === bound.exportIndexSha256,
+    'plan_stage_mismatch',
+  );
 }
 
 /* ------------------------------------------------------------------- plan */
@@ -944,8 +1124,10 @@ export const BulkImportPlanSchema = z.strictObject({
     assetRevisionsSha256: HashSchema,
     /** `derivedFrom.manifestPartSha256` of the derived metadata. */
     manifestPartSha256: HashSchema,
-    // TODO(05f3-2): bind `stageSha256` (the `stage --kind bulk` output) and the export-index sha (`bulk-export-index.json`) here; `apply` must refuse a
-    // plan without them (spec 4.1). They cannot exist before the exporter and `stage` do, so the pure plan carries `manifestPartSha256` only.
+    /** sha256 of `out/stage.json` (canonical bytes): the height maps and measured bounds `insertRecord` stores. `apply` refuses a plan without it. */
+    stageSha256: HashSchema,
+    /** sha256 of `bulk-export-index.json`: the bundle the stage was measured from and `upload` reads. */
+    exportIndexSha256: HashSchema,
   }),
   vendor: z.strictObject({
     slug: z.literal(BULK_VENDOR_SLUG),
@@ -997,8 +1179,8 @@ export type BulkPlanRecord = z.infer<typeof BulkPlanRecordSchema>;
 
 export interface BulkPlanInput {
   verified: VerifiedBulkImport;
-  /** sha256 -> `jpeg|png|webp` from the export index. */
-  imageFormats: Readonly<Record<string, string>>;
+  /** The bound stage (its image formats, height maps and measured bounds); a plan without it is refused (`stage_binding_missing`). */
+  stage: BoundBulkStage;
   snapshot?: BulkSnapshot;
 }
 
@@ -1011,7 +1193,20 @@ export interface BulkPlanInput {
 export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
   const { verified } = input;
   const snapshot: BulkSnapshot = input.snapshot ?? EMPTY_SNAPSHOT;
-  const derived = deriveBulkMetadata(verified, input.imageFormats);
+  const stageBound = input.stage as BoundBulkStage | undefined;
+  need(
+    !!stageBound &&
+      HashSchema.safeParse(stageBound.sha256).success &&
+      HashSchema.safeParse(stageBound.exportIndexSha256).success,
+    'stage_binding_missing',
+  );
+  // The stage is checked again here: the plan binds its sha256, so it must be the sha256 of exactly this content, measured for exactly these anchors.
+  need(
+    sha256(serializeBulkStage(stageBound!.stage)) === stageBound!.sha256,
+    'stage_binding_mismatch',
+  );
+  assertBulkStageCovers(verified, stageBound!.stage, stageBound!.exportIndexSha256);
+  const derived = deriveBulkMetadata(verified, stageBound!.stage.imageFormats);
   const planned = derived.metadata.records;
   const byModel = new Map(verified.anchors.map((a) => [a.modelKey, a] as const));
   const blockedBy = new Map(derived.unplannable.map((u) => [u.productKey, u.code] as const));
@@ -1218,6 +1413,8 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
       categoryRolesSha256: verified.hashes.categoryRoles,
       assetRevisionsSha256: verified.hashes.assetRevisions,
       manifestPartSha256: derived.metadata.derivedFrom.manifestPartSha256,
+      stageSha256: stageBound!.sha256,
+      exportIndexSha256: stageBound!.exportIndexSha256,
     },
     vendor,
     records,

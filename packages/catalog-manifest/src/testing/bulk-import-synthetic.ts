@@ -13,7 +13,10 @@ import {
   BULK_CHANGE_NOTICE,
   BULK_VENDOR_SLUG,
   BULK_WIDENED_MOUNTS,
+  serializeBulkStage,
+  type BoundBulkStage,
   type BulkImportPins,
+  type BulkStage,
   type BulkInputBytes,
   type BulkReviewedData,
   type VerifiedBulkAnchor,
@@ -338,7 +341,12 @@ export function syntheticVerified(n: number, options: SyntheticOptions = {}): Ve
         triangles: 12_000,
         bounds: { min: [-0.4, 0, -0.25], max: [0.4, 0.6, 0.25] },
       },
-      mobile: { sha256: sha256(`${modelKey}:mobile`), bytes: 150_000 + i },
+      mobile: {
+        sha256: sha256(`${modelKey}:mobile`),
+        bytes: 150_000 + i,
+        triangles: 6_000,
+        bounds: { min: [-0.4, 0, -0.25], max: [0.4, 0.6, 0.25] },
+      },
       images,
       modelProvenance: { licence },
     } as unknown as CatalogRecord;
@@ -375,6 +383,49 @@ export function syntheticVerified(n: number, options: SyntheticOptions = {}): Ve
     assetRevisions: new Map(),
     seeded: [],
   };
+}
+
+/**
+ * A stage for the anchors of `verified`, bound to its hashes and a synthetic export index: empty height maps (all cells null), the manifest's own
+ * measured facts, every kept image jpeg. Built directly (not parsed), so a 5,000-anchor set stays cheap.
+ */
+export function syntheticStage(
+  verified: Pick<VerifiedBulkImport, 'anchors' | 'hashes'>,
+  exportIndexSha256 = sha256('export index'),
+  over: (stage: BulkStage) => void = () => undefined,
+): BoundBulkStage {
+  const empty = { n: 16, min: Array(256).fill(null), max: Array(256).fill(null) };
+  const measured = (m: { sha256: string; bytes: number; triangles: number; bounds: unknown }) => ({
+    sha256: m.sha256,
+    bytes: m.bytes,
+    triangles: m.triangles,
+    bounds: structuredClone(m.bounds) as BulkStage['records'][string]['primary']['bounds'],
+  });
+  const stage: BulkStage = {
+    schemaVersion: 1,
+    inputs: {
+      manifestsSha256: verified.hashes.manifests,
+      registrySha256: verified.hashes.registry,
+      reportSha256: verified.hashes.report,
+      defaultsSha256: verified.hashes.defaults,
+      exportIndexSha256,
+    },
+    records: Object.fromEntries(
+      verified.anchors.map((a) => [
+        a.modelKey,
+        {
+          heightMap: structuredClone(empty),
+          primary: measured(a.record.primary!),
+          mobile: measured(a.record.mobile as never),
+        },
+      ]),
+    ),
+    imageFormats: Object.fromEntries(
+      verified.anchors.flatMap((a) => a.images.map((i) => [i.sha256, 'jpeg'] as const)),
+    ),
+  };
+  over(stage);
+  return { sha256: sha256(serializeBulkStage(stage)), exportIndexSha256, stage };
 }
 
 /** Image formats for every image of the anchors (all jpeg). */

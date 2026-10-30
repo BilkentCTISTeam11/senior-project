@@ -9,6 +9,13 @@ import { describe, expect, it } from 'vitest';
 import { BULK_REVIEWED_PINS, BULK_ROLES_SHA256, BULK_RUN2_PINS } from './a09-additions';
 import {
   assertBulkAnchorLicence,
+  assertBulkPlanBound,
+  assertBulkStageCovers,
+  BULK_ANCHORS_SCHEMA,
+  bindBulkStage,
+  bulkAnchorListBytes,
+  bulkStageRecord,
+  serializeBulkStage,
   assertBulkImportPinsSet,
   assignBulkChunks,
   BULK_CANARY_MAX,
@@ -32,6 +39,7 @@ import {
   summarizeBulkPlan,
   verifyBulkImportInputs,
   type BulkImportPins,
+  type BulkStage,
   type BulkInputBytes,
   type BulkSnapshot,
   type CanaryItem,
@@ -47,6 +55,7 @@ import {
   BULK_SYN_DEFAULTS,
   bulkImportScenario,
   jpegFormats,
+  syntheticStage,
   REAL_BULK_ROLES,
   REAL_OBJECT_CATEGORIES,
   REAL_REPOSITORY_ROLES,
@@ -210,6 +219,19 @@ describe('verifyBulkImportInputs (a real adapter run)', () => {
       );
     expect(code(load(all))).toBe('selection_r4_coverage_incomplete');
     expect(code(load(universe))).toBe('no error');
+  });
+
+  it('plans the verified anchors of a real adapter run with a stage bound to them', () => {
+    const stage = syntheticStage(verified);
+    const plan = planBulkImport({ verified, stage, snapshot: openSnapshot(verified) });
+    expect(plan.counts).toMatchObject({ CREATE: 2, BLOCK: 0 });
+    expect(plan.inputs.stageSha256).toBe(stage.sha256);
+    // the stage is for these anchors only
+    expect(
+      code(() =>
+        planBulkImport({ verified: { ...verified, anchors: verified.anchors.slice(1) }, stage }),
+      ),
+    ).toBe('stage_records_mismatch');
   });
 
   it('refuses every pin mismatch', () => {
@@ -421,10 +443,181 @@ describe('verifyBulkImportInputs (a real adapter run)', () => {
   });
 });
 
-describe('plan inputs still to bind (05f3-2)', () => {
-  it.todo(
-    '05f3-2 must bind stageSha256 and the export-index sha into BulkImportPlanSchema.inputs, and apply must refuse a plan without them',
-  );
+describe('stage and export index are bound into the plan (05f3-2, spec 4.1)', () => {
+  const v = syntheticVerified(12);
+  const bound = syntheticStage(v);
+  const snapshot = openSnapshot(v);
+  const plan = planBulkImport({ verified: v, stage: bound, snapshot });
+  const mutated = (mutate: (stage: BulkStage) => void) => syntheticStage(v, undefined, mutate);
+
+  it('the plan names the sha of the canonical stage bytes and of the export index, and both move the plan sha', () => {
+    expect(plan.inputs.stageSha256).toBe(bound.sha256);
+    expect(plan.inputs.stageSha256).toBe(sha256(serializeBulkStage(bound.stage)));
+    expect(plan.inputs.exportIndexSha256).toBe(bound.exportIndexSha256);
+    // a different export index
+    const otherIndex = syntheticStage(v, sha256('another index'));
+    expect(planBulkImport({ verified: v, stage: otherIndex, snapshot }).planSha256).not.toBe(
+      plan.planSha256,
+    );
+    // the height map insertRecord stores is covered: one cell differs -> another stage sha -> another plan sha
+    const key = v.anchors[0]!.modelKey;
+    const heights = mutated((stage) => {
+      stage.records[key]!.heightMap.min[0] = 0.1;
+      stage.records[key]!.heightMap.max[0] = 0.2;
+    });
+    expect(heights.sha256).not.toBe(bound.sha256);
+    expect(planBulkImport({ verified: v, stage: heights, snapshot }).planSha256).not.toBe(
+      plan.planSha256,
+    );
+    // so are the measured bounds and the decoded image formats
+    expect(
+      mutated((stage) => {
+        stage.records[key]!.primary.bounds.max[1] += 1e-7;
+      }).sha256,
+    ).not.toBe(bound.sha256);
+    expect(
+      mutated((stage) => {
+        const first = Object.keys(stage.imageFormats)[0]!;
+        stage.imageFormats[first] = 'png';
+      }).sha256,
+    ).not.toBe(bound.sha256);
+  });
+
+  it('a plan without a stage, with a stage whose sha is not its content, or for other anchors is refused', () => {
+    expect(code(() => planBulkImport({ verified: v, snapshot } as never))).toBe(
+      'stage_binding_missing',
+    );
+    expect(
+      code(() => planBulkImport({ verified: v, stage: { ...bound, sha256: 'x' }, snapshot })),
+    ).toBe('stage_binding_missing');
+    expect(
+      code(() =>
+        planBulkImport({ verified: v, stage: { ...bound, exportIndexSha256: '' }, snapshot }),
+      ),
+    ).toBe('stage_binding_missing');
+    expect(
+      code(() =>
+        planBulkImport({ verified: v, stage: { ...bound, sha256: sha256('stale') }, snapshot }),
+      ),
+    ).toBe('stage_binding_mismatch');
+    const other = syntheticVerified(13);
+    expect(code(() => planBulkImport({ verified: other, stage: bound, snapshot }))).toBe(
+      'stage_records_mismatch',
+    );
+  });
+
+  it('assertBulkStageCovers refuses another export index, other inputs and facts that differ from the manifest', () => {
+    const key = v.anchors[0]!.modelKey;
+    const refuse = (mutate: (stage: BulkStage) => void) =>
+      code(() => planBulkImport({ verified: v, stage: mutated(mutate), snapshot }));
+    expect(
+      code(() =>
+        assertBulkStageCovers(v, bound.stage, sha256('not the index the stage was measured from')),
+      ),
+    ).toBe('stage_inputs_mismatch');
+    expect(refuse((st) => (st.inputs.manifestsSha256 = sha256('x')))).toBe('stage_inputs_mismatch');
+    expect(refuse((st) => delete st.records[key])).toBe('stage_records_mismatch');
+    expect(
+      refuse((st) => (st.records['abo:model:extra'] = structuredClone(st.records[key]!))),
+    ).toBe('stage_records_mismatch');
+    expect(refuse((st) => (st.records[key]!.primary.sha256 = sha256('swapped')))).toBe(
+      'stage_record_mismatch',
+    );
+    expect(refuse((st) => (st.records[key]!.mobile.bytes += 1))).toBe('stage_record_mismatch');
+    expect(refuse((st) => (st.records[key]!.primary.triangles += 1))).toBe('stage_record_mismatch');
+    expect(refuse((st) => (st.records[key]!.primary.bounds.min[0] -= 1e-3))).toBe(
+      'stage_bounds_mismatch',
+    );
+    expect(refuse((st) => (st.records[key]!.mobile.bounds.max[2] += 1e-3))).toBe(
+      'stage_bounds_mismatch',
+    );
+    // a float difference inside 1e-6 is a measurement, not a different file
+    expect(refuse((st) => (st.records[key]!.primary.bounds.max[1] += 5e-7))).toBe('no error');
+    expect(refuse((st) => delete st.imageFormats[Object.keys(st.imageFormats)[0]!])).toBe(
+      'stage_image_formats_mismatch',
+    );
+    expect(refuse((st) => (st.imageFormats[sha256('extra image')] = 'jpeg'))).toBe(
+      'stage_image_formats_mismatch',
+    );
+  });
+
+  it('bindBulkStage accepts only the canonical bytes of a stage that covers the anchors', () => {
+    const bytes = serializeBulkStage(bound.stage);
+    const ok = bindBulkStage(bytes, bound.exportIndexSha256, v);
+    expect(ok.sha256).toBe(bound.sha256);
+    expect(ok.stage).toEqual(bound.stage);
+    expect(planBulkImport({ verified: v, stage: ok, snapshot }).planSha256).toBe(plan.planSha256);
+    // the same content in another encoding has another sha256 and is refused
+    expect(
+      code(() => bindBulkStage(JSON.stringify(bound.stage, null, 2), bound.exportIndexSha256, v)),
+    ).toBe('stage_not_canonical');
+    expect(code(() => bindBulkStage('{}', bound.exportIndexSha256, v))).toBe('stage_invalid');
+    expect(
+      code(() =>
+        bindBulkStage(
+          bytes.replace('"schemaVersion":1', '"schemaVersion":2'),
+          bound.exportIndexSha256,
+          v,
+        ),
+      ),
+    ).toBe('stage_invalid');
+    expect(code(() => bindBulkStage(bytes, bound.exportIndexSha256 + 'x', v))).toBe(
+      'stage_binding_missing',
+    );
+    expect(code(() => bindBulkStage(bytes, sha256('another index'), v))).toBe(
+      'stage_inputs_mismatch',
+    );
+    expect(code(() => bindBulkStage(bytes, bound.exportIndexSha256, syntheticVerified(13)))).toBe(
+      'stage_records_mismatch',
+    );
+  });
+
+  it('apply contract: a plan without the two shas, or for other measurements, is refused', () => {
+    expect(() => assertBulkPlanBound(plan, bound)).not.toThrow();
+    const stripped = (drop: 'stageSha256' | 'exportIndexSha256') => {
+      const inputs: Record<string, unknown> = { ...plan.inputs };
+      delete inputs[drop];
+      return { ...plan, inputs };
+    };
+    for (const drop of ['stageSha256', 'exportIndexSha256'] as const) {
+      expect(
+        code(() => assertBulkPlanBound(stripped(drop), bound)),
+        drop,
+      ).toBe('plan_stage_unbound');
+      // and the plan schema itself no longer parses such a plan
+      expect(BulkImportPlanSchema.safeParse(stripped(drop)).success, drop).toBe(false);
+    }
+    expect(code(() => assertBulkPlanBound({}, bound))).toBe('plan_stage_unbound');
+    expect(code(() => assertBulkPlanBound(null, bound))).toBe('plan_stage_unbound');
+    const heights = mutated((stage) => {
+      stage.records[v.anchors[0]!.modelKey]!.heightMap.min[3] = 0;
+      stage.records[v.anchors[0]!.modelKey]!.heightMap.max[3] = 1;
+    });
+    expect(code(() => assertBulkPlanBound(plan, heights))).toBe('plan_stage_mismatch');
+    expect(code(() => assertBulkPlanBound(plan, syntheticStage(v, sha256('other index'))))).toBe(
+      'plan_stage_mismatch',
+    );
+  });
+
+  it('bulkStageRecord hands insertRecord the height map and measured bounds of an anchor, and refuses a stranger', () => {
+    const a = v.anchors[2]!;
+    const record = bulkStageRecord(bound, a.modelKey);
+    expect(record.heightMap.n).toBe(16);
+    expect(record.primary.bounds).toEqual(a.record.primary!.bounds);
+    expect(record.mobile.sha256).toBe((a.record.mobile as { sha256: string }).sha256);
+    expect(code(() => bulkStageRecord(bound, 'abo:model:nobody'))).toBe('stage_record_missing');
+    expect(code(() => bulkStageRecord(bound, 'constructor'))).toBe('stage_record_missing');
+  });
+
+  it('the anchor list the exporter reads is the sorted ABO model ids, one JSON line', () => {
+    const bytes = bulkAnchorListBytes(v);
+    const parsed = JSON.parse(bytes) as { modelIds: string[]; schema: string };
+    expect(bytes.endsWith('}\n')).toBe(true);
+    expect(bytes.trimEnd()).not.toContain('\n');
+    expect(parsed.schema).toBe(BULK_ANCHORS_SCHEMA);
+    expect(parsed.modelIds).toEqual(v.anchors.map((a) => a.record.modelId).sort());
+    expect(bulkAnchorListBytes({ anchors: [...v.anchors].reverse() })).toBe(bytes);
+  });
 });
 
 describe('anchor set rules (spec 4.2.4)', () => {
@@ -601,7 +794,7 @@ describe('images (spec 4.5)', () => {
     const v = syntheticVerified(6, { images: (i) => (i === 2 ? 1 : 2) });
     const plan = planBulkImport({
       verified: v,
-      imageFormats: jpegFormats(v),
+      stage: syntheticStage(v),
       snapshot: openSnapshot(v),
     });
     const blocked = plan.records.filter((r) => r.code === 'image_set_insufficient');
@@ -697,9 +890,9 @@ function openSnapshot(v: VerifiedBulkImport, over: Partial<BulkSnapshot> = {}): 
 
 describe('planBulkImport', () => {
   const v = syntheticVerified(60);
-  const formats = jpegFormats(v);
+  const stage = syntheticStage(v);
   const snapshot = openSnapshot(v);
-  const plan = planBulkImport({ verified: v, imageFormats: formats, snapshot });
+  const plan = planBulkImport({ verified: v, stage, snapshot });
   const record = (i: number) => plan.records.find((r) => r.modelKey === v.anchors[i]!.modelKey)!;
 
   it('creates every anchor against a healthy snapshot; the plan parses and carries the chunk of every record', () => {
@@ -742,7 +935,7 @@ describe('planBulkImport', () => {
         [category]: REAL_REPOSITORY_ROLES[category]!.mounts.map((m) => m.toUpperCase() as 'FLOOR'),
       },
     });
-    const before = planBulkImport({ verified: v, imageFormats: formats, snapshot: unwidened });
+    const before = planBulkImport({ verified: v, stage, snapshot: unwidened });
     const hit = before.records.find((r) => r.modelKey === widened.modelKey)!;
     expect(hit).toMatchObject({ class: 'BLOCK', code: 'placement_anchor_not_allowed' });
     // every other anchor of the category on an unwidened mount still creates
@@ -756,11 +949,11 @@ describe('planBulkImport', () => {
   });
 
   it('placementMigration is only a message: it never changes the plan or its sha', () => {
-    const base = planBulkImport({ verified: v, imageFormats: formats, snapshot });
+    const base = planBulkImport({ verified: v, stage, snapshot });
     for (const placementMigration of ['present', 'absent'] as const) {
       const other = planBulkImport({
         verified: v,
-        imageFormats: formats,
+        stage,
         snapshot: { ...snapshot, placementMigration },
       });
       expect(other.planSha256).toBe(base.planSha256);
@@ -776,7 +969,7 @@ describe('planBulkImport', () => {
       new Set(
         planBulkImport({
           verified: v,
-          imageFormats: formats,
+          stage,
           snapshot: { ...snapshot, ...over },
         }).records.map((r) => r.code),
       );
@@ -788,7 +981,7 @@ describe('planBulkImport', () => {
     expect(codes({ categories: {} })).toEqual(new Set(['category_unusable']));
     expect(codes({ placementRules: {} })).toEqual(new Set(['placement_rule_missing']));
     // an empty target (no snapshot at all) blocks everything and writes nothing
-    const empty = planBulkImport({ verified: v, imageFormats: formats });
+    const empty = planBulkImport({ verified: v, stage });
     expect(empty.counts.CREATE).toBe(0);
     expect(empty.counts.BLOCK).toBe(60);
   });
@@ -807,7 +1000,7 @@ describe('planBulkImport', () => {
     ).toBe(1);
     const p = planBulkImport({
       verified: dup,
-      imageFormats: jpegFormats(dup),
+      stage: syntheticStage(dup),
       snapshot: openSnapshot(dup),
     });
     expect(p.records.filter((r) => r.code === 'slug_duplicate_in_plan')).toHaveLength(2);
@@ -815,7 +1008,7 @@ describe('planBulkImport', () => {
     // before any live comparison: with a taken slug it is still the duplicate that is reported
     const taken = planBulkImport({
       verified: dup,
-      imageFormats: jpegFormats(dup),
+      stage: syntheticStage(dup),
       snapshot: openSnapshot(dup, { productSlugs: [seedSlug('Same Name', pair[0]!)] }),
     });
     expect(taken.records.filter((r) => r.code === 'slug_duplicate_in_plan')).toHaveLength(2);
@@ -827,7 +1020,7 @@ describe('planBulkImport', () => {
     const bound = (over: Partial<BulkSnapshot> = {}) =>
       planBulkImport({
         verified: v,
-        imageFormats: formats,
+        stage,
         snapshot: openSnapshot(v, {
           boundProducts: { [a.productKey]: { productId: r.productId } },
           boundModels: { [a.modelKey]: { productKey: a.productKey, recordSha256: r.recordSha256 } },
@@ -857,7 +1050,7 @@ describe('planBulkImport', () => {
     const free = (over: Partial<BulkSnapshot>) =>
       planBulkImport({
         verified: v,
-        imageFormats: formats,
+        stage,
         snapshot: openSnapshot(v, over),
       }).records.find((x) => x.modelKey === a.modelKey)!;
     expect(free({ productIds: [r.productId] })).toMatchObject({
@@ -888,15 +1081,15 @@ describe('planBulkImport', () => {
       ]),
     );
     const variants = [
-      planBulkImport({ verified: v, imageFormats: formats }),
+      planBulkImport({ verified: v, stage }),
       planBulkImport({
         verified: v,
-        imageFormats: formats,
+        stage,
         snapshot: openSnapshot(v, { boundProducts: noops, boundModels: models }),
       }),
       planBulkImport({
         verified: v,
-        imageFormats: formats,
+        stage,
         snapshot: openSnapshot(v, { productSlugs: plan.records.slice(0, 10).map((x) => x.slug) }),
       }),
     ];
@@ -938,7 +1131,7 @@ describe('planBulkImport', () => {
         ),
       });
     };
-    const done = planBulkImport({ verified: v, imageFormats: formats, snapshot: allBound(0) });
+    const done = planBulkImport({ verified: v, stage, snapshot: allBound(0) });
     expect(bulkChunkWork(done, 0)).toEqual([]);
     expect(done.records.filter((x) => x.chunk === 0).every((x) => x.class === 'NOOP')).toBe(true);
     expect(bulkChunkWork(done, 1).length).toBe(done.records.filter((x) => x.chunk === 1).length);
@@ -953,27 +1146,28 @@ describe('planBulkImport', () => {
       ...v,
       anchors: [...v.anchors].reverse(),
     };
-    const reorderedFormats = Object.fromEntries(Object.entries(formats).reverse());
     const reorderedSnapshot = openSnapshot(shuffled, {
       productIds: ['z', 'a'],
       productSlugs: ['zz', 'aa'],
     });
     const again = planBulkImport({
       verified: shuffled,
-      imageFormats: reorderedFormats,
+      stage,
       snapshot: reorderedSnapshot,
     });
     const first = planBulkImport({
       verified: v,
-      imageFormats: formats,
+      stage,
       snapshot: openSnapshot(v, { productIds: ['a', 'z'], productSlugs: ['aa', 'zz'] }),
     });
     expect(again.planSha256).toBe(first.planSha256);
     expect(stableJson(again)).toBe(stableJson(first));
     for (const key of Object.keys(v.hashes) as Array<keyof typeof v.hashes>) {
+      const changed = { ...v, hashes: { ...v.hashes, [key]: sha256(`other ${key}`) } };
       const other = planBulkImport({
-        verified: { ...v, hashes: { ...v.hashes, [key]: sha256(`other ${key}`) } },
-        imageFormats: formats,
+        verified: changed,
+        // the stage names manifests, registry, report and defaults, so it is re-measured for the changed inputs
+        stage: syntheticStage(changed),
         snapshot,
       });
       expect(other.planSha256, key).not.toBe(plan.planSha256);
@@ -1095,7 +1289,7 @@ describe('canary composition (spec 4.4.1)', () => {
     // a STOP (a stable error before any write), not a record BLOCK: there is no planBlocks field
     expect(
       code(() =>
-        planBulkImport({ verified: v, imageFormats: jpegFormats(v), snapshot: openSnapshot(v) }),
+        planBulkImport({ verified: v, stage: syntheticStage(v), snapshot: openSnapshot(v) }),
       ),
     ).toBe('canary_too_large');
     expect(
@@ -1116,7 +1310,7 @@ describe('canary composition (spec 4.4.1)', () => {
     const v = syntheticVerified(1481, { categories: others });
     const plan = planBulkImport({
       verified: v,
-      imageFormats: jpegFormats(v),
+      stage: syntheticStage(v),
       snapshot: openSnapshot(v),
     });
     expect(plan).not.toHaveProperty('planBlocks');
@@ -1205,11 +1399,11 @@ describe('scale: 5,000 synthetic anchors', () => {
   it('plans in one pass; time, memory and plan size stay bounded', () => {
     // 40 categories without a widened mount, so the canary stays within its cap as in the real set (the 19 widened anchors are tested above)
     const v = syntheticVerified(5000, { categories: REAL_OBJECT_CATEGORIES.slice(4) });
-    const formats = jpegFormats(v);
+    const stage = syntheticStage(v);
     const snapshot = openSnapshot(v);
     const rssBefore = process.memoryUsage().rss;
     const started = performance.now();
-    const plan = planBulkImport({ verified: v, imageFormats: formats, snapshot });
+    const plan = planBulkImport({ verified: v, stage, snapshot });
     const ms = performance.now() - started;
     const json = stableJson(plan).length;
     const rssMb = (process.memoryUsage().rss - rssBefore) / 1e6;
