@@ -2295,6 +2295,46 @@
         },
         "type": "object"
       },
+      "DetectorModelResponse": {
+        "properties": {
+          "bytes": {
+            "description": "Exact archive size in bytes (at most 64 MB).",
+            "type": "integer"
+          },
+          "classOrderSha256": {
+            "description": "sha256 of the model's label order; the phone compares it with the model metadata.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "sha256 of the archive (lower-case hex); the phone verifies it before unpacking.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "url": {
+            "description": "Presigned GET of the Apple Archive (.aar), valid until expiresAt (at most 300 s).",
+            "type": "string"
+          },
+          "version": {
+            "example": "m42-2026-10-30",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "sha256",
+          "bytes",
+          "classOrderSha256",
+          "url",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "DisableDto": {
         "properties": {
           "note": {
@@ -2672,6 +2712,14 @@
             },
             "type": "array"
           },
+          "privateStorage": {
+            "description": "M9-1a: whether the private bucket is configured (S3_PRIVATE_BUCKET). Off: detector model downloads answer DETECTOR_NONE.",
+            "enum": [
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "status": {
             "enum": [
               "ok"
@@ -2686,7 +2734,8 @@
         "required": [
           "status",
           "time",
-          "capabilities"
+          "capabilities",
+          "privateStorage"
         ],
         "type": "object"
       },
@@ -13567,6 +13616,53 @@
         "summary": "Confirm the e-mail address from the link sent at registration",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/capture/detector-model": {
+      "get": {
+        "operationId": "DetectorModelController_detectorModel_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorModelResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model or the private store is off."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The active on-device detector model with a 300 s download link (M9-1a; accounts with ROOM_DETECTOR and capture only)",
+        "tags": [
+          "capture"
         ]
       }
     },

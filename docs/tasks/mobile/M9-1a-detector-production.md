@@ -167,15 +167,20 @@ Out:
   | `createdAt` | |
 
 - **Artefact:**
-  - an Apple Archive (`.aar`) of the `.mlpackage`, plus a sidecar `model.json` with `version`, `archiveSha256`,
+  - an Apple Archive (`.aar`) of the `.mlpackage`, plus a sidecar `model.json` with `version`, `archiveSha256`, `bytes`,
     `classOrderSha256`, `labels`, `runId`, `trainingExport`, `epoch` and the contract;
-  - both are produced on the Mac with `aa archive` and a small tool next to `ml/detector-train/tools/export_coreml.py`;
-  - the CLI checks that the sidecar's `archiveSha256` matches the archive.
+  - both are produced on the Mac by `ml/detector-train/tools/make_model_bundle.py` (standard library only). It reads the
+    labels, `class_order_sha256`, run id and epoch from the model's own `user_defined_metadata` and checks them against
+    `labels.json` and `parity.json` from `export_coreml.py`. It runs `aa archive` (top-level `RenodaDetector.mlpackage/`,
+    directories and regular files only, no owners, modes, times or xattrs) and enforces the phone's caps (§6.3);
+  - the CLI checks that the sidecar's `archiveSha256` and `bytes` match the archive.
 - **Register CLI** (`apps/api/src/scripts/detector-register.ts`):
   - built into the api image;
   - takes `<archive> <model.json>` and `--activate` / `--deactivate <version>`;
-  - prints what it will write and requires `--yes`;
-  - refuses without explicit `DATABASE_URL` and `S3_PRIVATE_BUCKET`.
+  - prints what it will write and requires `--yes`; the dry run also reads the object (HeadObject), proving the token;
+  - refuses without explicit `DATABASE_URL` and `S3_PRIVATE_BUCKET`;
+  - uploads with `If-None-Match: *` and reuses an existing object only when its size and sha256 match;
+  - re-activation (rollback) requires the stored object's size and sha256 to match the row.
 - **Running the CLI on live:**
   - through an `ops`-profile wrapper, `infra/detector-register.sh`, modelled on `infra/catalog-import.sh` and the
     `importer` service (`docker-compose.prod.yml:42-77`);
@@ -189,7 +194,9 @@ Out:
   - 404 `DETECTOR_NONE` when no model is active or private storage is off;
   - otherwise `{ version, sha256, bytes, classOrderSha256, url, expiresAt }`, where `url` comes from
     `presignGet(storageKey, 300)`;
-  - throttled per IP with `@Throttle` (10 per hour), because the existing throttler keys on IP;
+  - throttled at 20 calls per hour **per account** (a route guard that runs after authentication and keys on the user id,
+    falling back to the address), plus a looser 120 per hour per address from the global throttler (code review 1b
+    finding 2: phones behind one NAT share an address). A 429 carries `Cache-Control: no-store`;
   - `licenceStatus` is **informational**. Today the gate is the account flag: only flagged accounts receive any
     model. Releasing to real users is a later owner decision, not a field flip.
 
@@ -234,7 +241,10 @@ Out:
        `features` counts as off;
      - otherwise call the endpoint, then `ensureDetectorModel`;
    - on `DETECTOR_DISABLED` / `DETECTOR_NONE`, sign-out or an account switch, call `clearDetectorModel()`;
-   - on network errors, keep the cache;
+   - reuse the last endpoint answer for 10 minutes instead of calling it on every open (the presigned URL is only needed
+     for a download; `/me.features` is still checked on every open and still clears the cache). A reused answer whose
+     `expiresAt` has passed only tells which version is current; a download always asks the endpoint for a fresh link;
+   - on network errors **and on 429**, keep the cache; a 429 behaves like a network error;
    - a failed or pending download never blocks capture: the scan runs without the detector and logs
      `MODEL_MISSING`.
 6. **Start options in Release:**

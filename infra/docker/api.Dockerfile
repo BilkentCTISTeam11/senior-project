@@ -1,6 +1,8 @@
 # Multi-stage build for the API, the worker and the catalogue importer (same image, different command).
 # Build context = repo root:  docker build -f infra/docker/api.Dockerfile --build-arg GIT_SHA=$(git rev-parse --short=12 HEAD) -t keyif-api .
 # The importer (CV2-05h) is `node /app/worker/dist/catalog-import/cli.js`, run only through infra/catalog-import.sh.
+# The detector model register CLI (M9-1a) is `node /app/api/dist/scripts/detector-register.js`, run only through
+# infra/detector-register.sh.
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable

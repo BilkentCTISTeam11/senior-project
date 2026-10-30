@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import { privateStorageProblems } from './private-storage.config';
+
+/** Empty or blank counts as unset (compose passes `${X:-}` as an empty string). */
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => v?.trim() || undefined);
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
@@ -32,6 +39,13 @@ export const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: bool.default(true),
   ASSET_PUBLIC_URL: z.string().url(),
+  /**
+   * M9-1a §4, all optional: a private bucket (no public URL, no CORS, presigned reads only) and its own token. Unset bucket →
+   * the private store is off (detector downloads answer DETECTOR_NONE). Rules: config/private-storage.config.ts.
+   */
+  S3_PRIVATE_BUCKET: optionalString,
+  S3_PRIVATE_ACCESS_KEY_ID: optionalString,
+  S3_PRIVATE_SECRET_ACCESS_KEY: optionalString,
 
   MAIL_PROVIDER: z.enum(['smtp', 'resend', 'noop']).default('smtp'),
   MAIL_FROM: z.string().default('Renoda <no-reply@keyif.local>'),
@@ -55,6 +69,8 @@ export const envSchema = z.object({
 
   ADMIN_EMAIL: z.string().email().default('admin@keyif.local'),
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
+}).superRefine((env, ctx) => {
+  for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
 });
 
 export type Env = z.infer<typeof envSchema>;

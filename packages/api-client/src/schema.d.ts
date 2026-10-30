@@ -2138,6 +2138,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/capture/detector-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The active on-device detector model with a 300 s download link (M9-1a; accounts with ROOM_DETECTOR and capture only) */
+        get: operations["DetectorModelController_detectorModel_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -4960,6 +4977,20 @@ export interface components {
             vendorId?: string;
             vendorSlug?: string;
         };
+        DetectorModelResponse: {
+            /** @description Exact archive size in bytes (at most 64 MB). */
+            bytes: number;
+            /** @description sha256 of the model's label order; the phone compares it with the model metadata. */
+            classOrderSha256: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description sha256 of the archive (lower-case hex); the phone verifies it before unpacking. */
+            sha256: string;
+            /** @description Presigned GET of the Apple Archive (.aar), valid until expiresAt (at most 300 s). */
+            url: string;
+            /** @example m42-2026-10-30 */
+            version: string;
+        };
         DisableDto: {
             note: string;
             /** @enum {string} */
@@ -5063,6 +5094,11 @@ export interface components {
              *     ]
              */
             capabilities: string[];
+            /**
+             * @description M9-1a: whether the private bucket is configured (S3_PRIVATE_BUCKET). Off: detector model downloads answer DETECTOR_NONE.
+             * @enum {string}
+             */
+            privateStorage: "on" | "off";
             /** @enum {string} */
             status: "ok";
             /** Format: date-time */
@@ -9527,6 +9563,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    DetectorModelController_detectorModel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectorModelResponse"];
+                };
+            };
+            /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model or the private store is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
             default: {
                 headers: {

@@ -53,6 +53,18 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    `infra/.env.backup.example`, `chmod 640`, group `renoda-team`); only the `backup` service loads that
    file. `renoda-demo` is public through `assets.renoda.app`, so a dump there could be downloaded
    by anyone who guesses its name; the `backup` service refuses to use it or its token.
+   Create a third bucket `renoda-private` for the on-device detector models (M9-1a; user crops later): no custom domain,
+   public access (r2.dev) left disabled, **no** CORS rule and no lifecycle rule. Create its own _Object Read & Write_ token
+   for that bucket only and put it in `infra/.env.production` as `S3_PRIVATE_BUCKET`, `S3_PRIVATE_ACCESS_KEY_ID` and
+   `S3_PRIVATE_SECRET_ACCESS_KEY` (see the example file). The API refuses to start in production with the asset token
+   there, never creates or opens up this bucket itself, and serves its objects only as 300 s presigned links. Compose blanks
+   the three values for the `worker`, `migrate` and `backup` services; that is defence in depth, **not** a boundary (the
+   worker mounts the Docker socket and could read the api container's environment). Without them the API still starts,
+   `GET /api/v1/health` reports `privateStorage: off` and the detector download answers `DETECTOR_NONE`.
+   **Mandatory before `renoda-private` holds anything:** the asset token must be _Object Read & Write_ scoped to
+   `renoda-demo` only, never an _Admin_ token (an Admin token reads and writes every bucket of the account, and the api,
+   worker, importer, migrate and backup containers all hold it). With that token the API cannot apply the CORS rule, so add
+   it by hand as described above. The proof is step 3 of "Detector model" in section 5.
 4. **Resend**: add the domain `renoda.app` and let it create its DKIM/SPF records in Cloudflare
    (they live on a `send.` subdomain, so they do not clash with Email Routing). Create a
    sending-only API key. Until the domain shows _Verified_, run with `MAIL_PROVIDER=noop`.
@@ -163,6 +175,39 @@ c restart api
   (`pg_dump -Fc`, checked with `pg_restore --list` and a restore into a scratch database) and run the one-off importer through
   `infra/catalog-import.sh`, never by typing `docker compose run` by hand. The exact commands, the surface-integrity precheck SQL and the
   R2 steps are in [CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md).
+- **Detector model (M9-1a)**: the phone downloads the active model from `renoda-private` through
+  `GET /api/v1/capture/detector-model`, only for accounts with the `ROOM_DETECTOR` flag (set by a super admin with
+  `PUT /api/v1/admin/users/:id/features`) and capture in their plan. A model is registered only with
+  `infra/detector-register.sh`, never with `docker compose run` by hand, after a manual backup and with the owner's go:
+  1. On the Mac, package the Core ML export (the folder export_coreml.py wrote, copied out with the owner's permission;
+     never anything from `~/renoda-veri` on the Mac) with
+     `python3 ml/detector-train/tools/make_model_bundle.py <dir>/RenodaDetector.mlpackage --version <version> --training-export <id> --out-dir <out>`.
+     It reads the labels, class order digest, run id and epoch from the model's own metadata, checks them against
+     `labels.json` and `parity.json`, and writes `<out>/<version>.aar` (`aa archive`, top-level `RenodaDetector.mlpackage`)
+     and `<out>/model.json` (the sidecar `apps/api/src/scripts/detector-register.ts` reads).
+  2. Copy both to the server through the owner's SSH session (scp), into a directory readable by your user.
+  3. Gates, every time:
+     - the api has the private bucket **configured** (this says nothing about reachability; step 4 proves that):
+       `c exec -T api node -e "fetch('http://127.0.0.1:'+(process.env.API_PORT||3000)+'/api/v1/health').then(r=>r.json()).then(j=>console.log(j.privateStorage))"`
+       prints `on`;
+     - the asset token **cannot** reach `renoda-private`; this must fail with 403 (record the output in the deploy notes):
+       ```bash
+       c run --rm --no-deps -T --entrypoint sh backup -c '
+         apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq --no-install-recommends ca-certificates awscli >/dev/null 2>&1 || { echo "awscli install failed" >&2; exit 1; }
+         export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION="${S3_REGION:-auto}"
+         aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket renoda-private'
+       ```
+       Anything but a 403 (Forbidden) error stops the registration: fix the asset token first (section 1, step 3).
+  4. Dry run (writes nothing): `infra/detector-register.sh /abs/<version>.aar /abs/model.json --activate`. It prints the
+     database, the bucket, the currently active model, whether the object already exists (a read-only HeadObject with the
+     private token, so a wrong token or bucket shows here) and the plan.
+  5. Apply: the same command with `--yes`. The CLI checks the archive against the sidecar's `archiveSha256` and `bytes`, the
+     label digest, the version (`^[a-z0-9][a-z0-9.-]{0,63}$`, immutable), the database name `keyif` and the bucket and token
+     rules; it uploads `models/detector/<version>.aar` with `If-None-Match: *`, reads it back and inserts the row,
+     deactivating the previous model. If it fails after the upload it says so; rerunning the same command is safe.
+  6. Kill switch: `infra/detector-register.sh --deactivate <version> --yes` (the endpoint then answers `DETECTOR_NONE` and
+     the phones drop their cached model). Rollback: run step 5 with the earlier model's archive and sidecar; nothing is
+     uploaded again, and the CLI refuses when the stored object is missing or differs.
 - **Detector training** shares the machine. Training uses the GPU and the app does not, but do not
   start a training run or a large build during a demo.
 - **Before a demo**: `c ps`, open `renoda.app` in a private window (Access code arrives by mail),

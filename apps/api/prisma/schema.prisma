@@ -1200,6 +1200,38 @@ model RoomOpening {
   @@map("room_openings")
 }
 
+/// M9-1a §5: licence state of a detector model's weights. Informational: today the gate is the account flag (ROOM_DETECTOR),
+/// so only flagged accounts receive any model; a release to real users is an owner decision, not a flip of this field.
+enum DetectorModelLicence {
+  INTERNAL_TEST_ONLY
+  CLEARED
+}
+
+/// M9-1a §5: on-device detector models (an Apple Archive of the .mlpackage in the private bucket), registered only by the
+/// register CLI (src/scripts/detector-register.ts). Versions are immutable. At most one row is active (partial unique index
+/// detector_models_one_active); CHECKs keep the version, digests and storage key in shape (migration 20261030130000).
+model DetectorModel {
+  id               String               @id @default(uuid(7))
+  /// ^[a-z0-9][a-z0-9.-]{0,63}$; part of the storage key and the phone's cache path.
+  version          String               @unique
+  /// sha256 of the archive, lower-case hex.
+  sha256           String
+  bytes            Int
+  /// models/detector/<version>.aar in the private bucket.
+  storageKey       String               @unique @map("storage_key")
+  /// sha256 of the compact JSON label list; the phone compares it with the model metadata.
+  classOrderSha256 String               @map("class_order_sha256")
+  labelsCount      Int                  @map("labels_count")
+  /// Provenance from the sidecar model.json.
+  runId            String               @map("run_id")
+  trainingExport   String               @map("training_export")
+  licenceStatus    DetectorModelLicence @default(INTERNAL_TEST_ONLY) @map("licence_status")
+  active           Boolean              @default(false)
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  @@map("detector_models")
+}
+
 model Design {
   id            String    @id @default(uuid(7))
   userId        String    @map("user_id")

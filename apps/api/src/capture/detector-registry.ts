@@ -1,0 +1,18 @@
+/**
+ * M9-1a §5: shapes shared by the detector model registry (DetectorModel), its download endpoint and the register CLI. The
+ * migration 20261030130000_detector_models repeats the version and digest rules as CHECKs.
+ */
+
+/** Part of the storage key and of the phone's cache path (architect review finding 6). */
+export const DETECTOR_VERSION = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+
+/** Lower-case hex sha256. */
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** The phone refuses larger archives (§6.3); the registry does too. */
+export const DETECTOR_MAX_BYTES = 64 * 1024 * 1024;
+
+/** How long a model download link lives (§5). */
+export const DETECTOR_URL_TTL_SECONDS = 300;
+
+export const detectorStorageKey = (version: string): string => `models/detector/${version}.aar`;

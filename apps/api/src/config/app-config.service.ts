@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
+import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -77,6 +78,27 @@ export class AppConfigService {
       secretAccessKey: this.get('S3_SECRET_ACCESS_KEY'),
       forcePathStyle: this.get('S3_FORCE_PATH_STYLE'),
       publicUrl: this.get('ASSET_PUBLIC_URL'),
+    };
+  }
+
+  /** M9-1a §4: the private bucket, or null when `S3_PRIVATE_BUCKET` is unset (the feature is off). */
+  get privateS3(): PrivateS3Options | null {
+    const credentials = privateBucketCredentials({
+      NODE_ENV: this.get('NODE_ENV'),
+      S3_BUCKET: this.get('S3_BUCKET'),
+      S3_ACCESS_KEY_ID: this.get('S3_ACCESS_KEY_ID'),
+      S3_SECRET_ACCESS_KEY: this.get('S3_SECRET_ACCESS_KEY'),
+      S3_PRIVATE_BUCKET: this.get('S3_PRIVATE_BUCKET'),
+      S3_PRIVATE_ACCESS_KEY_ID: this.get('S3_PRIVATE_ACCESS_KEY_ID'),
+      S3_PRIVATE_SECRET_ACCESS_KEY: this.get('S3_PRIVATE_SECRET_ACCESS_KEY'),
+    });
+    if (!credentials) return null;
+    return {
+      ...credentials,
+      endpoint: this.get('S3_ENDPOINT'),
+      region: this.get('S3_REGION'),
+      forcePathStyle: this.get('S3_FORCE_PATH_STYLE'),
+      production: this.isProduction,
     };
   }
 
