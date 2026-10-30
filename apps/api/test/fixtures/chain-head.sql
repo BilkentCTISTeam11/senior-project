@@ -4,6 +4,7 @@
 DO $$
 DECLARE
   has_specs boolean := to_regclass('public.product_surface_specs') IS NOT NULL AND to_regclass('public.product_opening_specs') IS NOT NULL;
+  has_config boolean := to_regclass('public.config_lines') IS NOT NULL;
 BEGIN
   INSERT INTO plan_definitions (id, audience, code, name)
     VALUES ('chain-plan', 'VENDOR', 'chain_vendor_plan', 'Chain vendor');
@@ -32,6 +33,26 @@ BEGIN
     INSERT INTO product_opening_specs (product_id, opening_type, operation) VALUES ('chain-door', 'DOOR', 'SINGLE_LEAF');
     INSERT INTO product_variants (id, product_id, name, type, value) VALUES ('chain-surf-v', 'chain-surf', 'Finish', 'FINISH', 'matt');
     INSERT INTO product_images (id, product_id, object_key, url) VALUES ('chain-surf-i', 'chain-surf', 'chain/surf.jpg', 'http://localhost/chain/surf.jpg');
+  END IF;
+
+  IF has_config THEN
+    -- CV3-01b: the platform owner (SUSPENDED, bound by platform_vendors), its PLATFORM line and one template product in the
+    -- exclusive leaf, written the way the admin API writes them: product, revision 1, template, all in this transaction.
+    INSERT INTO users (id, email, password_hash, role, name, updated_at)
+      VALUES ('chain-user-p', 'chain-platform@example.invalid', 'x', 'VENDOR_USER', 'Chain platform', now());
+    INSERT INTO vendor_profiles (id, user_id, company_name, slug, tax_id, plan_id, status, updated_at)
+      VALUES ('chain-platform', 'chain-user-p', 'Chain platform', 'chain-platform', 'platform', 'chain-plan', 'SUSPENDED', now());
+    INSERT INTO platform_vendors (vendor_id, purpose) VALUES ('chain-platform', 'CONFIG_LINE');
+    INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, carcass_defaults, options, updated_at)
+      VALUES ('chain-line', 'chain-line', 'chain-platform', 'PLATFORM', 'Chain line', 'KITCHEN', '{}'::jsonb,
+              '{"frontFinish": [], "handle": [], "carcass": [], "worktop": []}'::jsonb, now());
+    INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, status, updated_at)
+      VALUES ('chain-tpl', 'chain-platform', (SELECT id FROM categories WHERE slug = 'mutfak-modulu'), 'Chain base unit',
+              'chain-base-unit', 0, 0.6, 0.56, 0.72, 'ACTIVE', now());
+    INSERT INTO product_config_template_revs (product_id, rev, payload_version, payload, created_by_id)
+      VALUES ('chain-tpl', 1, 1, '{"params": {"width": {"min": 0.3, "max": 1.2}, "height": {"min": 0.72, "max": 0.72}, "depth": {"min": 0.56, "max": 0.56}}, "options": {}, "finishKinds": []}'::jsonb, 'chain-user-u');
+    INSERT INTO product_config_templates (product_id, line_id, module_type, current_rev, updated_at)
+      VALUES ('chain-tpl', 'chain-line', 'BASE', 1, now());
   END IF;
 
   -- A room and a design that references the surface and the door the way PR #25 saves them.

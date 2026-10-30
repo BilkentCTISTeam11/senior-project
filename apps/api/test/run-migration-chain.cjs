@@ -322,8 +322,63 @@ async function s3(name) {
     if (v2 !== v1 + 2) throw new Error(`spec + product update bumped the content version by ${v2 - v1}, expected 2`);
     if (v3 !== v2) throw new Error('a no-op spec update bumped the content version');
     count += 3;
+    count += await s3ConfigTemplates(client, refused, accepted);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/** CV3-01b: the template, revision, leaf and platform-owner guards of 20261030120000/20261030120100 (fixture rows in chain-head.sql). */
+async function s3ConfigTemplates(client, refused, accepted) {
+  const hasConfig = (await client.query("SELECT to_regclass('public.config_lines') AS r")).rows[0].r;
+  if (!hasConfig) return 0;
+  let count = 0;
+  const leaf = "(SELECT id FROM categories WHERE slug = 'mutfak-modulu')";
+  const rev = (pid, n, payload = '{"params": {"width": {"min": 0.3, "max": 1.2}, "height": {"min": 0.72, "max": 0.72}, "depth": {"min": 0.56, "max": 0.56}}, "options": {}, "finishKinds": []}') =>
+    `INSERT INTO product_config_template_revs (product_id, rev, payload_version, payload, created_by_id) VALUES ('${pid}', ${n}, 1, '${payload}'::jsonb, 'chain-user-u')`;
+  const tpl = (pid, line = 'chain-line') => `INSERT INTO product_config_templates (product_id, line_id, module_type, current_rev, updated_at) VALUES ('${pid}', '${line}', 'BASE', 1, now())`;
+  const product = (id, vendor = 'chain-platform', category = leaf, price = 0, kind = 'OBJECT') =>
+    `INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, kind, updated_at) VALUES ('${id}', '${vendor}', ${category}, '${id}', '${id}', ${price}, 0.6, 0.56, 0.72, '${kind}', now())`;
+  const r = async (...args) => { await refused(...args); count++; };
+  const a = async (...args) => { await accepted(...args); count++; };
+  // revisions: immutable, deleted only through the product
+  await r('revision update', ["UPDATE product_config_template_revs SET payload = '{}'::jsonb WHERE product_id = 'chain-tpl'"], 'product_config_template_revs_immutable');
+  await r('revision delete while the product exists', ["DELETE FROM product_config_template_revs WHERE product_id = 'chain-tpl'"], 'product_config_template_revs_delete_guard');
+  await r('revision payload repeats its key', [rev('chain-tpl', 2, '{"productId": "chain-tpl", "params": {}}')], 'product_config_template_revs_payload_shape');
+  await r('revision without a template at commit', [rev('chain-obj', 1)], 'product_config_template_revs_template_required');
+  // templates: identity immutable, pointer forward only and onto an existing revision, delete only through the product
+  await r('template delete while the product exists', ["DELETE FROM product_config_templates WHERE product_id = 'chain-tpl'"], 'product_config_templates_delete_guard');
+  await r('template module type change', ["UPDATE product_config_templates SET module_type = 'WALL' WHERE product_id = 'chain-tpl'"], 'product_config_templates_identity_immutable');
+  await r('template pointer onto a missing revision', ["UPDATE product_config_templates SET current_rev = 5 WHERE product_id = 'chain-tpl'"], 'product_config_templates_product_id_current_rev_fkey');
+  await r('template on a SURFACE product', [tpl('chain-surf')], 'product_config_templates_object_parent');
+  const version = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-tpl'")).rows[0].v;
+  const v0 = await version();
+  await a('append revision 2 alone', [rev('chain-tpl', 2)]);
+  const v1 = await version();
+  await a('move the pointer to revision 2', ["UPDATE product_config_templates SET current_rev = 2 WHERE product_id = 'chain-tpl'"]);
+  const v2 = await version();
+  if (v1 !== v0 || v2 !== v1 + 1) throw new Error(`template content version: revision insert +${v1 - v0} (expected 0), pointer move +${v2 - v1} (expected 1)`);
+  await r('template pointer backwards', ["UPDATE product_config_templates SET current_rev = 1 WHERE product_id = 'chain-tpl'"], 'product_config_templates_rev_forward');
+  // template product shape, owner and category at commit; the leaf is exclusive both ways
+  await r('template product price', ["UPDATE products SET price = 10 WHERE id = 'chain-tpl'"], 'config_template_product_shape');
+  await r('template product bundle', ["UPDATE products SET is_bundle = true WHERE id = 'chain-tpl'"], 'config_template_product_shape');
+  await r('template product leaves the leaf', ["UPDATE products SET category_id = 'chain-cat' WHERE id = 'chain-tpl'"], 'config_template_category');
+  await r('template product of another vendor', [product('chain-tpl-x', 'chain-vendor'), rev('chain-tpl-x', 1), tpl('chain-tpl-x')], 'config_template_vendor_match');
+  await r('ordinary product in the leaf', [product('chain-leaf-x', 'chain-vendor', leaf, 10)], 'config_module_category_exclusive');
+  await r('ordinary product moved into the leaf', [`UPDATE products SET category_id = ${leaf} WHERE id = 'chain-obj'`], 'config_module_category_exclusive');
+  await a('a second template product in one transaction', [product('chain-tpl-2'), rev('chain-tpl-2', 1), tpl('chain-tpl-2')]);
+  await a('hard delete cascades the template and its revisions', ["DELETE FROM products WHERE id = 'chain-tpl-2'"]);
+  const left = (await client.query("SELECT (SELECT count(*) FROM product_config_templates WHERE product_id = 'chain-tpl-2') + (SELECT count(*) FROM product_config_template_revs WHERE product_id = 'chain-tpl-2') AS n")).rows[0].n;
+  if (Number(left) !== 0) throw new Error('the product cascade left template rows behind');
+  // lines and the platform owner
+  await r('line slug', ["UPDATE config_lines SET slug = 'Chain Line' WHERE id = 'chain-line'"], 'config_lines_slug_valid');
+  await r('line owner change', ["UPDATE config_lines SET owner_vendor_id = 'chain-vendor' WHERE id = 'chain-line'"], 'config_lines_owner_immutable');
+  await r('PLATFORM line of an ordinary vendor', ["INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, carcass_defaults, options, updated_at) VALUES ('chain-line-x', 'chain-line-x', 'chain-vendor', 'PLATFORM', 'X', 'KITCHEN', '{}', '{}', now())"], 'config_line_owner_kind');
+  await r('VENDOR line of the platform vendor', ["INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, carcass_defaults, options, updated_at) VALUES ('chain-line-y', 'chain-line-y', 'chain-platform', 'VENDOR', 'Y', 'KITCHEN', '{}', '{}', now())"], 'config_line_owner_kind');
+  await r('platform binding removed while its line exists', ["DELETE FROM platform_vendors WHERE vendor_id = 'chain-platform'"], 'config_line_owner_kind');
+  await r('platform vendor approved', ["UPDATE vendor_profiles SET status = 'APPROVED' WHERE id = 'chain-platform'"], 'platform_vendor_suspended');
+  await r('a second platform binding for the purpose', ["INSERT INTO platform_vendors (vendor_id, purpose) VALUES ('chain-vendor', 'CONFIG_LINE')"], 'platform_vendors_purpose_key');
+  await a('an ordinary vendor status change stays free', ["UPDATE vendor_profiles SET status = 'SUSPENDED' WHERE id = 'chain-vendor'", "UPDATE vendor_profiles SET status = 'APPROVED' WHERE id = 'chain-vendor'"]);
+  return count;
 }
 
 // ───────────────────────────────────────── S4
@@ -391,6 +446,17 @@ async function s6(freshDb, upgradedDb) {
       if (JSON.stringify(firin) !== JSON.stringify(v2Firin)) throw new Error('the alignment migration did not move a row holding the M8-20 values');
       if (klima.a.join() !== 'WALL,FLOOR') throw new Error('the alignment migration changed an edited row');
     } finally { await client.query('ROLLBACK').catch(() => undefined); await client.end(); }
+  }
+  // CV3-01b: the exclusive template leaf exists HIDDEN under mutfak with its placement rule on both paths.
+  for (const db of [freshDb, upgradedDb]) {
+    const client = await connect(db);
+    try {
+      const { rows } = await client.query(`SELECT c.status::text AS status, p.slug AS parent, r.allowed_anchors::text[] AS anchors, r.carries_items AS carries, r.accepts_recessed AS recessed
+        FROM categories c JOIN categories p ON p.id = c.parent_id LEFT JOIN category_placement_rules r ON r.category_id = c.id WHERE c.slug = 'mutfak-modulu'`);
+      const leaf = rows[0];
+      if (!leaf || leaf.status !== 'HIDDEN' || leaf.parent !== 'mutfak' || leaf.anchors?.length !== 0 || leaf.carries !== true || leaf.recessed !== true)
+        throw new Error(`mutfak-modulu leaf or rule missing or wrong in ${db === freshDb ? 'the fresh' : 'the upgraded'} database: ${JSON.stringify(leaf)}`);
+    } finally { await client.end(); }
   }
   record('S6 data parity (fresh vs upgraded)', 'ok', `${fresh.length} categories and rules identical`);
 }

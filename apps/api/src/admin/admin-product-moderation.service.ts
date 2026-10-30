@@ -101,7 +101,7 @@ export class AdminProductModerationService {
                (CASE WHEN p.kind = 'SURFACE'
                      THEN ${surfaceCategoryEligibleSql(Prisma.sql`p.category_id`)}
                      ELSE c.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM categories k WHERE k.parent_id = c.id) END) AS category_ok,
-               (p.kind = 'SURFACE' OR r.category_id IS NULL OR p.anchor_type = ANY (r.allowed_anchors)) AS placement_ok,
+               (p.kind = 'SURFACE' OR r.category_id IS NULL OR cardinality(r.allowed_anchors) = 0 OR p.anchor_type = ANY (r.allowed_anchors)) AS placement_ok,
                EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED') AS has_model
           FROM products p
           JOIN vendor_profiles v ON v.id = p.vendor_id

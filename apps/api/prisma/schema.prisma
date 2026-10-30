@@ -307,6 +307,10 @@ model VendorProfile {
   catalogImportVendor CatalogImportVendor?
   /// CV2-05v-1: product families of this vendor (a family and all of its members share one vendor).
   families            ProductFamily[]
+  /// CV3-01b: set for the platform's own non-selling owner row (status SUSPENDED by construction).
+  platform            PlatformVendor?
+  /// CV3-01b: configurable lines this vendor owns (the platform row owns the Renoda line).
+  configLines         ConfigLine[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -670,6 +674,10 @@ model Product {
   catalogSourceFamily  CatalogSourceFamily?
   /// CV2-05v-1: membership of a product family (colour/size sibling set); at most one, absent for standalone products.
   familyMember         ProductFamilyMember?
+  /// CV3-01b: set when this product is a configurable template (category `mutfak-modulu`, price 0, platform owner).
+  configTemplate       ProductConfigTemplate?
+  /// CV3-01b: the immutable revisions of this template (kept while the product exists).
+  configTemplateRevs   ProductConfigTemplateRev[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -678,6 +686,117 @@ model Product {
   @@index([status, contentUpdatedAt])
   @@index([searchVector(ops: raw("tsvector_ops"))], type: Gin, map: "products_search_vector_idx")
   @@map("products")
+}
+
+// ───────────────────────────── Configurable templates (CV3-01b) ─────────────────────────────
+// Raw SQL in migration 20261030120000_cv3_config_templates adds the CHECKs and triggers Prisma cannot express:
+// revisions are immutable (delete only through the product cascade), `current_rev` only moves forward, line and module
+// type are immutable, and at commit a template product is a price-0 OBJECT of its line owner in `mutfak-modulu`
+// (exclusive both ways) and a PLATFORM line's owner is a `platform_vendors` row.
+
+enum PlatformVendorPurpose {
+  CONFIG_LINE
+}
+
+enum ConfigLineOwnerKind {
+  PLATFORM
+  VENDOR
+}
+
+enum ConfigLineKind {
+  KITCHEN
+  STORAGE
+}
+
+enum ConfigLineStatus {
+  DRAFT
+  ACTIVE
+  HIDDEN
+}
+
+enum ConfigModuleType {
+  BASE
+  BASE_SINK
+  BASE_DRAWER
+  BASE_CORNER_L
+  BASE_CORNER_BLIND
+  WALL
+  WALL_CORNER
+  TALL
+  TALL_APPLIANCE
+  FILLER
+  END_PANEL
+}
+
+/// CV3-01b §3.3: the platform's own vendor row for one purpose (one row per purpose). Created lazily by the admin API;
+/// the vendor is SUSPENDED so every public APPROVED check hides it, and only explicit allow-list places admit it.
+model PlatformVendor {
+  vendorId  String                @id @map("vendor_id")
+  purpose   PlatformVendorPurpose @unique
+  createdAt DateTime              @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@map("platform_vendors")
+}
+
+/// CV3-01b: a configurable line (the Renoda kitchen line, later vendor lines) and its option catalogue.
+model ConfigLine {
+  id              String              @id @default(uuid(7))
+  slug            String              @unique
+  ownerVendorId   String              @map("owner_vendor_id")
+  ownerKind       ConfigLineOwnerKind @map("owner_kind")
+  name            String
+  kind            ConfigLineKind
+  status          ConfigLineStatus    @default(DRAFT)
+  /// Line-wide carcass defaults in metres (scene-schema ConfigLineCarcassDefaultsSchema).
+  carcassDefaults Json                @map("carcass_defaults")
+  /// Option catalogue {frontFinish|handle|carcass|worktop: [...]} (scene-schema ConfigLineOptionsSchema); add or hide only.
+  options         Json
+  /// Compare-and-set token of the admin PATCH; bumped by every line update.
+  contentVersion  Int                 @default(1) @map("content_version")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  owner     VendorProfile           @relation(fields: [ownerVendorId], references: [id], onDelete: Restrict)
+  templates ProductConfigTemplate[]
+
+  @@index([ownerVendorId])
+  @@map("config_lines")
+}
+
+/// CV3-01b: 1:1 with an OBJECT product; `currentRev` names the revision new placements pin.
+model ProductConfigTemplate {
+  productId  String           @id @map("product_id")
+  lineId     String           @map("line_id")
+  moduleType ConfigModuleType @map("module_type")
+  currentRev Int              @map("current_rev")
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+
+  product         Product                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  line            ConfigLine               @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  currentRevision ProductConfigTemplateRev @relation(fields: [productId, currentRev], references: [productId, rev], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lineId])
+  @@map("product_config_templates")
+}
+
+/// CV3-01b: an immutable template revision. The payload holds no `productId`/`rev` (the key) and no finish ids (they
+/// come from the line catalogue); `payloadVersion` selects the schema it is read with.
+model ProductConfigTemplateRev {
+  productId      String   @map("product_id")
+  rev            Int
+  payloadVersion Int      @map("payload_version")
+  payload        Json
+  createdById    String   @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  product   Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  currentOf ProductConfigTemplate[]
+
+  @@id([productId, rev])
+  @@map("product_config_template_revs")
 }
 
 /// CV2-05v-1: how the members of a family differ. Union over the members is shown on cards.
