@@ -4,6 +4,8 @@
  * Textures are generated procedurally in the browser (see three/surfaceTextures.ts) —
  * no texture downloads, deterministic, seamless.
  */
+import { CABINET_MATERIAL_KEYS, type CabinetMaterialKey, type MaterialSlot } from '@keyif/scene-engine';
+
 export type SurfaceKind =
   | 'planks'
   | 'herringbone'
@@ -560,4 +562,69 @@ export function materialByKey(key: string): MaterialDef {
     CEILING_MATERIALS.find((m) => m.key === key) ??
     FLOOR_MATERIALS[0]!
   );
+}
+
+// ───────────────────────── cabinet materials (CV3-02 §7) ─────────────────────────
+
+/**
+ * How a cabinet material key is drawn. Flat paint, gloss and metal keys are a colour and a roughness with no texture;
+ * wood keys add a 512² procedural grain (three/cabinetMaterials.ts), shared per key, while the materials themselves are
+ * made per module instance so item fade and recess masks stay per module.
+ */
+export interface CabinetMaterialDef {
+  color: string;
+  roughness: number;
+  metalness?: number;
+  /** Wood: metres covered by one repeat of the grain texture (UVs are in metres, U along the grain). */
+  grain?: { tile: number };
+  /** See-through (glass); such a slot casts no shadow. */
+  opacity?: number;
+}
+
+const WOOD_TILE = 0.8;
+
+export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey, CabinetMaterialDef>> = {
+  'front.white-matt': { color: '#f2f1ec', roughness: 0.85 },
+  'front.white-gloss': { color: '#f7f7f5', roughness: 0.18 },
+  'front.grey-light': { color: '#c9cbcc', roughness: 0.8 },
+  'front.anthracite-matt': { color: '#3b3d40', roughness: 0.85 },
+  'front.oak-light': { color: '#c8a77c', roughness: 0.65, grain: { tile: WOOD_TILE } },
+  'front.walnut': { color: '#6b4a33', roughness: 0.55, grain: { tile: WOOD_TILE } },
+  'carcass.white': { color: '#f4f4f2', roughness: 0.8 },
+  'carcass.anthracite': { color: '#3b3d40', roughness: 0.8 },
+  'carcass.oak-light': { color: '#c8a77c', roughness: 0.7, grain: { tile: WOOD_TILE } },
+  // Metals stay at or under 0.5: the editor has no environment map (editorMaterial.ts).
+  'handle.bar-steel': { color: '#a7a9ac', roughness: 0.35, metalness: 0.5 },
+  'handle.bar-black': { color: '#1f1f1f', roughness: 0.45, metalness: 0.3 },
+  'handle.knob-steel': { color: '#a7a9ac', roughness: 0.35, metalness: 0.5 },
+  'handle.gola': { color: '#8c8f93', roughness: 0.4, metalness: 0.5 },
+  'glass.clear': { color: '#dfe9ec', roughness: 0.05, opacity: 0.3 },
+};
+
+/** What a slot shows when its finish names nothing drawable. */
+export const CABINET_SLOT_DEFAULTS: Readonly<Record<MaterialSlot, CabinetMaterialKey>> = {
+  carcass: 'carcass.white',
+  front: 'front.white-matt',
+  handle: 'handle.bar-steel',
+  glass: 'glass.clear',
+};
+
+/** A slot's look: `key` names the shared texture (null for a flat colour from the option itself). */
+export interface CabinetLook {
+  key: CabinetMaterialKey | null;
+  def: CabinetMaterialDef;
+}
+
+const isSlotKey = (slot: MaterialSlot, key: string | undefined): key is CabinetMaterialKey =>
+  key !== undefined && (CABINET_MATERIAL_KEYS[slot] as readonly string[]).includes(key);
+
+/**
+ * The look of a slot for a line option entry: its `materialKey` when this renderer knows it for that slot, else the
+ * entry's own `colourHex` as a flat colour on the slot default's surface, else the slot default.
+ */
+export function cabinetLookOf(slot: MaterialSlot, option?: { materialKey?: string; colourHex?: string }): CabinetLook {
+  if (isSlotKey(slot, option?.materialKey)) return { key: option.materialKey, def: CABINET_MATERIALS[option.materialKey] };
+  const fallback = CABINET_SLOT_DEFAULTS[slot];
+  if (option?.colourHex) return { key: null, def: { ...CABINET_MATERIALS[fallback], color: option.colourHex } };
+  return { key: fallback, def: CABINET_MATERIALS[fallback] };
 }
