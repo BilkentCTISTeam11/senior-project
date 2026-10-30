@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import { solveLayout } from './solve';
-import type { LayoutInput, LayoutRequest } from './types';
+import { LAYOUT_LIMITS, type LayoutInput, type LayoutRequest } from './types';
 import type { ProductDims } from '../validation';
 
 /**
@@ -50,13 +50,20 @@ function crowd(
   size: { width: number; depth: number },
   room: ReturnType<typeof rectangle>,
   withWalls = false,
+  categorySlug?: string,
 ): LayoutInput {
   const products = new Map<string, ProductDims>();
   const requests: LayoutRequest[] = [];
   const items: unknown[] = [];
   for (let k = 0; k < count; k++) {
     const id = `item-${String(k).padStart(2, '0')}`;
-    products.set(id, { productId: id, ...size, height: 0.8, anchorType: 'FLOOR' });
+    products.set(id, {
+      productId: id,
+      ...size,
+      height: 0.8,
+      anchorType: 'FLOOR',
+      ...(categorySlug ? { categorySlug } : {}),
+    });
     requests.push({ itemId: id, productId: id, variantId: null, assetVersion: 1, anchor: 'FLOOR' });
     items.push(
       withWalls && k % 2 === 0
@@ -127,6 +134,41 @@ function salon(): LayoutInput {
     relations: { items },
   };
 }
+
+describe('E9d use zones (benchmark-style budget, review R2)', () => {
+  it.each([
+    ['64 wardrobes in 8x6 m', 'gardirop', 8, 6],
+    ['64 dining tables in 10x8 m', 'yemek-masasi', 10, 8],
+  ] as const)(
+    '%s stays within one solve budget, second solve included',
+    { timeout: 40_000 },
+    (_label, slug, width, depth) => {
+      const room = rectangle(width, depth);
+      // A second door makes the walkway (and the comfort tier) non-trivial on two sides.
+      const input = crowd(
+        64,
+        { width: 1.6, depth: 0.9 },
+        {
+          ...room,
+          openings: [
+            ...room.openings,
+            { ...room.openings[0]!, id: 'door-2', wallIndex: 2, offset: 1 },
+          ],
+        },
+        false,
+        slug,
+      );
+      const { result, ms } = timed(input);
+      console.info(
+        `[perf] E9d ${slug} 64 / ${width}x${depth}: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}, second solve ${result.search.preferenceResolve?.kept ?? '-'}`,
+      );
+      expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost + 10_000);
+      expect(result.search.total).toBeLessThanOrEqual(LAYOUT_LIMITS.total + 64);
+      expect(ms).toBeLessThan(15_000);
+      expect(result.validation.ok).toBe(true);
+    },
+  );
+});
 
 describe('E9c functional groups (benchmark-style budget)', () => {
   it('solves a 25-item salon with three groups in 8x6 m in under 3 s', { timeout: 20_000 }, () => {

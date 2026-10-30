@@ -59,6 +59,12 @@ export interface LayoutResult {
     /** AI-07 E9c (R7): group transactions run and the search cost they used; present only when a transaction ran. */
     transactions?: number;
     transactionCost?: number;
+    /**
+     * AI-07 E9d: present when the preference solve left an item unplaced for a search reason and the same input was solved
+     * again without the E9d keys (`cost`, `total` and the transaction fields then sum both solves): which result was kept and
+     * how many items the preference solve left unplaced.
+     */
+    preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
   };
 }
 

@@ -13,7 +13,7 @@ import type { ProductDims } from '../validation';
 import { layoutKinds, useZoneSpec } from './kinds';
 import { layoutQuality } from './quality';
 import { LayoutRelationsSchema } from './relations';
-import { compareScores, transactionScore } from './scoring';
+import { compareScores, pointRelationDistance, transactionScore } from './scoring';
 import { solveLayout, solveLayoutWith } from './solve';
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
 import {
@@ -346,6 +346,29 @@ describe('E9d.2: intrusion in the solver', () => {
     expect(layoutQuality(input, result).orientationErrors).toBe(0);
   });
 
+  it("in a group transaction a soft member that can only stand in another item's use zone is placed, not shed", () => {
+    // 2.2 x 3.2 m: a wardrobe on wall 0 (front zone z 0.9-1.6), a sofa named on wall 2; the sofa's envelope (0.45 m + a 1.0 m
+    // deep coffee table) does not fit, so the transaction runs, and every coffee-table pose intrudes on the wardrobe zone.
+    const room = roomOf(2.2, 3.2);
+    const input = inputOf(
+      room,
+      [
+        product('wardrobe', 'gardirop', 2.1, 0.9, 2.1),
+        product('sofa', 'kanepe', 2.0, 0.9, 0.8),
+        product('coffee', 'sehpa', 1.2, 1.0, 0.45),
+      ],
+      [
+        { item: 'wardrobe', against: { wallIndex: 0 } },
+        { item: 'sofa', against: { wallIndex: 2 } },
+        { item: 'coffee' },
+      ],
+    );
+    const result = solveTwice(input);
+    expect(result.search.transactions).toBe(1);
+    expect(result.status).toBe('COMPLETE');
+    expect(layoutQuality(input, result).useZoneIntrusions).toBeGreaterThanOrEqual(1);
+  });
+
   it('architect re-read 4 with E9d: an intruding soft member is kept, not shed; comfort counts once', () => {
     const anchor = [0, 0, 0.3, 0, 1, 0.1, 0, 0, 3];
     const intruding = [0, 0, 0.4, 0, 1, 0.05, 0, 0, 0];
@@ -368,12 +391,47 @@ describe('E9d.3: comfort walkway (0.8 m, soft)', () => {
     expect(layoutQuality(input, result).walkwayWidthM).toBeGreaterThanOrEqual(0.8);
   });
 
-  it('the hard switch admits no candidate below 0.8 m; the validator gate stays 0.6 m', () => {
-    const input = inputOf(room, table, [{ item: 'table' }]);
+  it('the hard switch admits no candidate below 0.8 m where the soft key keeps a named zone; the validator gate stays 0.6 m', () => {
+    // A 1.6 x 1.0 m table whose named zone only allows centres x 1.15..1.25: in the zone every pose leaves 0.6-0.8 m. The soft
+    // key ranks after `violation`, so the table stays in its zone; the hard gate rejects those poses and leaves the zone.
+    const zone = {
+      id: 'mid',
+      polygon: [
+        [1.15, 1],
+        [1.25, 1],
+        [1.25, 2],
+        [1.15, 2],
+      ],
+    };
+    const input = inputOf(
+      room,
+      [product('table', 'yemek-masasi', 1.6, 1.0, 0.75)],
+      [{ item: 'table', zone: 'mid' }],
+      [zone],
+    );
+    const soft = solveTwice(input);
+    const softTable = at(soft, 'table');
+    expect(
+      pointInPolygon(
+        [softTable.position.x, softTable.position.z],
+        zone.polygon as [number, number][],
+      ),
+    ).toBe(true);
+    const softWidth = layoutQuality(input, soft).walkwayWidthM;
+    expect(softWidth).toBeGreaterThanOrEqual(0.6);
+    expect(softWidth).toBeLessThan(0.8);
     const hard = solveLayoutWith(input, USE_ZONE_OPTIONS, { ...COMFORT_OPTIONS, hard: true });
-    expect(hard.status).toBe('COMPLETE');
-    expect(layoutQuality(input, hard).walkwayWidthM).toBeGreaterThanOrEqual(0.8);
     expect(hard.validation.ok).toBe(true);
+    const hardTable = hard.placed.find((i) => i.id === 'table');
+    if (hardTable) {
+      expect(
+        pointInPolygon(
+          [hardTable.position.x, hardTable.position.z],
+          zone.polygon as [number, number][],
+        ),
+      ).toBe(false);
+      expect(layoutQuality(input, hard).walkwayWidthM).toBeGreaterThanOrEqual(0.8);
+    } else expect(hard.unplaced[0]!.reason).toBe('WALKWAY_BLOCKED');
   });
 });
 
@@ -390,6 +448,21 @@ describe('E9d: preferences never cost an item', () => {
     const result = solveTwice(input);
     expect(result.placed.length).toBe(input.requests.length);
     expect(result.status).toBe('COMPLETE');
+  });
+
+  it('review R1: neither key moves a model point-relation item off its point (corpus cell e5eba6431705)', () => {
+    // A bed `against` wall 3 with two nightstands `beside` it. Before the fix the comfort key (and the bed the use zones moved)
+    // pushed the right nightstand 2.96 m off its point; it stays within 0.1 m of it, as in E9c.
+    const input = load('d-pinned');
+    const result = solveTwice(input);
+    const relations = LayoutRelationsSchema.parse(input.relations);
+    for (const id of ['ai-621d6c8e99-s3-1', 'ai-621d6c8e99-s3-2']) {
+      const r = relations.items.find((x) => x.item === id)!;
+      expect(r.beside).toBeDefined();
+      expect(pointRelationDistance(input, result.scene, at(result, id), r, relations)).toBeLessThan(
+        0.1,
+      );
+    }
   });
 
   it.each(['c16', 'c35', 'c19', 'c01', 'c15'] as const)(

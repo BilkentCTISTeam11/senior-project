@@ -45,7 +45,7 @@ export interface ArmStats {
   curtainUnplaced: Record<string, number>;
   quality: LayoutQuality;
   solveMs: number;
-  search: { cost: number; total: number };
+  search: { cost: number; total: number; preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number } };
 }
 
 export interface ReplayRow {
@@ -201,6 +201,13 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
     ['solve ms p50 / p95 / max', `${f(b.solveMs.p50, 0)} / ${f(b.solveMs.p95, 0)} / ${f(b.solveMs.max, 0)}`, `${f(c.solveMs.p50, 0)} / ${f(c.solveMs.p95, 0)} / ${f(c.solveMs.max, 0)}`],
     ['search cost mean / max', `${f(b.search.costMean, 0)} / ${f(b.search.costMax, 0)}`, `${f(c.search.costMean, 0)} / ${f(c.search.costMax, 0)}`],
     ['validations mean / max', `${f(b.search.totalMean, 0)} / ${f(b.search.totalMax, 0)}`, `${f(c.search.totalMean, 0)} / ${f(c.search.totalMax, 0)}`],
+    // AI-07 E9d: inputs solved a second time without the E9d keys, and how many kept the plain result.
+    ...(['baseline', 'candidate'] as const).some((arm) => s.rows.some((r) => r[arm].search.preferenceResolve))
+      ? [(['baseline', 'candidate'] as const).map((arm) => {
+          const runs = s.rows.flatMap((r) => (r[arm].search.preferenceResolve ? [r[arm].search.preferenceResolve!] : []));
+          return `${runs.length} (plain kept ${runs.filter((x) => x.kept === 'plain').length})`;
+        }).reduce((row, v) => [...row, v], ['E9d second solve (plain kept)'] as (string | number)[])]
+      : [],
   ]), '');
   out.push('Baseline solve times were measured inside the capture run\'s pipeline, candidate times here (the faster of two solves): for',
     'the 1.5x gate, take baseline times from a replay at the capture commit on the same machine.', '');

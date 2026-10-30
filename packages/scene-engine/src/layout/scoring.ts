@@ -70,6 +70,44 @@ export function relationCentre(
   return polygon ? polygonCentre(polygon) : undefined;
 }
 
+/**
+ * AI-07 E9d (review R1): how far a placed item is from the point its model relation fixes (`beside` point, `centeredOn` an item
+ * or `above`/`under` its target centre, `centeredOn` a wall: distance along the wall from its middle), in metres; undefined for
+ * an item without such a relation or whose target is not placed. Used by the E9d result choice and the replay's pinned guard.
+ */
+export function pointRelationDistance(
+  input: LayoutInput,
+  scene: SceneDocument,
+  item: PlacedItem,
+  r: LayoutRelation,
+  relations: LayoutRelations,
+): number | undefined {
+  const dims = input.products.get(item.productId);
+  const from = (p: Vec2 | undefined) =>
+    p && Math.hypot(item.position.x - p[0], item.position.z - p[1]);
+  if (r.beside) return from(besidePoint(input, scene, dims, r));
+  if (r.centeredOn?.type === 'wall') {
+    const wall = wallsOf(input.room.floorPolygon)[r.centeredOn.wallIndex];
+    if (!wall || !dims) return undefined;
+    return Math.abs(wallFit(item, dims, wall, input.room.floorPolygon).along - wall.length / 2);
+  }
+  if (r.centeredOn?.type === 'item' || r.above !== undefined || r.under !== undefined)
+    return from(
+      relationCentre(
+        input,
+        scene,
+        {
+          item: r.item,
+          centeredOn: r.centeredOn?.type === 'item' ? r.centeredOn : undefined,
+          above: r.above,
+          under: r.under,
+        },
+        relations,
+      ),
+    );
+  return undefined;
+}
+
 /** AI-07 E9b (spec 3.3): a wall-anchored item counts as flush within this gap and as back to the wall within this angle. */
 export const WALL_FLUSH_M = 0.02;
 export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;

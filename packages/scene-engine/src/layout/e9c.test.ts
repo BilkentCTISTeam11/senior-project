@@ -547,7 +547,9 @@ describe('E9c.4: transaction fallback', () => {
       [{ item: 'sofa', against: { wallIndex: 2 } }, ...bare('coffee')],
     );
     const result = solveTwice(input);
-    expect(result.search.transactions).toBe(1);
+    // One transaction per solve; E9d solves a PARTIAL input once more without its keys and sums both (review finding 4).
+    expect(result.search.preferenceResolve).toBeDefined();
+    expect(result.search.transactions).toBe(2);
     expect(at(result, 'sofa')).toBeDefined();
     expect(result.unplaced.map((u) => u.itemId)).toEqual(['coffee']);
     expect(result.unplaced[0]!.reason).not.toMatch(/^DEPENDENCY/);

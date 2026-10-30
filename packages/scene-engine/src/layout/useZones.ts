@@ -11,12 +11,15 @@ import { itemReferences, type LayoutRelation } from './relations';
 export const USE_ZONE_LIMITS = Object.freeze({
   /** `useZoneIntrusions` counts an item pair whose use-zone overlap exceeds this (m²). */
   pairAreaM2: 0.05,
+  /** Review R1: an item of a model point relation may end at most this much further from its point than without E9d. */
+  pinnedDriftM: 0.3,
 });
 
 /**
  * AI-07 E9d.3 / owner decision 2 (open; the spec's proposed default): the comfort walkway is a soft solver preference at `widthM`
- * (`comfort` key of spec 3.3). `hard: true` turns it into a solver gate (a candidate that breaks it is not admissible); the 0.6 m
- * rule of `validateScene` and the editor is unchanged either way.
+ * (`comfort` key of spec 3.3). `hard: true` turns it into a solver gate (a candidate that breaks it is not admissible, reported
+ * as `WALKWAY_BLOCKED` although the 0.6 m rule holds); the gate is relative to the base scene: once the base has lost the 0.8 m
+ * walkway, every candidate is admitted. The 0.6 m rule of `validateScene` and the editor is unchanged either way.
  */
 export interface ComfortOptions {
   widthM: number;
@@ -30,8 +33,9 @@ export const COMFORT_OPTIONS: Readonly<ComfortOptions> = Object.freeze({
 /**
  * AI-07 E9d switch (like `GROUP_OPTIONS`, a module constant, not caller API). `pinPointRelations` (default on): a model relation
  * that fixes an item's point (`beside`, `centeredOn` an item or a wall, `under`, `above`, `onSurface`, `onWindow`) outranks the
- * use zones; its intrusion counts in its distance residual (1 m² as 1 m off the point) instead of the `intrusion` key, so it may
- * slide a little but never swaps sides or leaves its target. Off: spec 3.3 literally (`intrusion` before every residual).
+ * use zones and the comfort tier: its intrusion counts in its distance residual (1 m² as 1 m off the point) instead of the
+ * `intrusion` key, so a use zone may slide it a little, and the soft comfort key is 0 for it (review R1). Off: spec 3.3 literally
+ * (`intrusion` and `comfort` before every residual).
  */
 export interface UseZoneOptions {
   pinPointRelations: boolean;

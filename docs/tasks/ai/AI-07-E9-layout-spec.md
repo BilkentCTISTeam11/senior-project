@@ -261,11 +261,17 @@ As built (E9d, `AI-07-E9d-replay.md`): the table is `USE_ZONE_SLUGS`/`useZoneSpe
 Four additions, each forced by a replay finding: (a) an item's single front strip behind a wall or in a structure counts as
 intrusion (`useZoneBlockedArea`), else a desk turns to face the wall to keep its zone clear; (b) `comfort` is 1 only when the
 candidate breaks a 0.8 m walkway its base scene still had (a base without it gives every candidate 0, so nothing is ranked by
-it); (c) the E9d keys never cost an item: a PARTIAL solve in which they ranked a candidate is solved again without them and the
-preference solve is kept only when it places more items, or as many and all the plain solve places; (d) owner decision 8
-(`USE_ZONE_OPTIONS.pinPointRelations`, default on): an item whose model relation fixes its point (`beside`, `centeredOn` an item
-or a wall, `under`, `above`, `onSurface`, `onWindow`) carries its intrusion in its distance residual (1 m² as 1 m), not in the
-`intrusion` key, so a use zone never moves it off the point Haiku named. Decision 2 ships as proposed (soft, `COMFORT_OPTIONS.hard`
+it); (c) the E9d keys never cost an item: a solve in which they ranked a candidate and that leaves an item unplaced for a search
+reason (`NO_FIT`, `WALKWAY_BLOCKED`, `BLOCKED`, `SEARCH_LIMIT`, `DEPENDENCY_UNPLACED`, `NO_WALL`) is solved again without them,
+and the preference solve is kept only when it places more items, or as many and all the plain solve places, and leaves no
+model point-relation item more than 0.3 m further from its point than the plain solve; both solves share one `LAYOUT_LIMITS`
+budget (the preference solve at most half once an E9d key has ranked a candidate, the plain solve the rest; overshoot at most
+one validation, as before), and `search.preferenceResolve` says which result was kept (review R2, findings 3-4); (d) owner
+decision 8 (`USE_ZONE_OPTIONS.pinPointRelations`, default on): an item whose model relation fixes its point (`beside`,
+`centeredOn` an item or a wall, `under`, `above`, `onSurface`, `onWindow`) carries its intrusion in its distance residual
+(1 m² as 1 m) instead of the `intrusion` key, and its soft `comfort` key is 0 (review R1). A use zone may therefore slide it a
+little, and neither key moves it far from its point by itself. It can still end further away when a neighbour or its target
+was placed differently (the replay reports this count as the pinned guard). Decision 2 ships as proposed (soft, `COMFORT_OPTIONS.hard`
 false; the hard switch is tested). Metrics: `useZoneIntrusions` (pairs > 0.05 m²), `useZoneIntrusionM2`, `useZoneWallBlocked`.
 
 ### E9e — Density cap with an honest drop
@@ -313,7 +319,11 @@ false; the hard switch is tested). Metrics: `useZoneIntrusions` (pairs > 0.05 m�
   100% of results.
 - Target metric: E9b `orientationErrors` = 0, `floatingRatio` ↓ ≥ 30% relative, curtain unplaced not up; E9c `groupCohesion`
   ↑ ≥ 0.15 absolute, `relatedExcessGapM` ↓ against E8 and not up against E9b beyond the S2 tolerance (replaces
-  `nearestRelatedGapM` ↓, architect re-read 5); E9d `useZoneIntrusions` ↓ ≥ 50%; E9e cap per 5.E9e.2.
+  `nearestRelatedGapM` ↓, architect re-read 5); E9d (amended after `AI-07-E9d-review.md`): `useZoneIntrusions` ↓ ≥ 20% against E8 with `pinPointRelations` on (the −50% target
+  moves to the cumulative E9e + E9f gate), the pinned guard (model point-relation items ending > 0.3 m further from their point
+  than in E9c) reported, `search.cost` ≤ `LAYOUT_LIMITS.cost` on every input (one validation of overshoot, as before E9d), and
+  hard-suite `groupCohesion` down by at most 6% relative against E9c, accepted only if the 6.4 judge comparison does not score
+  E9d worse on hard inputs; E9e cap per 5.E9e.2.
 - No regression elsewhere (S2): ratios and counts below 0.1 or 5 use absolute tolerances (± 0.02 ratio, ± 1 count per 100
   inputs); larger values ≤ 5% relative.
 - Placed count drops ≤ 2% of items (E9e drops reported separately); `NO_FIT` and `SEARCH_LIMIT` each not up by more than
@@ -408,10 +418,12 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 7. **`zoneCentreYields`** (E9c, default on, still open): a group member whose only positional field is `centeredOn` a zone keeps
    the zone but takes its group position in it (the main FLOATING/CRAMPED fix for coffee tables: 105 of 150 are zone-centred).
    Off restores the literal centring; the durable fix is the E9f prompt lever.
-8. **Use zones vs model point relations** (E9d, default on): `pinPointRelations` keeps a `beside`/`centeredOn`/`under`/... item
-   at the point Haiku named and lets only free, wall- or zone-bound items and code defaults yield to the use zones. Off follows
-   3.3 literally (`intrusion` before every residual): `useZoneIntrusions` falls further (-46% instead of -21% against E8 on
-   the replay), but 67 instead of 54 model `beside` items move more than 0.3 m relative to their target (`AI-07-E9d-replay.md`).
+8. **Use zones and comfort vs model point relations** (E9d, default on): `pinPointRelations` takes a `beside`/`centeredOn`/
+   `under`/... item out of both E9d keys: its intrusion only enters its distance residual, and the soft comfort key is 0 for
+   it. Free items, items bound only to a wall or zone, and code defaults still yield. Off follows 3.3 literally (`intrusion`
+   and `comfort` before every residual): `useZoneIntrusions` falls further (−46% against E8 on the first revision's replay,
+   instead of −19% with the switch on after the review fixes), but more model `beside` items move off their point
+   (`AI-07-E9d-replay.md`).
 
 ## 11. Review resolution (`AI-07-E9-spec-review.md`, approve with required changes)
 

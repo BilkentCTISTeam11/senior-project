@@ -41,10 +41,12 @@ import {
   compareScores,
   facingAngle,
   lexical,
+  pointRelationDistance,
   transactionScore,
 } from './scoring';
 import {
   COMFORT_OPTIONS,
+  USE_ZONE_LIMITS,
   USE_ZONE_OPTIONS,
   useZoneBlockedArea,
   useZoneExemptions,
@@ -205,43 +207,84 @@ export function solveLayout(input: LayoutInput): LayoutResult {
   return solveLayoutWith(input, USE_ZONE_OPTIONS, COMFORT_OPTIONS);
 }
 
+/** Unplaced reasons the search decides (the second E9d solve can change them); pre-failures are the same in both solves. */
+const SEARCH_REASONS: ReadonlySet<string> = new Set([
+  'NO_FIT',
+  'WALKWAY_BLOCKED',
+  'BLOCKED',
+  'SEARCH_LIMIT',
+  'DEPENDENCY_UNPLACED',
+  'NO_WALL',
+]);
+
 /**
  * `solveLayout` with explicit E9d switches (tests and the replay; not part of the package API). The use-zone `intrusion` and the
- * comfort keys are preferences that never cost an item: when the solve with them leaves an item unplaced and they ranked at
- * least one candidate, the same input is solved once more without them (a hard comfort gate stays), and the preference solve is
- * kept only when it places more items, or as many and every item the plain solve places. Both solves are pure and deterministic;
- * the returned `search` reports their summed budget.
+ * comfort keys are preferences that never cost an item: when the solve with them leaves an item unplaced for a search reason
+ * and they ranked at least one candidate, the same input is solved once more without them (a hard comfort gate stays), and the
+ * preference solve is kept only when it places more items, or as many and every item the plain solve places, and leaves no item
+ * of a model point relation more than 0.3 m further from its point than the plain solve does.
+ *
+ * Both solves share one `LAYOUT_LIMITS` budget (review R2): the preference solve may use all of it while the E9d keys have
+ * ranked nothing (it is then exactly the plain solve, and no second solve runs), but at most half once they have; the plain
+ * solve gets what is left. The returned `search` sums both solves and says which one was kept (`preferenceResolve`).
  */
 export function solveLayoutWith(
   input: LayoutInput,
   zones: UseZoneOptions,
   comfort: ComfortOptions,
 ): LayoutResult {
-  const preferred = solveCore(input, {
-    intrusion: true,
-    comfort: true,
-    zones,
-    comfortOptions: comfort,
-  });
-  if (!preferred.softRanked || preferred.result.status !== 'PARTIAL') return preferred.result;
-  const plain = solveCore(input, {
-    intrusion: false,
-    comfort: false,
-    zones,
-    comfortOptions: comfort,
-  }).result;
-  const ids = new Set(preferred.result.placed.map((i) => i.id));
+  const full = { cost: LAYOUT_LIMITS.cost, total: LAYOUT_LIMITS.total };
+  const preferred = solveCore(
+    input,
+    { intrusion: true, comfort: true, zones, comfortOptions: comfort },
+    { ...full, ranked: { cost: full.cost / 2, total: full.total / 2 } },
+  );
+  const first = preferred.result;
+  if (!preferred.softRanked || !first.unplaced.some((u) => SEARCH_REASONS.has(u.reason)))
+    return first;
+  const plain = solveCore(
+    input,
+    { intrusion: false, comfort: false, zones, comfortOptions: comfort },
+    {
+      cost: Math.max(0, full.cost - first.search.cost),
+      total: Math.max(0, full.total - first.search.total),
+    },
+  ).result;
+  const ids = new Set(first.placed.map((i) => i.id));
+  // Review R1: nor may it move an item pinned by a model point relation more than `pinnedDriftM` further from its point.
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  const drifted =
+    parsed.success &&
+    parsed.data.items.some((r) => {
+      const a = first.placed.find((i) => i.id === r.item),
+        b = plain.placed.find((i) => i.id === r.item);
+      if (!a || !b) return false;
+      const da = pointRelationDistance(input, first.scene, a, r, parsed.data),
+        db = pointRelationDistance(input, plain.scene, b, r, parsed.data);
+      return da !== undefined && db !== undefined && da > db + USE_ZONE_LIMITS.pinnedDriftM;
+    });
   const keep =
-    preferred.result.placed.length > plain.placed.length ||
-    (preferred.result.placed.length === plain.placed.length &&
-      plain.placed.every((i) => ids.has(i.id)));
-  const winner = keep ? preferred.result : plain;
+    !drifted &&
+    (first.placed.length > plain.placed.length ||
+      (first.placed.length === plain.placed.length && plain.placed.every((i) => ids.has(i.id))));
+  const winner = keep ? first : plain;
+  const transactions = (first.search.transactions ?? 0) + (plain.search.transactions ?? 0);
   return {
     ...winner,
     search: {
-      ...winner.search,
-      cost: preferred.result.search.cost + plain.search.cost,
-      total: preferred.result.search.total + plain.search.total,
+      cost: first.search.cost + plain.search.cost,
+      total: first.search.total + plain.search.total,
+      ...(transactions
+        ? {
+            transactions,
+            transactionCost:
+              (first.search.transactionCost ?? 0) + (plain.search.transactionCost ?? 0),
+          }
+        : {}),
+      preferenceResolve: {
+        kept: keep ? 'preference' : 'plain',
+        preferenceUnplaced: first.unplaced.length,
+      },
     },
   };
 }
@@ -255,20 +298,36 @@ interface SoftKeys {
   comfortOptions: ComfortOptions;
 }
 
+/** The search budget of one solve; `ranked`: the lower cap that applies once an E9d key has ranked a candidate. */
+interface SolveBudget {
+  cost: number;
+  total: number;
+  ranked?: { cost: number; total: number };
+}
+
 /** One greedy solve; `softRanked`: an E9d key was non-zero for some scored candidate (else a solve without them is identical). */
 function solveCore(
   input: LayoutInput,
   keys: SoftKeys,
+  budget: SolveBudget,
 ): { result: LayoutResult; softRanked: boolean } {
-  let softRanked = false;
-  const result = solveWith(input, keys, () => {
-    softRanked = true;
-  });
-  return { result, softRanked };
+  const state = { softRanked: false };
+  const result = solveWith(input, keys, state, budget);
+  return { result, softRanked: state.softRanked };
 }
 
-function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): LayoutResult {
+function solveWith(
+  input: LayoutInput,
+  useZones: SoftKeys,
+  state: { softRanked: boolean },
+  budget: SolveBudget,
+): LayoutResult {
   const comfortOptions = useZones.comfortOptions;
+  const ranked = () => {
+    state.softRanked = true;
+  };
+  /** The budget in force (R2): the lower `ranked` cap once an E9d key has ranked a candidate. */
+  const limit = () => (state.softRanked && budget.ranked ? budget.ranked : budget);
   // A non-cloneable scene must reach the schema check below and come back as INVALID_INPUT.
   let original: SceneDocument;
   let cloneable = true;
@@ -704,13 +763,11 @@ function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): 
   // that adds a floor obstacle, a flood fill over the walkway raster (about 1 unit per 100 cells).
   const rasterUnits = Math.ceil((Math.ceil(width / 0.1) * Math.ceil(depth / 0.1)) / 100);
   const canCheck = (id: string) =>
-    (checks.get(id) ?? 0) < LAYOUT_LIMITS.perItem &&
-    total < LAYOUT_LIMITS.total &&
-    cost < LAYOUT_LIMITS.cost;
+    (checks.get(id) ?? 0) < LAYOUT_LIMITS.perItem && total < limit().total && cost < limit().cost;
   const canSample = (id: string) =>
     (checks.get(id) ?? 0) < LAYOUT_LIMITS.perItem - (relationMap.get(id)?.facing ? 1 : 0) &&
-    total < LAYOUT_LIMITS.total &&
-    cost < LAYOUT_LIMITS.cost;
+    total < limit().total &&
+    cost < limit().cost;
   const count = (id: string, trial: SceneDocument, walkway: boolean) => {
     checks.set(id, (checks.get(id) ?? 0) + 1);
     total++;
@@ -774,12 +831,22 @@ function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): 
     if (rounded > 0) ranked();
     return rounded;
   };
+  const pinnedNow = (id: string) => useZones.zones.pinPointRelations && pinned(id);
+  /**
+   * Comfort of a candidate (or a pose, by its head item). A pinned item is never moved off its point by the soft comfort key
+   * (review R1): its comfort is 0; the hard gate (`comfortOptions.hard`) still applies to it.
+   */
+  const comfortFor = (
+    base: SceneDocument,
+    trial: SceneDocument,
+    item: PlacedItem,
+    addsObstacle: boolean,
+  ): number =>
+    pinnedNow(item.id) && !comfortOptions.hard ? 0 : comfortOf(base, trial, addsObstacle);
   /** The E9d keys of one candidate: a pinned item's intrusion goes into its residual (1 m² weighs as 1 m off its point). */
   const softKeys = (trial: SceneDocument, item: PlacedItem, comfort = 0) => {
     const intrusion = intrusionOf(trial, item);
-    return useZones.zones.pinPointRelations && pinned(item.id)
-      ? { pinnedIntrusion: intrusion, comfort }
-      : { intrusion, comfort };
+    return pinnedNow(item.id) ? { pinnedIntrusion: intrusion, comfort } : { intrusion, comfort };
   };
   /**
    * AI-07 E9d.3 `comfort`: 1 when a candidate that adds a floor obstacle breaks the 0.8 m walkway that `base` (the scene without
@@ -980,7 +1047,12 @@ function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): 
           result.validation.issues.forEach((i) => codes.add(i.code));
           if (result.unreachable.length) codes.add('WALKWAY_CLEARANCE');
           if (admissible(result)) {
-            const comfort = comfortOf(base, trial, addsFloorObstacle(candidate.item));
+            const comfort = comfortFor(
+              base,
+              trial,
+              candidate.item,
+              addsFloorObstacle(candidate.item),
+            );
             if (comfort && comfortOptions.hard) {
               codes.add('WALKWAY_CLEARANCE');
               continue;
@@ -1106,7 +1178,7 @@ function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): 
           );
           if (!admissible(result)) continue;
           // E9d.3: the pose's comfort once, against the scene without the anchor and its members (architect re-read 4a).
-          const comfort = comfortOf(retained, posed, addsObstacle);
+          const comfort = comfortFor(retained, posed, candidate.item, addsObstacle);
           if (comfort && comfortOptions.hard) {
             codes.add('WALKWAY_CLEARANCE');
             continue;
@@ -1198,8 +1270,8 @@ function solveWith(input: LayoutInput, useZones: SoftKeys, ranked: () => void): 
           const costBefore = cost;
           const checksBefore = new Map(soft.map((m) => [m.itemId, checks.get(m.itemId) ?? 0]));
           const tx = poseLoop(undefined, soft, {
-            cost: cost + GROUP_BUDGET_SHARE * Math.max(0, LAYOUT_LIMITS.cost - cost),
-            total: total + GROUP_BUDGET_SHARE * Math.max(0, LAYOUT_LIMITS.total - total),
+            cost: cost + GROUP_BUDGET_SHARE * Math.max(0, limit().cost - cost),
+            total: total + GROUP_BUDGET_SHARE * Math.max(0, limit().total - total),
           });
           transactionCost += cost - costBefore;
           accepted = tx?.scene;

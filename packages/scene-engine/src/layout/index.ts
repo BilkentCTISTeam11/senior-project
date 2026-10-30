@@ -22,3 +22,4 @@ export {
   type UseZoneOptions,
   type UseZoneShape,
 } from './useZones';
+export { pointRelationDistance } from './scoring';
