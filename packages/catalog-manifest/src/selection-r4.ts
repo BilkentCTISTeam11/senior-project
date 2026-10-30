@@ -147,6 +147,29 @@ export function anchorRows(
     }));
 }
 
+/**
+ * The families universe of a bulk run (CV2-05f): every additions model plus the selected r3 ABO models. Base ABO records that are neither (for example
+ * unselected, blocked ones) are not part of `selection-r4-families.json`, so the exact-coverage check of `loadSelectionR4Families` must not see them.
+ * One helper for every site that checks the file: the a09 CLI run 2, the wave-2 attach verification and the wave-1 bulk importer.
+ */
+export function familiesUniverseRows(
+  manifests: readonly CatalogManifest[],
+  gate: { records: readonly { id: string; admitted: boolean }[] },
+  /** `abo:<modelId>` of the additions bundle (`adapter.bulk.gateIds`). */
+  additionsGateIds: ReadonlySet<string> | readonly string[],
+  r3: Selection,
+): AnchorRow[] {
+  const additions = new Set(additionsGateIds);
+  const r3Abo = new Set(
+    SelectionSchema.parse(r3)
+      .records.filter((r) => r.source === 'abo')
+      .map((r) => r.modelId),
+  );
+  return anchorRows(manifests, gate).filter(
+    (row) => additions.has(`abo:${row.modelId}`) || r3Abo.has(row.modelId),
+  );
+}
+
 export interface SelectionR4FamiliesContext {
   /** The loaded `selection-r4-bulk.json`. */
   bulk: Selection;

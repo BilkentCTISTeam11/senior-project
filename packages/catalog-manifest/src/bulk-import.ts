@@ -33,8 +33,8 @@ import {
   type Selection,
 } from './schema';
 import {
-  anchorRows,
   bulkGateOptions,
+  familiesUniverseRows,
   loadSelectionR4Bulk,
   loadSelectionR4Families,
   type SelectionR4Families,
@@ -180,8 +180,8 @@ const modelKeyOf = (modelId: string) => `abo:model:${modelId}`;
 
 /** Pinned bytes, strict parse, sorted unique models. `asset_revisions_*` codes. */
 export function loadAssetRevisions(
-  bytes: Uint8Array | string = BULK_ASSET_REVISIONS_BYTES,
-  expectedSha256: string | null = BULK_IMPORT_PINS.assetRevisionsSha256,
+  bytes: Uint8Array | string,
+  expectedSha256: string | null,
 ): { file: BulkAssetRevisions; sha256: string; byModel: ReadonlyMap<string, number> } {
   need(HashSchema.safeParse(expectedSha256).success, 'bulk_pins_unset');
   const raw = typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes;
@@ -221,12 +221,15 @@ export interface BulkInputBytes {
  * The reviewed repo data (same shape as the attach path: r3, the WIDENED bulk roles, leaves, seed defaults); injected so verification has no
  * hidden I/O. `assetRevisions` are the committed bytes of `bulk-asset-revisions-r1.json`.
  */
-export type BulkReviewedData = AttachReviewedData & {
-  assetRevisions?: Uint8Array | string;
+export type BulkReviewedData = Omit<AttachReviewedData, 'placementRoles'> & {
+  /** Required: there is no implicit fallback to the embedded bytes (a caller that wants them passes `embeddedBulkData()`). */
+  assetRevisions: Uint8Array | string;
 };
 /** The reviewed data embedded in the image (the bytes the pins name). */
 export function embeddedBulkData(): BulkReviewedData {
-  return { ...embeddedAttachData(), assetRevisions: BULK_ASSET_REVISIONS_BYTES };
+  const { placementRoles: _placement, ...data } = embeddedAttachData();
+  void _placement; // the wave-1 planner's placement guard is the LIVE rule only; the wave-2 fallback table is not part of its data
+  return { ...data, assetRevisions: BULK_ASSET_REVISIONS_BYTES };
 }
 
 const ReportShape = z.object({
@@ -447,7 +450,6 @@ export function verifyBulkImportInputs(
 
   // The families universe of the dry run: every additions model plus the selected r3 ABO models (as the a09 CLI built the file).
   const additionsGateIds = new Set(bulk!.gateIds);
-  const r3Abo = new Set(r3.records.filter((r) => r.source === 'abo').map((r) => r.modelId));
   const families = loadSelectionR4Families(
     input.selectionR4Families,
     pins.selectionR4FamiliesSha256!,
@@ -459,9 +461,7 @@ export function verifyBulkImportInputs(
       dryRunReportSha256: pins.dryRunReportSha256!,
       familiesSha256: pins.familiesSha256!,
       reportFamiliesSha256: bulk!.familiesSha256,
-      rows: anchorRows(manifests, gate).filter(
-        (row) => additionsGateIds.has(`abo:${row.modelId}`) || r3Abo.has(row.modelId),
-      ),
+      rows: familiesUniverseRows(manifests, gate, additionsGateIds, r3),
     },
   );
 
@@ -485,6 +485,7 @@ export function verifyBulkImportInputs(
   );
   const members = indexRegistry(registry);
   const registryFamilies = new Map(registry.families.map((f) => [f.familyKey, f] as const));
+  need(data.assetRevisions !== undefined, 'asset_revisions_missing');
   const revisions = loadAssetRevisions(data.assetRevisions, pins.assetRevisionsSha256);
   const anchorKeys = new Set(set.map((a) => a.modelKey));
   for (const a of revisions.file.assets)
@@ -834,7 +835,8 @@ const isWidened = (item: CanaryItem) =>
 /**
  * Spec 4.4.1 (B9): deterministic, at most `BULK_CANARY_MAX` anchors, each step in `productKey` byte order and skipping anchors already picked:
  * 1 every widened-mount anchor; 2 at least 2 four-image and 2 frontUnscreened anchors; 3 at least one anchor of each mount type; 4 one anchor per
- * category not yet covered; 5 a second anchor per category until `BULK_CANARY_MAX`. `tooLarge` when steps 1-4 alone exceed the cap.
+ * category not yet covered; 5 a second anchor, only for a category with fewer than 2 picks so far (a category the widening already filled, such as klima
+ * with 8 widened picks, gets none), until `BULK_CANARY_MAX`. `tooLarge` when steps 1-4 alone exceed the cap (`planBulkImport` then throws `canary_too_large`).
  */
 export function selectBulkCanary(items: readonly CanaryItem[]): {
   productKeys: string[];
@@ -862,8 +864,12 @@ export function selectBulkCanary(items: readonly CanaryItem[]): {
   for (const item of sorted) if (!covered().has(item.categorySlug)) take(item);
   const tooLarge = picked.size > BULK_CANARY_MAX;
   if (!tooLarge) {
+    const perCategory = new Map<string, number>();
+    for (const item of picked.values())
+      perCategory.set(item.categorySlug, (perCategory.get(item.categorySlug) ?? 0) + 1);
     for (const category of [...new Set(sorted.map((i) => i.categorySlug))].sort(byteCompare)) {
       if (picked.size >= BULK_CANARY_MAX) break;
+      if ((perCategory.get(category) ?? 0) >= 2) continue;
       const next = sorted.find((i) => i.categorySlug === category && !picked.has(i.productKey));
       if (next) take(next);
     }
@@ -938,6 +944,8 @@ export const BulkImportPlanSchema = z.strictObject({
     assetRevisionsSha256: HashSchema,
     /** `derivedFrom.manifestPartSha256` of the derived metadata. */
     manifestPartSha256: HashSchema,
+    // TODO(05f3-2): bind `stageSha256` (the `stage --kind bulk` output) and the export-index sha (`bulk-export-index.json`) here; `apply` must refuse a
+    // plan without them (spec 4.1). They cannot exist before the exporter and `stage` do, so the pure plan carries `manifestPartSha256` only.
   }),
   vendor: z.strictObject({
     slug: z.literal(BULK_VENDOR_SLUG),
@@ -972,8 +980,6 @@ export const BulkImportPlanSchema = z.strictObject({
       categories: z.number().int(),
     }),
   }),
-  /** Plan-level BLOCK codes (`canary_too_large`); any entry stops the apply like a record BLOCK. */
-  planBlocks: z.array(z.string()),
   counts: z.strictObject({
     CREATE: z.number().int(),
     NOOP: z.number().int(),
@@ -1031,6 +1037,8 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
     frontUnscreened: a.frontUnscreened,
   }));
   const canary = selectBulkCanary(items);
+  // Steps 1-4 of the canary alone exceed the cap: a STOP (exit 2 before any write), like the count tripwire; not expected (<= 71 with the real set).
+  need(!canary.tooLarge, 'canary_too_large');
   const chunkOf = assignBulkChunks(
     items.map((i) => i.productKey),
     new Set(canary.productKeys),
@@ -1145,6 +1153,10 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
     const assetId = bulkAssetId(a.modelKey, rev);
     const productId = uuid5(a.productKey);
     const defaults = seedProductDefaults(a.productKey, a.record.categorySlug, verified.defaults);
+    const keys = seedObjectKeys(
+      { productKey: a.productKey, modelKey: a.modelKey, productId, assetId, imageIds: [] },
+      [],
+    );
     records.push({
       productKey: a.productKey,
       modelKey: a.modelKey,
@@ -1159,11 +1171,7 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
       price: defaults.price,
       recordSha256: sha256(stableJson(a.record)),
       familyOriginalKey: a.familyOriginalKey,
-      objectKeys: {
-        primary: `products/${productId}/assets/${assetId}.glb`,
-        mobile: `products/${productId}/assets/${assetId}.mobile.glb`,
-        images: [],
-      },
+      objectKeys: { primary: keys.primary, mobile: keys.mobile, images: [] },
       categorySlug: a.record.categorySlug,
       mount: a.record.mount,
       assetRevision: rev,
@@ -1215,7 +1223,6 @@ export function planBulkImport(input: BulkPlanInput): BulkImportPlan {
     records,
     chunks,
     canary: { productKeys: canary.productKeys, composition: canary.composition },
-    planBlocks: canary.tooLarge ? ['canary_too_large'] : [],
     counts,
     uploadPlanSha256: sha256(stableJson(uploadPlan)),
   };
@@ -1247,7 +1254,6 @@ export interface BulkPlanSummary {
   totalObjects: number;
   totalBytes: number;
   canary: BulkImportPlan['canary'];
-  planBlocks: string[];
   /** Information lines of 4.4 / 4.2.6; never part of the plan sha and never a guard. */
   seedBound: number | null;
   placementMigration: 'present' | 'absent' | 'unknown';
@@ -1297,7 +1303,6 @@ export function summarizeBulkPlan(
     totalObjects: plan.uploadPlan.length,
     totalBytes: plan.uploadPlan.reduce((n, o) => n + o.bytes, 0),
     canary: plan.canary,
-    planBlocks: plan.planBlocks,
     seedBound:
       verified && bound
         ? verified.seeded.filter(

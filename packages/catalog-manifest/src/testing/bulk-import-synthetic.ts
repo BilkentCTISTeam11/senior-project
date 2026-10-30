@@ -36,6 +36,7 @@ import {
   ROLES,
   SELECTION_ARTIFACT,
   selectionR2,
+  standardRecords,
 } from './a09-synthetic';
 import {
   BULK_CANDIDATES_SHA,
@@ -43,6 +44,7 @@ import {
   bulkRecord,
   bulkScenario,
   siblingBytes,
+  unselectedBaseAboRecord,
   type BulkRecordOptions,
 } from './bulk-synthetic';
 
@@ -147,6 +149,7 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
     kind: BULK_FAMILIES_INPUT_KIND,
   };
   const s = bulkScenario({
+    base: [...standardRecords(), unselectedBaseAboRecord()],
     extraInputs: [familiesInput],
     pins: { familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies) },
     additions: [

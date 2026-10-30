@@ -19,8 +19,8 @@ import {
   stableJson,
 } from './identity';
 import {
-  anchorRows,
   bulkGateOptions,
+  familiesUniverseRows,
   loadSelectionR4Bulk,
   loadSelectionR4Families,
   type SelectionR4Families,
@@ -225,9 +225,16 @@ export interface AttachReviewedData {
   r3FileSha256: string;
   /**
    * The widened role table the bulk run (run 2) was gated with, NOT the frozen repository table (CV2-05f3-0a): the gate recompute uses it, so a report made
-   * with another table can never verify (`bulk_roles_mismatch`). The embedded copy is pinned by `BULK_ROLES_SHA256`.
+   * with another table can never verify (`bulk_roles_mismatch`). The embedded copy is pinned by `BULK_ROLES_SHA256`. It is NOT the placement
+   * fallback of the planner (`placementRoles`).
    */
   roles: CategoryRoles;
+  /**
+   * The placement fallback of the wave-2 planner (a sibling whose mount differs from the anchor's is admitted when the live rule lists it OR this
+   * table lists the mount): the frozen REPOSITORY table `category-roles.json`, exactly as before 05f3-0. The widened table must not be used here: the
+   * planner would admit a sibling on a mount that only the widened table lists while the live rule still refuses it. Returned as `VerifiedAttachInputs.roles`.
+   */
+  placementRoles: CategoryRoles;
   leaves: readonly string[];
   defaults: SeedImportDefaults;
   /** sha256 of the raw defaults bytes (quoted in the plan inputs). */
@@ -247,6 +254,7 @@ export function embeddedAttachData(): AttachReviewedData {
     // the r4 bulk file cites the r3 file by the sha256 of its RAW bytes
     r3FileSha256: sha256(SEED_DATA.selectionR3),
     roles: CategoryRolesSchema.parse(strict(Buffer.from(BULK_ROLES_BYTES))),
+    placementRoles: CategoryRolesSchema.parse(strict(Buffer.from(SEED_DATA.categoryRoles))),
     leaves: z.array(z.string()).parse(strict(Buffer.from(SEED_DATA.canonicalLeaves))),
     defaults: SeedImportDefaultsSchema.parse(strict(Buffer.from(SEED_DATA.seedImportDefaults))),
     defaultsSha256: sha256(SEED_DATA.seedImportDefaults),
@@ -292,6 +300,7 @@ export interface VerifiedAttachInputs {
   staged: SelectionR4Families['staged'];
   labels: VariantLabelsFile;
   defaults: SeedImportDefaults;
+  /** The placement fallback roles (the repository table), what `planFamilyAttach` consumes; NOT the gate-recompute table. */
   roles: CategoryRoles;
   gate: GateReport;
 }
@@ -360,7 +369,8 @@ export function verifyAttachInputs(
   );
   need(stableJson(gate) === stableJson(report.gate), 'gate_recompute_mismatch');
 
-  const rows = anchorRows(manifests, gate);
+  // The families universe is the one the a09 CLI built the file from: additions plus the selected r3 ABO records.
+  const rows = familiesUniverseRows(manifests, gate, bulk!.gateIds, r3);
   const families = loadSelectionR4Families(
     input.selectionR4Families,
     pins.selectionR4FamiliesSha256!,
@@ -466,7 +476,7 @@ export function verifyAttachInputs(
     staged: families.staged,
     labels,
     defaults,
-    roles,
+    roles: CategoryRolesSchema.parse(data.placementRoles),
     gate,
   };
 }

@@ -5,7 +5,7 @@ import {
   A09_REVIEWED_PINS,
   a09ExpectedRefs,
   adaptA09Final,
-  anchorRows,
+  familiesUniverseRows,
   assertBulkPinsSet,
   assertFamilyAmendment,
   BULK_GATE_PROFILE,
@@ -465,9 +465,6 @@ export async function runA09Mode(
   );
   // CV2-05f1b: the families side file must reconcile with this run's gate verdicts and the pinned rule.
   const additionIds = new Set(verified.parsed.additions?.gateIds ?? []);
-  const r3AboIds = new Set(
-    selectionR3.records.filter((r) => r.source === 'abo').map((r) => r.modelId),
-  );
   const selectionFamilies =
     r4Files && verified.parsed.additions
       ? loadSelectionR4Families(r4Files.families, bulkPins.selectionR4FamiliesSha256!, {
@@ -479,9 +476,7 @@ export async function runA09Mode(
           familiesSha256: bulkPins.familiesSha256!,
           reportFamiliesSha256: r4Files.familiesSha256,
           // Universe of the families file: every additions model plus the selected r3 ABO models.
-          rows: anchorRows(manifests, gate).filter(
-            (row) => additionIds.has(`abo:${row.modelId}`) || r3AboIds.has(row.modelId),
-          ),
+          rows: familiesUniverseRows(manifests, gate, additionIds, selectionR3),
         })
       : undefined;
   const output = {

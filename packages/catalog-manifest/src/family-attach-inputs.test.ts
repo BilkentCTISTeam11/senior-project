@@ -40,14 +40,16 @@ import {
   ROLES,
   SELECTION_ARTIFACT,
   selectionR2,
+  standardRecords,
 } from './testing/a09-synthetic';
 import {
   BULK_CANDIDATES_SHA,
   bulkRecord,
   bulkScenario,
   siblingBytes,
+  unselectedBaseAboRecord,
 } from './testing/bulk-synthetic';
-import { SYN_DEFAULTS } from './testing/attach-synthetic';
+import { SYN_DEFAULTS, synthAttach } from './testing/attach-synthetic';
 import { deriveFamilyOptionSet, type FamilyMemberSource } from './variant-labels';
 
 const sorted = <T extends { source: string; modelId: string }>(rows: T[]) =>
@@ -79,6 +81,7 @@ function scenario(options: { quarantineSibling?: boolean; roles?: CategoryRoles 
     kind: BULK_FAMILIES_INPUT_KIND,
   };
   const s = bulkScenario({
+    base: [...standardRecords(), unselectedBaseAboRecord()],
     extraInputs: [familiesInput],
     pins: { familiesSha256: sha256(amendedFamilies) },
     additions: [
@@ -193,6 +196,8 @@ function scenario(options: { quarantineSibling?: boolean; roles?: CategoryRoles 
     r3,
     r3FileSha256: r3Sha,
     roles,
+    // the placement fallback of the planner is the repository table, whatever table the gate was computed with
+    placementRoles: ROLES,
     leaves: LEAVES,
     defaults: SYN_DEFAULTS,
     defaultsSha256: sha256('defaults'),
@@ -444,6 +449,43 @@ describe('verifyAttachInputs', () => {
     expect(() => verifyAttachInputs(tampered, s.pinsOf(tampered), s.data, s.bulkPins)).toThrow(
       'selection_r4_families_source_mismatch',
     );
+  });
+
+  // CV2-05f3-0 decision: the gate is recomputed with the widened table, the placement fallback stays the repository table.
+  it('keeps the repository table as the placement fallback: a klima floor sibling against a live rule [WALL] is not admitted', () => {
+    const embedded = embeddedAttachData();
+    expect(embedded.roles['klima']!.mounts).toContain('floor'); // the widened table (gate recompute)
+    expect(embedded.placementRoles['klima']!.mounts).toEqual(['wall']); // the repository table (placement fallback)
+    expect(embedded.placementRoles).toEqual(
+      CategoryRolesSchema.parse(
+        JSON.parse(readFileSync(new URL('../data/category-roles.json', import.meta.url), 'utf8')),
+      ),
+    );
+    const synth = synthAttach(
+      [{ members: 2, category: 'klima', anchorMount: 'wall', siblingMounts: ['floor'] }],
+      {
+        snapshot: {
+          categories: { klima: { leaf: true, active: true } },
+          placementRules: { klima: ['WALL'] },
+        },
+      },
+    );
+    const sibling = (roles: CategoryRoles) =>
+      planFamilyAttach({
+        ...synth.input,
+        roles,
+        defaults: {
+          ...SYN_DEFAULTS,
+          leaves: { klima: { fixtureType: 'NONE', priceTry: { min: 500, max: 5000 } } },
+        },
+      }).families[0]!.members[0]!;
+    // the fallback the importer uses (repository table): refused, as the live rule refuses it
+    expect(sibling(embedded.placementRoles)).toMatchObject({
+      class: 'BLOCK',
+      code: 'placement_anchor_not_allowed',
+    });
+    // had the widened table been the fallback, the same sibling would have been admitted against a live rule that refuses it
+    expect(sibling(embedded.roles).code).not.toBe('placement_anchor_not_allowed');
   });
 
   it('rejects a sibling that failed a gate (it can never CREATE) through the families file coverage', () => {

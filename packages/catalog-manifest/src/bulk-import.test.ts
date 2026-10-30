@@ -38,6 +38,7 @@ import {
   type VerifiedBulkImport,
 } from './bulk-import';
 import { sha256, stableJson } from './identity';
+import { anchorRows, familiesUniverseRows, loadSelectionR4Families } from './selection-r4';
 import { expectedLiveRules, type PlacementAnchor } from './live-placement';
 import type { CatalogRecord } from './schema';
 import { BULK_ASSET_REVISIONS_BYTES } from './seed-data';
@@ -123,7 +124,10 @@ describe('pins and reviewed data', () => {
   });
 
   it('the committed asset revisions are an empty, pinned list', () => {
-    const loaded = loadAssetRevisions();
+    const loaded = loadAssetRevisions(
+      BULK_ASSET_REVISIONS_BYTES,
+      BULK_IMPORT_PINS.assetRevisionsSha256,
+    );
     expect(loaded.file.assets).toEqual([]);
     expect(loaded.sha256).toBe(BULK_IMPORT_PINS.assetRevisionsSha256);
     expect(sha256(dataFile('data/bulk-asset-revisions-r1.json'))).toBe(loaded.sha256);
@@ -171,6 +175,41 @@ describe('verifyBulkImportInputs (a real adapter run)', () => {
     expect(verified.anchors.some((a) => a.modelKey === mk('B000000001'))).toBe(false);
     expect(verified.anchors.some((a) => a.modelKey === mk('B0000000A4'))).toBe(false);
     expect(verified.assetRevisions.size).toBe(0);
+  });
+
+  it('an unselected blocked base ABO record is in the manifests but not in the families universe (it must not trip the coverage check)', () => {
+    const manifests = JSON.parse(s.bytes.manifests.toString()) as Array<{
+      records: Array<{ source: string; modelId: string; selectedSeed: boolean }>;
+    }>;
+    const stray = manifests.flatMap((m) => m.records).find((r) => r.modelId === 'B000000002')!;
+    expect(stray).toMatchObject({ source: 'abo', selectedSeed: false });
+    const gateRow = s.gate.records.find((r) => r.id === 'abo:B000000002')!;
+    expect(gateRow.admitted).toBe(false);
+    const parsed = JSON.parse(s.bytes.manifests.toString());
+    const additionsGateIds = JSON.parse(s.bytes.report.toString()).adapter.bulk.gateIds as string[];
+    const all = anchorRows(parsed, s.gate);
+    const universe = familiesUniverseRows(parsed, s.gate, additionsGateIds, s.data.r3);
+    expect(all.some((r) => r.modelId === 'B000000002')).toBe(true);
+    expect(universe.some((r) => r.modelId === 'B000000002')).toBe(false);
+    // the loader with the unfiltered rows would refuse the very file the a09 CLI wrote
+    const ctx = (rows: typeof all) => ({
+      bulk: JSON.parse(s.bytes.selectionR4Bulk.toString()),
+      r3: s.data.r3,
+      siblingModelIds: new Set(['B0000000A4']),
+      candidatesSha256: s.pins.candidatesSha256!,
+      dryRunReportSha256: s.pins.dryRunReportSha256!,
+      familiesSha256: s.pins.familiesSha256!,
+      reportFamiliesSha256: s.pins.familiesSha256!,
+      rows,
+    });
+    const load = (rows: typeof all) => () =>
+      loadSelectionR4Families(
+        s.bytes.selectionR4Families,
+        s.pins.selectionR4FamiliesSha256!,
+        ctx(rows),
+      );
+    expect(code(load(all))).toBe('selection_r4_coverage_incomplete');
+    expect(code(load(universe))).toBe('no error');
   });
 
   it('refuses every pin mismatch', () => {
@@ -247,6 +286,14 @@ describe('verifyBulkImportInputs (a real adapter run)', () => {
     expect(broken.gate.seedAdmissible).toBe(false);
     expect(code(() => verifyBulkImportInputs(broken.bytes, broken.pins, broken.data))).toBe(
       'seed_not_admissible',
+    );
+  });
+
+  it('has no implicit fallback to the embedded asset revisions', () => {
+    const { assetRevisions: _omit, ...rest } = s.data;
+    void _omit;
+    expect(code(() => verifyBulkImportInputs(s.bytes, s.pins, rest as never))).toBe(
+      'asset_revisions_missing',
     );
   });
 
@@ -372,6 +419,12 @@ describe('verifyBulkImportInputs (a real adapter run)', () => {
       expect(code(file([row(mk('B1')), row(mk('B2'))]))).toBe('no error');
     });
   });
+});
+
+describe('plan inputs still to bind (05f3-2)', () => {
+  it.todo(
+    '05f3-2 must bind stageSha256 and the export-index sha into BulkImportPlanSchema.inputs, and apply must refuse a plan without them',
+  );
 });
 
 describe('anchor set rules (spec 4.2.4)', () => {
@@ -555,6 +608,13 @@ describe('images (spec 4.5)', () => {
     expect(blocked).toHaveLength(1);
     expect(blocked[0]!.class).toBe('BLOCK');
     expect(blocked[0]!.objectKeys.images).toEqual([]);
+    expect({
+      primary: blocked[0]!.objectKeys.primary,
+      mobile: blocked[0]!.objectKeys.mobile,
+    }).toEqual({
+      primary: `products/${blocked[0]!.productId}/assets/${blocked[0]!.assetId}.glb`,
+      mobile: `products/${blocked[0]!.productId}/assets/${blocked[0]!.assetId}.mobile.glb`,
+    });
     expect(plan.counts).toEqual({ CREATE: 5, NOOP: 0, CONFLICT: 0, BLOCK: 1 });
     // nothing of the blocked anchor is uploaded
     expect(plan.uploadPlan.some((o) => o.key.includes(blocked[0]!.productId))).toBe(false);
@@ -1007,15 +1067,37 @@ describe('canary composition (spec 4.4.1)', () => {
     expect(selectBulkCanary(many).composition.size).toBe(BULK_CANARY_MAX);
   });
 
+  it('step 5 adds a second anchor only to categories with fewer than 2 picks (a widened-full category gets none)', () => {
+    const items = [
+      // klima: 8 widened FLOOR picks (step 1) and 5 unwidened WALL anchors that must stay out
+      ...Array.from({ length: 8 }, (_, i) => item(i, { categorySlug: 'klima', mount: 'floor' })),
+      ...Array.from({ length: 5 }, (_, i) =>
+        item(900 + i, { categorySlug: 'klima', mount: 'wall' }),
+      ),
+      ...Array.from({ length: 30 }, (_, i) =>
+        item(200 + i, {
+          categorySlug: `cat-${i % 6}`,
+          mount: (['floor', 'wall', 'ceiling', 'surface'] as const)[i % 4],
+        }),
+      ),
+    ];
+    const canary = selectBulkCanary(items);
+    const chosen = items.filter((i) => canary.productKeys.includes(i.productKey));
+    const perCategory = (slug: string) => chosen.filter((i) => i.categorySlug === slug);
+    expect(perCategory('klima')).toHaveLength(8);
+    expect(perCategory('klima').every((i) => i.mount === 'floor')).toBe(true);
+    for (let c = 0; c < 6; c++) expect(perCategory(`cat-${c}`)).toHaveLength(2);
+    expect(canary.composition.size).toBe(8 + 12);
+  });
+
   it('is canary_too_large when steps 1-4 alone exceed 100 (a synthetic overflow)', () => {
     const v = syntheticVerified(400, { categories: ['klima'] }); // half of klima is on the widened FLOOR
-    const plan = planBulkImport({
-      verified: v,
-      imageFormats: jpegFormats(v),
-      snapshot: openSnapshot(v),
-    });
-    expect(plan.canary.composition.widened).toBeGreaterThan(BULK_CANARY_MAX);
-    expect(plan.planBlocks).toEqual(['canary_too_large']);
+    // a STOP (a stable error before any write), not a record BLOCK: there is no planBlocks field
+    expect(
+      code(() =>
+        planBulkImport({ verified: v, imageFormats: jpegFormats(v), snapshot: openSnapshot(v) }),
+      ),
+    ).toBe('canary_too_large');
     expect(
       selectBulkCanary(
         v.anchors.map((a) => ({
@@ -1037,7 +1119,7 @@ describe('canary composition (spec 4.4.1)', () => {
       imageFormats: jpegFormats(v),
       snapshot: openSnapshot(v),
     });
-    expect(plan.planBlocks).toEqual([]);
+    expect(plan).not.toHaveProperty('planBlocks');
     expect(
       plan.chunks.filter((c) => c.index > 0).every((c) => c.products <= BULK_CHUNK_PRODUCTS),
     ).toBe(true);
@@ -1136,7 +1218,7 @@ describe('scale: 5,000 synthetic anchors', () => {
     expect(json).toBeLessThan(60_000_000);
     expect(rssMb).toBeLessThan(1500);
     expect(plan.counts.CREATE).toBe(5000);
-    expect(plan.planBlocks).toEqual([]);
+    expect(plan).not.toHaveProperty('planBlocks');
     expect(plan.chunks.length).toBe(
       1 + Math.ceil((5000 - plan.canary.composition.size) / BULK_CHUNK_PRODUCTS),
     );

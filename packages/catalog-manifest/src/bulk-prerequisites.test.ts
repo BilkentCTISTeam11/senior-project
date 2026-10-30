@@ -69,27 +69,28 @@ describe('CV2-05f3-0b the bulk report block names the reviewed side files', () =
     expect(noNames).not.toHaveProperty('publicNameOverridesSha256');
   });
 
-  it('leaves the bulk report of a run without them, and a strict report, byte-identical to before', () => {
-    const plain = bulkScenario();
-    const bulk = adaptA09Final(plain.baseBundle, plain.ctx).report.bulk!;
-    expect(Object.keys(bulk).sort()).toEqual([
-      'baseRecords',
-      'candidatesSha256',
-      'completedSha256',
-      'frontReviewer',
-      'gateIds',
-      'manifestSha256',
-      'numericGateOnly',
-      'ownerDropFamilyCollisions',
-      'policySha256',
-      'profile',
-      'siblingOfSeededSha256',
-      'siblingsOfSeeded',
-      'statuses',
-    ]);
-    // a strict-only run has no bulk block at all
+  // The hashes below were taken from the code BEFORE 05f3-0 (commit 3aee643d, same synthetic inputs) and are unchanged by it: the adapter output of a
+  // strict-only run and of a bulk run without a families or public-name file is byte-identical.
+  it('keeps the adapter output of a strict-only run and of a plain bulk run byte-identical to before 05f3-0 (golden shas)', () => {
     const strict = scenario(standardRecords());
-    expect(adaptA09Final(strict.bundle, strict.ctx).report).not.toHaveProperty('bulk');
+    const strictRun = adaptA09Final(strict.bundle, strict.ctx);
+    expect(strictRun.report).not.toHaveProperty('bulk');
+    expect(sha256(stableJson(strictRun.report))).toBe(
+      'f819e36ab2cf309747cd0a8a95978878aef321b8a61f292cd8599a73e260ac9b',
+    );
+    expect(sha256(stableJson(strictRun.manifests))).toBe(
+      'c277d81ffbdf76f52ca5c5b1b8157025f5a5d1b0f45fb8cbf8d8b17abc994ce2',
+    );
+    const plain = bulkScenario();
+    const bulkRun = adaptA09Final(plain.baseBundle, plain.ctx);
+    expect(bulkRun.report.bulk).not.toHaveProperty('familiesSha256');
+    expect(bulkRun.report.bulk).not.toHaveProperty('publicNameOverridesSha256');
+    expect(sha256(stableJson(bulkRun.report))).toBe(
+      'd0eaf771f71fe1116f17b6d6d8f52f83fe4d9746c2500f12d4264e6d500da1bc',
+    );
+    expect(sha256(stableJson(bulkRun.manifests))).toBe(
+      '5819c141e7d67bc506dc2ac96b223390bfe9362d7d10d3dda1ba55f1166f89ce',
+    );
   });
 });
 

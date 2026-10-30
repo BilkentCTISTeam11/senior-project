@@ -13,6 +13,7 @@ import { FRONT_SCREEN_BASIS, FRONT_SCREEN_RECEIPT_KIND } from '../schema';
 import {
   ABO_FAMILIES,
   ABO_MAPPED,
+  aboRecord,
   ALIASES,
   bundleFor,
   content,
@@ -278,6 +279,20 @@ export function additionsBundle(
   });
 }
 export const BULK_ABO_MAPPED = [...ABO_MAPPED, ...BULK_ABO_ROWS];
+
+/**
+ * An unselected, blocked base (strict) ABO record whose family is in the registry: it is in the manifests and the gate but belongs neither to the additions
+ * nor to the selected r3 records, so it is not part of the r4 families universe (the real base has 4 of them: 216 base ABO records against 212 selected). The attach and bulk-import scenarios add it through `base`.
+ */
+export function unselectedBaseAboRecord(): A09Record {
+  return {
+    ...aboRecord('B000000002'),
+    status: 'quarantined',
+    reasons: ['scale_outlier'],
+    flags: [],
+    selectedSeed: false,
+  };
+}
 
 export interface BulkScenarioOptions {
   additions?: A09Record[];
