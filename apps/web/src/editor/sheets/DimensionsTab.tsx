@@ -98,6 +98,8 @@ const defaultFrameDraft = (): FrameDraft => ({ width: '30', elevation: '15' });
  * `width` × `depth` box from the min corner, and the corner order (so every wall's index and id)
  * stays as stored. A captured room may start at any corner; rebuilding from (minX, minZ) would move
  * its openings, attached interior walls and wall ids to the neighbouring wall (CV3-01a §3.2).
+ * Scaling keeps the winding, so no re-normalising: every stored room went through the API's
+ * `buildDocument` and is counter-clockwise (a clockwise update would be POLYGON_WINDING).
  */
 function resizeRectangle(polygon: readonly Vec2[], width: number, depth: number): Vec2[] {
   const xs = polygon.map(([x]) => x);
