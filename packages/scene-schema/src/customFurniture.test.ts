@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import {
+  KitchenRunSchema,
+  PlacedItemConfigSchema,
+  PlacedItemSchema,
+  SceneDocumentSchema,
+  emptyScene,
+  parseSceneCapabilities,
+  requiredSceneCapabilities,
+} from './index';
+
+const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56 };
+const item = {
+  id: 'i1', productId: 'p1', assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const,
+};
+const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w-1' }, start: 0, end: 2.4 };
+
+describe('CV3-01a scene fields', () => {
+  it('accepts a configured, run-owned and slotted item and defaults options and fixedEnd', () => {
+    const parsed = PlacedItemSchema.parse({ ...item, config, runId: 'r1', slot: { hostItemId: 'i0', key: 'oven' } });
+    expect(parsed.config).toEqual({ ...config, options: {} });
+    expect(KitchenRunSchema.parse(run).fixedEnd).toBe('START');
+    expect(KitchenRunSchema.parse({ ...run, wall: { structureId: 's1', side: 'B' } }).wall).toEqual({ structureId: 's1', side: 'B' });
+  });
+
+  it('keeps legacy scenes unchanged (no CV3 keys added)', () => {
+    const scene = SceneDocumentSchema.parse({ ...emptyScene('room'), items: [item] });
+    expect(scene).not.toHaveProperty('kitchenRuns');
+    expect(scene.items[0]).not.toHaveProperty('config');
+    expect(scene.items[0]).not.toHaveProperty('runId');
+    expect(scene.items[0]).not.toHaveProperty('slot');
+  });
+
+  it.each([
+    ['width over 6 m', { ...config, width: 6.01 }],
+    ['height over 3.2 m', { ...config, height: 3.3 }],
+    ['depth over 1.2 m', { ...config, depth: 1.3 }],
+    ['a zero width', { ...config, width: 0 }],
+    ['a fractional revision', { ...config, templateRev: 1.5 }],
+    ['an unknown key (strict)', { ...config, scale: 2 }],
+    ['an upper-case option id', { ...config, frontFinish: 'Oak' }],
+    ['an option id over 40 chars', { ...config, handle: 'a'.repeat(41) }],
+    ['a nested option value', { ...config, options: { doors: { n: 2 } } }],
+    ['a long option string', { ...config, options: { colour: 'x'.repeat(65) } }],
+    ['an option key starting with a digit', { ...config, options: { '1a': true } }],
+    ['an option key over 32 chars', { ...config, options: { ['a'.repeat(33)]: true } }],
+    ['more than 32 options', { ...config, options: Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`k${i}`, i])) }],
+  ])('rejects a config with %s', (_label, value) => {
+    expect(PlacedItemConfigSchema.safeParse(value).success).toBe(false);
+  });
+
+  it.each(['__proto__', 'constructor', 'prototype'])('rejects the option key %s', (key) => {
+    const options = JSON.parse(`{"${key}": 1}`) as Record<string, unknown>;
+    expect(PlacedItemConfigSchema.safeParse({ ...config, options }).success).toBe(false);
+  });
+
+  it('accepts 32 options', () => {
+    const options = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`k${i}`, i]));
+    expect(PlacedItemConfigSchema.safeParse({ ...config, options }).success).toBe(true);
+  });
+
+  it.each([
+    ['start not before end', { ...run, start: 2.4 }],
+    ['a negative start', { ...run, start: -0.1 }],
+    ['an unknown kind', { ...run, kind: 'TALL' }],
+    ['a wall ref with both forms', { ...run, wall: { wallId: 'w', structureId: 's', side: 'A' } }],
+    ['an unknown side', { ...run, wall: { structureId: 's', side: 'C' } }],
+    ['an unknown key (strict)', { ...run, colour: 'red' }],
+    ['a plinth too high', { ...run, plinth: { height: 0.25, recess: 0.05, finish: 'oak' } }],
+    ['a cornice without finish', { ...run, cornice: { height: 0.05 } }],
+    ['an extra corner key', { ...run, corner: { runId: 'r2', at: 'END', angle: 90 } }],
+  ])('rejects a run with %s', (_label, value) => {
+    expect(KitchenRunSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('rejects a slot or item with unknown keys and more than 8 runs', () => {
+    expect(PlacedItemSchema.safeParse({ ...item, slot: { hostItemId: 'h', key: 'oven', depth: 1 } }).success).toBe(false);
+    expect(PlacedItemSchema.safeParse({ ...item, runId: 'x'.repeat(65) }).success).toBe(false);
+    const runs = Array.from({ length: 9 }, (_, i) => ({ ...run, id: `r${i}` }));
+    expect(SceneDocumentSchema.safeParse({ ...emptyScene('room'), kitchenRuns: runs }).success).toBe(false);
+    expect(SceneDocumentSchema.safeParse({ ...emptyScene('room'), kitchenRuns: runs.slice(0, 8) }).success).toBe(true);
+  });
+
+  it('parses stored scenes with dangling run, slot and corner references (checked by validateScene instead)', () => {
+    const scene = {
+      ...emptyScene('room'),
+      items: [{ ...item, runId: 'gone', slot: { hostItemId: 'gone', key: 'oven' } }],
+      kitchenRuns: [{ ...run, corner: { runId: 'gone', at: 'END' } }, { ...run }],
+    };
+    expect(SceneDocumentSchema.safeParse(scene).success).toBe(true);
+  });
+});
+
+describe('CV3-01a scene capabilities', () => {
+  it('requires custom-furniture-v1 only for CV3 content', () => {
+    const scene = emptyScene('room');
+    expect(requiredSceneCapabilities(scene)).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [] })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, items: [PlacedItemSchema.parse(item)] })).toEqual([]);
+    for (const extra of [{ config: { ...config, options: {} } }, { runId: 'r1' }, { slot: { hostItemId: 'h', key: 'k' } }])
+      expect(requiredSceneCapabilities({ ...scene, items: [{ ...PlacedItemSchema.parse(item), ...extra }] })).toEqual(['custom-furniture-v1']);
+    expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [KitchenRunSchema.parse(run)] })).toEqual(['custom-furniture-v1']);
+  });
+
+  it('parses the header: absent or empty is none, keys are trimmed', () => {
+    expect([...parseSceneCapabilities(undefined)]).toEqual([]);
+    expect([...parseSceneCapabilities('')]).toEqual([]);
+    expect([...parseSceneCapabilities(' custom-furniture-v1 , other,')]).toEqual(['custom-furniture-v1', 'other']);
+    expect([...parseSceneCapabilities(['a', 'b'])]).toEqual(['a', 'b']);
+  });
+});

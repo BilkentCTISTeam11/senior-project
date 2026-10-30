@@ -256,9 +256,49 @@ export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 export const PlacementOriginSchema = z.enum(['MANUAL', 'AI']);
 export type PlacementOrigin = z.infer<typeof PlacementOriginSchema>;
 
+// CV3-01a (custom furniture): per-field shapes only. Cross-item rules (run and slot references, corners, limits) are
+// `validateScene` BLOCK issues, so a stored or filtered scene always parses.
+export const ConfigOptionIdSchema = z.string().regex(/^[a-z0-9_-]{1,40}$/);
+const RESERVED_OPTION_KEYS = ['__proto__', 'constructor', 'prototype'];
+const ConfigOptionKeySchema = z
+  .string()
+  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/)
+  .refine((k) => !RESERVED_OPTION_KEYS.includes(k));
+// zod drops an own `__proto__` key from a record silently, so reserved keys are refused on the raw input first.
+const ConfigOptionsSchema = z
+  .custom<unknown>((raw) => typeof raw !== 'object' || raw === null || !Object.keys(raw).some((k) => RESERVED_OPTION_KEYS.includes(k)))
+  .pipe(
+    z
+      .record(ConfigOptionKeySchema, z.union([z.string().max(64), z.number().finite(), z.boolean()]))
+      .refine((o) => Object.keys(o).length <= 32),
+  );
+
+/** A configured module (CV3): its own size in metres within a template revision's ranges (checked by `resolveConfig`). */
+export const PlacedItemConfigSchema = z
+  .object({
+    templateRev: z.number().int().positive(),
+    width: z.number().positive().max(6),
+    height: z.number().positive().max(3.2),
+    depth: z.number().positive().max(1.2),
+    options: ConfigOptionsSchema.default({}),
+    frontFinish: ConfigOptionIdSchema.optional(),
+    handle: ConfigOptionIdSchema.optional(),
+    carcass: ConfigOptionIdSchema.optional(),
+    worktop: ConfigOptionIdSchema.optional(),
+  })
+  .strict();
+export type PlacedItemConfig = z.infer<typeof PlacedItemConfigSchema>;
+
+/** An appliance or sink in a configured host's slot (CV3). */
+export const PlacedItemSlotSchema = z
+  .object({ hostItemId: z.string().min(1), key: ConfigOptionIdSchema })
+  .strict();
+export type PlacedItemSlot = z.infer<typeof PlacedItemSlotSchema>;
+
 /**
  * A catalog product placed in the design. Scale is always 1 (FR-VND-07) and
- * therefore not stored. Dimensions come from the product record, never from here.
+ * therefore not stored. Dimensions come from the product record, never from here,
+ * except for a configured module (CV3 `config`).
  */
 export const PlacedItemSchema = z.object({
   id: z.string().min(1),
@@ -274,6 +314,12 @@ export const PlacedItemSchema = z.object({
   /** For SURFACE anchors: the placed item whose top surface hosts this one. */
   parentItemId: z.string().min(1).optional(),
   origin: PlacementOriginSchema.default('MANUAL'),
+  /** CV3: a configured module; its size comes from here instead of the product (`itemDims`). */
+  config: PlacedItemConfigSchema.optional(),
+  /** CV3: the kitchen run that owns this item; its `wallIndex` is then derived from the run, not authoritative. */
+  runId: z.string().min(1).max(64).optional(),
+  /** CV3: the configured host slot this item sits in. */
+  slot: PlacedItemSlotSchema.optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -440,6 +486,33 @@ const CapturedEditsSchema = z
     });
   });
 
+/** A run's wall: a room wall by its stable id (CV3-01a Part A) or one face of an interior wall. */
+export const KitchenRunWallRefSchema = z.union([
+  z.object({ wallId: z.string().min(1).max(64) }).strict(),
+  z.object({ structureId: z.string().min(1), side: z.enum(['A', 'B']) }).strict(),
+]);
+export type KitchenRunWallRef = z.infer<typeof KitchenRunWallRefSchema>;
+
+/** CV3: a row of base or wall modules along one wall, `start`..`end` metres along it. */
+export const KitchenRunSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    kind: z.enum(['BASE', 'WALL']),
+    wall: KitchenRunWallRefSchema,
+    start: z.number().nonnegative(),
+    end: z.number().positive(),
+    fixedEnd: z.enum(['START', 'END']).default('START'),
+    corner: z.object({ runId: z.string(), at: z.enum(['START', 'END']) }).strict().optional(),
+    plinth: z
+      .object({ height: z.number().min(0.05).max(0.2), recess: z.number().min(0).max(0.1), finish: ConfigOptionIdSchema })
+      .strict()
+      .optional(),
+    cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: ConfigOptionIdSchema }).strict().optional(),
+  })
+  .strict()
+  .refine((r) => r.start < r.end);
+export type KitchenRun = z.infer<typeof KitchenRunSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -459,6 +532,8 @@ export const SceneDocumentSchema = z.object({
   structureFinishes: z.array(StructureFinishSchema).optional(),
   /** Optional (54-C): curtain rails on room walls; curtains hang only from these. */
   curtainRails: z.array(CurtainRailSchema).optional(),
+  /** Optional (CV3): kitchen runs; absent on every scene without custom furniture. */
+  kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -502,3 +577,4 @@ export * from './taxonomy';
 export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
+export * from './capabilities';
