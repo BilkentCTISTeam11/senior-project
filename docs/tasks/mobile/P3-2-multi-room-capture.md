@@ -615,16 +615,18 @@ The owner's test account runs on premium in the local `keyif_roomplan` DB only (
 
 2a and 2b can run in parallel.
 
-## 10. Owner decisions (open)
-- **D1 Quota (Q-A):** the interim rule "each scanned room = one room against `room_quota`": accept it, or decide Q-A
-  first.
-- **D2 Chip set:** confirm the 14 chips above, and whether `Bahçe` appears as a chip before the garden method exists.
-- **D3 Naming:** the default home name, and whether level names count from the entry floor (Zemin / 1. / Bodrum) or
-  are plain "Kat 1…N".
-- **D4 Release:** ship behind `EXPO_PUBLIC_HOME_CAPTURE` until §8.4 passes, then turn it on by default?
-- **D5 Pending store:** room geometry and the ledger wait on the phone for up to 14 days when they cannot upload. This
-  is the same kind of data the existing raw-scan store keeps. Confirm that the current consent text covers it (the
-  privacy reviewer checks).
+## 10. Owner decisions (decided 2026-10-30: "hepsine evet", the recommended option for each)
+- **D1 Quota (Q-A):** interim rule accepted. Each scanned room counts as one room against `room_quota`; replays count
+  nothing. Q-A itself stays open for later.
+- **D2 Chip set:** the 14 chips are confirmed: Balkon → OUTDOOR, Depo → OTHER. `Bahçe` stays hidden until a garden
+  method exists.
+- **D3 Naming:** the default home name is "Evim". Levels are named from the entry floor: Zemin, 1. kat, Bodrum, and so
+  on. The user can rename them.
+- **D4 Release:** behind `EXPO_PUBLIC_HOME_CAPTURE` (on in dev and test builds) until §8.4 passes. Turning it on by
+  default is a later owner call.
+- **D5 Pending store:** up to 14 days on the phone.
+  - The privacy reviewer checks the consent text.
+  - If it is not covered, one sentence is added to the capture consent (TR and EN) in P3-2c.
 
 ## 11. Review fixes (rev 2 and rev 3)
 | # | Finding | Fixed in |
