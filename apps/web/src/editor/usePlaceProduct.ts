@@ -1,3 +1,4 @@
+import { placementCount } from '@keyif/scene-engine';
 import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -37,7 +38,7 @@ export function usePlaceProduct(designId: string | undefined, loaded: boolean) {
     void fetchProductsBatch([productId!]).then(([product]) => {
       const store = useEditorStore.getState();
       if (!mounted.current || request.current !== current || store.designId !== designId || !store.scene) return;
-      const decision = placeDecision(product, store.scene.items.length, me.data.entitlements.placementsPerDesign.limit);
+      const decision = placeDecision(product, placementCount(store.scene), me.data.entitlements.placementsPerDesign.limit);
       if (decision === 'no3d') setNotice(t('editor.no3dModel'));
       else if (decision === 'quota') setNotice(createElement('span', null, t('editor.placementLimit'), ' ',
         createElement(Link, { to: '/plans', state: { reason: 'quota' }, className: 'underline' }, t('placement.viewPlans'))));

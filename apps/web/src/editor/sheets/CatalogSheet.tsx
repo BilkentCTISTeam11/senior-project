@@ -1,5 +1,6 @@
 import { focusEditorMenu } from '../capturedAccessibility';
 import { useState } from 'react';
+import { placementCount } from '@keyif/scene-engine';
 import { useTranslation } from 'react-i18next';
 import { BrickWall, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
@@ -93,7 +94,8 @@ export function CatalogSheet({
       (mode !== 'replace' || !p.isBundle) &&
       !(currentFamilyId && p.family?.id === currentFamilyId),
   );
-  const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
+  // §9 (CV3-01a): a kitchen run is one placement, its modules and slotted appliances are free (as on the server).
+  const itemCount = useEditorStore((s) => (s.scene ? placementCount(s.scene) : 0));
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
   // Captured replacement adds a scene item; placed-item replacement keeps the count.
@@ -117,7 +119,7 @@ export function CatalogSheet({
       if (
         (mode === 'add' || replaceTarget?.kind === 'captured') &&
         limit !== null &&
-        (latest.scene?.items.length ?? 0) >= limit
+        (latest.scene ? placementCount(latest.scene) : 0) >= limit
       ) {
         setNotice(t('editor.placementLimit'));
         return;

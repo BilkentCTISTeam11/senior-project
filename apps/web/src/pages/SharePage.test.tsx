@@ -162,3 +162,24 @@ it('never refreshes an anonymous public request on 401', async () => {
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
   expect(useAuthStore.getState().accessToken).toBe('stale.token');
 });
+
+it('renders a shared kitchen narrowed by filterSceneItems (CV3-01a)', async () => {
+  const module = {
+    id: 'm1', productId: 'module', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0,
+    anchor: 'FLOOR', origin: 'MANUAL', runId: 'r1', config: { templateRev: 1, width: 0.9, height: 0.72, depth: 0.56, options: {} },
+  };
+  const run = { id: 'r1', kind: 'BASE', wall: { wallId: 'w0' }, start: 0, end: 1.8, fixedEnd: 'START' };
+  const product = {
+    id: 'module', slug: 'module', name: 'Modül', price: 0, currency: 'TRY', width: 0.6, depth: 0.56, height: 0.72,
+    anchorType: 'FLOOR', fixtureType: 'NONE', thumbnailUrl: null, available: true,
+    vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [], asset: null, assetVersions: [],
+  };
+  const payload = { ...fallback, design: { ...fallback.design, scene: { ...emptyScene('shared-room'), items: [module], kitchenRuns: [run] } }, products: [product] };
+  const { container } = await mount(payload);
+  await vi.waitFor(() => expect(container.querySelector('[data-testid="editor"]')).not.toBeNull());
+  const scene = useEditorStore.getState().scene!;
+  expect(scene.kitchenRuns).toEqual([run]);
+  expect(scene.items[0]).toMatchObject({ runId: 'r1', config: { width: 0.9 } });
+  act(() => useEditorStore.getState().setCameraMode('FLOOR_PLAN'));
+  expect(container.textContent).toContain('90×56');
+});

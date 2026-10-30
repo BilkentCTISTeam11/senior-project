@@ -75,6 +75,7 @@ import {
   itemDims,
   itemRootGeometry,
   effectiveProduct,
+  placementCount,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
@@ -769,7 +770,7 @@ export function capturedReplaceRefusal(
   if (product.isBundle) return 'editor.surface.bundleRefused';
   const anchor = effectiveAnchor(object);
   if (!allowedAnchorsOf(product).includes(anchor)) return 'editor.replaceAnchorRefused';
-  if (limit !== null && scene.items.length >= limit) return 'editor.placementLimit';
+  if (limit !== null && placementCount(scene) >= limit) return 'editor.placementLimit';
   if (anchor === 'WALL') {
     const refusal = wallMountRefusal(
       product,

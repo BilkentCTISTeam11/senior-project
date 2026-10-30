@@ -36,6 +36,8 @@ export function EditorPage() {
   const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // CV3-01a: the API refused this build's save (the design needs a scene capability it lacks): no further saves.
+  const outdated = useRef(false);
 
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
@@ -67,6 +69,10 @@ export function EditorPage() {
   const doSave = async (autosave = false) => {
     const s = useEditorStore.getState();
     if (s.readOnly || !s.scene || !s.designId || save.isPending) return;
+    if (outdated.current) {
+      setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
+      return;
+    }
     setSaveError(null);
     try {
       const result = await save.mutateAsync({
@@ -78,6 +84,11 @@ export function EditorPage() {
       s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
+      else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
+        outdated.current = true;
+        if (timer.current) window.clearTimeout(timer.current);
+        setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
+      }
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
         setSaveError(t('editor.blockedSave', { reason: t('apiErrors.PLACEMENT_BLOCKED') }));
       else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
@@ -92,7 +103,7 @@ export function EditorPage() {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && dirty && lastChangeAt)
+    if (!store.readOnly && !outdated.current && dirty && lastChangeAt)
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);

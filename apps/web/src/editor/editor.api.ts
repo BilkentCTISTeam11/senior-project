@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { SCENE_CAPABILITIES_HEADER, type RoomDocument, type SceneCapability, type SceneDocument } from '@keyif/scene-schema';
 import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemplate } from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
@@ -163,6 +163,13 @@ export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'd
   );
 }
 
+/**
+ * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. Empty until the
+ * CV3 editor (03) adds `custom-furniture-v1`; the API refuses to let this build overwrite a scene that needs more.
+ */
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [];
+export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
+
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
@@ -171,7 +178,7 @@ export function useSaveDesign(id: string | undefined) {
       baseVersion: number;
       name?: string;
       autosave?: boolean;
-    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body }),
+    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
     onSuccess: (data) => {
       qc.setQueryData(['design', id], data);
       void qc.invalidateQueries({ queryKey: ['designs'] });

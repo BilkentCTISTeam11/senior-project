@@ -83,6 +83,7 @@
     "TEMPLATE_UNKNOWN": "Room template not found.",
     "PLACEMENT_BLOCKED": "Some products overlap a wall, a door or another product.",
     "VERSION_CONFLICT": "The design was changed elsewhere. Refresh the page.",
+    "SCENE_CAPABILITY_REQUIRED": "The app was updated. Reload the page.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
     "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",

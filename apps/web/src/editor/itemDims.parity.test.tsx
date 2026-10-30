@@ -67,7 +67,7 @@ describe('CV3-01a item dims parity (editor)', () => {
     expect(boundary.map((i) => i.itemIds[0])).toEqual(['wide']);
     const walls = useEditorStore.getState().validation!.clearances.map((c) => c.walls[3]);
     // 0.35 m from the wall: the narrow one keeps 5 cm, the wide one reaches 10 cm past it.
-    expect(walls.map((d) => Math.round(d * 100) / 100)).toEqual([0.05, 0.1]);
+    expect(walls.map((d) => Math.round(d! * 100) / 100)).toEqual([0.05, 0.1]);
   });
 
   it('the height control limits a wall module by its configured height', () => {
