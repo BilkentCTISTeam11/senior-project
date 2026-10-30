@@ -33,8 +33,8 @@ export const RECESS_MAX_CUTOUTS = 4;
 export const RECESS_OVERLAP_EPSILON = 1e-7;
 /** Round-off slack for exact thresholds (3 cm margin, 2 cm clearance), metres. */
 export const RECESS_NUMERIC_EPSILON = 1e-7;
-/** Category slugs that never host a recess when WALL-anchored. */
-export const RECESS_WALL_NON_HOSTS: ReadonlySet<string> = new Set(['mutfak-dolabi', 'lavabo-dolabi']);
+/** Category slugs that never host a recess when WALL-anchored (CV3-01b: the template leaf `mutfak-modulu` too). */
+export const RECESS_WALL_NON_HOSTS: ReadonlySet<string> = new Set(['mutfak-dolabi', 'lavabo-dolabi', 'mutfak-modulu']);
 
 /**
  * The complete new `details.reason` vocabulary of this slice (ANCHOR_SURFACE BLOCKs; no new IssueCode).

@@ -226,11 +226,17 @@ function surplus<T>(previous: readonly T[], next: readonly T[], key: (value: T) 
  * CV3 content of `scene` that is new or differs from `stored` (the feature-flag rule, Part E): items whose id,
  * product, variant, `config`, `runId` or `slot` match no stored item, and runs that match no stored run. Each stored
  * item or run covers one submitted copy, so repeating a stored id is a change. Removing CV3 content, or moving an item
- * without touching those fields, is not a change.
+ * without touching those fields, is not a change. CV3-01b §6.2: an item whose product is a configurable template
+ * (`templateProductIds`) is CV3 content even without CV3 fields, so the flag rule and `CONFIG_REQUIRED` see it.
  */
-export function changedCustomFurniture(stored: Scene, scene: Scene): { items: Item[]; runs: KitchenRun[] } {
+export function changedCustomFurniture(
+  stored: Scene,
+  scene: Scene,
+  templateProductIds: ReadonlySet<string> = new Set(),
+): { items: Item[]; runs: KitchenRun[] } {
+  const custom = (item: Item) => hasCustomFields(item) || templateProductIds.has(item.productId);
   return {
-    items: surplus(stored.items.filter(hasCustomFields), scene.items.filter(hasCustomFields), customFieldsOf),
+    items: surplus(stored.items.filter(custom), scene.items.filter(custom), customFieldsOf),
     runs: surplus(stored.kitchenRuns ?? [], scene.kitchenRuns ?? [], stable),
   };
 }

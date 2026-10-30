@@ -12,6 +12,16 @@
  * optional fields are allowed without a bump.
  */
 import { z } from 'zod';
+import {
+  CONFIG_DIMENSION_MAX,
+  CONFIG_OPTIONS_MAX,
+  ConfigOptionIdSchema,
+  ConfigOptionKeySchema,
+  ConfigOptionValueSchema,
+  noReservedOptionKeys,
+} from './configPrimitives';
+
+export * from './configPrimitives';
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -257,29 +267,23 @@ export const PlacementOriginSchema = z.enum(['MANUAL', 'AI']);
 export type PlacementOrigin = z.infer<typeof PlacementOriginSchema>;
 
 // CV3-01a (custom furniture): per-field shapes only. Cross-item rules (run and slot references, corners, limits) are
-// `validateScene` BLOCK issues, so a stored or filtered scene always parses.
-export const ConfigOptionIdSchema = z.string().regex(/^[a-z0-9_-]{1,40}$/);
-const RESERVED_OPTION_KEYS = ['__proto__', 'constructor', 'prototype'];
-const ConfigOptionKeySchema = z
-  .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/)
-  .refine((k) => !RESERVED_OPTION_KEYS.includes(k));
-// zod drops an own `__proto__` key from a record silently, so reserved keys are refused on the raw input first.
+// `validateScene` BLOCK issues, so a stored or filtered scene always parses. The shared option id/key/value shapes live
+// in ./configPrimitives (CV3-01b: the template revision schema reuses them without an import cycle).
 const ConfigOptionsSchema = z
-  .custom<unknown>((raw) => typeof raw !== 'object' || raw === null || !Object.keys(raw).some((k) => RESERVED_OPTION_KEYS.includes(k)))
+  .custom<unknown>(noReservedOptionKeys)
   .pipe(
     z
-      .record(ConfigOptionKeySchema, z.union([z.string().max(64), z.number().finite(), z.boolean()]))
-      .refine((o) => Object.keys(o).length <= 32),
+      .record(ConfigOptionKeySchema, ConfigOptionValueSchema)
+      .refine((o) => Object.keys(o).length <= CONFIG_OPTIONS_MAX),
   );
 
 /** A configured module (CV3): its own size in metres within a template revision's ranges (checked by `resolveConfig`). */
 export const PlacedItemConfigSchema = z
   .object({
     templateRev: z.number().int().positive(),
-    width: z.number().positive().max(6),
-    height: z.number().positive().max(3.2),
-    depth: z.number().positive().max(1.2),
+    width: z.number().positive().max(CONFIG_DIMENSION_MAX.width),
+    height: z.number().positive().max(CONFIG_DIMENSION_MAX.height),
+    depth: z.number().positive().max(CONFIG_DIMENSION_MAX.depth),
     options: ConfigOptionsSchema.default({}),
     frontFinish: ConfigOptionIdSchema.optional(),
     handle: ConfigOptionIdSchema.optional(),
@@ -584,3 +588,4 @@ export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
 export * from './capabilities';
+export * from './configTemplates';

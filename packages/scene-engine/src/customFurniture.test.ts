@@ -224,6 +224,21 @@ describe('CV3-01a summarizeCost', () => {
     expect(cost.vendors.map((v) => v.itemCount)).toEqual([1]);
     expect(cost.unpriced).toEqual([]);
   });
+
+  it('CV3-01b §6.2: a template product without a config is unpriced, never a line or a vendor subtotal', () => {
+    const priced = new Map<string, PricedProduct>([
+      ['module', {
+        productId: 'module', name: 'Alt modül', price: 0, currency: 'TRY', configTemplate: { lineId: 'line' },
+        vendor: { id: 'platform', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri' }, variants: [],
+      }],
+      ['sofa', { productId: 'sofa', name: 'Kanepe', price: 100, currency: 'TRY', vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [] }],
+    ]);
+    const cost = summarizeCost(scene([item('t1'), item('a1', { config }), item('s1', { productId: 'sofa' })]), priced);
+    expect(cost.lines.map((l) => l.itemId)).toEqual(['s1']);
+    expect(cost.vendors.map((v) => v.vendorId)).toEqual(['v']);
+    expect(cost.unpriced).toEqual(['t1']);
+    expect(cost.total).toBe(100);
+  });
 });
 
 describe('CV3-01a changedCustomFurniture (feature-flag rule)', () => {
@@ -255,5 +270,18 @@ describe('CV3-01a changedCustomFurniture (feature-flag rule)', () => {
     expect(ids(scene([item('a1', { config: { ...config, width: 0.9 }, runId: 'r1' })], [run('r1')]))).toEqual({ items: ['a1'], runs: [] });
     expect(ids(scene([item('a1', { config }), item('c1', { slot: { hostItemId: 'a1', key: 'oven' } })], [run('r1')]))).toEqual({ items: ['a1', 'c1'], runs: [] });
     expect(ids(scene([item('a1', { config, runId: 'r1' })], [run('r1', { end: 3 }), run('r2')]))).toEqual({ items: [], runs: ['r1', 'r2'] });
+  });
+});
+
+describe('CV3-01b changedCustomFurniture with template products (§6.2)', () => {
+  const templates = new Set(['module']);
+  it('a new, moved-in or re-producted plain item on a template product is CV3 content; an unchanged one is not', () => {
+    const stored = scene([item('t1'), item('c1', { productId: 'sofa' })]);
+    expect(changedCustomFurniture(stored, stored, templates).items).toEqual([]);
+    expect(changedCustomFurniture(stored, scene([item('t1', { position: { x: 3, y: 0, z: 3 } }), item('c1', { productId: 'sofa' })]), templates).items).toEqual([]);
+    expect(changedCustomFurniture(stored, scene([...stored.items, item('t2')]), templates).items.map((i) => i.id)).toEqual(['t2']);
+    expect(changedCustomFurniture(stored, scene([item('t1'), item('c1')]), templates).items.map((i) => i.id)).toEqual(['c1']);
+    // Without the template set the same items are ordinary (01a behaviour).
+    expect(changedCustomFurniture(stored, scene([...stored.items, item('t2')])).items).toEqual([]);
   });
 });

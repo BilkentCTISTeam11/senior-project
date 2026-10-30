@@ -17,6 +17,8 @@ export interface PricedProduct {
   currency: string;
   vendor: { id: string; slug: string; companyName: string };
   variants: { id: string; name: string; priceDelta: number }[];
+  /** CV3-01b: set when the product is a configurable template; it is never priced by its list price or vendor. */
+  configTemplate?: { lineId: string };
 }
 
 export interface CostLine {
@@ -59,7 +61,8 @@ export interface CostSummary {
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
-  /** Items whose product is missing from the catalog snapshot (deleted listing). */
+  /** Items whose product is missing from the catalog snapshot (deleted listing), and template products placed without
+   *  a `config` (CV3-01b §6.2: refused on save, never priced if a stored scene holds one). */
   unpriced: string[];
 }
 
@@ -72,7 +75,9 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
     // CV3-01a: a configured module is not priced by its product's list price; 01b adds `configuredLines`.
     if (item.config) continue;
     const p = products.get(item.productId);
-    if (!p) {
+    // CV3-01b §6.2: a template product without a config never enters `lines` or `vendors` (its 0 price and the
+    // platform owner must not reach the summary, inquiry flags or snapshots).
+    if (!p || p.configTemplate) {
       unpriced.push(item.id);
       continue;
     }

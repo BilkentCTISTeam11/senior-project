@@ -1,71 +1,107 @@
 {
-  "note": "CV3-01a resolveConfig fixtures: invented template revisions in the shape 01b will build from its tables. The 1.5 m standard width lies outside the range on purpose: a standard size never widens it.",
+  "note": "CV3-01a/01b resolveConfig fixtures: invented template revisions in the CV3-01b row shape (key columns, a version-1 payload without finishes, and the line option catalogue the finishes come from). The 1.5 m standard width lies outside the range on purpose: a standard size never widens it (the admin API refuses such a payload on write; the engine still reads it safely). 'walnut' is hidden in the line and 'granite' is a worktop the revision does not offer.",
   "revisions": [
     {
       "productId": "base-unit",
       "rev": 3,
-      "params": {
-        "width": {
-          "min": 0.3,
-          "max": 1.2,
-          "step": 0.05,
-          "standard": [
-            0.6,
-            0.8,
-            0.9,
-            1.0,
-            0.33,
-            1.5
-          ]
+      "payload": {
+        "params": {
+          "width": {
+            "min": 0.3,
+            "max": 1.2,
+            "step": 0.05,
+            "standard": [
+              0.6,
+              0.8,
+              0.9,
+              1.0,
+              0.33,
+              1.5
+            ]
+          },
+          "height": {
+            "min": 0.72,
+            "max": 0.72
+          },
+          "depth": {
+            "min": 0.35,
+            "max": 0.65,
+            "step": 0.01
+          }
         },
-        "height": {
-          "min": 0.72,
-          "max": 0.72
+        "options": {
+          "doors": {
+            "values": [
+              1,
+              2
+            ],
+            "default": 1
+          },
+          "hinge": {
+            "values": [
+              "left",
+              "right"
+            ]
+          },
+          "softClose": {
+            "values": [
+              true,
+              false
+            ],
+            "default": true
+          },
+          "shelves": {
+            "min": 0,
+            "max": 3,
+            "step": 1,
+            "default": 1
+          }
         },
-        "depth": {
-          "min": 0.35,
-          "max": 0.65,
-          "step": 0.01
-        }
+        "finishKinds": [
+          "frontFinish",
+          "handle",
+          "carcass"
+        ]
       },
-      "options": {
-        "doors": {
-          "values": [
-            1,
-            2
-          ],
-          "default": 1
-        },
-        "hinge": {
-          "values": [
-            "left",
-            "right"
-          ]
-        },
-        "softClose": {
-          "values": [
-            true,
-            false
-          ],
-          "default": true
-        },
-        "shelves": {
-          "min": 0,
-          "max": 3,
-          "step": 1,
-          "default": 1
-        }
-      },
-      "finishes": {
+      "lineOptions": {
         "frontFinish": [
-          "oak",
-          "white-matt"
+          {
+            "id": "oak",
+            "labelTr": "Meşe",
+            "labelEn": "Oak"
+          },
+          {
+            "id": "white-matt",
+            "labelTr": "Mat beyaz",
+            "labelEn": "Matt white"
+          },
+          {
+            "id": "walnut",
+            "labelTr": "Ceviz",
+            "labelEn": "Walnut",
+            "hidden": true
+          }
         ],
         "handle": [
-          "bar-steel"
+          {
+            "id": "bar-steel",
+            "labelTr": "Çelik çubuk",
+            "labelEn": "Steel bar"
+          }
         ],
         "carcass": [
-          "white"
+          {
+            "id": "white",
+            "labelTr": "Beyaz",
+            "labelEn": "White"
+          }
+        ],
+        "worktop": [
+          {
+            "id": "granite",
+            "labelTr": "Granit",
+            "labelEn": "Granite"
+          }
         ]
       }
     }

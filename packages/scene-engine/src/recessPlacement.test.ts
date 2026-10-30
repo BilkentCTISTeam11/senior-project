@@ -302,7 +302,7 @@ describe('recessPlacement: candidate query on the proposed scene', () => {
     const guest = sinkAt('s', host);
     const wall = hostItem({ anchor: 'WALL', wallIndex: 0 });
     const wallGuest = sinkAt('s', wall);
-    for (const slug of ['mutfak-dolabi', 'lavabo-dolabi'])
+    for (const slug of ['mutfak-dolabi', 'lavabo-dolabi', 'mutfak-modulu'])
       expect(ask([wall], wallGuest, 'host', productMap(counterDims({ categorySlug: slug }), sinkDims()))).toEqual({
         supported: false,
         reason: 'recess-wall-host',

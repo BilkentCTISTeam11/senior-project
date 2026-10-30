@@ -1,15 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { PlacedItemConfigSchema, type PlacedItemConfig } from '@keyif/scene-schema';
-import { resolveConfig, type ConfigRevisionPayload } from './config';
+import {
+  CONFIG_TEMPLATE_SLOTS_MAX,
+  ConfigLineOptionsSchema,
+  ConfigRevisionPayloadSchema,
+  PlacedItemConfigSchema,
+  type PlacedItemConfig,
+} from '@keyif/scene-schema';
+import { allowedFinishIds, resolveConfig, type ResolvableRevision } from './config';
+import { SLOT_GUESTS_PER_HOST } from './customFurniture';
 import fixtures from './fixtures/config-revisions.json';
 
-const revision = fixtures.revisions[0] as ConfigRevisionPayload;
+// The fixture rows parse with the CV3-01b read schemas (row shape: key columns, payload, line catalogue).
+const row = fixtures.revisions[0]!;
+const payload = ConfigRevisionPayloadSchema.parse(row.payload);
+const lineOptions = ConfigLineOptionsSchema.parse(row.lineOptions);
+const revisionWith = (includeHidden: boolean): ResolvableRevision => ({
+  productId: row.productId,
+  rev: row.rev,
+  payload,
+  finishes: allowedFinishIds(payload.finishKinds, lineOptions, { includeHidden }),
+});
+const revision = revisionWith(false);
 // `hinge` is declared without a default, so every config must name it.
 const config = (extra: Partial<PlacedItemConfig> = {}): PlacedItemConfig =>
   PlacedItemConfigSchema.parse({ templateRev: 3, width: 0.6, height: 0.72, depth: 0.56, options: { hinge: 'left' }, ...extra });
-const rejections = (c: PlacedItemConfig, productId = 'base-unit') => {
-  const result = resolveConfig(revision, c, productId);
-  return result.ok ? [] : result.rejections.map((r) => `${r.field}:${r.reason}`);
+const rejections = (c: PlacedItemConfig, productId = 'base-unit', r: ResolvableRevision = revision) => {
+  const result = resolveConfig(r, c, productId);
+  return result.ok ? [] : result.rejections.map((x) => `${x.field}:${x.reason}`);
 };
 
 describe('CV3-01a resolveConfig', () => {
@@ -54,5 +71,22 @@ describe('CV3-01a resolveConfig', () => {
     expect(rejections(config({ options: { hinge: 'left', toString: 'x', hasOwnProperty: true } }))).toEqual([
       'options.toString:undeclared-option', 'options.hasOwnProperty:undeclared-option',
     ]);
+  });
+});
+
+describe('CV3-01b finishes from the line catalogue', () => {
+  it('offers only the kinds the revision names, and hidden ids only to unchanged configs (C1)', () => {
+    expect(allowedFinishIds(payload.finishKinds, lineOptions, { includeHidden: false })).toEqual({
+      frontFinish: ['oak', 'white-matt'], handle: ['bar-steel'], carcass: ['white'],
+    });
+    expect(allowedFinishIds(payload.finishKinds, lineOptions, { includeHidden: true }).frontFinish).toEqual(['oak', 'white-matt', 'walnut']);
+    expect(rejections(config({ frontFinish: 'walnut' }))).toEqual(['frontFinish:unknown-finish']);
+    expect(rejections(config({ frontFinish: 'walnut' }), 'base-unit', revisionWith(true))).toEqual([]);
+    // The line has a granite worktop, but this revision offers no worktop kind.
+    expect(rejections(config({ worktop: 'granite' }), 'base-unit', revisionWith(true))).toEqual(['worktop:unknown-finish']);
+  });
+
+  it('keeps the template slot cap in step with the engine slot limit', () => {
+    expect(CONFIG_TEMPLATE_SLOTS_MAX).toBe(SLOT_GUESTS_PER_HOST);
   });
 });
