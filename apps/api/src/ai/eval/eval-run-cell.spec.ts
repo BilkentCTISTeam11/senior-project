@@ -131,6 +131,18 @@ describe('runCell in propose mode over the World', () => {
     expect((await runCell(unitRig(happy()).ctx, { ...spec(), repeat: 2 })).cell.cellKey).not.toBe(c.cellKey);
   });
 
+  it('AI-07 E6a: a hard-probe cell is never scored and carries the relation, unmet, wish and resize fields', async () => {
+    const r = unitRig(happy());
+    const out = await runCell(r.ctx, { brief: { ...testBrief(), id: 'h1', split: 'hard', room: 'h1-acik-plan' }, templateKey: 'living-room', repeat: 1 });
+    expect(out.cell.outcome).toBe('OK');
+    expect(out.cell.split).toBe('hard');
+    expect(out.cell.scored).toBe(false);
+    expect(out.cell.scoreAdj).toBeNull();
+    expect(out.cell.relations).toMatchObject({ truncated: false, retried: false });
+    expect(out.cell).toMatchObject({ unmetCount: 0, surfaceWish: { wished: 0, matched: 0 }, resizeSuggestions: 0 });
+    expect(out.cell.unplacedCauseHistogram).toBeDefined();
+  });
+
   it('renders the proposal for the judge only on request and never with ids', async () => {
     const r = unitRig(happy(), { wantRender: () => true });
     const out = await runCell(r.ctx, spec({ split: 'validation' }));

@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaClient } from '../../../src/generated/prisma/client';
-import { TEMPLATE_KEYS, type TemplateKey } from './briefs';
+import { HARD_ROOM_KEYS, loadHardBriefs, TEMPLATE_KEYS, type HardRoomKey, type RoomKey, type TemplateKey } from './briefs';
 import { fixtureContentHash, type CatalogueFixture } from './catalogue';
+import { hashOf } from './hash';
 import { assertCurrentDatabase, parseEvalDatabaseUrl } from './db-guard';
 
 /**
@@ -30,9 +31,10 @@ export function uuidV5(name: string, namespace = NAMESPACE): string {
 }
 
 export const EVAL_USER_ID = uuidV5('user:eval');
-export const roomIdOf = (key: TemplateKey): string => uuidV5(`room:${key}`);
+export const roomIdOf = (key: RoomKey): string => uuidV5(`room:${key}`);
 
 const SEED_ROOMS = resolve(__dirname, '../../../../../seed/rooms');
+const HARD_ROOMS = resolve(__dirname, 'hard-rooms');
 export const loadFixture = (): CatalogueFixture => JSON.parse(readFileSync(resolve(__dirname, 'catalogue.fixture.json'), 'utf8')) as CatalogueFixture;
 
 /** Throws when the committed file's stored hash does not match its content (an edit without regeneration). */
@@ -43,12 +45,35 @@ export function verifyFixtureHash(fixture: CatalogueFixture): string {
   return actual;
 }
 
-export function templateRooms(): { key: TemplateKey; name: string; document: ReturnType<typeof RoomDocumentSchema.parse> }[] {
-  const index = JSON.parse(readFileSync(resolve(SEED_ROOMS, 'index.json'), 'utf8')) as { key: TemplateKey; name: string; file: string }[];
-  return TEMPLATE_KEYS.map((key) => {
+export interface EvalRoom<K extends RoomKey = RoomKey> { key: K; name: string; document: ReturnType<typeof RoomDocumentSchema.parse> }
+
+function roomsFrom<K extends RoomKey>(dir: string, keys: readonly K[]): EvalRoom<K>[] {
+  const index = JSON.parse(readFileSync(resolve(dir, 'index.json'), 'utf8')) as { key: K; name: string; file: string }[];
+  return keys.map((key) => {
     const entry = index.find((e) => e.key === key);
-    if (!entry) throw new Error(`seed room index has no ${key}`);
-    return { key, name: entry.name, document: RoomDocumentSchema.parse(JSON.parse(readFileSync(resolve(SEED_ROOMS, entry.file), 'utf8'))) };
+    if (!entry) throw new Error(`room index has no ${key}`);
+    return { key, name: entry.name, document: RoomDocumentSchema.parse(JSON.parse(readFileSync(resolve(dir, entry.file), 'utf8'))) };
+  });
+}
+
+export const templateRooms = (): EvalRoom<TemplateKey>[] => roomsFrom(SEED_ROOMS, TEMPLATE_KEYS);
+/** The three AI-07 E6 hard-probe rooms, normalised AI-05 drafts kept as drafted (1.2 m windows on purpose). */
+export const hardRooms = (): EvalRoom<HardRoomKey>[] => roomsFrom(HARD_ROOMS, HARD_ROOM_KEYS);
+/** Every room the eval database holds: the six templates and the hard probes. */
+export const evalRooms = (): EvalRoom[] => [...templateRooms(), ...hardRooms()];
+
+/** Content hash of the hard-probe set (briefs and rooms): part of `config.hash` for hard runs, so an edit never reuses old cells. */
+export const hardProbesHash = (): string => hashOf({ briefs: loadHardBriefs(), rooms: hardRooms() });
+
+/**
+ * Rooms a run needs that the eval database lacks or holds with another document (an eval database seeded before the hard probes,
+ * or a room file edited since). Checked before any paid cell.
+ */
+export function roomSeedProblems(needed: readonly EvalRoom[], stored: ReadonlyMap<string, unknown>): string[] {
+  return needed.flatMap((r) => {
+    const doc = stored.get(roomIdOf(r.key));
+    if (doc === undefined) return [`${r.key}: missing`];
+    return hashOf(doc) === hashOf(r.document) ? [] : [`${r.key}: document differs`];
   });
 }
 
@@ -64,10 +89,10 @@ export async function seedCatalogue(databaseUrl: string, fixture: CatalogueFixtu
     await prisma.user.create({
       data: { id: EVAL_USER_ID, email: 'ai-eval@eval.invalid', passwordHash: 'x', role: 'END_USER', name: 'Eval User', emailVerified: true },
     });
-    for (const room of templateRooms()) {
+    for (const room of evalRooms()) {
       await prisma.room.create({
         data: {
-          id: roomIdOf(room.key), userId: EVAL_USER_ID, name: room.name, source: 'TEMPLATE', originClass: room.document.originClass,
+          id: roomIdOf(room.key), userId: EVAL_USER_ID, name: room.name, source: room.document.source, originClass: room.document.originClass,
           floorPolygon: room.document.floorPolygon, ceilingHeight: room.document.ceilingHeight, document: room.document as never,
         },
       });

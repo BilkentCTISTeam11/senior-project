@@ -128,6 +128,78 @@ export interface Aggregates {
   cost: { mean: number; p95: number; tokenCostMean: number; total: number; okMean: number };
   latency: { p50: number; p95: number };
   hardGateViolations: number;
+  e6: E6Aggregates;
+}
+
+/** AI-07 E6a metrics. Cells written before E6a lack the fields and count as zeros. */
+export interface E6Aggregates {
+  /** Σ(dropped + trimmed + forgotten) / Σ a5Items over scored OK cells (NaN without A5 items); the E6b guard is <= 0.10 on train. */
+  relationDropRate: number;
+  relationDropRateBySplit: Record<string, number>;
+  /** Σ bare / Σ a5Items over scored OK cells: model-sent `{ item }` relations pass the usability rule but carry no intent (info). */
+  relationBareRate: number;
+  /** Share of live cells whose relations stage was truncated / that used the proposal's one retry. */
+  relationsTruncRate: number;
+  retryRate: number;
+  unmetCount: number;
+  surfaceWish: { wished: number; matched: number };
+  /** Σ matched / Σ wished (NaN when nothing was wished). */
+  surfaceWishMatchRate: number;
+  resizeSuggestions: number;
+  unplacedCauseHistogram: Record<string, number>;
+}
+
+/**
+ * The drop rate is conservative: one item can count twice (a trimmed relation plus a dropped duplicate, or an unknown-alias drop
+ * plus the item it therefore forgot).
+ */
+const dropRate = (cells: readonly CellResult[]): number => {
+  const items = sum(cells.map((c) => c.relations?.a5Items ?? 0));
+  return items === 0 ? NaN : sum(cells.map((c) => (c.relations?.dropped ?? 0) + (c.relations?.trimmed ?? 0) + (c.relations?.forgotten ?? 0))) / items;
+};
+
+const bareRate = (cells: readonly CellResult[]): number => {
+  const items = sum(cells.map((c) => c.relations?.a5Items ?? 0));
+  return items === 0 ? NaN : sum(cells.map((c) => c.relations?.bare ?? 0)) / items;
+};
+
+function e6Aggregates(cells: readonly CellResult[], scored: readonly CellResult[]): E6Aggregates {
+  const scoredOk = scored.filter((c) => c.outcome === 'OK');
+  const share = (pick: (c: CellResult) => boolean) => (cells.length === 0 ? 0 : cells.filter(pick).length / cells.length);
+  const wished = sum(cells.map((c) => c.surfaceWish?.wished ?? 0));
+  const matched = sum(cells.map((c) => c.surfaceWish?.matched ?? 0));
+  const causes: Record<string, number> = {};
+  for (const c of cells) for (const [k, n] of Object.entries(c.unplacedCauseHistogram ?? {})) causes[k] = (causes[k] ?? 0) + n;
+  return {
+    relationDropRate: dropRate(scoredOk),
+    relationDropRateBySplit: Object.fromEntries([...group(scoredOk, (c) => c.split)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, dropRate(v)])),
+    relationBareRate: bareRate(scoredOk),
+    relationsTruncRate: share((c) => !!c.relations?.truncated),
+    retryRate: share((c) => !!c.relations?.retried),
+    unmetCount: sum(cells.map((c) => c.unmetCount ?? 0)),
+    surfaceWish: { wished, matched },
+    surfaceWishMatchRate: wished === 0 ? NaN : matched / wished,
+    resizeSuggestions: sum(cells.map((c) => c.resizeSuggestions ?? 0)),
+    unplacedCauseHistogram: causes,
+  };
+}
+
+/** One paired `scoreAdj` comparison of this run with an earlier one (AI-07 E6 non-inferiority: `Δ >= -2 x σΔ`). */
+export interface RunComparison { label: string; runId: string; split: string; delta: Interval; dropped: number; sigmaDelta: number; nonInferior: boolean }
+
+/**
+ * Paired deltas per split against `baseline`, with σΔ(32) for train and σΔ(16) for validation from the baseline's repeats (the
+ * candidate's when the baseline has fewer than two repeat pairs). Hard cells are never compared.
+ */
+export function compareRuns(label: string, runId: string, baseline: readonly CellResult[], candidate: readonly CellResult[]): RunComparison[] {
+  const baseNoise = noiseFromRepeats(baseline);
+  const noise = baseNoise.pairs >= 2 ? baseNoise : noiseFromRepeats(candidate);
+  const splits = [...new Set(scoredCells(candidate).map((c) => c.split))].filter((s) => s !== 'hard').sort();
+  return splits.map((split) => {
+    const diff = pairedDifference(baseline.filter((c) => c.split === split), candidate.filter((c) => c.split === split));
+    const sigma = split === 'train' ? noise.sigmaDelta32 : noise.sigmaDelta16;
+    return { label, runId, split, delta: diff.interval, dropped: diff.dropped, sigmaDelta: sigma, nonInferior: diff.interval.n > 0 && diff.interval.mean >= -2 * sigma };
+  });
 }
 
 /** Everything the report and the loop need, from the non-excluded cells only. */
@@ -187,5 +259,6 @@ export function aggregate(allCells: readonly CellResult[]): Aggregates {
     cost: { mean: mean(costs), p95: quantile(costs, 0.95), tokenCostMean: mean(cells.map((c) => c.tokenCostUsd)), total: sum(costs), okMean: mean(okCells.map((c) => c.costUsd)) },
     latency: { p50: quantile(cells.map((c) => c.latencyMs), 0.5), p95: quantile(cells.map((c) => c.latencyMs), 0.95) },
     hardGateViolations: cells.filter((c) => c.hardGateViolation).length,
+    e6: e6Aggregates(cells, scored),
   };
 }

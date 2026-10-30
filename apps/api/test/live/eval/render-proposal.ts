@@ -2,7 +2,29 @@ import type { RoomDocument } from '@keyif/scene-schema';
 import type { ProposalCore } from '../../../src/ai/propose/propose.types';
 
 export const RENDER_MAX_CHARS = 2500;
+/** Written into `judge.meta.json`: judge numbers from different renderer versions are not comparable. */
+export const RENDER_VERSION = 'render.v2';
 const CELL_M = 0.3;
+/** Grid characters items never get: empty floor, outside, doors and windows. */
+const RESERVED = new Set(['.', ' ', 'D', 'W']);
+const SYMBOL_POOL = [...'abcdefghijklmnopqrstuvwxyz', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ...'0123456789'];
+
+/**
+ * One grid symbol per category, in the given order (the item order: largest footprint first): the slug's first character if it is
+ * still free, else its uppercase, else the first free of a-z, A-Z, 0-9. Deterministic for the same categories.
+ */
+export function categorySymbols(categories: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const category of categories) {
+    if (out.has(category)) continue;
+    const first = category.charAt(0);
+    const symbol = [first, first.toUpperCase(), ...SYMBOL_POOL].find((ch) => ch !== '' && !RESERVED.has(ch) && !used.has(ch)) ?? '?';
+    out.set(category, symbol);
+    used.add(symbol);
+  }
+  return out;
+}
 
 export interface RenderProduct { name: string; category: string; dims: readonly [number, number, number] }
 export interface RenderNames {
@@ -49,7 +71,8 @@ interface Row { id: string; category: string; name: string; price: number | null
 
 /**
  * Deterministic plain-text rendering of one proposal for the judge (<= 2 500 characters, no ids or emails). Content order,
- * which is also the order in which truncation spares it: brief, room, grid, items (largest first), unplaced slots. Cutting
+ * which is also the order in which truncation spares it: brief, room, finishes (with accent walls), grid with its legend, items
+ * (largest first), unplaced slots. Cutting
  * starts from the end and cut items become a "+k more" marker.
  */
 export function renderProposalText(core: ProposalCore, room: RoomDocument, names: RenderNames): string {
@@ -87,16 +110,17 @@ export function renderProposalText(core: ProposalCore, room: RoomDocument, names
     `BRIEF: ${names.brief}`,
     `BAND: ${core.band.min}-${core.band.max} TRY, proposal total ${core.band.proposalTotal} TRY`,
     `ROOM: ${names.roomName} ${r1(maxX - minX)}x${r1(maxZ - minZ)} m, ceiling ${r1(room.ceilingHeight)} m; openings: ${room.openings.map((o) => `${o.type} wall ${o.wallIndex} ${wallCompass(o.wallIndex)} w${r1(o.width)} off${r1(o.offset)}`).join('; ') || 'none'}`,
-    `FINISHES: floor ${finish(core.scene.floor)}, walls ${finish(core.scene.defaultWall)}, ceiling ${finish(core.scene.ceiling)}, light ${core.scene.lighting.preset}`,
+    `FINISHES: floor ${finish(core.scene.floor)}, walls ${finish(core.scene.defaultWall)}${core.scene.walls.map((w) => ` + accent wall ${w.wallIndex} ${w.wallIndex < poly.length ? wallCompass(w.wallIndex) : '?'} ${finish(w.material)}`).join('')}, ceiling ${finish(core.scene.ceiling)}, light ${core.scene.lighting.preset}`,
   ];
 
-  // Top-down grid, 0.3 m per character: items by their first letter (flat ones first so tall ones draw over them), openings D / W.
+  // Top-down grid, 0.3 m per character: items by their category symbol (flat ones first so tall ones draw over them), openings D / W.
   const cols = Math.max(1, Math.ceil((maxX - minX) / CELL_M - 1e-6));
   const rowsN = Math.max(1, Math.ceil((maxZ - minZ) / CELL_M - 1e-6));
   const grid: string[][] = Array.from({ length: rowsN }, (_, r) => Array.from({ length: cols }, (_, c) => (inside(poly, minX + (c + 0.5) * CELL_M, minZ + (r + 0.5) * CELL_M) ? '.' : ' ')));
+  const symbols = categorySymbols(rows.map((r) => r.category));
   for (const it of [...rows].sort((a, b) => a.dims[2] - b.dims[2])) {
     const poly2 = corners(it.x, it.z, it.dims[0], it.dims[1], it.ry);
-    const letter = it.category.charAt(0);
+    const letter = symbols.get(it.category)!;
     for (let r = 0; r < rowsN; r++) for (let c = 0; c < cols; c++) {
       if (grid[r]![c] !== ' ' && inside(poly2, minX + (c + 0.5) * CELL_M, minZ + (r + 0.5) * CELL_M)) grid[r]![c] = letter;
     }
@@ -113,7 +137,8 @@ export function renderProposalText(core: ProposalCore, room: RoomDocument, names
       grid[r]![c] = o.type === 'WINDOW' ? 'W' : 'D';
     }
   }
-  const gridLines = ['GRID (0.3 m per char, top = north):', ...grid.map((row) => row.join('').trimEnd())];
+  const legend = [...symbols].map(([category, symbol]) => `${symbol}=${category}`).join(', ');
+  const gridLines = ['GRID (0.3 m per char, top = north):', ...(legend ? [`LEGEND: ${legend}`] : []), ...grid.map((row) => row.join('').trimEnd())];
 
   const itemLines = rows.map((it) => {
     const quad = corners(it.x, it.z, it.dims[0], it.dims[1], it.ry);

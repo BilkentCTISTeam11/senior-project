@@ -1,16 +1,26 @@
-import type { BriefTier, Expect, Split, TemplateKey } from './briefs';
+import type { BriefTier, CellSplit, Expect, RoomKey } from './briefs';
 import type { NoMatchCause } from './classify';
 import type { Coverage, Gates } from './score';
 
 export type EvalMode = 'candidates' | 'propose';
 
+/**
+ * AI-07 E6a: what A5 did with the model's relations. The first five are the pipeline's `relationStats` counts (observer port,
+ * never derived from the capped `warnings`); `a5Items` counts only the items sent to A5; `bare` counts relations the model sent as
+ * a bare `{ item }` (usable by rule, no model intent). `truncated`: a relations stage row with
+ * outcome `truncated`; `retried`: two stage rows of one feature.
+ */
+export interface CellRelations {
+  a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number; truncated: boolean; retried: boolean;
+}
+
 /** One evaluated (brief, template, repeat) cell: one JSON line of `cells.jsonl`. Holds numbers and codes only, never text. */
 export interface CellResult {
   cellKey: string;
   briefId: string;
-  templateKey: TemplateKey;
+  templateKey: RoomKey;
   repeat: number;
-  split: Split;
+  split: CellSplit;
   tier: BriefTier;
   roomHint: string;
   expect: Expect;
@@ -48,5 +58,15 @@ export interface CellResult {
   repairUsed: boolean;
   warnCodes: Record<string, number>;
   briefSource: 'cache' | 'live' | null;
+  /** AI-07 E6a fields; optional because cells written before E6a lack them (read as zeros). */
+  relations?: CellRelations;
+  /** `core.unmet?.length ?? 0`. */
+  unmetCount?: number;
+  /** Surface slots with a colour wish, and those whose chosen product meets it. */
+  surfaceWish?: { wished: number; matched: number };
+  /** `core.openingResizes?.length ?? 0`. */
+  resizeSuggestions?: number;
+  /** Histogram of the server-reported `core.unplaced[].cause` (the harness's own `noMatch` classifier is separate). */
+  unplacedCauseHistogram?: Record<string, number>;
   finishedAt: string;
 }

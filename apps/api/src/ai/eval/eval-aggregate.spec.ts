@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, bootstrapMean, mean, noiseFromRepeats, pairedDifference, quantile, sd, sigmaDelta } from '../../../test/live/eval/aggregate';
-import { buildResults, renderReport } from '../../../test/live/eval/report';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { aggregate, bootstrapMean, compareRuns, mean, noiseFromRepeats, pairedDifference, quantile, sd, sigmaDelta } from '../../../test/live/eval/aggregate';
+import { baselineProblem, buildResults, loadBaseline, renderReport } from '../../../test/live/eval/report';
 import { fakeCell } from './support';
 
 describe('aggregation', () => {
@@ -111,5 +114,91 @@ describe('aggregation', () => {
     expect(text).toContain('Worst 5 cells');
     expect(text).toContain('cells 2/4 run');
     expect(text.indexOf('b01')).toBeLessThan(text.indexOf('b02', text.indexOf('Worst 5 cells')));
+  });
+});
+
+describe('AI-07 E6a aggregates, comparisons and the hard-probe report', () => {
+  const rel = (a5Items: number, dropped: number, trimmed: number, forgotten: number, bare = 0) => ({ a5Items, dropped, trimmed, forgotten, nullItemDrops: 0, bare, truncated: false, retried: false });
+
+  it('relationDropRate is Σ(dropped + trimmed + forgotten) / Σ a5Items over scored OK cells, per split; cells without the fields count as zeros', () => {
+    const cells = [
+      fakeCell({ relations: rel(10, 1, 0, 0, 3), split: 'train' }),
+      fakeCell({ relations: { ...rel(10, 0, 1, 1), truncated: true, retried: true }, split: 'validation' }),
+      fakeCell({ relations: rel(10, 9, 0, 0), outcome: 'NO_CANDIDATES', failure: true }), // not OK: out of the rate
+      fakeCell(), // written before E6a: no fields at all
+      fakeCell({ unmetCount: 2, surfaceWish: { wished: 2, matched: 1 }, resizeSuggestions: 1, unplacedCauseHistogram: { ROOM_TYPE: 1, CATEGORY_EMPTY: 1 } }),
+      fakeCell({ surfaceWish: { wished: 1, matched: 1 }, unplacedCauseHistogram: { ROOM_TYPE: 2 } }),
+    ];
+    const e6 = aggregate(cells).e6;
+    expect(e6.relationDropRate).toBeCloseTo(3 / 20, 10);
+    expect(e6.relationDropRateBySplit).toEqual({ train: expect.closeTo(1 / 10, 10), validation: expect.closeTo(2 / 10, 10) });
+    expect(e6.relationBareRate).toBeCloseTo(3 / 20, 10);
+    expect(e6.relationsTruncRate).toBeCloseTo(1 / 6, 10);
+    expect(e6.retryRate).toBeCloseTo(1 / 6, 10);
+    expect(e6.unmetCount).toBe(2);
+    expect(e6.surfaceWish).toEqual({ wished: 3, matched: 2 });
+    expect(e6.surfaceWishMatchRate).toBeCloseTo(2 / 3, 10);
+    expect(e6.resizeSuggestions).toBe(1);
+    expect(e6.unplacedCauseHistogram).toEqual({ ROOM_TYPE: 3, CATEGORY_EMPTY: 1 });
+    expect(aggregate([fakeCell()]).e6.relationDropRate).toBeNaN();
+    expect(aggregate([fakeCell()]).e6.surfaceWishMatchRate).toBeNaN();
+  });
+
+  it('compareRuns: paired deltas per split with sigmaDelta(32) for train and (16) for validation from the baseline repeats', () => {
+    const pair = (briefId: string, a: number, b: number) => [fakeCell({ briefId, repeat: 1, scoreAdj: a }), fakeCell({ briefId, repeat: 2, scoreAdj: b })];
+    const base = [...pair('b01', 0.6, 0.5), ...pair('b02', 0.5, 0.6), ...pair('b03', 0.9, 0.6), fakeCell({ briefId: 'b04', split: 'validation', scoreAdj: 0.5 })];
+    const cand = [fakeCell({ briefId: 'b01', scoreAdj: 0.55 }), fakeCell({ briefId: 'b02', scoreAdj: 0.45 }), fakeCell({ briefId: 'b03', scoreAdj: 0.75 }), fakeCell({ briefId: 'b04', split: 'validation', scoreAdj: 0.1 }), fakeCell({ briefId: 'h1', split: 'hard', scored: false, scoreAdj: null })];
+    const noise = noiseFromRepeats(base);
+    const out = compareRuns('anchor', 'e5-run', base, cand);
+    expect(out.map((c) => c.split)).toEqual(['train', 'validation']);
+    const train = out[0]!;
+    expect(train.delta.mean).toBeCloseTo(-0.1 / 3, 10); // b01 0, b02 -0.1, b03 0 against the repeat means
+    expect(train.sigmaDelta).toBeCloseTo(noise.sigmaDelta32, 10);
+    expect(train.nonInferior).toBe(train.delta.mean >= -2 * noise.sigmaDelta32);
+    expect(out[1]!.sigmaDelta).toBeCloseTo(noise.sigmaDelta16, 10);
+    expect(out[1]!.nonInferior).toBe(false); // -0.4 is far below -2 sigmaDelta(16)
+  });
+
+  it('the report prints the E6 metrics, both paired deltas and a hard-probe section with ids and numbers only', () => {
+    const cells = [
+      fakeCell({ briefId: 'b01', scoreAdj: 0.5, relations: rel(4, 1, 0, 0) }),
+      fakeCell({ briefId: 'h1', templateKey: 'h1-acik-plan', split: 'hard', scored: false, score: null, scoreAdj: null, relations: rel(12, 1, 2, 0), unmetCount: 1, surfaceWish: { wished: 1, matched: 0 }, resizeSuggestions: 1, unplacedHistogram: { NO_FIT: 1 }, unplacedCauseHistogram: { ROOM_TYPE: 1 } }),
+    ];
+    const results = buildResults({
+      runId: 'run-h', label: 'e6a-hard', mode: 'propose', matrix: 'hard', split: 'all', repeat: 1, cap: 0.5, cells,
+      catalogue: { hash: 'h', products: 1, emptyCategories: [], categoryEmptyStatic: [] },
+      config: { hash: 'c', diffHash: 'd', diffStat: '', headSha: 'sha', model: 'm', effort: {}, maxTokens: {}, env: {}, promptHashes: {}, briefsHash: 'b' },
+      comparisons: compareRuns('previous', 'prev-run', [fakeCell({ briefId: 'b01', scoreAdj: 0.4 })], cells),
+    });
+    const text = renderReport(results);
+    expect(text).toContain('## E6 metrics');
+    expect(text).toContain('relationDropRate');
+    expect(text).toContain('## Paired deltas');
+    expect(text).toMatch(/\| previous \| prev-run \| train \| 1 \| 0\.1000 /);
+    expect(text).toContain('## Hard probes');
+    expect(text).toMatch(/\| h1 \| h1-acik-plan \| 1 \| OK \| NO_FIT:1 \| ROOM_TYPE:1 \| 1\/2\/0\/0 of 12 \| 1 \| 0\/1 \| 1 \|/);
+    expect(renderReport(buildResults({ ...results, cells: [cells[0]!], cap: 0.5, comparisons: undefined } as never))).not.toContain('## Hard probes');
+  });
+
+  it('a compared run must share mode, catalogue, briefs and model and be comparable; a missing run id is an error, not n=0', () => {
+    const key = { mode: 'propose' as const, catalogueHash: 'cat', briefsHash: 'briefs', model: 'm' };
+    const base = { mode: 'propose' as const, comparable: true, catalogue: { hash: 'cat', products: 1, emptyCategories: [], categoryEmptyStatic: [] },
+      config: { hash: 'other-code', diffHash: 'd', diffStat: '', headSha: 's', model: 'm', effort: {}, maxTokens: {}, env: {}, promptHashes: {}, briefsHash: 'briefs' } };
+    expect(baselineProblem(base, key)).toBeNull(); // config.hash may differ: the anchor is another code state
+    expect(baselineProblem({ ...base, mode: 'candidates' }, key)).toMatch(/mode/);
+    expect(baselineProblem({ ...base, comparable: false }, key)).toMatch(/not comparable/);
+    expect(baselineProblem({ ...base, catalogue: { ...base.catalogue, hash: 'x' } }, key)).toMatch(/catalogue/);
+    expect(baselineProblem({ ...base, config: { ...base.config, briefsHash: 'x' } }, key)).toMatch(/briefs/);
+    expect(baselineProblem({ ...base, config: { ...base.config, model: 'x' } }, key)).toMatch(/model/);
+    const out = mkdtempSync(join(tmpdir(), 'ai-eval-base-'));
+    try {
+      expect(() => loadBaseline(join(out, 'typo'), 'typo', key)).toThrow(/not found/);
+      mkdirSync(join(out, 'run'));
+      writeFileSync(join(out, 'run', 'cells.jsonl'), `${JSON.stringify(fakeCell({ briefId: 'b01' }))}\n`);
+      writeFileSync(join(out, 'run', 'results.json'), JSON.stringify(base));
+      expect(loadBaseline(join(out, 'run'), 'run', key).map((c) => c.briefId)).toEqual(['b01']);
+      writeFileSync(join(out, 'run', 'results.json'), JSON.stringify({ ...base, mode: 'candidates' }));
+      expect(() => loadBaseline(join(out, 'run'), 'run', key)).toThrow(/mode/);
+    } finally { rmSync(out, { recursive: true, force: true }); }
   });
 });

@@ -28,3 +28,13 @@ export class CandidateRecorder implements CandidatesPort {
 
   forSlot(slotId: string): RecordedCall[] { return this.calls.filter((c) => c.slot.slotId === slotId); }
 }
+
+/** The counts the pipeline hands to its optional `observe.relations` port after a successful A5 parse (AI-07 E6b `relationStats`). */
+export interface RelationStatsView { a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare?: number }
+
+/** Seam next to S2: records the pipeline's `relationStats` (the last A5 parse of the proposal); changes nothing. */
+export class RelationsRecorder {
+  last: RelationStatsView | null = null;
+
+  relations = (stats: RelationStatsView): void => { this.last = { ...stats }; };
+}

@@ -10,16 +10,17 @@ import { ProductsService } from '../../../src/catalog/products.service';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { DesignsService } from '../../../src/rooms/designs.service';
 import { MemoryLeaseStore, RecordingUsage } from '../live-support';
-import { briefsHash, cellSpecs, loadBriefsFile, MATRICES, SPLITS, type Matrix, type Split } from './briefs';
+import { briefsHash, cellSpecs, hardCellSpecs, loadBriefsFile, loadHardBriefs, MATRICES, SPLITS, type Matrix, type Split } from './briefs';
 import { categoryEmptyStatic } from './catalogue';
 import type { CellResult, EvalMode } from './cell-types';
 import { behaviourEnv, cellKeyOf, configHash, gitState, promptHashes } from './config-hash';
 import { parseEvalDatabaseUrl, verifyConnectedDatabase } from './db-guard';
 import { outRoot, runDir } from './out-dir';
 import { FileBriefCache } from './replay-ai';
-import { buildResults, writeOutputs } from './report';
+import { buildResults, loadBaseline, writeOutputs } from './report';
+import { compareRuns, type RunComparison } from './aggregate';
 import { runCell, type CellContext } from './run-cell';
-import { CATALOGUE_HASH_KEY, loadFixture, roomIdOf, templateRooms, verifyFixtureHash } from './seed-catalogue';
+import { CATALOGUE_HASH_KEY, evalRooms, hardProbesHash, loadFixture, roomIdOf, roomSeedProblems, verifyFixtureHash } from './seed-catalogue';
 import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
 
 /**
@@ -28,6 +29,10 @@ import { doneKeys, mayStartCell, readCells, seedSpendFile } from './spend';
  *   AI_EVAL_DATABASE_URL=postgresql://localhost:5432/keyif_ai_eval pnpm --filter @keyif/api eval:db
  *   env -u CI RUN_AI_LIVE=1 RUN_AI_EVAL=1 AI_EVAL_DATABASE_URL=... AI_LIVE_MAX_USD=0.50 AI_EVAL_MODE=propose AI_EVAL_MATRIX=core \
  *     pnpm --filter @keyif/api test:ai-live -- test/live/eval
+ *
+ * AI_EVAL_MATRIX=hard runs the E6 hard probes (`hard-briefs.json` on `hard-rooms/`, AI_EVAL_SPLIT ignored; never scored).
+ * AI_EVAL_COMPARE_RUN / AI_EVAL_ANCHOR_RUN name earlier run ids under the same out root; the report prints the paired scoreAdj
+ * deltas against them (AI-07 E6 non-inferiority against the previous accepted part and against the E6 anchor).
  *
  * The mode knob is AI_EVAL_MODE, not MODE: vitest overwrites `process.env.MODE` with `test` before any test file loads.
  * Skipped (never failed) unless RUN_AI_LIVE=1, RUN_AI_EVAL=1 and AI_EVAL_DATABASE_URL are all set; throws at import when CI is set
@@ -48,11 +53,14 @@ interface Plan {
   config: ReturnType<typeof buildConfig>; specs: ReturnType<typeof cellSpecs>; dir: string; catalogueHash: string;
 }
 
-function buildConfig(model: string) {
+function buildConfig(model: string, matrix: Matrix) {
   const git = gitState();
   const briefs = briefsHash(loadBriefsFile());
   const env = behaviourEnv(process.env);
-  const parts = { headSha: git.headSha, diffHash: git.diffHash, env, promptHashes: promptHashes(), model, briefsHash: briefs };
+  const parts = {
+    headSha: git.headSha, diffHash: git.diffHash, env, promptHashes: promptHashes(), model, briefsHash: briefs,
+    ...(matrix === 'hard' ? { hardProbesHash: hardProbesHash() } : {}),
+  };
   return { hash: configHash(parts), diffStat: git.diffStat, ...parts };
 }
 
@@ -70,27 +78,34 @@ function makePlan(): Plan {
   const split = oneOf<Split | 'all'>(process.env.AI_EVAL_SPLIT, [...SPLITS, 'all'], 'all');
   const repeat = Math.max(1, Math.floor(Number(process.env.AI_EVAL_REPEAT ?? '1')) || 1);
   const model = process.env.AI_MODEL || 'claude-haiku-5-5';
-  const config = buildConfig(model);
+  const config = buildConfig(model, matrix);
   const fixture = loadFixture();
   const catalogueHash = verifyFixtureHash(fixture);
   const runId = process.env.AI_EVAL_RUN_ID || `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${config.hash.slice(0, 7)}`;
   return {
     mode, matrix, split, repeat, reuseBrief: process.env.AI_EVAL_REUSE_BRIEF === '1', label: process.env.AI_EVAL_LABEL ?? '', runId, cap: liveMaxUsd(), config,
     // AI_EVAL_BRIEFS=b01,b02 narrows a run to a few briefs (spot re-checks); unset runs the whole split.
-    specs: cellSpecs(loadBriefsFile(), matrix, split, repeat).filter((s) => !briefFilter() || briefFilter()!.has(s.brief.id)), dir: runDir(runId), catalogueHash,
+    specs: (matrix === 'hard' ? hardCellSpecs(loadHardBriefs(), repeat) : cellSpecs(loadBriefsFile(), matrix, split, repeat))
+      .filter((s) => !briefFilter() || briefFilter()!.has(s.brief.id)), dir: runDir(runId), catalogueHash,
   };
 }
 
 describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalogue', () => {
   const plan = ENABLED ? makePlan() : (undefined as never as Plan);
   const fixture = ENABLED ? loadFixture() : undefined;
-  const state: { ctx?: CellContext; prisma?: PrismaService; spent: number; done: Set<string>; aborted?: string; seen: Record<string, { effort: string; maxTokens: number }> } = {
-    spent: 0, done: new Set(), seen: {},
-  };
+  const state: {
+    ctx?: CellContext; prisma?: PrismaService; spent: number; done: Set<string>; aborted?: string; seen: Record<string, { effort: string; maxTokens: number }>;
+    baselines: { label: string; runId: string; cells: CellResult[] }[];
+  } = { spent: 0, done: new Set(), seen: {}, baselines: [] };
   const cellsFile = ENABLED ? join(plan.dir, 'cells.jsonl') : '';
 
   beforeAll(async () => {
     liveAi();
+    // Compared runs are checked before any paid cell: a mistyped id or a mismatched baseline is an error, never an n=0 delta.
+    const key = { mode: plan.mode, catalogueHash: plan.catalogueHash, briefsHash: plan.config.briefsHash, model: plan.config.model };
+    for (const [label, runId] of [['previous', process.env.AI_EVAL_COMPARE_RUN], ['anchor', process.env.AI_EVAL_ANCHOR_RUN]] as const) {
+      if (runId) state.baselines.push({ label, runId, cells: loadBaseline(runDir(runId), runId, key) });
+    }
     const config = liveConfig();
     mkdirSync(join(plan.dir, 'renders'), { recursive: true });
     const prior = readCells(cellsFile);
@@ -103,13 +118,17 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
     expect(name.startsWith('keyif_ai_eval')).toBe(true);
     const stored = await prisma.systemSetting.findUnique({ where: { key: CATALOGUE_HASH_KEY } });
     if ((stored?.value as { hash?: string } | null)?.hash !== plan.catalogueHash) throw new Error('eval database does not match the committed catalogue fixture: run eval:db');
+    const needed = evalRooms().filter((r) => plan.specs.some((s) => s.templateKey === r.key));
+    const seeded = await prisma.room.findMany({ where: { id: { in: needed.map((r) => roomIdOf(r.key)) } }, select: { id: true, document: true } });
+    const problems = roomSeedProblems(needed, new Map(seeded.map((r) => [r.id, r.document])));
+    if (problems.length > 0) throw new Error(`eval database rooms do not match the committed rooms (${problems.join(', ')}): run eval:db`);
     state.prisma = prisma;
 
     const products = new ProductsService(prisma, config);
     const candidates = new CandidateQueryService(products);
     const designs = new DesignsService(prisma, {} as never, config);
     const leases = new AiLeaseService(config, new MemoryLeaseStore());
-    const rooms = new Map(templateRooms().map((r) => [r.key, { roomId: roomIdOf(r.key), room: r.document, name: r.name }]));
+    const rooms = new Map(evalRooms().map((r) => [r.key, { roomId: roomIdOf(r.key), room: r.document, name: r.name }]));
 
     // Warm-up: one cheap query per category so the first cells do not pay for cold connections inside the 5 s candidate phase.
     const anyRoom = rooms.get('living-room')!.room;
@@ -126,7 +145,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
     state.ctx = {
       mode: plan.mode, reuseBrief: plan.reuseBrief, model: plan.config.model, configHash: plan.config.hash, catalogueHash: plan.catalogueHash, emptyStatic,
       rooms, candidates, products, catalog: designs as never, cache: new FileBriefCache(join(outRoot(), 'brief-cache')),
-      wantRender: (spec) => plan.mode === 'propose' && spec.brief.split === 'validation',
+      wantRender: (spec) => plan.mode === 'propose' && (spec.brief.split === 'validation' || spec.brief.split === 'hard'),
       newRig: async () => {
         const usage = new RecordingUsage();
         return { usage, ai: new AiClient(config, usage as never, leases), acquire: (subject) => leases.acquire(subject) };
@@ -155,6 +174,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
   it('writes results.json and report.md and finds no hard-gate violation', { timeout: 60_000 }, async () => {
     const cells: CellResult[] = readCells(cellsFile);
     const emptyStatic = [...state.ctx!.emptyStatic].sort();
+    const comparisons: RunComparison[] = state.baselines.flatMap((b) => compareRuns(b.label, b.runId, b.cells, cells));
     const results = buildResults({
       runId: plan.runId, label: plan.label, mode: plan.mode, matrix: plan.matrix, split: plan.split, repeat: plan.repeat,
       catalogue: { hash: plan.catalogueHash, products: fixture!.products.length, emptyCategories: fixture!.emptyCategories, categoryEmptyStatic: emptyStatic },
@@ -162,8 +182,9 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
         hash: plan.config.hash, diffHash: plan.config.diffHash, diffStat: plan.config.diffStat, headSha: plan.config.headSha, model: plan.config.model,
         effort: Object.fromEntries(Object.entries(state.seen).map(([k, v]) => [k, v.effort])), maxTokens: Object.fromEntries(Object.entries(state.seen).map(([k, v]) => [k, v.maxTokens])),
         env: { ...plan.config.env, AI_EVAL_MATRIX: plan.matrix, AI_EVAL_SPLIT: plan.split, AI_EVAL_REPEAT: String(plan.repeat) }, promptHashes: plan.config.promptHashes, briefsHash: plan.config.briefsHash,
+        ...(plan.config.hardProbesHash ? { hardProbesHash: plan.config.hardProbesHash } : {}),
       },
-      cells, cap: plan.cap, ...(state.aborted ? { aborted: state.aborted } : {}),
+      cells, cap: plan.cap, ...(state.aborted ? { aborted: state.aborted } : {}), ...(comparisons.length ? { comparisons } : {}),
     });
     writeOutputs(plan.dir, results, plan.specs.length);
     const a = results.aggregates;

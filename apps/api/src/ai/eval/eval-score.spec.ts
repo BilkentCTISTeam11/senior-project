@@ -5,8 +5,8 @@ import { planSlots, type SlotPlan } from '../propose/slots';
 import { World } from '../propose/__fixtures__/world';
 import { categoryKey } from '../../../test/live/eval/catalogue';
 import {
-  budgetFit, cheapPicks, composite, compositeCandidates, coverageOf, entersScore, expectMet, hardGates, histogram, isFailure, ledgerStats, rowsFromCandidates,
-  rowsFromCore, unplacedStats, type ReEval,
+  budgetFit, cellRelations, cheapPicks, composite, compositeCandidates, coverageOf, e6Metrics, entersScore, expectMet, hardGates, histogram, isFailure, ledgerStats,
+  rowsFromCandidates, rowsFromCore, unplacedStats, type ReEval,
 } from '../../../test/live/eval/score';
 import { briefOut } from './support';
 
@@ -181,3 +181,34 @@ describe('expectations, failures and histograms', () => {
   });
 });
 
+describe('AI-07 E6a cell fields', () => {
+  const p = plan();
+  it('reads unmet, surface wishes, resize suggestions and server causes from the core', () => {
+    const parke = { ...slotOf(p, 'parke', { status: 'FINISH' }), wish: { colours: ['gri'], matched: true } };
+    const boya = { ...slotOf(p, 'boya', { status: 'FINISH' }), wish: { colours: ['yeşil'], matched: false } };
+    const core = coreOf([parke, boya, slotOf(p, 'kanepe')] as never, {
+      unmet: ['piyano'], openingResizes: [{ slotId: 's7-o1' }],
+      unplaced: [
+        { slotId: 'a', itemId: null, category: 'fayans', reason: 'NO_MATCH', cause: 'CATEGORY_EMPTY', issueCodes: [] },
+        { slotId: 'b', itemId: null, category: 'bitki', reason: 'NO_MATCH', cause: 'CATEGORY_EMPTY', issueCodes: [] },
+        { slotId: 'c', itemId: null, category: 'pencere', reason: 'NO_FIT', issueCodes: [] },
+      ],
+    } as never);
+    expect(e6Metrics(core)).toEqual({ unmetCount: 1, surfaceWish: { wished: 2, matched: 1 }, resizeSuggestions: 1, unplacedCauseHistogram: { CATEGORY_EMPTY: 2 } });
+  });
+
+  it('a core without the later E6 fields (or no core) gives zeros', () => {
+    const zeros = { unmetCount: 0, surfaceWish: { wished: 0, matched: 0 }, resizeSuggestions: 0, unplacedCauseHistogram: {} };
+    expect(e6Metrics(coreOf([slotOf(p, 'kanepe')]))).toEqual(zeros);
+    expect(e6Metrics(null)).toEqual(zeros);
+  });
+
+  it('relations: the observed counts plus a truncated relations row and a feature with two rows', () => {
+    const rows = (list: [string, string][]) => list.map(([feature, outcome]) => ({ feature, outcome, costUsd: 0, durationMs: 0 }));
+    const stats = { a5Items: 10, dropped: 1, trimmed: 2, forgotten: 1, nullItemDrops: 1, bare: 2 };
+    expect(cellRelations(stats, rows([['brief', 'success'], ['selection', 'success'], ['relations', 'truncated'], ['relations', 'success']])))
+      .toEqual({ ...stats, truncated: true, retried: true });
+    expect(cellRelations(null, rows([['brief', 'success'], ['selection', 'success']])))
+      .toEqual({ a5Items: 0, dropped: 0, trimmed: 0, forgotten: 0, nullItemDrops: 0, bare: 0, truncated: false, retried: false });
+  });
+});

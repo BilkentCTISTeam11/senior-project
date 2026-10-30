@@ -8,7 +8,7 @@ import { uuid } from '../propose/__fixtures__/world';
 import { exportJudge } from '../../../test/live/eval/judge-export';
 import { mergeJudgeOutbox } from '../../../test/live/eval/judge-merge';
 import type { JudgeKey } from '../../../test/live/eval/judge';
-import { renderProposalText, RENDER_MAX_CHARS, type RenderNames, type RenderProduct } from '../../../test/live/eval/render-proposal';
+import { categorySymbols, renderProposalText, RENDER_MAX_CHARS, RENDER_VERSION, type RenderNames, type RenderProduct } from '../../../test/live/eval/render-proposal';
 import { runCell } from '../../../test/live/eval/run-cell';
 import { fakeCell, happy, testBrief, unitRig } from './support';
 
@@ -62,6 +62,59 @@ describe('renderProposalText', () => {
   });
 });
 
+describe('render.v2 legend and accent walls (AI-07 E6a)', () => {
+  const probe = () => {
+    const r = unitRig(happy());
+    const room = r.world.room;
+    const perde = r.world.product('perde', 0);
+    const parkeLike = r.world.product('kanepe', 0);
+    const item = (id: string, productId: string, x: number, z: number) => ({
+      id, productId, variantId: null, assetVersion: 2, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'AI' as const,
+    });
+    const items = [item('i1', parkeLike.id, 2, 2), item('i2', perde.id, 4, 1)];
+    const core = {
+      designId: 'd', baseVersion: 1, mode: 'FULL_ROOM', summary: { roomType: 'LIVING', style: [], title: 't' },
+      scene: { ...emptyScene(uuid(1)), items, walls: [{ wallIndex: 2, material: { key: 'wall/paint-green', productId: 'paint-green' } }] }, aiItemIds: items.map((i) => i.id),
+      cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, band: { min: 1, max: 2, proposalTotal: 1, withinMax: true, belowMin: false, downgrades: [] },
+      slots: [], unplaced: [], warnings: [], unlitFixtureItemIds: [],
+    } as unknown as ProposalCore;
+    // Two categories with the same initial ("perde", "piyano"), and one whose initial is reserved for doors ("dolap").
+    const names: RenderNames = { brief: 'b', roomName: 'Salon', products: new Map<string, RenderProduct>([
+      [parkeLike.id, { name: 'Lora Piyano', category: 'piyano', dims: [1.5, 0.6, 1.2] }],
+      [perde.id, { name: 'Mira Perde', category: 'perde', dims: [1.4, 0.4, 2.3] }],
+      ['paint-green', { name: 'Nila Boya', category: 'boya', dims: [1, 1, 1] }],
+    ]) };
+    return { core, room, names };
+  };
+
+  it('gives categories with the same initial different symbols, names both in the legend and never uses D or W for items', () => {
+    const { core, room, names } = probe();
+    const text = renderProposalText(core, room, names);
+    expect(text).toContain('LEGEND: p=piyano, P=perde');
+    const grid = text.split('\n').slice(text.split('\n').findIndex((l) => l.startsWith('GRID')) + 2, text.split('\n').indexOf('ITEMS:'));
+    expect(grid.join('')).toContain('p');
+    expect(grid.join('')).toContain('P');
+    expect(renderProposalText(core, room, names)).toBe(text);
+    expect(text.indexOf('GRID')).toBeLessThan(text.indexOf('LEGEND:'));
+    expect(text.indexOf('LEGEND:')).toBeLessThan(text.indexOf('ITEMS:'));
+  });
+
+  it('categorySymbols: slug initial, then its uppercase, then the first free of a-z, A-Z, 0-9; reserved D, W, ".", " " are skipped', () => {
+    const s = categorySymbols(['perde', 'piyano', 'parke', 'dolap', 'duvar-rafi', 'dresuar', 'wc', 'perde']);
+    expect([...s.values()]).toEqual(['p', 'P', 'a', 'd', 'b', 'c', 'w']);
+    expect([...s.values()].some((v) => v === 'D' || v === 'W')).toBe(false);
+    expect(new Set(s.values()).size).toBe(s.size);
+    expect(categorySymbols(['perde', 'piyano'])).toEqual(categorySymbols(['perde', 'piyano']));
+  });
+
+  it('lists accent walls in FINISHES with their compass and names the renderer version', () => {
+    const { core, room, names } = probe();
+    const finishes = renderProposalText(core, room, names).split('\n').find((l) => l.startsWith('FINISHES:'))!;
+    expect(finishes).toMatch(/walls .* \+ accent wall 2 [NESW]{1,2} "Nila Boya", ceiling/);
+    expect(RENDER_VERSION).toBe('render.v2');
+  });
+});
+
 describe('judge export and merge (files)', () => {
   it('writes an inbox without markers, an orchestrator-only key, and merges a valid outbox into results.json', () => {
     const out = mkdtempSync(join(tmpdir(), 'ai-eval-judge-'));
@@ -85,6 +138,7 @@ describe('judge export and merge (files)', () => {
       for (const f of inbox.filter((x) => x.endsWith('.json'))) expect(readFileSync(join(dir, 'inbox', f), 'utf8')).not.toMatch(/base-run|cand-run|baseline|candidate/);
       expect(readdirSync(dir).sort()).toEqual(['inbox', 'judge.meta.json', 'key.json', 'outbox', 'rubric.md']);
       expect(readFileSync(join(dir, 'rubric.md'), 'utf8')).toContain('rubric.v1');
+      expect(JSON.parse(readFileSync(join(dir, 'judge.meta.json'), 'utf8'))).toMatchObject({ rubric: 'rubric.v1', render: 'render.v2' });
 
       const key = JSON.parse(readFileSync(join(dir, 'key.json'), 'utf8')) as JudgeKey & { cells: number };
       for (const [batch, ids] of Object.entries(key.batches)) {

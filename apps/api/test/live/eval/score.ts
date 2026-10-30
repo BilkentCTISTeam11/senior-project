@@ -5,6 +5,8 @@ import { aiCostMicroUsd } from '../../../src/ai/ai-pricing';
 import type { AiOperationUsage } from '../../../src/ai/ai.types';
 import type { EvalBrief } from './briefs';
 import { categoryKey } from './catalogue';
+import type { CellRelations, CellResult } from './cell-types';
+import type { RelationStatsView } from './recorder';
 
 export const LAYERS: readonly Layer[] = ['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW', 'LIGHTING', 'APPLIANCE', 'TEXTILE', 'FURNITURE'];
 const FINISH_LAYERS = new Set<Layer>(['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW']);
@@ -239,3 +241,32 @@ export function expectMet(outcome: string, expect: EvalBrief['expect']): boolean
 
 /** Cells with `expect != PLACED`-style constants never enter the score: a constant-1 cell would only dilute a difference. */
 export const entersScore = (expect: EvalBrief['expect']): boolean => expect !== 'BUDGET_TOO_LOW';
+
+/**
+ * AI-07 E6a `relations`: the pipeline's `relationStats` (zeros when A5 did not run or the cell failed before it) plus two flags from
+ * the ledger: a relations row that ended `truncated`, and a feature with two rows (the proposal's one retry was used).
+ */
+export function cellRelations(stats: RelationStatsView | null, stageCosts: LedgerStats['stageCosts']): CellRelations {
+  const rowsPerFeature = histogram(stageCosts.map((r) => r.feature));
+  return {
+    a5Items: stats?.a5Items ?? 0, dropped: stats?.dropped ?? 0, trimmed: stats?.trimmed ?? 0, forgotten: stats?.forgotten ?? 0, nullItemDrops: stats?.nullItemDrops ?? 0,
+    bare: stats?.bare ?? 0,
+    truncated: stageCosts.some((r) => r.feature === 'relations' && r.outcome === 'truncated'),
+    retried: Object.values(rowsPerFeature).some((n) => n >= 2),
+  };
+}
+
+/** Response fields that later E6 parts add (`unmet`, `slots[].wish`, `openingResizes`); read loosely so a core without them gives zeros. */
+type LooseCore = ProposalCore & { unmet?: readonly unknown[]; openingResizes?: readonly unknown[] };
+type LooseWish = { colours?: readonly string[]; matched?: boolean };
+
+export function e6Metrics(core: ProposalCore | null): Required<Pick<CellResult, 'unmetCount' | 'surfaceWish' | 'resizeSuggestions' | 'unplacedCauseHistogram'>> {
+  const loose = core as LooseCore | null;
+  const wishes = (core?.slots ?? []).map((s) => (s as { wish?: LooseWish }).wish).filter((w): w is LooseWish => !!w);
+  return {
+    unmetCount: loose?.unmet?.length ?? 0,
+    surfaceWish: { wished: wishes.length, matched: wishes.filter((w) => w.matched === true).length },
+    resizeSuggestions: loose?.openingResizes?.length ?? 0,
+    unplacedCauseHistogram: histogram((core?.unplaced ?? []).flatMap((u) => (u.cause ? [u.cause] : []))),
+  };
+}

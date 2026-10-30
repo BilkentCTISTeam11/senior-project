@@ -4,6 +4,7 @@ import type { CellResult } from './cell-types';
 import { seedOf } from './hash';
 import { buildJudgeBatches, MAX_SUBAGENTS, RUBRIC_MD, RUBRIC_VERSION, type RenderItem } from './judge';
 import { runDir } from './out-dir';
+import { RENDER_VERSION } from './render-proposal';
 import { readCells } from './spend';
 
 /**
@@ -34,7 +35,7 @@ export function exportJudge(baselineRunId: string, candidateRunId: string, env: 
   writeFileSync(join(dir, 'rubric.md'), RUBRIC_MD);
   writeFileSync(join(dir, 'key.json'), JSON.stringify({ ...key, baselineRunId, candidateRunId, cells: items.length }, null, 2));
   writeFileSync(join(dir, 'judge.meta.json'), JSON.stringify({
-    rubric: RUBRIC_VERSION, model: 'sonnet', maxSubagents: MAX_SUBAGENTS, maxConcurrent: 3, usageBefore: null, usageAfter: null, subagents: 0, batchesDone: 0,
+    rubric: RUBRIC_VERSION, render: RENDER_VERSION, model: 'sonnet', maxSubagents: MAX_SUBAGENTS, maxConcurrent: 3, usageBefore: null, usageAfter: null, subagents: 0, batchesDone: 0,
   }, null, 2));
   return { files: files.size, batches: Object.keys(key.batches).length, cells: items.length };
 }

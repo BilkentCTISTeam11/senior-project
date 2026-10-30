@@ -10,16 +10,16 @@ import type { ProposalCore } from '../../../src/ai/propose/propose.types';
 import { planSlots, type SlotPlan } from '../../../src/ai/propose/slots';
 import { newOperationId, type PipelineOptions } from '../../../src/ai/propose/stage-runner';
 import { DEFAULT_BUDGET_SHARE, DEFAULT_STYLE_VOCABULARY } from '../../../src/ai/propose/vocabulary';
-import type { CellSpec, TemplateKey } from './briefs';
+import type { CellSpec, RoomKey } from './briefs';
 import { type CellResult, type EvalMode } from './cell-types';
 import { cellKeyOf } from './config-hash';
 import { classifyNoMatch, type NoMatchCause } from './classify';
-import { CandidateRecorder, type CandidatesPort } from './recorder';
+import { CandidateRecorder, RelationsRecorder, type CandidatesPort, type RelationStatsView } from './recorder';
 import { EvalStop, ReplayAi, type AiPort, type BriefCache } from './replay-ai';
 import { renderProposalText, type RenderProduct } from './render-proposal';
 import {
-  OK, STOPPED, budgetFit, cheapPicks, compositeCandidates, composite, coverageOf, entersScore, expectMet, hardGates, histogram, isFailure, ledgerStats,
-  rowsFromCandidates, rowsFromCore, unplacedStats, type ReEval,
+  OK, STOPPED, budgetFit, cellRelations, cheapPicks, compositeCandidates, composite, coverageOf, e6Metrics, entersScore, expectMet, hardGates, histogram, isFailure,
+  ledgerStats, rowsFromCandidates, rowsFromCore, unplacedStats, type ReEval,
 } from './score';
 import { isSpendStop } from './spend';
 
@@ -40,7 +40,7 @@ export interface CellContext {
   configHash: string;
   catalogueHash: string;
   emptyStatic: ReadonlySet<string>;
-  rooms: ReadonlyMap<TemplateKey, { roomId: string; room: RoomDocument; name: string }>;
+  rooms: ReadonlyMap<RoomKey, { roomId: string; room: RoomDocument; name: string }>;
   candidates: CandidatesPort;
   products: PipelinePorts['products'];
   catalog: PipelinePorts['catalog'];
@@ -93,9 +93,13 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     keyParts: { briefId: brief.id, templateKey, repeat, styles, model: ctx.model, priceBand: brief.band, maxNewItems: MAX_NEW_ITEMS },
   });
   const recorder = new CandidateRecorder(ctx.candidates);
-  const pipeline = new ProposalPipeline({
+  const relationsRecorder = new RelationsRecorder();
+  // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
+  const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
-  }, ctx.options);
+    observe: relationsRecorder,
+  };
+  const pipeline = new ProposalPipeline(ports, ctx.options);
 
   const operationId = newOperationId();
   const lease = await rig.acquire(`user:${userId}`);
@@ -165,7 +169,8 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   const scoreAdj = propose
     ? composite({ essential: coverage.essentialCoverageAdj, slot: coverage.slotCoverageAdj, layer: coverage.layerCoverage, budgetFit: fit.budgetFit }, okGate)
     : compositeCandidates({ essential: coverage.essentialCoverageAdj, slot: coverage.slotCoverageAdj, layer: coverage.layerCoverage }, okGate);
-  const scored = !invalid && entersScore(brief.expect);
+  // Hard probes are smoke checks: never scored, so they can never enter the acceptance math.
+  const scored = !invalid && entersScore(brief.expect) && brief.split !== 'hard';
   const placedObjects = core?.aiItemIds.length ?? 0;
   const budgets = unitBudgets(plan.slots, plan.share, brief.band.max);
 
@@ -182,7 +187,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     finishesOnly: failure.outcome === OK && !!core && placedObjects === 0 && core.slots.some((s) => s.status === 'FINISH'),
     costUsd: stats.costUsd, tokenCostUsd: stats.tokenCostUsd, calls: stats.calls, tokens: stats.tokens, stageCosts: stats.stageCosts, latencyMs,
     downgrades: core?.band.downgrades.length ?? 0, repairUsed: ledger.rows.some((r) => r.feature === 'layout-repair'), warnCodes: histogram(warn),
-    briefSource: replay.briefSource, finishedAt: new Date().toISOString(),
+    briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core), finishedAt: new Date().toISOString(),
   };
 
   let render: string | undefined;

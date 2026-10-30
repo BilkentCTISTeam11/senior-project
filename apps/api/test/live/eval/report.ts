@@ -1,10 +1,11 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aggregate, noiseFromRepeats, type Aggregates, type Noise } from './aggregate';
+import { aggregate, noiseFromRepeats, type Aggregates, type Noise, type RunComparison } from './aggregate';
 import type { CellResult, EvalMode } from './cell-types';
 import type { MergedJudge } from './judge';
 import { NO_MATCH_CAUSES } from './classify';
 import { LAYERS } from './score';
+import { readCells } from './spend';
 
 export interface RunResults {
   runId: string;
@@ -19,17 +20,42 @@ export interface RunResults {
   config: {
     hash: string; diffHash: string; diffStat: string; headSha: string; model: string;
     effort: Record<string, string>; maxTokens: Record<string, number>; env: Record<string, string>; promptHashes: Record<string, string>; briefsHash: string;
+    hardProbesHash?: string;
   };
   spend: { usd: number; cap: number; aborted?: string; margin: number };
   cells: CellResult[];
   noise: Noise;
   aggregates: Aggregates;
+  /** Paired `scoreAdj` deltas against the compared run and the E6 anchor (AI_EVAL_COMPARE_RUN / AI_EVAL_ANCHOR_RUN). */
+  comparisons?: RunComparison[];
   judge?: MergedJudge;
 }
 
 export interface BuildInput {
   runId: string; label: string; mode: EvalMode; matrix: string; split: string; repeat: number;
-  catalogue: RunResults['catalogue']; config: RunResults['config']; cells: CellResult[]; cap: number; aborted?: string;
+  catalogue: RunResults['catalogue']; config: RunResults['config']; cells: CellResult[]; cap: number; aborted?: string; comparisons?: RunComparison[];
+}
+
+/** What a compared run must share with this one; `config.hash` legitimately differs (the anchor is another code state). */
+export interface BaselineKey { mode: EvalMode; catalogueHash: string; briefsHash: string; model: string }
+
+/** Why a run cannot serve as the baseline of a paired comparison, or null when it can. */
+export function baselineProblem(base: Pick<RunResults, 'mode' | 'comparable' | 'catalogue' | 'config'>, current: BaselineKey): string | null {
+  if (!base.comparable) return 'is not comparable (excluded or aborted cells)';
+  if (base.mode !== current.mode) return `mode ${base.mode} differs from ${current.mode}`;
+  if (base.catalogue.hash !== current.catalogueHash) return 'catalogue hash differs';
+  if (base.config.briefsHash !== current.briefsHash) return 'briefs.json hash differs';
+  if (base.config.model !== current.model) return `model ${base.config.model} differs from ${current.model}`;
+  return null;
+}
+
+/** The cells of a compared run (`<dir>/results.json` + `cells.jsonl`); throws on a missing run or a mismatched one, never yields n=0. */
+export function loadBaseline(dir: string, runId: string, current: BaselineKey): CellResult[] {
+  const file = join(dir, 'results.json');
+  if (!existsSync(file) || !existsSync(join(dir, 'cells.jsonl'))) throw new Error(`eval: compared run ${runId} not found`);
+  const problem = baselineProblem(JSON.parse(readFileSync(file, 'utf8')) as RunResults, current);
+  if (problem) throw new Error(`eval: compared run ${runId} ${problem}`);
+  return readCells(join(dir, 'cells.jsonl'));
 }
 
 /** The comparable flag follows the spec: any invalid or aborted cell (or a truncated run) marks the run not comparable. */
@@ -40,12 +66,13 @@ export function buildResults(input: BuildInput): RunResults {
     comparable: !input.aborted && !input.cells.some((c) => c.excluded),
     catalogue: input.catalogue, config: input.config,
     spend: { usd, cap: input.cap, ...(input.aborted ? { aborted: input.aborted } : {}), margin: input.cap - usd },
-    cells: input.cells, noise: noiseFromRepeats(input.cells), aggregates: aggregate(input.cells),
+    cells: input.cells, noise: noiseFromRepeats(input.cells), aggregates: aggregate(input.cells), ...(input.comparisons ? { comparisons: input.comparisons } : {}),
   };
 }
 
 const f = (n: number | null | undefined, d = 3): string => (n === null || n === undefined || Number.isNaN(n) ? '-' : n.toFixed(d));
 const pct = (n: number | null | undefined): string => (n === null || n === undefined || Number.isNaN(n) ? '-' : `${(n * 100).toFixed(1)}%`);
+const hist = (h: Record<string, number> | undefined): string => Object.entries(h ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}:${v}`).join(' ') || '-';
 const table = (head: string[], rows: (string | number)[][]): string =>
   [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n');
 
@@ -96,6 +123,33 @@ export function renderReport(r: RunResults, expected?: number): string {
     ['cost per proposal, mean USD', f(a.cost.mean, 5)], ['cost per proposal, p95 USD', f(a.cost.p95, 5)], ['cost per OK proposal, mean USD', f(a.cost.okMean, 5)],
     ['token cost (cache-neutral), mean USD', f(a.cost.tokenCostMean, 5)], ['total USD', f(a.cost.total, 4)], ['latency p50 ms', f(a.latency.p50, 0)], ['latency p95 ms', f(a.latency.p95, 0)],
   ]), '');
+
+  const e6 = a.e6;
+  out.push('## E6 metrics', '');
+  out.push(table(['metric', 'value'], [
+    ['relationDropRate (scored OK, A5 items only)', `${f(e6.relationDropRate)} (${Object.entries(e6.relationDropRateBySplit).map(([k, v]) => `${k} ${f(v)}`).join(', ') || '-'})`],
+    ['relationBareRate (model-sent { item }, info)', f(e6.relationBareRate)], ['relationsTruncRate', pct(e6.relationsTruncRate)], ['retryRate', pct(e6.retryRate)], ['unmetCount (sum)', e6.unmetCount],
+    ['surfaceWishMatchRate', `${pct(e6.surfaceWishMatchRate)} (${e6.surfaceWish.matched}/${e6.surfaceWish.wished})`], ['resizeSuggestions (sum)', e6.resizeSuggestions],
+    ['unplaced causes (server)', hist(e6.unplacedCauseHistogram)],
+  ]), '');
+  out.push('relationDropRate shrinks its denominator once curtains and spots leave A5 (E6c): compare it only within the same side of E6c.', '');
+
+  if (r.comparisons?.length) {
+    out.push('## Paired deltas (scoreAdj, this run - compared run)', '');
+    out.push(table(['against', 'run', 'split', 'n', 'delta', 'lo', 'hi', 'sigmaDelta', '-2 sigmaDelta', 'dropped', 'non-inferior'], r.comparisons.map((c) => [
+      c.label, c.runId, c.split, c.delta.n, f(c.delta.mean, 4), f(c.delta.lo, 4), f(c.delta.hi, 4), f(c.sigmaDelta, 4), f(-2 * c.sigmaDelta, 4), c.dropped, c.nonInferior ? 'yes' : 'NO',
+    ])), '');
+  }
+
+  const hard = r.cells.filter((c) => c.split === 'hard' && !c.excluded);
+  if (hard.length > 0) {
+    out.push('## Hard probes (smoke checks, never scored)', '');
+    out.push(table(['brief', 'room', 'repeat', 'outcome', 'unplaced', 'causes', 'relations d/t/f/bare of A5', 'unmet', 'wish', 'resizes'], hard.map((c) => [
+      c.briefId, c.templateKey, c.repeat, c.outcome, hist(c.unplacedHistogram), hist(c.unplacedCauseHistogram),
+      `${c.relations?.dropped ?? 0}/${c.relations?.trimmed ?? 0}/${c.relations?.forgotten ?? 0}/${c.relations?.bare ?? 0} of ${c.relations?.a5Items ?? 0}`,
+      c.unmetCount ?? 0, `${c.surfaceWish?.matched ?? 0}/${c.surfaceWish?.wished ?? 0}`, c.resizeSuggestions ?? 0,
+    ])), '');
+  }
 
   out.push('## Noise', '');
   out.push(table(['quantity', 'value'], [['sigmaC', f(r.noise.sigmaC, 4)], ['sigmaDelta(32), train vs mean of 2', f(r.noise.sigmaDelta32, 4)], ['sigmaDelta(16), validation vs 1', f(r.noise.sigmaDelta16, 4)], ['repeat pairs', r.noise.pairs]]), '');

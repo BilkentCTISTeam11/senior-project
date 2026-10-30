@@ -3,7 +3,8 @@ import { CATEGORY_SLUGS, CATEGORY_TREE } from '../propose/vocabulary';
 import { buildFixture, priceAt, roundPrice, type PriceSources } from '../../../test/live/eval/catalogue-builder';
 import { categoryEmptyStatic, categoryKey, fixtureContentHash, type CatalogueFixture } from '../../../test/live/eval/catalogue';
 import { EMPTY_CATEGORIES, THIN_CATEGORIES } from '../../../test/live/eval/fixture-spec';
-import { loadFixture, templateRooms, uuidV5, verifyFixtureHash } from '../../../test/live/eval/seed-catalogue';
+import { HARD_ROOM_KEYS, hardCellSpecs, loadHardBriefs } from '../../../test/live/eval/briefs';
+import { evalRooms, hardProbesHash, hardRooms, loadFixture, roomIdOf, roomSeedProblems, templateRooms, uuidV5, verifyFixtureHash } from '../../../test/live/eval/seed-catalogue';
 
 const fixture = loadFixture();
 const usable = (slug: string) => fixture.products.filter((p) => p.category === slug && p.status === 'ACTIVE' && p.vendor !== 'pending' && !p.isBundle && (p.kind === 'SURFACE' || p.asset !== null) && !p.trap);
@@ -106,5 +107,37 @@ describe('catalogue fixture', () => {
     expect(uuidV5('room:studio')).toBe(uuidV5('room:studio'));
     expect(uuidV5('room:studio')).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(uuidV5('a')).not.toBe(uuidV5('b'));
+  });
+
+  it('AI-07 E6a: the three hard-probe rooms parse as RoomDocuments, keep their 1.2 m windows and are seeded with the templates', () => {
+    const hard = hardRooms();
+    expect(hard.map((r) => r.key)).toEqual([...HARD_ROOM_KEYS]);
+    const windows = hard.flatMap((r) => r.document.openings.filter((o) => o.type === 'WINDOW'));
+    expect(windows.length).toBeGreaterThanOrEqual(3);
+    for (const w of windows) expect(w.width).toBe(1.2);
+    expect(hard.find((r) => r.key === 'h1-acik-plan')!.document.structures?.length).toBe(1); // the column
+    const seeded = evalRooms();
+    expect(seeded.map((r) => r.key)).toEqual([...templateRooms().map((r) => r.key), ...HARD_ROOM_KEYS]);
+    expect(new Set(seeded.map((r) => roomIdOf(r.key))).size).toBe(seeded.length);
+  });
+
+  it('AI-07 E6a: the hard briefs are outside briefs.json, one per hard room, split hard, 3 cells per repeat', () => {
+    const briefs = loadHardBriefs();
+    expect(briefs.map((b) => [b.id, b.room, b.split])).toEqual([['h1', 'h1-acik-plan', 'hard'], ['h2', 'h2-dar-studyo', 'hard'], ['h3', 'h3-cocuk-misafir', 'hard']]);
+    expect(briefs.some((b) => /@|https?:|\d{3}[ -]?\d{3}[ -]?\d{2}/.test(b.text))).toBe(false);
+    const specs = hardCellSpecs(briefs, 2);
+    expect(specs).toHaveLength(6);
+    expect(specs.map((s) => `${s.brief.id}:${s.templateKey}:${s.repeat}`)).toEqual(['h1:h1-acik-plan:1', 'h1:h1-acik-plan:2', 'h2:h2-dar-studyo:1', 'h2:h2-dar-studyo:2', 'h3:h3-cocuk-misafir:1', 'h3:h3-cocuk-misafir:2']);
+  });
+
+  it('AI-07 E6a: the hard-probe set has a stable content hash, and the room preflight names missing or changed rooms', () => {
+    expect(hardProbesHash()).toBe(hardProbesHash());
+    expect(hardProbesHash()).toMatch(/^[0-9a-f]{64}$/);
+    const hard = hardRooms();
+    const stored = new Map<string, unknown>(hard.map((r) => [roomIdOf(r.key), JSON.parse(JSON.stringify(r.document))]));
+    expect(roomSeedProblems(hard, stored)).toEqual([]); // a jsonb round trip (key order) is not a difference
+    stored.delete(roomIdOf('h2-dar-studyo'));
+    stored.set(roomIdOf('h3-cocuk-misafir'), { ...hard[2]!.document, ceilingHeight: 3 });
+    expect(roomSeedProblems(hard, stored)).toEqual(['h2-dar-studyo: missing', 'h3-cocuk-misafir: document differs']);
   });
 });
