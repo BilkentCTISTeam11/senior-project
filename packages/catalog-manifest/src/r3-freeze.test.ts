@@ -352,8 +352,6 @@ describe('frozen revision-3 data against the reviewed pins', () => {
   const r2Bytes = data('selection-r2.json');
   const r3Bytes = data('selection-r3.json');
   const overridesBytes = data('category-overrides-r3.json');
-  // CV2-05f: the compiled reviewed pin is the r4 list (the 30 frozen r3 rows plus the bulk corrections); the r3 file stays as the frozen history
-  const overridesR4Bytes = data('category-overrides-r4.json');
   const equivalentsBytes = file('../../../docs/tasks/catalog/CV2-05a6-sam-equivalents.json');
   const r2 = SelectionSchema.parse(json(r2Bytes));
   const r3 = loadPinnedSelectionRevision3(r3Bytes, r2);
@@ -365,15 +363,14 @@ describe('frozen revision-3 data against the reviewed pins', () => {
     expect(sha256(stableJson(r2))).toBe(sha256(r2Bytes));
     expect(r2.revision).toBe(A09_REVIEWED_PINS.selection.base.revision);
     expect(sha256(r3Bytes)).toBe(A09_REVIEWED_PINS.selection.sha256);
-    expect(sha256(overridesR4Bytes)).toBe(A09_REVIEWED_PINS.categoryOverridesSha256);
+    expect(sha256(overridesBytes)).toBe(A09_REVIEWED_PINS.categoryOverridesSha256);
     expect(sha256(equivalentsBytes)).toBe(A09_REVIEWED_PINS.samEquivalentsSha256);
     expect(sha256(equivalentsBytes)).toBe(R3_REPORT_PINS.samEquivalentsSha256);
     // Written as stableJson bytes, so prettier reformatting cannot move a pin.
     expect(r3Bytes.toString('utf8')).toBe(stableJson(r3));
     expect(overridesBytes.toString('utf8')).toBe(stableJson(json(overridesBytes)));
-    expect(overridesR4Bytes.toString('utf8')).toBe(stableJson(json(overridesR4Bytes)));
     expect(() =>
-      loadCategoryOverrides(overridesR4Bytes, A09_REVIEWED_PINS.categoryOverridesSha256),
+      loadCategoryOverrides(overridesBytes, A09_REVIEWED_PINS.categoryOverridesSha256),
     ).not.toThrow();
     expect(() =>
       loadSamEquivalents(equivalentsBytes, A09_REVIEWED_PINS.samEquivalentsSha256),
@@ -438,31 +435,6 @@ describe('frozen revision-3 data against the reviewed pins', () => {
     for (const o of rows) expect(bySourceId.has(o.sourceId)).toBe(true);
     expect(rows.find((o) => o.sourceId === 'basin-countertop-rect')).toEqual(R3_BASIN_OVERRIDE);
     expect(roles['lavabo']!.mounts).toEqual(['surface']);
-  });
-  it('the r4 override list is the frozen r3 list plus one strict row per bulk category correction', () => {
-    type Row = { sourceId: string; categorySlug: string; winner: string; reason: string };
-    const r3Rows = (json(overridesBytes) as { overrides: Row[] }).overrides;
-    const r4 = json(overridesR4Bytes) as { revision: string; overrides: Row[] };
-    expect(r4.revision).toBe('r4-k1-a09-final-plus-05a7-plus-05f-bulk');
-    expect(r4.overrides.slice(0, r3Rows.length)).toEqual(r3Rows);
-    const bulk = r4.overrides.slice(r3Rows.length);
-    expect(bulk).toHaveLength(545);
-    expect(new Set(r4.overrides.map((o) => o.sourceId)).size).toBe(r4.overrides.length);
-    const categories = (
-      json(readFileSync(new URL('../../../seed/catalog.json', import.meta.url))) as {
-        categories: { slug: string; parentSlug: string | null }[];
-      }
-    ).categories;
-    const parents = new Set(categories.flatMap((c) => (c.parentSlug ? [c.parentSlug] : [])));
-    const leaves = new Set(categories.filter((c) => !parents.has(c.slug)).map((c) => c.slug));
-    const roles = CategoryRolesSchema.parse(json(data('category-roles.json')));
-    for (const o of bulk) {
-      expect(o.sourceId).toMatch(/^abo-[A-Za-z0-9]{10}$/);
-      expect(o.winner).toBe('a');
-      expect(leaves.has(o.categorySlug) && roles[o.categorySlug]?.role === 'object').toBe(true);
-      expect(o.reason).toMatch(/^CV2-05f bulk category correction \(/);
-      expect(o.reason).not.toMatch(/https?:/);
-    }
   });
   it('cites exactly the eight reviewed artifacts at their literal digests', () => {
     expect(r3.sourceArtifacts).toEqual(r2.sourceArtifacts);

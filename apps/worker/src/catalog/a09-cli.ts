@@ -247,6 +247,9 @@ export async function runA09Mode(
   if (r4Flags.some(Boolean) && (!r4Flags.every(Boolean) || !additions))
     throw new Error('selection_r4_flags_invalid');
   // CV2-05f: reviewed public-name overrides of the bulk additions (pinned in code; the flag value must equal the pin, and the flags are refused without a pin or without additions).
+  // CV2-05f: the reviewed category corrections of the bulk additions (a list of its own, pinned in `BULK_REVIEWED_PINS`; the frozen K1 list and the seed pins stay as they are).
+  const bulkOverridesPath = take('--category-overrides-bulk', true);
+  const bulkOverridesSha256 = take('--category-overrides-bulk-sha256', true);
   const namesPath = take('--public-name-overrides', true);
   const namesSha256 = take('--public-name-overrides-sha256', true);
   const ratio = take('--reference-deviation-ratio', true);
@@ -261,6 +264,13 @@ export async function runA09Mode(
     throw new Error('category_overrides_pin_mismatch');
   if (equivalentsSha256 !== pins.samEquivalentsSha256)
     throw new Error('sam_equivalents_pin_mismatch');
+  const bulkOverridesPin = bulkPins.categoryOverridesBulkSha256 ?? null;
+  if (bulkOverridesPath || bulkOverridesSha256) {
+    if (!additions || !bulkOverridesPath || !bulkOverridesSha256)
+      throw new Error('category_overrides_bulk_flags_invalid');
+    if (!bulkOverridesPin || bulkOverridesSha256 !== bulkOverridesPin)
+      throw new Error('category_overrides_bulk_pin_mismatch');
+  } else if (additions && bulkOverridesPin) throw new Error('category_overrides_bulk_missing');
   const namesPin = bulkPins.publicNameOverridesSha256 ?? null;
   if (namesPath || namesSha256) {
     if (!additions || !namesPath || !namesSha256)
@@ -287,6 +297,9 @@ export async function runA09Mode(
   const overridesFile = await load(overridesPath, 'taxonomy');
   const equivalentsFile = await load(equivalentsPath, 'source_list');
   const namesFile = namesPath ? await load(namesPath) : undefined;
+  const bulkOverridesFile = bulkOverridesPath
+    ? await load(bulkOverridesPath, 'taxonomy')
+    : undefined;
   const roles = CategoryRolesSchema.parse(strict(rolesFile.bytes));
   const leaves = canonicalLeaves(strict(categoriesFile.bytes), roles);
   // C2: the selection in use is the pinned revision 3 and must follow from its pinned revision-2 base.
@@ -419,6 +432,9 @@ export async function runA09Mode(
     ...(retired ? { retiredNominal: strict(retired.bytes) } : {}),
     ...(ratio ? { referenceDeviationGrossRatio: Number(ratio) } : {}),
     categoryOverrides: loadCategoryOverrides(overridesFile.bytes, pins.categoryOverridesSha256),
+    ...(bulkOverridesFile
+      ? { bulkCategoryOverrides: loadCategoryOverrides(bulkOverridesFile.bytes, bulkOverridesPin!) }
+      : {}),
     ...(namesFile
       ? { publicNameOverrides: loadPublicNameOverrides(namesFile.bytes, namesPin!) }
       : {}),

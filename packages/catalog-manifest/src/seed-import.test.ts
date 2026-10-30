@@ -77,7 +77,7 @@ describe('embedded data and pins', () => {
   });
   it('the real embedded bytes match the real pins (verify --self-check)', () => {
     expect(() => assertEmbeddedSeedData()).not.toThrow();
-    expect(sha256(file('data/category-overrides-r4.json'))).toBe(
+    expect(sha256(file('data/category-overrides-r3.json'))).toBe(
       SEED_IMPORT_PINS.categoryOverridesSha256,
     );
     expect(sha256(file('../../docs/tasks/catalog/CV2-05a6-sam-equivalents.json'))).toBe(

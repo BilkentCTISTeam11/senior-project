@@ -251,6 +251,11 @@ export interface A09AdapterContext {
   categoryOverrides?: CategoryOverrides;
   /** K8: owner-approved SAM equivalents (CV2-05a6), hash-pinned B input. */
   samEquivalents?: SamEquivalents;
+  /**
+   * CV2-05f: the reviewed category corrections of the bulk additions (hash-pinned `BulkReviewedPins.categoryOverridesBulkSha256`), kept apart from the frozen K1 list so
+   * that the seed pins stay as they are. Every row must name a record of the additions bundle (a base or seed id is refused) and none may repeat a K1 row.
+   */
+  bulkCategoryOverrides?: CategoryOverrides;
   /** CV2-05f: reviewed display names of bulk additions (hash-pinned); each id must be a record of the additions bundle, the name must carry no brand token. */
   publicNameOverrides?: PublicNameOverrides;
   /** CV2-05a7b: the supplement bundle replacing the 15 allowlisted records (parsed on its own). */
@@ -399,10 +404,16 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     for (const row of evidence.records) retired.set(idOf(row.source, row.modelId), row.values);
   }
   const verification = ctx.verification ?? new Map();
-  const overrides = ctx.categoryOverrides?.bySourceId ?? new Map();
+  const overrides = new Map(ctx.categoryOverrides?.bySourceId ?? []);
   const sourceIds = new Set(parsed.records.map((r) => r.sourceId));
   for (const sourceId of overrides.keys())
     if (!sourceIds.has(sourceId)) throw new Error('category_override_unknown');
+  for (const [sourceId, row] of ctx.bulkCategoryOverrides?.bySourceId ?? []) {
+    if (!sourceIds.has(sourceId)) throw new Error('category_override_unknown');
+    if (!bulkSourceIds.has(sourceId)) throw new Error('category_override_bulk_not_bulk');
+    if (overrides.has(sourceId)) throw new Error('category_override_duplicate');
+    overrides.set(sourceId, row);
+  }
   const nameOverrides = ctx.publicNameOverrides?.bySourceId ?? new Map();
   for (const [sourceId, { publicName }] of nameOverrides) {
     if (!sourceIds.has(sourceId)) throw new Error('public_name_override_unknown');

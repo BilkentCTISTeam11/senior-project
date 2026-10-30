@@ -1342,13 +1342,15 @@ RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'm
 
 
 def production_families_sha(base_dir):
-    """sha256 of A's pinned `abo_families` file: the `abo_families` pin of the base INPUTS named by the first control (`control-v1/control.json`); None when it cannot be read."""
+    """sha256 of A's pinned `abo_families` file: the `abo_families` pin of the base INPUTS named by the FIRST control (`control-v1/control.json`, read on purpose: the base INPUTS and
+    the original families never change, whichever later control is active). Fails loudly (`production_families_pin_unreadable`) when the control, the INPUTS or the pin cannot be read:
+    a silent None would switch the strict override check off."""
     try:
         control = strict(base.read(safe(base_dir) / 'control-v1/control.json'))
         pin = control['inputs']['baseInputs']
         return next(p['sha256'] for p in strict(base.read(pin['path'], pin['sha256']))['artifacts'] if p.get('kind') == 'abo_families')
-    except (OSError, ValueError, KeyError, StopIteration):
-        return None
+    except (OSError, ValueError, KeyError, StopIteration, TypeError) as error:
+        raise ValueError('production_families_pin_unreadable') from error
 
 
 def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json', rederive=False, families_path=None, families_sha=None, families_target='abo-families-amended.json'):
@@ -1384,7 +1386,8 @@ def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, sou
     detached = {r['id'] for r in out if r.get('familyMapped')}
     families_info = None
     original = strict(base.read(families_path, base.pin_required(families_sha))) if families_path is not None and families_sha is not None else None
-    if original is not None and families_sha == production_families_sha(base_dir):
+    strict_mode = original is not None and families_sha == production_families_sha(base_dir)
+    if strict_mode:
         # The real run (the families input IS A's pinned file): every item override must name an id of that file. `amend_families` and `derive_rows` stay lenient (shared rules
         # file, test and pilot runs); here a typo or a stale id would silently drop a reviewed decision.
         in_file = {m for members in original.values() for m in members}
@@ -1402,7 +1405,7 @@ def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, sou
     if not ((control / roles_target).exists() and base.read(control / roles_target) == roles_raw):      # a later round with an unchanged widening reuses the file
         base.new_file(control / roles_target, roles_raw)
     return dict(rows=len(out), changed=sum(changed.values()), table=dict(sorted(changed.items())), byRule=dict(sorted(by_rule.items())), mountOverrides=dict(sorted(mount_changed.items())), target=target, sha256=digest(raw),
-                widenedRoles=dict(file=roles_target, sha256=digest(roles_raw)), families=families_info,
+                widenedRoles=dict(file=roles_target, sha256=digest(roles_raw)), families=families_info, strict=strict_mode,
                 shardsTouched=len({r['shard'] for r in out if r['categoryRule']}), shards=len({r['shard'] for r in out}))
 
 

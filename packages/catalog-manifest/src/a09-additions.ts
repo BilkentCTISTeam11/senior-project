@@ -51,6 +51,11 @@ export interface BulkReviewedPins {
    * must not carry a `bulk_families` input; set: the bundle's `bulk_families` input and the gate's `--families` file are this file.
    */
   familiesSha256?: string | null;
+  /**
+   * CV2-05f: sha256 of `category-overrides-bulk-r1.json`, the reviewed category corrections of the additions bundle (a separate list: the frozen K1 list and the seed pins are not
+   * touched). Set: the dry run needs `--category-overrides-bulk` with exactly this file and applies it to additions records only.
+   */
+  categoryOverridesBulkSha256?: string | null;
   /** CV2-05f: sha256 of `public-name-overrides.json` (reviewed display names); absent or null: no overrides and the CLI refuses the flag. */
   publicNameOverridesSha256?: string | null;
 }
@@ -72,6 +77,7 @@ export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
   selectionR4FamiliesSha256: null,
   familiesSha256: 'bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c',
   publicNameOverridesSha256: '6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115',
+  categoryOverridesBulkSha256: '08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c',
 });
 
 /** Additions bundle plus the pinned side file; `pins` defaults to `BULK_REVIEWED_PINS`. */
@@ -352,6 +358,7 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
       hash(pins.selectionR4FamiliesSha256) &&
       hash(pins.familiesSha256 ?? null) &&
       hash(pins.publicNameOverridesSha256 ?? null) &&
+      hash(pins.categoryOverridesBulkSha256 ?? null) &&
       (set === first.length || (pins.familiesSha256 ?? null) === null) &&
       (pins.candidateCount === null ||
         (Number.isSafeInteger(pins.candidateCount) && pins.candidateCount > 0)) &&

@@ -114,6 +114,8 @@ export interface BulkRecordOptions {
   policySha256?: string;
   /** Replaces the family key (raw A key). */
   familyKey?: string;
+  /** A's category leaf when it differs from the mapped one (reviewed corrections); default `sehpa`. */
+  categorySlug?: string;
   /** glTF extent [x, y, z] when the id is not one of `BULK_ABO_ROWS` (scale tests). */
   ext?: [number, number, number];
 }
@@ -149,7 +151,7 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
     reasons: accepted ? ['gates_passed_with_flags'] : (options.reasons ?? ['scale_outlier']),
     flags,
     selectedSeed: false,
-    categorySlug: 'sehpa',
+    categorySlug: options.categorySlug ?? 'sehpa',
     mount: 'floor',
     role: 'object',
     originPolicy: 'editor_bbox_bottom_center',

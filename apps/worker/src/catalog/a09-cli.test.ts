@@ -763,16 +763,24 @@ describe('CV2-05a7b supplement through the CLI', () => {
 describe('CV2-05f1b bulk additions through the CLI', () => {
   const ADDITIONS = `${ALIASES.catalog}/cv2-05f-20261028/additions-v1`;
   const SIBLINGS = `${ALIASES.catalog}/cv2-05f-20261028/control-v1/sibling_of_seeded.json`;
-  const bulkOwn = (familyKey = 'sehpa|synthetic coffee table') =>
+  const bulkOwn = (familyKey = 'sehpa|synthetic coffee table', categorySlug?: string) =>
     // B000000002 is the one ABO model of B's synthetic identity inputs that the base bundle lacks.
-    bulkRecord('B000000002', { ext: [0.9, 0.45, 0.6], familyKey });
+    bulkRecord('B000000002', {
+      ext: [0.9, 0.45, 0.6],
+      familyKey,
+      ...(categorySlug ? { categorySlug } : {}),
+    });
   /** Base fixture + one bulk record written under its own directory, with merged facts (K5). */
   async function bulkTree(
-    opts: { familyKey?: string; extraInputs?: A09Record['sourceArtifacts'] } = {},
+    opts: {
+      familyKey?: string;
+      categorySlug?: string;
+      extraInputs?: A09Record['sourceArtifacts'];
+    } = {},
   ) {
     const tree = await fixture();
     const { root } = tree;
-    const additions = [bulkOwn(opts.familyKey)];
+    const additions = [bulkOwn(opts.familyKey, opts.categorySlug)];
     const siblings = siblingBytes([]);
     const bundle = additionsBundle(additions, siblings, opts.extraInputs);
     for (const ref of a09ExpectedRefs(additions).values())
@@ -1100,6 +1108,80 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
         }),
       ),
     ).rejects.toThrow('families_amendment_touches_base');
+  });
+  it('reviews bulk category corrections through a list of its own, pinned apart from the K1 list', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const listBytes = (ids: string[]) =>
+      Buffer.from(
+        JSON.stringify({
+          schemaVersion: 1,
+          revision: 'bulk-synthetic',
+          overrides: ids.map((sourceId) => ({
+            sourceId,
+            categorySlug: 'kanepe',
+            winner: 'a',
+            reason: 'test: owner-reviewed correction',
+          })),
+        }),
+      );
+    const own = listBytes(['abo-B000000002']);
+    const t = await bulkTree({ categorySlug: 'kanepe' });
+    const { root, additionsBundle: bundle } = t;
+    await put(root, 'control/overrides-bulk.json', own);
+    const flags = (bytes: Buffer, file = 'control/overrides-bulk.json') => [
+      '--category-overrides-bulk',
+      file,
+      '--category-overrides-bulk-sha256',
+      sha256(bytes),
+    ];
+    let run = 0;
+    const args = async (extra: string[]) => {
+      const out = `bulk${run++}`;
+      await mkdir(join(root, out));
+      return dryRunArgs(root, t.bundle, out, { ...SEL, extra: [...t.additionsArgs, ...extra] });
+    };
+    const reportOf = async (n: number) =>
+      JSON.parse(await readFile(join(root, `bulk${n}/report.json`), 'utf8'));
+    const gateOf = async (id: string, n: number) => {
+      const report = await reportOf(n);
+      return report.gate.records.find((r: { id: string }) => r.id === id);
+    };
+    // with the pinned list: admitted in its corrected category, the seed is untouched
+    const pins = pinsFor(bundle, 1, siblingBytes([]), { categoryOverridesBulkSha256: sha256(own) });
+    expect(await runBulkDry(await args(flags(own)), root, pins)).toBe(0);
+    expect(await gateOf('abo:B000000002', 0)).toMatchObject({ admitted: true, reasons: [] });
+    // no pin and no list: the correction is unreviewed, the record is blocked, the seed is still admissible
+    const noPin = pinsFor(bundle, 1, siblingBytes([]));
+    expect(await runBulkDry(await args([]), root, noPin)).toBe(0);
+    const blocked = await gateOf('abo:B000000002', 1);
+    expect(blocked.admitted).toBe(false);
+    const report = await reportOf(1);
+    expect(
+      report.adapter.records.find((r: { id: string }) => r.id === 'abo:B000000002').blockers,
+    ).toContain('category_override_unreviewed');
+    // pinned but not given, wrong sha, given without a pin
+    await expect(runBulkDry(await args([]), root, pins)).rejects.toThrow(
+      'category_overrides_bulk_missing',
+    );
+    await expect(
+      runBulkDry(
+        await args(flags(listBytes(['abo-B000000009']), 'control/overrides-bulk.json')),
+        root,
+        pins,
+      ),
+    ).rejects.toThrow('category_overrides_bulk_pin_mismatch');
+    await expect(runBulkDry(await args(flags(own)), root, noPin)).rejects.toThrow(
+      'category_overrides_bulk_pin_mismatch',
+    );
+    // a row that names a base (seed) record is refused although its list is the pinned one
+    const bad = listBytes(['abo-B000000002', 'abo-B000000001']);
+    await put(root, 'control/overrides-bulk-bad.json', bad);
+    const badPins = pinsFor(bundle, 1, siblingBytes([]), {
+      categoryOverridesBulkSha256: sha256(bad),
+    });
+    await expect(
+      runBulkDry(await args(flags(bad, 'control/overrides-bulk-bad.json')), root, badPins),
+    ).rejects.toThrow('category_override_bulk_not_bulk');
   });
   it('requires --profile bulk-abo-1 with --additions and forbids it without', async () => {
     const t = await bulkTree();

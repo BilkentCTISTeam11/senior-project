@@ -723,9 +723,20 @@ class Flow(FlowBase):
                 runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), families_path=inputs['families']['path'], families_sha=inputs['families']['sha256'])
         finally:
             runner.production_families_sha = real_pin
-        self.assertNotEqual(runner.production_families_sha(self.w.base), inputs['families']['sha256'])      # synthetic world: A's pin is a fake sha, so the run is lenient
+        # the real function reads A's pin from the first control's base INPUTS (here the fixture's fake 'aaaa...' pin), so the synthetic run is lenient; a broken control is loud
+        self.assertEqual(runner.production_families_sha(self.w.base), 'a' * 64)
+        self.assertNotEqual(runner.production_families_sha(self.w.base), inputs['families']['sha256'])
+        control_json = self.w.base / 'control-v1/control.json'
+        kept = control_json.read_bytes()
+        control_json.write_bytes(b'{}')
+        try:
+            with self.assertRaisesRegex(ValueError, 'production_families_pin_unreadable'):
+                runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), families_path=inputs['families']['path'], families_sha=inputs['families']['sha256'])
+        finally:
+            control_json.write_bytes(kept)
         out = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), families_path=inputs['families']['path'], families_sha=inputs['families']['sha256'])
         self.assertEqual(out['families']['detached'], ['B0000000A5'])
+        self.assertIs(out['strict'], False)      # the synthetic families sha is not A's production pin
         original_raw = Path(inputs['families']['path']).read_bytes()
         original = json.loads(original_raw)
         amended_raw = (self.w.base / 'control-v1/abo-families-amended.json').read_bytes()

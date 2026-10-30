@@ -13,6 +13,7 @@ import {
   A09_REVIEW_REASONS,
   adaptA09Final,
   anchorRows,
+  A09_REVIEWED_PINS,
   assertBulkPinShape,
   assertBulkPinsSet,
   assertFamilyAmendment,
@@ -28,6 +29,7 @@ import {
   evaluateGate,
   hasBrandToken,
   GATE_PROFILES,
+  loadCategoryOverrides,
   loadPublicNameOverrides,
   loadSelectionR4Bulk,
   loadSelectionR4Families,
@@ -1117,6 +1119,100 @@ describe('CV2-05f reviewed family detachment and public-name override', () => {
     expect(() => run(overrideFor(target.sourceId, 'Rivet Test Sofa'))).toThrow(
       'public_name_override_branded',
     );
+  });
+});
+
+describe('CV2-05f bulk category corrections are a list of their own', () => {
+  const corrected = () =>
+    goldenRecords().map((r) => (r.modelId === 'B0000000A1' ? { ...r, categorySlug: 'kanepe' } : r));
+  const bulkList = (rows: { sourceId: string; categorySlug: string }[]) => {
+    const bytes = Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        revision: 'bulk-test',
+        overrides: rows.map((r) => ({
+          ...r,
+          winner: 'a',
+          reason: 'test: owner-reviewed correction',
+        })),
+      }),
+    );
+    return loadCategoryOverrides(bytes, sha256(bytes));
+  };
+  const a1 = { sourceId: 'abo-B0000000A1', categorySlug: 'kanepe' };
+  const blockersOf = (result: ReturnType<typeof runBulk>, id: string) =>
+    (result.report.records as { id: string; blockers: string[] }[]).find((r) => r.id === id)!
+      .blockers;
+  it('a bulk run without the list blocks the corrected record, with the list it passes (base records untouched)', () => {
+    const without = runBulk({ additions: corrected() });
+    expect(blockersOf(without, 'abo:B0000000A1')).toContain('category_override_unreviewed');
+    expect(without.reasons('abo:B0000000A1')).not.toEqual([]);
+    const withList = runBulk({
+      additions: corrected(),
+      overrides: { bulkCategoryOverrides: bulkList([a1]) },
+    });
+    expect(blockersOf(withList, 'abo:B0000000A1')).not.toContain('category_override_unreviewed');
+    expect(withList.reasons('abo:B0000000A1')).toEqual([]);
+    expect(record(withList.manifests, 'abo:B0000000A1').categorySlug).toBe('kanepe');
+    expect(withList.gate.seedAdmissible).toBe(runBulk().gate.seedAdmissible); // base and seed records are governed by the K1 list alone
+  });
+  it('a seed-only run (no additions) needs and accepts no bulk list', () => {
+    const s = scenario(standardRecords());
+    expect(() => adaptA09Final(s.bundle, s.ctx)).not.toThrow();
+    expect(() =>
+      adaptA09Final(s.bundle, { ...s.ctx, bulkCategoryOverrides: bulkList([a1]) }),
+    ).toThrow('category_override_unknown');
+  });
+  it('a bulk row that names a base record, repeats a K1 row or an unknown id is refused', () => {
+    const base = bulkScenario().base.find((r) => r.source === 'abo')!;
+    const run =
+      (rows: { sourceId: string; categorySlug: string }[], k1?: ReturnType<typeof bulkList>) =>
+      () =>
+        runBulk({
+          additions: corrected(),
+          overrides: {
+            bulkCategoryOverrides: bulkList(rows),
+            ...(k1 ? { categoryOverrides: k1 } : {}),
+          },
+        });
+    expect(run([a1, { sourceId: base.sourceId, categorySlug: 'kanepe' }])).toThrow(
+      'category_override_bulk_not_bulk',
+    );
+    expect(run([a1, { sourceId: 'abo-B999999999', categorySlug: 'kanepe' }])).toThrow(
+      'category_override_unknown',
+    );
+    expect(run([a1], bulkList([a1]))).toThrow('category_override_duplicate');
+  });
+  it('the committed bulk list holds exactly the 545 candidate corrections, none of them a K1 row or a seeded id', () => {
+    const file = (name: string) => readFileSync(new URL(`../data/${name}`, import.meta.url));
+    const bytes = file('category-overrides-bulk-r1.json');
+    expect(sha256(bytes)).toBe(BULK_REVIEWED_PINS.categoryOverridesBulkSha256);
+    const bulk = loadCategoryOverrides(bytes, sha256(bytes));
+    const k1 = loadCategoryOverrides(
+      file('category-overrides-r3.json'),
+      A09_REVIEWED_PINS.categoryOverridesSha256,
+    );
+    expect(bulk.bySourceId.size).toBe(545);
+    for (const [id, row] of bulk.bySourceId) {
+      expect(id).toMatch(/^abo-[A-Za-z0-9]{10}$/);
+      expect(k1.bySourceId.has(id)).toBe(false);
+      expect(row.winner).toBe('a');
+      expect(row.categorySlug in ROLES && ROLES[row.categorySlug]!.role === 'object').toBe(true);
+    }
+    const selected = new Set(
+      (
+        JSON.parse(file('selection-r3.json').toString()) as {
+          records: { source: string; modelId: string }[];
+        }
+      ).records
+        .filter((r) => r.source === 'abo')
+        .map((r) => `abo-${r.modelId}`),
+    );
+    for (const id of bulk.bySourceId.keys()) expect(selected.has(id)).toBe(false);
+    expect(BULK_REVIEWED_PINS.categoryOverridesBulkSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(A09_REVIEWED_PINS.categoryOverridesSha256).toBe(
+      '7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba',
+    ); // the K1 pin (and the seed-import pin) is unchanged
   });
 });
 

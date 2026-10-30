@@ -128,8 +128,7 @@ export const A09_REVIEWED_PINS: Readonly<A09ReviewedPins> = Object.freeze({
     expectedCounts: Object.freeze({ abo: 212, 'renoda-fixture': 27, 'renoda-sam3d': 28 }),
     total: 267,
   }),
-  // CV2-05f round 3 (2026-10-30): `category-overrides-r4.json` = the 30 frozen r3 K1 rows plus the 545 bulk category corrections (owner-reviewed rules, candidates-v3); r3 file sha 7729cfe7...
-  categoryOverridesSha256: '4ecbcdd67d506c13e90d00a13f013af2b9bc3fbaab20426b61d1b7c69a5f14e9',
+  categoryOverridesSha256: '7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba',
   samEquivalentsSha256: 'bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2',
 });
 

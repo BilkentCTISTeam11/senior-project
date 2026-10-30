@@ -1,6 +1,0 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { stableJson, sha256 } from '/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-catalog-v2/d72562cc-63ca-467d-8e5e-ff5ca80a7f45/scratchpad/wt-05f/packages/catalog-manifest/dist/index.js';
-const d = JSON.parse(readFileSync('/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-catalog-v2/d72562cc-63ca-467d-8e5e-ff5ca80a7f45/scratchpad/srv/overrides-r4-input.json', 'utf8'));
-const out = stableJson(d);
-writeFileSync('/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-catalog-v2/d72562cc-63ca-467d-8e5e-ff5ca80a7f45/scratchpad/wt-05f/packages/catalog-manifest/data/category-overrides-r4.json', out);
-console.log(sha256(Buffer.from(out)), out.length, d.overrides.length);
