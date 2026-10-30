@@ -7,7 +7,8 @@ import { useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
-import { deriveLevel } from './levels';
+import { deriveLevel, type LevelState } from './levels';
+import type { CaptureMeta, CaptureRoomInput } from './types';
 import { deriveRoomStructure } from './structures';
 import { roomPlanBaseKey } from '@keyif/scene-schema';
 
@@ -40,6 +41,34 @@ export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consen
   if (error.code === 'CAPTURE_CONSENT_OUTDATED') return 'outdated';
   return null;
 }
+export interface CapturePayloadState {
+  input: CaptureRoomInput;
+  meta: CaptureMeta | null;
+  level: LevelState | null;
+  typeConfirmed?: readonly boolean[];
+  structureOptOut?: readonly boolean[];
+  saveColors: boolean;
+}
+/**
+ * The capture body the single-room review saves (P3-2 §4.1): structures, ceiling areas and the raised area derived
+ * from the review state; converted objects removed; colours only when kept. With a fresh state (no corrections, the
+ * level candidate off by default) it is the "user changed nothing" payload a home-capture room is saved with. A
+ * blocked raised-area candidate is dropped (never sent).
+ */
+export function buildCapturePayload(state: CapturePayloadState, level = deriveLevel(state.input, state.meta, state.level)) {
+  const derived = deriveRoomStructure(state.input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.savedArea);
+  const convertedIds = [...derived.convertedIds, ...level.convertedIds];
+  const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
+  const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
+  const payload: CaptureRoomInput = {
+    ...payloadInput,
+    capturedObjects: remaining,
+    ...(derived.structures.length ? { structures: derived.structures } : {}),
+    ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
+    ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
+  };
+  return { payload, convertedIds };
+}
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();
   if (!state.input || state.saving || state.colorStripPending) return null;
@@ -51,16 +80,9 @@ export async function saveCapture(): Promise<string | null> {
   try {
     let roomId = state.roomId;
     if (!roomId) {
-      const derived = deriveRoomStructure(state.input, state.meta, state.typeConfirmed, state.structureOptOut, level.savedArea);
-      const convertedIds = [...derived.convertedIds, ...level.convertedIds];
-      const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
-      const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
+      const { payload, convertedIds } = buildCapturePayload({ ...state, input: state.input }, level);
       const room = await createCaptureRoom({
-        ...payloadInput,
-        capturedObjects: remaining,
-        ...(derived.structures.length ? { structures: derived.structures } : {}),
-        ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
-        ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
+        ...payload,
         name: state.name.trim(),
         ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       });

@@ -127,6 +127,8 @@ export interface CapturedObjectMeta extends ManualMarkMeta {
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
   openings: (ManualMarkMeta & { confidence?: Confidence })[];
+  /** P3-2 §4.2: local = rotateY(p, rotation) − (minX, minZ); floorY is the raw floor height. Memory only. */
+  frame?: { rotation: number; minX: number; minZ: number; floorY: number };
 }
 export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
   floorPolygon: Vec2[];

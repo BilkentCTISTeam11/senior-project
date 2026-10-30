@@ -907,6 +907,149 @@
     }
   },
   "capture": {
+    "home": {
+      "start": "Evi tara",
+      "startHint": "Birden çok odayı ve katı tek taramada kaydeder.",
+      "introTitle": "Evini oda oda tara",
+      "intro": "Her odayı ayrı tara. Oda bitince 'Odayı bitir'e, sonra 'Sonraki oda'ya dokun. Merdiveni ayrı bir oda olarak da tarayabilirsin.",
+      "nameLabel": "Ev adı",
+      "defaultName": "Evim",
+      "begin": "Taramayı başlat",
+      "cancel": "Vazgeç",
+      "resuming": "Yarım kalan ev taraması kaydediliyor",
+      "roomNumbered": "Oda {{n}}",
+      "chips": {
+        "living": "Salon",
+        "kitchen": "Mutfak",
+        "dining": "Yemek odası",
+        "bedroom": "Yatak odası",
+        "kids": "Çocuk odası",
+        "study": "Çalışma odası",
+        "bathroom": "Banyo",
+        "wc": "WC",
+        "laundry": "Çamaşır odası",
+        "corridor": "Koridor / Hol",
+        "stairs": "Merdiven",
+        "balcony": "Balkon",
+        "storage": "Depo",
+        "other": "Diğer"
+      },
+      "levels": {
+        "ground": "Zemin kat",
+        "above": "{{n}}. kat",
+        "basement": "Bodrum kat",
+        "basementN": "{{n}}. bodrum kat"
+      },
+      "native": {
+        "finishHome": "Evi bitir",
+        "finishRoom": "Odayı bitir",
+        "nextRoom": "Sonraki oda",
+        "changeFloor": "Kat değiştir",
+        "changeFloorHint": "Merdiveni yavaşça çık ya da in, telefonu önünde tut. Merdiveni oda olarak taramak için 'Merdiven'i seç.",
+        "floorUp": "Bir kat yukarı",
+        "floorDown": "Bir kat aşağı",
+        "cancel": "Vazgeç",
+        "removeLastRoom": "Son odayı sil",
+        "scanning": "Oda {{n}} taranıyor",
+        "processing": "Oda işleniyor…",
+        "roomSaved": "{{name}} kaydedildi · {{n}} oda · {{k}} kat",
+        "roomNumbered": "Oda {{n}}",
+        "roomLost": "Bu oda kaydedilemedi ({{reason}}). Sonraki odaya geçebilir ya da evi bitirebilirsin.",
+        "roomRemoved": "Son oda silindi · {{n}} oda",
+        "removeFailed": "Oda silinemedi; kaydedilmeye devam edecek.",
+        "storyHintUp": "Sonraki oda bir üst katta",
+        "storyHintDown": "Sonraki oda bir alt katta",
+        "finishing": "Ev tamamlanıyor…",
+        "warningRooms": "20 odayı geçtin; telefon zorlanabilir.",
+        "warningThermal": "Telefon ısınıyor. Bu odadan sonra kısa bir mola ver.",
+        "errors": {
+          "SCENE_TOO_LARGE": "oda çok büyük, iki parçada tara",
+          "TRACKING_LOST": "konum takibi kayboldu",
+          "INTERRUPTED": "tarama kesildi",
+          "BUILD_FAILED": "oda işlenemedi",
+          "STORAGE_FAILED": "telefona kaydedilemedi",
+          "TOO_MANY_ROOMS": "oda sınırına ulaşıldı"
+        }
+      },
+      "errors": {
+        "BUSY": "Başka bir tarama sürüyor. Bitince yeniden dene.",
+        "CAMERA_DENIED": "Kamera izni gerekli. Ayarlar'dan izin ver.",
+        "INTERRUPTED": "Tarama başlamadan kesildi.",
+        "STORAGE_FAILED": "Tarama telefona kaydedilemedi.",
+        "UNSUPPORTED": "Bu cihaz ev taramasını desteklemiyor.",
+        "generic": "Ev taraması başlatılamadı."
+      },
+      "review": {
+        "title": "Ev taraması",
+        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
+        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
+        "state": {
+          "saved": "Kaydedildi",
+          "pending": "Kaydediliyor…",
+          "failed": "Kaydedilemedi"
+        },
+        "retry": "Tekrar dene",
+        "dismiss": "Listeden kaldır",
+        "dismissConfirm": "{{name}} listeden kaldırılsın mı? Bu oda kaydedilmeyecek ve taraması telefondan silinecek.",
+        "dismissed": "{{name}} listeden kaldırıldı",
+        "badges": {
+          "unplaced": "Yerleşim bulunamadı",
+          "story": "Kat belirsiz",
+          "duplicate": "Olası tekrar",
+          "estimated": "Yerleşim tahmini"
+        },
+        "badgeHints": {
+          "unplaced": "Planda yeri bulunamadı; oda kaydedildi.",
+          "estimated": "Konumu yaklaşık; kontrol et.",
+          "duplicate": "Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.",
+          "story": "Kat belirsiz; Düzenle'den doğru katı seç."
+        },
+        "doorLinks_one": "{{count}} kapı bağlantısı bulundu",
+        "doorLinks_other": "{{count}} kapı bağlantısı bulundu",
+        "done": "Bitti",
+        "pendingGroup": "Telefonda bekleyen odalar",
+        "waitingNote": "Bekleyen odalar uygulama açıkken gönderilmeye devam eder; en fazla 14 gün telefonda kalır.",
+        "locked": "Düzenleme, tarama bitip yerleşim kaydedilince açılır.",
+        "edit": "Düzenle",
+        "editRoom": "Düzenle: {{name}}",
+        "renameLabel": "Oda adı",
+        "chipLabel": "Oda türü",
+        "levelLabel": "Kat",
+        "save": "Kaydet",
+        "cancel": "Vazgeç",
+        "delete": "Odayı sil",
+        "deleteConfirm": "{{name}} silinsin mi? Bu geri alınamaz.",
+        "saved": "{{name}} kaydedildi",
+        "deleted": "{{name}} silindi",
+        "levelRename": "Katı yeniden adlandır",
+        "levelNameLabel": "Kat adı",
+        "area": "{{area}} m²",
+        "failedHint": "Odayı iki parçada tara.",
+        "conflictHint": "Bu tarama başka bir hesaba ait görünüyor; tekrar denenemez.",
+        "paused": {
+          "quota": "Planının oda sınırı doldu; kalan odalar telefonda bekliyor.",
+          "limit": "Bu ev oda (200) ya da kat (20) sınırına ulaştı; kalan odalar telefonda bekliyor. Bu evden oda silip 'Tekrar dene'ye dokunabilirsin.",
+          "consent": "Oda taraması izni gerekli; kalan odalar telefonda bekliyor.",
+          "outdated": "Oda taraması izninin güncellenmesi gerekiyor; kalan odalar telefonda bekliyor.",
+          "capture": "Planın oda taramasını içermiyor; kalan odalar telefonda bekliyor."
+        },
+        "upgrade": "Planını yükselt",
+        "consentContinue": "İzin ver ve devam et",
+        "details": "Ayrıntılar",
+        "retrying": "Bağlantı bekleniyor; odalar bağlantı gelince gönderilecek.",
+        "localError": "Tarama telefonda okunamadı ya da işlenemedi. Tekrar deneyebilirsin.",
+        "layoutError": "Odalar kaydedildi ama evin yerleşimi kaydedilemedi. Tekrar deneyebilirsin.",
+        "layoutLimit": "Evin yerleşimi kaydedilemedi: ev sınırına ulaşıldı (en çok 20 kat ve 600 bağlantı). Oda silip tekrar deneyebilirsin.",
+        "drained": "Tüm odalar kaydedildi",
+        "drainedFailed_one": "{{count}} oda kaydedilemedi",
+        "drainedFailed_other": "{{count}} oda kaydedilemedi",
+        "missing": "Bu ev taraması artık bu telefonda yok.",
+        "summaryRooms_one": "{{count}} oda",
+        "summaryRooms_other": "{{count}} oda",
+        "summaryLevels_one": "{{count}} kat",
+        "summaryLevels_other": "{{count}} kat"
+      }
+    },
     "objects": {
       "title": "Eşyalar ve sabit elemanlar",
       "row": "{{name}} · {{size}}",
@@ -975,7 +1118,7 @@
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
     "premium": "Premium ile kullanılabilir",
-    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin.",
+    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin. Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir.",
     "accept": "Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.",
     "start": "Taramayı başlat",
     "sample": "Örnek tarama kullan",
@@ -1003,7 +1146,7 @@
     "consentGiven": "{{date}} tarihinde verildi",
     "consentNeedsConfirmation": "Bir sonraki taramada yeniden onaylaman gerekiyor",
     "withdraw": "Geri çek",
-    "withdrawConfirm": "Oda tarama iznini geri çekmek istiyor musun? Mevcut odaların korunur. Sonraki taramadan önce tekrar izin isteriz.",
+    "withdrawConfirm": "Oda tarama iznini geri çekmek istiyor musun? Mevcut odaların korunur. Sonraki taramadan önce tekrar izin isteriz. Telefonda bekleyen ev taraması odaları silinir.",
     "warnings": {
       "MULTIPLE_FLOORS": "{{count}} zemin bulundu. En büyük zemin kullanıldı.",
       "UNEVEN_FLOOR": "Zeminde {{differenceCm}} cm yükseklik farkı var. Bu oda tek bir düz zemin kullanır.",
@@ -1133,7 +1276,8 @@
       }
     },
     "consentChanges": {
-      "v3": "Artık duvarların, zeminin, tavanın ve eşyaların ortalama renkleri de gönderiliyor. Metin ayrıca eşya türlerinin (kendi işaretlediğin eşyalar dahil) gönderildiğini açıkça belirtiyor."
+      "v3": "Artık duvarların, zeminin, tavanın ve eşyaların ortalama renkleri de gönderiliyor. Metin ayrıca eşya türlerinin (kendi işaretlediğin eşyalar dahil) gönderildiğini açıkça belirtiyor.",
+      "v4": "Bir evi birden çok odayla taradığında, oda geometrisi Renoda'ya gönderilene kadar bu telefonda en fazla 14 gün bekleyebilir; bu izni geri çektiğinde veya taramayı sildiğinde bekleyen veriler silinir."
     },
     "colors": {
       "title": "Renkler",

@@ -1,0 +1,128 @@
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+import i18n from '../i18n';
+import {
+  addHomeCaptureListener,
+  deleteAllHomeCaptures,
+  homeCaptureLabels,
+  isHomeCaptureAvailable,
+  newSessionId,
+  readHomeCaptureJSON,
+  startHomeCapture,
+  writeHomeCaptureLedger,
+} from '../capture/homeCapture';
+
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+
+const fullModule = () => ({
+  startHomeCapture: jest.fn().mockResolvedValue({ sessionId: 's', rooms: 2, endReason: 'finished' }),
+  listHomeCaptures: jest.fn().mockResolvedValue([]),
+  readHomeCaptureFile: jest.fn(),
+  writeHomeCaptureLedger: jest.fn().mockResolvedValue(undefined),
+  markHomeCaptureUploaded: jest.fn(),
+  deleteHomeCapture: jest.fn(),
+  deleteAllHomeCaptures: jest.fn().mockResolvedValue(undefined),
+  addListener: jest.fn((_event: string, _listener: unknown) => ({ remove: jest.fn() })),
+});
+
+beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.requireMock('../capabilities').capabilityClass = 'A';
+  (requireOptionalNativeModule as jest.Mock).mockReset();
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('availability (§2.1, D4)', () => {
+  it('needs iOS class A and every bridge function', () => {
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(fullModule());
+    expect(isHomeCaptureAvailable()).toBe(true);
+    const { startHomeCapture: _missing, ...old } = fullModule();
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(old);
+    expect(isHomeCaptureAvailable()).toBe(false);
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(null);
+    expect(isHomeCaptureAvailable()).toBe(false);
+  });
+  it.each(['android', 'web'] as const)('hides the entry on %s without looking up the module', (os) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    expect(isHomeCaptureAvailable()).toBe(false);
+    expect(requireOptionalNativeModule).not.toHaveBeenCalled();
+  });
+  it('hides the entry without LiDAR (class B)', () => {
+    jest.requireMock('../capabilities').capabilityClass = 'B';
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(fullModule());
+    expect(isHomeCaptureAvailable()).toBe(false);
+  });
+  it('is behind EXPO_PUBLIC_HOME_CAPTURE outside dev builds', () => {
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(fullModule());
+    const dev = (globalThis as unknown as { __DEV__: boolean }).__DEV__;
+    const flag = process.env.EXPO_PUBLIC_HOME_CAPTURE;
+    try {
+      (globalThis as unknown as { __DEV__: boolean }).__DEV__ = false;
+      delete process.env.EXPO_PUBLIC_HOME_CAPTURE;
+      expect(isHomeCaptureAvailable()).toBe(false);
+      process.env.EXPO_PUBLIC_HOME_CAPTURE = '1';
+      expect(isHomeCaptureAvailable()).toBe(true);
+    } finally {
+      (globalThis as unknown as { __DEV__: boolean }).__DEV__ = dev;
+      if (flag === undefined) delete process.env.EXPO_PUBLIC_HOME_CAPTURE; else process.env.EXPO_PUBLIC_HOME_CAPTURE = flag;
+    }
+  });
+});
+
+it.each(['tr', 'en'])('passes %s labels with the native {placeholders} and every chip', async (language) => {
+  await i18n.changeLanguage(language);
+  const mod = fullModule();
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+  await startHomeCapture({ ownerKey: 'owner', sessionId: 'abc', homeName: 'Evim' });
+  const [labels, options] = mod.startHomeCapture.mock.calls[0]!;
+  expect(options).toEqual({ ownerKey: 'owner', sessionId: 'abc', homeName: 'Evim' });
+  expect(labels.roomSaved).toContain('{name}');
+  expect(labels.roomSaved).toContain('{n}');
+  expect(labels.roomSaved).toContain('{k}');
+  expect(labels.roomLost).toContain('{reason}');
+  expect(labels['chip.stairs']).toBe(i18n.t('capture.home.chips.stairs'));
+  expect(labels['chip.garden']).toBeUndefined();
+  expect(labels['error.SCENE_TOO_LARGE']).toBeTruthy();
+  expect(Object.values(homeCaptureLabels()).every((value) => !value.startsWith('capture.home'))).toBe(true);
+  await i18n.changeLanguage('en');
+});
+
+it('rejects UNSUPPORTED without the bridge', async () => {
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(null);
+  await expect(startHomeCapture({ ownerKey: 'o', sessionId: 's', homeName: 'h' })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+  await expect(deleteAllHomeCaptures('o')).resolves.toBeUndefined();
+  expect(addHomeCaptureListener(() => {})).toEqual(expect.any(Function));
+});
+
+it('parses files as objects and treats missing or corrupt files as null', async () => {
+  const mod = fullModule();
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+  mod.readHomeCaptureFile.mockResolvedValueOnce('{"version":1}').mockResolvedValueOnce(null).mockResolvedValueOnce('{oops').mockResolvedValueOnce('[1]');
+  await expect(readHomeCaptureJSON('o', 's', 'upload.json')).resolves.toEqual({ version: 1 });
+  await expect(readHomeCaptureJSON('o', 's', 'upload.json')).resolves.toBeNull();
+  await expect(readHomeCaptureJSON('o', 's', 'upload.json')).resolves.toBeNull();
+  await expect(readHomeCaptureJSON('o', 's', 'upload.json')).resolves.toBeNull();
+  await writeHomeCaptureLedger('o', 's', { a: 1 });
+  expect(mod.writeHomeCaptureLedger).toHaveBeenCalledWith('o', 's', '{"a":1}');
+  await deleteAllHomeCaptures('o', 99);
+  await deleteAllHomeCaptures('o');
+  expect(mod.deleteAllHomeCaptures.mock.calls).toEqual([['o', 99], ['o', null]]);
+});
+
+it('subscribes to both nudges and removes them', () => {
+  const mod = fullModule();
+  const remove = jest.fn();
+  mod.addListener.mockReturnValue({ remove });
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+  const stop = addHomeCaptureListener(() => {});
+  expect(mod.addListener.mock.calls.map(([event]) => event)).toEqual(['onHomeCaptureRoom', 'onHomeCaptureLayout']);
+  stop();
+  expect(remove).toHaveBeenCalledTimes(2);
+});
+
+it('makes canonical lowercase v4 session ids', () => {
+  const ids = new Set(Array.from({ length: 20 }, () => newSessionId()));
+  expect(ids.size).toBe(20);
+  for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});

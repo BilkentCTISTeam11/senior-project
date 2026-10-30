@@ -910,6 +910,149 @@
     }
   },
   "capture": {
+    "home": {
+      "start": "Scan a home",
+      "startHint": "Saves several rooms and floors in one scan.",
+      "introTitle": "Scan your home room by room",
+      "intro": "Scan each room on its own. When a room is done, tap 'Finish room', then 'Next room'. You can also scan the staircase as a room of its own.",
+      "nameLabel": "Home name",
+      "defaultName": "My home",
+      "begin": "Start scanning",
+      "cancel": "Cancel",
+      "resuming": "Saving an unfinished home scan",
+      "roomNumbered": "Room {{n}}",
+      "chips": {
+        "living": "Living room",
+        "kitchen": "Kitchen",
+        "dining": "Dining room",
+        "bedroom": "Bedroom",
+        "kids": "Kids' room",
+        "study": "Study",
+        "bathroom": "Bathroom",
+        "wc": "WC",
+        "laundry": "Laundry",
+        "corridor": "Corridor / Hall",
+        "stairs": "Stairs",
+        "balcony": "Balcony",
+        "storage": "Storage",
+        "other": "Other"
+      },
+      "levels": {
+        "ground": "Ground floor",
+        "above": "Floor {{n}}",
+        "basement": "Basement",
+        "basementN": "Basement {{n}}"
+      },
+      "native": {
+        "finishHome": "Finish home",
+        "finishRoom": "Finish room",
+        "nextRoom": "Next room",
+        "changeFloor": "Change floor",
+        "changeFloorHint": "Walk the stairs slowly with the phone in front of you. To scan the staircase as a room, choose 'Stairs'.",
+        "floorUp": "One floor up",
+        "floorDown": "One floor down",
+        "cancel": "Cancel",
+        "removeLastRoom": "Remove last room",
+        "scanning": "Scanning room {{n}}",
+        "processing": "Processing room…",
+        "roomSaved": "{{name}} saved · rooms: {{n}} · floors: {{k}}",
+        "roomNumbered": "Room {{n}}",
+        "roomLost": "This room could not be saved ({{reason}}). Go to the next room or finish the home.",
+        "roomRemoved": "Last room removed · rooms: {{n}}",
+        "removeFailed": "The room could not be removed; it will still be saved.",
+        "storyHintUp": "Next room is one floor up",
+        "storyHintDown": "Next room is one floor down",
+        "finishing": "Finishing the home…",
+        "warningRooms": "Over 20 rooms; the phone may struggle.",
+        "warningThermal": "The phone is getting warm. Take a short break after this room.",
+        "errors": {
+          "SCENE_TOO_LARGE": "the room is too big, scan it in two parts",
+          "TRACKING_LOST": "tracking was lost",
+          "INTERRUPTED": "the scan was interrupted",
+          "BUILD_FAILED": "the room could not be processed",
+          "STORAGE_FAILED": "it could not be stored on the phone",
+          "TOO_MANY_ROOMS": "the room limit was reached"
+        }
+      },
+      "errors": {
+        "BUSY": "Another scan is running. Try again when it ends.",
+        "CAMERA_DENIED": "Camera access is needed. Allow it in Settings.",
+        "INTERRUPTED": "The scan was interrupted before it started.",
+        "STORAGE_FAILED": "The scan could not be stored on the phone.",
+        "UNSUPPORTED": "This device does not support home scans.",
+        "generic": "The home scan could not start."
+      },
+      "review": {
+        "title": "Home scan",
+        "interrupted_one": "The scan stopped early; {{count}} room was saved. Resuming arrives in a later version.",
+        "interrupted_other": "The scan stopped early; {{count}} rooms were saved. Resuming arrives in a later version.",
+        "state": {
+          "saved": "Saved",
+          "pending": "Saving…",
+          "failed": "Not saved"
+        },
+        "retry": "Try again",
+        "dismiss": "Remove from list",
+        "dismissConfirm": "Remove {{name}} from the list? This room will not be saved and its scan is deleted from the phone.",
+        "dismissed": "{{name}} removed from the list",
+        "badges": {
+          "unplaced": "Placement not found",
+          "story": "Floor uncertain",
+          "duplicate": "Possible duplicate",
+          "estimated": "Estimated placement"
+        },
+        "badgeHints": {
+          "unplaced": "Its place on the plan was not found; the room is saved.",
+          "estimated": "Its position is approximate; please check it.",
+          "duplicate": "You may have scanned this room twice; you can delete the extra one.",
+          "story": "The floor is uncertain; choose the right floor under Edit."
+        },
+        "doorLinks_one": "{{count}} door link found",
+        "doorLinks_other": "{{count}} door links found",
+        "done": "Done",
+        "pendingGroup": "Rooms waiting on this phone",
+        "waitingNote": "Waiting rooms keep uploading while the app is open; they stay on the phone for up to 14 days.",
+        "locked": "Editing opens once the scan has ended and its layout is saved.",
+        "edit": "Edit",
+        "editRoom": "Edit: {{name}}",
+        "renameLabel": "Room name",
+        "chipLabel": "Room type",
+        "levelLabel": "Floor",
+        "save": "Save",
+        "cancel": "Cancel",
+        "delete": "Delete room",
+        "deleteConfirm": "Delete {{name}}? This cannot be undone.",
+        "saved": "{{name}} saved",
+        "deleted": "{{name}} deleted",
+        "levelRename": "Rename floor",
+        "levelNameLabel": "Floor name",
+        "area": "{{area}} m²",
+        "failedHint": "Scan the room in two parts.",
+        "conflictHint": "This scan seems to belong to another account; it cannot be retried.",
+        "paused": {
+          "quota": "Your plan's room limit is reached; the remaining rooms wait on this phone.",
+          "limit": "This home reached its room (200) or floor (20) limit; the remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
+          "consent": "Room scan consent is needed; the remaining rooms wait on this phone.",
+          "outdated": "Your room scan consent needs an update; the remaining rooms wait on this phone.",
+          "capture": "Your plan does not include room scanning; the remaining rooms wait on this phone."
+        },
+        "upgrade": "Upgrade your plan",
+        "consentContinue": "Give consent and continue",
+        "details": "Details",
+        "retrying": "Waiting for a connection; the rooms will be sent when it is back.",
+        "localError": "The scan could not be read or processed on the phone. You can try again.",
+        "layoutError": "The rooms are saved, but the home's layout could not be saved. You can try again.",
+        "layoutLimit": "The home's layout could not be saved: the home reached its limit (at most 20 floors and 600 links). You can delete rooms and try again.",
+        "drained": "All rooms saved",
+        "drainedFailed_one": "{{count}} room could not be saved",
+        "drainedFailed_other": "{{count}} rooms could not be saved",
+        "missing": "This home scan is no longer on this phone.",
+        "summaryRooms_one": "{{count}} room",
+        "summaryRooms_other": "{{count}} rooms",
+        "summaryLevels_one": "{{count}} floor",
+        "summaryLevels_other": "{{count}} floors"
+      }
+    },
     "objects": {
       "title": "Furniture and fittings",
       "row": "{{name}} · {{size}}",
@@ -978,7 +1121,7 @@
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
     "premium": "Available on Premium",
-    "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans.",
+    "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans. When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan.",
     "accept": "I consent to processing and saving my room scan (geometry, item types and colours).",
     "start": "Start scan",
     "sample": "Use sample scan",
@@ -1006,7 +1149,7 @@
     "consentGiven": "Given on {{date}}",
     "consentNeedsConfirmation": "Needs your confirmation on the next scan",
     "withdraw": "Withdraw",
-    "withdrawConfirm": "Withdraw room scan consent? Your existing rooms stay. We will ask for consent before your next scan.",
+    "withdrawConfirm": "Withdraw room scan consent? Your existing rooms stay. We will ask for consent before your next scan. Home-scan rooms waiting on this phone are deleted.",
     "warnings": {
       "MULTIPLE_FLOORS": "{{count}} floors were found. The largest floor was used.",
       "UNEVEN_FLOOR": "The floor varies by {{differenceCm}} cm. This room uses a single flat floor.",
@@ -1139,7 +1282,8 @@
       }
     },
     "consentChanges": {
-      "v3": "We now also send the average colours of the walls, floor, ceiling and items. The text also states clearly that item types are sent (including items you mark yourself)."
+      "v3": "We now also send the average colours of the walls, floor, ceiling and items. The text also states clearly that item types are sent (including items you mark yourself).",
+      "v4": "When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan."
     },
     "colors": {
       "title": "Colours",

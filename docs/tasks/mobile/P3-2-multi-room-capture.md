@@ -654,8 +654,8 @@ The owner's test account runs on premium in the local `keyif_roomplan` DB only (
   nothing. Q-A itself stays open for later.
 - **D2 Chip set:** the 14 chips are confirmed: Balkon → OUTDOOR, Depo → OTHER. `Bahçe` stays hidden until a garden
   method exists.
-- **D3 Naming:** the default home name is "Evim". Levels are named from the entry floor: Zemin, 1. kat, Bodrum, and so
-  on. The user can rename them.
+- **D3 Naming:** the default home name is "Evim". Levels are named from the entry floor (the datum level), as in §2.4:
+  "Zemin kat", "1. kat", "Bodrum kat", "2. bodrum kat", and so on. The user can rename them.
 - **D4 Release:** behind `EXPO_PUBLIC_HOME_CAPTURE` (on in dev and test builds) until §8.4 passes. Turning it on by
   default is a later owner call.
 - **D5 Pending store:** up to 14 days on the phone.

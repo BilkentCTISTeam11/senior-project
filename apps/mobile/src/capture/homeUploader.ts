@@ -1,0 +1,792 @@
+import { ApiError, unwrap, type Me } from '@keyif/api-client';
+import { compensateOriginShift, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
+import { create } from 'zustand';
+import { client } from '../api/client';
+import { queryClient } from '../api/queryClient';
+import { useSession } from '../auth/session';
+import i18n from '../i18n';
+import { refreshRooms } from '../rooms/rooms.api';
+import { buildCapturePayload } from './flow';
+import { homeUploadGeneration, onHomeCapturesPurged, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
+import {
+  deleteHomeCapture,
+  listHomeCaptures,
+  markHomeCaptureUploaded,
+  readHomeCaptureJSON,
+  writeHomeCaptureLedger,
+  type HomeCaptureChip,
+  type HomeCaptureLayoutFile,
+  type HomeCaptureRoomFile,
+  type HomeCaptureSessionEntry,
+  type HomeCaptureSessionFile,
+} from './homeCapture';
+import {
+  fetchHome,
+  homeKey,
+  postCaptureHomeRoom,
+  putCaptureLayout,
+  type CaptureHomeRoomBody,
+  type CaptureHomeRoomResult,
+  type CaptureLayoutBody,
+  type HomeDetail,
+} from './homeCapture.api';
+import { captureConnections, type DoorOpening, type DoorSpace } from './homeDoors';
+import { chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement } from './homePlacement';
+import { normalizeCapture } from './normalizeCapture';
+import { CaptureNormalizationError } from './types';
+
+/**
+ * P3-2 §5.5 uploader: one sequential queue per session, driven by the JS-owned ledger `upload.json`. Write order per
+ * room: POST → ledger (`saved`, ids) → `markHomeCaptureUploaded`. After each saved room and at the end, the layout
+ * over the `saved` keys only (R5). No PUT once the session has ended and its final revision is acknowledged (R4).
+ */
+
+export type LedgerRoomState = 'pending' | 'saved' | 'failed' | 'removed' | 'deleted';
+export interface LedgerRoom {
+  captureKey: string;
+  state: LedgerRoomState;
+  roomId?: string;
+  spaceId?: string;
+  error?: string;
+  /** Kept here because the tombstone drops them. */
+  chip?: HomeCaptureChip | null;
+  storyHint?: 1 | -1;
+  name?: string;
+  /** normalizeCapture's frame (§4.2): needed to re-place the room after its scan is gone. */
+  frame?: Pick<CaptureFrame, 'rotation' | 'minX' | 'minZ'>;
+  /** Minimum corner of the submitted polygon: the server's origin shift for the stored polygon. */
+  origin?: Vec2;
+  /** A failed room the user dismissed (terminal). */
+  dismissed?: boolean;
+  /** "Son odayı sil" after an upload: failed DELETE attempts (non-404 4xx), and the code once given up. */
+  deleteAttempts?: number;
+  removeFailed?: string;
+}
+export interface HomeCaptureLedger {
+  version: 1;
+  sessionId: string;
+  homeId: string | null;
+  homeName: string;
+  /** Consent text version the user accepted when starting this scan (or in the review's consent card). */
+  consentVersion?: number | null;
+  /** When that consent was accepted: a withdrawal at or after this time stops the queue. */
+  consentAcceptedAt?: string | null;
+  /** A POST carrying that consent succeeded, so the server holds the consent row. */
+  consentRecorded?: boolean;
+  rooms: Record<string, LedgerRoom>;
+  layout: {
+    sentRevision: number | null;
+    /** layout.json `anchor` the level mapping belongs to; a change resets it (P3-2b iOS review 2). */
+    anchor?: number | null;
+    /** Level names already chosen for elevations (D3), reused while the anchor holds. */
+    levels?: { elevation: number; name: string }[];
+    /** A room was saved since the last PUT. */
+    dirty?: boolean;
+    /** A PUT failed for good at this revision (not retried until the revision or the rooms change). */
+    errorRevision?: number | null;
+    error?: string;
+  };
+  /** The user closed the review ("Bitti"): the folder may go once every room is terminal. */
+  reviewed?: boolean;
+}
+export type HomeUploadPause = 'quota' | 'limit' | 'consent' | 'outdated' | 'capture';
+export interface HomeSessionView {
+  ownerKey: string;
+  sessionId: string;
+  entry: HomeCaptureSessionEntry;
+  session: HomeCaptureSessionFile | null;
+  layout: HomeCaptureLayoutFile | null;
+  ledger: HomeCaptureLedger;
+  paused: HomeUploadPause | null;
+  retrying: boolean;
+  running: boolean;
+  /** Skipped layout entries of the last PUT (logged, never shown). */
+  skipped: number;
+  /** A local failure (storage, unexpected error) the queue gave up on after retries. */
+  localError?: string | null;
+}
+interface HomeCaptureState {
+  sessions: Record<string, HomeSessionView>;
+  /** Consent accepted on the capture screen for a scan being started (sessionId → text version and time). */
+  consent: Record<string, { version: number; at: string }>;
+}
+export const useHomeCaptureStore = create<HomeCaptureState>(() => ({ sessions: {}, consent: {} }));
+
+class Stopped extends Error {}
+const running = new Map<string, Promise<void>>();
+const again = new Set<string>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const attempts = new Map<string, number>();
+/** Local (non-API) failures per room or per pass; capped, then given up and logged. */
+const localErrors = new Map<string, number>();
+const LOCAL_ERROR_LIMIT = 3;
+const DELETE_ATTEMPT_LIMIT = 3;
+/** Review edits waiting for the queue: applied at the start of the next pass, so no write is lost. */
+const pendingMutations = new Map<string, ((ledger: HomeCaptureLedger) => void)[]>();
+/** Sessions whose queued re-run was requested by a user action: it runs even when the pass set a backoff. */
+const forced = new Set<string>();
+/** Parsed room files of sessions that no native writer touches any more (not active), by index. */
+const fileCache = new Map<string, Map<number, HomeCaptureRoomFile>>();
+const RETRY_BASE_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+const jobKey = (ownerKey: string, sessionId: string) => `${ownerKey}:${sessionId}`;
+
+export { purgeHomeCaptures, stopHomeUploads } from './homeCaptureControl';
+onHomeUploadsStopped(() => {
+  timers.forEach((timer) => clearTimeout(timer));
+  timers.clear();
+  attempts.clear();
+  again.clear();
+  localErrors.clear();
+  forced.clear();
+  fileCache.clear();
+  // Queued review edits survive a stop (sign-out); a purge drops only the purged owner's (below).
+});
+onHomeCapturesPurged((ownerKey) => {
+  for (const key of [...pendingMutations.keys()]) if (key.startsWith(`${ownerKey}:`)) pendingMutations.delete(key);
+  useHomeCaptureStore.setState((state) => ({
+    sessions: Object.fromEntries(Object.entries(state.sessions).filter(([, view]) => view.ownerKey !== ownerKey)),
+  }));
+});
+
+/**
+ * Runs (or re-runs after the current pass) the queue of one session. A nudge never cancels a pending backoff: it
+ * queues a pass only when none is waiting. `force` (a user action) runs now and keeps the attempt count.
+ */
+export function scheduleHomeUpload(ownerKey: string, sessionId: string, options: { force?: boolean } = {}): Promise<void> {
+  const key = jobKey(ownerKey, sessionId);
+  const timer = timers.get(key);
+  if (timer) {
+    if (!options.force) return running.get(key) ?? Promise.resolve();
+    clearTimeout(timer);
+    timers.delete(key);
+  }
+  const current = running.get(key);
+  if (current) {
+    again.add(key);
+    if (options.force) forced.add(key);
+    return current;
+  }
+  const job = (async () => {
+    for (;;) {
+      again.delete(key);
+      forced.delete(key);
+      await runOnce(ownerKey, sessionId);
+      if (!again.has(key)) break;
+      // A pass that ended in a backoff is not re-run by a nudge that arrived meanwhile; a user action still is.
+      const backoff = timers.get(key);
+      if (backoff && !forced.has(key)) {
+        again.delete(key);
+        break;
+      }
+      if (backoff) {
+        clearTimeout(backoff);
+        timers.delete(key);
+      }
+    }
+  })().finally(() => running.delete(key));
+  running.set(key, job);
+  return job;
+}
+
+function retryLater(ownerKey: string, sessionId: string, gen: number) {
+  const key = jobKey(ownerKey, sessionId);
+  if (gen !== homeUploadGeneration() || timers.has(key)) return;
+  const attempt = attempts.get(key) ?? 0;
+  attempts.set(key, attempt + 1);
+  const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt);
+  timers.set(key, setTimeout(() => {
+    timers.delete(key);
+    if (gen === homeUploadGeneration()) void scheduleHomeUpload(ownerKey, sessionId);
+  }, delay));
+}
+
+/** Network, rate limit and server errors: retried with backoff. A non-ApiError is a local bug, never this. */
+const isRetryable = (error: unknown) =>
+  error instanceof ApiError && (error.code === 'NETWORK_ERROR' || error.statusCode === 0 || error.statusCode === 429 || error.statusCode >= 500);
+/** Counts a local failure; true once the limit is reached (give up). Always logged. */
+function localFailure(key: string, error: unknown): boolean {
+  const count = (localErrors.get(key) ?? 0) + 1;
+  localErrors.set(key, count);
+  console.warn('home capture upload: local failure', count, error);
+  return count >= LOCAL_ERROR_LIMIT;
+}
+
+function pauseFor(error: ApiError): HomeUploadPause | null {
+  switch (error.code) {
+    case 'QUOTA_EXCEEDED': return 'quota';
+    case 'HOME_LIMIT': return 'limit';
+    case 'CAPTURE_CONSENT_REQUIRED': return 'consent';
+    case 'CAPTURE_CONSENT_OUTDATED': return 'outdated';
+    case 'FEATURE_NOT_IN_PLAN': return 'capture';
+    default: return null;
+  }
+}
+
+function emptyLedger(session: HomeCaptureSessionFile | null, sessionId: string): HomeCaptureLedger {
+  return { version: 1, sessionId, homeId: null, homeName: session?.homeName ?? '', rooms: {}, layout: { sentRevision: null } };
+}
+function validLedger(value: unknown, sessionId: string): value is HomeCaptureLedger {
+  if (!value || typeof value !== 'object') return false;
+  const ledger = value as Partial<HomeCaptureLedger>;
+  return ledger.version === 1 && ledger.sessionId === sessionId && typeof ledger.rooms === 'object' && ledger.rooms !== null
+    && typeof ledger.layout === 'object' && ledger.layout !== null && (ledger.homeId === null || typeof ledger.homeId === 'string');
+}
+
+/**
+ * Brings the ledger in line with the room files. A lost or corrupt ledger is rebuilt (R3): a tombstone with ids is
+ * `saved` locally (no replay), a file that still has its scan is `pending` (replayed by POST with its key).
+ */
+export function reconcileLedger(
+  stored: unknown,
+  session: HomeCaptureSessionFile | null,
+  sessionId: string,
+  files: readonly HomeCaptureRoomFile[],
+): HomeCaptureLedger {
+  const ledger: HomeCaptureLedger = validLedger(stored, sessionId) ? structuredCloneJSON(stored) : emptyLedger(session, sessionId);
+  for (const file of files) {
+    let entry = ledger.rooms[file.index];
+    if (!entry || entry.captureKey !== file.captureKey) {
+      entry = { captureKey: file.captureKey, state: file.removed && !file.uploaded ? 'removed' : 'pending' };
+      ledger.rooms[file.index] = entry;
+    }
+    if (file.uploaded && file.roomId && file.spaceId && entry.state === 'pending') {
+      entry.state = 'saved';
+      entry.roomId = file.roomId;
+      entry.spaceId = file.spaceId;
+      if (!ledger.homeId && file.homeId) ledger.homeId = file.homeId;
+    }
+    if (file.scan) {
+      entry.chip = file.chip ?? null;
+      if (file.storyHint === 1 || file.storyHint === -1) entry.storyHint = file.storyHint;
+    }
+  }
+  return ledger;
+}
+function structuredCloneJSON<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+async function readRooms(ownerKey: string, sessionId: string, count: number, active: boolean, check: () => void): Promise<HomeCaptureRoomFile[]> {
+  const key = jobKey(ownerKey, sessionId);
+  // While a host writes the session (chips, final, removed) every file is read; afterwards only this queue changes
+  // them (the mark, which drops the cached entry), so parsed files are reused across passes.
+  const cache = active ? new Map<number, HomeCaptureRoomFile>() : fileCache.get(key) ?? new Map<number, HomeCaptureRoomFile>();
+  const files: HomeCaptureRoomFile[] = [];
+  // Indices are contiguous (index = rooms built so far); tolerate a gap by reading a little past the count.
+  for (let index = 0; files.length < count && index < count + 5 && index < 1000; index++) {
+    let file = cache.get(index) ?? null;
+    if (!file) {
+      file = await readHomeCaptureJSON<HomeCaptureRoomFile>(ownerKey, sessionId, `room-${index}.json`);
+      check();
+      if (file && typeof file.captureKey === 'string' && file.index === index) cache.set(index, file);
+      else file = null;
+    }
+    if (file) files.push(file);
+  }
+  if (active) fileCache.delete(key);
+  else fileCache.set(key, cache);
+  return files;
+}
+function forgetRoomFile(ownerKey: string, sessionId: string, index: number) {
+  fileCache.get(jobKey(ownerKey, sessionId))?.delete(index);
+}
+
+/** A HomeDetail space for a room just posted, from the POST response (its stored document), for door matching. */
+function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): HomeDetail['spaces'][number] | null {
+  const document = result.room.document as { floorPolygon?: unknown; openings?: unknown } | undefined;
+  if (!document || !Array.isArray(document.floorPolygon) || !Array.isArray(document.openings)) return null;
+  return {
+    id: result.spaceId, kind: body.kind, roomType: body.roomType ?? null, levelId: result.levelId, x: 0, z: 0, rotationY: 0,
+    elevation: 0,
+    room: {
+      id: result.room.id, name: result.room.name, ceilingHeight: result.room.ceilingHeight,
+      floorPolygon: document.floorPolygon as number[][], openings: document.openings as Record<string, unknown>[],
+      structureOpenings: [], invalid: false,
+    },
+  };
+}
+
+async function ensureMe(): Promise<Me> {
+  try {
+    return await queryClient.fetchQuery({ queryKey: ['me'], queryFn: () => unwrap<Me>(client.GET('/api/v1/users/me')), staleTime: 30_000 });
+  } catch (error) {
+    // Offline: the cached account still answers the consent gate; without one, retry later.
+    const cached = queryClient.getQueryData<Me>(['me']);
+    if (cached) return cached;
+    throw error;
+  }
+}
+
+/**
+ * The queue runs only while capture consent is active, or a consent was accepted for this scan and no withdrawal
+ * happened at or after that acceptance (`consentAcceptedAt`; the scan start for a ledger without it).
+ */
+export function consentAllows(consents: Me['consents'] | undefined, ledger: Pick<HomeCaptureLedger, 'consentVersion' | 'consentAcceptedAt'>, startedAt: string | null | undefined): boolean {
+  const rows = (consents ?? []).filter((consent) => consent.type === 'CAPTURE');
+  if (rows.some((consent) => consent.withdrawnAt === null)) return true;
+  if (!ledger.consentVersion) return false;
+  const acceptedAt = ledger.consentAcceptedAt ?? startedAt;
+  const accepted = acceptedAt ? Date.parse(acceptedAt) : NaN;
+  return !rows.some((consent) => consent.withdrawnAt !== null
+    && (!Number.isFinite(accepted) || Date.parse(consent.withdrawnAt) >= accepted));
+}
+
+function levelName(ledger: HomeCaptureLedger, layout: HomeCaptureLayoutFile | null, elevation: number): string {
+  const levels = ledger.layout.levels ?? [];
+  const known = levels.find((level) => Math.abs(level.elevation - elevation) <= 0.5);
+  if (known) return known.name;
+  const all = [...(layout?.stories ?? []).map((story) => story.floorY), ...levels.map((level) => level.elevation)];
+  const name = defaultLevelName(elevation, all, (key, options) => i18n.t(key, options));
+  ledger.layout.levels = [...levels, { elevation, name }];
+  return name;
+}
+
+/** Elevation of the last placed room before `index` (its storey), else 0 (the datum level). */
+function fallbackElevation(layout: HomeCaptureLayoutFile | null, index: number): number {
+  const before = (layout?.rooms ?? []).filter((room) => room.index < index && room.placement).sort((a, b) => b.index - a.index)[0];
+  if (!before?.placement || !layout) return 0;
+  return layoutPlacement(layout, before.index, { rotation: 0, minX: 0, minZ: 0, floorY: 0 }).levelElevation;
+}
+
+function placementOf(layout: HomeCaptureLayoutFile | null, index: number, room: LedgerRoom): HomeRoomPlacement {
+  return layoutPlacement(layout, index, room.frame ? { ...room.frame, floorY: 0 } : null, fallbackElevation(layout, index));
+}
+
+function liveRoomsForNames(ledger: HomeCaptureLedger) {
+  return Object.entries(ledger.rooms)
+    .filter(([, room]) => room.state !== 'removed' && room.state !== 'deleted')
+    .map(([index, room]) => ({ index: Number(index), chip: room.chip }))
+    .sort((a, b) => a.index - b.index);
+}
+
+/** Terminal: saved, deleted, removed, or failed and dismissed. */
+export function roomTerminal(room: LedgerRoom): boolean {
+  // A saved room whose removal was refused still needs the user (retry) and its tombstone: not terminal.
+  if (room.state === 'saved' && room.removeFailed) return false;
+  return room.state === 'saved' || room.state === 'deleted' || room.state === 'removed' || (room.state === 'failed' && !!room.dismissed);
+}
+export function sessionEnded(view: Pick<HomeSessionView, 'session' | 'entry'>): boolean {
+  return !!view.session?.end || !view.entry.active;
+}
+/** R4: the review's edit actions unlock once the session ended and its final layout is acknowledged. */
+export function finalLayoutAcknowledged(view: Pick<HomeSessionView, 'session' | 'entry' | 'layout' | 'ledger'>): boolean {
+  if (!sessionEnded(view) || !view.ledger.homeId) return false;
+  const revision = view.layout?.revision ?? 0;
+  // A PUT that failed for good at the final revision is settled too: the review shows the error and a retry.
+  return !view.ledger.layout.dirty
+    && (view.ledger.layout.sentRevision === revision || view.ledger.layout.errorRevision === revision);
+}
+
+function publish(ownerKey: string, sessionId: string, patch: Partial<HomeSessionView> & Pick<HomeSessionView, 'entry' | 'ledger'>) {
+  useHomeCaptureStore.setState((state) => {
+    const previous = state.sessions[sessionId];
+    const next: HomeSessionView = {
+      ownerKey, sessionId, session: null, layout: null, paused: null, retrying: false, running: false, skipped: 0,
+      ...previous, ...patch, ledger: structuredCloneJSON(patch.ledger),
+    };
+    return { sessions: { ...state.sessions, [sessionId]: next } };
+  });
+}
+
+/** Opening records of a server room (`HomeSpaceRoomResponse.openings` are loosely typed). */
+function doorOpenings(openings: readonly Record<string, unknown>[]): DoorOpening[] {
+  return openings.flatMap((opening) => typeof opening.id === 'string' && typeof opening.type === 'string'
+    && typeof opening.wallIndex === 'number' && typeof opening.offset === 'number' && typeof opening.width === 'number'
+    ? [{ id: opening.id, type: opening.type, wallIndex: opening.wallIndex, offset: opening.offset, width: opening.width }]
+    : []);
+}
+
+/** The full desired layout over the `saved` keys (§5.3). */
+export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLayoutFile | null, home: HomeDetail): CaptureLayoutBody {
+  const saved = Object.entries(ledger.rooms)
+    .filter(([, room]) => room.state === 'saved')
+    .map(([index, room]) => ({ index: Number(index), room, placement: placementOf(layout, Number(index), room) }))
+    .sort((a, b) => a.index - b.index);
+  const spaces: CaptureLayoutBody['spaces'] = saved.map(({ room, placement }) => placement.placed
+    ? { captureKey: room.captureKey, placed: true, levelElevation: placement.levelElevation, x: placement.x, z: placement.z, rotationY: placement.rotationY, elevation: placement.elevation }
+    : { captureKey: room.captureKey, placed: false });
+  const elevations = distinctElevations(saved.flatMap(({ placement }) => placement.placed ? [placement.levelElevation] : []));
+  const levels = elevations.map((elevation) => ({ elevation, name: levelName(ledger, layout, elevation) }));
+  const keyBySpace = new Map(saved.flatMap(({ room }) => room.spaceId ? [[room.spaceId, room.captureKey] as const] : []));
+  const held = new Set(home.connections.filter((connection) => connection.source === 'USER').flatMap((connection) => [
+    ...(connection.openingAId && keyBySpace.has(connection.spaceAId) ? [`${keyBySpace.get(connection.spaceAId)}:${connection.openingAId}`] : []),
+    ...(connection.openingBId && connection.spaceBId && keyBySpace.has(connection.spaceBId) ? [`${keyBySpace.get(connection.spaceBId)}:${connection.openingBId}`] : []),
+  ]));
+  const serverSpaces = new Map(home.spaces.map((space) => [space.id, space]));
+  const doorSpaces: DoorSpace[] = saved.flatMap(({ room, placement }) => {
+    const server = room.spaceId ? serverSpaces.get(room.spaceId) : undefined;
+    if (!placement.placed || !server || server.room.invalid) return [];
+    const stored = compensateOriginShift({ x: placement.x, z: placement.z, rotationY: placement.rotationY }, [0, 0], room.origin ?? [0, 0]);
+    return [{
+      captureKey: room.captureKey,
+      kind: server.kind as SpaceKind,
+      levelElevation: placement.levelElevation,
+      floorY: placement.levelElevation + placement.elevation,
+      placement: stored,
+      polygon: server.room.floorPolygon.map(([x, z]) => [x!, z!] as Vec2),
+      openings: doorOpenings(server.room.openings),
+    }];
+  });
+  return { levels, spaces, connections: captureConnections(doorSpaces, held) };
+}
+
+/** One pass over a session: rooms in order, then the layout. Every await is followed by a principal re-check. */
+async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
+  const gen = homeUploadGeneration();
+  const key = jobKey(ownerKey, sessionId);
+  const check = () => {
+    const session = useSession.getState();
+    if (gen !== homeUploadGeneration() || session.status !== 'authenticated' || session.principal?.id !== ownerKey) throw new Stopped();
+  };
+  try {
+    check();
+    const entries = await listHomeCaptures(ownerKey);
+    check();
+    const entry = entries.find((candidate) => candidate.sessionId === sessionId.toLowerCase());
+    if (!entry) {
+      fileCache.delete(key);
+      pendingMutations.delete(key);
+      useHomeCaptureStore.setState((state) => {
+        const { [sessionId]: _gone, ...sessions } = state.sessions;
+        return { sessions };
+      });
+      return;
+    }
+    const session = await readHomeCaptureJSON<HomeCaptureSessionFile>(ownerKey, sessionId, 'session.json');
+    check();
+    const layout = await readHomeCaptureJSON<HomeCaptureLayoutFile>(ownerKey, sessionId, 'layout.json');
+    check();
+    const files = await readRooms(ownerKey, sessionId, entry.rooms, entry.active, check);
+    const stored = await readHomeCaptureJSON<HomeCaptureLedger>(ownerKey, sessionId, 'upload.json');
+    check();
+    const ledger = reconcileLedger(stored, session, sessionId, files);
+    const accepted = useHomeCaptureStore.getState().consent[sessionId];
+    if (accepted && !ledger.consentVersion) {
+      ledger.consentVersion = accepted.version;
+      ledger.consentAcceptedAt = accepted.at;
+    }
+    const save = async () => {
+      await writeHomeCaptureLedger(ownerKey, sessionId, ledger);
+      check();
+    };
+    // Review edits are applied here, inside the queue, so a pass never overwrites them with an older ledger. They
+    // are saved at once; if that fails (storage, sign-out), they go back on the queue for the next pass.
+    const mutations = pendingMutations.get(key) ?? [];
+    pendingMutations.delete(key);
+    if (mutations.length) {
+      try {
+        for (const mutation of mutations) mutation(ledger);
+        await save();
+      } catch (error) {
+        pendingMutations.set(key, [...mutations, ...(pendingMutations.get(key) ?? [])]);
+        throw error;
+      }
+    }
+    const before = mutations.length ? JSON.stringify(ledger) : JSON.stringify(stored);
+    publish(ownerKey, sessionId, { entry, session, layout, ledger, running: true, retrying: false });
+
+    const me = await ensureMe();
+    check();
+    if (!consentAllows(me.consents, ledger, session?.startedAt)) {
+      if (JSON.stringify(ledger) !== before) await save();
+      publish(ownerKey, sessionId, { entry, ledger, paused: 'consent', running: false });
+      return;
+    }
+    if ((ledger.layout.anchor ?? null) !== (layout?.anchor ?? null)) {
+      // The datum was re-measured (no placed room remained): earlier level names belong to another frame.
+      ledger.layout.anchor = layout?.anchor ?? null;
+      ledger.layout.levels = [];
+      ledger.layout.dirty = true;
+    }
+    if (JSON.stringify(ledger) !== before) await save();
+
+    let paused: HomeUploadPause | null = null;
+    let retry = false;
+    let resets = 0;
+    /** The home as the server last answered it in this pass: one GET at most, then PUT results and POSTs. */
+    const cache: { home: HomeDetail | null } = { home: null };
+    const reset = async () => {
+      // 404 HOME_NOT_FOUND: the home was soft-deleted (last room deleted, or moved away). Start a new home.
+      ledger.homeId = null;
+      cache.home = null;
+      for (const room of Object.values(ledger.rooms)) if (room.state === 'saved') room.state = 'deleted';
+      ledger.layout = { sentRevision: null, anchor: ledger.layout.anchor ?? null, levels: [] };
+      resets += 1;
+      await save();
+    };
+
+    const ended = !!session?.end || !entry.active;
+    const sendLayout = async (): Promise<void> => {
+      for (let tries = 0; tries < 5; tries++) {
+        if (!ledger.homeId || paused === 'consent') return;
+        if (!Object.values(ledger.rooms).some((room) => room.state === 'saved')) return;
+        const revision = layout?.revision ?? 0;
+        if (ledger.layout.sentRevision === revision && !ledger.layout.dirty) return;
+        if (ledger.layout.errorRevision === revision && !ledger.layout.dirty) return;
+        try {
+          if (!cache.home || cache.home.id !== ledger.homeId) {
+            cache.home = await fetchHome(ledger.homeId);
+            check();
+          }
+          const body = buildLayoutBody(ledger, layout, cache.home);
+          const result = await putCaptureLayout(ledger.homeId, body);
+          check();
+          cache.home = result;
+          ledger.layout.sentRevision = revision;
+          ledger.layout.dirty = false;
+          ledger.layout.errorRevision = null;
+          delete ledger.layout.error;
+          attempts.delete(key);
+          localErrors.delete(`${key}:layout`);
+          await save();
+          if (result.skipped.length && __DEV__) console.info('home capture layout skipped', result.skipped);
+          queryClient.setQueryData(homeKey(result.id), result);
+          publish(ownerKey, sessionId, { entry, ledger, skipped: result.skipped.length });
+          return;
+        } catch (error) {
+          if (error instanceof Stopped) throw error;
+          const giveUp = (code: string) => {
+            ledger.layout.errorRevision = revision;
+            ledger.layout.error = code;
+            ledger.layout.dirty = false;
+          };
+          if (!(error instanceof ApiError)) {
+            if (localFailure(`${key}:layout`, error)) { giveUp('LOCAL_ERROR'); await save(); } else retry = true;
+            return;
+          }
+          if (isRetryable(error)) { retry = true; return; }
+          if (error.code === 'HOME_NOT_FOUND') { await reset(); return; }
+          const staleKey = error.code === 'CAPTURE_SPACE_NOT_FOUND' && error.details && typeof error.details === 'object'
+            && 'captureKey' in error.details ? String((error.details as { captureKey: unknown }).captureKey) : null;
+          const stale = staleKey ? Object.values(ledger.rooms).find((room) => room.captureKey === staleKey && room.state === 'saved') : undefined;
+          if (stale) {
+            // That room was deleted on the server (404 here, 410 on a POST replay): drop it and send again.
+            stale.state = 'deleted';
+            ledger.layout.dirty = true;
+            await save();
+            continue;
+          }
+          // Settled (e.g. HOME_LIMIT, CONNECTION_INVALID): the review shows it and offers a retry.
+          giveUp(error.code);
+          await save();
+          return;
+        }
+      }
+    };
+
+    const indices = files.map((file) => file.index).sort((a, b) => a - b);
+    for (let position = 0; position < indices.length; position++) {
+      const index = indices[position]!;
+      const file = files.find((candidate) => candidate.index === index)!;
+      const room = ledger.rooms[index]!;
+      if (file.removed) {
+        if (room.state === 'saved' && room.roomId && !room.removeFailed) {
+          // "Son odayı sil" after an upload: delete the server room.
+          try {
+            await unwrap(client.DELETE('/api/v1/rooms/{id}', { params: { path: { id: room.roomId } } }));
+            check();
+            room.state = 'deleted';
+            ledger.layout.dirty = true;
+            await save();
+          } catch (error) {
+            if (error instanceof Stopped) throw error;
+            if (isRetryable(error)) { retry = true; break; }
+            if (error instanceof ApiError && error.statusCode === 404) {
+              room.state = 'deleted';
+            } else {
+              // A refused delete is retried a few times, then shown in the review (with its own retry).
+              room.deleteAttempts = (room.deleteAttempts ?? 0) + 1;
+              if (room.deleteAttempts >= DELETE_ATTEMPT_LIMIT) {
+                room.removeFailed = error instanceof ApiError ? error.code : 'LOCAL_ERROR';
+                if (!(error instanceof ApiError)) console.warn('home capture upload: delete failed', error);
+              } else retry = true;
+            }
+            await save();
+          }
+        } else if (room.state === 'pending' || room.state === 'failed') {
+          room.state = 'removed';
+          await save();
+        }
+        continue;
+      }
+      if (room.state === 'saved' && file.scan && !file.uploaded && room.roomId && room.spaceId && ledger.homeId) {
+        // The ledger was written but the mark failed: mark now (write order POST → ledger → mark).
+        await markHomeCaptureUploaded(ownerKey, sessionId, index, { homeId: ledger.homeId, roomId: room.roomId, spaceId: room.spaceId });
+        forgetRoomFile(ownerKey, sessionId, index);
+        check();
+        continue;
+      }
+      if (room.state !== 'pending' || paused) continue;
+      // The chip stays editable until "Sonraki oda": only final rooms, or every room of a session no longer active.
+      if (!file.final && entry.active) continue;
+      if (!file.scan) {
+        room.state = 'failed';
+        room.error = 'NO_SCAN';
+        await save();
+        continue;
+      }
+      let body: CaptureHomeRoomBody;
+      try {
+        const normalized = normalizeCapture(file.scan);
+        const frame = normalized.meta.frame!;
+        const { payload } = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
+        room.frame = { rotation: frame.rotation, minX: frame.minX, minZ: frame.minZ };
+        room.origin = [
+          Math.min(...payload.floorPolygon.map((p) => p[0])),
+          Math.min(...payload.floorPolygon.map((p) => p[1])),
+        ];
+        const placement = placementOf(layout, index, room);
+        const space = chipSpace(room.chip);
+        room.name ??= roomName(liveRoomsForNames(ledger), index, (k, options) => i18n.t(k, options)).slice(0, 80);
+        body = {
+          ...payload,
+          name: room.name,
+          captureKey: room.captureKey,
+          ...(ledger.homeId ? { homeId: ledger.homeId } : ledger.homeName ? { homeName: ledger.homeName.slice(0, 80) } : {}),
+          levelElevation: placement.levelElevation,
+          levelName: levelName(ledger, layout, placement.levelElevation),
+          kind: space.kind,
+          roomType: space.roomType,
+          ...(placement.placed
+            ? { placed: true, x: placement.x, z: placement.z, rotationY: placement.rotationY, elevation: placement.elevation }
+            : { placed: false }),
+          ...(ledger.consentVersion && !ledger.consentRecorded ? { consent: true, consentVersion: ledger.consentVersion } : {}),
+        };
+      } catch (error) {
+        room.state = 'failed';
+        if (error instanceof CaptureNormalizationError) room.error = error.code;
+        else {
+          room.error = 'LOCAL_ERROR';
+          console.warn('home capture upload: payload failed', error);
+        }
+        await save();
+        continue;
+      }
+      let result: CaptureHomeRoomResult;
+      try {
+        result = await postCaptureHomeRoom(body);
+      } catch (error) {
+        check();
+        if (!(error instanceof ApiError)) {
+          // A local bug, not the network: a few tries, then the room fails and the queue moves on.
+          if (localFailure(`${key}:${room.captureKey}`, error)) {
+            room.state = 'failed';
+            room.error = 'LOCAL_ERROR';
+            await save();
+            continue;
+          }
+          retry = true;
+          break;
+        }
+        if (isRetryable(error)) { retry = true; break; }
+        const pause = pauseFor(error);
+        if (pause) { paused = pause; continue; }
+        if (error.code === 'HOME_NOT_FOUND' && resets < 2) {
+          await reset();
+          position -= 1; // post this room again, without homeId
+          continue;
+        }
+        if (error.code === 'CAPTURE_ROOM_DELETED') room.state = 'deleted';
+        else {
+          room.state = 'failed';
+          room.error = error.code;
+        }
+        await save();
+        continue;
+      }
+      check();
+      room.state = 'saved';
+      room.roomId = result.room.id;
+      room.spaceId = result.spaceId;
+      delete room.error;
+      localErrors.delete(`${key}:${room.captureKey}`);
+      if (!ledger.homeId) ledger.homeId = result.homeId;
+      if (ledger.consentVersion && !ledger.consentRecorded) {
+        ledger.consentRecorded = true;
+        void queryClient.invalidateQueries({ queryKey: ['me'] });
+      }
+      ledger.layout.dirty = true;
+      attempts.delete(key);
+      await save();
+      await markHomeCaptureUploaded(ownerKey, sessionId, index, { homeId: result.homeId, roomId: result.room.id, spaceId: result.spaceId });
+      forgetRoomFile(ownerKey, sessionId, index);
+      check();
+      // The posted room joins the cached home, so the next layout needs no new GET.
+      const posted = postedSpace(result, body);
+      const cached = cache.home;
+      if (cached && cached.id === result.homeId && posted) cache.home = { ...cached, spaces: [...cached.spaces.filter((s) => s.id !== posted.id), posted] };
+      else if (cached && !posted) cache.home = null;
+      void queryClient.invalidateQueries({ queryKey: homeKey(result.homeId) });
+      void refreshRooms().catch(() => {});
+      publish(ownerKey, sessionId, { entry, ledger, paused: null });
+      await sendLayout();
+    }
+    if (!retry) await sendLayout();
+    if (retry) retryLater(ownerKey, sessionId, gen);
+    localErrors.delete(`${key}:pass`);
+    const view = { session, entry, layout, ledger };
+    publish(ownerKey, sessionId, { ...view, paused, retrying: retry, running: false, localError: null });
+    if (!retry && ended && ledger.reviewed && Object.values(ledger.rooms).every(roomTerminal)
+      && (finalLayoutAcknowledged(view) || !Object.values(ledger.rooms).some((room) => room.state === 'saved'))) {
+      await deleteHomeCapture(ownerKey, sessionId).catch(() => {});
+      fileCache.delete(key);
+    }
+  } catch (error) {
+    if (error instanceof Stopped) return;
+    // Storage or unexpected failures: keep the files; retry a few times, then stop and say so.
+    const giveUp = localFailure(`${key}:pass`, error);
+    if (!giveUp) retryLater(ownerKey, sessionId, gen);
+    useHomeCaptureStore.setState((state) => {
+      const view = state.sessions[sessionId];
+      return view ? { sessions: { ...state.sessions, [sessionId]: { ...view, running: false, retrying: !giveUp, localError: giveUp ? 'LOCAL_ERROR' : null } } } : state;
+    });
+  }
+}
+
+/**
+ * Queues a change to the ledger (review actions); the queue applies it at the start of its next pass, so a pass in
+ * flight cannot overwrite it. Resolves once that pass is done.
+ */
+export async function updateHomeLedger(ownerKey: string, sessionId: string, change: (ledger: HomeCaptureLedger) => void): Promise<void> {
+  const key = jobKey(ownerKey, sessionId);
+  pendingMutations.set(key, [...(pendingMutations.get(key) ?? []), change]);
+  // An optimistic view for the screen; the pass publishes the stored result.
+  const view = useHomeCaptureStore.getState().sessions[sessionId];
+  if (view) {
+    const ledger = structuredCloneJSON(view.ledger);
+    change(ledger);
+    publish(ownerKey, sessionId, { entry: view.entry, ledger });
+  }
+  await scheduleHomeUpload(ownerKey, sessionId, { force: true });
+}
+
+const resumed = new Set<string>();
+/**
+ * App start and foreground: resume the signed-in owner's sessions. A session that is not being scanned and still has
+ * pending rooms shows "Saving an unfinished home scan" once per app run.
+ */
+export async function resumeHomeUploads(ownerKey: string, notify?: (message: string) => void): Promise<void> {
+  const entries = await listHomeCaptures(ownerKey).catch(() => [] as HomeCaptureSessionEntry[]);
+  if (useSession.getState().principal?.id !== ownerKey) return;
+  for (const entry of entries) {
+    const key = jobKey(ownerKey, entry.sessionId);
+    if (!entry.active && entry.pendingRooms > 0 && !resumed.has(key) && !running.has(key)) {
+      resumed.add(key);
+      notify?.(i18n.t('capture.home.resuming'));
+    }
+    resumed.add(key);
+    void scheduleHomeUpload(ownerKey, entry.sessionId);
+  }
+}
+
+
+/** Test seam: forget module state between tests. */
+export function resetHomeUploaderForTests() {
+  stopHomeUploads();
+  running.clear();
+  resumed.clear();
+  localErrors.clear();
+  pendingMutations.clear();
+  useHomeCaptureStore.setState({ sessions: {}, consent: {} });
+}

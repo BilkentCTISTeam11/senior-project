@@ -539,5 +539,6 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings } };
+  // P3-2 §4.2: the frame, so a gauged room placement can be expressed against the submitted polygon.
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, frame: { rotation, minX, minZ, floorY } } };
 }

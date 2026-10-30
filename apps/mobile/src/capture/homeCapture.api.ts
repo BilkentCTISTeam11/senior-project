@@ -1,0 +1,52 @@
+import { unwrap, type ApiPaths } from '@keyif/api-client';
+import { useQuery } from '@tanstack/react-query';
+import { client } from '../api/client';
+import { queryClient } from '../api/queryClient';
+import { refreshRooms } from '../rooms/rooms.api';
+
+/** P3-2 §5.2 / §5.3 endpoints through the regenerated api-client, plus the review's home edits (§2.4). */
+
+type JsonBody<T> = T extends { requestBody?: { content: { 'application/json': infer B } } } ? B : never;
+type JsonOk<T, S extends number> = T extends { responses: { [K in S]: { content: { 'application/json': infer R } } } } ? R : never;
+
+export type CaptureHomeRoomBody = JsonBody<ApiPaths['/api/v1/homes/capture/rooms']['post']>;
+export type CaptureHomeRoomResult = JsonOk<ApiPaths['/api/v1/homes/capture/rooms']['post'], 201>;
+export type CaptureLayoutBody = JsonBody<ApiPaths['/api/v1/homes/{id}/capture-layout']['put']>;
+export type CaptureLayoutResult = JsonOk<ApiPaths['/api/v1/homes/{id}/capture-layout']['put'], 200>;
+export type HomeDetail = JsonOk<ApiPaths['/api/v1/homes/{id}']['get'], 200>;
+export type HomeSpaceView = HomeDetail['spaces'][number];
+export type HomeLevelView = HomeDetail['levels'][number];
+export type HomeConnectionView = HomeDetail['connections'][number];
+export type UpdateSpaceBody = JsonBody<ApiPaths['/api/v1/homes/{id}/spaces/{spaceId}']['patch']>;
+
+export const homeKey = (id: string) => ['homes', id] as const;
+
+/** 201 created or 200 replay: both resolve with the original ids. */
+export function postCaptureHomeRoom(body: CaptureHomeRoomBody): Promise<CaptureHomeRoomResult> {
+  return unwrap<CaptureHomeRoomResult>(client.POST('/api/v1/homes/capture/rooms', { body }));
+}
+export function putCaptureLayout(homeId: string, body: CaptureLayoutBody): Promise<CaptureLayoutResult> {
+  return unwrap<CaptureLayoutResult>(client.PUT('/api/v1/homes/{id}/capture-layout', { params: { path: { id: homeId } }, body }));
+}
+export function fetchHome(homeId: string): Promise<HomeDetail> {
+  return unwrap<HomeDetail>(client.GET('/api/v1/homes/{id}', { params: { path: { id: homeId } } }));
+}
+export const useHome = (homeId: string | null | undefined) =>
+  useQuery({ queryKey: homeKey(homeId ?? ''), queryFn: () => fetchHome(homeId!), enabled: !!homeId });
+
+async function afterHomeEdit(homeId: string) {
+  await Promise.all([queryClient.invalidateQueries({ queryKey: homeKey(homeId) }), refreshRooms()]);
+}
+/** Chip change and "move to level"; the server hands the space to the user (captureManaged = false, R4). */
+export async function updateHomeSpace(homeId: string, spaceId: string, body: UpdateSpaceBody) {
+  await unwrap(client.PATCH('/api/v1/homes/{id}/spaces/{spaceId}', { params: { path: { id: homeId, spaceId } }, body }));
+  await afterHomeEdit(homeId);
+}
+export async function renameHomeLevel(homeId: string, levelId: string, name: string) {
+  await unwrap(client.PATCH('/api/v1/homes/{id}/levels/{levelId}', { params: { path: { id: homeId, levelId } }, body: { name } }));
+  await afterHomeEdit(homeId);
+}
+export async function renameHomeRoom(homeId: string, roomId: string, name: string) {
+  await unwrap(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { name } }));
+  await afterHomeEdit(homeId);
+}

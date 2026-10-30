@@ -1,7 +1,7 @@
 import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, findNodeHandle, Platform, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
@@ -15,7 +15,9 @@ import { reviewCapture, useCaptureStore } from '../../capture/store';
 import { placementSearch } from '../../rooms/placement';
 import { colors, spacing } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
-import { AppBar, Button, Card, Checkbox, Screen, Spinner } from '../../ui';
+import { AppBar, Button, Card, Checkbox, Field, Screen, Spinner } from '../../ui';
+import { isHomeCaptureAvailable, newSessionId, startHomeCapture } from '../../capture/homeCapture';
+import { scheduleHomeUpload, useHomeCaptureStore } from '../../capture/homeUploader';
 import { ErrorText } from '../../ui/ErrorText';
 
 const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun'];
@@ -36,6 +38,20 @@ export default function Capture() {
   const [busy, setBusy] = useState(false);
   const captureRunning = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [homeIntro, setHomeIntro] = useState(false);
+  const [homeName, setHomeName] = useState('');
+  const homeAvailable = isHomeCaptureAvailable();
+  const homeIntroHeader = useRef<Text>(null);
+  const homeStartButton = useRef<View>(null);
+  const homeIntroSeen = useRef(false);
+  // Focus follows the intro: its header when it opens, the "Evi tara" button when it closes.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+    if (!homeIntro && !homeIntroSeen.current) return;
+    homeIntroSeen.current = true;
+    const handle = findNodeHandle(homeIntro ? homeIntroHeader.current : homeStartButton.current);
+    if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+  }, [homeIntro]);
   const requiredVersion = captureConsentRequiredVersion(me.data);
   const current = hasCurrentCaptureConsent(me.data?.consents, requiredVersion);
   const outdated = hasActiveCaptureConsent(me.data?.consents) && !current;
@@ -114,6 +130,50 @@ export default function Capture() {
       setBusy(false);
     }
   }
+  function openHomeIntro() {
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
+    if (!me.data?.entitlements.captureEnabled) {
+      router.push('/plans?reason=capture');
+      return;
+    }
+    setMessage(null);
+    setHomeName((name) => name || t('capture.home.defaultName'));
+    setHomeIntro(true);
+  }
+  /** P3-2 §2.1: one RoomPlan session for the whole home; rooms upload while it runs, then the review opens. */
+  async function captureHome() {
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
+    if (!me.data?.entitlements.captureEnabled) {
+      router.push('/plans?reason=capture');
+      return;
+    }
+    const ownerKey = useSession.getState().principal?.id;
+    if (!ownerKey) return;
+    const sessionId = newSessionId();
+    if (!current && accepted) {
+      useHomeCaptureStore.setState((state) => ({ consent: { ...state.consent, [sessionId]: { version: CAPTURE_CONSENT_TEXT_VERSION, at: new Date().toISOString() } } }));
+    }
+    setMessage(null);
+    captureRunning.current = true;
+    setBusy(true);
+    try {
+      const name = homeName.trim().slice(0, 80) || t('capture.home.defaultName');
+      const result = await startHomeCapture({ ownerKey, sessionId, homeName: name });
+      if (useSession.getState().principal?.id !== ownerKey) return;
+      void scheduleHomeUpload(ownerKey, result.sessionId);
+      setHomeIntro(false);
+      router.replace(`/rooms/home-review?session=${encodeURIComponent(result.sessionId)}`);
+    } catch (error) {
+      if (useSession.getState().principal?.id !== ownerKey) return;
+      const code = captureNativeErrorCode(error);
+      if (code === 'CANCELLED') return;
+      const known = ['BUSY', 'CAMERA_DENIED', 'INTERRUPTED', 'STORAGE_FAILED', 'UNSUPPORTED'];
+      setMessage(t(code && known.includes(code) ? `capture.home.errors.${code}` : 'capture.home.errors.generic'));
+    } finally {
+      captureRunning.current = false;
+      setBusy(false);
+    }
+  }
   return (
     <Screen scroll>
       <AppBar title={t('capture.title')} back safeArea={false} />
@@ -177,6 +237,47 @@ export default function Capture() {
             >
               {t(useCaptureStore.getState().input ? 'capture.continueReview' : 'capture.start')}
             </Button>
+            {homeAvailable && !homeIntro && (
+              <Button
+                ref={homeStartButton}
+                testID="capture-home-start"
+                variant="secondary"
+                disabled={busy || updateRequired || (!current && !accepted)}
+                accessibilityHint={!current && !accepted ? t('capture.consentHint') : t('capture.home.startHint')}
+                onPress={openHomeIntro}
+              >
+                {t('capture.home.start')}
+              </Button>
+            )}
+            {homeAvailable && homeIntro && (
+              <Card testID="capture-home-intro" style={{ gap: spacing[3] }}>
+                <Text ref={homeIntroHeader} accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
+                  {t('capture.home.introTitle')}
+                </Text>
+                <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.home.intro')}</Text>
+                <Field
+                  testID="capture-home-name"
+                  label={t('capture.home.nameLabel')}
+                  value={homeName}
+                  maxLength={80}
+                  onChangeText={setHomeName}
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
+                />
+                <Button
+                  testID="capture-home-begin"
+                  loading={busy}
+                  disabled={updateRequired || (!current && !accepted)}
+                  onPress={() => {
+                    void captureHome();
+                  }}
+                >
+                  {t('capture.home.begin')}
+                </Button>
+                <Button testID="capture-home-cancel" variant="ghost" disabled={busy} onPress={() => setHomeIntro(false)}>
+                  {t('capture.home.cancel')}
+                </Button>
+              </Card>
+            )}
             {__DEV__ && (
               <Card testID="capture-probe" style={{ gap: spacing[2] }}>
                 <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.probe.title')}</Text>
