@@ -1341,12 +1341,16 @@ REBIND_POLICY_KEYS = (('status',), ('frontScreen', 'blocking'), ('calibration', 
 RECATEGORISE_FIELDS = {'slug', 'slugMapped', 'categoryRule', 'mountOverride', 'mountRule'}
 
 
-def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json'):
+def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, source='candidates-v1.jsonl', target='candidates-v2.jsonl', roles_target='category-roles-widened.json', rederive=False):
     """Applies the pinned `category-rules.json` to an existing candidates file: writes `<target>` exclusively and returns the before -> after table.
 
     Only the five correction fields (`slug`, `slugMapped`, `categoryRule`, `mountOverride`, `mountRule`) may differ from the source rows; the derivation
     (`category_rules.derive_rows`, re-run by `rebind`) refuses family splits, moves into or out of the opening category and any move of a seeded sibling.
-    Nothing else (primary hashes, images, shard) is touched, so S1 and S1f outputs stay valid."""
+    Nothing else (primary hashes, images, shard) is touched, so S1 and S1f outputs stay valid.
+
+    `rederive` (CLI: given `--source-file`) allows a source that is already corrected (a second round, e.g. candidates-v2 -> candidates-v3 with the v2 rules): every row is
+    re-derived from its original mapped category `slugMapped`. Without it an already corrected source is refused (`candidates_already_recategorised`). The widened roles
+    file is written exclusively unless it already exists with the same bytes (a later round with an unchanged widening)."""
     base_dir = safe(base_dir)
     check_tools_list(base_dir / 'tools-reviewed-v1', tools_sha)
     control = base_dir / 'control-v1'
@@ -1355,18 +1359,19 @@ def recategorise(base_dir, tools_sha, candidates_sha, roles_path, roles_sha, sou
     widened = category_rules.widen_roles(strict(base.read(roles_path, base.pin_required(roles_sha))), base.read(tools / 'category-mount-widening.json'))
     defaults = {k: v['mount'] for k, v in strict(base.read(tools / 'bulk-mount-defaults.json'))['categories'].items()}
     rows = rows_of(base.read(control / source, base.pin_required(candidates_sha)))
-    out, by_rule = category_rules.derive_rows(rules, rows, widened, defaults)
+    out, by_rule = category_rules.derive_rows(rules, rows, widened, defaults, rederive=rederive)
     changed, mount_changed = collections.Counter(), collections.Counter()
     for row, new in zip(rows, out):
         need({k for k in set(new) | set(row) if new.get(k) != row.get(k)} <= RECATEGORISE_FIELDS, 'recategorise_changed_other_fields')
         if new['categoryRule']:
-            changed[f"{row['slug']} -> {new['slug']}"] += 1
+            changed[f"{new['slugMapped']} -> {new['slug']}"] += 1
         if new['mountOverride']:
             mount_changed[f"{new['slug']}: {defaults[new['slug']]} -> {new['mountOverride']}"] += 1
     raw = b''.join(encode(r) for r in out)
     base.new_file(control / target, raw)
     roles_raw = encode(widened)
-    base.new_file(control / roles_target, roles_raw)
+    if not ((control / roles_target).exists() and base.read(control / roles_target) == roles_raw):      # a later round with an unchanged widening reuses the file
+        base.new_file(control / roles_target, roles_raw)
     return dict(rows=len(out), changed=sum(changed.values()), table=dict(sorted(changed.items())), byRule=dict(sorted(by_rule.items())), mountOverrides=dict(sorted(mount_changed.items())), target=target, sha256=digest(raw),
                 widenedRoles=dict(file=roles_target, sha256=digest(roles_raw)),
                 shardsTouched=len({r['shard'] for r in out if r['categoryRule']}), shards=len({r['shard'] for r in out}))
@@ -1430,10 +1435,11 @@ def rebind(base_dir, tools_sha, old_control_path, old_control_sha, new_control_p
         need(set(old.candidates) == set(new.candidates), 'rebind_candidate_set_differs')
         rules = category_rules.compile_rules(base.read(new.tools / 'category-rules.json'))
         old_roles = strict(base.read(old.control['inputs']['roles']['path'], old.control['inputs']['roles']['sha256']))
-        widened = category_rules.widen_roles(old_roles, base.read(new.tools / 'category-mount-widening.json'))
+        widening_raw = base.read(new.tools / 'category-mount-widening.json')
+        widened = old_roles if category_rules.is_widened(old_roles, widening_raw) else category_rules.widen_roles(old_roles, widening_raw)      # a later round: the old roles input already is the widening
         need(encode(widened) == base.read(new.control['inputs']['roles']['path'], new.control['inputs']['roles']['sha256']), 'rebind_roles_not_the_pinned_widening')
         defaults = {k: v['mount'] for k, v in strict(base.read(new.tools / 'bulk-mount-defaults.json'))['categories'].items()}
-        derived, _ = category_rules.derive_rows(rules, [old.candidates[cid] for cid in sorted(old.candidates)], widened, defaults)
+        derived, _ = category_rules.derive_rows(rules, [old.candidates[cid] for cid in sorted(old.candidates)], widened, defaults, rederive=True)
         need([encode(r) for r in derived] == [encode(new.candidates[r['id']]) for r in derived], 'rebind_candidates_not_the_derivation')
         state = load_state(old)
         need(state['control_sha256'] == old_control_sha, 'rebind_state_not_under_old_control')
@@ -1521,6 +1527,8 @@ def main(argv=None):
     parser.add_argument('--seed')
     parser.add_argument('--candidates-sha256')
     parser.add_argument('--candidates-file', default='candidates-v1.jsonl')
+    parser.add_argument('--source-file')     # recategorise: the candidates file to start from (default candidates-v1.jsonl; an explicit file may be already corrected = a later round)
+    parser.add_argument('--target-file')     # recategorise: the candidates file to write (default candidates-v2.jsonl)
     parser.add_argument('--control-name', default='control.json')
     parser.add_argument('--policy-file', default='cv2-05f-policy.json')
     parser.add_argument('--new-control', type=Path)
@@ -1562,7 +1570,8 @@ def main(argv=None):
             value = make_control(args.base, args.tools_list_sha256, args.concurrency or 2, args.blkio, strict(Path(args.inputs_json).read_bytes()) if args.inputs_json else {},
                                  candidates_file=args.candidates_file, name=args.control_name, policy_file=args.policy_file)
         elif args.command == 'recategorise':
-            value = recategorise(args.base, args.tools_list_sha256, args.candidates_sha256, args.roles, args.roles_sha256)
+            value = recategorise(args.base, args.tools_list_sha256, args.candidates_sha256, args.roles, args.roles_sha256, source=args.source_file or 'candidates-v1.jsonl',
+                                 target=args.target_file or 'candidates-v2.jsonl', rederive=bool(args.source_file))
         elif args.command == 'rebind':
             value = rebind(args.base, args.tools_list_sha256, args.control, args.control_sha256, args.new_control, args.new_control_sha256, args.old_tools_dir, args.old_tools_sha256)
         else:

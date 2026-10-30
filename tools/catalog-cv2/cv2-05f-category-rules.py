@@ -149,10 +149,26 @@ def widen_roles(roles, widening_raw):
     return out
 
 
-def derive_rows(compiled, rows, roles, defaults):
+def is_widened(roles, widening_raw):
+    """True when `roles` already holds every mount and origin rule of the pinned widening (the roles input of a later correction round); the table is then used as it is."""
+    widening = json.loads(widening_raw, object_pairs_hook=_no_duplicates)
+    if widening.get('schema') != WIDENING_SCHEMA or widening.get('version') != WIDENING_VERSION:
+        fail('mount_widening_schema')
+    for category, spec in widening['categories'].items():
+        role = roles.get(category)
+        if role is None or role.get('role') != 'object':
+            return False
+        for mount in spec['add']:
+            if mount not in role['mounts'] or (role.get('originRules') or {}).get(mount) != widening['origin'].get(mount):
+                return False
+    return True
+
+
+def derive_rows(compiled, rows, roles, defaults, rederive=False):
     """The one derivation of the corrected candidates (used by `recategorise` and re-run by `rebind`): returns (new rows, per-rule counts).
 
-    Stops when the rows are already corrected, when a rule or mount target is unknown to the mount table or the role table, when a row moves into
+    Stops when the rows are already corrected (unless `rederive`: a second correction round, where a corrected row is re-derived from its original mapped
+    category `slugMapped` and the five correction fields are recomputed, so that the result does not depend on the earlier round), when a rule or mount target is unknown to the mount table or the role table, when a row moves into
     or out of the opening category, when a sibling of a seeded anchor would change, or when a family would end up in two categories or two mounts."""
     for rule in compiled['rules']:
         if rule['to'] not in defaults or rule['to'] not in roles:
@@ -166,7 +182,9 @@ def derive_rows(compiled, rows, roles, defaults):
     families, out, counts = {}, [], {}
     for row in rows:
         if 'slugMapped' in row:
-            fail('candidates_already_recategorised')
+            if not rederive:
+                fail('candidates_already_recategorised')
+            row = dict(row, slug=row['slugMapped'])      # the original mapped category (the five correction fields are overwritten by apply_to_candidate)
         new = apply_to_candidate(compiled, dict(row), roles, defaults)
         if (new['slug'] == 'perde') != (row['slug'] == 'perde'):
             fail('recategorise_opening_category')

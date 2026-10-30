@@ -402,6 +402,48 @@ class RulesV2(unittest.TestCase):
                 self.assertEqual(DEFAULTS[source], DEFAULTS[rule['to']], f"{rule['id']}: {source} -> {rule['to']}")
 
 
+class SecondRound(unittest.TestCase):
+    """A second correction round: a corrected row is re-derived from its original mapped category (`rederive`); without it the refusal of v1 stays."""
+
+    def rows(self):
+        return [dict(id=c['id'], item_id=c['id'], slug=c['mappedSlug'], pt=c['pt'], name=c['name'], ext=c['ext'], family=c['id'], siblingOfSeeded=c['siblingOfSeeded']) for c in CARDS_V2]
+
+    def test_v3_from_v2_rows_equals_the_v2_rules_on_the_original_mapping(self):
+        original = self.rows()
+        round1, _ = rules_mod.derive_rows(RULES_V1, [dict(r) for r in original], WIDENED, DEFAULTS)
+        direct, counts = rules_mod.derive_rows(RULES, [dict(r) for r in original], WIDENED, DEFAULTS)
+        again, counts_again = rules_mod.derive_rows(RULES, round1, WIDENED, DEFAULTS, rederive=True)
+        self.assertEqual(json.dumps(direct, sort_keys=True), json.dumps(again, sort_keys=True))
+        self.assertEqual(counts, counts_again)
+        self.assertNotEqual(json.dumps(round1, sort_keys=True), json.dumps(direct, sort_keys=True))          # round 2 really changes rows
+        self.assertTrue({'bed-foreign', 'wall-art-in-shelf', 'wide-lounge-chair'} <= set(counts))
+        # a round-1 category that the v2 rules no longer produce is undone: rederiving with NO rules gives back the mapped category
+        none = rules_mod.compile_rules(json.dumps(dict(json.loads((HERE / 'category-rules.json').read_text()), rules=[], itemOverrides={}, mountRules=[])).encode())
+        back, _ = rules_mod.derive_rows(none, round1, WIDENED, DEFAULTS, rederive=True)
+        self.assertEqual([(r['slug'], r['slugMapped'], r['categoryRule']) for r in back], [(o['slug'], o['slug'], None) for o in original])
+
+    def test_an_already_corrected_input_is_refused_without_rederive_and_v1_is_byte_identical(self):
+        original = self.rows()
+        round1, _ = rules_mod.derive_rows(RULES_V1, [dict(r) for r in original], WIDENED, DEFAULTS)
+        with self.assertRaisesRegex(ValueError, 'candidates_already_recategorised'):
+            rules_mod.derive_rows(RULES, round1, WIDENED, DEFAULTS)
+        with self.assertRaisesRegex(ValueError, 'candidates_already_recategorised'):
+            rules_mod.derive_rows(RULES, round1, WIDENED, DEFAULTS, rederive=False)
+        # an uncorrected input gives the same bytes with and without the flag (the v1 behaviour)
+        plain = rules_mod.derive_rows(RULES_V1, [dict(r) for r in original], WIDENED, DEFAULTS)
+        flagged = rules_mod.derive_rows(RULES_V1, [dict(r) for r in original], WIDENED, DEFAULTS, rederive=True)
+        self.assertEqual(json.dumps(plain, sort_keys=True), json.dumps(flagged, sort_keys=True))
+        # the guards still fire when re-deriving: a seeded sibling cannot move and the opening category cannot be left
+        sibling = dict(original[0], slug='sandalye', name='Rivet Lawson Modern Angled Chair, 33"W', ext=[.86, .93, .87], pt='CHAIR', siblingOfSeeded=True, id='B000000001', family='f1')
+        corrected, _ = rules_mod.derive_rows(RULES_V1, [dict(sibling)], WIDENED, DEFAULTS)
+        again, _ = rules_mod.derive_rows(RULES, corrected, WIDENED, DEFAULTS, rederive=True)
+        self.assertEqual(again[0]['slug'], 'sandalye')
+        # is_widened: the widened table is recognised, the repository table is not
+        widening = (HERE / 'category-mount-widening.json').read_bytes()
+        self.assertTrue(rules_mod.is_widened(WIDENED, widening))
+        self.assertFalse(rules_mod.is_widened(ROLES, widening))
+
+
 class FlowBase(unittest.TestCase):
     """Synthetic world with test rules over the synthetic names (fake executor)."""
 
@@ -504,6 +546,48 @@ class Flow(FlowBase):
         self.assertIn('hint SURFACE', by_id['abo-B0000000A2']['placement_evidence']['rationale'])
         events = [e['event'] for e in runner.read_observations(self.w.base)]
         self.assertGreaterEqual(events.count('stage_superseded'), 3)
+
+    def test_a_second_round_recategorise_and_rebind_from_control_v2_to_control_v3(self):
+        import shutil
+        ctx = self.w.full()
+        runner.drive(ctx, 's4')
+        old_control, old_sha = self.w.base / 'control-v1/control.json', self.w.control_sha
+        self.stage_rules()
+        cand_sha = kit.sha((self.w.base / 'control-v1/candidates-v1.jsonl').read_bytes())
+        out = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles())
+        c2 = runner.make_control(self.w.base, self.w.tools_sha, 2, False, self.new_inputs(out['widenedRoles']['sha256']), execute=kit.FakeDocker(self.w), candidates_file='candidates-v2.jsonl', name='control-v2.json')
+        runner.rebind(self.w.base, self.w.tools_sha, old_control, old_sha, self.w.base / 'control-v1/control-v2.json', c2['sha256'], self.old_tools, self.old_tools_sha, execute=kit.FakeDocker(self.w))
+        v2_sha = kit.sha((self.w.base / 'control-v1/candidates-v2.jsonl').read_bytes())
+        # round 2: one more rule over the synthetic names (A2 sehpa -> kanepe) in a new tools list
+        tools_v2, tools_v2_sha = self.w.base / 'tools-prior-2', self.w.tools_sha
+        shutil.copytree(self.w.tools, tools_v2)
+        rules = json.loads(self.new_rules)
+        rules['version'] = 'cv2-05f-category-rules-v2'
+        rules['rules'].append(dict(id='t-a2', to='kanepe', **{'from': ['sehpa']}, name='B0000000A2$'))
+        (self.w.tools / 'category-rules.json').write_bytes((json.dumps(rules) + '\n').encode())
+        (self.w.tools / runner.TOOLS_LIST).write_text(runner.make_tools_list(self.w.tools, self.w.tools))
+        self.w.tools_sha = kit.sha((self.w.tools / runner.TOOLS_LIST).read_bytes())
+        # without a source file nothing changes: the default source is candidates-v1 and the already corrected v2 is refused
+        with self.assertRaisesRegex(ValueError, 'candidates_already_recategorised'):
+            runner.recategorise(self.w.base, self.w.tools_sha, v2_sha, *self.roles(), source='candidates-v2.jsonl', target='candidates-v3.jsonl')
+        # the reference: the round-2 rules applied to the ORIGINAL mapping (candidates-v1)
+        direct = runner.recategorise(self.w.base, self.w.tools_sha, cand_sha, *self.roles(), target='candidates-v3-direct.jsonl', roles_target='roles-direct.json')
+        # the second round from the corrected file (rederive): same bytes, the unchanged widened roles file is reused, a changed one would still be refused
+        third = runner.recategorise(self.w.base, self.w.tools_sha, v2_sha, *self.roles(), source='candidates-v2.jsonl', target='candidates-v3.jsonl', rederive=True)
+        self.assertEqual((self.w.base / 'control-v1/candidates-v3.jsonl').read_bytes(), (self.w.base / 'control-v1/candidates-v3-direct.jsonl').read_bytes())
+        self.assertEqual(third['sha256'], direct['sha256'])
+        self.assertEqual(third['table'], direct['table'])
+        self.assertEqual(third['widenedRoles']['sha256'], out['widenedRoles']['sha256'])
+        self.assertEqual(third['table'], {'kanepe -> tablo': 1, 'sehpa -> kanepe': 2})
+        rows = {r['id']: r for r in base.rows((self.w.base / 'control-v1/candidates-v3.jsonl').read_bytes())}
+        self.assertEqual((rows['B0000000A2']['slug'], rows['B0000000A2']['slugMapped'], rows['B0000000A2']['categoryRule'], rows['B0000000A2']['mountOverride']), ('kanepe', 'sehpa', 't-a2', None))
+        # control-v3 and the rebind from control-v2 (old tools = the round-1 tools)
+        c3 = runner.make_control(self.w.base, self.w.tools_sha, 2, False, self.new_inputs(out['widenedRoles']['sha256']), execute=kit.FakeDocker(self.w), candidates_file='candidates-v3.jsonl', name='control-v3.json')
+        result = runner.rebind(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v2.json', c2['sha256'], self.w.base / 'control-v1/control-v3.json', c3['sha256'], tools_v2, tools_v2_sha, execute=kit.FakeDocker(self.w))
+        self.assertIn('candidatesSha256', result['changed'])
+        self.assertEqual(json.loads((self.w.base / 'STATE.json').read_text())['control_sha256'], c3['sha256'])
+        ctx3 = runner.Ctx(self.w.base, self.w.tools_sha, self.w.base / 'control-v1/control-v3.json', c3['sha256'], execute=kit.FakeDocker(self.w), hooks=self.w.hooks())
+        self.assertEqual(ctx3.candidates['B0000000A2']['slug'], 'kanepe')
 
     def test_rebind_refuses_other_differences(self):
         ctx = self.w.full()
