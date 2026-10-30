@@ -182,7 +182,10 @@ Out:
   - the archive and sidecar are mounted read-only, and only explicit env is passed;
   - the steps are documented in `deploy-ai-server.md`.
 - **`GET /v1/capture/detector-model`** (authenticated):
-  - 404 `DETECTOR_DISABLED` without `ROOM_DETECTOR` or capture entitlement;
+  - 404 `DETECTOR_DISABLED` without `ROOM_DETECTOR` or capture entitlement. The flag and the account status are
+    read from the DB on every call; the client's `/me` copy is never trusted, and the flag never goes into the
+    JWT. Non-END_USER roles are refused. An e2e test removes the flag and expects 404 on the next call (Part 1a
+    security review F2);
   - 404 `DETECTOR_NONE` when no model is active or private storage is off;
   - otherwise `{ version, sha256, bytes, classOrderSha256, url, expiresAt }`, where `url` comes from
     `presignGet(storageKey, 300)`;
@@ -349,7 +352,9 @@ Each new rule gets a test.
   - an unset bucket leaves the feature off without failing startup;
 - the private bucket gets no CORS and never appears in a `publicUrlFor` path;
 - a capture with DETECTOR objects and no ids gets distinct server ids, which are stable on update;
-- retype of a DETECTOR object is accepted, and retype of a legacy object without `source` is refused.
+- retype of a DETECTOR object keeps a compatible anchor and refuses an incompatible one (`RETYPE_ANCHOR`), as
+  MANUAL does. A legacy object without `source` keeps the scan rule: retype is accepted and the incompatible anchor
+  is cleared. Retype is not an edit gate; ROOMPLAN retype is allowed since M8-12b (corrected in Part 1a).
 
 **Register CLI:**
 - dry run;

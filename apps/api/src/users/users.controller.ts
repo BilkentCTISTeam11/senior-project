@@ -11,7 +11,7 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ConsentType } from '../generated/prisma/client';
+import { ConsentType, type UserFeature } from '../generated/prisma/client';
 import { MeResponseDto } from './dto/me.response';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
 
@@ -54,6 +54,8 @@ export interface MeResponse {
   onboardingSeenMobile: boolean;
   locale: string;
   createdAt: string;
+  /** M9-1a: per-account feature flags; a client treats a response without it as "none". */
+  features: UserFeature[];
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
@@ -119,6 +121,7 @@ export class UsersController {
       onboardingSeenMobile: row.onboardingSeenMobile,
       locale: row.locale,
       createdAt: row.createdAt.toISOString(),
+      features: row.features,
       vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
       consentRequirements: { CAPTURE: this.requiredConsentVersion },

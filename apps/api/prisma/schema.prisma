@@ -39,6 +39,8 @@ model User {
   suspendedUntil DateTime? @map("suspended_until")
   statusReason   String?   @map("status_reason")
   statusChangedAt DateTime? @map("status_changed_at")
+  /// M9-1a: per-account feature flags, set by a SUPER_ADMIN (`PUT /admin/users/:id/features`) and returned by `/me`.
+  features       UserFeature[] @default([])
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
@@ -73,6 +75,11 @@ model User {
 enum UserStatus {
   ACTIVE
   SUSPENDED
+}
+
+/// M9-1a: features turned on per account while they are tested with the team (ROOM_DETECTOR: the on-device detector).
+enum UserFeature {
+  ROOM_DETECTOR
 }
 
 /// A14: what an admin may do. Areas per role live in code (src/admin/admin-access.ts); ANALYST only reads.

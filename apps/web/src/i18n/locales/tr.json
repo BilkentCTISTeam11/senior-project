@@ -1092,6 +1092,7 @@
         "user_warn": "Kullanıcı uyarıldı",
         "user_suspend": "Kullanıcı askıya alındı",
         "user_unsuspend": "Askı kaldırıldı",
+        "user_features": "Özellikler değiştirildi",
         "message_report_view": "Mesaj raporu görüntülendi",
         "message_report_no_violation": "Mesaj raporu: ihlal yok",
         "message_report_warn": "Mesaj raporu: uyarı",

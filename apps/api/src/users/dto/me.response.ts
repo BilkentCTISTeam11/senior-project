@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Role } from '../../generated/prisma/client';
+import { Role, UserFeature } from '../../generated/prisma/client';
 import { UserEntitlementsResponse } from '../../entitlements/dto/entitlements.response';
 import { type MeResponse } from '../users.controller';
 type MeVendor = NonNullable<MeResponse['vendor']>;
@@ -34,6 +34,7 @@ export class MeResponseDto implements MeResponse {
   @ApiProperty({ type: Boolean }) onboardingSeenMobile!: boolean;
   @ApiProperty({ type: String }) locale!: string;
   @ApiProperty({ type: String, format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ enum: UserFeature, enumName: 'UserFeature', isArray: true }) features!: UserFeature[];
   @ApiProperty({ type: MeVendorResponse, nullable: true }) vendor!: MeVendorResponse | null;
   @ApiProperty({ type: UserEntitlementsResponse }) entitlements!: UserEntitlementsResponse;
   @ApiProperty({ type: ConsentResponse, isArray: true }) consents!: ConsentResponse[];

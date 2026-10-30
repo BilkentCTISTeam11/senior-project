@@ -1475,6 +1475,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the feature flags of a customer (SUPER_ADMIN); audited with the previous set */
+        put: operations["AdminUsersController_setFeatures_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/suspend": {
         parameters: {
             query?: never;
@@ -5011,6 +5028,12 @@ export interface components {
             /** @enum {boolean} */
             favorited: true;
         };
+        FeaturesDto: {
+            /** @description The whole set; an empty list turns every feature off. Duplicates are ignored. */
+            features: components["schemas"]["UserFeature"][];
+            /** @description Why; kept on the audit record. */
+            note?: string;
+        };
         FieldDto: {
             key: string;
             label: string;
@@ -5275,6 +5298,7 @@ export interface components {
             email: string;
             emailVerified: boolean;
             entitlements: components["schemas"]["UserEntitlementsResponse"];
+            features: components["schemas"]["UserFeature"][];
             id: string;
             locale: string;
             name: string;
@@ -6372,6 +6396,8 @@ export interface components {
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
         };
+        /** @enum {string} */
+        UserFeature: "ROOM_DETECTOR";
         ValidateImportDto: {
             /**
              * @description field → CSV header
@@ -8523,6 +8549,29 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_setFeatures_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeaturesDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

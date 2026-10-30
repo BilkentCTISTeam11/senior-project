@@ -1,6 +1,6 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Length, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { isSuspended } from '../auth/account-status';
@@ -8,7 +8,7 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
-import { Prisma, Role, UserStatus } from '../generated/prisma/client';
+import { AdminRole, Prisma, Role, UserFeature, UserStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminAreas } from './admin-access';
@@ -69,6 +69,20 @@ class LiftDto {
   @IsString()
   @Length(3, 500)
   note!: string;
+}
+
+class FeaturesDto {
+  @ApiProperty({ enum: UserFeature, enumName: 'UserFeature', isArray: true, maxItems: 10, description: 'The whole set; an empty list turns every feature off. Duplicates are ignored.' })
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsEnum(UserFeature, { each: true })
+  features!: UserFeature[];
+
+  @ApiPropertyOptional({ maxLength: 500, description: 'Why; kept on the audit record.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }
 
 interface UserRow {
@@ -283,6 +297,35 @@ export class AdminUsersController {
       await this.audit.record({ actorId: admin.id, action: 'user.unsuspend', targetType: 'user', targetId: id, targetLabel: user.name, note: dto.note.trim() }, tx);
     });
     return { id, status: UserStatus.ACTIVE };
+  }
+
+  /**
+   * M9-1a: per-account feature flags (ROOM_DETECTOR serves model weights that are not licence-cleared yet), so the
+   * route is in the `settings` area and also checks the member's role itself: SUPER_ADMIN only, whatever the
+   * controller's `users` area allows and even if `settings` is later granted to another writing role.
+   * Setting the current set again changes nothing and leaves no audit record.
+   */
+  @Put(':id/features')
+  @AdminAreas('settings')
+  @ApiOperation({ summary: 'Replace the feature flags of a customer (SUPER_ADMIN); audited with the previous set' })
+  async setFeatures(@Param('id', ParseUUIDPipe) id: string, @Body() dto: FeaturesDto, @CurrentUser() admin: AuthUser) {
+    if (admin.adminRole !== AdminRole.SUPER_ADMIN) {
+      throw new ForbiddenException({ code: 'ADMIN_AREA_FORBIDDEN', message: 'Your admin role does not cover this.' });
+    }
+    const features = [...new Set(dto.features)].sort();
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the row so the audited previous set is the one this write replaces.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${id} FOR UPDATE`;
+      const user = await tx.user.findFirst({ where: { id, role: Role.END_USER, deletedAt: null }, select: { name: true, features: true } });
+      if (!user) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Customer not found.' });
+      if ([...user.features].sort().join() === features.join()) return { id, features };
+      await tx.user.update({ where: { id }, data: { features } });
+      await this.audit.record(
+        { actorId: admin.id, action: 'user.features', targetType: 'user', targetId: id, targetLabel: user.name, note: dto.note?.trim(), metadata: { from: user.features, to: features } },
+        tx,
+      );
+      return { id, features };
+    });
   }
 
   /** Customers only: vendor accounts have their own decisions (A03/A04), admins are managed on A14. */

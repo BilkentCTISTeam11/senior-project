@@ -1092,6 +1092,7 @@
         "user_warn": "User warned",
         "user_suspend": "User suspended",
         "user_unsuspend": "Suspension lifted",
+        "user_features": "Features changed",
         "message_report_view": "Message report viewed",
         "message_report_no_violation": "Message report: no violation",
         "message_report_warn": "Message report: warning",
