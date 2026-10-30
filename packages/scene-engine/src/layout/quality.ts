@@ -11,8 +11,9 @@ import { pointInPolygon, wallsOf } from '../polygon';
 import { structureCorners } from '../structures';
 import { footprintOf, isCapturedFloorObstacle, productKind, type ProductDims } from '../validation';
 import { walkwayClearance } from '../walkway';
+import { hasPositionalField } from './effective';
 import { areGroupPartners, FREE_STANDING_ALWAYS, layoutKinds } from './kinds';
-import { itemReferences, LayoutRelationsSchema, type LayoutRelation } from './relations';
+import { itemReferences, LayoutRelationsSchema } from './relations';
 import { angleError } from './scoring';
 import { layoutFloorObstacles } from './solve';
 import type { LayoutInput, LayoutResult } from './types';
@@ -142,13 +143,6 @@ export function layoutDensity(room: RoomDocument, scene: SceneDocument, products
   return free === 0 ? 0 : used / free;
 }
 
-/** Positional fields: an item with none of them is placed by the solver's free search (spec 5 E9b.3). */
-const hasPositional = (r: LayoutRelation | undefined): boolean =>
-  !!r &&
-  [r.against, r.centeredOn, r.beside, r.under, r.onWindow, r.above, r.onSurface].some(
-    (v) => v !== undefined,
-  );
-
 export function layoutQuality(
   input: Pick<LayoutInput, 'room' | 'products' | 'relations'>,
   result: Pick<LayoutResult, 'scene' | 'placed'>,
@@ -230,7 +224,7 @@ export function layoutQuality(
       (r?.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined);
     let candidates: number[] = [];
     if (named !== undefined && walls[named]) candidates = [named];
-    else if (!hasPositional(r)) {
+    else if (!hasPositionalField(r)) {
       const kinds = layoutKinds(products.get(item.productId)!, item.anchor);
       if (kinds.includes('wallHugging') || kinds.includes('bed'))
         candidates = clearanceToWalls(shapeOf(item), polygon).flatMap((d, index) =>

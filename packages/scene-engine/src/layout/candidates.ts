@@ -8,12 +8,13 @@ import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
-import { angleError } from './scoring';
+import { angleError, besidePoint } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
-import type { LayoutRelation, LayoutRelations } from './relations';
+import { namedWallOf, pairGeometry, type EffectiveRelation } from './effective';
+import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
 
 export type LayoutCandidate = { item: PlacedItem; rail?: CurtainRail };
@@ -40,24 +41,19 @@ function centre(points: readonly Vec2[]): Vec2 {
 export function relationPoint(
   input: LayoutInput,
   scene: SceneDocument,
-  relation: LayoutRelation,
+  relation: EffectiveRelation,
   relations: LayoutRelations,
 ): Vec2 {
   const item = (id: string) => scene.items.find((entry) => entry.id === id);
+  const request = input.requests.find((entry) => entry.itemId === relation.item);
+  const dims = request && input.products.get(request.productId);
+  if (relation.pair && dims) {
+    const pair = pairGeometry(input, scene, relation.pair, dims);
+    if (pair) return pair.points[0]!;
+  }
   if (relation.beside) {
-    const target = item(relation.beside.itemId);
-    const targetDims = target && input.products.get(target.productId);
-    const request = input.requests.find((entry) => entry.itemId === relation.item);
-    const dims = request && input.products.get(request.productId);
-    if (target && targetDims && dims) {
-      const angle = placedItemRotationY(target, input.room.floorPolygon);
-      const offset = (targetDims.width + dims.width) / 2 + relation.beside.gapM;
-      const sign = relation.beside.side === 'left' ? -1 : 1;
-      return [
-        target.position.x + sign * offset * Math.cos(angle),
-        target.position.z - sign * offset * Math.sin(angle),
-      ];
-    }
+    const point = besidePoint(input, scene, dims, relation);
+    if (point) return point;
   }
   if (relation.under) {
     const points = relation.under.flatMap((id) => {
@@ -148,8 +144,11 @@ function* floorSamples(
   polygon: readonly Vec2[],
   preferred: Vec2,
   zone?: readonly Vec2[],
+  extra: readonly Vec2[] = [],
 ): Generator<Vec2> {
   yield preferred;
+  // AI-07 E9b.4: the other kind-pair positions (seats around a table) before the neighbourhood of the first one.
+  yield* extra;
   // Nearby offsets matter for rugs and aesthetic relations when their exact centre is obstructed.
   for (const d of [0.15, 0.25, 0.5]) {
     for (const [dx, dz] of [
@@ -198,7 +197,9 @@ function aboveRings(
   for (let i = -left; i <= right; i++)
     for (let j = -down; j <= up; j++) if (i !== 0 || j !== 0) offsets.push([i, j]);
   // Integer offsets keep the order exact: ring distance, then z, then x.
-  offsets.sort((a, b) => a[0] ** 2 + a[1] ** 2 - (b[0] ** 2 + b[1] ** 2) || a[1] - b[1] || a[0] - b[0]);
+  offsets.sort(
+    (a, b) => a[0] ** 2 + a[1] ** 2 - (b[0] ** 2 + b[1] ** 2) || a[1] - b[1] || a[0] - b[0],
+  );
   return offsets
     .map(([i, j]): Vec2 => [centre[0] + i * ABOVE_PITCH, centre[1] + j * ABOVE_PITCH])
     .filter((point) => pointInPolygon(point, polygon));
@@ -256,7 +257,7 @@ export function* layoutCandidates(
   input: LayoutInput,
   scene: SceneDocument,
   request: LayoutRequest,
-  relation: LayoutRelation,
+  relation: EffectiveRelation,
   relations: LayoutRelations,
 ): Generator<LayoutCandidate, CandidateRun> {
   const run: CandidateRun = { truncated: false };
@@ -268,7 +269,7 @@ function* generate(
   input: LayoutInput,
   scene: SceneDocument,
   request: LayoutRequest,
-  relation: LayoutRelation,
+  relation: EffectiveRelation,
   relations: LayoutRelations,
   run: CandidateRun,
 ): Generator<LayoutCandidate> {
@@ -426,80 +427,118 @@ function* generate(
     // Then the generic CEILING grid around the host (below), so a fully taken host never leaves the item unplaced.
   }
 
-  const wallIndex =
-    relation.against?.wallIndex ??
-    (relation.centeredOn?.type === 'wall' ? relation.centeredOn.wallIndex : undefined);
-  if (request.anchor === 'WALL' || (request.anchor === 'FLOOR' && wallIndex !== undefined)) {
-    // A named wall is the only candidate wall. A WALL item without one tries every wall in a
+  const wallIndex = namedWallOf(relation);
+  // AI-07 E9b.3: a FLOOR wall default (no named wall) tries every wall, then continues into the free-floor search below.
+  const wallDefault =
+    request.anchor === 'FLOOR' && wallIndex === undefined && relation.wallDefault === true;
+  if (
+    request.anchor === 'WALL' ||
+    (request.anchor === 'FLOOR' && (wallIndex !== undefined || wallDefault))
+  ) {
+    // A named wall is the only candidate wall. A WALL item or a wall default without one tries every wall in a
     // deterministic order, so one blocked wall never hides the free ones.
     const candidateWalls =
       wallIndex !== undefined
         ? [walls[wallIndex]].filter((wall): wall is WallSegment => wall !== undefined)
         : orderedMountWalls(walls, preferred, dims.width, facing || undefined);
-    for (const wall of candidateWalls) {
-      const angle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
-      const angles = request.anchor === 'WALL' ? [angle] : [angle, ...rotations(preferred)];
-      for (const rotationY of angles) {
-        const probe = {
-          ...base,
-          rotationY,
-          ...(request.anchor === 'WALL' ? { wallIndex: wall.index } : {}),
-        };
-        const corners = footprintCorners(footprintOf(probe, dims, polygon));
-        const normalExtent = Math.max(
-          ...corners.map(([x, z]) => Math.abs(x * wall.inwardNormal[0] + z * wall.inwardNormal[1])),
+    /**
+     * Samples along one wall, split into clear positions and positions in front of a window span (only for a FLOOR item that
+     * reaches a window's sill; spec 5 E9b.3: those rank last, after the clear positions of every wall).
+     */
+    const samplesOn = (wall: WallSegment, alongExtent: number): [number[], number[]] => {
+      const free = findFreeOffsetOnWall(
+        input.room.openings.filter((o) => o.wallIndex === wall.index),
+        wall.length,
+        alongExtent * 2,
+      );
+      const projected = alongWall(wall, ...preferred);
+      const all = [
+        ...(wallDefault ? [projected, wall.length / 2] : [wall.length / 2, projected]),
+        ...(free !== null ? [free + alongExtent] : []),
+        ...wallSamples(wall, alongExtent, projected),
+      ];
+      if (request.anchor !== 'FLOOR') return [all, []];
+      const windows = input.room.openings.filter(
+        (o) =>
+          o.type === 'WINDOW' && o.wallIndex === wall.index && dims.height > o.sillHeight + 1e-6,
+      );
+      const inFront = (along: number) =>
+        windows.some(
+          (o) =>
+            along + alongExtent > o.offset + 1e-6 &&
+            along - alongExtent < o.offset + o.width - 1e-6,
         );
-        const alongExtent = Math.max(
-          ...corners.map(([x, z]) => Math.abs(x * wall.dir[0] + z * wall.dir[1])),
-        );
-        // With several walls to choose from, one that is shorter than the item cannot host it.
-        if (wallIndex === undefined && wall.length + 1e-6 < alongExtent * 2) continue;
-        const free = findFreeOffsetOnWall(
-          input.room.openings.filter((o) => o.wallIndex === wall.index),
-          wall.length,
-          alongExtent * 2,
-        );
-        const projected = alongWall(wall, ...preferred);
-        const samples = (function* () {
-          yield wall.length / 2;
-          yield projected;
-          if (free !== null) yield free + alongExtent;
-          yield* wallSamples(wall, alongExtent, projected);
-        })();
-        for (const along of samples) {
-          if (full()) return;
-          const point = wallMountPoint(wall, along, {
-            width: alongExtent * 2,
-            depth: normalExtent * 2 + (request.anchor === 'FLOOR' ? 0.001 : 0),
-          });
-          let x = point.x,
-            z = point.z;
-          let y =
-            request.anchor === 'FLOOR'
-              ? floorElevationAt(input.room, x, z)
-              : defaultWallMountHeight(
-                  dims.categorySlug,
-                  dims.height,
-                  ceilingElevationAt(input.room, x, z),
-                );
-          if (request.anchor === 'FLOOR') {
-            const snap = snapFootprintToWalls(
-              footprintOf({ ...probe, position: { x, y, z } }, dims, polygon),
-              polygon,
-              0.12,
-              { openings: input.room.openings, y, height: dims.height, heightMap: dims.heightMap },
-              structureFaces(input.room.structures ?? []),
-            );
-            x = snap.cx;
-            z = snap.cz;
-            y = floorElevationAt(input.room, x, z);
+      return [all.filter((a) => !inFront(a)), all.filter(inFront)];
+    };
+    // Rule E9b.1: every wall with the back to it first; the other angles of a named wall only as a fallback. A wall default
+    // goes on to the free floor instead of turning side-on.
+    const passes: Array<'wall' | 'other'> =
+      request.anchor === 'WALL' || wallDefault ? ['wall'] : ['wall', 'other'];
+    for (const pass of passes) {
+      const poses = candidateWalls.flatMap((wall) => {
+        const angle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+        return (pass === 'wall' ? [angle] : rotations(preferred)).flatMap((rotationY) => {
+          const probe = {
+            ...base,
+            rotationY,
+            ...(request.anchor === 'WALL' ? { wallIndex: wall.index } : {}),
+          };
+          const corners = footprintCorners(footprintOf(probe, dims, polygon));
+          const normalExtent = Math.max(
+            ...corners.map(([x, z]) =>
+              Math.abs(x * wall.inwardNormal[0] + z * wall.inwardNormal[1]),
+            ),
+          );
+          const alongExtent = Math.max(
+            ...corners.map(([x, z]) => Math.abs(x * wall.dir[0] + z * wall.dir[1])),
+          );
+          // With several walls to choose from, one that is shorter than the item cannot host it.
+          if (wallIndex === undefined && wall.length + 1e-6 < alongExtent * 2) return [];
+          return [
+            { wall, probe, normalExtent, alongExtent, samples: samplesOn(wall, alongExtent) },
+          ];
+        });
+      });
+      for (const group of [0, 1])
+        for (const { wall, probe, normalExtent, alongExtent, samples } of poses)
+          for (const along of samples[group]!) {
+            if (full()) return;
+            const point = wallMountPoint(wall, along, {
+              width: alongExtent * 2,
+              depth: normalExtent * 2 + (request.anchor === 'FLOOR' ? 0.001 : 0),
+            });
+            let x = point.x,
+              z = point.z;
+            let y =
+              request.anchor === 'FLOOR'
+                ? floorElevationAt(input.room, x, z)
+                : defaultWallMountHeight(
+                    dims.categorySlug,
+                    dims.height,
+                    ceilingElevationAt(input.room, x, z),
+                  );
+            if (request.anchor === 'FLOOR') {
+              const snap = snapFootprintToWalls(
+                footprintOf({ ...probe, position: { x, y, z } }, dims, polygon),
+                polygon,
+                0.12,
+                {
+                  openings: input.room.openings,
+                  y,
+                  height: dims.height,
+                  heightMap: dims.heightMap,
+                },
+                structureFaces(input.room.structures ?? []),
+              );
+              x = snap.cx;
+              z = snap.cz;
+              y = floorElevationAt(input.room, x, z);
+            }
+            const candidate = unique({ item: { ...probe, position: { x, y, z } } });
+            if (candidate) yield candidate;
           }
-          const candidate = unique({ item: { ...probe, position: { x, y, z } } });
-          if (candidate) yield candidate;
-        }
-      }
     }
-    return;
+    if (!wallDefault) return;
   }
 
   const zoneId = relation.centeredOn?.type === 'zone' ? relation.centeredOn.zoneId : relation.zone;
@@ -507,9 +546,12 @@ function* generate(
   // Two passes over the same points: first the relation-driven angles plus the two footprint-distinct
   // quarter turns everywhere, then the half-turn mirrors. A rectangle's footprint is identical after
   // a half turn, so the first pass already spans the whole floor before any budget is spent on them.
+  const pairPoints = relation.pair
+    ? (pairGeometry(input, scene, relation.pair, dims)?.points.slice(1) ?? [])
+    : [];
   const visited: Vec2[] = [];
   for (const pass of [0, 1]) {
-    for (const point of pass === 0 ? floorSamples(polygon, preferred, zone) : visited) {
+    for (const point of pass === 0 ? floorSamples(polygon, preferred, zone, pairPoints) : visited) {
       if (pass === 0) visited.push(point);
       const angles = pass === 0 ? [...relationAngles(point), 0, Math.PI / 2] : HALF_TURNS;
       for (const rotationY of angles) {

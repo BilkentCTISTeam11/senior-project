@@ -28,13 +28,14 @@ import {
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
+import { effectiveRelations, namedWallOf } from './effective';
 import {
   dependenciesOf,
   LayoutRelationsSchema,
   layoutRelationErrors,
   type LayoutRelationError,
 } from './relations';
-import { candidateScore, compareScores, facingAngle, lexical } from './scoring';
+import { backToSomeWall, candidateScore, compareScores, facingAngle, lexical } from './scoring';
 import {
   LAYOUT_LIMITS,
   type LayoutInput,
@@ -73,8 +74,11 @@ const SPACE_CODES = new Set([
   'DOOR_CLEARANCE',
   'OPENING_FRAME_COLLISION',
 ]);
-/** [hard, residual, facing, clearance, sample]: the first four at zero leave nothing to improve. */
-const isPerfect = (score: readonly number[]) => score.slice(0, 4).every((v) => Math.abs(v) < 1e-9);
+/**
+ * Spec 3.3 `[hard, violation, intrusion, windowFront, comfort, residual, facing, clearance, sample]`: every key but the sample
+ * index at zero leaves nothing to improve.
+ */
+const isPerfect = (score: readonly number[]) => score.slice(0, 8).every((v) => Math.abs(v) < 1e-9);
 const issueKey = (i: ValidationResult['issues'][number]) =>
   JSON.stringify([i.code, [...i.itemIds].sort(lexical), i.details?.kind]);
 
@@ -497,7 +501,8 @@ export function solveLayout(input: LayoutInput): LayoutResult {
     return undefined;
   };
   const requests = new Map(input.requests.map((r) => [r.itemId, r]));
-  const relationMap = new Map(relations.items.map((r) => [r.item, r]));
+  // Spec 3.4: model relations plus code defaults, built before the dependency map; the input is never mutated.
+  const relationMap = effectiveRelations(input, relations);
   const oldItems = new Map(original.items.map((i) => [i.id, i]));
   const dependencies = new Map(
     relations.items.map((r) => [r.item, dependenciesOf(r).filter((id) => requests.has(id))]),
@@ -565,8 +570,12 @@ export function solveLayout(input: LayoutInput): LayoutResult {
   const membersOf = (root: string) =>
     input.requests.filter((r) => groupRoot.get(r.itemId) === root);
   const pending = new Set(input.requests.map((r) => groupRoot.get(r.itemId)!));
+  // AI-07 E9b.4a: order-only `facing` edges. A root waits while an `after` target outside its group is still to be solved; a
+  // failed target releases it, and a round without progress ignores the order edges (never a dependency, never a failure).
+  let ignoreOrder = false;
   while (pending.size) {
-    let progressed = false;
+    let progressed = false,
+      waited = false;
     const readyRoots = [...pending].map((id) => requests.get(id)!).sort(priority);
     for (const root of readyRoots) {
       const members = membersOf(root.itemId),
@@ -575,6 +584,16 @@ export function solveLayout(input: LayoutInput): LayoutResult {
         .flatMap((r) => dependencies.get(r.itemId) ?? [])
         .filter((id) => !ids.has(id));
       if (external.some((id) => !failures.has(id) && !placed.has(id))) continue;
+      const after = members
+        .map((r) => relationMap.get(r.itemId)?.after)
+        .filter((id): id is string => id !== undefined && !ids.has(id));
+      if (
+        !ignoreOrder &&
+        after.some((id) => requests.has(id) && !failures.has(id) && !placed.has(id))
+      ) {
+        waited = true;
+        continue;
+      }
       progressed = true;
       pending.delete(root.itemId);
       if (members.some((r) => failures.has(r.itemId)) || external.some((id) => failures.has(id))) {
@@ -770,6 +789,11 @@ export function solveLayout(input: LayoutInput): LayoutResult {
         members.forEach((r) => fail(r.itemId, reason, [...codes]));
       }
     }
+    if (!progressed && waited && !ignoreOrder) {
+      ignoreOrder = true;
+      continue;
+    }
+    ignoreOrder = false;
     if (!progressed) {
       for (const root of pending)
         membersOf(root).forEach((r) => {
@@ -779,12 +803,19 @@ export function solveLayout(input: LayoutInput): LayoutResult {
     }
   }
   // Soft facing never creates hard cycles, and an unsafe rotation leaves the accepted scene intact.
+  // AI-07 E9b.2: never rotate an item off its wall (named or default) or a `beside` target its neighbours were aligned to.
+  const besideTargets = new Set(
+    relations.items.flatMap((r) => (r.beside ? [r.beside.itemId] : [])),
+  );
   for (const request of [...input.requests].sort((a, b) => lexical(a.itemId, b.itemId))) {
     const item = placed.get(request.itemId),
       relation = relationMap.get(request.itemId)!;
     const target = scene.items.find((i) => i.id === relation.facing);
     if (!item || !target || item.anchor === 'WALL' || !canCheck(item.id)) continue;
     if (scene.items.some((g) => g.parentItemId === item.id)) continue;
+    if (namedWallOf(relation) !== undefined || besideTargets.has(item.id)) continue;
+    const itemDims = input.products.get(item.productId);
+    if (relation.wallDefault && itemDims && backToSomeWall(item, itemDims, polygon)) continue;
     count(item.id, scene, true);
     const rotated = { ...item, rotationY: facingAngle(item, target) };
     const trial = { ...scene, items: scene.items.map((i) => (i.id === item.id ? rotated : i)) };

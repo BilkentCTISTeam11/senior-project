@@ -1,0 +1,287 @@
+import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { distancePointToSegment } from '../geometry';
+import { wallsOf } from '../polygon';
+import { footprintOf, productKind, type ProductDims } from '../validation';
+import { layoutKinds, type LayoutKind } from './kinds';
+import type { LayoutRelation, LayoutRelations } from './relations';
+import type { LayoutInput } from './types';
+
+/**
+ * AI-07 E9b (spec 3.2): the functional position of an item towards the item it faces, used only when the model gave the item no
+ * positional field. `seat`: a seat around a table or desk (any edge, front first). `front`: in front of the target (its local +Z).
+ * `ring`: around the target at an edge gap (an armchair or pouf at a coffee table). `focal`: a TV unit on the wall the seat faces,
+ * on the seat's axis (the inverted R1b rule: the larger seat is placed first).
+ */
+export type PairRule = 'seat' | 'front' | 'ring' | 'focal';
+
+export interface EffectivePair {
+  rule: PairRule;
+  /** The item this one is positioned against (its `facing` target, or for `focal` the seat that faces it). */
+  target: string;
+  /** Distance from the target's edge to this item's centre (unused by `focal`). */
+  offsetM: number;
+}
+
+/**
+ * A relation as the solver uses it (spec 3.4): the model relation plus code defaults that only fill absent fields. Built per solve,
+ * never written back to the input, never part of a model schema. `source: 'default'` marks an item whose placement intent came
+ * from code (the wall default), so the facing post-pass and the metrics can tell it apart.
+ */
+export interface EffectiveRelation extends LayoutRelation {
+  source?: 'default';
+  /** E9b.3: against the best free wall (any wall; back to it), free floor when no wall fits. */
+  wallDefault?: true;
+  /** E9b.4: the kind-pair position (spec 3.2), applied while `pair.target` is placed. */
+  pair?: EffectivePair;
+  /** E9b.4a: an order-only edge. The ready order prefers `after` first; never a dependency, never a failure reason. */
+  after?: string;
+}
+
+/** Spec 3.2 offsets (metres). */
+export const PAIR_OFFSETS = Object.freeze({
+  /** A tucking seat's centre this far outside a (validator) table's edge: the seat-centre rule keeps it legal. */
+  tuck: 0.1,
+  /** A solid seat keeps this gap between its front edge and the table. */
+  solidSeatGap: 0.05,
+  /** Coffee table in front of a sofa, armchair or pouf around a coffee table: edge gap. */
+  coffeeGap: 0.45,
+  /** Any other `facing` without a position: the item's centre this far in front of the target's front edge. */
+  frontGap: 1.0,
+  /** Pitch of the seat positions tried along a table edge. */
+  seatPitch: 0.6,
+});
+
+/** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
+const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4 };
+
+const ARMCHAIRS = new Set(['koltuk', 'berjer', 'puf', 'armut-koltuk']);
+const COFFEE_TABLES = new Set(['sehpa']);
+
+/** Positional fields: an item with none of them is placed by the solver's free search. */
+export const hasPositionalField = (r: LayoutRelation | undefined): boolean =>
+  !!r &&
+  [r.against, r.centeredOn, r.beside, r.under, r.onWindow, r.above, r.onSurface].some(
+    (v) => v !== undefined,
+  );
+
+interface Described {
+  dims: ProductDims;
+  anchor: LayoutInput['requests'][number]['anchor'];
+  kinds: LayoutKind[];
+  slug: string;
+}
+
+/** The named wall of a relation (`against`, else `centeredOn` wall). */
+export const namedWallOf = (r: LayoutRelation): number | undefined =>
+  r.against?.wallIndex ?? (r.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined);
+
+/**
+ * Spec 3.4: the effective relation of every request. Defaults fill only absent fields and never touch a model field: the wall
+ * default (E9b.3) for a FLOOR wall-hugging or bed item without a positional field, and the kind-pair position plus an order-only
+ * edge (E9b.4) for an item without a positional field that faces a target. Neither adds a dependency, so neither can close a
+ * dependency cycle or fail `layoutRelationErrors`.
+ */
+export function effectiveRelations(
+  input: LayoutInput,
+  relations: LayoutRelations,
+): Map<string, EffectiveRelation> {
+  const requests = new Map(input.requests.map((r) => [r.itemId, r]));
+  const sceneItems = new Map(input.scene.items.map((i) => [i.id, i]));
+  const describe = (id: string): Described | undefined => {
+    const owner = requests.get(id) ?? sceneItems.get(id);
+    const dims = owner && input.products.get(owner.productId);
+    if (!owner || !dims) return undefined;
+    return {
+      dims,
+      anchor: owner.anchor,
+      kinds: layoutKinds(dims, owner.anchor),
+      slug: dims.categorySlug ?? '',
+    };
+  };
+  const out = new Map<string, EffectiveRelation>();
+  const rank = new Map<string, number>();
+  for (const relation of relations.items) out.set(relation.item, { ...relation });
+  const free = (r: LayoutRelation) => {
+    const request = requests.get(r.item);
+    return request?.anchor === 'FLOOR' && !hasPositionalField(r);
+  };
+  const isSeat = (d: Described) =>
+    d.kinds.includes('tuckingSeat') ||
+    d.kinds.includes('solidSeat') ||
+    productKind(d.dims, d.anchor) === 'chair';
+  const isFocal = (d: Described) => d.kinds.includes('focal');
+  const isSeating = (d: Described) => d.kinds.includes('seating');
+  const area = (d: Described) => d.dims.width * d.dims.depth;
+
+  for (const relation of relations.items) {
+    if (!free(relation)) continue;
+    const own = describe(relation.item);
+    if (!own || productKind(own.dims, 'FLOOR') === 'rug') continue;
+    const effective = out.get(relation.item)!;
+    const wallKind = own.kinds.includes('wallHugging') || own.kinds.includes('bed');
+    if (wallKind || isFocal(own)) {
+      effective.wallDefault = true;
+      effective.source = 'default';
+    }
+    const target = relation.facing === undefined ? undefined : describe(relation.facing);
+    if (!target || target.anchor !== 'FLOOR' || productKind(target.dims, 'FLOOR') === 'rug')
+      continue;
+    let pair: EffectivePair | undefined;
+    let ruleRank = RULE_RANK.front!;
+    const id = relation.facing!;
+    if (isSeat(own) && target.kinds.includes('table')) {
+      const tucks =
+        productKind(own.dims, 'FLOOR') === 'chair' && productKind(target.dims, 'FLOOR') === 'table';
+      pair = {
+        rule: 'seat',
+        target: id,
+        offsetM: tucks ? PAIR_OFFSETS.tuck : own.dims.depth / 2 + PAIR_OFFSETS.solidSeatGap,
+      };
+      ruleRank = RULE_RANK.seat!;
+    } else if (COFFEE_TABLES.has(own.slug) && isSeating(target)) {
+      pair = { rule: 'front', target: id, offsetM: PAIR_OFFSETS.coffeeGap + own.dims.depth / 2 };
+      ruleRank = RULE_RANK.coffee!;
+    } else if (ARMCHAIRS.has(own.slug) && COFFEE_TABLES.has(target.slug)) {
+      pair = { rule: 'ring', target: id, offsetM: PAIR_OFFSETS.coffeeGap + own.dims.depth / 2 };
+      ruleRank = RULE_RANK.ring!;
+    } else if (isFocal(own) && isSeating(target)) {
+      pair = { rule: 'focal', target: id, offsetM: 0 };
+      ruleRank = RULE_RANK.focal!;
+    } else if (!wallKind && !isFocal(own) && !isSeating(target) && area(own) <= area(target)) {
+      // A larger item never waits for a smaller one (R1); seating facing a TV is the inverted rule below.
+      pair = { rule: 'front', target: id, offsetM: PAIR_OFFSETS.frontGap };
+    }
+    if (!pair) continue;
+    effective.pair = pair;
+    rank.set(relation.item, ruleRank);
+    if (requests.has(id)) effective.after = id;
+  }
+
+  // R1b: seating that faces a TV unit without a position puts the TV on the wall the seat faces (the seat, larger, goes first).
+  for (const relation of relations.items) {
+    if (relation.facing === undefined) continue;
+    const seat = describe(relation.item);
+    const focal = out.get(relation.facing);
+    const focalInfo = describe(relation.facing);
+    if (!seat || !isSeating(seat) || !focal || !focalInfo || !isFocal(focalInfo)) continue;
+    if (!free(focal) || focal.pair) continue;
+    focal.pair = { rule: 'focal', target: relation.item, offsetM: 0 };
+    focal.after = relation.item;
+    rank.set(focal.item, RULE_RANK.focal!);
+  }
+
+  // A mutual order pair: the earlier table row waits, then the larger id waits (the smaller id is placed first).
+  for (const [id, effective] of [...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const other = effective.after === undefined ? undefined : out.get(effective.after);
+    if (!other || other.after !== id) continue;
+    const mine = rank.get(id) ?? RULE_RANK.front!,
+      theirs = rank.get(other.item) ?? RULE_RANK.front!;
+    const iWait = mine !== theirs ? mine < theirs : id > other.item;
+    if (iWait) delete other.after;
+    else delete effective.after;
+  }
+  return out;
+}
+
+/** World frame of a placed item's footprint: centre, front (+Z) and right (+X) unit vectors, half extents. */
+function frameOf(input: LayoutInput, scene: SceneDocument, id: string) {
+  const item = scene.items.find((entry) => entry.id === id);
+  const dims = item && input.products.get(item.productId);
+  if (!item || !dims) return undefined;
+  const fp = footprintOf(item, dims, input.room.floorPolygon);
+  const s = Math.sin(fp.rotationY),
+    c = Math.cos(fp.rotationY);
+  return {
+    centre: [fp.cx, fp.cz] as Vec2,
+    front: [s, c] as Vec2,
+    right: [c, -s] as Vec2,
+    hw: fp.width / 2,
+    hd: fp.depth / 2,
+  };
+}
+
+const at = (o: Vec2, a: Vec2, ka: number, b: Vec2, kb: number): Vec2 => [
+  o[0] + a[0] * ka + b[0] * kb,
+  o[1] + a[1] * ka + b[1] * kb,
+];
+
+/**
+ * The kind-pair geometry of a placed target (spec 3.2): candidate points, best first, and the set the residual measures the
+ * distance to (one point, or the edge segments of a ring). Undefined while the target is not placed.
+ */
+export function pairGeometry(
+  input: LayoutInput,
+  scene: SceneDocument,
+  pair: EffectivePair,
+  own: ProductDims,
+): { points: Vec2[]; segments: Array<[Vec2, Vec2]> } | undefined {
+  const t = frameOf(input, scene, pair.target);
+  if (!t) return undefined;
+  if (pair.rule === 'front') {
+    const point = at(t.centre, t.front, t.hd + pair.offsetM, t.right, 0);
+    return { points: [point], segments: [[point, point]] };
+  }
+  if (pair.rule === 'focal') {
+    // The wall the seat faces: the nearest wall hit by the seat's forward ray whose inward side looks back at the seat.
+    let best: { distance: number; point: Vec2; normal: Vec2 } | undefined;
+    for (const wall of wallsOf(input.room.floorPolygon)) {
+      const facingBack = wall.inwardNormal[0] * t.front[0] + wall.inwardNormal[1] * t.front[1];
+      if (facingBack >= -1e-9) continue;
+      const distance =
+        ((t.centre[0] - wall.start[0]) * wall.inwardNormal[0] +
+          (t.centre[1] - wall.start[1]) * wall.inwardNormal[1]) /
+        -facingBack;
+      if (distance <= 0) continue;
+      const hit = at(t.centre, t.front, distance, t.right, 0);
+      const along = (hit[0] - wall.start[0]) * wall.dir[0] + (hit[1] - wall.start[1]) * wall.dir[1];
+      if (along < -1e-6 || along > wall.length + 1e-6) continue;
+      if (!best || distance < best.distance - 1e-9)
+        best = { distance, point: hit, normal: wall.inwardNormal };
+    }
+    if (!best) {
+      const point = at(t.centre, t.front, t.hd + PAIR_OFFSETS.frontGap, t.right, 0);
+      return { points: [point], segments: [[point, point]] };
+    }
+    const point = at(best.point, best.normal, own.depth / 2, best.normal, 0);
+    return { points: [point], segments: [[point, point]] };
+  }
+  // Ring: the long sides first (front before back), positions alternating sides at the seat pitch, then the ends, then the
+  // half-pitch positions in between.
+  const off = pair.offsetM;
+  const sides: Array<{ origin: Vec2; along: Vec2; half: number }> = [
+    { origin: at(t.centre, t.front, t.hd + off, t.right, 0), along: t.right, half: t.hw },
+    { origin: at(t.centre, t.front, -(t.hd + off), t.right, 0), along: t.right, half: t.hw },
+    { origin: at(t.centre, t.right, t.hw + off, t.front, 0), along: t.front, half: t.hd },
+    { origin: at(t.centre, t.right, -(t.hw + off), t.front, 0), along: t.front, half: t.hd },
+  ];
+  const [long, short] =
+    t.hw >= t.hd - 1e-9 ? [sides.slice(0, 2), sides.slice(2)] : [sides.slice(2), sides.slice(0, 2)];
+  const points: Vec2[] = [];
+  const pitch = PAIR_OFFSETS.seatPitch;
+  const along = (sides: typeof long, start: number) => {
+    const half = Math.max(...sides.map((s) => s.half));
+    for (let k = start; k * pitch <= half + 1e-9; k += 1)
+      for (const sign of k === 0 ? [1] : [1, -1])
+        for (const side of sides)
+          if (k * pitch <= side.half + 1e-9)
+            points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
+  };
+  along(long, 0);
+  for (const side of short) points.push(side.origin);
+  // Half-pitch fill on the long sides.
+  for (let k = 0.5; k * pitch <= Math.max(...long.map((s) => s.half)) + 1e-9; k += 1)
+    for (const sign of [1, -1])
+      for (const side of long)
+        if (k * pitch <= side.half + 1e-9)
+          points.push(at(side.origin, side.along, sign * k * pitch, side.along, 0));
+  const segments = sides.map((s): [Vec2, Vec2] => [
+    at(s.origin, s.along, -s.half, s.along, 0),
+    at(s.origin, s.along, s.half, s.along, 0),
+  ]);
+  return { points, segments };
+}
+
+/** Distance from a point to the kind-pair geometry (metres). */
+export function pairDistance(point: Vec2, geometry: { segments: Array<[Vec2, Vec2]> }): number {
+  return Math.min(...geometry.segments.map(([a, b]) => distancePointToSegment(point, a, b)));
+}

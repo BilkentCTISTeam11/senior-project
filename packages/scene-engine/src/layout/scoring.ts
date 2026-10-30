@@ -1,7 +1,8 @@
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
-import { pointInPolygon, wallsOf } from '../polygon';
-import { footprintOf, type ValidationResult } from '../validation';
+import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
+import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
+import { namedWallOf, pairDistance, pairGeometry, type EffectiveRelation } from './effective';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
 
@@ -16,23 +17,27 @@ export function polygonCentre(polygon: readonly Vec2[]): Vec2 {
   return [(bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2];
 }
 
-/** Desired beside point is in the referenced item's local width direction. */
+/**
+ * The one `beside` point (AI-07 E9b.5, review S4), shared by candidate generation and scoring: next to the target along its own
+ * width axis, `gapM` apart, and shifted along the target's local -Z by `(targetDepth - ownDepth) / 2` so both backs line up
+ * (a nightstand beside a bed head, not beside its middle).
+ */
 export function besidePoint(
   input: LayoutInput,
   scene: SceneDocument,
-  item: PlacedItem,
+  own: ProductDims | undefined,
   relation: LayoutRelation,
 ): Vec2 | undefined {
   const target = scene.items.find((i) => i.id === relation.beside?.itemId);
   const dims = target && input.products.get(target.productId);
-  const own = input.products.get(item.productId);
   if (!target || !dims || !own || !relation.beside) return;
   const angle = placedItemRotationY(target, input.room.floorPolygon);
   const sign = relation.beside.side === 'left' ? -1 : 1;
   const distance = (dims.width + own.width) / 2 + relation.beside.gapM;
+  const back = (dims.depth - own.depth) / 2;
   return [
-    target.position.x + sign * Math.cos(angle) * distance,
-    target.position.z - sign * Math.sin(angle) * distance,
+    target.position.x + sign * Math.cos(angle) * distance - Math.sin(angle) * back,
+    target.position.z - sign * Math.sin(angle) * distance - Math.cos(angle) * back,
   ];
 }
 
@@ -60,67 +65,180 @@ export function relationCentre(
   return polygon ? polygonCentre(polygon) : undefined;
 }
 
+/** AI-07 E9b (spec 3.3): a wall-anchored item counts as flush within this gap and as back to the wall within this angle. */
+export const WALL_FLUSH_M = 0.02;
+export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;
+/** Depth of the strip in front of a window span that `windowFront` measures (metres). */
+export const WINDOW_FRONT_M = 0.4;
+
+/** How far a FLOOR item's nearest footprint point is from `wall` (signed, 0 = flush) and how far its front is off the normal. */
+export function wallFit(
+  item: PlacedItem,
+  dims: ProductDims,
+  wall: WallSegment,
+  polygon: readonly Vec2[],
+): { gap: number; angle: number; along: number } {
+  const dx = item.position.x - wall.start[0],
+    dz = item.position.z - wall.start[1];
+  const corners = footprintCorners({ ...footprintOf(item, dims, polygon), cx: 0, cz: 0 });
+  const extent = Math.max(
+    ...corners.map(([x, z]) => x * wall.inwardNormal[0] + z * wall.inwardNormal[1]),
+  );
+  return {
+    gap: dx * wall.inwardNormal[0] + dz * wall.inwardNormal[1] - extent,
+    angle: angleError(
+      placedItemRotationY(item, polygon),
+      Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]),
+    ),
+    along: dx * wall.dir[0] + dz * wall.dir[1],
+  };
+}
+
+/** Whether a FLOOR item stands flush with its back to some wall of the room (E9b.3 default, facing post-pass). */
+export function backToSomeWall(
+  item: PlacedItem,
+  dims: ProductDims,
+  polygon: readonly Vec2[],
+): boolean {
+  return wallsOf(polygon).some((wall) => {
+    const fit = wallFit(item, dims, wall, polygon);
+    return (
+      Math.abs(fit.gap) <= WALL_FLUSH_M &&
+      fit.angle <= WALL_ANGLE_RAD &&
+      fit.along >= -1e-6 &&
+      fit.along <= wall.length + 1e-6
+    );
+  });
+}
+
+/** Clip a convex polygon to the half-plane `a * x + b * z <= c` (Sutherland-Hodgman). */
+function clipHalfPlane(points: readonly Vec2[], a: number, b: number, c: number): Vec2[] {
+  const out: Vec2[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!,
+      q = points[(i + 1) % points.length]!;
+    const fp = a * p[0] + b * p[1] - c,
+      fq = a * q[0] + b * q[1] - c;
+    if (fp <= 0) out.push(p);
+    if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) {
+      const t = fp / (fp - fq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  }
+  return out;
+}
+
+/**
+ * `windowFront` (spec 3.3): m² of a non-rug FLOOR item's footprint within `WINDOW_FRONT_M` of a window span, for an item whose
+ * height reaches the window (taller than the sill). Rounded to 0.01 m² so float noise never decides a ranking.
+ */
+export function windowFrontArea(input: LayoutInput, item: PlacedItem, dims: ProductDims): number {
+  if (item.anchor !== 'FLOOR' || productKind(dims, item.anchor) === 'rug') return 0;
+  const polygon = input.room.floorPolygon;
+  const walls = wallsOf(polygon);
+  const corners = footprintCorners(footprintOf(item, dims, polygon));
+  let area = 0;
+  for (const o of input.room.openings) {
+    const wall = walls[o.wallIndex];
+    if (o.type !== 'WINDOW' || !wall) continue;
+    if (!(
+      item.position.y + dims.height > o.sillHeight + 1e-6 &&
+      item.position.y < o.sillHeight + o.height - 1e-6
+    ))
+      continue;
+    // Wall frame: t along the wall, s into the room.
+    let local: Vec2[] = corners.map(([x, z]) => {
+      const dx = x - wall.start[0],
+        dz = z - wall.start[1];
+      return [
+        dx * wall.dir[0] + dz * wall.dir[1],
+        dx * wall.inwardNormal[0] + dz * wall.inwardNormal[1],
+      ];
+    });
+    local = clipHalfPlane(local, -1, 0, -o.offset);
+    local = clipHalfPlane(local, 1, 0, o.offset + o.width);
+    local = clipHalfPlane(local, 0, -1, 0);
+    local = clipHalfPlane(local, 0, 1, WINDOW_FRONT_M);
+    if (local.length >= 3) area += polygonArea(local);
+  }
+  return Math.round(area * 100) / 100;
+}
+
+/**
+ * The single score vector (spec 3.3): `[hard, violation, intrusion, windowFront, comfort, residual, facing, clearance, sample]`,
+ * compared lexicographically. `violation` counts broken explicit intent (outside a named zone; not flush to a named or default
+ * wall; back not to that wall) and ranks before every code preference. `intrusion` and `comfort` are 0 until E9d.
+ */
 export function candidateScore(
   input: LayoutInput,
   scene: SceneDocument,
   item: PlacedItem,
-  r: LayoutRelation,
+  r: EffectiveRelation,
   relations: LayoutRelations,
   validation: ValidationResult,
   sampleIndex: number,
 ): number[] {
+  const polygon = input.room.floorPolygon;
   const dims = input.products.get(item.productId)!;
-  const scale = Math.max(
-    1,
-    Math.hypot(...input.room.floorPolygon[0]!.map((v, k) => v - input.room.floorPolygon[2]![k]!)),
-  );
+  const box = aabbOf(polygon);
+  // The room's bbox diagonal (review S11): `floorPolygon[0]`-`[2]` is a short edge in some L/T rooms.
+  const scale = Math.max(1, Math.hypot(box.maxX - box.minX, box.maxZ - box.minZ));
   const distance = (p: Vec2) => Math.hypot(item.position.x - p[0], item.position.z - p[1]) / scale;
+  let violation = 0;
   let residual = 0;
   const centre = relationCentre(input, scene, r, relations);
   if (centre) residual += distance(centre);
-  const beside = besidePoint(input, scene, item, r);
+  const beside = besidePoint(input, scene, dims, r);
   if (beside) residual += distance(beside);
-  const wallIndex =
-    r.against?.wallIndex ?? (r.centeredOn?.type === 'wall' ? r.centeredOn.wallIndex : undefined);
-  const wall = wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[wallIndex];
+  const wallIndex = namedWallOf(r);
+  const wall = wallIndex === undefined ? undefined : wallsOf(polygon)[wallIndex];
   if (wall) {
-    const dx = item.position.x - wall.start[0],
-      dz = item.position.z - wall.start[1];
-    const corners = footprintCorners({
-      ...footprintOf(item, dims, input.room.floorPolygon),
-      cx: 0,
-      cz: 0,
-    });
-    const extent = Math.max(
-      ...corners.map(([x, z]) => x * wall.inwardNormal[0] + z * wall.inwardNormal[1]),
-    );
-    if (r.against)
-      residual += Math.abs(dx * wall.inwardNormal[0] + dz * wall.inwardNormal[1] - extent) / scale;
-    if (r.centeredOn?.type === 'wall')
-      residual += Math.abs(dx * wall.dir[0] + dz * wall.dir[1] - wall.length / 2) / scale;
-  }
+    const fit = wallFit(item, dims, wall, polygon);
+    if (r.against) residual += Math.abs(fit.gap) / scale;
+    if (r.centeredOn?.type === 'wall') residual += Math.abs(fit.along - wall.length / 2) / scale;
+    if (item.anchor === 'FLOOR') {
+      if (Math.abs(fit.gap) > WALL_FLUSH_M) violation++;
+      if (fit.angle > WALL_ANGLE_RAD) violation++;
+    }
+  } else if (r.wallDefault && item.anchor === 'FLOOR' && !backToSomeWall(item, dims, polygon))
+    violation++;
   const zone = relations.zones.find((z) => z.id === r.zone);
-  if (zone && !pointInPolygon([item.position.x, item.position.z], zone.polygon))
-    residual += 1 + distance(polygonCentre(zone.polygon));
+  if (zone && !pointInPolygon([item.position.x, item.position.z], zone.polygon)) {
+    violation++;
+    residual += distance(polygonCentre(zone.polygon));
+  }
   if (r.under) {
-    const own = footprintCorners(footprintOf(item, dims, input.room.floorPolygon));
+    const own = footprintCorners(footprintOf(item, dims, polygon));
     for (const id of r.under) {
       const target = scene.items.find((i) => i.id === id),
         td = target && input.products.get(target.productId);
       if (target && td)
         residual +=
-          footprintCorners(footprintOf(target, td, input.room.floorPolygon)).filter(
-            (p) => !pointInPolygon(p, own),
-          ).length / 4;
+          footprintCorners(footprintOf(target, td, polygon)).filter((p) => !pointInPolygon(p, own))
+            .length / 4;
     }
+  }
+  if (r.pair) {
+    const geometry = pairGeometry(input, scene, r.pair, dims);
+    if (geometry) residual += pairDistance([item.position.x, item.position.z], geometry) / scale;
   }
   const target = scene.items.find((i) => i.id === r.facing);
   const facing = target
-    ? angleError(placedItemRotationY(item, input.room.floorPolygon), facingAngle(item, target))
+    ? angleError(placedItemRotationY(item, polygon), facingAngle(item, target))
     : 0;
   const clearance = validation.clearances.find((c) => c.itemId === item.id);
   const nearest = Math.min(0.15, ...(clearance?.neighbours.map((n) => n.distance) ?? []));
-  return [0, residual, facing, 0.15 - nearest, sampleIndex];
+  return [
+    0,
+    violation,
+    0,
+    windowFrontArea(input, item, dims),
+    0,
+    residual,
+    facing,
+    0.15 - nearest,
+    sampleIndex,
+  ];
 }
 
 export function compareScores(a: readonly number[], b: readonly number[]): number {
