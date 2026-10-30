@@ -1,5 +1,6 @@
 import { roomOpenings, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
+import { curtainWindows } from './code-placed';
 import type { Brief } from './stages/brief';
 import type { UnplacedCause, UnplacedCode } from './propose.types';
 import {
@@ -103,7 +104,8 @@ export function planSlots(input: PlanInput): SlotPlan {
     }
   }
 
-  const hasWindow = roomOpenings(room).some((o) => o.type === 'WINDOW');
+  // AI-07 E6c (review M2c): the same window set the code-placed curtains use; an interior-wall window cannot take one.
+  const hasWindow = curtainWindows(room).length > 0;
   const kept: Draft[] = [];
   const reject = (d: Draft, reason: UnplacedCode) => dropped.push({ category: d.category, layer: d.layer, reason });
   for (const d of drafts) {

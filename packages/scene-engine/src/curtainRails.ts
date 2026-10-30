@@ -31,6 +31,20 @@ export function railForWindow(
   };
 }
 
+/**
+ * AI-07 E6c: the part of `rail` that belongs to `opening` (the window plus `CURTAIN_RAIL_OVERHANG` on each side, as
+ * `railForWindow` would make it), clamped to the rail. A rail the user lengthened, or one over several windows, therefore
+ * gives each window only its own span: curtains of a pair are sized and aligned to it, not to the rail's ends.
+ */
+export function windowRailSpan(
+  rail: Pick<CurtainRail, 'offset' | 'length'>,
+  opening: Pick<RoomOpening, 'offset' | 'width'>,
+): { start: number; end: number } {
+  const start = Math.max(rail.offset, opening.offset - CURTAIN_RAIL_OVERHANG);
+  const end = Math.min(rail.offset + rail.length, opening.offset + opening.width + CURTAIN_RAIL_OVERHANG);
+  return end > start ? { start, end } : { start: rail.offset, end: rail.offset + rail.length };
+}
+
 /** The rail on `wallIndex` that a curtain centred `along` the wall hangs from, if any. */
 export function railAt(
   rails: readonly CurtainRail[] | undefined,

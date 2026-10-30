@@ -7,6 +7,7 @@ import {
   effectiveAnchor,
   toCaptureKey,
   type CapturedObject,
+  type CurtainRail,
   type AnchorType,
   type RoomDocument,
   type SceneDocument,
@@ -49,7 +50,7 @@ import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
-import { railAt } from './curtainRails';
+import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
@@ -106,6 +107,22 @@ const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
 /** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
  *  purely decorative curtain elsewhere is a legitimate choice. */
 export const CURTAIN_CATEGORIES = new Set(['perde']);
+
+/**
+ * AI-07 E6c: how far from its wall a WALL item's centre belongs. A curtain hanging from a rail on its wall (`railAt` at
+ * `along`) is centred on the rod, `CURTAIN_RAIL_STANDOFF` off the wall (`curtainOnRail`); every other wall item has its back
+ * face on the wall (`depth / 2`). Shared by validation and the wall re-attachment (`wallReproject.ts`), so they agree.
+ */
+export function wallCentreDistance(
+  dims: Pick<ProductDims, 'depth' | 'categorySlug'>,
+  rails: readonly CurtainRail[] | undefined,
+  wallIndex: number | undefined,
+  along: number,
+): number {
+  return CURTAIN_CATEGORIES.has(dims.categorySlug ?? '') && railAt(rails, wallIndex, along) !== null
+    ? CURTAIN_RAIL_STANDOFF
+    : dims.depth / 2;
+}
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
 /** Metres: a wall item wider than its wall by more than this is `WALL_TOO_SHORT`. */
@@ -486,15 +503,17 @@ export function validateScene(
       } else {
         // The item's back face must sit on the wall line: centre depth/2 from the wall, within tolerance, and not through it.
         const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
-        const expected = p.dims.depth / 2;
-        if (d < expected - opt.wallTolerance) {
+        // AI-07 E6c: a curtain hanging from a rail on its wall is centred on the rod, CURTAIN_RAIL_STANDOFF off the wall
+        // (`curtainOnRail`), not with its back on the wall. Penetration still uses the back face.
+        const expected = wallCentreDistance(p.dims, scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall));
+        if (d - p.dims.depth / 2 < -opt.wallTolerance) {
           issues.push({
             code: 'WALL_PENETRATION',
             severity: 'BLOCK',
             itemIds: [p.id],
             message: 'This item goes through the wall.',
           });
-        } else if (d > expected + opt.wallTolerance) {
+        } else if (Math.abs(d - expected) > opt.wallTolerance) {
           // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
           issues.push({
             code: 'WALL_ITEM_DETACHED',

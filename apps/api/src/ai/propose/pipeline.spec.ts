@@ -1,13 +1,16 @@
 import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
-import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder } from './__fixtures__/world';
+import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf } from '@keyif/scene-engine';
+import { CODE_PLACED } from './code-placed';
+import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema } from './propose.types';
+import { serverZones } from './room-summary';
 import { DEFAULT_OPTIONS, type Clock, type PipelineOptions } from './stage-runner';
 
 const briefOut = (over: Record<string, unknown> = {}) => ({
@@ -728,6 +731,206 @@ describe('repair', () => {
     const out = await r.pipeline.run(r.input({ startedAt: now, priceBand: { min: 0, max: 600_000 } }));
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
     expect(out.warnings.some((w) => w.code === 'REPAIR_SKIPPED')).toBe(true);
+  });
+});
+
+describe('AI-07 E6c: curtains and spots placed by code', () => {
+  const kanepe = { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true };
+  const curtains = (count: number) => ({ category: 'perde', surfaceTarget: 'NONE', count, priority: 3, mustHave: false });
+  const spots = (count: number) => ({ category: 'spot', surfaceTarget: 'NONE', count, priority: 3, mustHave: false });
+  const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
+  const addSpot = (r: Rig, height = 0.1): WorldProduct => {
+    const p: WorldProduct = {
+      id: uuid(800), name: 'Spot Mini', category: 'spot', kind: 'OBJECT', price: 1_500, dims: [0.1, 0.1, height], anchor: 'CEILING', allowed: ['CEILING'],
+      assetVersion: 2, fixtureType: 'SPOT', tags: { style: ['modern'], colour: ['beyaz'], material: ['metal'] },
+    };
+    r.world.products.push(p);
+    r.world.byId.set(p.id, p);
+    return p;
+  };
+  const curtainWidth = (r: Rig, width: number) => { for (const p of r.world.products.filter((x) => x.category === 'perde')) p.dims = [width, 0.1, 2.4]; };
+  const windowAt = (r: Rig, offset: number, width: number) => Object.assign(r.world.room.openings.find((o) => o.id === 'window-main')!, { offset, width });
+  const itemsOf = (out: { scene: SceneDocument; slots: { category: string; itemIds: string[] }[] }, category: string) => {
+    const ids = out.slots.find((x) => x.category === category)?.itemIds ?? [];
+    return out.scene.items.filter((i) => ids.includes(i.id));
+  };
+  const relationCategories = (r: Rig) => r.ai.calls.filter((c) => c.feature === 'relations')
+    .flatMap((c) => (JSON.parse((c.request.messages[0]!.content[0] as { text: string }).text) as { items: { category: string }[] }).items.map((i) => i.category));
+
+  it('A5 never sees a curtain or a spot, and the prefix no longer tells the model about curtains', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1), spots(2)] }), selection: cheapest, relations: relationsResponder });
+    addSpot(r);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(relationCategories(r)).toEqual(['kanepe']);
+    const prefix = r.ai.calls.find((c) => c.feature === 'relations')!.request.systemPrefix;
+    expect(prefix).not.toContain('curtains use onWindow');
+    expect(prefix).toContain('Items not listed in "items" are placed by the server.');
+    expect(itemsOf(out, 'perde')).toHaveLength(1);
+    expect(itemsOf(out, 'spot')).toHaveLength(2);
+    expect(r.stats[0]).toMatchObject({ a5Items: 1 });
+    expect(out.warnings.some((w) => w.code === 'WALL_ITEM_DETACHED')).toBe(false);
+  });
+
+  it('two 1.43 m curtains on one 1.4 m window: one hangs centred, the other is WINDOW_FULL and is priced nowhere', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+    curtainWidth(r, 1.43);
+    windowAt(r, 1.5, 1.4);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const hung = itemsOf(out, 'perde');
+    expect(hung).toHaveLength(1);
+    // Wall 2 runs from x 5.4 to x 0; the window centre is 1.5 + 0.7 along it.
+    expect(hung[0]!.position.x).toBeCloseTo(5.4 - 2.2, 6);
+    expect(hung[0]!.wallIndex).toBe(2);
+    const slot = out.slots.find((x) => x.category === 'perde')!;
+    const full = out.unplaced.filter((u) => u.reason === 'WINDOW_FULL');
+    expect(full).toEqual([{ slotId: slot.slotId, itemId: expect.stringMatching(/-2$/), category: 'perde', reason: 'WINDOW_FULL', issueCodes: [] }]);
+    expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
+    expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
+    expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
+  });
+
+  it('two 1.4 m curtains on a 2.8 m window hang as a start/end pair on one rail', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+    curtainWidth(r, 1.4);
+    windowAt(r, 1.3, 2.8);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const hung = itemsOf(out, 'perde');
+    expect(hung).toHaveLength(2);
+    // Rail 1.15 .. 4.25 along wall 2 (x = 5.4 - along): start at 1.15 + 0.7, end at 4.25 - 0.7.
+    expect(hung.map((i) => Math.round(i.position.x * 1000) / 1000).sort()).toEqual([1.85, 3.55]);
+    expect(out.scene.curtainRails).toHaveLength(1);
+    expect(out.unplaced.some((u) => u.reason === 'WINDOW_FULL')).toBe(false);
+  });
+
+  const longRail = (): SceneDocument => ({ ...emptyScene(uuid(1)), curtainRails: [{ id: 'user-rail', wallIndex: 2, offset: 0.2, length: 5, height: 2.6 }] });
+
+  it('F2: a pair under a longer rail hangs at the ends of the window span, not of the rail', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+    curtainWidth(r, 0.8);
+    windowAt(r, 0.5, 1.4);
+    const scene = longRail();
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
+    // Span 0.35 .. 2.05 along wall 2 (x = 5.4 - along): start 0.35 + 0.4, end 2.05 - 0.4.
+    expect(itemsOf(out, 'perde').map((i) => Math.round(i.position.x * 1000) / 1000).sort()).toEqual([3.75, 4.65]);
+    expect(out.scene.curtainRails).toEqual(scene.curtainRails);
+  });
+
+  it('F2: one rail over two windows gives each window its own span; the curtain beyond capacity is WINDOW_FULL', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(3)] }), selection: cheapest, relations: relationsResponder });
+    curtainWidth(r, 1.43);
+    windowAt(r, 0.5, 1.4);
+    r.world.room.openings.push({ id: 'window-b', wallIndex: 2, type: 'WINDOW', width: 1.4, height: 1.35, sillHeight: 0.9, offset: 3.2, swing: 'NONE' });
+    const scene = longRail();
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
+    expect(itemsOf(out, 'perde').map((i) => Math.round(i.position.x * 1000) / 1000).sort()).toEqual([1.5, 4.2]);
+    expect(out.unplaced.filter((u) => u.reason === 'WINDOW_FULL')).toHaveLength(1);
+    expect(out.unplaced.some((u) => u.category === 'perde' && u.reason !== 'WINDOW_FULL')).toBe(false);
+  });
+
+  it('F4: a user curtain anywhere over the window span (end of a long rail) makes the window full; no new curtain is solved', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1)] }), selection: cheapest, relations: relationsResponder });
+    curtainWidth(r, 1.43);
+    windowAt(r, 1.5, 1.4);
+    const wall = wallsOf(r.world.room.floorPolygon)[2]!;
+    const base = longRail();
+    const at = curtainOnRail(base.curtainRails![0]!, wall, 3.5, 2.4); // centre 1.3 m from the window centre, its width overlaps the span
+    const user = { id: 'user-curtain', productId: r.world.product('perde', 0).id, variantId: null, assetVersion: 2, position: { x: at.x, y: at.y, z: at.z }, rotationY: 0, anchor: 'WALL' as const, wallIndex: 2, origin: 'MANUAL' as const };
+    const scene: SceneDocument = { ...base, items: [user] };
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
+    expect(out.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'WINDOW_FULL', issueCodes: [] })]);
+    expect(out.scene.items.filter((i) => i.anchor === 'WALL').map((i) => i.id)).toEqual(['user-curtain']);
+  });
+
+  it('F3: a broken code relation does not take the repair away from failing model items', async () => {
+    const sofas = briefOut({ slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 8, priority: 5, mustHave: true }, curtains(1)], budgetShare: { floor: 0, wall: 0, ceiling: 0, openings: 0, lighting: 0, furniture: 0.9, appliance: 0, textile: 0.1 } });
+    const r = rig({
+      brief: () => sofas, selection: cheapest, 'layout-repair': () => ({ relations: [] }),
+      relations: (req) => ({ relations: (JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] }).items.map((i) => ({ item: i.alias, against: { wallIndex: 0 } })) }),
+    });
+    const original = r.world.catalog.catalogForProductIds;
+    r.world.catalog.catalogForProductIds = async (ids) => {
+      const snapshot = await original(ids);
+      for (const [id, d] of snapshot.dims) if (d.categorySlug === 'perde') snapshot.dims.set(id, { ...d, categorySlug: 'tul' });
+      return snapshot;
+    };
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 600_000 } }));
+    expect(r.ai.calls.filter((c) => c.feature === 'layout-repair')).toHaveLength(1);
+    expect(out.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'INVALID_RELATION', issueCodes: ['WINDOW_ANCHOR'] })]);
+    expect(itemsOf(out, 'kanepe').length).toBeGreaterThan(0);
+  });
+
+  it('every code-placed WINDOW category is a curtain category (the routing and the curtain rules agree)', () => {
+    for (const [category, kind] of Object.entries(CODE_PLACED)) if (kind === 'WINDOW') expect(CURTAIN_CATEGORIES.has(category)).toBe(true);
+  });
+
+  it('a proposal of only curtains and spots makes no relations call', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [curtains(1), spots(2)] }), selection: cheapest });
+    addSpot(r);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection']);
+    expect(itemsOf(out, 'perde')).toHaveLength(1);
+    expect(itemsOf(out, 'spot')).toHaveLength(2);
+    expect(r.stats).toEqual([{ a5Items: 0, dropped: 0, trimmed: 0, forgotten: 0, nullItemDrops: 0, bare: 0 }]);
+  });
+
+  it('an unplaceable spot does not trigger the repair call', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, spots(1)] }), selection: cheapest, relations: relationsResponder });
+    addSpot(r, 3); // taller than the 2.85 m ceiling: no candidate fits
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(out.slots.find((x) => x.category === 'spot')).toMatchObject({ status: 'UNPLACED', itemIds: [] });
+    expect(out.unplaced.some((u) => u.category === 'spot' && u.itemId !== null)).toBe(true);
+    expect(itemsOf(out, 'kanepe')).toHaveLength(1);
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations']);
+  });
+
+  it('a code relation error leaves the curtain unplaced with that error, not neutralised; the others are still solved', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1)] }), selection: cheapest, relations: relationsResponder });
+    const original = r.world.catalog.catalogForProductIds;
+    // The catalogue says the product is no curtain: the solver rejects its onWindow (WINDOW_ANCHOR).
+    r.world.catalog.catalogForProductIds = async (ids) => {
+      const snapshot = await original(ids);
+      for (const [id, d] of snapshot.dims) if (d.categorySlug === 'perde') snapshot.dims.set(id, { ...d, categorySlug: 'tul' });
+      return snapshot;
+    };
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(out.slots.find((x) => x.category === 'perde')).toMatchObject({ status: 'UNPLACED', itemIds: [] });
+    expect(out.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'INVALID_RELATION', issueCodes: ['WINDOW_ANCHOR'] })]);
+    expect(out.scene.items.some((i) => i.anchor === 'WALL')).toBe(false);
+    expect(itemsOf(out, 'kanepe')).toHaveLength(1);
+    expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
+  });
+
+  it('PLACE_ONLY + allowMoveManual: an existing curtain is moved by code onto the window, without a relations call', async () => {
+    const r = rig({});
+    const curtain = r.world.product('perde', 0);
+    const wall = wallsOf(r.world.room.floorPolygon)[2]!;
+    const window = r.world.room.openings.find((o) => o.id === 'window-main')!;
+    const rail = railForWindow(window, wall, r.world.room.ceilingHeight, 'rail-user');
+    const at = curtainOnRail(rail, wall, rail.offset + 1.25, 2.4);
+    const scene: SceneDocument = {
+      ...emptyScene(uuid(1)), curtainRails: [rail],
+      items: [{ id: 'mine', productId: curtain.id, variantId: null, assetVersion: 2, position: { x: at.x, y: at.y, z: at.z }, rotationY: 0, anchor: 'WALL', wallIndex: 2, origin: 'MANUAL' }],
+    };
+    const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene }));
+    expect(r.ai.calls).toEqual([]);
+    expect(out.aiItemIds).toEqual(['mine']);
+    const moved = out.scene.items.find((i) => i.id === 'mine')!;
+    expect(moved).toMatchObject({ origin: 'AI', wallIndex: 2 });
+    expect(moved.position.x).toBeCloseTo(5.4 - (window.offset + window.width / 2), 6);
+  });
+
+  it('an L-room with 4 spots and fewer than 4 zones places all 4 without overlap', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [spots(4)] }), selection: cheapest });
+    addSpot(r);
+    Object.assign(r.world.room, { floorPolygon: [[0, 0], [6, 0], [6, 2.5], [3, 2.5], [3, 6], [0, 6]], openings: [] });
+    expect(serverZones(r.world.room).map((z) => z.id).sort()).toEqual(['z-left', 'z-nw', 'z-sw']);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const placed = itemsOf(out, 'spot');
+    expect(placed).toHaveLength(4);
+    for (let a = 0; a < placed.length; a++)
+      for (let b = a + 1; b < placed.length; b++)
+        expect(Math.hypot(placed[a]!.position.x - placed[b]!.position.x, placed[a]!.position.z - placed[b]!.position.z)).toBeGreaterThanOrEqual(0.1 - 1e-6);
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection']);
   });
 });
 

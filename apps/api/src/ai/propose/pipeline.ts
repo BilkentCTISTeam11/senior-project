@@ -12,6 +12,7 @@ import {
   candidateOf, enforceBudget, minimumTotal, proposalTotal, RELAXED_UNIT_FACTOR, surfaceAreaOf, surfaceUnitWindow, unitBudgets, unitPriceOf, variantIdOf,
   type Pick, type UnitBudget,
 } from './budget';
+import { codeRelations, isCodePlaced, type CodeRelation } from './code-placed';
 import { composeFinishes } from './compose';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
@@ -514,49 +515,70 @@ export class ProposalPipeline {
     const { room } = input;
     const zones = serverZones(room);
     const openings = openingAliases(room);
+    // AI-07 E6c: curtains and spots are placed by code (decided by category, moved items too); A5 never sees them.
+    const codePlaced = instances.filter((i) => isCodePlaced(i.category));
+    const code = codeRelations(
+      codePlaced.map((i) => ({ alias: i.alias, category: i.category, width: i.sizeM[0] })), room,
+      { ...input.working, items: fixed.map((f) => f.item) }, new Set(zones.map((z) => z.id)),
+      (productId) => {
+        const d = catalog.dims.get(productId);
+        return d && CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null;
+      },
+    );
+    // Curtains beyond the windows' capacity are never sent to the solver (review M1): one honest `WINDOW_FULL` each.
+    const full = new Set(code.full);
+    for (const inst of instances.filter((i) => full.has(i.alias))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'WINDOW_FULL', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !full.has(i.alias));
+    const codeIds = new Set(codePlaced.map((i) => i.requestId));
+    const a5Instances = instances.filter((i) => !isCodePlaced(i.category));
     const sets: TolerantSets = {
-      items: new Set(instances.map((i) => i.alias)),
-      refs: new Set([...instances.map((i) => i.alias), ...fixed.map((f) => f.alias)]),
+      items: new Set(a5Instances.map((i) => i.alias)),
+      refs: new Set([...a5Instances.map((i) => i.alias), ...fixed.map((f) => f.alias)]),
       openings: new Set(openings.map((o) => o.alias)),
       zones: new Set(zones.map((z) => z.id)),
       wallCount: room.floorPolygon.length,
-      anchors: new Map(instances.map((i) => [i.alias, i.allowedAnchors])),
-      curtains: new Set(instances.filter((i) => CURTAIN_CATEGORIES.has(i.category)).map((i) => i.alias)),
+      anchors: new Map(a5Instances.map((i) => [i.alias, i.allowedAnchors])),
+      curtains: new Set(a5Instances.filter((i) => CURTAIN_CATEGORIES.has(i.category)).map((i) => i.alias)),
     };
     const map = {
       alias: new Map<string, string>([...instances.map((i) => [i.alias, i.requestId] as const), ...fixed.map((f) => [f.alias, f.item.id] as const)]),
       opening: new Map(openings.map((o) => [o.alias, o.id])),
       zone: new Map(zones.map((z) => [z.id, z.polygon])),
     };
-    const rows: RelationItemRow[] = instances.map((i) => ({
+    const rows: RelationItemRow[] = a5Instances.map((i) => ({
       alias: i.alias, slot: i.slotId, category: i.category, anchor: i.primaryAnchor, allowedAnchors: i.allowedAnchors, sizeM: i.sizeM.map((v) => Math.round(v * 100) / 100),
     }));
 
     // AI-07 E6b: one bad relation costs that relation (or a field of it); only a mostly unusable answer uses the retry budget.
     const aliasOfRequest = new Map(instances.map((i) => [i.requestId, i.alias]));
-    const build = (rels: readonly RelationAlias[]) => this.translate(rels, instances, map);
+    const build = (rels: readonly RelationAlias[]) => this.translate(rels, instances, map, code.relations);
     const a5Parser = relationsParserTolerant(sets, { minUsableShare: 0.5, max: 64 });
     const parse = (json: unknown): RelationsParse => conformRelations(a5Parser(json), build, aliasOfRequest);
-    const a5 = await runner.run({
-      feature: 'relations', effort: 'medium', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
-      systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
-      messages: relationsMessage({
-        style: brief?.style ?? [], room: roomSummary(room), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
-        fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), items: rows, brief: input.brief,
-      }),
-      parse,
-    });
+    // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
+    const a5: RelationsParse = a5Instances.length === 0
+      ? { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 }
+      : await runner.run({
+        feature: 'relations', effort: 'medium', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
+        systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+        messages: relationsMessage({
+          style: brief?.style ?? [], room: roomSummary(room), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
+          fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), items: rows, brief: input.brief,
+        }),
+        parse,
+      });
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
     const logs: RelationsParse[] = [a5];
     try {
       this.ports.observe?.relations({
-        a5Items: instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
+        a5Items: a5Instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
         nullItemDrops: a5.nullItemDrops, bare: a5.bare,
       });
     } catch { /* an observer never fails a proposal */ }
 
-    const solve = async (rels: ReadonlyMap<string, RelationAlias>) => {
-      const built = this.translate([...rels.values()], instances, map);
+    const solve = async (rels: ReadonlyMap<string, RelationAlias>, exclude: ReadonlySet<string> = new Set()) => {
+      const built = this.translate([...rels.values()], instances.filter((i) => !exclude.has(i.alias)), map, code.relations);
       for (const bad of built.notAllowed) {
         if (!preSolveUnplaced.some((u) => u.itemId === bad.requestId)) {
           preSolveUnplaced.push({ slotId: bad.slotId, itemId: bad.requestId, category: bad.category, reason: 'ANCHOR_NOT_ALLOWED', issueCodes: [] });
@@ -568,17 +590,34 @@ export class ProposalPipeline {
       };
       return { result: await this.ports.layout.run(solverInput), solverInput, built };
     };
-    const first = await solve(byItem);
+    // A code relation that still yields a relation error (review M2e) is never neutralised (`{ item }` would hang a curtain on an
+    // arbitrary wall without a rail): that item leaves every later solve and stays unplaced with its error, and the rest is
+    // solved again right away, before the repair decision, so the model items keep their repair chance (review F3).
+    let first = await solve(byItem);
+    const broken = new Map<string, { inst: Instance; codes: string[] }>();
+    for (const e of first.result.relationErrors) {
+      const inst = e.itemId && codeIds.has(e.itemId) ? instances.find((i) => i.requestId === e.itemId) : undefined;
+      if (inst) broken.set(inst.alias, { inst, codes: [...(broken.get(inst.alias)?.codes ?? []), e.code] });
+    }
+    const excluded = new Set(broken.keys());
+    if (excluded.size > 0) {
+      for (const { inst, codes } of broken.values()) {
+        preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'INVALID_RELATION', issueCodes: [...new Set(codes)].slice(0, 6) });
+      }
+      first = await solve(byItem, excluded);
+    }
     let best = first;
     let repairSkipped = false;
 
+    // Code-placed items never ask for a paid repair that cannot help them (review M2b).
     const needsRepair = (r: LayoutResult) =>
-      r.unplaced.some((u) => isRepairableReason(u.reason)) || r.relationErrors.some((e) => !NOT_REPAIRABLE_ERRORS.has(e.code));
+      r.unplaced.some((u) => isRepairableReason(u.reason) && !codeIds.has(u.itemId))
+      || r.relationErrors.some((e) => !NOT_REPAIRABLE_ERRORS.has(e.code) && !(e.itemId && codeIds.has(e.itemId)));
     if (first.result.status !== 'COMPLETE' && first.result.status !== 'BASELINE_BLOCKED' && needsRepair(first.result)) {
       const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400 };
       let patched: RelationsParse | null = null;
       if (await runner.canRepair(repairSpec)) {
-        const lines = this.repairLines(first.result, instances, byItem);
+        const lines = this.repairLines(first.result, a5Instances, byItem);
         // The repair is optional: an empty or fully dropped patch is "no patch", never a failure.
         const repairParser = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });
         patched = await runner.run({
@@ -594,22 +633,22 @@ export class ProposalPipeline {
         // A patch entry the parser trimmed down to `{ item }` lost its content: it must not erase the model's first relation.
         const emptied = new Set(patched.trimmed.map((t) => t.item));
         for (const r of patched.relations) if (Object.keys(r).length > 1 || !emptied.has(r.item)) merged.set(r.item, r);
-        const check = this.translate([...merged.values()], instances, map);
+        const check = this.translate([...merged.values()], instances.filter((i) => !excluded.has(i.alias)), map, code.relations);
         if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
         else {
-          const second = await solve(merged);
+          const second = await solve(merged, excluded);
           if (second.result.placed.length > first.result.placed.length) best = second;
         }
       }
     }
-    // Still invalid after the repair round: neutralise the offending relations (pure code) and solve once more.
+    // Still invalid after the repair round: neutralise the offending model relations (pure code) and solve once more.
     if (best.result.status === 'INVALID_INPUT' && best.result.relationErrors.length > 0) {
       const neutral = new Map<string, RelationAlias>(byItem);
       for (const e of best.result.relationErrors) {
-        const inst = e.itemId ? instances.find((i) => i.requestId === e.itemId) : undefined;
+        const inst = e.itemId ? a5Instances.find((i) => i.requestId === e.itemId) : undefined;
         if (inst) neutral.set(inst.alias, { item: inst.alias });
       }
-      const again = await solve(neutral);
+      const again = await solve(neutral, excluded);
       if (again.result.placed.length >= best.result.placed.length) best = again;
     }
     const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
@@ -628,6 +667,7 @@ export class ProposalPipeline {
     rels: readonly RelationAlias[],
     instances: readonly Instance[],
     map: { alias: Map<string, string>; opening: Map<string, string>; zone: Map<string, [number, number][]> },
+    code: ReadonlyMap<string, CodeRelation> = new Map(),
   ) {
     const id = (alias: string) => map.alias.get(alias) ?? alias;
     const byAlias = new Map(rels.map((r) => [r.item, r]));
@@ -636,6 +676,16 @@ export class ProposalPipeline {
     const items: Record<string, unknown>[] = [];
     const notAllowed: Instance[] = [];
     for (const inst of instances) {
+      const fromCode = code.get(inst.alias);
+      if (fromCode) {
+        // AI-07 E6c: a server relation in real ids; a curtain hangs on its window (WALL), a spot keeps its own anchor.
+        const anchor: AnchorType = fromCode.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
+        if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }
+        requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor });
+        if (fromCode.zone) usedZones.add(fromCode.zone);
+        items.push({ item: inst.requestId, ...fromCode });
+        continue;
+      }
       const r = byAlias.get(inst.alias);
       const anchor: AnchorType = r?.onSurface ? 'SURFACE' : r?.above ? 'CEILING' : r?.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
       if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }

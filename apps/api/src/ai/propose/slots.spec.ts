@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { roomOpenings } from '@keyif/scene-engine';
 import { World } from './__fixtures__/world';
+import { curtainWindows } from './code-placed';
 import { normaliseShare, planSlots } from './slots';
 import type { Brief } from './stages/brief';
 
@@ -34,6 +36,20 @@ describe('planSlots', () => {
     expect(q.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'NO_WINDOW']]);
     expect(q.slots.map((s) => s.slotId)).toEqual(['s1']);
     expect(q.dropped[0]!.slotId).toBe('s2');
+  });
+  it('AI-07 E6c: a room whose only window is in an interior wall drops curtains with NO_WINDOW (one window set, curtainWindows)', () => {
+    const interior = {
+      ...room, openings: room.openings.filter((o) => o.type !== 'WINDOW'), structures: [],
+      structureOpenings: [{ id: 'int-win', structureId: 'w', type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 0.2, swing: 'NONE' }],
+    } as unknown as typeof room;
+    expect(roomOpenings(interior).some((o) => o.type === 'WINDOW')).toBe(true);
+    expect(curtainWindows(interior)).toEqual([]);
+    const q = planSlots({ brief: brief([slot('perde'), slot('kanepe')]), room: interior, pinnedCategories: new Set(), maxNewItems: 10 });
+    expect(q.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'NO_WINDOW']]);
+  });
+  it('AI-07 E6c: no longer clamps the curtain count (capacity is decided per window after selection)', () => {
+    const p = plan(brief([slot('perde', { count: 5 })]));
+    expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: 5 });
   });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
     const p = plan(brief([slot('kanepe'), slot('kapi'), slot('pencere'), slot('hali')]));

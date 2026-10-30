@@ -1,6 +1,6 @@
 import type { CurtainRail, PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from '../ceilingAreas';
-import { curtainOnRail, railAt, railForWindow } from '../curtainRails';
+import { curtainOnRail, railAt, railForWindow, windowRailSpan } from '../curtainRails';
 import { aabbOf, distancePointToSegment, footprintCorners, placedItemRotationY } from '../geometry';
 import { defaultWallMountHeight } from '../mountRules';
 import { findFreeOffsetOnWall } from '../openings';
@@ -169,6 +169,41 @@ function* floorSamples(
   yield* gridAround(polygon, preferred, (point) => pointInPolygon(point, polygon));
 }
 
+/** Ring pitch and reach (past the host's footprint) of the points tried around a ceiling item's host (AI-07 E6c). */
+const ABOVE_PITCH = 0.3;
+const ABOVE_REACH = 0.6;
+
+/**
+ * Points on rings around the host of an `above` relation, at `ABOVE_PITCH` inside the host's footprint box grown by
+ * `ABOVE_REACH`, inside the room, ordered by distance from the host centre, then z, then x (deterministic). The centre itself
+ * is left out (the caller yields it first). Empty when the host is not placed yet or has no dims.
+ */
+function aboveRings(
+  input: LayoutInput,
+  scene: SceneDocument,
+  hostId: string,
+  centre: Vec2,
+): Vec2[] {
+  const host = scene.items.find((entry) => entry.id === hostId);
+  const hostDims = host && input.products.get(host.productId);
+  if (!host || !hostDims) return [];
+  const polygon = input.room.floorPolygon;
+  const box = aabbOf(footprintCorners(footprintOf(host, hostDims, polygon)));
+  const steps = (reach: number) => Math.max(0, Math.floor(reach / ABOVE_PITCH + 1e-9));
+  const left = steps(centre[0] - box.minX + ABOVE_REACH);
+  const right = steps(box.maxX + ABOVE_REACH - centre[0]);
+  const down = steps(centre[1] - box.minZ + ABOVE_REACH);
+  const up = steps(box.maxZ + ABOVE_REACH - centre[1]);
+  const offsets: Array<[number, number]> = [];
+  for (let i = -left; i <= right; i++)
+    for (let j = -down; j <= up; j++) if (i !== 0 || j !== 0) offsets.push([i, j]);
+  // Integer offsets keep the order exact: ring distance, then z, then x.
+  offsets.sort((a, b) => a[0] ** 2 + a[1] ** 2 - (b[0] ** 2 + b[1] ** 2) || a[1] - b[1] || a[0] - b[0]);
+  return offsets
+    .map(([i, j]): Vec2 => [centre[0] + i * ABOVE_PITCH, centre[1] + j * ABOVE_PITCH])
+    .filter((point) => pointInPolygon(point, polygon));
+}
+
 /**
  * Walls to try for a WALL item with no explicit wall: the wall `nearestMountWall` prefers first (the
  * historical default), then the rest by distance from the preferred point and index. With a facing
@@ -294,8 +329,8 @@ function* generate(
     );
     const wall = opening && walls[opening.wallIndex];
     if (!opening || !wall || request.anchor !== 'WALL') return;
-    const along = opening.offset + opening.width / 2;
-    let rail = railAt(scene.curtainRails, wall.index, along);
+    const centreAlong = opening.offset + opening.width / 2;
+    let rail = railAt(scene.curtainRails, wall.index, centreAlong);
     const created = !rail;
     if (!rail) {
       const rootId = `layout-rail:${encodeURIComponent(opening.id)}:${encodeURIComponent(request.itemId)}`;
@@ -304,6 +339,17 @@ function* generate(
         id = `${rootId}:${suffix}`;
       rail = railForWindow(opening, wall, input.room.ceilingHeight, id);
     }
+    // AI-07 E6c: exactly one candidate, at the requested alignment. Candidate order cannot make a pair (the first, perfect,
+    // candidate always wins), so a left/right pair is two relations aligned `start` and `end` on the same rail.
+    // `start`/`end` are the ends of this window's own span on the rail (review F2), not of a longer rail.
+    const align = relation.onWindowAlign ?? 'centre';
+    const span = windowRailSpan(rail, opening);
+    const along =
+      align === 'start'
+        ? span.start + dims.width / 2
+        : align === 'end'
+          ? span.end - dims.width / 2
+          : centreAlong;
     const position = curtainOnRail(rail, wall, along, dims.height);
     const candidate = unique({
       item: {
@@ -359,21 +405,25 @@ function* generate(
   }
 
   if (request.anchor === 'CEILING' && relation.above) {
-    for (const rotationY of rotations(preferred)) {
-      const candidate = unique({
-        item: {
-          ...base,
-          rotationY,
-          position: {
-            x: preferred[0],
-            z: preferred[1],
-            y: ceilingElevationAt(input.room, ...preferred) - dims.height,
+    // AI-07 E6c: the host centre, then rings around it, so several fixtures above one host spread instead of overlapping.
+    for (const point of [preferred, ...aboveRings(input, scene, relation.above, preferred)]) {
+      for (const rotationY of rotations(point)) {
+        if (full()) return;
+        const candidate = unique({
+          item: {
+            ...base,
+            rotationY,
+            position: {
+              x: point[0],
+              z: point[1],
+              y: ceilingElevationAt(input.room, ...point) - dims.height,
+            },
           },
-        },
-      });
-      if (candidate) yield candidate;
+        });
+        if (candidate) yield candidate;
+      }
     }
-    return;
+    // Then the generic CEILING grid around the host (below), so a fully taken host never leaves the item unplaced.
   }
 
   const wallIndex =

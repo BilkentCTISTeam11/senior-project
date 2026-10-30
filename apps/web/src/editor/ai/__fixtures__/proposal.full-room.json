@@ -1428,14 +1428,7 @@
         "cause": "CATEGORY_EMPTY"
       }
     ],
-    "warnings": [
-      {
-        "code": "WALL_ITEM_DETACHED",
-        "itemIds": [
-          "ai-0123456789-s11"
-        ]
-      }
-    ],
+    "warnings": [],
     "unlitFixtureItemIds": [],
     "usage": {
       "replayed": false,
@@ -1977,14 +1970,7 @@
         "cause": "CATEGORY_EMPTY"
       }
     ],
-    "warnings": [
-      {
-        "code": "WALL_ITEM_DETACHED",
-        "itemIds": [
-          "ai-0123456789-s11"
-        ]
-      }
-    ],
+    "warnings": [],
     "unlitFixtureItemIds": [],
     "usage": {
       "replayed": false,

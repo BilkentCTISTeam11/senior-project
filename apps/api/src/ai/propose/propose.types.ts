@@ -13,6 +13,8 @@ export const UNPLACED_CODES = [
   'INVALID_RELATION', 'UNKNOWN_PRODUCT', 'ANCHOR_NOT_ALLOWED', 'FIXED_ITEM', 'DEPENDENCY_UNPLACED', 'DEPENDENCY_CYCLE', 'NO_SUPPORT',
   'NO_WINDOW', 'NO_WALL', 'NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'BASELINE_BLOCKED',
   'NO_MATCH', 'NO_USABLE_ASSET', 'NOT_SELECTED', 'OVER_BUDGET', 'STALE_PRODUCT', 'QUOTA_ITEMS',
+  // AI-07 E6c: a curtain beyond its window's capacity (one per window unless two fit the rail); never sent to the solver.
+  'WINDOW_FULL',
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 

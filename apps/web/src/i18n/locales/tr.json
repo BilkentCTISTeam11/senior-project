@@ -3346,6 +3346,7 @@
         "OVER_BUDGET": "Bütçeye sığmadı",
         "STALE_PRODUCT": "Ürün bu arada değişti",
         "QUOTA_ITEMS": "Plan ürün sınırı nedeniyle çıkarıldı",
+        "WINDOW_FULL": "Bu pencerede ikinci perdeye yer yok",
         "generic": "Yerleştirilemedi"
       },
       "unplacedCause": {

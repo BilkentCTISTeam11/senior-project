@@ -41,6 +41,11 @@ const Relation = z
       .optional(),
     under: z.array(ItemId).min(1).max(12).optional(),
     onWindow: ItemId.optional(),
+    /**
+     * AI-07 E6c: where on the window's rail the curtain hangs (default `centre`). `start`/`end` put the curtain's edge at the
+     * rail's start/end, so two curtains make a left/right pair. Internal: set by server code, never by a model schema.
+     */
+    onWindowAlign: z.enum(['centre', 'start', 'end']).optional(),
     above: ItemId.optional(),
     onSurface: ItemId.optional(),
     zone: ItemId.optional(),
@@ -52,6 +57,8 @@ const Relation = z
       1
     )
       ctx.addIssue({ code: 'custom', message: 'Conflicting positional operators.' });
+    if (r.onWindowAlign !== undefined && r.onWindow === undefined)
+      ctx.addIssue({ code: 'custom', message: 'onWindowAlign requires onWindow.' });
     if (
       r.against &&
       r.centeredOn?.type === 'wall' &&

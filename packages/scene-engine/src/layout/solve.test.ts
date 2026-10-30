@@ -14,6 +14,7 @@ import { lightBudget, resolveFixtureLights, type FixtureDims } from '../lighting
 import { footprintOf, validateScene, type ProductDims } from '../validation';
 import { ceilingElevationAt } from '../ceilingAreas';
 import { floorElevationAt } from '../raisedAreas';
+import { LayoutRelationsSchema } from './relations';
 import { solveLayout } from './solve';
 import type { LayoutInput, LayoutRequest } from './types';
 
@@ -503,6 +504,123 @@ describe('support, windows, elevations and geometry', () => {
     expect(impossible.scene.curtainRails ?? []).toEqual([]);
   });
 
+  describe('AI-07 E6c: curtain alignment on the rail and spots above one host', () => {
+    const windowRoom = (width: number) => ({
+      ...room(),
+      openings: [
+        {
+          id: 'win',
+          type: 'WINDOW' as const,
+          wallIndex: 2,
+          offset: (4 - width) / 2,
+          width,
+          height: 1.3,
+          sillHeight: 0.9,
+          swing: 'NONE' as const,
+        },
+      ],
+    });
+    const curtain = (width: number) =>
+      dims('curtain', { anchorType: 'WALL', width, depth: 0.1, height: 2.2, categorySlug: 'perde' });
+    const pair = (windowWidth: number, curtainWidth: number) =>
+      input({
+        room: windowRoom(windowWidth),
+        products: new Map([['curtain', curtain(curtainWidth)]]),
+        requests: [
+          request('left', { productId: 'curtain', anchor: 'WALL' }),
+          request('right', { productId: 'curtain', anchor: 'WALL' }),
+        ],
+        relations: {
+          items: [
+            { item: 'left', onWindow: 'win', onWindowAlign: 'start' as const },
+            { item: 'right', onWindow: 'win', onWindowAlign: 'end' as const },
+          ],
+        },
+      });
+
+    it('two 1.4 m curtains aligned start/end on a 2.8 m window (rail 3.1 m) both hang, on one rail, without overlap', () => {
+      const result = solveLayout(pair(2.8, 1.4));
+      expect(result.status).toBe('COMPLETE');
+      expect(result.placed.map((i) => i.id).sort()).toEqual(['left', 'right']);
+      expect(result.scene.curtainRails).toHaveLength(1);
+      const rail = result.scene.curtainRails![0]!;
+      expect(rail.length).toBeCloseTo(3.1, 6);
+      expect(result.validation.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
+      expect(result.validation.issues.filter((i) => i.code === 'WALL_ITEM_DETACHED')).toEqual([]);
+      // Wall 2 runs from x 4 to x 0: `start` is the rail end nearer x 4.
+      const left = result.placed.find((i) => i.id === 'left')!;
+      const right = result.placed.find((i) => i.id === 'right')!;
+      expect(left.position.x).toBeCloseTo(4 - rail.offset - 0.7, 6);
+      expect(right.position.x).toBeCloseTo(4 - rail.offset - rail.length + 0.7, 6);
+      assertSafe(result);
+      expect(solveLayout(pair(2.8, 1.4))).toEqual(result);
+    });
+
+    it('two 1.43 m curtains on a 1.4 m window (rail 1.7 m) cannot both hang: the second stays unplaced on the overlap', () => {
+      // The pipeline never sends this pair (capacity 1); the solver is honest about it (its only candidate overlaps the first).
+      const result = solveLayout(pair(1.4, 1.43));
+      expect(result.placed.map((i) => i.id)).toEqual(['left']);
+      expect(result.unplaced).toEqual([
+        { itemId: 'right', reason: 'NO_FIT', issueCodes: ['ITEM_OVERLAP'] },
+      ]);
+      assertSafe(result);
+    });
+
+    it('a pair on a longer rail is sized and aligned to the window span, not the rail ends (review F2)', () => {
+      const value = pair(1.2, 0.7);
+      value.scene = { ...value.scene, curtainRails: [{ id: 'user-rail', wallIndex: 2, offset: 0, length: 4, height: 2.5 }] };
+      const result = solveLayout(value);
+      expect(result.status).toBe('COMPLETE');
+      expect(result.scene.curtainRails).toEqual(value.scene.curtainRails);
+      // Window 1.4 .. 2.6 along wall 2, span 1.25 .. 2.75: start 1.25 + 0.35, end 2.75 - 0.35 (x = 4 - along).
+      const x = (id: string) => result.placed.find((i) => i.id === id)!.position.x;
+      expect(x('left')).toBeCloseTo(4 - 1.6, 6);
+      expect(x('right')).toBeCloseTo(4 - 2.4, 6);
+      assertSafe(result);
+    });
+
+    it('rejects onWindowAlign without onWindow', () => {
+      expect(
+        LayoutRelationsSchema.safeParse({ items: [{ item: 'x', onWindowAlign: 'start' }] }).success,
+      ).toBe(false);
+      expect(
+        LayoutRelationsSchema.safeParse({ items: [{ item: 'x', onWindow: 'win', onWindowAlign: 'end' }] })
+          .success,
+      ).toBe(true);
+    });
+
+    it('three spots above one table all hang, pairwise apart, deterministically', () => {
+      const value = input({
+        products: new Map([
+          ['table', dims('table', { width: 1.2, depth: 0.8, height: 0.75 })],
+          ['spot', dims('spot', { width: 0.1, depth: 0.1, height: 0.1, anchorType: 'CEILING' })],
+        ]),
+        requests: [
+          request('table'),
+          ...['s1', 's2', 's3'].map((id) => request(id, { productId: 'spot', anchor: 'CEILING' })),
+        ],
+        relations: {
+          items: [{ item: 'table' }, ...['s1', 's2', 's3'].map((id) => ({ item: id, above: 'table' }))],
+        },
+      });
+      const result = solveLayout(value);
+      expect(result.status).toBe('COMPLETE');
+      const spots = result.placed.filter((i) => i.productId === 'spot');
+      expect(spots).toHaveLength(3);
+      for (let a = 0; a < spots.length; a++)
+        for (let b = a + 1; b < spots.length; b++)
+          expect(
+            Math.hypot(
+              spots[a]!.position.x - spots[b]!.position.x,
+              spots[a]!.position.z - spots[b]!.position.z,
+            ),
+          ).toBeGreaterThanOrEqual(0.3 - 1e-6);
+      expect(result.validation.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
+      assertSafe(result);
+      expect(solveLayout(value)).toEqual(result);
+    });
+  });
+
   it('rejects a nonexistent window', () => {
     const result = solveLayout(
       input({
@@ -541,7 +659,7 @@ describe('support, windows, elevations and geometry', () => {
     assertSafe(result);
   });
 
-  it('rejects vertical solid overlap between a tall wardrobe and pendant', () => {
+  it('rejects vertical solid overlap between a tall wardrobe and pendant (AI-07 E6c: the pendant moves beside it)', () => {
     const value = input({
       products: new Map([
         ['wardrobe', dims('wardrobe', { width: 1, depth: 1, height: 2.8 })],
@@ -551,9 +669,17 @@ describe('support, windows, elevations and geometry', () => {
       relations: { items: [{ item: 'wardrobe' }, { item: 'pendant', above: 'wardrobe' }] },
     });
     const result = solveLayout(value);
-    expect(result.status).toBe('PARTIAL');
-    expect(result.placed.map((i) => i.id)).toEqual(['wardrobe']);
-    expect(result.unplaced).toContainEqual(expect.objectContaining({ itemId: 'pendant' }));
+    // The host centre overlaps the wardrobe vertically; a ring point clear of its footprint is taken instead.
+    expect(result.status).toBe('COMPLETE');
+    const wardrobe = result.placed.find((i) => i.id === 'wardrobe')!;
+    const pendant = result.placed.find((i) => i.id === 'pendant')!;
+    expect(
+      Math.max(
+        Math.abs(pendant.position.x - wardrobe.position.x),
+        Math.abs(pendant.position.z - wardrobe.position.z),
+      ),
+    ).toBeGreaterThanOrEqual(0.7 - 1e-6);
+    expect(result.validation.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
     assertSafe(result);
   });
 

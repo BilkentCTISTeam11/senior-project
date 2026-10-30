@@ -3348,6 +3348,7 @@
         "OVER_BUDGET": "Over budget",
         "STALE_PRODUCT": "The product changed meanwhile",
         "QUOTA_ITEMS": "Left out because of the plan's item limit",
+        "WINDOW_FULL": "No room for another curtain on this window",
         "generic": "Could not be placed"
       },
       "unplacedCause": {
