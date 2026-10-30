@@ -6,6 +6,7 @@ import {
   ConfigLineOptionsSchema,
   ConfigModuleTypeSchema,
   ConfigRevisionPayloadSchema,
+  ConfigRevisionPayloadV1Schema,
   configLineOptionsChangeIssues,
   configRevisionPayloadIssues,
   configRevisionPayloadSchemaFor,
@@ -28,8 +29,12 @@ const option = (id: string, extra: object = {}) => ({ id, labelTr: id, labelEn: 
 
 describe('CV3-01b revision payload schema (version 1)', () => {
   it('accepts the §3.1 shape and reads it back with the schema of its version', () => {
-    const value = payload({ slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: ['c1'] }], layout: { doors: [] } });
+    const value = payload({ slots: [{ key: 'oven', kind: 'OVEN_UNDER', acceptsCategoryIds: ['c1'] }] });
     expect(ConfigRevisionPayloadSchema.parse(value)).toEqual(value);
+    // Review C10: the write schema is the version-1 read schema (stricter write rules live in configRevisionPayloadIssues).
+    expect(ConfigRevisionPayloadSchema).toBe(ConfigRevisionPayloadV1Schema);
+    // `layout` is refused until 02 defines it.
+    expect(ConfigRevisionPayloadSchema.safeParse({ ...value, layout: { doors: [] } }).success).toBe(false);
     expect(configRevisionPayloadSchemaFor(1)).toBe(ConfigRevisionPayloadSchema);
     expect(configRevisionPayloadSchemaFor(2)).toBeUndefined();
   });
@@ -63,7 +68,8 @@ describe('CV3-01b revision payload schema (version 1)', () => {
     expect(issues(payload({ slots: [slot('a'), slot('a'), slot('b'), slot('c'), slot('d')] }))).toEqual([
       'slots:too-many', 'slots.a:duplicate', ...['a', 'a', 'b', 'c', 'd'].map((k) => `slots.${k}.acceptsCategoryIds:duplicate`),
     ]);
-    expect(issues(payload({ layout: { blob: 'x'.repeat(33 * 1024) } }))).toEqual([':too-large']);
+    const big = { ...payload(), options: Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`o${i}`, { values: Array.from({ length: 32 }, (_, j) => `${'v'.repeat(30)}${j}`) }])) };
+    expect(issues(big as ConfigRevisionPayload)).toContain(':too-large');
   });
 });
 
@@ -81,13 +87,14 @@ describe('CV3-01b line option catalogue (§3.2)', () => {
     expect(ConfigLineOptionsSchema.safeParse({ handle: [option('a', { colourHex: '#FFF' })] }).success).toBe(false);
   });
 
-  it('allows adding entries and toggling `hidden` only; never removing, re-keying or editing an entry', () => {
+  it('allows adding entries, toggling `hidden` and editing labels; never removing, re-keying or changing the look or tier', () => {
     const next = (value: object) => configLineOptionsChangeIssues(stored, ConfigLineOptionsSchema.parse(value)).map((i) => `${i.path}:${i.code}`);
     expect(next({ frontFinish: [option('oak', { hidden: true }), option('walnut'), option('ash')], handle: [option('bar')], worktop: [option('stone')] })).toEqual([]);
     expect(next({ frontFinish: [option('oak')], handle: [option('bar')] })).toEqual(['frontFinish.walnut:removed']);
     expect(next({ frontFinish: [option('oak2'), option('walnut', { hidden: true })], handle: [option('bar')] })).toEqual(['frontFinish.oak:removed']);
-    expect(next({ frontFinish: [option('oak', { labelTr: 'Meşe' }), option('walnut', { hidden: true })], handle: [option('bar', { tier: 2 })] })).toEqual([
-      'frontFinish.oak:changed', 'handle.bar:changed',
+    expect(next({ frontFinish: [option('oak', { labelTr: 'Meşe', labelEn: 'Oak' }), option('walnut', { hidden: true })], handle: [option('bar')] })).toEqual([]);
+    expect(next({ frontFinish: [option('oak', { colourHex: '#aa8844' }), option('walnut', { hidden: true, materialKey: 'walnut' })], handle: [option('bar', { tier: 2 })] })).toEqual([
+      'frontFinish.oak:changed', 'frontFinish.walnut:changed', 'handle.bar:changed',
     ]);
     // Moving an id to another kind removes it from its own kind.
     expect(next({ frontFinish: [option('oak'), option('walnut', { hidden: true })], carcass: [option('bar')] })).toEqual(['handle.bar:removed']);

@@ -11,9 +11,9 @@ export const CONFIG_LINE_STATUSES = ['DRAFT', 'ACTIVE', 'HIDDEN'] as const;
 export const CONFIG_MODULE_TYPES = ConfigModuleTypeSchema.options;
 
 const OPTIONS_DOC =
-  'Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited.';
+  'Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may be hidden, shown again or relabelled (labelTr, labelEn), never removed, re-keyed or changed in colourHex, materialKey or tier.';
 const PAYLOAD_DOC =
-  'Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB.';
+  'Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?}; at most 32 kB (layout is refused until 02 defines it).';
 
 export class CreateConfigLineDto {
   @ApiProperty({ minLength: 2, maxLength: 64, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' })
@@ -124,4 +124,25 @@ export class CreateConfigRevisionDto {
   @raw()
   @IsObject()
   payload!: Record<string, unknown>;
+
+  @ApiPropertyOptional({ description: 'New default width in metres (the product width); omitted keeps the current one. Must resolve under the payload.' })
+  @IsOptional()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(6)
+  width?: number;
+
+  @ApiPropertyOptional({ description: 'New default height in metres; omitted keeps the current one.' })
+  @IsOptional()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(3.2)
+  height?: number;
+
+  @ApiPropertyOptional({ description: 'New default depth in metres; omitted keeps the current one.' })
+  @IsOptional()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(1.2)
+  depth?: number;
 }

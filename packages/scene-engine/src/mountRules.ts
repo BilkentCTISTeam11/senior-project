@@ -137,6 +137,8 @@ export const DEFAULT_WALL_MOUNT: Readonly<Record<string, WallMountDefault>> = {
   tablo: { reference: 'centre', heightM: 1.5 },
   'duvar-rafi': { reference: 'bottom', heightM: 1.2 },
   'mutfak-dolabi': { reference: 'bottom', heightM: 1.45 },
+  // CV3-01b review C7: configurable WALL modules hang like kitchen wall units.
+  'mutfak-modulu': { reference: 'bottom', heightM: 1.45 },
   'lavabo-dolabi': { reference: 'bottom', heightM: 0.5 },
   davlumbaz: { reference: 'bottom', heightM: 1.55 },
   klima: { reference: 'bottom', heightM: 2.1 },

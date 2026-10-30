@@ -53,6 +53,14 @@ const invalid = (code: 'CONFIG_PAYLOAD_INVALID' | 'CONFIG_OPTIONS_INVALID' | 'CO
     details: { issues: issues.slice(0, MAX_ISSUES) },
   });
 
+/** JSON with sorted object keys, so two equal documents compare equal whatever their key order. */
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+
 const isUniqueViolation = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
@@ -182,16 +190,22 @@ export class ConfigLinesService {
         const next = this.parseOptions(dto.options);
         const issues = configLineOptionsChangeIssues(stored, next);
         if (issues.length) throw invalid('CONFIG_OPTIONS_INVALID', issues);
-        before.options = stored;
-        after.options = next;
-        data.options = next as Prisma.InputJsonValue;
+        if (stable(next) !== stable(stored)) {
+          before.options = stored;
+          after.options = next;
+          data.options = next as Prisma.InputJsonValue;
+        }
       }
       if (dto.carcassDefaults !== undefined) {
         const next = this.parseCarcass(dto.carcassDefaults);
-        before.carcassDefaults = line.carcassDefaults;
-        after.carcassDefaults = next;
-        data.carcassDefaults = next as Prisma.InputJsonValue;
+        if (stable(next) !== stable(line.carcassDefaults)) {
+          before.carcassDefaults = line.carcassDefaults;
+          after.carcassDefaults = next;
+          data.carcassDefaults = next as Prisma.InputJsonValue;
+        }
       }
+      // Review C10: values equal to the stored ones change nothing: no version bump, no audit row.
+      if (!Object.keys(data).length) return line;
       // Compare-and-set: of two PATCHes from one contentVersion exactly one lands.
       const written = await tx.configLine.updateMany({ where: { id, contentVersion: dto.contentVersion }, data: { ...data, contentVersion: { increment: 1 } } });
       if (written.count !== 1) throw conflict();
@@ -257,8 +271,11 @@ export class ConfigLinesService {
       select: { currentRev: true, lineId: true, moduleType: true, product: { select: { name: true, width: true, height: true, depth: true, deletedAt: true } } },
     });
     if (!template || template.product.deletedAt) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Template not found.' });
-    const { width, height, depth } = template.product;
-    const payload = await this.parsePayload(dto.payload, { width, height, depth });
+    // Review C6: a revision may move the default size (the product's w/d/h) in the same transaction.
+    const stored = { width: template.product.width, height: template.product.height, depth: template.product.depth };
+    const dims = { width: dto.width ?? stored.width, height: dto.height ?? stored.height, depth: dto.depth ?? stored.depth };
+    const resized = dims.width !== stored.width || dims.height !== stored.height || dims.depth !== stored.depth;
+    const payload = await this.parsePayload(dto.payload, dims);
     const lost = async () => {
       const current = await this.prisma.productConfigTemplate.findUnique({ where: { productId }, select: { currentRev: true } });
       return new ConflictException({
@@ -275,12 +292,13 @@ export class ConfigLinesService {
         await this.insertRevision(tx, productId, rev, payload, admin);
         const moved = await tx.productConfigTemplate.updateMany({ where: { productId, currentRev: dto.baseRev }, data: { currentRev: rev } });
         if (moved.count !== 1) throw new ConflictException({ code: 'REVISION_CONFLICT', message: 'A newer revision was saved meanwhile.' });
+        if (resized) await tx.product.update({ where: { id: productId }, data: dims });
         await this.markModerated(tx, productId, admin);
         await this.audit.record(
-          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: CONFIG_PAYLOAD_VERSION } },
+          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: CONFIG_PAYLOAD_VERSION, ...(resized ? { before: stored, after: dims } : {}) } },
           tx,
         );
-        return { productId, currentRev: rev };
+        return { productId, currentRev: rev, ...dims };
       });
     } catch (error) {
       if (isUniqueViolation(error) || (error instanceof ConflictException && (error.getResponse() as { code?: string }).code === 'REVISION_CONFLICT'))
@@ -327,11 +345,24 @@ export class ConfigLinesService {
     const issues = configRevisionPayloadIssues(payload);
     const categoryIds = [...new Set((payload.slots ?? []).flatMap((s) => s.acceptsCategoryIds))];
     if (categoryIds.length) {
-      const leaves = await this.prisma.category.findMany({ where: { id: { in: categoryIds }, children: { none: {} } }, select: { id: true } });
-      const known = new Set(leaves.map((c) => c.id));
+      // Review C8: an existing leaf, not the reserved module leaf, and visible (neither it nor an ancestor HIDDEN).
+      const rows = await this.prisma.category.findMany({
+        where: { id: { in: categoryIds }, children: { none: {} } },
+        select: { id: true, slug: true, status: true, parent: { select: { status: true, parent: { select: { status: true } } } } },
+      });
+      const found = new Map(rows.map((c) => [c.id, c]));
       for (const slot of payload.slots ?? [])
-        for (const id of slot.acceptsCategoryIds)
-          if (!known.has(id)) issues.push({ path: `slots.${slot.key}.acceptsCategoryIds.${id}`, code: 'category-unknown' });
+        for (const id of slot.acceptsCategoryIds) {
+          const c = found.get(id);
+          const code = !c
+            ? 'category-unknown'
+            : c.slug === CONFIG_MODULE_CATEGORY_SLUG
+              ? 'category-reserved'
+              : [c.status, c.parent?.status, c.parent?.parent?.status].includes('HIDDEN')
+                ? 'category-hidden'
+                : null;
+          if (code) issues.push({ path: `slots.${slot.key}.acceptsCategoryIds.${id}`, code });
+        }
     }
     const config = PlacedItemConfigSchema.safeParse({ templateRev: 1, ...dims, options: {} });
     if (!config.success) issues.push({ path: 'default', code: 'default-size' });

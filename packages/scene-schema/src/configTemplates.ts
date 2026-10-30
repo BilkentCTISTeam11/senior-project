@@ -110,11 +110,16 @@ export const ConfigRevisionPayloadV1Schema = z
     options: OptionDeclarationsSchema,
     finishKinds: z.array(ConfigFinishKindSchema).max(CONFIG_FINISH_KINDS.length),
     slots: z.array(TemplateSlotSchema).max(16).optional(),
-    layout: z.unknown().optional(),
+    // Review S (deep JSON): free-form `layout` arrives with 02, which defines its shape; until then it is refused.
+    layout: z.never().optional(),
   })
   .strict();
 
-/** The payload schema the admin API writes (the current version). */
+/**
+ * The payload schema the admin API writes (the current version). Review C10: today this IS the version-1 read schema,
+ * and must stay so: a stricter write rule goes into `configRevisionPayloadIssues` (write-time only) or into a new
+ * version, never into `ConfigRevisionPayloadV1Schema`, so a pinned version-1 revision always stays readable.
+ */
 export const ConfigRevisionPayloadSchema = ConfigRevisionPayloadV1Schema;
 export type ConfigRevisionPayload = z.infer<typeof ConfigRevisionPayloadV1Schema>;
 export type ConfigDimensionRange = ConfigRevisionPayload['params']['width'];
@@ -229,16 +234,18 @@ export const ConfigLineOptionsSchema = z
   });
 export type ConfigLineOptions = z.infer<typeof ConfigLineOptionsSchema>;
 
+/** The fields that change how a stored design looks or is priced; labels are display text and stay editable. */
 const sameEntry = (a: ConfigLineOption, b: ConfigLineOption) => {
-  const { hidden: _a, ...left } = a;
-  const { hidden: _b, ...right } = b;
+  const { hidden: _a, labelTr: _at, labelEn: _ae, ...left } = a;
+  const { hidden: _b, labelTr: _bt, labelEn: _be, ...right } = b;
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]) as Set<keyof typeof left>;
   return [...keys].every((key) => left[key] === right[key]);
 };
 
 /**
- * §3.2 "add or hide only": every stored entry stays under its kind with the same id and the same fields; only its
- * `hidden` flag may change. New entries may be added. Placed configs keep working because no id ever disappears.
+ * §3.2 "add or hide only" (rev 2.1): every stored entry stays under its kind with the same id, `colourHex`, `materialKey`
+ * and `tier`; only its `hidden` flag and its labels (`labelTr`, `labelEn`, display text, audited) may change. New
+ * entries may be added. Placed configs keep working because no id ever disappears.
  */
 export function configLineOptionsChangeIssues(before: ConfigLineOptions, after: ConfigLineOptions): ConfigContentIssue[] {
   const issues: ConfigContentIssue[] = [];

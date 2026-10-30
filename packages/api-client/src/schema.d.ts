@@ -482,7 +482,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change name, status, carcass defaults or options (add or hide only); compare-and-set on contentVersion */
+        /** Change name, status, carcass defaults or options (add, hide or relabel only); compare-and-set on contentVersion */
         patch: operations["AdminConfigLinesController_update_v1"];
         trace?: never;
     };
@@ -513,7 +513,7 @@ export interface paths {
         /** Revision history of a template, newest first */
         get: operations["AdminConfigTemplatesController_revisions_v1"];
         put?: never;
-        /** Append revision baseRev + 1 and move the template to it */
+        /** Append revision baseRev + 1 and move the template to it (optionally with a new default size) */
         post: operations["AdminConfigTemplatesController_createRevision_v1"];
         delete?: never;
         options?: never;
@@ -4624,6 +4624,133 @@ export interface components {
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
         };
+        ConfigLineDetailResponse: {
+            /** @description Carcass defaults in metres. */
+            carcassDefaults: {
+                [key: string]: unknown;
+            };
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @enum {string} */
+            kind: "KITCHEN" | "STORAGE";
+            name: string;
+            /** @description Option catalogue per finish kind. */
+            options: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            ownerKind: "PLATFORM" | "VENDOR";
+            ownerVendorId: string;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            templates: components["schemas"]["ConfigLineTemplateResponse"][];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ConfigLineResponse: {
+            /** @description Carcass defaults in metres. */
+            carcassDefaults: {
+                [key: string]: unknown;
+            };
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @enum {string} */
+            kind: "KITCHEN" | "STORAGE";
+            name: string;
+            /** @description Option catalogue per finish kind. */
+            options: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            ownerKind: "PLATFORM" | "VENDOR";
+            ownerVendorId: string;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ConfigLineSummaryResponse: {
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @enum {string} */
+            kind: "KITCHEN" | "STORAGE";
+            name: string;
+            /** @enum {string} */
+            ownerKind: "PLATFORM" | "VENDOR";
+            ownerVendorId: string;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            templateCount: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ConfigLineTemplateResponse: {
+            currentRev: number;
+            currentRevision: components["schemas"]["ConfigRevisionResponse"];
+            /** @enum {string} */
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            product: components["schemas"]["ConfigTemplateProductResponse"];
+            productId: string;
+        };
+        ConfigRevisionCreatedResponse: {
+            currentRev: number;
+            depth: number;
+            height: number;
+            productId: string;
+            /** @description The product (default configuration) width after this revision, metres. */
+            width: number;
+        };
+        ConfigRevisionHistoryResponse: {
+            currentRev: number;
+            /** @description Newest first. */
+            items: components["schemas"]["ConfigRevisionResponse"][];
+            lineId: string;
+            productId: string;
+        };
+        ConfigRevisionResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            createdById: string;
+            /** @description The payload, read with the schema of its payloadVersion. */
+            payload: {
+                [key: string]: unknown;
+            };
+            payloadVersion: number;
+            rev: number;
+        };
+        ConfigTemplateCreatedResponse: {
+            currentRev: number;
+            lineId: string;
+            /** @enum {string} */
+            moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
+            productId: string;
+            slug: string;
+        };
+        ConfigTemplateProductResponse: {
+            /** @enum {string} */
+            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            /** Format: date-time */
+            deletedAt?: string | null;
+            depth: number;
+            height: number;
+            id: string;
+            name: string;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            /** Format: date-time */
+            takenDownAt?: string | null;
+            width: number;
+        };
         ConfirmCaptureCheckDto: {
             /**
              * Format: date-time
@@ -4681,7 +4808,7 @@ export interface components {
             /** @enum {string} */
             kind: "KITCHEN" | "STORAGE";
             name: string;
-            /** @description Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited. */
+            /** @description Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may be hidden, shown again or relabelled (labelTr, labelEn), never removed, re-keyed or changed in colourHex, materialKey or tier. */
             options?: {
                 [key: string]: unknown;
             };
@@ -4690,10 +4817,16 @@ export interface components {
         CreateConfigRevisionDto: {
             /** @description The current revision the new one is based on; the new revision is baseRev + 1 (409 when it moved). */
             baseRev: number;
-            /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB. */
+            /** @description New default depth in metres; omitted keeps the current one. */
+            depth?: number;
+            /** @description New default height in metres; omitted keeps the current one. */
+            height?: number;
+            /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?}; at most 32 kB (layout is refused until 02 defines it). */
             payload: {
                 [key: string]: unknown;
             };
+            /** @description New default width in metres (the product width); omitted keeps the current one. Must resolve under the payload. */
+            width?: number;
         };
         CreateConfigTemplateDto: {
             /** @description Default configuration depth in metres. */
@@ -4707,7 +4840,7 @@ export interface components {
              */
             moduleType: "BASE" | "BASE_SINK" | "BASE_DRAWER" | "BASE_CORNER_L" | "BASE_CORNER_BLIND" | "WALL" | "WALL_CORNER" | "TALL" | "TALL_APPLIANCE" | "FILLER" | "END_PANEL";
             name: string;
-            /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?, layout?}; at most 32 kB. */
+            /** @description Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?}; at most 32 kB (layout is refused until 02 defines it). */
             payload: {
                 [key: string]: unknown;
             };
@@ -6259,7 +6392,7 @@ export interface components {
             /** @description The line contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile). */
             contentVersion: number;
             name?: string;
-            /** @description Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may only be hidden or shown again, never removed, re-keyed or edited. */
+            /** @description Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may be hidden, shown again or relabelled (labelTr, labelEn), never removed, re-keyed or changed in colourHex, materialKey or tier. */
             options?: {
                 [key: string]: unknown;
             };
@@ -7332,7 +7465,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ConfigLineSummaryResponse"][];
+                };
             };
         };
     };
@@ -7349,6 +7484,14 @@ export interface operations {
             };
         };
         responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigLineResponse"];
+                };
+            };
             /** @description CONFIG_LINE_SLUG_TAKEN, PLATFORM_OWNER_PLAN_MISSING, PLATFORM_OWNER_CONFLICT */
             409: {
                 headers: {
@@ -7380,6 +7523,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
+                content: {
+                    "application/json": components["schemas"]["ConfigLineDetailResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content?: never;
             };
         };
@@ -7399,6 +7551,29 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The line; values equal to the stored ones change nothing (no version bump, no audit). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigLineResponse"];
+                };
+            };
+            /** @description NOTHING_TO_UPDATE (no field sent) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description CONFIG_LINE_VERSION_CONFLICT */
             409: {
                 headers: {
@@ -7430,6 +7605,21 @@ export interface operations {
             };
         };
         responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigTemplateCreatedResponse"];
+                };
+            };
+            /** @description NOT_FOUND (line) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING */
             409: {
                 headers: {
@@ -7461,6 +7651,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
+                content: {
+                    "application/json": components["schemas"]["ConfigRevisionHistoryResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content?: never;
             };
         };
@@ -7480,6 +7679,21 @@ export interface operations {
             };
         };
         responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRevisionCreatedResponse"];
+                };
+            };
+            /** @description NOT_FOUND (template) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description REVISION_CONFLICT (details.currentRev) */
             409: {
                 headers: {
