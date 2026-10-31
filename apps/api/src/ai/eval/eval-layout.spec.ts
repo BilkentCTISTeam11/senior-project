@@ -58,7 +58,12 @@ describe('AI-07 E9a layout capture (eval only)', () => {
 
     const out = await runCell(unitRig(happy(), { captureLayout: true }).ctx, spec());
     const capture = JSON.parse(JSON.stringify(out.layoutCapture)) as LayoutCaptureFile;
-    expect(capture).toMatchObject({ version: 1, cellKey: out.cell.cellKey, configHash: 'cfg', briefId: 'b99', templateKey: 'living-room', split: 'train' });
+    expect(capture).toMatchObject({ version: 2, cellKey: out.cell.cellKey, configHash: 'cfg', briefId: 'b99', templateKey: 'living-room', split: 'train' });
+    // AI-07 E10a1: a version 2 capture carries every request's importance as the pipeline sent it.
+    for (const r of capture.input.requests) {
+      expect(r.priority).toEqual(expect.any(Number));
+      expect(r.essential).toEqual(expect.any(Boolean));
+    }
     expect(capture.input.products.map(([id]) => id)).toEqual([...capture.input.products.map(([id]) => id)].sort());
     const input = deserialiseLayoutInput(capture.input);
     expect(JSON.stringify(solveLayout(input))).toBe(JSON.stringify(capture.result));
@@ -94,7 +99,7 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     const { dir, outputs, manifest } = await captureRun(root, 'run-a', ['b01', 'b02']);
     const inputs = join(dir, LAYOUT_INPUTS_DIR);
     expect(readdirSync(inputs).some((f) => f.includes('.tmp-'))).toBe(false);
-    expect(manifest).toMatchObject({ version: 1, runId: 'run-a', count: 2, orphans: 0 });
+    expect(manifest).toMatchObject({ version: 2, runId: 'run-a', count: 2, orphans: 0, importance: 'captured' });
     expect(manifest.bytes).toBeGreaterThan(1000);
 
     // An orphan capture (no cell line, e.g. a crash between the two writes) and a cell whose capture is missing.
@@ -236,6 +241,39 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), configHash: 'cfg-other' }));
     expect(() => loadCorpus([{ runId: 'run-a', dir: a.dir }])).toThrow(/does not belong to its manifest/);
     expect(() => loadCorpus([{ runId: 'none', dir: join(root, 'none') }])).toThrow(/no layout-inputs/);
+  });
+
+  it('AI-07 E10a1: reads version 1 corpora as importance none and never mixes a version 1 run with a version 2 run', async () => {
+    const root = tempRoot();
+    const v2 = await captureRun(root, 'run-v2', ['b01']);
+    const v1 = await captureRun(root, 'run-v1', ['b02']);
+    // Turn run-v1 into a pre-E10 corpus: version 1 captures without the request fields and a manifest without `importance`.
+    const inputs = join(v1.dir, LAYOUT_INPUTS_DIR);
+    for (const name of readdirSync(inputs).filter((f) => f !== MANIFEST_FILE)) {
+      const capture = JSON.parse(readFileSync(join(inputs, name), 'utf8')) as LayoutCaptureFile;
+      capture.version = 1;
+      capture.input.requests = capture.input.requests.map(({ priority: _p, essential: _e, ...r }) => r);
+      writeFileSync(join(inputs, name), JSON.stringify(capture));
+    }
+    const { importance, ...rest } = writeManifest(v1.dir, { runId: 'run-v1', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' });
+    expect(importance).toBe('none');
+    writeFileSync(join(inputs, MANIFEST_FILE), JSON.stringify({ ...rest, version: 1 }));
+    const old = loadCorpus([{ runId: 'run-v1', dir: v1.dir }]);
+    expect(old.manifests).toEqual([expect.objectContaining({ version: 1, importance: 'none' })]);
+    expect(old.entries[0]!.capture.input.requests.some((r) => 'priority' in r || 'essential' in r)).toBe(false);
+    expect(loadCorpus([{ runId: 'run-v2', dir: v2.dir }]).manifests).toEqual([expect.objectContaining({ version: 2, importance: 'captured' })]);
+    expect(() => loadCorpus([{ runId: 'run-v2', dir: v2.dir }, { runId: 'run-v1', dir: v1.dir }])).toThrow(/refusing to mix manifests \(version/);
+    // The v1 corpus still replays byte for byte.
+    expect(replayRuns(['run-v1'], {}, { AI_EVAL_OUT: root })).toMatchObject({ inputs: 1, identical: 1 });
+    // A capture whose version is not its manifest's, and an unknown manifest version, are refused.
+    writeFileSync(join(inputs, MANIFEST_FILE), JSON.stringify({ ...rest, version: 2, importance: 'none' }));
+    expect(() => loadCorpus([{ runId: 'run-v1', dir: v1.dir }])).toThrow(/is version 1, its manifest version 2/);
+    // Review finding 4: a v2 manifest whose importance label does not describe its captures is refused.
+    const v2Manifest = join(v2.dir, LAYOUT_INPUTS_DIR, MANIFEST_FILE);
+    writeFileSync(v2Manifest, JSON.stringify({ ...JSON.parse(readFileSync(v2Manifest, 'utf8')), importance: 'none' }));
+    expect(() => loadCorpus([{ runId: 'run-v2', dir: v2.dir }])).toThrow(/manifest importance none, its captures captured/);
+    writeFileSync(join(inputs, MANIFEST_FILE), JSON.stringify({ ...rest, version: 3 }));
+    expect(() => loadCorpus([{ runId: 'run-v1', dir: v1.dir }])).toThrow(/manifest version 3/);
   });
 
   it('the replay reproduces every captured result, is deterministic, and --render writes both arms into one blind inbox', async () => {

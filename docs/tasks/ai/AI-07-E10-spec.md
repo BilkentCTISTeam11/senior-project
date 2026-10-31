@@ -75,8 +75,9 @@ keepsEssentials(first, candidate) && !vetoDrift(first, candidate) &&
 
 So a trade of non-essential items for non-essential items is judged by the E9 rule (2-for-1, roots kept); only a gain in
 essentials lifts it. `counts(r) = [essential, p5, p4, p3, p2, p1, p0, total]` and the lexicographic `better` stay as
-**reporting** helpers (replay trades, 4.3 metrics), not as the keep rule. All of these are exported (not from the package index)
-for tests and for the API (finding 5).
+**reporting** helpers (replay trades, 4.3 metrics), not as the keep rule. `keepWithImportance`, `hasImportance`, `importanceOf`,
+`counts` and `better` are exported from `layout/index.ts`, and so from the package index, because the API imports only
+`@keyif/scene-engine` (finding 5); `keepNoLossRetry` and `pinnedDrift` stay test-only.
 
 ### 3.3 Yieldable item (E10d)
 
@@ -141,12 +142,14 @@ Changes:
 2. API `translate` (`pipeline.ts:933` code-placed, `:941` model items): add `priority: inst.moved ? 5 : inst.priority` and
    `essential: inst.keep || !!inst.moved` to both `requests.push`. `Instance` and the density drop (`:712`, `:748-753`) are not
    changed (a moved item keeps `priority: 0, keep: true` there; the drop never ranks a kept item).
-3. **API result choice (finding 5).** The repair round keeps `second` on `second.placed.length > first.placed.length`
-   (`pipeline.ts:885`) and the neutral round keeps `again` on `>=` (`:897`). When the solver input has importance, both use the
-   exported keep helper instead (`first` = current best; for the neutral round a tie keeps the neutral result as today). Without
-   importance today's comparisons stand. This is the one API behaviour exception to "no change": the helper only differs from a
-   raw count once essentials can be lost, and is tested now: a repair that places one more optional item and loses an essential
-   is rejected (`pipeline.spec.ts`).
+3. **API result choice (finding 5; E10a1 review finding 1).** The repair round keeps `second` on `second.placed.length >
+   first.placed.length` (`pipeline.ts:885`) and the neutral round keeps `again` on `>=` (`:897`). When the solver input has
+   importance, both go through **new** `keepLayoutSolve` (`first` = current best): a later solve that loses an essential the best
+   places is never kept; one that places more essentials is judged by the exported `keepWithImportance` (side-on cap, essential
+   drift veto), even at a lower total; otherwise today's count comparison stands (`>` repair, `>=` neutral). The E9 no-loss rule
+   is not applied to the repair round. Without importance today's comparisons stand. This is the one API behaviour exception to
+   "no change": the choice differs from a raw count only when an essential is lost or gained, and is tested now: a repair that
+   places one more optional item and loses an essential is rejected (`pipeline.spec.ts`).
 4. Capture: `LAYOUT_CAPTURE_VERSION = 2` (`layout-capture.ts:16`); `loadCorpus` accepts 1 and 2 (`:218`, `:235`); `version`
    joins `SAME` (`:196`) so v1 and v2 never mix; manifest field **new** `importance: 'captured' | 'none'` (v1 reads as `none`).
    The capture already serialises `requests` as-is, so v2 captures carry the fields.

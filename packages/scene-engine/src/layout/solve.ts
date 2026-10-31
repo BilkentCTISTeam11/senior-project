@@ -28,6 +28,7 @@ import {
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
+import { hasImportance, importanceOf } from './importance';
 import { effectiveRelations, GROUP_OPTIONS, namedWallOf, type EffectiveRelation, type GroupOptions } from './effective';
 import {
   dependenciesOf,
@@ -74,6 +75,9 @@ const RequestSchema = z
     variantId: z.string().min(1).nullable(),
     assetVersion: z.number().int().positive(),
     anchor: AnchorTypeSchema,
+    // AI-07 E10 (spec 3.1): optional importance; read only through `importanceOf`.
+    priority: z.number().int().min(0).max(5).optional(),
+    essential: z.boolean().optional(),
   })
   .strict();
 const unsafeCodes = new Set([
@@ -250,8 +254,9 @@ const PROMOTED_REASONS: ReadonlySet<string> = new Set([
  * bed or a sofa is never traded for a dining table and its chairs); gives up any other item only for at least two more items
  * each; turns at most one more item side-on to its named wall than it places extra items; and leaves no item of a model point
  * relation unplaced or more than `pinnedDriftM` further from its point than the
- * first result (review R1), so explicit model relations still win. The layout input carries no slot priority or must-have flag,
- * so these structural rules stand in for one; a tie keeps the first result.
+ * first result (review R1), so explicit model relations still win. These structural rules stand in for a slot priority or
+ * must-have flag (AI-07 E10a1 adds both as optional request fields, read by no solver path before E10b); a tie keeps the first
+ * result.
  *
  * All solves share one `LAYOUT_LIMITS` budget (review R2): the preference solve may use all of it while the E9d keys have
  * ranked nothing (it is then exactly the plain solve, and no second solve runs), but at most half once they have; the plain
@@ -396,6 +401,33 @@ export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candida
 }
 
 /**
+ * AI-07 E10 keep rule with importance (spec 3.2, review finding 2): `candidate` replaces `first` only when it places every essential
+ * `first` places (`keepsEssentials`) and then
+ * - places more essentials: no essential model point-relation item drifts more than `pinnedDriftM` (a non-essential one may be
+ *   dropped or drift, owner decision 3 and Q2), and at most one more item stands side-on to its named wall than `candidate` adds
+ *   (`added`: items it places that `first` does not, Q3); roots may be traded for the essential;
+ * - otherwise: exactly `keepNoLossRetry` (2-for-1, roots kept, every point-relation item vetoes), so non-essential items are
+ *   traded only by the E9 rule.
+ * Without importance it is `keepNoLossRetry`. Pure. Exported for E10b and for the API's repair and neutral rounds (finding 5);
+ * until E10b no solver path calls it.
+ */
+export function keepWithImportance(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
+  if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate);
+  const importance = importanceOf(input);
+  const essential = (id: string) => importance.get(id)?.essential === true;
+  const ids = new Set(candidate.placed.map((i) => i.id));
+  if (!first.placed.every((i) => !essential(i.id) || ids.has(i.id))) return false;
+  const essentialPlaced = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
+  if (essentialPlaced(candidate) <= essentialPlaced(first)) return keepNoLossRetry(input, first, candidate);
+  const firstIds = new Set(first.placed.map((i) => i.id));
+  const added = candidate.placed.filter((i) => !firstIds.has(i.id)).length;
+  return (
+    namedSideOn(input, candidate) - namedSideOn(input, first) <= added + 1 &&
+    !pinnedDrift(input, candidate, first, true, essential)
+  );
+}
+
+/**
  * FLOOR items placed side-on to the wall their model names (`against` / `centeredOn` a wall): the population of the
  * `orientationErrorsNamed` metric, with the same 10 degree tolerance.
  */
@@ -504,19 +536,21 @@ function rootsOf(input: LayoutInput): Set<string> {
 /**
  * Whether `candidate` leaves an item of a model point relation more than `pinnedDriftM` further from its point than `reference`
  * does (review R1). With `dropped` (the no-loss retry, review finding 2), an item of a model point relation that `reference`
- * places and `candidate` does not counts too: leaving it out is the furthest drift. Exported for tests only (not in the
- * package index).
+ * places and `candidate` does not counts too: leaving it out is the furthest drift. `only` limits the check to some items (AI-07
+ * E10: the essentials, in `keepWithImportance`). Exported for tests only (not in the package index).
  */
 export function pinnedDrift(
   input: LayoutInput,
   candidate: LayoutResult,
   reference: LayoutResult,
   dropped = false,
+  only: (itemId: string) => boolean = () => true,
 ): boolean {
   const parsed = LayoutRelationsSchema.safeParse(input.relations);
   return (
     parsed.success &&
     parsed.data.items.some((r) => {
+      if (!only(r.item)) return false;
       const a = candidate.placed.find((i) => i.id === r.item),
         b = reference.placed.find((i) => i.id === r.item);
       if (dropped && b && !a)

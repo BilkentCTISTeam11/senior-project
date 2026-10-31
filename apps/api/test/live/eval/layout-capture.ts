@@ -1,4 +1,4 @@
-import type { FixtureDims, LayoutInput, LayoutRequest, LayoutResult, ProductDims } from '@keyif/scene-engine';
+import { hasImportance, type FixtureDims, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims } from '@keyif/scene-engine';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +13,13 @@ import { readCells } from './spend';
  * `src/`) serialises it, writes it under `out/<runId>/layout-inputs/` and loads it back for `layout-replay.ts`. The briefs are the
  * synthetic eval briefs, the products the committed fixture catalogue: no user data.
  */
-export const LAYOUT_CAPTURE_VERSION = 1;
+export const LAYOUT_CAPTURE_VERSION = 2;
+/**
+ * The capture versions `loadCorpus` reads. AI-07 E10a1: version 2 captures carry the requests' optional `priority` / `essential`
+ * (the capture serialises `requests` as they are); version 1 captures predate them. One corpus never mixes versions.
+ */
+export const LAYOUT_CAPTURE_VERSIONS: readonly number[] = [1, 2];
+export type LayoutCaptureVersion = 1 | 2;
 export const LAYOUT_INPUTS_DIR = 'layout-inputs';
 export const MANIFEST_FILE = 'manifest.json';
 
@@ -33,7 +39,7 @@ export interface CapturedProposal {
 }
 
 export interface LayoutCaptureFile {
-  version: typeof LAYOUT_CAPTURE_VERSION;
+  version: LayoutCaptureVersion;
   cellKey: string;
   configHash: string;
   briefId: string;
@@ -49,7 +55,7 @@ export interface LayoutCaptureFile {
 }
 
 export interface CorpusManifest {
-  version: typeof LAYOUT_CAPTURE_VERSION;
+  version: LayoutCaptureVersion;
   runId: string;
   configHash: string;
   headSha: string;
@@ -60,6 +66,11 @@ export interface CorpusManifest {
   count: number;
   bytes: number;
   orphans: number;
+  /**
+   * AI-07 E10a1: whether the corpus inputs carry importance (`captured`: some capture has a request with `priority` or
+   * `essential`) or not (`none`). A version 1 manifest has no such field and is read as `none` by `loadCorpus`.
+   */
+  importance: 'captured' | 'none';
 }
 
 const byKey = <T>(entries: Iterable<[string, T]>): [string, T][] => [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -172,19 +183,24 @@ const captureFiles = (dir: string): string[] =>
 
 /** Written once at the end of a capture run: counts only the captures of cells in `cells.jsonl`. */
 export function writeManifest(
-  runDirectory: string, meta: Omit<CorpusManifest, 'version' | 'count' | 'bytes' | 'orphans'>,
+  runDirectory: string, meta: Omit<CorpusManifest, 'version' | 'count' | 'bytes' | 'orphans' | 'importance'>,
 ): CorpusManifest {
   const dir = join(runDirectory, LAYOUT_INPUTS_DIR);
   mkdirSync(dir, { recursive: true });
   const cells = new Map(readCells(join(runDirectory, 'cells.jsonl')).map((c) => [c.cellKey, c]));
-  let count = 0, bytes = 0, orphans = 0;
+  let count = 0, bytes = 0, orphans = 0, important = false;
   for (const file of captureFiles(dir)) {
     const cell = cells.get(file.replace(/\.json$/, ''));
-    if (!cell || !captureMatchesCell(JSON.parse(readFileSync(join(dir, file), 'utf8')) as LayoutCaptureFile, cell)) { orphans++; continue; }
+    if (!cell) { orphans++; continue; }
+    const capture = JSON.parse(readFileSync(join(dir, file), 'utf8')) as LayoutCaptureFile;
+    if (!captureMatchesCell(capture, cell)) { orphans++; continue; }
     count++;
     bytes += statSync(join(dir, file)).size;
+    important ||= hasImportance(capture.input);
   }
-  const manifest: CorpusManifest = { version: LAYOUT_CAPTURE_VERSION, ...meta, count, bytes, orphans };
+  const manifest: CorpusManifest = {
+    version: LAYOUT_CAPTURE_VERSION, ...meta, count, bytes, orphans, importance: important ? 'captured' : 'none',
+  };
   writeJsonAtomic(join(dir, MANIFEST_FILE), manifest);
   return manifest;
 }
@@ -192,15 +208,18 @@ export function writeManifest(
 export interface CorpusEntry { runId: string; cell: CellResult; capture: LayoutCaptureFile }
 export interface Corpus { manifests: CorpusManifest[]; entries: CorpusEntry[]; orphans: number; missing: string[] }
 
-/** The fields every manifest of one corpus must share: the code state, the renderer and the catalogue. */
-const SAME = ['headSha', 'diffHash', 'renderVersion', 'catalogueHash'] as const;
+/**
+ * The fields every manifest of one corpus must share: the capture version (AI-07 E10a1: v1 and v2 never mix), the code state, the
+ * renderer and the catalogue.
+ */
+const SAME = ['version', 'headSha', 'diffHash', 'renderVersion', 'catalogueHash'] as const;
 
 /**
  * Loads the corpus of one or more capture runs (for example the core matrix and the hard probes). Only captures of cells in that
  * run's `cells.jsonl` that agree with the cell's own `layout` are used (a resumed run can leave orphans or stale files); a cell
  * that reports a layout but has no matching capture is listed as missing. Throws on a missing manifest, a repeated run id, a
- * manifest of another run, a capture of another version or config, loaded captures that differ from the manifest's count or
- * bytes, or runs of different code states. Mixing needs one HEAD: run the core and the hard capture runs on the same commit (L7).
+ * manifest of another run, an unknown version, a capture of another version or config than its manifest, loaded captures that
+ * differ from the manifest's count or bytes, or runs of different capture versions or code states. Mixing needs one HEAD: run the core and the hard capture runs on the same commit (L7).
  */
 export function loadCorpus(runs: readonly { runId: string; dir: string }[]): Corpus {
   const manifests: CorpusManifest[] = [];
@@ -214,8 +233,10 @@ export function loadCorpus(runs: readonly { runId: string; dir: string }[]): Cor
     const inputs = join(dir, LAYOUT_INPUTS_DIR);
     const file = join(inputs, MANIFEST_FILE);
     if (!existsSync(file)) throw new Error(`layout replay: run ${runId} has no ${LAYOUT_INPUTS_DIR}/${MANIFEST_FILE}`);
-    const manifest = JSON.parse(readFileSync(file, 'utf8')) as CorpusManifest;
-    if (manifest.version !== LAYOUT_CAPTURE_VERSION) throw new Error(`layout replay: run ${runId} manifest version ${manifest.version}`);
+    const read = JSON.parse(readFileSync(file, 'utf8')) as Omit<CorpusManifest, 'importance'> & { importance?: CorpusManifest['importance'] };
+    if (!LAYOUT_CAPTURE_VERSIONS.includes(read.version)) throw new Error(`layout replay: run ${runId} manifest version ${read.version}`);
+    // A version 1 manifest predates the importance fields.
+    const manifest: CorpusManifest = { ...read, importance: read.version === 1 ? 'none' : read.importance ?? 'none' };
     if (manifest.runId !== runId) throw new Error(`layout replay: the manifest in ${runId} belongs to run ${manifest.runId}`);
     const first = manifests[0];
     for (const key of SAME) {
@@ -225,24 +246,31 @@ export function loadCorpus(runs: readonly { runId: string; dir: string }[]): Cor
     const cells = readCells(join(dir, 'cells.jsonl'));
     const byCell = new Map(cells.map((c) => [c.cellKey, c]));
     const present = new Set<string>();
-    let bytes = 0;
+    let bytes = 0, important = false;
     for (const name of captureFiles(inputs)) {
       const key = name.replace(/\.json$/, '');
       const cell = byCell.get(key);
       if (!cell) { orphans++; continue; }
       const text = readFileSync(join(inputs, name), 'utf8');
       const capture = JSON.parse(text) as LayoutCaptureFile;
-      if (capture.version !== LAYOUT_CAPTURE_VERSION || capture.cellKey !== key || capture.configHash !== manifest.configHash) {
+      if (capture.version !== manifest.version) {
+        throw new Error(`layout replay: capture ${key.slice(0, 12)} of ${runId} is version ${capture.version}, its manifest version ${manifest.version}`);
+      }
+      if (capture.cellKey !== key || capture.configHash !== manifest.configHash) {
         throw new Error(`layout replay: capture ${key.slice(0, 12)} of ${runId} does not belong to its manifest`);
       }
       if (!captureMatchesCell(capture, cell)) { orphans++; continue; }
       present.add(key);
       bytes += Buffer.byteLength(text);
+      important ||= hasImportance(capture.input);
       entries.push({ runId, cell, capture });
     }
     if (present.size !== manifest.count || bytes !== manifest.bytes) {
       throw new Error(`layout replay: run ${runId} has ${present.size} captures (${bytes} bytes), its manifest ${manifest.count} (${manifest.bytes} bytes)`);
     }
+    // E10a1 review finding 4: the importance label must describe the loaded captures (a hand-edited or stale manifest is refused).
+    const derived = important ? 'captured' : 'none';
+    if (manifest.importance !== derived) throw new Error(`layout replay: run ${runId} manifest importance ${manifest.importance}, its captures ${derived}`);
     for (const c of cells) if (c.layout && !present.has(c.cellKey)) missing.push(c.cellKey);
   }
   return { manifests, entries, orphans, missing };

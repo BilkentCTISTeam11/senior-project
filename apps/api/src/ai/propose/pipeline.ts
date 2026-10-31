@@ -1,5 +1,6 @@
 import {
-  CURTAIN_CATEGORIES, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema, roomOpenings, solveLayout,
+  CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
+  roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -223,6 +224,36 @@ const BED_CATEGORIES: ReadonlySet<string> = new Set(LAYOUT_KIND_SLUGS.bed.filter
 /** AI-07 E9g (review findings 1, 6): a headboard slot the user did not pin, while the plan or the room has a bed, yields first. */
 const yieldsToBed = (slot: PlanSlot, hasBed: boolean): boolean =>
   hasBed && slot.category === HEADBOARD_CATEGORY && slot.pinnedProductId === undefined;
+
+/**
+ * AI-07 E10a1 (spec 3.1, 4.2.2): the importance a solver request carries. A moved item keeps `priority: 0, keep: true` on its
+ * instance (the density drop never ranks a kept item) but reaches the solver as 5 and essential.
+ */
+const importanceOfInstance = (inst: Instance): { priority: number; essential: boolean } => ({
+  priority: inst.moved ? 5 : inst.priority, essential: inst.keep || !!inst.moved,
+});
+
+/**
+ * AI-07 E10a1 (spec 4.2.3, review finding 5, E10a1 review finding 1): whether a later solve of the repair round (`tieKeepsNext`
+ * false) or the neutral round (true) replaces the current best. With importance in its solver input: never when it loses an
+ * essential `current` places; when it places more essentials, by the solver's keep rule (`keepWithImportance`: side-on cap,
+ * essential drift veto), even at a lower total; otherwise, as without importance, by the placed count (`>` for the repair, `>=`
+ * for the neutral round). The E9 no-loss rule is deliberately not applied to the repair round. Pure; exported for tests.
+ */
+export function keepLayoutSolve(
+  next: { solverInput: LayoutInput; result: LayoutResult }, current: { result: LayoutResult }, tieKeepsNext = false,
+): boolean {
+  const gain = next.result.placed.length - current.result.placed.length;
+  const byCount = tieKeepsNext ? gain >= 0 : gain > 0;
+  if (!hasImportance(next.solverInput)) return byCount;
+  const importance = importanceOf(next.solverInput);
+  const essential = (id: string) => importance.get(id)?.essential === true;
+  const placed = new Set(next.result.placed.map((i) => i.id));
+  if (!current.result.placed.every((i) => !essential(i.id) || placed.has(i.id))) return false;
+  const essentials = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
+  if (essentials(next.result) > essentials(current.result)) return keepWithImportance(next.solverInput, current.result, next.result);
+  return byCount;
+}
 
 /** Request ids whose relation was discarded or trimmed (A5 and repair), for the `RELATION_DROPPED` / `RELATION_TRIMMED` warnings. */
 interface RelationLog { dropped: string[]; trimmed: string[] }
@@ -892,7 +923,7 @@ export class ProposalPipeline {
         if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
         else {
           const second = await solve(merged, excluded);
-          if (second.result.placed.length > first.result.placed.length) best = second;
+          if (keepLayoutSolve(second, first)) best = second;
         }
       }
     }
@@ -904,7 +935,7 @@ export class ProposalPipeline {
         if (inst) neutral.set(inst.alias, { item: inst.alias });
       }
       const again = await solve(neutral, excluded);
-      if (again.result.placed.length >= best.result.placed.length) best = again;
+      if (keepLayoutSolve(again, best, true)) best = again;
     }
     // `best` is final from here on: nothing below may change its input or result in place (the eval corpus captures them).
     try {
@@ -940,7 +971,7 @@ export class ProposalPipeline {
         // AI-07 E6c: a server relation in real ids; a curtain hangs on its window (WALL), a spot keeps its own anchor.
         const anchor: AnchorType = fromCode.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
         if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }
-        requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor });
+        requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor, ...importanceOfInstance(inst) });
         if (fromCode.zone) usedZones.add(fromCode.zone);
         items.push({ item: inst.requestId, ...fromCode });
         continue;
@@ -948,7 +979,7 @@ export class ProposalPipeline {
       const r = byAlias.get(inst.alias);
       const anchor: AnchorType = r?.onSurface ? 'SURFACE' : r?.above ? 'CEILING' : r?.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
       if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }
-      requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor });
+      requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor, ...importanceOfInstance(inst) });
       if (!r) { items.push({ item: inst.requestId }); continue; }
       if (r.zone) usedZones.add(r.zone);
       if (r.centeredOn?.type === 'zone') usedZones.add(r.centeredOn.zoneId);

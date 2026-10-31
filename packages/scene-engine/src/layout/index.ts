@@ -1,6 +1,7 @@
 export * from './types';
 export * from './relations';
-export { solveLayout, layoutUnreachableOpenings, layoutFloorObstacles } from './solve';
+export { solveLayout, layoutUnreachableOpenings, layoutFloorObstacles, keepWithImportance } from './solve';
+export { hasImportance, importanceOf, counts, better, type RequestImportance } from './importance';
 export * from './kinds';
 export * from './quality';
 export * from './groups';

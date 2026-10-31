@@ -9,6 +9,13 @@ export interface LayoutRequest {
   variantId: string | null;
   assetVersion: number;
   anchor: AnchorType;
+  /**
+   * AI-07 E10 (spec 3.1): the slot priority, an integer 0-5 (higher is more important). Optional: when no request carries this
+   * or `essential`, the solve is exactly E9. Read only through `importanceOf`.
+   */
+  priority?: number;
+  /** AI-07 E10: a must-have, pinned or moved item (never traded or yielded). Read only through `importanceOf`. */
+  essential?: boolean;
 }
 
 export interface LayoutInput {

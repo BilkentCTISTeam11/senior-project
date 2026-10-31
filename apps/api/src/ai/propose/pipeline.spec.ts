@@ -1,11 +1,11 @@
 import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
-import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutResult } from '@keyif/scene-engine';
+import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutRequest, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
-import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
+import { candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { CompactCandidate } from '../candidate-query.types';
@@ -1760,6 +1760,108 @@ describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () =>
       expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => u.reason)).toEqual(['BED_HAS_HEADBOARD']);
       expect(out.unplaced.some((u) => u.reason === 'ROOM_FULL')).toBe(false);
       expect(out.unplaced.some((u) => u.category === 'komodin' && u.reason === 'ROOM_FULL')).toBe(false);
+    });
+  });
+});
+
+describe('AI-07 E10a1: importance in the solver input', () => {
+  /** The pipeline of `r` with a layout runner that records every solver input. */
+  const recording = (r: Rig) => {
+    const inputs: LayoutInput[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
+      layout: { run: async (input) => { inputs.push(input); return inlineLayoutRunner.run(input); } },
+    });
+    return { pipeline, inputs };
+  };
+
+  it('translate sets priority and essential on model and code-placed requests from the slot (essential = mustHave)', async () => {
+    const r = rig(happy());
+    const { pipeline, inputs } = recording(r);
+    const out = await pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const requests = new Map(inputs[0]!.requests.map((q) => [q.itemId, q]));
+    const ofCategory = (category: string) => [
+      ...(out.slots.find((x) => x.category === category)?.itemIds ?? []), ...out.unplaced.filter((u) => u.category === category).map((u) => u.itemId),
+    ].map((id) => requests.get(id!)!);
+    expect(ofCategory('kanepe')).toEqual([expect.objectContaining({ priority: 5, essential: true })]);
+    expect(ofCategory('tv-unitesi')).toEqual([expect.objectContaining({ priority: 4, essential: true })]);
+    expect(ofCategory('hali')).toEqual([expect.objectContaining({ priority: 3, essential: false })]);
+    // The curtain is placed by code (AI-07 E6c), through the other `requests.push`.
+    expect(r.ai.calls.find((c) => c.feature === 'relations')!.request.messages[0]!.content[0]).not.toMatchObject({ text: expect.stringContaining('perde') });
+    expect(ofCategory('perde')).toEqual([expect.objectContaining({ priority: 2, essential: false })]);
+    for (const q of inputs[0]!.requests) expect(Object.keys(q).sort()).toEqual(['anchor', 'assetVersion', 'essential', 'itemId', 'priority', 'productId', 'variantId']);
+  });
+
+  it('a moved item (PLACE_ONLY + allowMoveManual) reaches the solver as priority 5 and essential', async () => {
+    const r = rig({ relations: (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+      return { relations: [{ item: trusted.items[0]!.alias, against: { wallIndex: 3 } }] };
+    } });
+    const { pipeline, inputs } = recording(r);
+    const lamp = r.world.product('lambader', 0);
+    const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [{ id: 'mine', productId: lamp.id, variantId: null, assetVersion: 2, position: { x: 5.0, y: 0, z: 1.0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' }] };
+    await pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene }));
+    expect(inputs[0]!.requests).toEqual([expect.objectContaining({ itemId: 'mine', priority: 5, essential: true })]);
+  });
+
+  describe('keepLayoutSolve (review finding 5): the repair and neutral rounds choose by the keep rule once importance is present', () => {
+    const room = new World().room;
+    const box = { productId: 'box', width: 0.5, depth: 0.5, height: 0.5, anchorType: 'FLOOR' as const };
+    const ids = ['e', 'o1', 'o2', 'o3'];
+    const inputOf = (importance: boolean): LayoutInput => ({
+      room, scene: emptyScene(uuid(1)), products: new Map([['box', box]]), fixtures: new Map(),
+      requests: ids.map((id): LayoutRequest => ({
+        itemId: id, productId: 'box', variantId: null, assetVersion: 1, anchor: 'FLOOR', ...(importance ? { priority: id === 'e' ? 5 : 2, essential: id === 'e' } : {}),
+      })),
+      relations: { items: ids.map((id) => ({ item: id })) },
+    });
+    const placedOf = (...placed: string[]): LayoutResult => {
+      const items = placed.map((id, i) => ({
+        id, productId: 'box', variantId: null, assetVersion: 1, anchor: 'FLOOR' as const, position: { x: 1 + i, y: 0, z: 1.5 }, rotationY: 0, origin: 'AI' as const,
+      }));
+      return { placed: items, scene: { ...emptyScene(uuid(1)), items } } as unknown as LayoutResult;
+    };
+    const solve = (importance: boolean, ...placed: string[]) => ({ solverInput: inputOf(importance), result: placedOf(...placed) });
+
+    it('a repair that places one more optional item but loses an essential is rejected; without importance the count decides', () => {
+      expect(keepLayoutSolve(solve(true, 'o1', 'o2', 'o3'), solve(true, 'e', 'o1'))).toBe(false);
+      expect(keepLayoutSolve(solve(false, 'o1', 'o2', 'o3'), solve(false, 'e', 'o1'))).toBe(true);
+      // One more item with every essential kept: kept, as by the count.
+      expect(keepLayoutSolve(solve(true, 'e', 'o1', 'o2'), solve(true, 'e', 'o1'))).toBe(true);
+      // E10a1 review finding 1: a PARTIAL repair with a net gain that drops one non-essential (short of the E9 2-for-1) is kept by
+      // the count, and so is a non-essential root (o1, a FLOOR root here) traded for two items; the E9 rule would reject both.
+      expect(keepLayoutSolve(solve(true, 'e', 'o2', 'o3'), solve(true, 'e', 'o1'))).toBe(true);
+      expect(keepLayoutSolve(solve(true, 'o2', 'o3'), solve(true, 'o1'))).toBe(true);
+      // An essential lost is rejected whatever the gain.
+      expect(keepLayoutSolve(solve(true, 'o1', 'o2', 'o3'), solve(true, 'e'))).toBe(false);
+      // One more essential: kept even at a lower total.
+      expect(keepLayoutSolve(solve(true, 'e'), solve(true, 'o1', 'o2'))).toBe(true);
+      // An equal count is never a repair win.
+      expect(keepLayoutSolve(solve(true, 'e', 'o2'), solve(true, 'e', 'o1'))).toBe(false);
+      expect(keepLayoutSolve(solve(false, 'e', 'o2'), solve(false, 'e', 'o1'))).toBe(false);
+    });
+
+    it('an essential gain is judged by the keep rule: kept at a lower total, rejected past the side-on cap', () => {
+      expect(keepLayoutSolve(solve(true, 'e'), solve(true, 'o1', 'o2', 'o3'))).toBe(true);
+      // Two more items side-on to their named wall than the one added (the essential): the essential branch rejects it.
+      const named = (...placed: string[]) => {
+        const s = solve(true, ...placed);
+        s.solverInput.relations = { items: ids.map((id) => ({ item: id, against: { wallIndex: 0 } })) };
+        return s;
+      };
+      const sideOn = named('e', 'o1', 'o2');
+      sideOn.result.placed.forEach((i) => { i.rotationY = Math.PI / 2; });
+      expect(keepLayoutSolve(sideOn, named('o1', 'o2'))).toBe(false);
+      expect(keepLayoutSolve(named('e', 'o1', 'o2'), named('o1', 'o2'))).toBe(true);
+    });
+
+    it('the neutral round keeps a tie as before, unless it loses an essential', () => {
+      expect(keepLayoutSolve(solve(true), solve(true), true)).toBe(true);
+      expect(keepLayoutSolve(solve(true, 'e', 'o2'), solve(true, 'e', 'o1'), true)).toBe(true);
+      expect(keepLayoutSolve(solve(true, 'o1', 'o2'), solve(true, 'e', 'o1'), true)).toBe(false);
+      expect(keepLayoutSolve(solve(false, 'o1', 'o2'), solve(false, 'e', 'o1'), true)).toBe(true);
+      expect(keepLayoutSolve(solve(true, 'o1'), solve(true, 'e', 'o1'), true)).toBe(false);
+      expect(keepLayoutSolve(solve(false, 'o1'), solve(false, 'e', 'o1'), true)).toBe(false);
     });
   });
 });
