@@ -203,6 +203,61 @@ Findings:
 - **Doors.** The owner saw openings found without the door leaf (first room, garden door). This is expected RoomPlan
   behaviour; P3-2f2's per-opening type picker covers it.
 
+## 3d. Owner walkthrough video (2026-10-31)
+A 20-minute video of the whole home, inside and out. The orchestrator read it as contact sheets at one frame per 4 s.
+The frames were deleted after the analysis. Neither the video nor the frames are in the repo, and no personal detail
+is recorded here.
+
+Layout, mapped to run 1:
+- **Storey 1 (car-port level):**
+  - the large tiled room (650 × 288 cm). Its barred French doors and side lights open to the car port under the
+    rounded balcony: this is the 214 cm "glazed opening" that RoomPlan split and shortened;
+  - the computer room (small high window);
+  - a bathroom;
+  - a boiler and laundry room with a water tank;
+  - an under-stair store;
+  - a landing with arched, glazed double doors.
+- **Storey 2 (garden entrance level):**
+  - a wood-framed glazed entrance porch on the garden side;
+  - the entrance hall with a small WC (suspended ceiling);
+  - the open salon, dining and kitchen. The kitchen sits behind a column, on the raised floor. The salon opens to the
+    large rounded balcony through a French door;
+  - large wall mirrors.
+- **Storey 3:**
+  - the hall;
+  - a child's room with flush full-height built-in wardrobes;
+  - the main bedroom, with an arch and pilasters (the demolished-wall passage) and a large **mirrored** sliding
+    wardrobe;
+  - a bathroom;
+  - a wood-framed glazed balcony.
+- **Storey 4 (attic):**
+  - a bedroom under a **pitched timber ceiling** with built-in timber cabinets;
+  - a glazed corner bay;
+  - a bathroom;
+  - an attic store behind a small door, with low knee walls (run 1 room 16: wall heights 0.9 and 1.79 m).
+
+Likely causes of the scan problems seen in runs 1 and 2:
+- **Winding stairs.** The stairs are helical with winders and no straight flights. This explains the poor stair-box
+  fit (51–67 cm RMS), the stair–corridor merge and the storey-height error, and P3-6 must support winders.
+- **Mirrors.** The mirrored wardrobe in the main bedroom is the leading hypothesis for its +30 cm length. The large
+  mirrors in the salon and the bathrooms can also add phantom depth. A review hint ("mirror in room?") and a rescan
+  without the mirror in view are worth testing.
+- **Iron grilles over French doors and windows, and sheer curtains.** The door leaf and window frames are hidden, so
+  RoomPlan reports openings, splits them, or misses them.
+- **Glazed balconies and the porch.** These are wood-framed glazing on most sides, so their "walls" are windows. The
+  P3-2f type picker (fixed or folding glazing) applies.
+- **Attic.** RoomPlan has no sloped ceilings: knee walls come back as short walls and the slope is lost. The
+  ceiling/LV track needs a sloped-ceiling element.
+- **Flush built-in wardrobes** come back as wide doors, which confirms the wardrobe rule (b).
+
+Exterior (input for P3-1c):
+- The house stands on a slope. The street side is at storey 1 (car port), the garden side at storey 2. So "ground
+  line" differs by side, and footprint and height checks must name the side.
+- The facades mix stone cladding and green render. The rounded balcony is cantilevered over the car port on pillars,
+  the glazed bays are cantilevered, the roofs are pitched with gables and eaves, and there are exterior stairs along
+  the house and a retaining wall to the street.
+- A full walk-around is possible (the owner did it). The garden lawns are terraced, and there is no pool.
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
