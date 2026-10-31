@@ -63,6 +63,8 @@ services:
       ASSET_PUBLIC_URL: ${ASSET_PUBLIC_URL:-}
       # The `live` profile also demands this explicit switch; the wrapper sets it, a plain `up` never does.
       CATALOG_IMPORT_LIVE: ${CATALOG_IMPORT_LIVE:-}
+      # CV2-05f3: the `live-rehearsal` profile (restored live copy) needs this one instead; the wrapper sets exactly one of the two.
+      CATALOG_IMPORT_REHEARSAL: ${CATALOG_IMPORT_REHEARSAL:-}
     read_only: true
     tmpfs:
       - /tmp

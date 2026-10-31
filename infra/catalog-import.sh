@@ -19,6 +19,24 @@
 #   infra/catalog-import.sh report     --kind attach --scratch DIR [--sample N]
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind attach --plan-sha256 SHA --ack 12HEX --yes [--batch ID | --wave seeded|new]
 #
+# Wave 1 (CV2-05f3, docs/tasks/catalog/CV2-05f3-bulk-importer.md section 4.7-4.11): `--kind bulk` imports the ABO anchors in chunks, canary first.
+# `verify` and `stage` run OFFLINE (no database, no network) with the scratch directory read-only except `out/`; `upload` talks to the object
+# store only; the rest is database work. `--chunk-products N` (plan, upload, apply, report) must be the same for every command of one run.
+#
+#   infra/catalog-import.sh verify     --kind bulk --scratch DIR                      (writes out/anchors.json, prints its sha256)
+#   infra/catalog-import.sh stage      --kind bulk --scratch DIR
+#   infra/catalog-import.sh plan       --kind bulk --scratch DIR [--chunk-products N]
+#   infra/catalog-import.sh upload     --kind bulk --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes [--chunk K]
+#   infra/catalog-import.sh apply      --kind bulk --scratch DIR --plan-sha256 SHA --ack 12HEX --yes [--max-chunks 1 | --after-canary BATCHID]
+#   infra/catalog-import.sh report     --kind bulk --scratch DIR [--sample N]
+#   infra/catalog-import.sh deactivate|reactivate|rollback --kind bulk --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
+#
+# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk` or `attach`) against the
+# RESTORED live copy `keyif_restore_rehearsal`: the database URL is the live one with only the database name replaced, the importer runs with the
+# `live-rehearsal` profile (CATALOG_IMPORT_REHEARSAL=1, never CATALOG_IMPORT_LIVE), and the object store is reached with the READ-ONLY R2 token of
+# ~/.config/renoda/r2-readonly.env (R2_RO_ACCESS_KEY_ID, R2_RO_SECRET_ACCESS_KEY; mode 0600). A missing file is a refusal, never a fallback to the
+# read-write token of .env.production; the values are never printed. A rehearsal WRITE needs HEAD contained in origin/main like a live write.
+#
 # `apply --kind attach` additionally needs the `api` container RUNNING on this checkout's image and answering GET /api/v1/health with
 # both `family-read@1` and `family-collapse@1` (the capability probe, finding A1: siblings are ordinary active products, so the
 # collapse code must be serving before the first one exists). The probe fails closed and runs immediately before the write.
@@ -40,6 +58,9 @@ IMAGE_REPO=renoda/api
 CLI=/app/worker/dist/catalog-import/cli.js
 READ_ONLY_MODES=(self-check smoke verify)
 ATTACH_MODES=(plan upload apply report rollback deactivate reactivate)
+BULK_MODES=(verify stage snapshot plan upload apply report rollback deactivate reactivate)
+REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot)
+RO_TOKEN_FILE="${HOME:-/nonexistent}/.config/renoda/r2-readonly.env"
 # CV2-05v-6c capability probe, run INSIDE the api container (node is there; nothing else is needed). Exit 0: both capabilities are
 # reported; 3: the api answers but a capability is missing; 4: it cannot be read (down, not ok, malformed). Prints what it found.
 # The URL is the container's own health check (port from API_PORT, default 3000); a missing `capabilities` key is an old api.
@@ -96,17 +117,71 @@ attach_capability_probe() {
   esac
 }
 
+# prepare_rehearsal ENV_FILE: exports DATABASE_URL (the live URL with ONLY the database name replaced) and the READ-ONLY R2 key pair into this shell,
+# so compose interpolation (the shell beats the env file) hands them to the container without ever putting a value on a command line or in a message.
+prepare_rehearsal() {
+  local env_file="$1" live_url re='^(postgres(ql)?://[^/?#]+)/keyif(\?schema=public)?$' rehearsal_url access secret rw_access mode_bits owner dir content
+  live_url="$(sed -n 's/^DATABASE_URL=//p' "$env_file" | head -n 1)"
+  # The documented production URL is postgresql://...@postgres:5432/keyif?schema=public: that one optional suffix is carried over, any other query is refused.
+  [[ "$live_url" =~ $re ]] || die "$env_file DATABASE_URL is not <scheme>://<authority>/keyif[?schema=public]: the rehearsal URL cannot be derived (rehearsal_url_underivable)"
+  rehearsal_url="${BASH_REMATCH[1]}/keyif_restore_rehearsal${BASH_REMATCH[3]}"
+  [[ "$rehearsal_url" != "$live_url" ]] || die "the rehearsal URL equals the live URL (rehearsal_url_is_live)"
+  # The token directory: a real directory of this user, not writable by others (the owner's umask policy makes 0775 normal, so only o+w is refused).
+  dir="$(dirname "$RO_TOKEN_FILE")"
+  [[ -e "$dir" || -L "$dir" ]] || die "r2_readonly_token_missing: live-rehearsal needs the read-only R2 token file $RO_TOKEN_FILE; it never falls back to the read-write token"
+  [[ -d "$dir" && ! -L "$dir" ]] || die "r2_readonly_token_unsafe: $dir must be a real directory (not a symlink)"
+  mode_bits="$(stat -c '%a' "$dir" 2>/dev/null || stat -f '%Lp' "$dir")"
+  owner="$(stat -c '%u' "$dir" 2>/dev/null || stat -f '%u' "$dir")"
+  [[ "$owner" == "$(id -u)" ]] && (( (8#$mode_bits & 2) == 0 )) || die "r2_readonly_token_unsafe: $dir must be owned by $(id -un) and not world-writable"
+  [[ -f "$RO_TOKEN_FILE" && ! -L "$RO_TOKEN_FILE" ]] \
+    || die "r2_readonly_token_missing: live-rehearsal needs the read-only R2 token file $RO_TOKEN_FILE; it never falls back to the read-write token"
+  mode_bits="$(stat -c '%a' "$RO_TOKEN_FILE" 2>/dev/null || stat -f '%Lp' "$RO_TOKEN_FILE")"
+  owner="$(stat -c '%u' "$RO_TOKEN_FILE" 2>/dev/null || stat -f '%u' "$RO_TOKEN_FILE")"
+  [[ "$mode_bits" == 600 && "$owner" == "$(id -u)" ]] || die "r2_readonly_token_unsafe: $RO_TOKEN_FILE must be mode 0600 and owned by $(id -un)"
+  # One read after the checks (narrows the check-then-read window); both values come out of the same text.
+  content="$(cat "$RO_TOKEN_FILE")" || die "r2_readonly_token_unreadable: $RO_TOKEN_FILE"
+  access="$(printf '%s\n' "$content" | sed -n 's/^R2_RO_ACCESS_KEY_ID=//p' | head -n 1)"
+  secret="$(printf '%s\n' "$content" | sed -n 's/^R2_RO_SECRET_ACCESS_KEY=//p' | head -n 1)"
+  content=""
+  [[ "$access" =~ ^[A-Za-z0-9]{8,128}$ && "$secret" =~ ^[A-Za-z0-9/+=_-]{8,255}$ ]] \
+    || die "r2_readonly_token_invalid: $RO_TOKEN_FILE must define R2_RO_ACCESS_KEY_ID and R2_RO_SECRET_ACCESS_KEY"
+  # The file must hold a DIFFERENT key than the read-write one of the env file: a copy of that token under the read-only name would defeat the barrier.
+  rw_access="$(sed -n 's/^S3_ACCESS_KEY_ID=//p' "$env_file" | head -n 1)"
+  # An env file may quote the value ("..." or '...'): strip one pair so the comparison sees the key itself.
+  if [[ "$rw_access" =~ ^\"(.*)\"$ || "$rw_access" =~ ^\'(.*)\'$ ]]; then rw_access="${BASH_REMATCH[1]}"; fi
+  [[ -z "$rw_access" || "$rw_access" != "$access" ]] || die "r2_readonly_token_is_readwrite: $RO_TOKEN_FILE holds the access key of $env_file; create a read-only token"
+  export DATABASE_URL="$rehearsal_url" S3_ACCESS_KEY_ID="$access" S3_SECRET_ACCESS_KEY="$secret"
+}
+
+# api_image_check IMAGE_ID COMPOSE_CMD...: the image check of the capability probe WITHOUT the capability part (spec 4.10): `apply --kind bulk` needs the api
+# container RUNNING on this checkout's image (the importer writes ACTIVE products the api serves at once); the family capabilities are not required.
+api_image_check() {
+  local image_id="$1" api running serving
+  shift
+  local compose=("$@")
+  api="$("${compose[@]}" ps -q api)" || die "docker compose ps failed; cannot tell whether the api is running (apply --kind bulk needs it)"
+  api="$(printf '%s\n' "$api" | head -n 1)"
+  [[ -n "$api" ]] || die "apply --kind bulk needs the api container RUNNING on this checkout's image; it is down"
+  running="$(docker inspect --format '{{.State.Running}}' "$api")" || die "cannot inspect the api container"
+  [[ "$running" == true ]] || die "apply --kind bulk needs the api container RUNNING; it is not"
+  serving="$(docker inspect --format '{{.Image}}' "$api")" || die "cannot inspect the api container"
+  [[ "$serving" == "$image_id" ]] || die "the running api uses another image ($serving) than $image_id: finish the deploy first"
+}
+
 main() {
+  # Before the first docker or git call: a leftover project, daemon or context selection must not steer any of them (the project is the compose file's `keyif-prod`).
+  unset COMPOSE_PROJECT_NAME DOCKER_HOST DOCKER_CONTEXT
   local mode="${1:-}"
   [[ -n "$mode" && "$mode" != -h && "$mode" != --help ]] || usage
   shift
 
-  if ! in_list "$mode" "${READ_ONLY_MODES[@]}" "${DB_MODES[@]}"; then
-    die "unknown mode '$mode' (stage, generate, local-seed and cleanup-demo-objects run on the Mac, never here)"
+  # `stage` is a Mac mode for the seed kind; the bulk kind stages on the server (offline), so it passes here and is checked against --kind below.
+  if ! in_list "$mode" "${READ_ONLY_MODES[@]}" "${DB_MODES[@]}" stage; then
+    die "unknown mode '$mode' (generate, local-seed and cleanup-demo-objects run on the Mac, never here)"
   fi
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
-  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" max_chunks="" wave="" after_canary=""
+  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" max_chunks="" wave="" after_canary="" chunk="" chunk_products="" rehearsal=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --scratch) need_value "$@"; scratch="$2"; shift 2 ;;
@@ -119,7 +194,11 @@ main() {
       --metadata) need_value "$@"; metadata="$2"; shift 2 ;;
       --kind) need_value "$@"; kind="$2"; shift 2 ;;
       --max-chunks) need_value "$@"; max_chunks="$2"; shift 2 ;;
-      --wave) need_value "$@"; wave="$2"; shift 2 ;;
+      # `--wave` takes seeded|new for attach and is a bare switch for bulk (the whole wave).
+      --wave) if [[ $# -ge 2 && "$2" != --* ]]; then wave="$2"; shift 2; else wave=__all__; shift; fi ;;
+      --chunk) need_value "$@"; chunk="$2"; shift 2 ;;
+      --chunk-products) need_value "$@"; chunk_products="$2"; shift 2 ;;
+      --rehearsal) rehearsal=1; shift ;;
       --after-canary) need_value "$@"; after_canary="$2"; shift 2 ;;
       --yes) yes=1; shift ;;
       --profile) die "--profile is fixed to 'live' by this script" ;;
@@ -135,18 +214,36 @@ main() {
   [[ -z "$conditional" || "$conditional" == if-none-match || "$conditional" == head-then-put ]] \
     || die "--conditional must be if-none-match or head-then-put"
   [[ -z "$metadata" || "$metadata" == embedded ]] || die "--metadata only accepts 'embedded'"
-  [[ -z "$kind" || "$kind" == seed || "$kind" == attach ]] || die "--kind must be seed or attach"
+  [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk ]] || die "--kind must be seed, attach or bulk"
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
-  [[ -z "$wave" || "$wave" == seeded || "$wave" == new ]] || die "--wave must be seeded or new"
+  if [[ "$kind" == bulk ]]; then
+    [[ -z "$wave" || "$wave" == __all__ ]] || die "--wave takes no value with --kind bulk (it means the whole wave)"
+  else
+    [[ -z "$wave" || "$wave" == seeded || "$wave" == new ]] || die "--wave must be seeded or new"
+  fi
+  [[ -z "$chunk" || "$chunk" =~ ^[0-9]{1,4}$ ]] || die "--chunk must be a number"
+  [[ -z "$chunk_products" || ( "$chunk_products" =~ ^[1-9][0-9]{0,2}$ && "$chunk_products" -le 500 ) ]] || die "--chunk-products must be a number from 1 to 500"
+  [[ -z "$chunk" || ( "$kind" == bulk && "$mode" == upload ) ]] || die "--chunk belongs to upload --kind bulk"
+  [[ -z "$chunk_products" || ( "$kind" == bulk ) && ( "$mode" == plan || "$mode" == upload || "$mode" == apply || "$mode" == report ) ]] \
+    || die "--chunk-products belongs to plan, upload, apply and report --kind bulk"
   [[ -z "$after_canary" || "$after_canary" =~ ^[a-f0-9-]{36}$ ]] || die "--after-canary must be a batch id (uuid)"
-  [[ -z "$after_canary" || ( "$kind" == attach && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach"
+  [[ -z "$after_canary" || ( ( "$kind" == attach || "$kind" == bulk ) && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach or bulk"
   if [[ "$kind" == attach ]]; then
     in_list "$mode" "${ATTACH_MODES[@]}" || die "--kind attach works with plan, upload, apply, report, rollback, deactivate and reactivate only"
     [[ -z "$metadata" ]] || die "--kind attach has no embedded metadata"
   fi
-  [[ -z "$max_chunks" || ( "$kind" == attach && "$mode" == apply ) ]] || die "--max-chunks belongs to apply --kind attach"
+  [[ -z "$max_chunks" || ( ( "$kind" == attach || "$kind" == bulk ) && "$mode" == apply ) ]] || die "--max-chunks belongs to apply --kind attach or bulk"
+  if [[ "$kind" == bulk ]]; then
+    in_list "$mode" "${BULK_MODES[@]}" || die "--kind bulk works with verify, stage, snapshot, plan, upload, apply, report, rollback, deactivate and reactivate only"
+    [[ -z "$metadata" ]] || die "--kind bulk has no embedded metadata"
+    if in_list "$mode" rollback deactivate reactivate; then
+      [[ -n "$wave" || -n "$batch" ]] || die "$mode --kind bulk needs --batch ID or --wave"
+    fi
+  elif [[ "$mode" == stage ]]; then
+    die "stage runs on the Mac for the seed kind (use --kind bulk to stage the wave-1 shards here)"
+  fi
   if [[ -n "$wave" ]]; then
-    [[ "$kind" == attach ]] && in_list "$mode" rollback deactivate reactivate || die "--wave belongs to deactivate, reactivate and rollback --kind attach"
+    in_list "$mode" rollback deactivate reactivate && [[ "$kind" == attach || "$kind" == bulk ]] || die "--wave belongs to deactivate, reactivate and rollback --kind attach or bulk"
     [[ -z "$batch" ]] || die "--wave and --batch exclude each other (a batch has one wave)"
   fi
   if [[ -n "$metadata" && ( "$mode" == apply || "$mode" == upload ) ]]; then
@@ -159,7 +256,11 @@ main() {
     die "$mode is read-only; --yes is refused"
   fi
   if [[ "$mode" == self-check || "$mode" == smoke ]]; then
-    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary" ]] || die "$mode takes no arguments"
+    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products" && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
+  fi
+  if [[ "$rehearsal" -eq 1 ]]; then
+    [[ "$kind" == bulk || "$kind" == attach ]] || die "--rehearsal works with --kind bulk or attach only"
+    in_list "$mode" "${REHEARSAL_MODES[@]}" || die "--rehearsal works with plan, report, apply, rollback, deactivate, reactivate and snapshot only (no upload, probe, verify or stage)"
   fi
 
   # ---- the checkout and the image it was built into (deploy.sh exports IMAGE_TAG only inside its own process) ----
@@ -189,7 +290,13 @@ main() {
     scratch="$(cd "$scratch" && pwd -P)"
     [[ "$scratch" != *[:,]* ]] || die "--scratch resolves to a path containing ':' or ','"
     mount=(-v "$scratch:/scratch:ro")
+    # The bulk kind writes next to its inputs: `out/` (anchors.json, stage.json, upload-KKK.json) is the one writable part of the scratch directory.
+    if [[ "$kind" == bulk ]] && in_list "$mode" verify stage upload; then
+      [[ -d "$scratch/out" && -w "$scratch/out" ]] || die "--kind bulk $mode needs a writable $scratch/out"
+      mount+=(-v "$scratch/out:/scratch/out:rw")
+    fi
     args+=(--scratch /scratch)
+
   elif [[ "$mode" == verify ]]; then
     die "verify needs --scratch"
   fi
@@ -202,17 +309,20 @@ main() {
   [[ -z "$metadata" ]] || args+=(--metadata "$metadata")
   [[ -z "$kind" ]] || args+=(--kind "$kind")
   [[ -z "$max_chunks" ]] || args+=(--max-chunks "$max_chunks")
-  [[ -z "$wave" ]] || args+=(--wave "$wave")
+  if [[ "$wave" == __all__ ]]; then args+=(--wave); elif [[ -n "$wave" ]]; then args+=(--wave "$wave"); fi
   [[ -z "$after_canary" ]] || args+=(--after-canary "$after_canary")
+  [[ -z "$chunk" ]] || args+=(--chunk "$chunk")
+  [[ -z "$chunk_products" ]] || args+=(--chunk-products "$chunk_products")
   [[ "$yes" -eq 0 ]] || args+=(--yes)
 
   # ---- offline modes: no network, no secrets, read-only root filesystem ----
-  if in_list "$mode" "${READ_ONLY_MODES[@]}"; then
+  if in_list "$mode" "${READ_ONLY_MODES[@]}" || [[ "$kind" == bulk && "$mode" == stage ]]; then
     local offline=()
     case "$mode" in
       self-check) offline=(verify --self-check) ;;
       smoke) offline=(verify --smoke) ;;
       verify) offline=(verify ${args[@]+"${args[@]}"}) ;;
+      stage) offline=(stage ${args[@]+"${args[@]}"}) ;;
     esac
     exec docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
       --security-opt no-new-privileges:true --user "$uid:$gid" -e HOME=/tmp \
@@ -228,27 +338,44 @@ main() {
     die "$env_file has a '\$' in a value the importer reads; compose interpolation would truncate it"
   fi
   unset DATABASE_URL S3_ENDPOINT S3_REGION S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_FORCE_PATH_STYLE \
-    ASSET_PUBLIC_URL CATALOG_IMPORT_LIVE COMPOSE_PROFILES GIT_SHA
+    ASSET_PUBLIC_URL CATALOG_IMPORT_LIVE CATALOG_IMPORT_REHEARSAL COMPOSE_PROFILES GIT_SHA
   local compose=(docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file "$env_file")
+  local profile=live live_switch=(-e CATALOG_IMPORT_LIVE=1)
+  if [[ "$rehearsal" -eq 1 ]]; then
+    profile=live-rehearsal
+    live_switch=(-e CATALOG_IMPORT_REHEARSAL=1)
+    prepare_rehearsal "$env_file"
+  fi
   if in_list "$mode" "${MUTATING_MODES[@]}"; then
-    # A write must come from the image that is serving: refuse only on a definite mismatch (api down is not one).
+    # A write must come from the image that is serving: refuse only on a definite mismatch (api down is not one). A rehearsal does not touch what the
+    # api serves (it writes the restored copy), so it skips this check.
     local api serving ps_out
-    # A failing `compose ps` is not "api is down": it stops the write (the runbook's break-glass section covers an incident).
-    ps_out="$("${compose[@]}" ps -q api)" || die "docker compose ps failed; cannot tell which image is serving"
-    api="$(printf '%s\n' "$ps_out" | head -n 1)"
-    if [[ -n "$api" ]]; then
-      serving="$(docker inspect --format '{{.Image}}' "$api")" || die "cannot inspect the api container"
-      [[ "$serving" == "$image_id" ]] \
-        || die "the running api uses another image ($serving) than $image_id: finish the deploy first"
+    if [[ "$rehearsal" -eq 0 ]]; then
+      # A failing `compose ps` is not "api is down": it stops the write (the runbook's break-glass section covers an incident).
+      ps_out="$("${compose[@]}" ps -q api)" || die "docker compose ps failed; cannot tell which image is serving"
+      api="$(printf '%s\n' "$ps_out" | head -n 1)"
+      if [[ -n "$api" ]]; then
+        serving="$(docker inspect --format '{{.Image}}' "$api")" || die "cannot inspect the api container"
+        [[ "$serving" == "$image_id" ]] \
+          || die "the running api uses another image ($serving) than $image_id: finish the deploy first"
+      fi
     fi
-    # Live changes only go through main (AGENTS.md): the checkout must be contained in origin/main.
+    # Live changes, and rehearsals of them, only go through main (AGENTS.md): the gates deploy from main before the rehearsal, so the checkout
+    # must be contained in origin/main either way. A pre-merge rehearsal is not supported.
     git rev-parse --verify --quiet origin/main >/dev/null || die "origin/main is unknown here (git fetch origin)"
-    git merge-base --is-ancestor HEAD origin/main || die "HEAD is not contained in origin/main: live writes use a commit of main"
-    echo "catalog-import: LIVE WRITE ($mode) requested; the importer re-checks the profile, the digest and --ack" >&2
+    git merge-base --is-ancestor HEAD origin/main || die "HEAD is not contained in origin/main: live and rehearsal writes use a commit of main"
+    if [[ "$rehearsal" -eq 1 ]]; then
+      echo "catalog-import: REHEARSAL WRITE ($mode) on keyif_restore_rehearsal; the importer re-checks the profile, the digest and --ack" >&2
+    else
+      echo "catalog-import: LIVE WRITE ($mode) requested; the importer re-checks the profile, the digest and --ack" >&2
+    fi
   fi
   # CV2-05v-6c (finding A1): an attach writes ACTIVE products that become sibling cards the moment they exist, so the api that
   # collapses them must be serving first. Unlike every other mode, "api down" is a refusal here, and the probe fails closed.
-  if [[ "$kind" == attach && "$mode" == apply ]]; then
+  if [[ "$kind" == bulk && "$mode" == apply && "$rehearsal" -eq 0 ]]; then
+    api_image_check "$image_id" "${compose[@]}"
+  fi
+  if [[ "$kind" == attach && "$mode" == apply && "$rehearsal" -eq 0 ]]; then
     attach_capability_probe "$image_id" "${compose[@]}"
   fi
   # The R2 key pair is only needed where the importer talks to the store; blank it everywhere else (least privilege).
@@ -256,9 +383,9 @@ main() {
   if ! in_list "$mode" upload probe report; then
     blank=(-e S3_ACCESS_KEY_ID= -e S3_SECRET_ACCESS_KEY=)
   fi
-  exec "${compose[@]}" --profile ops run --rm --no-deps -T --user "$uid:$gid" -e CATALOG_IMPORT_LIVE=1 \
+  exec "${compose[@]}" --profile ops run --rm --no-deps -T --user "$uid:$gid" "${live_switch[@]}" \
     ${blank[@]+"${blank[@]}"} \
-    ${mount[@]+"${mount[@]}"} importer "$mode" --profile live ${args[@]+"${args[@]}"}
+    ${mount[@]+"${mount[@]}"} importer "$mode" --profile "$profile" ${args[@]+"${args[@]}"}
 }
 
 main "$@"

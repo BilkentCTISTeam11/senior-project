@@ -30,6 +30,12 @@
       "import": "./dist/family-attach.js",
       "require": "./dist/family-attach.cjs",
       "default": "./dist/family-attach.js"
+    },
+    "./bulk-import": {
+      "types": "./dist/bulk-import.d.ts",
+      "import": "./dist/bulk-import.js",
+      "require": "./dist/bulk-import.cjs",
+      "default": "./dist/bulk-import.js"
     }
   },
   "files": [

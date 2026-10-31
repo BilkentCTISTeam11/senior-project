@@ -22,6 +22,8 @@ const FILES = {
 const literal = (text) =>
   `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
 
+const BULK_ROLES = 'data/category-roles-bulk-r1.json';
+const BULK_ASSET_REVISIONS = 'data/bulk-asset-revisions-r1.json';
 const METADATA = 'data/seed-v2-metadata.json';
 const HEIGHTMAPS = 'data/seed-v2-heightmaps.json';
 const heightMapsLiteral = existsSync(resolve(root, HEIGHTMAPS))
@@ -42,6 +44,16 @@ export const SEED_DATA = Object.freeze({
 ${body}
 });
 export type SeedDataBytes = { readonly [K in keyof typeof SEED_DATA]: string };
+/**
+ * The committed \`data/category-roles-bulk-r1.json\` (CV2-05f3a): the repository role table plus the owner-approved mount widening, the table the bulk run is gated with.
+ * Pinned by \`BULK_ROLES_SHA256\`; kept out of \`SEED_DATA\` because the seed importer never uses it (its role table stays the frozen \`category-roles.json\`).
+ */
+export const BULK_ROLES_BYTES: string = ${literal(readFileSync(resolve(root, BULK_ROLES), 'utf8'))};
+/**
+ * The committed \`data/bulk-asset-revisions-r1.json\` (CV2-05f3-1, spec 4.12): the reviewed asset revisions of the bulk importer (an empty list until a bad GLB is found).
+ * Pinned by \`BULK_IMPORT_PINS.assetRevisionsSha256\`; importer-only like \`BULK_ROLES_BYTES\`.
+ */
+export const BULK_ASSET_REVISIONS_BYTES: string = ${literal(readFileSync(resolve(root, BULK_ASSET_REVISIONS), 'utf8'))};
 /**
  * The committed \`data/seed-v2-metadata.json\` (05b-3 \`generate\`), or null until it has been generated and pinned.
  * Pinned by \`SEED_IMPORT_PINS.seedMetadataSha256\`; never part of \`SEED_DATA\` (which is always complete).

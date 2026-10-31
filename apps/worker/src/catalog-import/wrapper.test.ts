@@ -8,6 +8,8 @@ import {
   rmSync,
   writeFileSync,
   existsSync,
+  realpathSync,
+  symlinkSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -33,7 +35,9 @@ let answer: { status: number; body: string } = { status: 200, body: '{}' };
 
 const dockerStub = `#!/usr/bin/env bash
 # stub docker: image / container questions are answered from the environment; \`compose ... exec\` runs the real node snippet
+if [[ -n "\${COMPOSE_PROJECT_NAME:-}\${DOCKER_HOST:-}\${DOCKER_CONTEXT:-}" ]]; then echo "LEAK: $*" >> "$STUB_LEAK"; fi
 case "$1" in
+  run) echo "OFFLINE: $*" >> "$STUB_LOG"; exit 0 ;;
   image) case "$*" in *"{{.Id}}"*) echo "sha256:image-id" ;; *) echo "\${STUB_REVISION:-abc123def456}" ;; esac; exit 0 ;;
   inspect) case "$*" in *"{{.Image}}"*) echo "\${STUB_SERVING:-sha256:image-id}" ;; *"{{.State.Running}}"*) echo "\${STUB_RUNNING:-true}" ;; esac; exit 0 ;;
   compose)
@@ -42,7 +46,7 @@ case "$1" in
       case "$1" in
         ps) if [[ -n "\${STUB_PS_FAIL:-}" ]]; then exit 1; fi; [[ -z "\${STUB_API_ID-api-1}" ]] || echo "\${STUB_API_ID-api-1}"; exit 0 ;;
         exec) shift; shift; shift; if [[ -n "\${STUB_EXEC_SILENT:-}" ]]; then exit 0; fi; API_PORT="\${STUB_PORT:-1}" exec "$@" ;;
-        run) echo "RAN: $*" >> "$STUB_LOG"; exit 0 ;;
+        run) echo "RAN: $*" >> "$STUB_LOG"; env | grep -E '^(DATABASE_URL|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY|CATALOG_IMPORT_[A-Z]+|COMPOSE_PROJECT_NAME|DOCKER_HOST|DOCKER_CONTEXT)=' | sort > "$STUB_ENVLOG"; exit 0 ;;
       esac
       shift
     done ;;
@@ -92,12 +96,16 @@ afterAll(async () => {
 function wrapper(args: string[], env: Record<string, string> = {}) {
   const log = join(root, 'run.log');
   rmSync(log, { force: true });
+  rmSync(join(root, 'env.log'), { force: true });
+  rmSync(join(root, 'leak.log'), { force: true });
   return new Promise<{ code: number | null; err: string; ran: string }>((resolve) => {
     const child = spawn('bash', [join(root, 'infra', 'catalog-import.sh'), ...args], {
       env: {
         PATH: `${join(root, 'bin')}:${process.env.PATH}`,
         HOME: root,
         STUB_LOG: log,
+        STUB_ENVLOG: join(root, 'env.log'),
+        STUB_LEAK: join(root, 'leak.log'),
         STUB_PORT: String(port),
         ...env,
       },
@@ -237,7 +245,7 @@ describe('wave-2 flags', () => {
   const run = (args: string[]) =>
     wrapper(args.map((a) => (a === '__S__' ? join(root, 'scratch') : a)));
   it.each([
-    ['an unknown kind', ['plan', '--kind', 'other', ...ok], /--kind must be seed or attach/],
+    ['an unknown kind', ['plan', '--kind', 'other', ...ok], /--kind must be seed, attach or bulk/],
     [
       '--kind attach with verify',
       ['verify', '--kind', 'attach', ...ok],
@@ -262,7 +270,7 @@ describe('wave-2 flags', () => {
     [
       '--max-chunks on a plan',
       ['plan', '--kind', 'attach', '--max-chunks', '1', ...ok],
-      /--max-chunks belongs to apply --kind attach/,
+      /--max-chunks belongs to apply --kind attach or bulk/,
     ],
     [
       '--max-chunks on a seed apply',
@@ -306,7 +314,7 @@ describe('wave-2 flags', () => {
     [
       '--after-canary on a plan',
       ['plan', '--kind', 'attach', '--after-canary', CANARY, ...ok],
-      /--after-canary belongs to apply --kind attach/,
+      /--after-canary belongs to apply --kind attach or bulk/,
     ],
     [
       '--after-canary on a seed apply',
@@ -408,5 +416,437 @@ describe('wave-2 flags', () => {
     expect((await wrapper(['plan', '--kind', 'attach', '--tool-commit', 'abc1234'])).err).toMatch(
       /--tool-commit is not accepted/,
     );
+  });
+});
+
+describe('--kind bulk (CV2-05f3)', () => {
+  const sc = () => join(root, 'scratch');
+  const bulk = (mode: string, extra: string[] = []) => wrapper([mode, '--kind', 'bulk', ...extra]);
+  const writeArgs = ['--plan-sha256', SHA, '--ack', ACK, '--yes'];
+
+  it('passes the bulk flags through: chunk size, canary, wave and batch', async () => {
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    const plan = await bulk('plan', ['--scratch', sc(), '--chunk-products', '100']);
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(/importer plan --profile live /);
+    expect(plan.ran).toContain('--kind bulk');
+    expect(plan.ran).toContain('--chunk-products 100');
+    const apply1 = await bulk('apply', ['--scratch', sc(), ...writeArgs, '--max-chunks', '1']);
+    expect(apply1.code, apply1.err).toBe(0);
+    expect(apply1.ran).toContain('--max-chunks 1');
+    // the capability probe is a wave-2 rule: a bulk apply needs no api
+    expect(apply1.err).not.toMatch(/capability/);
+    const rest = await bulk('apply', ['--scratch', sc(), ...writeArgs, '--after-canary', CANARY]);
+    expect(rest.ran).toContain(`--after-canary ${CANARY}`);
+    const upload = await bulk('upload', [
+      '--scratch',
+      sc(),
+      '--upload-plan-sha256',
+      SHA,
+      '--ack',
+      ACK,
+      '--yes',
+      '--chunk',
+      '3',
+    ]);
+    expect(upload.code, upload.err).toBe(0);
+    expect(upload.ran).toContain('--chunk 3');
+    const wave = await bulk('deactivate', [...writeArgs, '--wave']);
+    expect(wave.code, wave.err).toBe(0);
+    expect(wave.ran).toMatch(/--kind bulk --wave --yes|--wave/);
+    expect(wave.ran).not.toMatch(/--wave (seeded|new|__all__)/);
+    const one = await bulk('rollback', [...writeArgs, '--batch', CANARY]);
+    expect(one.ran).toContain(`--batch ${CANARY}`);
+  });
+
+  it('apply --kind bulk needs the api RUNNING on this image (no capability probe); other bulk modes and the rehearsal do not', async () => {
+    const apply = ['--scratch', sc(), ...writeArgs];
+    for (const [env, text] of [
+      [{ STUB_API_ID: '' }, /api container RUNNING .*it is down/],
+      [{ STUB_RUNNING: 'false' }, /RUNNING; it is not/],
+      [{ STUB_SERVING: 'sha256:other' }, /another image \(sha256:other\)/],
+      [{ STUB_PS_FAIL: '1' }, /docker compose ps failed/],
+    ] as const) {
+      const r = await wrapper(['apply', '--kind', 'bulk', ...apply], env);
+      expect(r.code, JSON.stringify(env)).toBe(1);
+      expect(r.err).toMatch(text);
+      expect(r.ran).toBe('');
+    }
+    const fine = await wrapper(['apply', '--kind', 'bulk', ...apply]);
+    expect(fine.code, fine.err).toBe(0);
+    expect(fine.err).not.toMatch(/capability probe/);
+    // plan, report and the kill switch keep working with the api down
+    const down = { STUB_API_ID: '' };
+    expect((await wrapper(['plan', '--kind', 'bulk', '--scratch', sc()], down)).code).toBe(0);
+    expect(
+      (await wrapper(['deactivate', '--kind', 'bulk', ...writeArgs, '--wave'], down)).code,
+    ).toBe(0);
+  });
+
+  it('verify and stage run offline with out/ the only writable part of the scratch directory', async () => {
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    for (const mode of ['verify', 'stage']) {
+      const r = await bulk(mode, ['--scratch', sc()]);
+      expect(r.code, mode).toBe(0);
+      expect(r.ran).toMatch(/^OFFLINE: run --rm --network none --read-only /m);
+      const real = realpathSync(sc());
+      expect(r.ran).toContain(`-v ${real}:/scratch:ro`);
+      expect(r.ran).toContain(`-v ${real}/out:/scratch/out:rw`);
+      expect(r.ran, r.ran).toMatch(new RegExp(` ${mode} --scratch /scratch .*--kind bulk`));
+      expect(r.ran).not.toContain('RAN:');
+    }
+    rmSync(join(sc(), 'out'), { recursive: true, force: true });
+    const missing = await bulk('verify', ['--scratch', sc()]);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toMatch(/needs a writable .*out/);
+    mkdirSync(join(sc(), 'out'));
+  });
+
+  it.each([
+    [
+      'stage with the seed kind',
+      ['stage', '--scratch', '__S__'],
+      /stage runs on the Mac for the seed kind/,
+    ],
+    [
+      'an unknown bulk mode',
+      ['probe', '--kind', 'bulk', '--plan-sha256', SHA, '--ack', ACK, '--yes'],
+      /--kind bulk works with/,
+    ],
+    [
+      '--chunk-products 0',
+      ['plan', '--kind', 'bulk', '--scratch', '__S__', '--chunk-products', '0'],
+      /--chunk-products must be a number from 1 to 500/,
+    ],
+    [
+      '--chunk-products 501',
+      ['plan', '--kind', 'bulk', '--scratch', '__S__', '--chunk-products', '501'],
+      /--chunk-products must be a number/,
+    ],
+    [
+      '--chunk-products on a seed plan',
+      ['plan', '--scratch', '__S__', '--chunk-products', '5'],
+      /--chunk-products belongs to/,
+    ],
+    [
+      '--chunk on an apply',
+      ['apply', '--kind', 'bulk', '--scratch', '__S__', '--chunk', '1', ...writeArgs],
+      /--chunk belongs to upload --kind bulk/,
+    ],
+    [
+      '--wave with a value on bulk',
+      ['deactivate', '--kind', 'bulk', '--wave', 'new', ...writeArgs],
+      /--wave takes no value with --kind bulk/,
+    ],
+    [
+      'a bulk kill switch without batch or wave',
+      ['deactivate', '--kind', 'bulk', ...writeArgs],
+      /needs --batch ID or --wave/,
+    ],
+    [
+      '--wave with --batch',
+      ['rollback', '--kind', 'bulk', '--wave', '--batch', CANARY, ...writeArgs],
+      /exclude each other/,
+    ],
+    [
+      '--metadata',
+      ['plan', '--kind', 'bulk', '--metadata', 'embedded', '--scratch', '__S__'],
+      /no embedded metadata/,
+    ],
+    [
+      'a bulk write without --yes',
+      ['apply', '--kind', 'bulk', '--scratch', '__S__', '--plan-sha256', SHA, '--ack', ACK],
+      /needs --yes/,
+    ],
+  ])('refuses %s', async (_name, args, text) => {
+    const r = await wrapper((args as string[]).map((a) => (a === '__S__' ? sc() : a)));
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(text);
+    expect(r.ran).toBe('');
+  });
+});
+
+describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
+  const sc = () => join(root, 'scratch');
+  const RO_ID = 'ROACCESSKEY123456';
+  const RO_SECRET = 'ro-secret-value-abcdefghij';
+  const tokenDir = () => join(root, '.config', 'renoda');
+  const token = () => join(tokenDir(), 'r2-readonly.env');
+  const putToken = (
+    mode = 0o600,
+    text = `R2_RO_ACCESS_KEY_ID=${RO_ID}\nR2_RO_SECRET_ACCESS_KEY=${RO_SECRET}\n`,
+  ) => {
+    mkdirSync(tokenDir(), { recursive: true });
+    rmSync(token(), { force: true });
+    writeFileSync(token(), text, { mode });
+    chmodSync(token(), mode);
+  };
+  const reh = (
+    mode: string,
+    extra: string[] = [],
+    kind = 'bulk',
+    env: Record<string, string> = {},
+  ) => wrapper([mode, '--kind', kind, '--rehearsal', ...extra], env);
+  const writeArgs = ['--plan-sha256', SHA, '--ack', ACK, '--yes'];
+
+  it('runs the live-rehearsal profile on the rehearsal database with the READ-ONLY token, never printing it', async () => {
+    putToken();
+    const r = await reh('apply', ['--scratch', sc(), ...writeArgs, '--max-chunks', '1']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.ran).toMatch(/importer apply --profile live-rehearsal /);
+    expect(r.ran).toContain('-e CATALOG_IMPORT_REHEARSAL=1');
+    expect(r.ran).not.toContain('CATALOG_IMPORT_LIVE');
+    expect(r.err).toMatch(/REHEARSAL WRITE \(apply\) on keyif_restore_rehearsal/);
+    // the container gets the rehearsal URL (only the database name replaced); the secrets travel by environment, not by argument
+    const env = readFileSync(join(root, 'env.log'), 'utf8');
+    expect(env).toContain('DATABASE_URL=postgres://u:p@postgres:5432/keyif_restore_rehearsal');
+    expect(env).not.toMatch(/CATALOG_IMPORT_LIVE=1/);
+    expect(env).toContain(`S3_ACCESS_KEY_ID=${RO_ID}`);
+    expect(env).toContain(`S3_SECRET_ACCESS_KEY=${RO_SECRET}`);
+    for (const text of [r.ran, r.err]) {
+      expect(text).not.toContain(RO_ID);
+      expect(text).not.toContain(RO_SECRET);
+    }
+    // read-only modes and the attach kind work too
+    for (const [mode, kind] of [
+      ['plan', 'bulk'],
+      ['report', 'bulk'],
+      ['snapshot', 'bulk'],
+      ['plan', 'attach'],
+    ] as const) {
+      const ok = await reh(mode, mode === 'snapshot' ? [] : ['--scratch', sc()], kind);
+      expect(ok.code, `${mode} ${kind}`).toBe(0);
+      expect(ok.ran).toContain(`importer ${mode} --profile live-rehearsal`);
+    }
+    const kill = await reh('deactivate', [...writeArgs, '--wave']);
+    expect(kill.code, kill.err).toBe(0);
+    expect(kill.ran).toContain('--wave');
+  });
+
+  it('refuses a missing token file (no fallback to the read-write token), an unsafe or incomplete one', async () => {
+    rmSync(token(), { force: true });
+    const missing = await reh('plan', ['--scratch', sc()]);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toMatch(/r2_readonly_token_missing/);
+    expect(missing.ran).toBe('');
+    putToken(0o644);
+    const loose = await reh('plan', ['--scratch', sc()]);
+    expect(loose.err).toMatch(/r2_readonly_token_unsafe/);
+    expect(loose.ran).toBe('');
+    putToken(0o600, 'R2_RO_ACCESS_KEY_ID=short\n');
+    const bad = await reh('plan', ['--scratch', sc()]);
+    expect(bad.err).toMatch(/r2_readonly_token_invalid/);
+    expect(bad.ran).toBe('');
+    putToken(
+      0o600,
+      `R2_RO_ACCESS_KEY_ID=${RO_ID}\nR2_RO_SECRET_ACCESS_KEY=has a space and $dollar\n`,
+    );
+    expect((await reh('plan', ['--scratch', sc()])).err).toMatch(/r2_readonly_token_invalid/);
+    putToken();
+  });
+
+  it('works with the allowlisted modes and kinds only', async () => {
+    putToken();
+    const cases: [string, string, string[], RegExp][] = [
+      [
+        'upload',
+        'bulk',
+        ['--upload-plan-sha256', SHA, '--ack', ACK, '--yes'],
+        /--rehearsal works with/,
+      ],
+      ['probe', 'bulk', [], /--kind bulk works with/],
+      ['verify', 'bulk', [], /--rehearsal works with/],
+      ['stage', 'bulk', [], /--rehearsal works with/],
+      ['plan', 'seed', [], /--rehearsal works with --kind bulk or attach only/],
+      [
+        'apply',
+        'seed',
+        ['--plan-sha256', SHA, '--ack', ACK, '--yes'],
+        /--rehearsal works with --kind bulk or attach only/,
+      ],
+    ];
+    for (const [mode, kind, extra, text] of cases) {
+      const r = await wrapper([mode, '--kind', kind, '--rehearsal', '--scratch', sc(), ...extra]);
+      expect(r.code, `${mode} ${kind}`).toBe(1);
+      expect(r.err, `${mode} ${kind}`).toMatch(text);
+      expect(r.ran).toBe('');
+    }
+  });
+
+  it('refuses a live URL it cannot derive the rehearsal URL from', async () => {
+    putToken();
+    const file = join(root, 'infra', '.env.production');
+    const original = readFileSync(file, 'utf8');
+    try {
+      for (const url of [
+        'postgres://u:p@postgres:5432/other',
+        'postgres://u:p@postgres:5432/keyif?sslmode=disable',
+        'postgresql://u:p@postgres:5432/keyif?schema=public&sslmode=disable',
+        'postgresql://u:p@postgres:5432/keyif?schema=other',
+        'postgresql://u:p@postgres:5432/keyif?options=-csearch_path%3Dx',
+        'postgresql://u:p@postgres:5432/keyif?host=elsewhere',
+        'postgres://u:p@postgres:5432/keyif_restore_rehearsal',
+      ]) {
+        writeFileSync(file, `DATABASE_URL=${url}\n`);
+        const r = await reh('plan', ['--scratch', sc()]);
+        expect(r.code, url).toBe(1);
+        expect(r.err, url).toMatch(/rehearsal_url_underivable/);
+        expect(r.ran).toBe('');
+      }
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
+  it('derives the rehearsal URL from the documented production URL, carrying `?schema=public` over and nothing else', async () => {
+    putToken();
+    const file = join(root, 'infra', '.env.production');
+    const original = readFileSync(file, 'utf8');
+    try {
+      for (const [live, expected] of [
+        [
+          'postgresql://u:p@postgres:5432/keyif?schema=public',
+          'postgresql://u:p@postgres:5432/keyif_restore_rehearsal?schema=public',
+        ],
+        [
+          'postgres://u:p@postgres:5432/keyif',
+          'postgres://u:p@postgres:5432/keyif_restore_rehearsal',
+        ],
+      ] as const) {
+        writeFileSync(file, `DATABASE_URL=${live}\n`);
+        const r = await reh('plan', ['--scratch', sc()]);
+        expect(r.code, live + r.err).toBe(0);
+        expect(readFileSync(join(root, 'env.log'), 'utf8')).toContain(`DATABASE_URL=${expected}\n`);
+      }
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
+  it('rehearsal writes also need HEAD contained in origin/main (reads do not), keep the banner and skip the api image check', async () => {
+    putToken();
+    const args = ['--scratch', sc(), ...writeArgs, '--max-chunks', '1'];
+    const off = await reh('apply', args, 'bulk', { STUB_ANCESTOR: '1' });
+    expect(off.code).toBe(1);
+    expect(off.err).toMatch(/HEAD is not contained in origin\/main/);
+    expect(off.ran).toBe('');
+    for (const [mode, extra] of [
+      ['deactivate', ['--wave']],
+      ['rollback', ['--wave']],
+      ['reactivate', ['--wave']],
+    ] as const) {
+      const r = await reh(mode, [...writeArgs, ...extra], 'bulk', { STUB_ANCESTOR: '1' });
+      expect(r.code, mode).toBe(1);
+      expect(r.err, mode).toMatch(/not contained in origin\/main/);
+    }
+    // read-only rehearsal modes need no main
+    expect((await reh('plan', ['--scratch', sc()], 'bulk', { STUB_ANCESTOR: '1' })).code).toBe(0);
+    // an api on another image (or down) does not stop a rehearsal write: it touches the restored copy only
+    for (const env of [{ STUB_SERVING: 'sha256:other' }, { STUB_API_ID: '' }]) {
+      const ok = await reh('apply', args, 'bulk', env);
+      expect(ok.code, JSON.stringify(env) + ok.err).toBe(0);
+      expect(ok.err).toMatch(/REHEARSAL WRITE \(apply\) on keyif_restore_rehearsal/);
+    }
+    // a real live write still refuses the other image
+    expect(
+      (await wrapper(['apply', '--kind', 'bulk', ...args], { STUB_SERVING: 'sha256:other' })).code,
+    ).toBe(1);
+  });
+
+  it('refuses a read-write token posing as the read-only one, naming neither value', async () => {
+    putToken();
+    const file = join(root, 'infra', '.env.production');
+    const original = readFileSync(file, 'utf8');
+    try {
+      writeFileSync(
+        file,
+        `${original}S3_ACCESS_KEY_ID=${RO_ID}\nS3_SECRET_ACCESS_KEY=read-write-secret-value\n`,
+      );
+      const r = await reh('plan', ['--scratch', sc()]);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/r2_readonly_token_is_readwrite/);
+      expect(r.err).not.toContain(RO_ID);
+      expect(r.err).not.toContain('read-write-secret-value');
+      expect(r.ran).toBe('');
+      // the env file may quote the value
+      for (const quoted of [`"${RO_ID}"`, `'${RO_ID}'`]) {
+        writeFileSync(file, `${original}S3_ACCESS_KEY_ID=${quoted}\n`);
+        const q = await reh('plan', ['--scratch', sc()]);
+        expect(q.code, quoted).toBe(1);
+        expect(q.err, quoted).toMatch(/r2_readonly_token_is_readwrite/);
+        expect(q.err).not.toContain(RO_ID);
+      }
+      // a different read-write key is the normal case
+      writeFileSync(file, `${original}S3_ACCESS_KEY_ID=DIFFERENTRWKEY12345\n`);
+      expect((await reh('plan', ['--scratch', sc()])).code).toBe(0);
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
+  it('checks the token directory: a real directory of the caller that is not world-writable (0775 is fine)', async () => {
+    putToken();
+    chmodSync(tokenDir(), 0o775);
+    expect((await reh('plan', ['--scratch', sc()])).code).toBe(0);
+    chmodSync(tokenDir(), 0o777);
+    const open = await reh('plan', ['--scratch', sc()]);
+    expect(open.code).toBe(1);
+    expect(open.err).toMatch(/r2_readonly_token_unsafe: .* not world-writable/);
+    expect(open.ran).toBe('');
+    chmodSync(tokenDir(), 0o755);
+    // a symlinked directory is refused
+    const real = join(root, 'real-renoda');
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'r2-readonly.env'), readFileSync(token()), { mode: 0o600 });
+    rmSync(tokenDir(), { recursive: true, force: true });
+    symlinkSync(real, tokenDir());
+    const linked = await reh('plan', ['--scratch', sc()]);
+    expect(linked.code).toBe(1);
+    expect(linked.err).toMatch(/r2_readonly_token_unsafe: .* real directory/);
+    rmSync(tokenDir(), { force: true });
+    rmSync(real, { recursive: true, force: true });
+    putToken();
+  });
+
+  it('clears leftover project and docker selection variables before the first docker call', async () => {
+    putToken();
+    const leftovers = {
+      COMPOSE_PROJECT_NAME: 'other',
+      DOCKER_HOST: 'tcp://elsewhere:2375',
+      DOCKER_CONTEXT: 'remote',
+    };
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    // a database mode (image inspect, compose ps and run), an offline run (image inspect, docker run) and the offline self-check
+    for (const args of [
+      ['plan', '--kind', 'bulk', '--scratch', sc()],
+      ['verify', '--kind', 'bulk', '--scratch', sc()],
+      ['self-check'],
+    ]) {
+      const r = await wrapper(args, leftovers);
+      expect(r.code, `${args.join(' ')}: ${r.err}`).toBe(0);
+      expect(existsSync(join(root, 'leak.log')), `${args.join(' ')} leaked into docker`).toBe(
+        false,
+      );
+      if (args[0] === 'plan') {
+        expect(readFileSync(join(root, 'env.log'), 'utf8')).not.toMatch(
+          /COMPOSE_PROJECT_NAME|DOCKER_HOST|DOCKER_CONTEXT/,
+        );
+      }
+    }
+  });
+
+  it('a normal live run keeps the read-write settings of .env.production and never sees the rehearsal switch', async () => {
+    putToken();
+    const r = await wrapper(['plan', '--kind', 'bulk', '--scratch', sc()], {
+      CATALOG_IMPORT_REHEARSAL: '1',
+      S3_ACCESS_KEY_ID: 'inherited',
+    });
+    expect(r.code, r.err).toBe(0);
+    expect(r.ran).toContain('-e CATALOG_IMPORT_LIVE=1');
+    expect(r.ran).toContain('--profile live ');
+    const env = readFileSync(join(root, 'env.log'), 'utf8');
+    expect(env).not.toContain('keyif_restore_rehearsal');
+    expect(env).not.toContain(RO_ID);
+    expect(env).not.toMatch(/CATALOG_IMPORT_REHEARSAL/);
   });
 });

@@ -5,7 +5,7 @@ import {
   A09_REVIEWED_PINS,
   a09ExpectedRefs,
   adaptA09Final,
-  anchorRows,
+  familiesUniverseRows,
   assertBulkPinsSet,
   assertFamilyAmendment,
   BULK_GATE_PROFILE,
@@ -290,6 +290,12 @@ export async function runA09Mode(
   const families = await load(familiesPath);
   const sam = await load(samPath);
   const rolesFile = await load(rolesPath, 'taxonomy');
+  // CV2-05f3-0a: a bulk run is gated with the one reviewed widened role table (raw bytes pinned in code); a run without the pin or with another file is refused.
+  if (
+    additions &&
+    (!bulkPins.bulkRolesSha256 || rolesFile.artifact.sha256 !== bulkPins.bulkRolesSha256)
+  )
+    throw new Error('bulk_roles_pin_mismatch');
   const categoriesFile = await load(categoriesPath, 'taxonomy');
   const selectionFile = await load(selectionPath, 'selection');
   const baseFile = await load(baseSelectionPath, 'selection');
@@ -321,7 +327,7 @@ export async function runA09Mode(
   // CV2-05f1b: with `--selection-r4` the frozen r4 bulk selection (pinned, over the pinned r3) is the
   // selection in use; run 1 (no r4 flags) keeps r3 so per-record admission is independent of r4.
   let selection = selectionR3;
-  let r4Files: { families: Buffer; dryRunReportSha256: string } | undefined;
+  let r4Files: { families: Buffer; dryRunReportSha256: string; familiesSha256: string } | undefined;
   if (r4Path && verified.parsed.additions) {
     if (r4Sha256 !== bulkPins.selectionR4BulkSha256 || !bulkPins.selectionR4BulkSha256)
       throw new Error('selection_r4_pin_mismatch');
@@ -351,7 +357,14 @@ export async function runA09Mode(
       run1.policySha256 !== verified.parsed.additions.policySha256
     )
       throw new Error('selection_r4_report_mismatch');
-    r4Files = { families: familiesFile.bytes, dryRunReportSha256: reportFile.artifact.sha256 };
+    // CV2-05f3-0c: run 1 must have been made with the amended families file this run uses (a report without the field, or with the original, is refused).
+    if (!bulkPins.familiesSha256 || run1.familiesSha256 !== bulkPins.familiesSha256)
+      throw new Error('selection_r4_families_source_mismatch');
+    r4Files = {
+      families: familiesFile.bytes,
+      dryRunReportSha256: reportFile.artifact.sha256,
+      familiesSha256: bulkPins.familiesSha256,
+    };
   }
   // A must have built from exactly B's identity inputs; the role table is B's current authority.
   // CV2-05f: a run with reviewed family detachments passes the AMENDED families file; its sha is pinned in code (`familiesSha256`) and is the bundle's `bulk_families` input,
@@ -452,9 +465,6 @@ export async function runA09Mode(
   );
   // CV2-05f1b: the families side file must reconcile with this run's gate verdicts and the pinned rule.
   const additionIds = new Set(verified.parsed.additions?.gateIds ?? []);
-  const r3AboIds = new Set(
-    selectionR3.records.filter((r) => r.source === 'abo').map((r) => r.modelId),
-  );
   const selectionFamilies =
     r4Files && verified.parsed.additions
       ? loadSelectionR4Families(r4Files.families, bulkPins.selectionR4FamiliesSha256!, {
@@ -463,10 +473,10 @@ export async function runA09Mode(
           siblingModelIds: new Set(verified.parsed.additions.siblingModelIds),
           candidatesSha256: verified.parsed.additions.candidatesSha256,
           dryRunReportSha256: r4Files.dryRunReportSha256,
+          familiesSha256: bulkPins.familiesSha256!,
+          reportFamiliesSha256: r4Files.familiesSha256,
           // Universe of the families file: every additions model plus the selected r3 ABO models.
-          rows: anchorRows(manifests, gate).filter(
-            (row) => additionIds.has(`abo:${row.modelId}`) || r3AboIds.has(row.modelId),
-          ),
+          rows: familiesUniverseRows(manifests, gate, additionIds, selectionR3),
         })
       : undefined;
   const output = {

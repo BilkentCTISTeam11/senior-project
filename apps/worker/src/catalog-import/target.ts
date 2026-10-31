@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import pg from 'pg';
-import type { ImportTarget } from './profile.js';
+import { isLiveClass, type ImportTarget } from './profile.js';
 /** `readOnly` makes the whole session read-only, so snapshot/plan cannot write even by mistake. */
 export async function connectTarget(
   target: ImportTarget,
@@ -56,7 +56,7 @@ export function connectStore(
     endpoint.search ||
     endpoint.hash ||
     endpoint.pathname !== '/' ||
-    (target.profile === 'live' ? !(live && endpoint.protocol === 'https:') : !local) ||
+    (isLiveClass(target.profile) ? !(live && endpoint.protocol === 'https:') : !local) ||
     env.S3_BUCKET !== target.bucket ||
     !env.S3_ACCESS_KEY_ID ||
     !env.S3_SECRET_ACCESS_KEY

@@ -605,13 +605,13 @@ function recordObjects(
 /** The committed object-key shape (D5): `products/<uuid>/(assets|images)/<file>`. */
 export const SEED_KEY_PATTERN =
   /^products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(assets|images)\/[A-Za-z0-9._-]+$/;
-const ObjectSchema = z.strictObject({
+export const ObjectSchema = z.strictObject({
   key: z.string().regex(SEED_KEY_PATTERN),
   sha256: HashSchema,
   bytes: z.number().int().positive(),
   contentType: z.string().min(1),
 });
-const LicenceBlock = z.strictObject({
+export const LicenceBlock = z.strictObject({
   id: z.string().min(1),
   termsUrl: z.string().min(1),
   attribution: z.string().min(1),

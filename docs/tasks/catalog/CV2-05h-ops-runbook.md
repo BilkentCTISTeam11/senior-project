@@ -669,3 +669,94 @@ infra/catalog-import.sh rollback   --kind attach [--wave W | --batch B] ...     
 4. the batch row is kept: `ROLLED_BACK` only when nothing is retained; the outcome is written to `counts.rollback` (`removed`, `retained`, `familiesRemoved`), the retained ids are printed. A repeat is a no-op (or retries the retained ones once their references are gone).
 
 A retained sibling is never re-attached by a later plan (it stays NOOP and INACTIVE); reconciling the retained ids by hand is the operator's task. The anchors' own batch cannot be rolled back under live siblings (`anchorHasSiblings`). Objects are never deleted by the importer (`rollback --purge-objects` is refused for `--kind attach`); R2 stays as in 6.3, only for plan-listed keys and with the owner. Schema rollback is the last resort and only after the batch rollback.
+
+## 9. Wave 1 bulk: import the ABO anchors (CV2-05f3; **untested on the server**)
+
+Spec: `CV2-05f3-bulk-importer.md` (sections 4 and 8 give the gates; this section gives the commands). One product per ABO family, `--kind bulk`, about 4,300 products,
+10-12 GB in R2, canary first. Every command below is `infra/catalog-import.sh <mode> --kind bulk ...`; the wrapper forces the profile (`live`, or with
+`--rehearsal` `live-rehearsal`), refuses a dirty checkout or an image of another commit, and never accepts `--profile` or `--tool-commit`.
+
+### 9.1 Order of events (each gate is a separate owner go)
+
+| step | gate | what |
+|---|---|---|
+| 0 | G-0 | r4 frozen (05f2d), run 2 admissible, pins filled; `05f3a` live first and alone |
+| 1 | G-D1 | deploy of the importer image (`infra/deploy.sh origin/main`) |
+| 2 | | server, offline: `verify` writes `out/anchors.json`; the exporter writes the shards; `verify` again; `stage` |
+| 3 | G-P | `plan` (read-only): counts, per category, chunks, canary, `seedBound`, `placementMigration: present` |
+| 4 | G-R1 | `upload` chunk by chunk, R2 inventory after = before + plan objects, `report` |
+| 5 | G-B1 | fresh named dump, restore into `keyif_restore_rehearsal`, rehearsal (9.5), performance gate |
+| 6 | G-A1 | fresh dump, `apply --max-chunks 1` (the canary), `report`, phone check |
+| 7 | G-A2 | `apply --after-canary BATCHID`, `report` |
+
+Rules for G-A1 and G-A2: no deploy and no worker or api restart until G-A2 ends; a fresh named dump right before each session.
+
+### 9.2 The scratch directory
+
+`DIR/in/` (run-2 `manifests.json`, `registry.json`, `report.json`, `sibling_of_seeded.json`, `selection-r4-bulk.json`, `selection-r4-families.json`),
+`DIR/bundle/` (the shards and `bulk-export-index.json`), `DIR/out/` (writable by the operator's uid: `anchors.json`, `stage.json`, `upload-KKK.json`).
+
+### 9.3 Server steps, offline (no database, no network; the container sees `out/` read-write and the rest read-only)
+
+```bash
+infra/catalog-import.sh verify --kind bulk --scratch DIR      # prints anchorsSha256, writes DIR/out/anchors.json (exactly those bytes)
+df -h DIR                                                     # STOP below 30 GiB free after the expected sizes (export ~12 GB + stage + dump + restore)
+python3 -I -B tools/catalog-cv2/export-cv2-05f3.py --run-dir RUNDIR --manifests-sha256 M --report-sha256 R --anchors-sha256 A --out DIR/bundle
+infra/catalog-import.sh verify --kind bulk --scratch DIR      # now also scans the shards: prints bundle.indexSha256, files, bytes
+infra/catalog-import.sh stage  --kind bulk --scratch DIR      # DIR/out/stage.json (canonical bytes); prints stageSha256
+```
+
+`RUNDIR` holds `dry-run/manifests.json`, `dry-run/report.json` and `anchors.json` (copy `DIR/out/anchors.json`). The plan binds `stageSha256` and
+`exportIndexSha256`; `apply` refuses a plan that does not name the stage and index it loaded (`plan_stage_unbound`, `plan_stage_mismatch`).
+
+### 9.4 Plan, upload, apply, report
+
+```bash
+infra/catalog-import.sh plan   --kind bulk --scratch DIR [--chunk-products N]
+infra/catalog-import.sh upload --kind bulk --scratch DIR --upload-plan-sha256 U --ack 12HEX --yes [--chunk K]
+infra/catalog-import.sh apply  --kind bulk --scratch DIR --plan-sha256 P --ack 12HEX --yes --max-chunks 1           # the canary
+infra/catalog-import.sh apply  --kind bulk --scratch DIR --plan-sha256 P2 --ack 12HEX --yes --after-canary BATCHID  # P2 is the plan AFTER the canary
+infra/catalog-import.sh report --kind bulk --scratch DIR [--sample N]
+```
+
+`--chunk-products N` (1 to 500, default 500) is part of the plan body, so it must be the same on every command of one run; lower it only when the
+rehearsal measures more than 60 s per chunk. A rerun after a stop is `plan` again (committed records are NOOP in their unchanged chunks, so the sha
+differs), the owner checks the counts, then `apply` with the new sha. Exit codes: 0, 2 BLOCK or stable error, 3 CONFLICT, 4 `plan_stale`, 5 `unexpected_target`.
+`canary_too_large` (steps 1-4 of the canary above 100) stops the plan; `slug_duplicate_in_plan` BLOCKs it (a reviewed slug rule, then re-plan).
+
+### 9.5 Rehearsal on the restored live copy (G-B1)
+
+`--rehearsal` selects the `live-rehearsal` profile: database `keyif_restore_rehearsal` (the live URL with only the database name replaced), the
+object store through the READ-ONLY R2 token in `~/.config/renoda/r2-readonly.env` (`R2_RO_ACCESS_KEY_ID`, `R2_RO_SECRET_ACCESS_KEY`, file mode 0600; the
+directory a real directory of the operator that is not world-writable, 0775 is fine; a missing file is a refusal, never a fallback, and a file that holds the
+read-write access key of `.env.production` is `r2_readonly_token_is_readwrite`). The production `DATABASE_URL` may end in `?schema=public`: that one suffix is carried
+over to the rehearsal URL, any other query is refused. A rehearsal WRITE needs `HEAD` contained in `origin/main` like a live write (the gates deploy from main before the
+rehearsal; a pre-merge rehearsal is not supported); it skips the api image check and the attach capability probe. Allowed: `plan`, `report`, `apply`, `rollback`, `deactivate`, `reactivate`, `snapshot`; refused: `upload`, `probe`,
+`verify`, `stage`, `--purge-objects`, `--assets`, `--metadata`. The rehearsal is `apply` canary then all chunks, `report`, rollback of the last chunk and
+re-apply, `deactivate --wave` and `reactivate --wave`, then the performance checks of spec 8 step 6.
+
+### 9.6 Kill switch and rollback
+
+```bash
+infra/catalog-import.sh deactivate|reactivate|rollback --kind bulk --plan-sha256 BATCH_PLAN_SHA --ack 12HEX --yes --batch BATCHID
+infra/catalog-import.sh deactivate|reactivate|rollback --kind bulk --plan-sha256 SELECTION_R4_BULK_SHA --ack 12HEX --yes --wave
+```
+
+`--batch` acts on one chunk (the digest is that batch's plan sha). `--wave` walks every not-rolled-back batch of the wave identity (r4 bulk selection sha
+and run-2 report sha), newest first, one transaction each, idempotently; its digest is the r4 bulk selection sha. `deactivate --wave` and `rollback --wave`
+set the halt latch first: a running `apply` stops before its next chunk commits (`bulk_halted`); `reactivate --wave` removes it. An anchor with siblings or
+a reference (favorite, design, inquiry) is retained and reported (exit 3). R2 objects stay after a rollback (immutable, unreferenced); there is no live purge.
+
+### 9.7 Notes for the operator
+
+- **Per-chunk time.** Every chunk in the `apply` output carries `ms` (public-object preflight plus transaction), `preflightMs` and `txMs` (advisory lock, halt latch,
+  the full per-chunk re-plan under FOR SHARE, the inserts, COMMIT). G-B1 confirms the 60 s budget per chunk from these numbers; lower `--chunk-products` otherwise.
+- **The preflight checks status and length, not the sha256 metadata** (a deviation from spec 4.7, on purpose). The sha256 metadata is answered only by the object
+  store; `apply` holds no S3 credentials (least privilege, the wrapper blanks them for every mode but upload, probe and report). `upload` HEAD-verifies key, length,
+  content type and sha256 metadata of every object, the plan binds the keys, and `report` re-checks every key afterwards.
+- **After the canary every further chunk needs `--after-canary`**, also one chunk at a time (`--max-chunks 1` again) and also when the canary chunk itself has no
+  CREATE work.
+- **`deactivate --wave` on a wave with no batch yet** throws the latch (so an `apply` is refused with `bulk_halted` until `reactivate --wave`) and reports 0 batches.
+  `rollback --wave` and `reactivate --wave` on a wave with nothing to act on are `no_matching_batches`.
+- **Read-only modes (`plan`, `report`, `snapshot`), live or rehearsal, run only from a checkout whose HEAD is on `origin/main`**, because they receive the live Postgres role (the wrapper itself enforces main for writes only).
+- **If the canary chunk has no CREATE work (for example all CONFLICT), the wave cannot continue:** every further chunk needs a committed canary batch. Resolve the conflicts, then `plan` again.
