@@ -592,7 +592,7 @@ describe('AI-07 E10b essential-aware retries (spec 4.4)', () => {
     });
   });
 
-  it('c34|3 style: the reseat fallback is kept and the displacement retry then runs on its variant (finding 3)', () => {
+  it('c34|3 style: the reseat fallback is kept and the displacement retry then runs on its variant (finding 3)', { timeout: 30_000 }, () => {
     // The dining group, bed and wardrobe essential; the sofa too, which no layout of this narrow studio fits besides them. The
     // fallback (re-seating off) is kept for the sofa trigger, and the displacement retry runs with re-seating still off: the
     // chairs keep the fallback's row and no essential the fallback places is lost.

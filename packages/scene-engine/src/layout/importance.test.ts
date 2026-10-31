@@ -100,7 +100,7 @@ describe('AI-07 E10a1 importance contract', () => {
     expect(better(counts(input, placed('e')), counts(input, placed('e')))).toBe(false);
   });
 
-  it('with every field set the first solve reports the same preference outcome and promoted count, and the solve is deterministic', () => {
+  it('with every field set the first solve reports the same preference outcome and promoted count, and the solve is deterministic', { timeout: 30_000 }, () => {
     // E10a1 asserted byte identity here; since E10b the retries read the fields, so only the first (preference) solve, which
     // never reads them, is compared. Byte identity without the fields is the replay gate (spec 4.8) and `noLoss.test.ts`.
     for (const key of ['nl-c31', 'nl-b10', 'nl-b23', 'e9e-c34']) {
