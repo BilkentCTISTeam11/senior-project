@@ -137,6 +137,10 @@ Findings:
     middle. Correction after the owner reviewed the plan artifact: the segment is the remnant of a demolished wall, a
     recess on both sides with an open passage in the middle. RoomPlan drew it as one full 2.76 m wall and missed the
     passage, which should be an opening.
+  - Tape (owner, 2026-10-31): the remnant piers are 33 cm and 34 cm (door side), with a 233.5 cm passage between
+    them, so 300.5 cm in total across the room at that line. RoomPlan's floor at that line spans about 300 cm
+    (z −0.45 … 2.55 m), so the cross-width is right. The single 2.76 m wall covers the passage plus about one pier;
+    with P3-2f3 it would become two piers and a 233.5 cm PASSAGE.
   - The two long "doors" between bedrooms 12 and 13 (room 12: 298.6 × 252.7 cm; room 13: 254.6 × 201.5 cm) are deep
     built-in wardrobes, flush with the wall (owner). RoomPlan reports a flush wardrobe front as a wide door and puts
     the wall line on the front. This is evidence for wardrobe rule (b): a very wide door that leads into no captured
