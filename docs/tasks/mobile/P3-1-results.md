@@ -141,6 +141,11 @@ Findings:
     them, so 300.5 cm in total across the room at that line. RoomPlan's floor at that line spans about 300 cm
     (z −0.45 … 2.55 m), so the cross-width is right. The single 2.76 m wall covers the passage plus about one pier;
     with P3-2f3 it would become two piers and a 233.5 cm PASSAGE.
+  - Built-in wardrobe depths (owner tape): 60 cm in bedroom 13 and in the other room (bedroom 12), and 68 cm for a
+    third built-in wardrobe beside the door in bedroom 13. RoomPlan's storage box on the east wall of room 13 is
+    64 cm deep.
+- Owner, 2026-10-31: the corridors were already measured, and tape around the outside of the house is not possible.
+  The exterior width check is dropped.
   - The two long "doors" between bedrooms 12 and 13 (room 12: 298.6 × 252.7 cm; room 13: 254.6 × 201.5 cm) are deep
     built-in wardrobes, flush with the wall (owner). RoomPlan reports a flush wardrobe front as a wide door and puts
     the wall line on the front. This is evidence for wardrobe rule (b): a very wide door that leads into no captured
