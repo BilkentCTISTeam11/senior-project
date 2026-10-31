@@ -127,6 +127,20 @@ const isSolidFloor = (item: PlacedItem, products: Dims): boolean => {
  * is calibrated (review L6).
  */
 export function layoutDensity(room: RoomDocument, scene: SceneDocument, products: Dims): number {
+  const { free, used } = densityCells(room, scene, products);
+  return free === 0 ? 0 : used / free;
+}
+
+/**
+ * The raster behind `layoutDensity`: free floor cells (room polygon minus structures) and those covered by the union of the
+ * scene's non-rug FLOOR footprints (a chair tucked at a table left out) and captured floor obstacles. Cell side
+ * `QUALITY_LIMITS.densityCellM`. Shared with the pre-solve estimate of E9e (`layoutDensityEstimate`).
+ */
+export function densityCells(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: Dims,
+): { free: number; used: number; cellM2: number } {
   const polygon = room.floorPolygon;
   const structures = (room.structures ?? []).map((s) => structureCorners(s));
   const tables = scene.items.flatMap((i) => {
@@ -183,7 +197,7 @@ export function layoutDensity(room: RoomDocument, scene: SceneDocument, products
       )
         used++;
     }
-  return free === 0 ? 0 : used / free;
+  return { free, used, cellM2: cell * cell };
 }
 
 export function layoutQuality(

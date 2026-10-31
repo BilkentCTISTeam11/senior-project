@@ -4,6 +4,7 @@ export { solveLayout, layoutUnreachableOpenings, layoutFloorObstacles } from './
 export * from './kinds';
 export * from './quality';
 export * from './groups';
+export * from './density';
 export {
   groupCohesion,
   convexIntersectionArea,
