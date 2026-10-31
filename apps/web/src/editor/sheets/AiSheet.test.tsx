@@ -17,6 +17,8 @@ import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { AiPreviewBanner, AiSheet } from './AiSheet';
 import { AiError } from './AiError';
+import en from '../../i18n/locales/en.json';
+import tr from '../../i18n/locales/tr.json';
 
 vi.mock('../../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: vi.fn() }));
 vi.mock('../editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApiModule>()), fetchProductsBatch: vi.fn() }));
@@ -326,6 +328,20 @@ describe('review', () => {
     const row = q('[data-testid="ai-group-unplaced"]')!;
     expect(row.textContent).toContain('editor.ai.unplaced.NO_MATCH');
     expect(row.textContent).not.toContain('unplacedCause');
+  });
+
+  it('AI-07 E9e: a ROOM_FULL instance shows its own reason; both locales carry the text', async () => {
+    render();
+    await toReview((p) => {
+      const row = (p as unknown as { unplaced: { category: string; reason: string; cause?: string }[] }).unplaced.find((u) => u.category === 'berjer')!;
+      row.reason = 'ROOM_FULL';
+      delete row.cause;
+    });
+    const row = q('[data-testid="ai-group-unplaced"]')!;
+    expect(row.textContent).toContain('editor.ai.unplaced.ROOM_FULL');
+    expect(row.textContent).not.toContain('unplacedCause');
+    expect(tr.editor.ai.unplaced.ROOM_FULL).toBe('Oda dolu: bu ürün için yeterli boş alan kalmadı');
+    expect(en.editor.ai.unplaced.ROOM_FULL).toBe('Room is full: not enough free floor left for this item');
   });
 
   it('AI-07 E6d: shows the ROOM_TYPE cause', async () => {

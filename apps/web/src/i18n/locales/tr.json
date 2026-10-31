@@ -3348,6 +3348,7 @@
         "QUOTA_ITEMS": "Plan ürün sınırı nedeniyle çıkarıldı",
         "WINDOW_FULL": "Bu pencerede ikinci perdeye yer yok",
         "TOO_MANY_SLOTS": "Planda çok fazla farklı ürün olduğu için çıkarıldı",
+        "ROOM_FULL": "Oda dolu: bu ürün için yeterli boş alan kalmadı",
         "generic": "Yerleştirilemedi"
       },
       "unplacedCause": {

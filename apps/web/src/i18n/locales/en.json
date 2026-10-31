@@ -3350,6 +3350,7 @@
         "QUOTA_ITEMS": "Left out because of the plan's item limit",
         "WINDOW_FULL": "No room for another curtain on this window",
         "TOO_MANY_SLOTS": "Left out: the plan had too many different items",
+        "ROOM_FULL": "Room is full: not enough free floor left for this item",
         "generic": "Could not be placed"
       },
       "unplacedCause": {
