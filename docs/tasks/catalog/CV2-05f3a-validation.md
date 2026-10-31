@@ -1,7 +1,7 @@
 # CV2-05f3a validation: live placement rules widened for the bulk ABO anchors
 
-Spec: `CV2-05f3a-live-placement-roles.md` (rev 2 plus the review changes recorded in section 7.2/7.3). Branch `feature/cv2-05f3a`, local only (no push, no PR, no live access).
-Everything below ran on this machine against scratch databases `keyif_cv2_05f3a_scratch_*` (all dropped) and the catalogue e2e Redis DB 6; no live, `keyif_catalog` or other named database was touched.
+Spec: `CV2-05f3a-live-placement-roles.md` (rev 2 plus the review changes recorded in section 7.2/7.3). Branch `feature/cv2-05f3a`, merged as PR #45.
+The sections up to "Section 7.0" ran on this machine against scratch databases `keyif_cv2_05f3a_scratch_*` (all dropped) and the catalogue e2e Redis DB 6; no live, `keyif_catalog` or other named database was touched.
 
 ## Pins
 
@@ -41,6 +41,51 @@ The migration checksum changed once after the first implementation (`b409f3bb...
 
 `node apps/api/test/run-mount-widening-bulk.cjs anchors-check <additions manifest> [selection-r4-bulk.json]` over the pinned bundle-v3 additions manifest (`6a3f7b82...8958`, 6,840 accepted records, a superset of the future anchors): **0 outside** the expected post-05f3a live rules. Widened mounts used: klima FLOOR 8, dolap WALL 2, vantilator SURFACE 3, vazo-obje WALL 4, vazo-obje FLOOR 0. The same records against the unwidened table: 17 outside, all in those four categories. Still to do before G-M0: run it with `selection-r4-bulk.json` once the r4 freeze (05f2d) exists.
 
-## Not done here
+## Owner gates (done 2026-10-30)
 
-The restored-live-dump rehearsal (7.2), the live read-only preflight (7.1), the PR and the deploy are owner gates.
+Merged as PR #45 (`3aee643d`). The owner gave the go for the preflight, rehearsal and deploy ("kur", 2026-10-30). These steps ran on the ai-server through the owner's SSH pane, and their output is in `~/cv2-05f3a-20261030T185028Z`.
+
+- **SQL inputs:** both files were taken from `origin/main` `3aee643d` with `git show`: `migration.sql` `93cfcb66...99a1` and `fingerprints.sql` `6fa27feb...9c88`. Both equal the pins above.
+- **Migrate step:** the server checkout was at `5db35a3c`. Only this step used a temporary detached checkout of `3aee643d`, and the script restored `5db35a3c` afterwards.
+- **Deploy:** run with `infra/deploy.sh origin/main`.
+
+### 7.1 live read-only preflight
+
+A session with `default_transaction_read_only=on` checked 97 slugs: the canonical leaves, the bulk and r3 override targets, the four widened categories and `makyaj-masasi`.
+
+- missing 0, non-leaf 0, not active 0.
+- Four have no placement rule: `boya`, `duvar-kagidi`, `fayans` and `parke`.
+  - This deviates from the expectation in spec 7.1, which says every slug has a rule.
+  - It is harmless: these are the surface finish categories, the migration only touches the four rules listed below, and create-only surface rules are planned separately (`CV2-03r-surface-rebase-on-main.md`).
+- `televizyon` and `yatak-basligi` were also queried. Both are unchanged and outside this migration.
+- The four target rules matched the spec pre-state: klima `WALL {WALL}`, dolap `FLOOR {FLOOR}`, vantilator `FLOOR {FLOOR}`, vazo-obje `SURFACE {SURFACE}`.
+- Their products: klima WALL 2, dolap FLOOR 3, vantilator FLOOR 2, vazo-obje SURFACE 3.
+- Live migrations: 45.
+
+### 7.2 restored-dump rehearsal
+
+| step | result |
+|---|---|
+| dump | `~/backups/pre-05f3a-rehearsal-20261030T185031Z.dump`, 580,387 bytes, sha256 `747bf1754538c5584ae798f07e0f3457e3ad8ce77fe1eccf36a08dedea9786c4` |
+| restore | into the scratch database `keyif_restore_rehearsal`, exit 0 |
+| migrate | `prisma migrate deploy` from the `origin/main` api image against the scratch database only (URL guard); 46 / 46 applied |
+| fingerprints | BEFORE / AFTER (109 lines each) in read-only sessions |
+| F9 | one session with the `current_database()` guard: `BEGIN`, migration, fingerprints, `ROLLBACK`; exit 0; NOTICE `catalog_mount_widening_bulk: 0 anchor(s) appended, 0 rule(s) inserted` |
+| compare | `node apps/api/test/run-mount-widening-bulk.cjs compare before after second second-notices`, run locally on the files copied from the output directory: 108 `ok`, 0 other, **G-M GO** (108 against the local runner's 110, because the FX catch-all covers the tables of the live copy); 8 products became mountable (klima 2, dolap 3, vazo-obje 3; the two vantilator products have anchors FLOOR,SURFACE and stay `mountable false`) |
+| live untouched | live migration history unchanged (45, last finished 2026-10-29 15:22:06 UTC); every live session was read-only. This is not a full-data comparison. |
+| cleanup | scratch database dropped |
+
+### Deploy
+
+| step | result |
+|---|---|
+| backup | `~/backups/pre-05f3a-20261030T185239Z.dump`, 580,387 bytes, sha256 `1200def245acff98c9ab405569b56dcb1050cfc6383721e0259f026e2941be4d` |
+| deploy | `infra/deploy.sh origin/main` (`3aee643d859f`), exit 0 |
+| migrations | 46, 0 unfinished, `20261031090000_catalog_mount_widening_bulk` applied once |
+| rules | klima `WALL {WALL,FLOOR}`, dolap `FLOOR {FLOOR,WALL}`, vantilator `FLOOR {FLOOR,SURFACE}`, vazo-obje `SURFACE {SURFACE,FLOOR,WALL}` (all `updated_at` 2026-10-30 18:53:47.171) |
+| products | 267 rows in `products`, counting soft-deleted rows; no pre-deploy total was captured. The live counts per category (`deleted_at IS NULL`) are unchanged: klima 2, dolap 3, vantilator 2, vazo-obje 3. The effect "8 products became mountable" is evidenced by the rehearsal only and was not re-measured on live. |
+| HTTP | `https://renoda.app/` and `/api/health` return 302. The status code only was captured, not the redirect target; this is consistent with the Cloudflare Access gate. `keyif-prod-api-1` was reported Healthy. |
+
+## Still open
+
+The section 7.0 anchors check with `selection-r4-bulk.json` runs once the r4 freeze (05f2d) exists.
