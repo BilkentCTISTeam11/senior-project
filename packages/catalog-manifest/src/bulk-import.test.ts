@@ -6,7 +6,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BULK_REVIEWED_PINS, BULK_ROLES_SHA256, BULK_RUN2_PINS } from './a09-additions';
+import {
+  assertBulkRun2PinShape,
+  BULK_REVIEWED_PINS,
+  BULK_ROLES_SHA256,
+  BULK_RUN2_PINS,
+} from './a09-additions';
 import {
   assertBulkAnchorLicence,
   assertBulkPlanBound,
@@ -100,6 +105,27 @@ describe('pins and reviewed data', () => {
       'bulk_pins_unset',
     );
     expect(() => assertBulkImportPinsSet(s.pins)).not.toThrow();
+  });
+
+  it('the run-2 pins are all null or all sha256 hex (shape guard)', () => {
+    expect(() => assertBulkRun2PinShape()).not.toThrow();
+    expect(() => assertBulkRun2PinShape(BULK_RUN2_PINS)).not.toThrow();
+    const none = {
+      manifestsSha256: null,
+      registrySha256: null,
+      reportSha256: null,
+      dryRunReportSha256: null,
+    };
+    expect(() => assertBulkRun2PinShape(none)).not.toThrow();
+    expect(code(() => assertBulkRun2PinShape({ ...BULK_RUN2_PINS, registrySha256: null }))).toBe(
+      'bulk_pins_invalid',
+    );
+    expect(
+      code(() => assertBulkRun2PinShape({ ...none, reportSha256: BULK_RUN2_PINS.reportSha256 })),
+    ).toBe('bulk_pins_invalid');
+    expect(code(() => assertBulkRun2PinShape({ ...BULK_RUN2_PINS, manifestsSha256: 'xyz' }))).toBe(
+      'bulk_pins_invalid',
+    );
   });
 
   it('refuses every unset or malformed pin, one at a time', () => {

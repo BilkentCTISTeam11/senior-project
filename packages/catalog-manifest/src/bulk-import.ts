@@ -11,7 +11,12 @@
  * Exported through the `@keyif/catalog-manifest/bulk-import` subpath only (it embeds the seed data through `seed-import`, like `family-attach`).
  */
 import { z } from 'zod';
-import { BULK_REVIEWED_PINS, BULK_RUN2_PINS, parseSiblingOfSeeded } from './a09-additions';
+import {
+  assertBulkRun2PinShape,
+  BULK_REVIEWED_PINS,
+  BULK_RUN2_PINS,
+  parseSiblingOfSeeded,
+} from './a09-additions';
 import { BULK_GATE_PROFILE, DEFAULT_LIMITS, evaluateGate } from './gate';
 import {
   byteCompare,
@@ -144,6 +149,7 @@ export const BULK_IMPORT_PINS: Readonly<BulkImportPins> = Object.freeze({
 });
 /** Throws `bulk_pins_unset` unless every pin is a sha256 hex string and the count a positive integer (fail closed before any input is read). */
 export function assertBulkImportPinsSet(pins: BulkImportPins = BULK_IMPORT_PINS): void {
+  assertBulkRun2PinShape();
   const { anchorCount, ...hashes } = pins;
   for (const value of Object.values(hashes))
     if (!HashSchema.safeParse(value).success) throw new Error('bulk_pins_unset');

@@ -6,7 +6,7 @@
  * `family-attach-inputs.ts`; both import from here so neither imports the other.
  */
 import { z } from 'zod';
-import { BULK_REVIEWED_PINS, BULK_RUN2_PINS } from './a09-additions';
+import { assertBulkRun2PinShape, BULK_REVIEWED_PINS, BULK_RUN2_PINS } from './a09-additions';
 import { HashSchema } from './schema';
 import { FIXTURE_TYPES, SEED_KEY_PATTERN, type SeedAnchor } from './seed-import';
 import { VARIANT_AXES, type VariantAxis } from './variant-labels';
@@ -105,6 +105,7 @@ export const FAMILY_ATTACH_PINS: Readonly<FamilyAttachPins> = Object.freeze({
 });
 /** Throws `bulk_pins_unset` unless every pin is a sha256 hex string (fail closed before any input is read). */
 export function assertAttachPinsSet(pins: FamilyAttachPins = FAMILY_ATTACH_PINS): void {
+  assertBulkRun2PinShape();
   for (const value of Object.values(pins))
     if (!HashSchema.safeParse(value).success) throw new Error('bulk_pins_unset');
 }

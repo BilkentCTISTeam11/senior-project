@@ -415,6 +415,22 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
     'bulk_pins_invalid',
   );
 }
+/**
+ * Run-2 pin shape (CV2-05f2d P2, spec 8): the four shas of `BULK_RUN2_PINS` (the three run-2 files and the run-1b report) are either all `null` (before
+ * P2) or all sha256 hex (after it); a partial set or a malformed value is `bulk_pins_invalid`, as for `assertBulkPinShape`. Both consumers run it on the
+ * shipped constant before they judge their own pins.
+ */
+export function assertBulkRun2PinShape(pins: BulkRun2Pins = BULK_RUN2_PINS): void {
+  const values = [
+    pins.manifestsSha256,
+    pins.registrySha256,
+    pins.reportSha256,
+    pins.dryRunReportSha256,
+  ];
+  const allNull = values.every((v) => v === null);
+  const allHex = values.every((v) => HashSchema.safeParse(v).success);
+  check(allNull || allHex, 'bulk_pins_invalid');
+}
 /** Throws `bulk_pins_unset` unless the five run-1 pins are set (fail closed before reading a bundle). */
 export function assertBulkPinsSet(pins: BulkReviewedPins): void {
   assertBulkPinShape(pins);
