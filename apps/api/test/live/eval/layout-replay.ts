@@ -6,6 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { LAYOUT_METRICS, layoutMetricMeans, mean, quantile, type LayoutMetric } from './aggregate';
 import { loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs } from './briefs';
 import { seedOf, sha256 } from './hash';
+import { BriefIndex, simulateDensity } from './density-sim';
 import { buildJudgeBatches, MAX_SUBAGENTS, RUBRIC_MD, RUBRIC_VERSION, type RenderItem } from './judge';
 import { deserialiseLayoutInput, loadCorpus, rebuildCore, renderNamesOf, type Corpus, type CorpusEntry } from './layout-capture';
 import { runDir } from './out-dir';
@@ -16,8 +17,10 @@ import { RENDER_VERSION, renderProposalText } from './render-proposal';
  * The API resolves `@keyif/scene-engine` through its `dist`, so rebuild it first (`pnpm --filter @keyif/scene-engine build`):
  *
  *   pnpm --filter @keyif/api exec tsx test/live/eval/layout-replay.ts <runId> [<runId> ...] [--split hard] [--out <dir>] [--render]
- *     [--gate | --expect-identical]
+ *     [--density] [--gate | --expect-identical]
  *
+ * `--density` (AI-07 E9e) applies the simulated pre-A5 density drop (`density-sim.ts`) to the candidate arm; its instances are
+ * reported on their own line and left out of the placed-drop gate, the lost items and the solver's essentials line.
  * `--gate` (every part, spec 6.2) exits 2 on an empty corpus, a missing capture, a non-deterministic solve, or a candidate arm the
  * pipeline would reject (validator not ok, an unreachable opening, total over the band) where the captured arm was shippable.
  * `--expect-identical` (E9a acceptance) adds: every candidate result byte-identical to its capture. The report names the
@@ -49,7 +52,7 @@ export interface ArmStats {
   search: {
     cost: number; total: number;
     preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
-    noLossRetry?: { kept: 'retry' | 'relaxed' | 'first' | 'skipped'; promoted: number };
+    noLossRetry?: { kept: 'retry' | 'relaxed' | 'first' | 'skipped'; promoted: number; relaxed?: 'rejected' | 'skipped' };
   };
 }
 
@@ -63,8 +66,20 @@ export interface ReplayRow {
   moved: number;
   /** No-loss review: categories of the items the baseline places and the candidate does not (sorted, one per item). */
   lostItems: string[];
-  /** Brief essentials (categories) the baseline places at least once and the candidate not at all. */
+  /** Brief essentials (categories) the baseline places at least once and the candidate not at all (E9e drops left out). */
   lostEssentials: string[];
+  /**
+   * AI-07 E9e (`--density`): the simulated pre-A5 drop (`density-sim.ts`) applied to the candidate arm. `roomFull`: dropped
+   * instance ids that were solver requests; `orphanGuests`: surface guests removed with their dropped host (simulation only);
+   * `roomFullPlaced`: how many of both the baseline arm places; `roomFullEssentials`: essentials the baseline places that the
+   * candidate loses entirely because of the drop. Empty without `--density`.
+   */
+  roomFull: string[];
+  roomFullCategories: string[];
+  orphanGuests: string[];
+  roomFullPlaced: number;
+  roomFullEssentials: string[];
+  densityBefore: number | null;
   baseline: ArmStats;
   candidate: ArmStats;
 }
@@ -80,8 +95,13 @@ export interface ReplaySummary {
   placedDrops: string[];
   /** Inputs losing a brief essential against the baseline arm (`brief|template|repeat cell12: categories`). */
   essentialDrops: string[];
-  /** Inputs whose candidate drops at least one item the baseline places (whatever the count does). */
+  /** Inputs whose candidate drops at least one item the baseline places (whatever the count does; E9e drops left out). */
   itemDrops: number;
+  /** AI-07 E9e (`--density`): inputs with a `ROOM_FULL` drop, the instances dropped, those the baseline placed, and more. */
+  density: {
+    enabled: boolean; cells: string[]; items: number; placedInBaseline: number; orphanGuests: number;
+    categories: Record<string, number>; essentials: string[]; mustHave: number; match: Record<string, number>;
+  };
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
   arms: Record<'baseline' | 'candidate', {
     placed: number; unplaced: Record<string, number>; curtainUnplaced: Record<string, number>;
@@ -113,16 +133,26 @@ function armStats(input: LayoutInput, result: LayoutResult, solveMs: number, ove
   };
 }
 
-/** Categories of the requests `baseline` places and `candidate` does not, and the essentials among them lost entirely. */
+/**
+ * Categories of the requests `baseline` places and `candidate` does not, and the essentials among them lost entirely. Requests in
+ * `excluded` (AI-07 E9e: dropped before the solve) count as placed for both lists; `excludedEssentials` lists the essentials lost
+ * entirely only once they are not.
+ */
 export function lostCategories(
-  input: LayoutInput, baseline: LayoutResult, candidate: LayoutResult, essentials: readonly string[],
-): { lostItems: string[]; lostEssentials: string[] } {
+  input: LayoutInput, baseline: LayoutResult, candidate: LayoutResult, essentials: readonly string[], excluded: ReadonlySet<string> = new Set(),
+): { lostItems: string[]; lostEssentials: string[]; excludedEssentials: string[] } {
   const category = new Map(input.requests.map((r) => [r.itemId, input.products.get(r.productId)?.categorySlug ?? '?']));
   const kept = new Set(candidate.placed.map((i) => i.id));
-  const lostItems = baseline.placed.filter((i) => !kept.has(i.id)).map((i) => category.get(i.id) ?? '?').sort();
+  const lostItems = baseline.placed.filter((i) => !kept.has(i.id) && !excluded.has(i.id)).map((i) => category.get(i.id) ?? '?').sort();
   const placedIn = (r: LayoutResult) => new Set(r.placed.map((i) => category.get(i.id)));
   const before = placedIn(baseline), after = placedIn(candidate);
-  return { lostItems, lostEssentials: [...new Set(essentials)].filter((e) => before.has(e) && !after.has(e)).sort() };
+  const withExcluded = new Set([...after, ...baseline.placed.filter((i) => excluded.has(i.id)).map((i) => category.get(i.id))]);
+  const unique = [...new Set(essentials)];
+  return {
+    lostItems,
+    lostEssentials: unique.filter((e) => before.has(e) && !withExcluded.has(e)).sort(),
+    excludedEssentials: unique.filter((e) => before.has(e) && !after.has(e) && withExcluded.has(e)).sort(),
+  };
 }
 
 /** Brief id -> essentials over the core, hard-probe and hard-suite brief files (ids are disjoint by schema: b, h, c). */
@@ -136,21 +166,26 @@ export function briefEssentials(): Map<string, readonly string[]> {
 
 /** One input: solve twice with the working-tree solver, compare with the capture. */
 export function replayEntry(
-  entry: CorpusEntry, essentials: readonly string[] = [],
+  entry: CorpusEntry, essentials: readonly string[] = [], briefs: BriefIndex | null = null,
 ): { row: ReplayRow; candidate: LayoutResult; input: LayoutInput } {
   const { capture } = entry;
   const input = deserialiseLayoutInput(capture.input);
+  // AI-07 E9e (`--density`): the candidate arm solves the input without the instances the pre-A5 drop removes.
+  const meta = briefs?.metaOf(capture);
+  const simulate = () => (meta ? simulateDensity(capture, deserialiseLayoutInput(capture.input), meta) : null);
+  const sim = simulate();
+  const candInput = sim ? sim.input : input;
   // The faster of two timed solves (review L3): the first one of a process also pays for JIT warm-up.
   let started = performance.now();
-  const candidate = solveLayout(input);
+  const candidate = solveLayout(candInput);
   const first = performance.now() - started;
   started = performance.now();
-  const again = solveLayout(deserialiseLayoutInput(capture.input));
+  const again = solveLayout(simulate()?.input ?? deserialiseLayoutInput(capture.input));
   const ms = Math.min(first, performance.now() - started);
   const p = capture.proposal;
-  const overBand = (arm: LayoutResult): boolean | null => {
+  const overBand = (arm: LayoutResult, armInput: LayoutInput = input): boolean | null => {
     if (!p) return null;
-    const core = rebuildCore(p, input, capture.result, arm);
+    const core = rebuildCore(p, armInput, capture.result, arm);
     return core.band.proposalTotal > core.band.max + 1e-9;
   };
   const text = JSON.stringify(candidate);
@@ -159,12 +194,23 @@ export function replayEntry(
     const b = before.get(i.id);
     return b !== undefined && Math.hypot(i.position.x - b.position.x, i.position.z - b.position.z) > MOVED_M;
   }).length;
+  const excluded = new Set([...(sim?.droppedRequests ?? []), ...(sim?.orphanGuests ?? [])]);
+  const lostOf = () => {
+    const lost = lostCategories(input, capture.result, candidate, essentials, excluded);
+    const baselinePlaced = new Set(capture.result.placed.map((i) => i.id));
+    return {
+      lostItems: lost.lostItems, lostEssentials: lost.lostEssentials, roomFullEssentials: lost.excludedEssentials,
+      roomFull: [...(sim?.droppedRequests ?? [])], roomFullCategories: sim?.categories ?? [], orphanGuests: sim?.orphanGuests ?? [],
+      roomFullPlaced: [...excluded].filter((id) => baselinePlaced.has(id)).length, densityBefore: sim ? sim.drop.before : null,
+    };
+  };
   return {
     row: {
       runId: entry.runId, cellKey: capture.cellKey, briefId: capture.briefId, templateKey: capture.templateKey, repeat: capture.repeat, split: capture.split,
       identical: text === JSON.stringify(capture.result), deterministic: text === JSON.stringify(again), moved,
-      ...lostCategories(input, capture.result, candidate, essentials),
-      baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result)), candidate: armStats(input, candidate, ms, overBand(candidate)),
+      ...lostOf(),
+      baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result)),
+      candidate: armStats(candInput, candidate, ms, overBand(candidate, candInput)),
     },
     candidate, input,
   };
@@ -186,12 +232,13 @@ export function solverBuild(): SolverBuild {
 
 /** Inputs losing `PLACED_DROP_GATE` or more placed items against the baseline arm, labelled `brief|template|repeat cell12`. */
 export function placedDrops(rows: readonly ReplayRow[]): string[] {
+  // AI-07 E9e: instances the pre-A5 drop removed are reported separately (spec 6.2), not counted as solver losses.
   return rows
-    .filter((r) => r.baseline.placed - r.candidate.placed >= PLACED_DROP_GATE)
+    .filter((r) => r.baseline.placed - (r.roomFullPlaced ?? 0) - r.candidate.placed >= PLACED_DROP_GATE)
     .map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)} (${r.baseline.placed} -> ${r.candidate.placed})`);
 }
 
-export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: SolverBuild = solverBuild()): ReplaySummary {
+export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: SolverBuild = solverBuild(), density = false): ReplaySummary {
   const arm = (side: 'baseline' | 'candidate') => {
     const s = rows.map((r) => r[side]);
     const ms = s.map((x) => x.solveMs);
@@ -227,6 +274,17 @@ export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: So
       .filter((r) => r.lostEssentials.length)
       .map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)}: ${r.lostEssentials.join(', ')}`),
     itemDrops: rows.filter((r) => r.lostItems.length).length,
+    density: {
+      enabled: density,
+      cells: rows.filter((r) => r.roomFull?.length).map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)} (${r.densityBefore === null ? '-' : r.densityBefore.toFixed(3)}: ${r.roomFullCategories.join(', ')})`),
+      items: rows.reduce((n, r) => n + (r.roomFull?.length ?? 0), 0),
+      placedInBaseline: rows.reduce((n, r) => n + (r.roomFullPlaced ?? 0), 0),
+      orphanGuests: rows.reduce((n, r) => n + (r.orphanGuests?.length ?? 0), 0),
+      categories: histogram(rows.flatMap((r) => r.roomFullCategories ?? [])),
+      essentials: rows.filter((r) => r.roomFullEssentials?.length).map((r) => `${r.briefId}|${r.templateKey}|${r.repeat}: ${r.roomFullEssentials.join(', ')}`),
+      mustHave: 0,
+      match: {},
+    },
     metrics, arms: { baseline: arm('baseline'), candidate: arm('candidate') }, rows: [...rows],
   };
 }
@@ -244,6 +302,11 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push(`inputs losing >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.length}${s.placedDrops.length ? ` (${s.placedDrops.join('; ')})` : ''}`);
   out.push(`inputs losing a brief essential against the baseline: ${s.essentialDrops.length}${s.essentialDrops.length ? ` (${s.essentialDrops.join('; ')})` : ''}`);
   out.push(`inputs dropping at least one item the baseline places: ${s.itemDrops}`);
+  if (s.density.enabled) {
+    const d = s.density;
+    out.push(`E9e density drop (simulated before A5): ${d.cells.length} inputs, ${d.items} instances (${d.placedInBaseline} placed by the baseline, surface guests removed with a host ${d.orphanGuests}), must-have dropped ${d.mustHave}; categories ${hist(d.categories)}; essentials lost by the drop: ${d.essentials.length}${d.essentials.length ? ` (${d.essentials.join('; ')})` : ''}; brief match ${hist(d.match)}`);
+    if (d.cells.length) out.push(`E9e inputs: ${d.cells.join('; ')}`);
+  }
   out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`, '');
   out.push('## Metrics (baseline = captured solve, candidate = working tree)', '');
   out.push(table(['metric', 'n base', 'baseline', 'n cand', 'candidate', 'pairs', 'paired delta'], LAYOUT_METRICS.map((m) => {
@@ -266,10 +329,11 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
       : [],
     // AI-07 E9 no-loss retry: inputs solved again with the unplaced items first, and how many kept the retry.
     ...(['baseline', 'candidate'] as const).some((arm) => s.rows.some((r) => r[arm].search.noLossRetry))
-      ? [['no-loss retry (promoted kept / relaxed kept / skipped)', ...(['baseline', 'candidate'] as const).map((arm) => {
+      ? [['no-loss retry (promoted kept / relaxed kept / skipped; relaxed rejected / relaxed skipped)', ...(['baseline', 'candidate'] as const).map((arm) => {
           const runs = s.rows.flatMap((r) => (r[arm].search.noLossRetry ? [r[arm].search.noLossRetry!] : []));
           const n = (kept: string) => runs.filter((x) => x.kept === kept).length;
-          return `${runs.length} (${n('retry')} / ${n('relaxed')} / ${n('skipped')})`;
+          const relaxed = (v: string) => runs.filter((x) => x.relaxed === v).length;
+          return `${runs.length} (${n('retry')} / ${n('relaxed')} / ${n('skipped')}; ${relaxed('rejected')} / ${relaxed('skipped')})`;
         })]]
       : [],
   ]), '');
@@ -324,6 +388,8 @@ export function writeReplayJudge(
 
 export interface ReplayOptions {
   split?: string; out?: string; render?: boolean;
+  /** AI-07 E9e: apply the simulated pre-A5 density drop to the candidate arm (`density-sim.ts`). */
+  density?: boolean;
   /** Brief id -> essentials (default: the eval brief files). */
   essentials?: ReadonlyMap<string, readonly string[]>;
 }
@@ -345,8 +411,17 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
   const corpus = loadCorpus(runIds.map((runId) => ({ runId, dir: runDir(runId, env) })));
   const entries = corpus.entries.filter((e) => !options.split || e.capture.split === options.split);
   const essentials = options.essentials ?? briefEssentials();
-  const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? []) }));
-  const summary = summarise(corpus, solved.map((s) => s.row));
+  const briefs = options.density ? new BriefIndex() : null;
+  const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? [], briefs) }));
+  const summary = summarise(corpus, solved.map((s) => s.row), solverBuild(), !!options.density);
+  if (briefs) {
+    const metas = entries.map((e) => briefs.metaOf(e.capture));
+    summary.density.match = histogram(metas.map((m) => m.match));
+    summary.density.mustHave = entries.reduce((n, e, i) => {
+      const sim = simulateDensity(e.capture, deserialiseLayoutInput(e.capture.input), metas[i]!);
+      return n + sim.mustHaveDropped;
+    }, 0);
+  }
   if (options.out) {
     mkdirSync(options.out, { recursive: true });
     writeFileSync(join(options.out, 'report.md'), renderReplayReport(summary, runIds));
@@ -364,10 +439,10 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   const runIds = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? ''));
   const out = value('--out');
   if (runIds.length === 0 || (flag('--render') && !out)) {
-    process.stderr.write('usage: layout-replay <runId> [<runId> ...] [--split <split>] [--out <dir>] [--render] [--gate | --expect-identical]\n');
+    process.stderr.write('usage: layout-replay <runId> [<runId> ...] [--split <split>] [--out <dir>] [--render] [--density] [--gate | --expect-identical]\n');
     process.exit(1);
   }
-  const summary = replayRuns(runIds, { split: value('--split'), out: out ? resolve(out) : undefined, render: flag('--render') });
+  const summary = replayRuns(runIds, { split: value('--split'), out: out ? resolve(out) : undefined, render: flag('--render'), density: flag('--density') });
   process.stdout.write(renderReplayReport(summary, runIds));
   if (flag('--gate') || flag('--expect-identical')) {
     const failures = gateFailures(summary, { identical: flag('--expect-identical') });

@@ -180,6 +180,8 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     // One item fewer is reported in the counts only; two or more is a gate failure naming the input.
     expect(placedDrops(withPlaced(1))).toEqual([]);
     expect(placedDrops(withPlaced(-3))).toEqual([]);
+    // AI-07 E9e: instances the density drop removed (and the baseline placed) are not solver losses.
+    expect(placedDrops(withPlaced(3).map((r) => (r.cellKey === row.cellKey ? { ...r, roomFullPlaced: 2 } : r)))).toEqual([]);
     const drops = placedDrops(withPlaced(PLACED_DROP_GATE));
     expect(drops).toEqual([`b01|${row.templateKey}|${row.repeat} ${row.cellKey.slice(0, 12)} (${row.baseline.placed} -> ${row.baseline.placed - 2})`]);
     expect(gateFailures({ ...summary, placedDrops: drops }, { identical: false })).toEqual([
@@ -207,8 +209,13 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     expect(lostCategories(input, base, fewer, [essential, 'not-requested'])).toEqual({
       lostItems: [essential],
       lostEssentials: stillThere ? [] : [essential],
+      excludedEssentials: [],
     });
-    expect(lostCategories(input, base, base, [essential])).toEqual({ lostItems: [], lostEssentials: [] });
+    expect(lostCategories(input, base, base, [essential])).toEqual({ lostItems: [], lostEssentials: [], excludedEssentials: [] });
+    // AI-07 E9e: an item the pre-A5 drop removed is no solver loss; an essential lost only through it is listed apart.
+    expect(lostCategories(input, base, fewer, [essential], new Set([gone.id]))).toEqual({
+      lostItems: [], lostEssentials: [], excludedEssentials: stillThere ? [] : [essential],
+    });
     // Through the replay: the injected essentials map, the summary lines and the report.
     const summary = replayRuns(['run-a'], { essentials: new Map([['b01', [essential]]]) }, { AI_EVAL_OUT: root });
     expect(summary.essentialDrops).toEqual([]);
