@@ -275,6 +275,11 @@ değiştir" between the storeys. The data below was read from the dev database (
   1.94 m plus DOOR 0.79 m. The glazed porch has 4 doors and 1 window.
 - **Objects:** the storey 2 salon has 34 captured objects; the other rooms have 3–6.
 - **Space placement:** rotations are consistent in multiples of 90° (−1.29 / 0.29 rad).
+- **Owner notes:**
+  - No heating during the run. Battery went from about 60 % to 53 %.
+  - The "Ev taraması" review showed "Kaydediliyor…", then "Kaydedildi", plus the opening counts.
+  - There is no way back to that review after leaving it, so E3 is retested with a new 3–4 room home. The home page
+    is P3-2e.
 
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
