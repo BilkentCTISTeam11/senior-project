@@ -3,7 +3,7 @@ import type { CompactCandidate } from '../../candidate-query.types';
 import { DEFAULT_STYLE_VOCABULARY } from '../vocabulary';
 import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief } from './brief';
 import {
-  checkRelationAliases, relationsMessage, relationsParserTolerant, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
+  a5MinUsableShare, checkRelationAliases, usableRelations, RelationsUnusableError, relationsMessage, relationsParserTolerant, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
   type TolerantSets,
 } from './relations';
 import { candidateRow, selectionMessage, selectionParser, selectionPrefix, selectionProvider } from './selection';
@@ -350,6 +350,65 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     expect(relationsProvider.unionParams).toBe(1);
     expect(relationsProvider.optionalParams).toBe(10);
     expect(repairProvider.optionalParams).toBe(10);
+  });
+});
+
+describe('relations: small sets and unusable codes (AI-07 E10c)', () => {
+  const one: TolerantSets = {
+    items: new Set(['a1']), refs: new Set(['a1', 'e1']), openings: new Set(), zones: new Set(), wallCount: 4,
+    anchors: new Map([['a1', ['CEILING']]]), curtains: new Set(),
+  };
+  const small = relationsParserTolerant(one, { minUsableShare: a5MinUsableShare(one.items.size), max: 64 });
+  const thrown = (run: () => unknown): RelationsUnusableError => {
+    try { run(); } catch (error) { if (error instanceof RelationsUnusableError) return error; throw error; }
+    throw new Error('expected a throw');
+  };
+
+  it('the share is 0 for one or two items and 0.5 from three', () => {
+    expect([0, 1, 2, 3, 6].map(a5MinUsableShare)).toEqual([0, 0, 0, 0.5, 0.5]);
+  });
+
+  it('one item: a stripped reference, a self reference, a forgotten item and an unknown item all parse (c04)', () => {
+    expect(small({ relations: [{ item: 'a1', above: 'a2' }] })).toMatchObject({
+      relations: [{ item: 'a1' }], trimmed: [{ item: 'a1', fields: ['above'], code: 'UNKNOWN_REF' }],
+    });
+    expect(small({ relations: [{ item: 'a1', above: 'a1' }] })).toMatchObject({
+      relations: [{ item: 'a1' }], trimmed: [{ item: 'a1', fields: ['above'], code: 'SELF_REF' }],
+    });
+    expect(small({ relations: [] })).toMatchObject({ relations: [], forgotten: ['a1'] });
+    expect(small({ relations: [{ item: 'a9' }] })).toMatchObject({ relations: [], dropped: [{ item: null, code: 'UNKNOWN_ITEM' }], forgotten: ['a1'] });
+    // The same answers fail the old 50 % floor, with the codes of what was discarded.
+    const strict = relationsParserTolerant(one, { minUsableShare: 0.5, max: 64 });
+    expect(thrown(() => strict({ relations: [{ item: 'a1', above: 'a2' }] })).codes).toEqual(['trim:above:UNKNOWN_REF']);
+    expect(thrown(() => strict({ relations: [{ item: 'a9' }] })).codes).toEqual(['drop:UNKNOWN_ITEM', 'forgotten']);
+  });
+
+  it('usableRelations counts kept model fields plus deliberate bare relations, not stripped ones', () => {
+    const two: TolerantSets = { ...one, items: new Set(['a1', 'a2']), refs: new Set(['a1', 'a2']), anchors: new Map([['a1', ['CEILING']], ['a2', ['FLOOR']]]) };
+    const parse = relationsParserTolerant(two, { minUsableShare: 0, max: 64 });
+    expect(usableRelations(parse({ relations: [{ item: 'a1', above: 'a9' }, { item: 'a2', against: { wallIndex: 1 } }] }))).toBe(1);
+    expect(usableRelations(parse({ relations: [{ item: 'a1' }, { item: 'a2', facing: 'e9' }] }))).toBe(1);
+    expect(usableRelations(parse({ relations: [{ item: 'a1', above: 'a1' }] }))).toBe(0);
+  });
+
+  it('a malformed container still throws for a small set', () => {
+    expect(() => small({ relation: [] })).toThrow();
+    expect(() => small(null)).toThrow();
+  });
+
+  it('three items with two stripped still throw RelationsUnusableError with sorted, value-free codes', () => {
+    const three: TolerantSets = { ...one, items: new Set(['a1', 'a2', 'a3']), refs: new Set(['a1', 'a2', 'a3']),
+      anchors: new Map([['a1', ['FLOOR']], ['a2', ['FLOOR']], ['a3', ['FLOOR']]]) };
+    const parse = relationsParserTolerant(three, { minUsableShare: a5MinUsableShare(three.items.size), max: 64 });
+    const error = thrown(() => parse({ relations: [
+      { item: 'a1', facing: 'e7' }, { item: 'a2', above: 'a2', against: { wallIndex: 9 }, kafa_ŞEKER: 'a1' }, { item: 'a2', against: { wallIndex: 0 } },
+    ] }));
+    expect(error.message).toBe('relations unusable');
+    // trim:* first (each group sorted), then drop:*, then forgotten: the cap in parseFailureIssues keeps the trims.
+    expect(error.codes).toEqual([
+      'trim:?:SHAPE', 'trim:above:ANCHOR_MISMATCH', 'trim:against:UNKNOWN_WALL', 'trim:facing:UNKNOWN_REF', 'drop:DUPLICATE', 'forgotten',
+    ]);
+    expect(JSON.stringify(error.codes)).not.toMatch(/a[0-9]|e7|ŞEKER|kafa/);
   });
 });
 

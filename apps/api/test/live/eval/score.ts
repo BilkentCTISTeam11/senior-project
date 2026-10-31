@@ -207,7 +207,8 @@ export interface LedgerStats {
   tokenCostUsd: number;
   calls: number;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  stageCosts: { feature: string; outcome: string; costUsd: number; durationMs: number }[];
+  /** `issues`: the value-free parse diagnostics of an `invalid_output` call (AI-07 E10c), absent otherwise. */
+  stageCosts: { feature: string; outcome: string; costUsd: number; durationMs: number; issues?: readonly string[] }[];
 }
 
 /** `tokenCostUsd` = (input + cacheRead + cacheWrite) x input rate + output x output rate: cache-neutral, used by the cost rule. */
@@ -224,7 +225,10 @@ export function ledgerStats(ledger: AiOperationUsage, model: string): LedgerStat
     tokenCostUsd: Number(tokenMicro) / 1_000_000,
     calls: ledger.calls,
     tokens: { input: ledger.inputTokens, output: ledger.outputTokens, cacheRead: ledger.cacheReadTokens, cacheWrite: ledger.cacheWriteTokens },
-    stageCosts: ledger.rows.map((r) => ({ feature: r.feature, outcome: r.outcome, costUsd: Number(r.costMicroUsd ?? 0n) / 1_000_000, durationMs: r.durationMs })),
+    stageCosts: ledger.rows.map((r) => ({
+      feature: r.feature, outcome: r.outcome, costUsd: Number(r.costMicroUsd ?? 0n) / 1_000_000, durationMs: r.durationMs,
+      ...(r.issues && r.issues.length > 0 ? { issues: [...r.issues] } : {}),
+    })),
   };
 }
 
@@ -250,7 +254,7 @@ export function cellRelations(stats: RelationStatsView | null, stageCosts: Ledge
   const rowsPerFeature = histogram(stageCosts.map((r) => r.feature));
   return {
     a5Items: stats?.a5Items ?? 0, dropped: stats?.dropped ?? 0, trimmed: stats?.trimmed ?? 0, forgotten: stats?.forgotten ?? 0, nullItemDrops: stats?.nullItemDrops ?? 0,
-    bare: stats?.bare ?? 0,
+    bare: stats?.bare ?? 0, belowFloor: stats?.belowFloor ?? 0,
     truncated: stageCosts.some((r) => r.feature === 'relations' && r.outcome === 'truncated'),
     retried: Object.values(rowsPerFeature).some((n) => n >= 2),
   };

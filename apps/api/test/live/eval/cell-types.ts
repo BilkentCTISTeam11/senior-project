@@ -13,6 +13,8 @@ export type EvalMode = 'candidates' | 'propose';
  */
 export interface CellRelations {
   a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number; truncated: boolean; retried: boolean;
+  /** AI-07 E10c: 1 when only the small-set rule accepted the answer (below the old 50 % floor); absent in older cells. */
+  belowFloor?: number;
 }
 
 /**
@@ -66,7 +68,8 @@ export interface CellResult {
   tokenCostUsd: number;
   calls: number;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  stageCosts: { feature: string; outcome: string; costUsd: number; durationMs: number }[];
+  /** `issues` since AI-07 E10c: value-free parse diagnostics of an `invalid_output` call. */
+  stageCosts: { feature: string; outcome: string; costUsd: number; durationMs: number; issues?: readonly string[] }[];
   latencyMs: number;
   downgrades: number;
   repairUsed: boolean;

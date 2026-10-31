@@ -215,6 +215,18 @@ describe('expectations, failures and histograms', () => {
     expect(s.tokenCostUsd).toBeCloseTo(0.00095, 9);
     expect(ledgerStats(usage, 'unknown-model').tokenCostUsd).toBe(0);
   });
+
+  it('AI-07 E10c: stageCosts carry the value-free issues of an invalid output, and only when there are some', () => {
+    const row = { feature: 'relations', outcome: 'invalid_output', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 2_000n, durationMs: 5 };
+    const usage = {
+      rows: [{ ...row, issues: ['$:message:relations unusable', '$:relations:trim:above:UNKNOWN_REF'] }, { ...row, issues: [] }, { ...row, outcome: 'success' }],
+      calls: 3, inputTokens: 3, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 6_000n, durationMs: 15,
+    };
+    const s = ledgerStats(usage, 'claude-haiku-5-5');
+    expect(s.stageCosts[0]).toEqual({ feature: 'relations', outcome: 'invalid_output', costUsd: 0.002, durationMs: 5, issues: ['$:message:relations unusable', '$:relations:trim:above:UNKNOWN_REF'] });
+    expect(s.stageCosts[1]).not.toHaveProperty('issues');
+    expect(s.stageCosts[2]).not.toHaveProperty('issues');
+  });
 });
 
 describe('AI-07 E6a cell fields', () => {
@@ -241,10 +253,10 @@ describe('AI-07 E6a cell fields', () => {
 
   it('relations: the observed counts plus a truncated relations row and a feature with two rows', () => {
     const rows = (list: [string, string][]) => list.map(([feature, outcome]) => ({ feature, outcome, costUsd: 0, durationMs: 0 }));
-    const stats = { a5Items: 10, dropped: 1, trimmed: 2, forgotten: 1, nullItemDrops: 1, bare: 2 };
+    const stats = { a5Items: 10, dropped: 1, trimmed: 2, forgotten: 1, nullItemDrops: 1, bare: 2, belowFloor: 1 };
     expect(cellRelations(stats, rows([['brief', 'success'], ['selection', 'success'], ['relations', 'truncated'], ['relations', 'success']])))
       .toEqual({ ...stats, truncated: true, retried: true });
     expect(cellRelations(null, rows([['brief', 'success'], ['selection', 'success']])))
-      .toEqual({ a5Items: 0, dropped: 0, trimmed: 0, forgotten: 0, nullItemDrops: 0, bare: 0, truncated: false, retried: false });
+      .toEqual({ a5Items: 0, dropped: 0, trimmed: 0, forgotten: 0, nullItemDrops: 0, bare: 0, belowFloor: 0, truncated: false, retried: false });
   });
 });

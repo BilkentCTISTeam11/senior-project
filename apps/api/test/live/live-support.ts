@@ -34,6 +34,7 @@ export class RecordingUsage {
     const rows = this.rows.filter((r) => r.operationId === operationId).map((r) => ({
       feature: r.feature, outcome: r.outcome, inputTokens: r.usage?.inputTokens ?? null, outputTokens: r.usage?.outputTokens ?? null,
       cacheReadTokens: r.usage?.cacheReadTokens ?? null, cacheWriteTokens: r.usage?.cacheWriteTokens ?? null, costMicroUsd: r.costMicroUsd, durationMs: r.durationMs,
+      ...(r.issues && r.issues.length > 0 ? { issues: r.issues } : {}),
     }));
     const sum = (pick: (r: (typeof rows)[number]) => number | null) => rows.reduce((n, r) => n + (pick(r) ?? 0), 0);
     return {

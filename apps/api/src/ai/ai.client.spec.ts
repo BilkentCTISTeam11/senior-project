@@ -109,6 +109,7 @@ describe('AiClient SDK boundary', () => {
     const parse = vi.fn();
     await expect(client.generate({ ...request(), parse })).rejects.toMatchObject({ code });
     expect(parse).not.toHaveBeenCalled(); expect(record.mock.calls[0]![0].outcome).toBe(outcome);
+    expect(record.mock.calls[0]![0].issues).toEqual(outcome === 'invalid_output' ? ['$:stop_reason'] : undefined);
   });
   it.each(['not-json', '{"value":"wrong"}'])('rejects invalid final output %s', async (text) => {
     const response = await mock.create(); mock.create.mockClear();
@@ -126,6 +127,8 @@ describe('AiClient SDK boundary', () => {
     const error = await client.generate({ ...request(), userId: 'u1' }).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: 'AI_INVALID_OUTPUT' });
     expect([...(error as { issues: string[] }).issues].sort()).toEqual([...issues].sort());
+    // AI-07 E10c: the same value-free list reaches the usage record (the eval ledger); AiUsageService never stores it.
+    expect([...(record.mock.calls[0]![0].issues ?? [])].sort()).toEqual([...issues].sort());
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0]![0]).toEqual({ code: 'AI_INVALID_OUTPUT', feature: 'brief', operationId: 'operation-1', issues: expect.any(Array) });
     const logged = JSON.stringify(warn.mock.calls);

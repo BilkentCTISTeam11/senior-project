@@ -26,8 +26,8 @@ import { promptText, safeNote, unmetOf } from './sanitize';
 import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
 import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
-  relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
-  type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets,
+  a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
+  type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets, usableRelations,
 } from './stages/relations';
 import {
   selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
@@ -44,7 +44,11 @@ export const inlineLayoutRunner: LayoutRunner = { run: async (input) => solveLay
 type EditorRow = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
 
 /** What A5 did with the model's relations, as counts (AI-07 E6b); `a5Items` counts only the items sent to A5. */
-export interface RelationStats { a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number }
+export interface RelationStats {
+  a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number;
+  /** 1 when the accepted answer had fewer usable relations than the 50 % floor, i.e. only the small-set rule kept it (AI-07 E10c). */
+  belowFloor: number;
+}
 
 export interface PipelinePorts extends StagePorts {
   candidates: { candidatesFor(slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> };
@@ -797,8 +801,14 @@ export class ProposalPipeline {
     // AI-07 E6b: one bad relation costs that relation (or a field of it); only a mostly unusable answer uses the retry budget.
     const aliasOfRequest = new Map(instances.map((i) => [i.requestId, i.alias]));
     const build = (rels: readonly RelationAlias[]) => this.translate(rels, instances, map, code.relations);
-    const a5Parser = relationsParserTolerant(sets, { minUsableShare: 0.5, max: 64 });
-    const parse = (json: unknown): RelationsParse => conformRelations(a5Parser(json), build, aliasOfRequest);
+    // AI-07 E10c: one or two items accept whatever survives (a5MinUsableShare); a missing item is defaulted to bare by `translate`.
+    const a5Parser = relationsParserTolerant(sets, { minUsableShare: a5MinUsableShare(sets.items.size), max: 64 });
+    let usable = 0; // of the last parse the runner accepted (the parser's own count, before `conformRelations`)
+    const parse = (json: unknown): RelationsParse => {
+      const raw = a5Parser(json);
+      usable = usableRelations(raw);
+      return conformRelations(raw, build, aliasOfRequest);
+    };
     // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
     const a5: RelationsParse = a5Instances.length === 0
       ? { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 }
@@ -816,7 +826,7 @@ export class ProposalPipeline {
     try {
       this.ports.observe?.relations?.({
         a5Items: a5Instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
-        nullItemDrops: a5.nullItemDrops, bare: a5.bare,
+        nullItemDrops: a5.nullItemDrops, bare: a5.bare, belowFloor: a5Instances.length > 0 && usable < Math.ceil(a5Instances.length * 0.5) ? 1 : 0,
       });
     } catch { /* an observer never fails a proposal */ }
 

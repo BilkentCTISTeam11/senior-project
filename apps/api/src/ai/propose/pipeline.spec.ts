@@ -1,7 +1,7 @@
 import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
-import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutResult } from '@keyif/scene-engine';
+import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
@@ -826,7 +826,7 @@ describe('retry, failure and time policy', () => {
     const sofaId = out.slots.find((x) => x.category === 'kanepe')!.itemIds[0]!;
     expect(out.warnings.find((w) => w.code === 'RELATION_TRIMMED')).toEqual({ code: 'RELATION_TRIMMED', itemIds: [sofaId] });
     expect(out.warnings.some((w) => w.code === 'RELATION_DROPPED')).toBe(false); // an unknown item has no request id
-    expect(r.stats).toEqual([{ a5Items: out.aiItemIds.length + out.unplaced.filter((u) => u.itemId).length, dropped: 1, trimmed: 1, forgotten: 0, nullItemDrops: 1, bare: 0 }]);
+    expect(r.stats).toEqual([{ a5Items: out.aiItemIds.length + out.unplaced.filter((u) => u.itemId).length, dropped: 1, trimmed: 1, forgotten: 0, nullItemDrops: 1, bare: 0, belowFloor: 0 }]);
     expect(ProposalResponseSchema.omit({ proposalId: true, replayed: true, usage: true, allowance: true }).safeParse(out).success).toBe(true);
   });
 
@@ -862,15 +862,41 @@ describe('retry, failure and time policy', () => {
     expect(out.summary.style).toEqual(['modern', 'klasik', 'minimalist']);
   });
 
-  it('AI-07 E6b: a majority-unusable answer uses the one retry; a second one is RETRIES_EXHAUSTED (unchanged policy)', async () => {
+  it('AI-07 E6b: a majority-unusable answer for three or more items uses the one retry; a second one is RETRIES_EXHAUSTED', async () => {
     const unusable: Responder = (req) => {
       const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
       return { relations: trusted.items.map((i) => ({ item: i.alias, facing: 'e9' })) }; // every operator an unknown reference
     };
-    const r = rig({ ...happy(), relations: unusable });
-    await expect(r.pipeline.run(r.input())).rejects.toMatchObject({ reason: 'RETRIES_EXHAUSTED' });
+    const three = briefOut({ slots: [{ category: 'sehpa', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true }, { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true }] });
+    const r = rig({ brief: () => three, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: unusable });
+    await expect(r.pipeline.run(r.input({ priceBand: { min: 0, max: 150_000 } }))).rejects.toMatchObject({ reason: 'RETRIES_EXHAUSTED' });
     expect(r.ai.calls.filter((c) => c.feature === 'relations')).toHaveLength(2);
     expect(r.stats).toEqual([]);
+  });
+
+  it('AI-07 E10c: with one or two items the same answer is accepted on the first call; the stripped items are placed bare', async () => {
+    const unusable: Responder = (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+      expect(trusted.items.length).toBeLessThanOrEqual(2);
+      return { relations: trusted.items.map((i) => ({ item: i.alias, facing: 'e9' })) };
+    };
+    const r = rig({ ...happy(), relations: unusable });
+    const inputs: LayoutInput[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
+      layout: { run: async (input) => { inputs.push(input); return inlineLayoutRunner.run(input); } }, observe: { relations: (st) => r.stats.push(st) },
+    });
+    const out = await pipeline.run(r.input());
+    expect(r.ai.calls.filter((c) => c.feature === 'relations')).toHaveLength(1);
+    const stripped = out.warnings.find((w) => w.code === 'RELATION_TRIMMED')?.itemIds ?? [];
+    expect(stripped).toHaveLength(r.stats[0]!.a5Items);
+    // Each stripped item reaches the solver as a bare `{ item }` and is placed.
+    for (const id of stripped) {
+      expect((inputs[0]!.relations as { items: { item: string }[] }).items.find((i) => i.item === id)).toEqual({ item: id });
+      expect(out.aiItemIds).toContain(id);
+    }
+    expect(r.stats[0]!.belowFloor).toBe(1); // only the small-set rule accepted it
+    expect(SceneDocumentSchema.safeParse(out.scene).success).toBe(true);
   });
 
   it('AI-07 E6b: a ceiling fixture given onWindow is placed on the ceiling, not hung on the window or dropped as ANCHOR_NOT_ALLOWED', async () => {
@@ -1198,7 +1224,7 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection']);
     expect(itemsOf(out, 'perde')).toHaveLength(1);
     expect(itemsOf(out, 'spot')).toHaveLength(2);
-    expect(r.stats).toEqual([{ a5Items: 0, dropped: 0, trimmed: 0, forgotten: 0, nullItemDrops: 0, bare: 0 }]);
+    expect(r.stats).toEqual([{ a5Items: 0, dropped: 0, trimmed: 0, forgotten: 0, nullItemDrops: 0, bare: 0, belowFloor: 0 }]);
   });
 
   it('an unplaceable spot does not trigger the repair call', async () => {

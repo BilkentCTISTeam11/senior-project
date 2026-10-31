@@ -16,6 +16,14 @@ describe('AiUsageService', () => {
     await service.record({ ...call, usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 100, cacheWriteTokens: 0 }, outcome: 'success' });
     expect(create.mock.calls[1]![0].data.costMicroUsd).toBe(3n);
   });
+  it('AI-07 E10c: never persists the parse issues of an invalid output (no column, eval ledger only)', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'call1' });
+    const service = new AiUsageService({ aiCall: { create } } as unknown as PrismaService);
+    await service.record({ ...call, outcome: 'invalid_output', issues: ['$:message:relations unusable', '$:relations:forgotten'] });
+    const arg = create.mock.calls[0]![0];
+    expect(arg.data).not.toHaveProperty('issues');
+    expect(JSON.stringify(arg, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v))).not.toContain('relations');
+  });
   it('S1: books the estimate of an aborted call as its cost, and a measured usage always wins over it', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'call1' });
     const service = new AiUsageService({ aiCall: { create } } as unknown as PrismaService);

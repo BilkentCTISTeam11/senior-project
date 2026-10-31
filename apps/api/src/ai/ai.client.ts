@@ -190,6 +190,7 @@ export class AiClient {
     const callId = await this.usage.record({
       operationId: input.operationId, userId: input.userId, vendorId: input.vendorId,
       feature: input.feature, model, usage: knownUsage, stopReason: response.stop_reason, outcome, durationMs,
+      ...(failure instanceof AiInvalidOutputError ? { issues: failure.issues } : {}),
     });
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');

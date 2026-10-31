@@ -59,8 +59,9 @@ export function checkRelationAliases(r: RelationAlias, sets: RelationAliasSets):
 }
 
 /** Why a relation, or one field of it, was discarded by the tolerant parser (AI-07 E6b). */
-export type DropCode = 'SHAPE' | 'UNKNOWN_ITEM' | 'DUPLICATE' | 'UNKNOWN_REF' | 'UNKNOWN_WALL' | 'UNKNOWN_ZONE' | 'UNKNOWN_OPENING'
-  | 'CONFLICT' | 'SELF_REF' | 'ANCHOR_MISMATCH' | 'OVER_LIMIT';
+export const DROP_CODES = ['SHAPE', 'UNKNOWN_ITEM', 'DUPLICATE', 'UNKNOWN_REF', 'UNKNOWN_WALL', 'UNKNOWN_ZONE', 'UNKNOWN_OPENING',
+  'CONFLICT', 'SELF_REF', 'ANCHOR_MISMATCH', 'OVER_LIMIT'] as const;
+export type DropCode = (typeof DROP_CODES)[number];
 
 export interface RelationsParse {
   /** At most one per `a` alias, with only server-supplied references; the translated set passes the AI-03 refinements. */
@@ -85,7 +86,47 @@ export interface TolerantSets extends RelationAliasSets {
 }
 
 type Draft = Record<string, unknown> & { item: string };
-const RELATION_KEYS = Object.keys(RelationA5.shape).filter((k) => k !== 'item') as (keyof RelationAlias & string)[];
+export const RELATION_KEYS = Object.keys(RelationA5.shape).filter((k) => k !== 'item') as (keyof RelationAlias & string)[];
+
+/**
+ * The tolerant parser's "too little left" failure (AI-07 E10c). The message stays `'relations unusable'` (a fixed parser message);
+ * `codes` says what the parser discarded, from a closed vocabulary only: `trim:<field>:<DropCode>` (a field outside
+ * `RELATION_KEYS`, i.e. a key the model invented, reads as `?`), `drop:<DropCode>` and `forgotten`. De-duplicated, each group
+ * sorted, `trim:*` first: they are the most diagnostic, and `parseFailureIssues` caps the list, so its `+N` tail drops
+ * `drop:*`/`forgotten` before any trim. Never an alias, a value or model text, so `parseFailureIssues` may log it.
+ */
+export class RelationsUnusableError extends Error {
+  readonly codes: readonly string[];
+  constructor(parsed: Pick<RelationsParse, 'dropped' | 'trimmed' | 'forgotten'>) {
+    super('relations unusable');
+    this.name = 'RelationsUnusableError';
+    const keys = new Set<string>(RELATION_KEYS);
+    const sorted = (codes: string[]) => [...new Set(codes)].sort();
+    this.codes = [
+      ...sorted(parsed.trimmed.flatMap((t) => t.fields.map((f) => `trim:${keys.has(f) ? f : '?'}:${t.code}`))),
+      ...sorted(parsed.dropped.map((d) => `drop:${d.code}`)),
+      ...(parsed.forgotten.length > 0 ? ['forgotten'] : []),
+    ];
+  }
+}
+
+/**
+ * The usability share of the A5 relations answer (AI-07 E10c). With one or two items to place a single stripped relation already
+ * fails the 50 % floor and the retry only repeats it (c04), so small sets accept whatever survives (as the repair parser does):
+ * a bare or missing item is placed by the server's default. Only a malformed container still throws.
+ */
+export function a5MinUsableShare(itemCount: number): number {
+  return itemCount <= 2 ? 0 : 0.5;
+}
+
+/**
+ * The usability count of a returned parse, as the parser's step 7 counts it: relations that kept a model field, plus the ones the
+ * model sent bare on purpose (`bare`; a relation stripped to `{ item }` is neither). Lets the pipeline report an answer that only
+ * the small-set rule accepted (AI-07 E10c `belowFloor`).
+ */
+export function usableRelations(parsed: Pick<RelationsParse, 'relations' | 'bare'>): number {
+  return parsed.relations.filter((r) => Object.keys(r).length > 1).length + parsed.bare;
+}
 /** One positional operator per relation (AI-03); on a conflict the first of this order is kept. */
 const POSITIONAL = ['onWindow', 'above', 'onSurface', 'under', 'beside'] as const;
 const Container = z.object({ relations: z.array(z.unknown()) }).strict();
@@ -188,9 +229,9 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
     // 7. Usability: a relation that lost every model field only counts when the model sent it bare on purpose. Items the model did
     // not name count against the share too (they carry no model intent), so an answer naming 2 of 6 items uses the retry.
     const usable = kept.filter((k) => Object.keys(k.draft).length > 1 || !k.sentContent).length;
-    if (sets.items.size > 0 && usable < Math.ceil(sets.items.size * opts.minUsableShare)) throw new Error('relations unusable');
-    out.relations = kept.map((k) => k.draft as RelationAlias);
     out.forgotten = [...sets.items].filter((a) => !named.has(a));
+    if (sets.items.size > 0 && usable < Math.ceil(sets.items.size * opts.minUsableShare)) throw new RelationsUnusableError(out);
+    out.relations = kept.map((k) => k.draft as RelationAlias);
     out.nullItemDrops = out.dropped.filter((d) => d.item === null).length;
     out.bare = kept.filter((k) => !k.sentContent).length;
     return out;

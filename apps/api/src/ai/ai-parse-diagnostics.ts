@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { DROP_CODES, RELATION_KEYS, RelationsUnusableError } from './propose/stages/relations';
 
 /**
  * Privacy-safe description of why a model answer failed our parse. It carries ONLY schema-side facts: the issue path (array indices
@@ -34,14 +35,24 @@ function describeIssue(issue: ZodError['issues'][number]): string {
   return base;
 }
 
-/** Compact, de-duplicated issue list for a parse failure (`$:json_syntax`, `$:message:<fixed>`, `$:custom` or zod issues). */
+const capped = (all: string[]): string[] =>
+  all.length > MAX_REPORTED_ISSUES ? [...all.slice(0, MAX_REPORTED_ISSUES), `+${all.length - MAX_REPORTED_ISSUES}`] : all;
+
+/** The closed vocabulary of `RelationsUnusableError.codes`, checked again here so nothing else can reach a log. */
+const RELATION_CODE = new RegExp(`^(trim:(${RELATION_KEYS.join('|')}):(${DROP_CODES.join('|')})|trim:\\?:SHAPE|drop:(${DROP_CODES.join('|')})|forgotten)$`);
+
+/**
+ * Compact, de-duplicated issue list for a parse failure (`$:json_syntax`, `$:message:<fixed>`, `$:custom` or zod issues). An unusable
+ * relations answer adds what the parser discarded as `$:relations:<code>` (AI-07 E10c).
+ */
 export function parseFailureIssues(error: unknown): string[] {
-  if (error instanceof ZodError) {
-    const all = [...new Set(error.issues.map(describeIssue))];
-    return all.length > MAX_REPORTED_ISSUES ? [...all.slice(0, MAX_REPORTED_ISSUES), `+${all.length - MAX_REPORTED_ISSUES}`] : all;
-  }
+  if (error instanceof ZodError) return capped([...new Set(error.issues.map(describeIssue))]);
   // JSON.parse messages can quote the model text, so only the kind is kept.
   if (error instanceof SyntaxError) return ['$:json_syntax'];
+  if (error instanceof RelationsUnusableError && error.message === 'relations unusable') {
+    const codes = [...new Set(error.codes.map((c) => (RELATION_CODE.test(c) ? c : '?')))];
+    return capped([`$:message:${error.message}`, ...codes.map((c) => `$:relations:${c}`)]);
+  }
   if (error instanceof Error && PARSE_FAILURE_MESSAGES.has(error.message)) return [`$:message:${error.message}`];
   return ['$:custom'];
 }

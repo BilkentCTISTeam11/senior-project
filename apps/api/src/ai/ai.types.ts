@@ -79,6 +79,11 @@ export interface AiCallRecord {
   stopReason: string | null;
   outcome: AiOutcome;
   durationMs: number;
+  /**
+   * The value-free parse diagnostics of an `invalid_output` call (`parseFailureIssues`), for the eval's in-memory ledger only
+   * (AI-07 E10c). `AiUsageService` never persists it: there is no column for it.
+   */
+  issues?: readonly string[];
 }
 
 /** Ledger rows of one operation (`AiUsageService.operationUsage`). */
@@ -86,6 +91,8 @@ export interface AiOperationUsage {
   rows: {
     feature: string; outcome: string; inputTokens: number | null; outputTokens: number | null;
     cacheReadTokens: number | null; cacheWriteTokens: number | null; costMicroUsd: bigint | null; durationMs: number;
+    /** Only the eval's in-memory ledger fills it (`AiCallRecord.issues`); the database ledger has no such column. */
+    issues?: readonly string[];
   }[];
   calls: number;
   inputTokens: number;
