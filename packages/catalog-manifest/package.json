@@ -36,6 +36,12 @@
       "import": "./dist/bulk-import.js",
       "require": "./dist/bulk-import.cjs",
       "default": "./dist/bulk-import.js"
+    },
+    "./r4-freeze": {
+      "types": "./dist/r4-freeze.d.ts",
+      "import": "./dist/r4-freeze.js",
+      "require": "./dist/r4-freeze.cjs",
+      "default": "./dist/r4-freeze.js"
     }
   },
   "files": [

@@ -72,9 +72,10 @@ export interface BulkReviewedPins {
  */
 export const BULK_ROLES_SHA256 = '4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54';
 /**
- * The reviewed pins of the bulk run as values. They do not exist yet: the policy is committed by
- * CV2-05f2a and the bundle is built by 05f2b/05f2c, so every value is `null` and the CLI refuses to
- * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.
+ * The reviewed pins of the bulk run as values (policy, candidates, sibling list, additions bundle, amended families, public names, bulk category
+ * corrections, widened roles). The CLI refuses to merge additions (`bulk_pins_unset`) while the five run-1 pins are null. No CLI flag can set them.
+ * The two r4 shas are `null` until the r4 freeze (CV2-05f2d, `r4-freeze.ts`) has produced the files and the owner has released them; the
+ * pin-filling commit P1 sets them together with `BULK_IMPORT_PINS.anchorCount`.
  */
 export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
   // CV2-05f2 run 2026-10-30, round 2 (docs/tasks/catalog/CV2-05f2-server-run.md): policy cv2-05f-policy-v3.json (kirlent caps widened), candidates-v3 (category rules v2, 545 category

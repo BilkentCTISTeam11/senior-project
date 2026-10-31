@@ -6,9 +6,18 @@
  *    table and the REAL seed defaults.
  */
 import { readFileSync } from 'node:fs';
+import type { z } from 'zod';
 import { adaptA09Final } from '../a09-adapter';
 import { createSelectionRevision3 } from '../selection-r3';
 import { BULK_FAMILIES_INPUT_KIND } from '../a09-additions';
+import {
+  R4_BULK_REVISION,
+  R4_FAMILIES_REVISION,
+  R4_RUN1B_REVISION,
+  R4_RUN2_PATHS,
+  R4_RUN2_REVISION,
+  type R4FreezePins,
+} from '../r4-freeze';
 import {
   BULK_CHANGE_NOTICE,
   BULK_VENDOR_SLUG,
@@ -23,9 +32,10 @@ import {
   type VerifiedBulkImport,
 } from '../bulk-import';
 import { DEFAULT_LIMITS, evaluateGate } from '../gate';
-import { sha256, stableJson } from '../identity';
+import { createAboRegistry, sha256, stableJson } from '../identity';
 import {
   CategoryRolesSchema,
+  type ArtifactSchema,
   type CatalogRecord,
   type CategoryRoles,
   type Selection,
@@ -45,12 +55,14 @@ import {
   BULK_CANDIDATES_SHA,
   BULK_POLICY_SHA,
   bulkRecord,
+  BULK_FAMILIES,
   bulkScenario,
   siblingBytes,
   unselectedBaseAboRecord,
   type BulkRecordOptions,
 } from './bulk-synthetic';
 
+type Artifact = z.infer<typeof ArtifactSchema>;
 const dataFile = (name: string) =>
   readFileSync(new URL(`../../data/${name}`, import.meta.url), 'utf8');
 /** The committed widened role table (`BULK_ROLES_SHA256`) and the committed seed defaults. */
@@ -135,7 +147,7 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
   const r3Artifact = { path: 'selection-r3.json', sha256: r3Sha, kind: 'selection' as const };
   const bulkSelection: Selection = {
     schemaVersion: 1,
-    revision: 'r4-synthetic',
+    revision: R4_BULK_REVISION,
     sourceArtifacts: [r3Artifact],
     records: sorted([
       ...r3.records,
@@ -151,56 +163,81 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
     bytes: BULK_SYN_HASHES.amendedFamilies.length,
     kind: BULK_FAMILIES_INPUT_KIND,
   };
-  const s = bulkScenario({
-    base: [...standardRecords(), unselectedBaseAboRecord()],
-    extraInputs: [familiesInput],
-    pins: { familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies) },
-    additions: [
-      bulkRecord('B0000000A1', { ...common, ...options.records?.['B0000000A1'] }),
-      bulkRecord('B0000000A3', { ...common, ...options.records?.['B0000000A3'] }),
-      bulkRecord('B0000000A4', common),
-      bulkRecord('B0000000A2', { ...common, status: 'quarantined', reasons: ['scale_outlier'] }),
-    ],
-    siblingModelIds: ['B0000000A4'],
-    overrides: {
-      selection: bulkSelection,
-      sourceArtifacts: [ABO_MAPPED_ARTIFACT, SELECTION_ARTIFACT, r3Artifact],
-      categoryOverrides: {
-        sha256: BULK_SYN_HASHES.k1Overrides,
-        revision: 'k1',
-        bySourceId: new Map(),
-      },
-      bulkCategoryOverrides: {
-        sha256: BULK_SYN_HASHES.bulkOverrides,
-        revision: 'bulk-r1',
-        bySourceId: new Map(),
-      },
-      publicNameOverrides: {
-        sha256: BULK_SYN_HASHES.names,
-        revision: 'names',
-        bySourceId: new Map(),
-      },
+  const overrides = (selection: Selection, revisionArtifacts: Artifact[], revision: string) => ({
+    selection,
+    sourceArtifacts: [ABO_MAPPED_ARTIFACT, SELECTION_ARTIFACT, r3Artifact, ...revisionArtifacts],
+    // As the real run: the registry names the amended families file it was built from (the freeze binds it to the families pin).
+    registry: createAboRegistry(BULK_FAMILIES, revision, {
+      path: familiesInput.path,
+      sha256: sha256(BULK_SYN_HASHES.amendedFamilies),
+    }),
+    categoryOverrides: {
+      sha256: BULK_SYN_HASHES.k1Overrides,
+      revision: 'k1',
+      bySourceId: new Map(),
+    },
+    bulkCategoryOverrides: {
+      sha256: BULK_SYN_HASHES.bulkOverrides,
+      revision: 'bulk-r1',
+      bySourceId: new Map(),
+    },
+    publicNameOverrides: {
+      sha256: BULK_SYN_HASHES.names,
+      revision: 'names',
+      bySourceId: new Map(),
     },
   });
-  const result = adaptA09Final(s.baseBundle, s.ctx);
-  const gate = evaluateGate(
-    result.manifests,
-    bulkSelection,
-    DEFAULT_LIMITS,
-    roles,
-    LEAVES,
-    s.baseBundle.manifestSha256,
-    bulkGateOptions(result.report.bulk!),
-  );
+  const buildRun = (selection: Selection, revision: string, extraArtifacts: Artifact[]) => {
+    const s = bulkScenario({
+      base: [...standardRecords(), unselectedBaseAboRecord()],
+      extraInputs: [familiesInput],
+      pins: { familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies) },
+      additions: [
+        bulkRecord('B0000000A1', { ...common, ...options.records?.['B0000000A1'] }),
+        bulkRecord('B0000000A3', { ...common, ...options.records?.['B0000000A3'] }),
+        bulkRecord('B0000000A4', common),
+        bulkRecord('B0000000A2', { ...common, status: 'quarantined', reasons: ['scale_outlier'] }),
+      ],
+      siblingModelIds: ['B0000000A4'],
+      overrides: {
+        ...overrides(selection, extraArtifacts, revision),
+        revision,
+      },
+    });
+    const result = adaptA09Final(s.baseBundle, s.ctx);
+    const gate = evaluateGate(
+      result.manifests,
+      selection,
+      DEFAULT_LIMITS,
+      roles,
+      LEAVES,
+      s.baseBundle.manifestSha256,
+      bulkGateOptions(result.report.bulk!),
+    );
+    return { s, result, gate };
+  };
+
+  // Run 1b: the same bundle gated with r3 (`--revision a09-bulk-r4-run1b`), the input of the freeze.
+  const one = buildRun(r3, R4_RUN1B_REVISION, []);
+  const run1Bytes = {
+    manifests: Buffer.from(stableJson(one.result.manifests)),
+    registry: Buffer.from(stableJson(one.s.ctx.registry)),
+    report: Buffer.from(stableJson({ gate: one.gate, adapter: one.result.report })),
+  };
+  const runOneSha = sha256(run1Bytes.report);
+
   const keyOf = (modelId: string) =>
-    result.manifests.flatMap((m) => m.records).find((r) => r.modelId === modelId)!.familyKey;
+    one.result.manifests.flatMap((m) => m.records).find((r) => r.modelId === modelId)!.familyKey;
   const mk = (id: string) => `abo:model:${id}`;
+  const gateReasons = (modelId: string) =>
+    one.gate.records.find((r) => r.id === `abo:${modelId}`)!.reasons;
+  // Hand-built (not derived): the expected r4 families file of this scenario.
   const families: SelectionR4Families = {
     schemaVersion: 1,
-    revision: 'r4-families-synthetic',
+    revision: R4_FAMILIES_REVISION,
     rule: { text: BULK_ANCHOR_RULE_TEXT },
     derivation: {
-      dryRunReportSha256: BULK_SYN_HASHES.runOneReport,
+      dryRunReportSha256: runOneSha,
       candidatesSha256: BULK_CANDIDATES_SHA,
       familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies),
     },
@@ -213,8 +250,17 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
         members: [mk('B000000001'), mk('B0000000A4')],
       },
     ].sort((a, b) => (a.productKey < b.productKey ? -1 : 1)),
-    staged: [{ modelKey: mk('B0000000A2'), reasons: ['scale_outlier'] }],
+    staged: [{ modelKey: mk('B0000000A2'), reasons: gateReasons('B0000000A2') }],
   };
+  const selectionR4BulkBytes = Buffer.from(stableJson(bulkSelection));
+  const selectionR4FamiliesBytes = Buffer.from(stableJson(families));
+  // Run 2: r4 selection, the three extra inputs among its source artifacts (`--revision a09-bulk-r4-run2`).
+  const two = buildRun(bulkSelection, R4_RUN2_REVISION, [
+    { path: R4_RUN2_PATHS.bulk, sha256: sha256(selectionR4BulkBytes), kind: 'selection' },
+    { path: R4_RUN2_PATHS.families, sha256: sha256(selectionR4FamiliesBytes), kind: 'selection' },
+    { path: R4_RUN2_PATHS.dryRunReport, sha256: runOneSha, kind: 'source_list' },
+  ]);
+  const { s, result, gate } = two;
   const revisionsBytes = Buffer.from(
     stableJson({
       schemaVersion: 1,
@@ -227,16 +273,27 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
   const bytes: BulkInputBytes = {
     manifests: Buffer.from(stableJson(result.manifests)),
     registry: Buffer.from(stableJson(s.ctx.registry)),
-    report: Buffer.from(stableJson({ gate, adapter: result.report })),
+    report: Buffer.from(
+      stableJson({
+        gate,
+        adapter: result.report,
+        selectionR4: {
+          bulkSha256: sha256(selectionR4BulkBytes),
+          familiesSha256: sha256(selectionR4FamiliesBytes),
+          families: families.families.length,
+          staged: families.staged.length,
+        },
+      }),
+    ),
     siblingOfSeeded: siblingBytes(['B0000000A4']),
-    selectionR4Bulk: Buffer.from(stableJson(bulkSelection)),
-    selectionR4Families: Buffer.from(stableJson(families)),
+    selectionR4Bulk: selectionR4BulkBytes,
+    selectionR4Families: selectionR4FamiliesBytes,
   };
   const pinsOf = (b: BulkInputBytes, anchorCount = 2): BulkImportPins => ({
     manifestsSha256: sha256(b.manifests),
     registrySha256: sha256(b.registry),
     reportSha256: sha256(b.report),
-    dryRunReportSha256: BULK_SYN_HASHES.runOneReport,
+    dryRunReportSha256: runOneSha,
     selectionR4BulkSha256: sha256(b.selectionR4Bulk),
     selectionR4FamiliesSha256: sha256(b.selectionR4Families),
     siblingOfSeededSha256: sha256(b.siblingOfSeeded),
@@ -258,6 +315,23 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
     defaultsSha256: sha256('defaults'),
     assetRevisions: revisionsBytes,
   };
+  // The reviewed pins the r4 freeze binds run 1b to (all derived from this scenario's bytes).
+  const freezePins: R4FreezePins = {
+    base: {
+      manifestSha256: one.result.report.manifestSha256,
+      completedSha256: one.result.report.completedSha256,
+      samEquivalentsSha256: null,
+      supplement: null,
+    },
+    selectionR3Sha256: r3Sha,
+    categoryOverridesSha256: BULK_SYN_HASHES.k1Overrides,
+    bulk: {
+      ...s.input.pins!,
+      familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies),
+      publicNameOverridesSha256: BULK_SYN_HASHES.names,
+      categoryOverridesBulkSha256: BULK_SYN_HASHES.bulkOverrides,
+    },
+  };
   return {
     bytes,
     pins: pinsOf(bytes),
@@ -268,6 +342,10 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
     families,
     keyOf,
     revisionsBytes,
+    /** Run 1b (selection r3, `--revision a09-bulk-r4-run1b`): the bytes the freeze starts from, and their pins. */
+    run1: { bytes: run1Bytes, gate: one.gate, result: one.result, sha256: runOneSha },
+    freezePins,
+    r3Path: r3Artifact.path,
   };
 }
 
