@@ -258,6 +258,24 @@ Exterior (input for P3-1c):
   the house and a retaining wall to the street.
 - A full walk-around is possible (the owner did it). The garden lawns are terraced, and there is no pool.
 
+## 3e. Run 3: production "Evi tara" (2026-10-31)
+This run used the production home capture, not the probe. Build 8efcae64 native, JS from the branch. The owner scanned
+9 rooms: storey 1 (6 rooms) and storey 2 (3 rooms, including the glazed porch as "Diğer"). He forgot to press "Kat
+değiştir" between the storeys. The data below was read from the dev database (keyif_roomplan), home "Evim".
+- **All 9 rooms were saved.** 7 are VALIDATED; Stairs and WC are NEEDS_USER (capture check).
+- **Levels were created automatically:** "Ground floor" at 0 and "Floor 1" at **3.258 m**.
+  - StructureBuilder found the storey change without the button.
+  - Tape gives 305.5 cm for storey 1 → 2, so the elevation is **+20 cm**. Run 1 was −31.5 cm. This confirms that the
+    elevation needs correcting from the stairs (P3-6) or in review.
+- **Connections:** 7 CAPTURE connections, all live (none stale).
+  - 6 are doors: the big room to the storage room, the big room to the corridor, the bathroom, the study and the
+    corridor, the porch to the salon, and the salon to the WC.
+  - 1 is a stair: Stairs to the storey 2 salon.
+- **Openings before review:** no kinds yet. The big room's barred French doors came back as OPENING 1.36 m plus WINDOW
+  1.94 m plus DOOR 0.79 m. The glazed porch has 4 doors and 1 window.
+- **Objects:** the storey 2 salon has 34 captured objects; the other rooms have 3–6.
+- **Space placement:** rotations are consistent in multiples of 90° (−1.29 / 0.29 rad).
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
