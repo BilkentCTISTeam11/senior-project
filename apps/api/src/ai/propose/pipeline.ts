@@ -14,6 +14,7 @@ import {
 } from './budget';
 import { codeRelations, isCodePlaced, type CodeRelation } from './code-placed';
 import { composeFinishes } from './compose';
+import { densityCapFor, densityDrops } from './density';
 import { rankOpeningProducts } from './opening-resize';
 import { pinnedPick, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
@@ -195,6 +196,11 @@ interface Instance {
   sizeM: [number, number, number];
   /** Set for an existing item that the solver may move (PLACE_ONLY + allowMoveManual). */
   moved?: PlacedItem;
+  /** AI-07 E9e: the slot's priority, the 1-based instance number in its slot, and whether the density drop must keep it. */
+  priority: number;
+  instance: number;
+  /** A must-have, pinned or moved instance. */
+  keep: boolean;
 }
 
 /** Request ids whose relation was discarded or trimmed (A5 and repair), for the `RELATION_DROPPED` / `RELATION_TRIMMED` warnings. */
@@ -659,6 +665,7 @@ export class ProposalPipeline {
           alias: `a${n}`, requestId: `ai-${nonce}-${pick.slot.slotId}${pick.slot.count > 1 ? `-${i}` : ''}`, slotId: pick.slot.slotId,
           productId: c.id, variantId: variantIdOf(pick), assetVersion: c.assetVersion, category: pick.slot.category,
           primaryAnchor: c.anchorType, allowedAnchors: c.allowedAnchors, sizeM: c.dimsM,
+          priority: pick.slot.priority, instance: i, keep: pick.slot.mustHave || pick.pinned || pick.slot.pinnedProductId !== undefined,
         });
       }
     }
@@ -668,7 +675,7 @@ export class ProposalPipeline {
       out.push({
         alias: `a${n}`, requestId: item.id, slotId: 'moved', productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion,
         category: d?.categorySlug ?? 'unknown', primaryAnchor: item.anchor, allowedAnchors: d?.allowedAnchors ?? [item.anchor],
-        sizeM: d ? [d.width, d.depth, d.height] : [0.5, 0.5, 0.5], moved: item,
+        sizeM: d ? [d.width, d.depth, d.height] : [0.5, 0.5, 0.5], moved: item, priority: 0, instance: 1, keep: true,
       });
     }
     return out;
@@ -697,6 +704,18 @@ export class ProposalPipeline {
       preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'WINDOW_FULL', issueCodes: [] });
     }
     instances = instances.filter((i) => !full.has(i.alias));
+    // AI-07 E9e (spec 5 E9e, R10/R11): above the room type's density cap the lowest-ranked instances are dropped here, before A5
+    // sees them (no relation can reference them), as honest `ROOM_FULL` (not repairable, no extra warning, priced nowhere).
+    const crowd = densityDrops(
+      room, { ...input.working, items: fixed.map((f) => f.item) }, catalog.dims,
+      instances.map((i) => ({ id: i.requestId, productId: i.productId, anchor: i.moved ? i.moved.anchor : i.primaryAnchor, priority: i.priority, instance: i.instance, keep: i.keep || !!i.moved })),
+      densityCapFor(brief?.roomType),
+    );
+    const roomFull = new Set(crowd.dropped);
+    for (const inst of instances.filter((i) => roomFull.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'ROOM_FULL', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !roomFull.has(i.requestId));
     const codeIds = new Set(codePlaced.map((i) => i.requestId));
     const a5Instances = instances.filter((i) => !isCodePlaced(i.category));
     const sets: TolerantSets = {

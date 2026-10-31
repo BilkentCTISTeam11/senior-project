@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AiError } from '../ai.errors';
 import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
+import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { candidateSlotFor, conformRelations, inlineLayoutRunner, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
@@ -1404,3 +1405,115 @@ describe('AI-07 E6f nearest-size opening suggestion', () => {
 });
 
 class AiErrorTruncated extends AiError { constructor() { super('AI_MAX_TOKENS'); } }
+
+describe('AI-07 E9e: density cap and ROOM_FULL', () => {
+  const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
+  const slot = (category: string, priority: number, mustHave: boolean, count = 1) => ({ category, surfaceTarget: 'NONE', count, priority, mustHave });
+  const sizeOf = (r: Rig, category: string, dims: [number, number, number]) => { for (const p of r.world.products.filter((x) => x.category === category)) p.dims = dims; };
+  const a5Categories = (r: Rig) => r.ai.calls.filter((c) => c.feature === 'relations')
+    .flatMap((c) => (JSON.parse((c.request.messages[0]!.content[0] as { text: string }).text) as { items: { category: string }[] }).items.map((i) => i.category));
+
+  it('one calibrated cap for every room type (0.65), PLACE_ONLY without a brief takes it too', () => {
+    expect(DENSITY_CAPS.DEFAULT).toBe(0.65);
+    expect(densityCapFor('BEDROOM')).toBe(0.65);
+    expect(densityCapFor(null)).toBe(0.65);
+  });
+
+  it('drops the lowest-ranked instances before A5 as ROOM_FULL; must-haves stay; nothing is repaired or priced for them', async () => {
+    // 5.4 x 4.2 m (22.68 m2). Sofa 2.09 + TV unit 0.64 + floor lamp 0.16 + a 4.5 x 2.8 m coffee table 12.6 = 0.683 > 0.65. The
+    // lamp (priority 1) goes first, still 0.676; then the coffee table (priority 2); the must-have sofa and TV unit stay.
+    const r = rig({
+      brief: () => briefOut({ slots: [slot('kanepe', 5, true), slot('tv-unitesi', 4, true), slot('sehpa', 2, false), slot('lambader', 1, false)] }),
+      selection: cheapest, relations: relationsResponder,
+    });
+    sizeOf(r, 'sehpa', [4.5, 2.8, 0.4]);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    const full = out.unplaced.filter((u) => u.reason === 'ROOM_FULL');
+    expect(full.map((u) => u.category).sort()).toEqual(['lambader', 'sehpa']);
+    for (const u of full) expect(u).toEqual({ slotId: expect.any(String), itemId: expect.any(String), category: u.category, reason: 'ROOM_FULL', issueCodes: [] });
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'tv-unitesi']);
+    expect(out.slots.filter((x) => x.category === 'sehpa' || x.category === 'lambader').map((x) => [x.status, x.itemIds])).toEqual([['UNPLACED', []], ['UNPLACED', []]]);
+    expect(out.slots.filter((x) => x.category === 'kanepe' || x.category === 'tv-unitesi').every((x) => x.status === 'PLACED')).toBe(true);
+    expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
+    expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
+    expect(out.warnings.some((w) => w.code === 'ROOM_FULL')).toBe(false);
+    expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
+  });
+
+  it('below the cap nothing is dropped', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slot('kanepe', 5, true), slot('sehpa', 2, false), slot('lambader', 1, false)] }), selection: cheapest, relations: relationsResponder });
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(out.unplaced.some((u) => u.reason === 'ROOM_FULL')).toBe(false);
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'lambader', 'sehpa']);
+  });
+
+  it('a must-have instance is never dropped, even when the room stays above the cap', async () => {
+    const r = rig({
+      brief: () => briefOut({ slots: [slot('kanepe', 5, true), slot('sehpa', 1, true)] }), selection: cheapest, relations: relationsResponder,
+      'layout-repair': () => ({ relations: [] }),
+    });
+    sizeOf(r, 'sehpa', [4.5, 2.8, 0.4]);
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(out.unplaced.some((u) => u.reason === 'ROOM_FULL')).toBe(false);
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'sehpa']);
+  });
+
+  describe('densityDrops (group-aware ranking, architect re-read 6)', () => {
+    const room = new World().room;
+    const scene = emptyScene(uuid(1));
+    const dims = (productId: string, categorySlug: string, size: [number, number, number], anchorType: 'FLOOR' | 'CEILING' = 'FLOOR') =>
+      [productId, { productId, categorySlug, width: size[0], depth: size[1], height: size[2], anchorType }] as const;
+    const products = new Map([
+      dims('sofa', 'kanepe', [2.2, 0.95, 0.85]),
+      dims('coffee', 'sehpa', [1, 0.6, 0.4]),
+      dims('arm', 'koltuk', [0.9, 0.85, 0.8]),
+      dims('rug', 'hali', [2, 1.4, 0.02]),
+      dims('table', 'yemek-masasi', [1.8, 0.9, 0.75]),
+      dims('chair', 'sandalye', [0.45, 0.5, 0.9]),
+      dims('pendant', 'avize-sarkit', [0.6, 0.6, 0.5], 'CEILING'),
+      dims('wardrobe', 'gardirop', [2, 0.6, 2.2]),
+      dims('big', 'gardirop', [4, 2.5, 2.2]),
+    ]);
+    const item = (id: string, productId: string, priority: number, over: Partial<DensityItem> = {}): DensityItem => ({
+      id, productId, anchor: products.get(productId)!.anchorType, priority, instance: 1, keep: false, ...over,
+    });
+    const drop = (items: DensityItem[], cap: number) => densityDrops(room, scene, products, items, cap);
+
+    it('drops a member that takes floor before its anchor, then the anchor with its members that take none', () => {
+      // The sofa has the lowest priority, but its coffee table and armchair (members with floor) go first; then the sofa takes
+      // the rug (a member without floor) with it. The must-have wardrobe stays.
+      const items = [item('sofa', 'sofa', 1), item('coffee', 'coffee', 4), item('arm', 'arm', 3), item('rug', 'rug', 2), item('w', 'big', 5, { keep: true })];
+      const out = drop(items, 10.4 / 22.68);
+      expect(out.dropped).toEqual(['arm', 'coffee', 'sofa', 'rug']);
+      expect(out.after).toBeCloseTo(10 / 22.68, 6);
+    });
+
+    it('never drops an anchor while keeping its members: a kept member keeps its anchor', () => {
+      const items = [item('sofa', 'sofa', 1), item('coffee', 'coffee', 4, { keep: true }), item('w', 'big', 5)];
+      expect(drop(items, 0.1).dropped).toEqual(['w']);
+    });
+
+    it('tucked chairs take no floor (as in densityRatio) and go with their table; the pendant too', () => {
+      const items = [item('table', 'table', 1), item('c1', 'chair', 3), item('c2', 'chair', 3), item('p', 'pendant', 2), item('w', 'wardrobe', 4)];
+      const out = drop(items, 0.06);
+      expect(out.before).toBeCloseTo((1.62 + 1.2) / 22.68, 6);
+      expect(out.dropped).toEqual(['table', 'c1', 'c2', 'p']);
+    });
+
+    it('ranks by priority, then the later instance of a slot, then the larger footprint, then id; order-independent', () => {
+      const items = [
+        item('w-1', 'wardrobe', 2, { instance: 1 }), item('w-2', 'wardrobe', 2, { instance: 2 }), item('b', 'big', 3), item('a', 'arm', 2),
+      ];
+      const out = drop(items, 0.05);
+      expect(out.dropped).toEqual(['w-2', 'w-1', 'a', 'b']);
+      expect(drop([...items].reverse(), 0.05)).toEqual(out);
+      // Stops as soon as the estimate is at the cap.
+      expect(drop(items, (1.2 + 10 + 0.765) / 22.68).dropped).toEqual(['w-2']);
+    });
+
+    it('below the cap or without droppable floor nothing goes', () => {
+      expect(drop([item('w', 'wardrobe', 1)], 0.65).dropped).toEqual([]);
+      expect(drop([item('rug', 'rug', 1), item('p', 'pendant', 1), item('w', 'big', 1, { keep: true })], 0.1).dropped).toEqual([]);
+    });
+  });
+});

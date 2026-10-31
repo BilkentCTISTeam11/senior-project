@@ -85,6 +85,16 @@ describe('coverage by instance', () => {
     expect(coverageOf(r, ['kanepe'], new Set()).requestedInstances).toBe(coverageOf(rowsFromCore(p, coreOf([])), ['kanepe'], new Set()).requestedInstances + 1);
   });
 
+  it('AI-07 E9e (owner decision 3): a ROOM_FULL instance counts as a missed slot instance, like any other unplaced one', () => {
+    const chairs = p.slots.find((x) => x.category === 'sandalye')!;
+    const unplaced = [3, 4].map((n) => ({ slotId: chairs.slotId, itemId: `i-${n}`, category: 'sandalye', reason: 'ROOM_FULL' as const, issueCodes: [] }));
+    const two = rowsFromCore(p, coreOf([slotOf(p, 'kanepe', { status: 'PLACED', itemIds: ['i1'] }), slotOf(p, 'sandalye', { status: 'PLACED', itemIds: ['c1', 'c2'] })], { unplaced }));
+    expect(two.find((x) => x.category === 'sandalye')).toMatchObject({ count: 4, placed: 2 });
+    const full = rowsFromCore(p, coreOf([slotOf(p, 'kanepe', { status: 'PLACED', itemIds: ['i1'] }), slotOf(p, 'sandalye', { status: 'PLACED', itemIds: ['c1', 'c2', 'c3', 'c4'] })]));
+    expect(coverageOf(two, ['kanepe'], new Set()).slotCoverage).toBeLessThan(coverageOf(full, ['kanepe'], new Set()).slotCoverage);
+    expect(unplacedStats(unplaced).unplacedHistogram).toEqual({ ROOM_FULL: 2 });
+  });
+
   it('finishes-only OK cells count every object essential as unplaced', () => {
     const r = rowsFromCore(p, coreOf([slotOf(p, 'parke', { status: 'FINISH' }), slotOf(p, 'boya', { status: 'FINISH' })]));
     const c = coverageOf(r, ['kanepe', 'sandalye'], new Set());

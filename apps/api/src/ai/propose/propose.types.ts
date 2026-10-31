@@ -17,6 +17,8 @@ export const UNPLACED_CODES = [
   'WINDOW_FULL',
   // AI-07 E8: the brief planned more than `MAX_BRIEF_SLOTS` different slots; the lowest-ranked ones are left out of the plan.
   'TOO_MANY_SLOTS',
+  // AI-07 E9e: the room's floor is above its density cap before A5; the lowest-ranked non-must-have instances are left out.
+  'ROOM_FULL',
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 
