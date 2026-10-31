@@ -163,3 +163,89 @@ it.
 - Named orientation up 12% relative is outside S2 and not acceptable without an owner-visible exception (finding 3).
 - c31|1 dropping the wardrobe instead of desk + bookcase + lamp is a net gain for that brief, where all are essential and three
   outweigh one. But the same rule drops beds and sofas elsewhere (finding 1), and that is what has to change before keeping it.
+
+## Verification of 54c70734
+
+Reviewer: same independent code-review sub-agent, 2026-10-31. Scope: `git show 54c70734` (solver `solve.ts`, `candidates.ts`,
+`scoring.ts`, `effective.ts`, `types.ts`, `noLoss.test.ts`, `layout-replay.ts`, `eval-layout.spec.ts`) against the findings above,
+with the results in `AI-07-E9d-replay.md` ("No-loss retry, review fixes"). Owner decision taken into account: a recorded S2
+exception for named orientation (+9-11%), caused by the small-room recovery (c31, b14), is accepted, so finding 3 is settled
+by decision; only its mechanics were re-checked.
+
+### Verdict
+
+**Approved.** Findings 1, 2, 4, 5 and 6 are fixed as described, finding 3's mechanics are correct and the remainder is the
+owner-accepted exception, and finding 7 is covered by the new doc section. I reproduced the documented numbers exactly. No
+blocker remains. The residual risks and suggestions below are low and need no change before the result is kept.
+
+### What I ran (no install, no stash, no paid or live call, nothing written under `out/`)
+
+| check | result |
+| --- | --- |
+| scene-engine `vitest run` | 46 files, 832 tests pass |
+| scene-engine `tsc --noEmit` | clean |
+| replay `e9c0-ta e9c0-tb e9c0-v e9c0-hs --gate`, dist `index.cjs` sha256 `27c09e70b1f836a9...` | exit 0; 497 inputs, deterministic 497/497, unshippable regressed 0; placed 2992 -> 3015; inputs losing >= 2: 0; inputs losing an essential: 5; inputs dropping any item vs E8: 10; retries 66 (10 promoted / 1 relaxed / 0 skipped); `orientationErrorsNamed` 0.183; solve p50/p95/max 25 / 184 / 773 ms (capture E8: 39 / 155 / 470); search cost max 86,614; validations max 2,199 (E8 961). Output: `/private/tmp/claude-501/-Users-ulasctmac-projects-keyif/c64d75fc-c2ba-43ae-a70f-78a4fe4fef33/scratchpad/e9nl-verify/` |
+| the 5 essential drops vs E8 on `e9c0-*` | all 5 have `noLossRetry.kept: 'first'`: the returned scene is the E9d solve, so none is caused by a kept retry. That matches the doc's "older than this change" |
+| item-level diff of the kept retries on `e9d-*` (scratch script `/private/tmp/claude-501/-Users-ulasctmac-projects-keyif/c64d75fc-c2ba-43ae-a70f-78a4fe4fef33/scratchpad/nlverify/lost2.ts`, the capture = E9d) | retries 66: 10 promoted kept, 1 relaxed kept (c31|2, +wardrobe), 55 first. **1 of 11 kept retries drops an item**: b14 home-office|3, which gives up the curtain (WALL, not essential) for a sofa, a rug and a side table. 0 drop a FLOOR item, 0 drop a point-relation item, 0 lose a brief essential. Named side-on +8 in total (90 -> 98, as documented). The 13 swaps found in the first review (b23 beds and sofas, c25 bed, b16 bookcase) are gone |
+
+### Finding by finding
+
+- **1 (root veto): fixed.** `keepsRoots` / `rootsOf` (`solve.ts`): a root is a FLOOR request with no dependency on another
+  request and not a non-anchor member of an E9c group. The b23 fixture test pins the bed case. With no parse it falls back to
+  every FLOOR request, which is the stricter direction. The extra `gain >= 2 * dropped` rule limits what may be traded among
+  non-roots.
+  - *Is excluding WALL/CEILING/SURFACE safe?* Mostly. These items can still be dropped, but only 2-for-1, and only when they
+    carry no model point relation (the pinned veto below covers `above`, `under`, `beside` and `centeredOn`). On the corpus
+    the only kept drop is a curtain (b14 home-office|3, not essential there). Against E8, c31|1 now places the same 6 items
+    as E8, so no curtain-for-items trade remains visible on `e9c0-*`. The residual risk is a brief essential that is not a
+    root. Examples are a WALL mirror or shelf, a curtain where it is essential, or an E9c group member: the `focal` TV unit
+    of a seating group, an `armchair`, a desk chair. Such an item can be traded 2-for-1 when it has no point relation. A
+    TV unit usually has `centeredOn` a wall and is then protected. This is acceptable without slot priorities; option (c)
+    remains the real fix. The replay's essentials line will show it if it happens.
+- **Relaxed second retry (`relaxWallPose`): sound.**
+  - *Determinism:* `wallBlockers` sorts its ids. The flag is applied in sorted order on the per-solve shallow copies from
+    `effectiveRelations` (`{ ...relation }`), so the input and the other solves are not mutated. Replay 497/497
+    deterministic. The relation schema is `.strict()`, so the model cannot set `relaxWallPose`.
+  - *Budget:* it gets `full - (first + promoted retry)` and does not run when nothing is left. Its search is summed into
+    `spent`, so the shared `LAYOUT_LIMITS` bound holds (cost max 86,614, perf tests pass).
+  - *Can it move items Haiku pinned or named?* Named, yes, by design: a blocker is a root that the model put `against` /
+    `centeredOn` a wall. It stays on that wall, because the gap rule still counts and the `other` pass only turns it on
+    the same wall. On that wall its back-to-wall pose now scores as a `missedDefault` instead of its side-on pose scoring
+    as `explicit`, so it actively prefers side-on there. That is the owner-accepted orientation trade. Pinned, no: a
+    `centeredOn`-wall blocker is a point relation, and `pinnedDrift(..., true)` vetoes the result if it ends > 0.3 m
+    further from the wall centre. Items with item-point relations are not roots, so they are never blockers, and they
+    are guarded by the same veto when dropped or moved.
+- **2 (dropped pinned item): fixed.** `dropped && b && !a` returns true for any relation for which `pointRelationDistance` is
+  defined in the reference. The retry and the relaxed retry use it. The E9d preference/plain choice keeps the old form, which
+  is fine because its keep rule demands a superset. Unit-tested.
+- **3 (mechanics, decision settled): correct.** `missedPromoted` counts only `promote.has(member.itemId)`. Only the promoted
+  retry passes `noLoss = retryTransaction`, and the relaxed retry has an empty `promote`, so the weight cannot apply to
+  E9c group-default members or outside the promoted retry. The side-on cap
+  `namedSideOn(candidate) - namedSideOn(first) <= gain + 1` reads "at most one more item side-on than items added". It is
+  stated that way in the code comment and the doc. It is also the tightest of the rules tried that lets c31|1 (+2 items,
+  +3 side-on) and the b14 cells (+2, +1) recover, and `namedSideOn` uses the metric's own 10 degree tolerance and
+  population. On `e9d-*` every kept retry satisfies it (max delta +2 at gain 1, c31|2).
+- **4: fixed.** `retrySoft` is computed first, and the transaction path is taken only when it holds a promoted member.
+  Otherwise the head keeps `attempt(envelope)`.
+- **5: fixed.** `kept: 'skipped'` when the budget is exhausted before the first retry, and the `types.ts` comment says the
+  transaction fields sum every solve.
+- **6 / essentials line: correct.** `lostCategories` lists the baseline-placed, candidate-missing categories per item, and an
+  essential counts as lost only when it disappears entirely. `briefEssentials` merges the core, hard and hard-suite brief
+  files. Report only, not a gate. That is the right call, because the 5 hits on `e9c0-*` are pre-existing E9d cells
+  (verified above).
+- **Timings:** within the spec gate. p95 184 ms is 1.19x the E8 capture's 155 ms (spec 6.2 compares with E8), and max 773 ms
+  is below 2 s, on a loaded machine. Against E9d paired, the doc's 1.43-1.51x stands. The cost is mostly the relaxed solve,
+  which runs on most of the 55 non-kept inputs and is kept once. Acceptable within budget, but the price is high for one
+  input (see suggestion 1).
+
+### Suggestions (non-blocking)
+
+1. *Relaxed retry cost:* it could run only when some promoted item has `NO_FIT`/`WALKWAY_BLOCKED` on a wall that a blocker
+   occupies. Today it runs whenever `wallBlockers` is non-empty. Validations max 2,199 against E8's 961 is also worth a
+   line in the doc.
+2. *Silent relaxed skip:* when the promoted retry used up the budget, the relaxed retry does not run and `kept` reads
+   `first`, so a budget-starved relaxed retry is not reported. Option: `'relaxed-skipped'`, or a flag.
+3. *Unit tests:* add one for the side-on cap (`gain + 1` accepted, `gain + 2` rejected) and one for `gain >= 2 * dropped`
+   (a 1-for-1 non-root swap rejected). Both rules are exercised only by the replay today.
+4. *Residual of finding 1:* keep the essentials report line in every future replay. If a non-root essential is ever traded,
+   that is the trigger for option (c) (slot priority in `LayoutInput`).
