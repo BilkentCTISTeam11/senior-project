@@ -6,7 +6,7 @@ import { footprintCorners } from '../geometry';
 import { footprintOf } from '../validation';
 import { LayoutRelationsSchema } from './relations';
 import { pointRelationDistance } from './scoring';
-import { solveLayout } from './solve';
+import { pinnedDrift, solveLayout } from './solve';
 import { LAYOUT_LIMITS, type LayoutInput, type LayoutResult } from './types';
 
 /**
@@ -45,25 +45,59 @@ const extentX = (input: LayoutInput, result: LayoutResult, id: string): [number,
 };
 
 describe('AI-07 E9 no-loss retry', () => {
-  it('c31|1 (judge): the desk, bookcase and lamp a back-to-wall wardrobe crowded out are placed again', () => {
+  it('c31|1 (judge): the desk, bookcase and lamp a back-to-wall wardrobe crowded out are placed again, the wardrobe kept', () => {
     // 3.8 x 3.2 m guest office. Haiku names the west wall (3.2 m) for the 2.29 m wardrobe, the desk and the bookcase. E9d put
     // the wardrobe flat on it first; desk and bookcase were WALKWAY_BLOCKED and the lamp on the desk DEPENDENCY_UNPLACED (4 of
-    // 7 placed; E8 placed 6). The retry solves desk and bookcase first.
+    // 7 placed; E8 placed 6). Solving desk and bookcase first drops the wardrobe, a root, so that retry is not kept; the relaxed
+    // retry stands the wardrobe side-on on the west wall and places desk, bookcase and lamp (the E8 set; the curtain, a WALL
+    // item and no root, has no room, as in E8).
     const input = load('nl-c31');
     const result = solveTwice(input);
     const ids = new Set(result.placed.map((i) => i.id));
-    for (const suffix of ['s1', 's2', 's3', 's4', 's7'])
+    for (const suffix of ['s1', 's2', 's3', 's4', 's5', 's7'])
       expect(ids.has(`ai-d0ce5d6042-${suffix}`)).toBe(true);
-    expect(result.placed.length).toBeGreaterThanOrEqual(6);
-    expect(result.search.noLossRetry).toEqual({ kept: 'retry', promoted: 2 });
+    expect(result.placed.length).toBe(6);
+    expect(result.search.noLossRetry).toEqual({ kept: 'relaxed', promoted: 2 });
     expect(result.search.preferenceResolve).toBeDefined();
-    // Desk and bookcase keep their named (west) wall.
-    for (const suffix of ['s2', 's4'])
+    // Wardrobe, desk and bookcase all touch their named (west) wall; the wardrobe stands side-on (its 2.29 m width across it).
+    for (const suffix of ['s2', 's4', 's5'])
       expect(extentX(input, result, `ai-d0ce5d6042-${suffix}`)[0]).toBeLessThan(0.02);
+    expect(extentX(input, result, 'ai-d0ce5d6042-s5')[1]).toBeGreaterThan(2.2);
     expect(result.validation.ok).toBe(true);
     expect(result.unreachableOpeningIds).toEqual([]);
     expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost);
     expect(byId(solveLayout(reversed(input)))).toBe(byId(result));
+  });
+
+  it('review finding 1: a retry never trades a root (the bed) for more items (b23 bedroom-small|1, e9d capture)', () => {
+    // Bed, sofa, dining table with four chairs, pendant, rug and bookcase in a small bedroom. E9d places bed and bookcase. The
+    // count-only rule kept a retry that placed the dining group instead of the bed; the bed is a root and must stay.
+    const input = load('nl-b23');
+    const result = solveTwice(input);
+    const bed = 'ai-44accf7fc5-s2';
+    expect(result.placed.some((i) => i.id === bed)).toBe(true);
+    expect(result.placed.some((i) => i.id === 'ai-44accf7fc5-s5')).toBe(true);
+    expect(result.search.noLossRetry?.kept).not.toBe('skipped');
+  });
+
+  it('review finding 2: an item of a model point relation the retry leaves out counts as drift', () => {
+    const input = load('nl-b10');
+    const first = solveLayout(input);
+    const nightstand = 'ai-ca8daad6e6-s2-1';
+    expect(first.placed.some((i) => i.id === nightstand)).toBe(true);
+    const without: LayoutResult = {
+      ...first,
+      placed: first.placed.filter((i) => i.id !== nightstand && i.parentItemId !== nightstand),
+      scene: {
+        ...first.scene,
+        items: first.scene.items.filter(
+          (i) => i.id !== nightstand && i.parentItemId !== nightstand,
+        ),
+      },
+    };
+    expect(pinnedDrift(input, without, first)).toBe(false);
+    expect(pinnedDrift(input, without, first, true)).toBe(true);
+    expect(pinnedDrift(input, first, first, true)).toBe(false);
   });
 
   it('a promoted item that depends on a placed one is solved in a transaction with it (corpus cell a90bfb8163b8)', () => {

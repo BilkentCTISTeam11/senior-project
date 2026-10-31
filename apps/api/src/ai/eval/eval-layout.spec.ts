@@ -9,7 +9,7 @@ import {
   type LayoutCaptureFile,
 } from '../../../test/live/eval/layout-capture';
 import {
-  gateFailures, PLACED_DROP_GATE, placedDrops, renderReplayReport, replayRuns, type ReplayRow,
+  gateFailures, lostCategories, PLACED_DROP_GATE, placedDrops, renderReplayReport, replayRuns, type ReplayRow,
 } from '../../../test/live/eval/layout-replay';
 import { renderProposalText } from '../../../test/live/eval/render-proposal';
 import { buildResults, renderReport } from '../../../test/live/eval/report';
@@ -188,6 +188,32 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     expect(renderReplayReport({ ...summary, placedDrops: drops }, ['run-a'])).toContain(
       `inputs losing >= 2 placed items against the baseline: 1 (${drops[0]})`,
     );
+  });
+
+  it('no-loss review finding 6: lost items and lost brief essentials are listed per input against the baseline arm', async () => {
+    const root = tempRoot();
+    await captureRun(root, 'run-a', ['b01']);
+    const corpus = loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]);
+    const entry = corpus.entries[0]!;
+    const input = deserialiseLayoutInput(entry.capture.input);
+    const base = entry.capture.result;
+    expect(base.placed.length).toBeGreaterThan(1);
+    const category = (id: string) => input.products.get(input.requests.find((r) => r.itemId === id)!.productId)!.categorySlug!;
+    const gone = base.placed[0]!;
+    const fewer = { ...base, placed: base.placed.filter((i) => i !== gone) };
+    const essential = category(gone.id);
+    // The category is lost when no other placed item carries it.
+    const stillThere = fewer.placed.some((i) => category(i.id) === essential);
+    expect(lostCategories(input, base, fewer, [essential, 'not-requested'])).toEqual({
+      lostItems: [essential],
+      lostEssentials: stillThere ? [] : [essential],
+    });
+    expect(lostCategories(input, base, base, [essential])).toEqual({ lostItems: [], lostEssentials: [] });
+    // Through the replay: the injected essentials map, the summary lines and the report.
+    const summary = replayRuns(['run-a'], { essentials: new Map([['b01', [essential]]]) }, { AI_EVAL_OUT: root });
+    expect(summary.essentialDrops).toEqual([]);
+    expect(summary.itemDrops).toBe(0);
+    expect(renderReplayReport(summary, ['run-a'])).toContain('inputs losing a brief essential against the baseline: 0');
   });
 
   it('refuses to mix manifests of different code states and captures that do not belong to their manifest', async () => {

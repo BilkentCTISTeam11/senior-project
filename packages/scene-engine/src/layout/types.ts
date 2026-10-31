@@ -56,7 +56,11 @@ export interface LayoutResult {
   search: {
     cost: number;
     total: number;
-    /** AI-07 E9c (R7): group transactions run and the search cost they used; present only when a transaction ran. */
+    /**
+     * AI-07 E9c (R7): group transactions run and the search cost they used; present only when a transaction ran. Summed over
+     * every solve of the input (the E9d plain solve, the no-loss retry), so they describe search effort, not the returned scene:
+     * a discarded solve's transactions count too.
+     */
     transactions?: number;
     transactionCost?: number;
     /**
@@ -66,11 +70,12 @@ export interface LayoutResult {
      */
     preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
     /**
-     * AI-07 E9 no-loss retry: present when the kept solve left an item unplaced for lack of an admissible pose and the input was
-     * solved once more with those items (`promoted`) first in the solve order (`cost`, `total` and the transaction fields then
-     * include the retry): whether the retry's placed set ranked higher and was kept.
+     * AI-07 E9 no-loss retry: present when the kept solve left an item unplaced for lack of an admissible pose (`promoted`
+     * items). `retry` / `first`: the input was solved once more with them first in the solve order (`cost`, `total` and the
+     * transaction fields then include the retry) and the retry was kept or not; `relaxed`: that retry was not kept, and a
+     * second one, where the roots sharing a named wall with them may stand side-on on it, was; `skipped`: no budget was left.
      */
-    noLossRetry?: { kept: 'retry' | 'first'; promoted: number };
+    noLossRetry?: { kept: 'retry' | 'relaxed' | 'first' | 'skipped'; promoted: number };
   };
 }
 

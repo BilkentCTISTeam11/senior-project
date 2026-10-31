@@ -60,6 +60,11 @@ export interface EffectiveRelation extends LayoutRelation {
   groupDefault?: true;
   /** E9c: `centeredOn` a zone was reduced to the zone constraint because the group gives the position (`zoneCentreYields`). */
   relaxedZone?: true;
+  /**
+   * AI-07 E9 no-loss retry: this item took the room of items named on its wall. On that named wall its side-on poses come first
+   * and are not a `violation` (E9b.1 keeps them as a fallback), so it leaves the wall length to them. Never set by the model.
+   */
+  relaxWallPose?: true;
 }
 
 /** Spec 3.2 offsets (metres). */

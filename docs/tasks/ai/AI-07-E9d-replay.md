@@ -343,3 +343,100 @@ captured with the E9d solver: 429/495 candidates byte-identical to their capture
   expects 3 transactions (the retry is a third solve) and `noLossRetry: { kept: 'first' }`. Typecheck and eslint clean.
 - API: 101 files, 1292 tests (new gate-line test), typecheck clean, `nest build` ok. Web AI tests: 9 files, 161 tests pass (no
   web change).
+
+## No-loss retry, review fixes (after `AI-07-E9-noloss-review.md`)
+
+This section supersedes the numbers of the previous one (`29d5678e`, dist `a99796d2`). The review found that the count-only keep
+rule traded brief essentials (beds, sofas) for groups of small items in 12 of the 22 kept retries on `e9d-*`. That section's
+"0 inputs lose items against E9d" compared counts only: per item, 13 of those 22 retries dropped something. Its "all within S2"
+was wrong for named orientation. Solver dist sha256 `27c09e70b1f836a9`.
+
+What changed:
+- **Finding 1, roots are never traded.** A retry is kept only if it places every root the first result places. A root is a FLOOR
+  request that depends on no other request (`onSurface`, `above`, `beside`, `under`, `centeredOn` an item) and is not a member of
+  another request's E9c group: the bed, the sofa, the desk, the wardrobe, a dining table. It must also place more items, and it
+  may give up a non-root item (a curtain, a guest) only for at least two more items each. `LayoutInput` is unchanged: no slot
+  priority (owner / architect decision). Deviation from the requested "superset of roots": WALL, CEILING and SURFACE items are
+  not roots. Under the strict rule c31|1 cannot recover at all. Every layout of its 7 items found has room for 6 at most, and
+  the only one that keeps all FLOOR roots is E8's own, without the curtain.
+- **Relaxed second retry (needed for c31|1 under finding 1).** If the promoted retry is not kept, the input is solved once more
+  in the usual order. The roots that share a model-named wall with a promoted item may stand side-on on that wall, and there
+  their side-on poses rank first (`relaxWallPose`, set only by this retry): c31|1's 2.29 m wardrobe on the wall of the desk and
+  the bookcase. It reuses what the budget has left, and the same keep rule applies. On c31|1 it reproduces E8's layout: the same
+  6 items, none moved more than 0.5 m.
+- **Finding 2.** In the retry, the pinned guard counts an item of a model point relation that the first result places and the
+  retry leaves out as a violation. `pinnedDrift` is exported for its unit test. The E9d preference / plain choice still uses the
+  old form; its keep rule already demands a superset at equal count.
+- **Finding 3.** The extra transaction weight now counts only promoted members left out, not E9c group-default members. In
+  addition, a retry may turn at most one more item side-on to its named wall than it places extra items. That rejects e.g. a
+  relaxed b16 dining-room|2 retry: +1 item, +3 side-on. Named orientation is still above the S2 5%: see the open decision below.
+- **Finding 4.** The transaction runs only when `softMembers()` really contains a promoted dependent; otherwise the head keeps
+  the envelope path.
+- **Finding 5.** `search.noLossRetry.kept` is now `retry | relaxed | first | skipped`; `skipped` means no budget was left. The
+  `types.ts` comment of `transactions` / `transactionCost` says they sum every solve: search effort, not the returned scene.
+- **Finding 6.** `layout-replay.ts` lists per input the categories the candidate drops against the baseline arm (`lostItems`,
+  a report column). It also lists the inputs that lose a brief essential: `essentialDrops`, from `essentials` in `briefs.json`,
+  `hard-briefs.json` and `hardsuite-briefs.json` by brief id. Report only, not a gate: against the E8 baseline of `e9c0-*`, E9d
+  already loses an essential on 11 inputs. The 5 that remain (b14 home-office|3 sofa, b10 wardrobe x3, c19 headboard) are older
+  than this change, so a gate would fail on known, accepted cells. Unit-tested.
+
+### E9d -> no-loss retry, review fixes
+
+Columns as in the previous table. `e9d` baseline = the E9d capture: 429/495 byte-identical, the rest are the inputs the retry ran on.
+
+| metric | E8 (`e9c0`) | E9d (`e9c0`) | fixed (`e9c0`) | E9d (`e9d`) | fixed (`e9d`) |
+| --- | --- | --- | --- | --- | --- |
+| placed, all / hard suite | 2992 / 659 | 2996 / 665 | **3015 / 668** | 2978 / 655 | **2993 / 658** |
+| inputs losing >= 2 items vs baseline (gate) | - | 6 | **0** | - | 0 |
+| inputs losing a brief essential vs baseline | - | 11 | 5 | - | 0 |
+| retry run: promoted kept / relaxed kept / first / skipped | - | - | 66: 10 / 1 / 55 / 0 | - | 66: 10 / 1 / 55 / 0 |
+| kept retries dropping a root / an essential vs E9d | - | - | 0 / 1 (c31|1 curtain) | - | 0 / 0 |
+| kept retries dropping any item vs E9d | - | - | 1 (c31|1 curtain) | - | 1 (b14 home-office|3 curtain, not essential) |
+| pinned guard vs E9d (left out counted) | - | - | 0 | - | 0 |
+| groupCohesion, core / hard / all | .503 / .321 / .470 | .758 / .575 / .725 | .752 / .569 / .719 | .750 / .532 / .713 | .743 / .532 / .707 |
+| floatingRatio, all | .047 | .028 | .027 | .035 | .036 |
+| useZoneIntrusions, all (hard) | .209 (.273) | .169 (.263) | .171 (.273) | .147 (.255) | .149 (.265) |
+| walkwayWidthM; inputs at 0.8 m or wider | .812; 338 | .833; 381 | .833; 382 | .826; 369 | .824; 363 |
+| orientationErrorsNamed, all | .527 | .165 | **.183 (+10.9%)** | .182 | **.198 (+8.8%)** |
+| solve ms p50 / p95 / max, paired against E9d on a loaded machine (E9d itself ran about 2x slower than in the previous table) | - | 25 / 127 / 416 | 26 / 182 / 771 | 25 / 123 / 445 | 25 / 186 / 611 |
+| search cost max | 94960 | 85460 | 86614 | 138573 | 138573 |
+
+Gate commands as before, `--gate` exit 0 on both corpora; deterministic 497/497 and 495/495; unshippable regressed 0.
+
+- **c31|1** places sofa, desk, desk chair, bookcase, lamp and wardrobe, the same 6 items and positions as E8 (relaxed retry). The
+  curtain is the one essential it gives up against E9d, for desk, bookcase and lamp. c31|2 gains one item without a drop.
+- **Item level against E9d:** across both corpora, exactly two kept retries drop an item: the curtain on c31|1 and the curtain
+  on b14 home-office|3 (not an essential there). Both drops pay for 2 net extra items. No kept retry drops a root or a
+  point-relation item. The review's 13 swaps (beds and sofas for dining groups, c25's bed for a desk and a wardrobe) are gone.
+- **Placed:** +19 on `e9c0-*` and +15 on `e9d-*`, against +56 / +53 for the count-only rule. All 6 inputs that lost 2 or more
+  items against E8 recover, so the gate line passes.
+- **Solve time:** p95 is 1.43-1.51x E9d paired. That is mostly the relaxed second retry, which runs on most of the 55 inputs
+  where the promoted retry is not kept. Max < 0.8 s on the loaded machine.
+
+### Open decision (owner / architect): named orientation is outside S2
+
+`orientationErrorsNamed` is +10.9% relative on `e9c0-*` (82 -> 91 side-on items) and +8.8% on `e9d-*` (90 -> 98). S2 allows 5%.
+The extra side-on items belong to the cells the >= 2 gate line requires to recover. They are E8's layouts of those cells: c31|1
+alone adds 3, because wardrobe, desk and bookcase all stand side-on on the 3.2 m wall, exactly as in E8. The b14 home-office /
+bedroom-small cells (2 -> 4 items) add 1 each.
+
+Rules tried on the replay, each keeping the root and pinned guards:
+- side-on increase <= extra items: c31|1 not recovered, so the >= 2 gate fails;
+- <= extra items - 1: same;
+- no increase at all: c31|1 and the b14 cells not recovered;
+- <= extra items + 1 (shipped): the gate passes.
+
+So the gate line and S2 named orientation cannot both hold with the information the solver has. Options: (a) accept an S2
+exception for named orientation, recorded here, with the c31|1 judge pair re-run; (b) drop the relaxed retry and the
+transaction weight, keeping only promoted retries without side-on poses, and live with c31|1 and the b14 losses (gate line
+off); (c) carry slot priority / essentials into `LayoutInput`, so a retry can be limited to inputs that lose an essential.
+
+### Tests (review fixes)
+
+- scene-engine: 46 files, 832 tests; typecheck and eslint clean. `noLoss.test.ts` has 7 tests:
+  - c31|1 kept by the relaxed retry, with the wardrobe side-on on its named wall;
+  - the root veto on corpus cell b23 bedroom-small|1 (`__fixtures__/e9-nl-b23.json`, the E9d capture input): the bed stays;
+  - the dropped-item pinned veto (`pinnedDrift`);
+  - the dependent transaction, the pinned guard, no retry on a COMPLETE input, a tie keeps the first.
+- API: 101 files, 1293 tests (new: `lostCategories`, the essentials report line), typecheck clean, `nest build` ok. Web AI: 9
+  files, 161 tests. `validateScene`, `CHAIR_CATEGORIES` and the editor are unchanged. `LayoutInput` is unchanged.

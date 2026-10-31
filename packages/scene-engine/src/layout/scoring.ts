@@ -260,7 +260,10 @@ export function candidateScore(
     if (r.centeredOn?.type === 'wall') residual += Math.abs(fit.along - wall.length / 2) / scale;
     if (item.anchor === 'FLOOR') {
       if (Math.abs(fit.gap) > WALL_FLUSH_M) explicit++;
-      if (fit.angle > WALL_ANGLE_RAD) explicit++;
+      // AI-07 E9 no-loss retry: a relaxed blocker yields its named wall's length, so there its side-on poses rank first.
+      if (r.relaxWallPose) {
+        if (fit.angle <= WALL_ANGLE_RAD) missedDefault++;
+      } else if (fit.angle > WALL_ANGLE_RAD) explicit++;
     }
   } else if (r.wallDefault && item.anchor === 'FLOOR' && !backToSomeWall(item, dims, polygon))
     missedDefault++;

@@ -506,7 +506,11 @@ function* generate(
     // Rule E9b.1: every wall with the back to it first; the other angles of a named wall only as a fallback. A wall default
     // goes on to the free floor instead of turning side-on.
     const passes: Array<'wall' | 'other'> =
-      request.anchor === 'WALL' || wallDefault ? ['wall'] : ['wall', 'other'];
+      request.anchor === 'WALL' || wallDefault
+        ? ['wall']
+        : relation.relaxWallPose
+          ? ['other', 'wall']
+          : ['wall', 'other'];
     for (const pass of passes) {
       const poses = candidateWalls.flatMap((wall) => {
         const angle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);

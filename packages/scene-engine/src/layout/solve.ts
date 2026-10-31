@@ -36,6 +36,7 @@ import {
   type LayoutRelationError,
 } from './relations';
 import {
+  angleError,
   backToSomeWall,
   candidateScore,
   EXPLICIT_VIOLATION_WEIGHT,
@@ -44,6 +45,7 @@ import {
   lexical,
   pointRelationDistance,
   transactionScore,
+  WALL_ANGLE_RAD,
 } from './scoring';
 import {
   COMFORT_OPTIONS,
@@ -238,18 +240,22 @@ const PROMOTED_REASONS: ReadonlySet<string> = new Set([
  *
  * AI-07 E9 no-loss retry (judge finding c31|1): when the kept solve still leaves an item unplaced because the search found no
  * admissible pose for it (`PROMOTED_REASONS`), the same input is solved once more with those items moved to the front of the
- * solve order, so the larger items solved before them (a wardrobe flat against the wall the desk and bookcase were named on) no
- * longer take their room first. A promoted item that depends on a placed one (an armchair `beside` a sofa) cannot go first; its
- * target is solved in an E9c transaction with it, where a member left out weighs as one broken model field, so the target may
- * fall back to a side-on pose on its named wall (E9b.1 allows that fallback) to keep it. Every relation and score key stays.
- * The retry is kept only when it places more items and leaves no item of a model point relation more than `pinnedDriftM`
- * further from its point than the first result (review R1), so explicit model relations still win. The layout input carries no
- * slot priority or must-have flag, so the count decides; a tie keeps the first result (a footprint-area tie-break was tried on
- * the replay and only traded items at equal count, with lower cohesion).
+ * solve order. A promoted item that depends on a placed one (an armchair `beside` a sofa) cannot go first; its target is solved
+ * in an E9c transaction with it, where a promoted member left out weighs as one broken model field, so the target may fall back
+ * to a side-on pose on its named wall (E9b.1 allows that fallback) to keep it. When that retry is not kept, a relaxed one runs
+ * in the usual order: the roots that share a named wall with a promoted item (`wallBlockers`; c31|1: the 2.29 m wardrobe on the
+ * wall of the desk and the bookcase) take their side-on poses on that wall first and leave its length to the others.
+ *
+ * A retry is kept only when (no-loss review) it places more items; places every root the first result places (`keepsRoots`: a
+ * bed or a sofa is never traded for a dining table and its chairs); gives up any other item only for at least two more items
+ * each; turns at most one more item side-on to its named wall than it places extra items; and leaves no item of a model point
+ * relation unplaced or more than `pinnedDriftM` further from its point than the
+ * first result (review R1), so explicit model relations still win. The layout input carries no slot priority or must-have flag,
+ * so these structural rules stand in for one; a tie keeps the first result.
  *
  * All solves share one `LAYOUT_LIMITS` budget (review R2): the preference solve may use all of it while the E9d keys have
  * ranked nothing (it is then exactly the plain solve, and no second solve runs), but at most half once they have; the plain
- * solve gets what is left, and the retry what the solves before it left (it does not run when nothing is left). The returned
+ * solve gets what is left, and each retry what the solves before it left (`skipped` when nothing is left). The returned
  * `search` sums every solve and says which one was kept (`preferenceResolve`, `noLossRetry`).
  */
 export function solveLayoutWith(
@@ -266,22 +272,110 @@ export function solveLayoutWith(
     cost: full.cost - result.search.cost,
     total: full.total - result.search.total,
   };
-  if (result.status !== 'PARTIAL' || !promote.size || left.cost <= 0 || left.total <= 0)
-    return result;
+  if (result.status !== 'PARTIAL' || !promote.size) return result;
+  // Review 5: a retry the budget leaves no room for is reported, not silently absent.
+  if (left.cost <= 0 || left.total <= 0)
+    return {
+      ...result,
+      search: { ...result.search, noLossRetry: { kept: 'skipped', promoted: promote.size } },
+    };
+  const firstIds = new Set(result.placed.map((i) => i.id));
+  const better = (candidate: LayoutResult) => {
+    const ids = new Set(candidate.placed.map((i) => i.id));
+    const dropped = [...firstIds].filter((id) => !ids.has(id)).length;
+    const gain = candidate.placed.length - result.placed.length;
+    return (
+      gain > 0 &&
+      // A non-root item (a curtain, a guest) is given up only for at least two more items each (c31|1: three for one).
+      gain >= 2 * dropped &&
+      // Review finding 3: at most one more item side-on to its named wall than the retry places extra items.
+      namedSideOn(input, candidate) - namedSideOn(input, result) <= gain + 1 &&
+      keepsRoots(input, candidate, result) &&
+      !pinnedDrift(input, candidate, result, true)
+    );
+  };
   const retry = solveCore(input, keys, left, promote).result;
-  const kept = retry.placed.length > result.placed.length && !pinnedDrift(input, retry, result);
-  const winner = kept ? retry : result;
+  let spent = sumSearch(result.search, retry.search);
+  let winner = result;
+  let kept: 'retry' | 'relaxed' | 'first' = 'first';
+  if (better(retry)) {
+    winner = retry;
+    kept = 'retry';
+  } else {
+    // Relaxed variant: the roots that share a named wall with a promoted item and were placed with their back to it may stand
+    // side-on on that wall, in the usual order, with what the budget still has.
+    const relax = wallBlockers(input, result, promote);
+    const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
+    if (relax.size && rest.cost > 0 && rest.total > 0) {
+      const relaxed = solveCore(input, keys, rest, new Set(), relax).result;
+      spent = sumSearch(spent, relaxed.search);
+      if (better(relaxed)) {
+        winner = relaxed;
+        kept = 'relaxed';
+      }
+    }
+  }
   return {
     ...winner,
     search: {
       ...winner.search,
-      ...sumSearch(result.search, retry.search),
+      ...spent,
       ...(result.search.preferenceResolve
         ? { preferenceResolve: result.search.preferenceResolve }
         : {}),
-      noLossRetry: { kept: kept ? 'retry' : 'first', promoted: promote.size },
+      noLossRetry: { kept, promoted: promote.size },
     },
   };
+}
+
+/**
+ * FLOOR items placed side-on to the wall their model names (`against` / `centeredOn` a wall): the population of the
+ * `orientationErrorsNamed` metric, with the same 10 degree tolerance.
+ */
+function namedSideOn(input: LayoutInput, result: LayoutResult): number {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success) return 0;
+  const walls = wallsOf(input.room.floorPolygon);
+  const model = new Map(parsed.data.items.map((r) => [r.item, r]));
+  return result.placed.filter((item) => {
+    const r = model.get(item.id);
+    const wall = r && namedWallOf(r);
+    if (item.anchor !== 'FLOOR' || wall === undefined || !walls[wall]) return false;
+    const normal = Math.atan2(walls[wall]!.inwardNormal[0], walls[wall]!.inwardNormal[1]);
+    return angleError(item.rotationY, normal) > WALL_ANGLE_RAD;
+  }).length;
+}
+
+/**
+ * The relaxed variant's blockers: placed FLOOR roots of `result` whose model names a wall that a promoted item's model names
+ * too (a wardrobe, a desk and a bookcase all `against` the west wall). Sorted, deterministic.
+ */
+function wallBlockers(
+  input: LayoutInput,
+  result: LayoutResult,
+  promote: ReadonlySet<string>,
+): Set<string> {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success) return new Set();
+  const model = new Map(parsed.data.items.map((r) => [r.item, r]));
+  const walls = new Set(
+    [...promote].flatMap((id) => {
+      const r = model.get(id);
+      const wall = r && namedWallOf(r);
+      return wall === undefined ? [] : [wall];
+    }),
+  );
+  const roots = rootsOf(input);
+  return new Set(
+    result.placed
+      .filter((i) => {
+        const r = model.get(i.id);
+        const wall = r && namedWallOf(r);
+        return i.anchor === 'FLOOR' && roots.has(i.id) && wall !== undefined && walls.has(wall);
+      })
+      .map((i) => i.id)
+      .sort(lexical),
+  );
 }
 
 /** `cost`, `total` and the transaction fields of two solves, summed (the transaction fields only when a transaction ran). */
@@ -300,13 +394,50 @@ function sumSearch(
 }
 
 /**
- * Whether `candidate` leaves an item of a model point relation (placed in both results) more than `pinnedDriftM` further from
- * its point than `reference` does (review R1).
+ * No-loss review finding 1: whether `candidate` places every root `reference` places. A root is a FLOOR request that depends on
+ * no other request (no `onSurface`, `above`, `beside`, `under` or `centeredOn` an item) and is not a member of another request's
+ * functional group (E9c): a standalone piece of furniture or a group anchor, such as the bed, the sofa, the desk or the wardrobe.
+ * Without slot priorities in the layout input, a retry may add items but never trade one of these away for several smaller ones
+ * (a bed for a dining table and its chairs). WALL, CEILING and SURFACE items (a curtain, a pendant, a lamp) are not roots: c31|1
+ * can only place its desk, bookcase and lamp again without the curtain, exactly as E8 did.
  */
-function pinnedDrift(
+function keepsRoots(input: LayoutInput, candidate: LayoutResult, reference: LayoutResult): boolean {
+  const roots = rootsOf(input);
+  const placed = new Set(candidate.placed.map((i) => i.id));
+  return reference.placed.every((i) => !roots.has(i.id) || placed.has(i.id));
+}
+
+/** The requests that are roots (see `keepsRoots`). */
+function rootsOf(input: LayoutInput): Set<string> {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success)
+    return new Set(input.requests.filter((r) => r.anchor === 'FLOOR').map((r) => r.itemId));
+  const requested = new Set(input.requests.map((r) => r.itemId));
+  const effective = effectiveRelations(input, parsed.data);
+  return new Set(
+    input.requests
+      .filter((r) => r.anchor === 'FLOOR')
+      .map((r) => r.itemId)
+      .filter((id) => {
+        const e = effective.get(id);
+        if (!e) return true;
+        if (dependenciesOf(e).some((d) => requested.has(d))) return false;
+        return !e.group || e.group.anchor === id;
+      }),
+  );
+}
+
+/**
+ * Whether `candidate` leaves an item of a model point relation more than `pinnedDriftM` further from its point than `reference`
+ * does (review R1). With `dropped` (the no-loss retry, review finding 2), an item of a model point relation that `reference`
+ * places and `candidate` does not counts too: leaving it out is the furthest drift. Exported for tests only (not in the
+ * package index).
+ */
+export function pinnedDrift(
   input: LayoutInput,
   candidate: LayoutResult,
   reference: LayoutResult,
+  dropped = false,
 ): boolean {
   const parsed = LayoutRelationsSchema.safeParse(input.relations);
   return (
@@ -314,6 +445,8 @@ function pinnedDrift(
     parsed.data.items.some((r) => {
       const a = candidate.placed.find((i) => i.id === r.item),
         b = reference.placed.find((i) => i.id === r.item);
+      if (dropped && b && !a)
+        return pointRelationDistance(input, reference.scene, b, r, parsed.data) !== undefined;
       if (!a || !b) return false;
       const da = pointRelationDistance(input, candidate.scene, a, r, parsed.data),
         db = pointRelationDistance(input, reference.scene, b, r, parsed.data);
@@ -394,9 +527,10 @@ function solveCore(
   keys: SoftKeys,
   budget: SolveBudget,
   promote: ReadonlySet<string> = new Set(),
+  relax: ReadonlySet<string> = new Set(),
 ): { result: LayoutResult; softRanked: boolean } {
   const state = { softRanked: false };
-  const result = solveWith(input, keys, state, budget, promote);
+  const result = solveWith(input, keys, state, budget, promote, relax);
   return { result, softRanked: state.softRanked };
 }
 
@@ -406,6 +540,7 @@ function solveWith(
   state: { softRanked: boolean },
   budget: SolveBudget,
   promote: ReadonlySet<string>,
+  relax: ReadonlySet<string>,
 ): LayoutResult {
   const comfortOptions = useZones.comfortOptions;
   const ranked = () => {
@@ -805,6 +940,11 @@ function solveWith(
   const requests = new Map(input.requests.map((r) => [r.itemId, r]));
   // Spec 3.4: model relations plus code defaults, built before the dependency map; the input is never mutated.
   const relationMap = effectiveRelations(input, relations);
+  // No-loss retry (relaxed variant): the blockers' side-on poses on their named wall come first and cost no `violation`.
+  for (const id of [...relax].sort(lexical)) {
+    const e = relationMap.get(id);
+    if (e && namedWallOf(e) !== undefined) e.relaxWallPose = true;
+  }
   const oldItems = new Map(original.items.map((i) => [i.id, i]));
   const dependencies = new Map(
     relations.items.map((r) => [r.item, dependenciesOf(r).filter((id) => requests.has(id))]),
@@ -1238,7 +1378,8 @@ function solveWith(
           if (!trial) continue;
           let posed: SceneDocument = trial;
           const placedSoft: string[] = [];
-          let missed = 0;
+          let missed = 0,
+            missedPromoted = 0;
           if (soft.length) {
             // Member trials never decide the anchor's failure reason.
             const ownCodes = codes,
@@ -1253,7 +1394,10 @@ function solveWith(
               if (next) {
                 posed = next;
                 placedSoft.push(member.itemId);
-              } else missed++;
+              } else {
+                missed++;
+                if (promote.has(member.itemId)) missedPromoted++;
+              }
             }
             codes = ownCodes;
             searchLimited = ownLimited;
@@ -1296,9 +1440,10 @@ function solveWith(
             );
           });
           const score = transactionScore(anchorScore, memberScores, missed);
-          // No-loss retry: a member left out weighs as one broken model field (it breaks all of its own), so a pose that turns
-          // the anchor side-on to its named wall to keep a promoted member ties with one that sheds it, and `missed` decides.
-          if (noLoss) score[1] = score[1]! + EXPLICIT_VIOLATION_WEIGHT * missed;
+          // No-loss retry: a promoted member left out weighs as one broken model field (it breaks all of its own), so a pose that
+          // turns the anchor side-on to its named wall to keep it ties with one that sheds it, and `missed` decides. Review
+          // finding 3: only promoted members; an E9c group-default member left out never outweighs the anchor's own wall pose.
+          if (noLoss) score[1] = score[1]! + EXPLICIT_VIOLATION_WEIGHT * missedPromoted;
           if (!best || compareScores(score, best.score) < 0)
             best = { scene: posed, score, soft: placedSoft };
           if (isPerfect(score)) break;
@@ -1374,8 +1519,10 @@ function solveWith(
         ordered.length === 1
           ? select(head, retained, LAYOUT_LIMITS.perItem, env)
           : poseLoop(env, [])?.scene;
-      // No-loss retry: a head that promoted requests depend on goes straight to the transaction with them.
-      const retryTransaction = promotedDependents().length > 0;
+      // No-loss retry: a head that promoted requests depend on goes straight to the transaction with them, but only when they
+      // are transaction members (review finding 4); otherwise the head keeps the usual envelope path.
+      const retrySoft = promote.size ? softMembers() : [];
+      const retryTransaction = retrySoft.some((r) => promote.has(r.itemId));
       let accepted = retryTransaction ? undefined : attempt(envelope);
       // The envelope is a preference only: a pose it admits that carries a `violation` (a model relation broken, side-on to a
       // named wall or outside a zone, or a missed default wall) is dropped, so the envelope never outranks intent.
@@ -1386,7 +1533,7 @@ function solveWith(
         // over the anchor's poses with its soft members, within at most 25% of the remaining search budget (R7), checked per
         // pose (overshoot at most one pose; successive transactions each take 25% of what is left); members it does not
         // place are released and solved alone later.
-        const soft = softMembers();
+        const soft = retryTransaction ? retrySoft : softMembers();
         if (soft.length) {
           transactions++;
           const costBefore = cost;

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { LAYOUT_METRICS, layoutMetricMeans, mean, quantile, type LayoutMetric } from './aggregate';
+import { loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs } from './briefs';
 import { seedOf, sha256 } from './hash';
 import { buildJudgeBatches, MAX_SUBAGENTS, RUBRIC_MD, RUBRIC_VERSION, type RenderItem } from './judge';
 import { deserialiseLayoutInput, loadCorpus, rebuildCore, renderNamesOf, type Corpus, type CorpusEntry } from './layout-capture';
@@ -48,7 +49,7 @@ export interface ArmStats {
   search: {
     cost: number; total: number;
     preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
-    noLossRetry?: { kept: 'retry' | 'first'; promoted: number };
+    noLossRetry?: { kept: 'retry' | 'relaxed' | 'first' | 'skipped'; promoted: number };
   };
 }
 
@@ -60,6 +61,10 @@ export interface ReplayRow {
   deterministic: boolean;
   /** Items placed in both arms whose position moved by more than 0.5 m. */
   moved: number;
+  /** No-loss review: categories of the items the baseline places and the candidate does not (sorted, one per item). */
+  lostItems: string[];
+  /** Brief essentials (categories) the baseline places at least once and the candidate not at all. */
+  lostEssentials: string[];
   baseline: ArmStats;
   candidate: ArmStats;
 }
@@ -73,6 +78,10 @@ export interface ReplaySummary {
   unshippable: { baseline: number; candidate: number; regressed: string[] };
   /** Inputs whose candidate places at least `PLACED_DROP_GATE` items fewer than the baseline arm (`brief|template|repeat cell`). */
   placedDrops: string[];
+  /** Inputs losing a brief essential against the baseline arm (`brief|template|repeat cell12: categories`). */
+  essentialDrops: string[];
+  /** Inputs whose candidate drops at least one item the baseline places (whatever the count does). */
+  itemDrops: number;
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
   arms: Record<'baseline' | 'candidate', {
     placed: number; unplaced: Record<string, number>; curtainUnplaced: Record<string, number>;
@@ -104,8 +113,31 @@ function armStats(input: LayoutInput, result: LayoutResult, solveMs: number, ove
   };
 }
 
+/** Categories of the requests `baseline` places and `candidate` does not, and the essentials among them lost entirely. */
+export function lostCategories(
+  input: LayoutInput, baseline: LayoutResult, candidate: LayoutResult, essentials: readonly string[],
+): { lostItems: string[]; lostEssentials: string[] } {
+  const category = new Map(input.requests.map((r) => [r.itemId, input.products.get(r.productId)?.categorySlug ?? '?']));
+  const kept = new Set(candidate.placed.map((i) => i.id));
+  const lostItems = baseline.placed.filter((i) => !kept.has(i.id)).map((i) => category.get(i.id) ?? '?').sort();
+  const placedIn = (r: LayoutResult) => new Set(r.placed.map((i) => category.get(i.id)));
+  const before = placedIn(baseline), after = placedIn(candidate);
+  return { lostItems, lostEssentials: [...new Set(essentials)].filter((e) => before.has(e) && !after.has(e)).sort() };
+}
+
+/** Brief id -> essentials over the core, hard-probe and hard-suite brief files (ids are disjoint by schema: b, h, c). */
+export function briefEssentials(): Map<string, readonly string[]> {
+  return new Map<string, readonly string[]>([
+    ...loadBriefsFile().briefs.map((b) => [b.id, b.essentials] as const),
+    ...loadHardBriefs().map((b) => [b.id, b.essentials] as const),
+    ...loadHardSuiteBriefs().map((b) => [b.id, b.essentials] as const),
+  ]);
+}
+
 /** One input: solve twice with the working-tree solver, compare with the capture. */
-export function replayEntry(entry: CorpusEntry): { row: ReplayRow; candidate: LayoutResult; input: LayoutInput } {
+export function replayEntry(
+  entry: CorpusEntry, essentials: readonly string[] = [],
+): { row: ReplayRow; candidate: LayoutResult; input: LayoutInput } {
   const { capture } = entry;
   const input = deserialiseLayoutInput(capture.input);
   // The faster of two timed solves (review L3): the first one of a process also pays for JIT warm-up.
@@ -131,6 +163,7 @@ export function replayEntry(entry: CorpusEntry): { row: ReplayRow; candidate: La
     row: {
       runId: entry.runId, cellKey: capture.cellKey, briefId: capture.briefId, templateKey: capture.templateKey, repeat: capture.repeat, split: capture.split,
       identical: text === JSON.stringify(capture.result), deterministic: text === JSON.stringify(again), moved,
+      ...lostCategories(input, capture.result, candidate, essentials),
       baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result)), candidate: armStats(input, candidate, ms, overBand(candidate)),
     },
     candidate, input,
@@ -190,6 +223,10 @@ export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: So
       regressed: rows.filter((r) => r.baseline.shippable && !r.candidate.shippable).map((r) => r.cellKey),
     },
     placedDrops: placedDrops(rows),
+    essentialDrops: rows
+      .filter((r) => r.lostEssentials.length)
+      .map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)}: ${r.lostEssentials.join(', ')}`),
+    itemDrops: rows.filter((r) => r.lostItems.length).length,
     metrics, arms: { baseline: arm('baseline'), candidate: arm('candidate') }, rows: [...rows],
   };
 }
@@ -205,6 +242,8 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push(`inputs ${s.inputs}, orphans ignored ${s.orphans}, missing captures ${s.missing}`);
   out.push(`unshippable arms (validator not ok, unreachable opening or over the band): baseline ${s.unshippable.baseline}, candidate ${s.unshippable.candidate}, regressed ${s.unshippable.regressed.length}${s.unshippable.regressed.length ? ` (${s.unshippable.regressed.map((k) => k.slice(0, 12)).join(', ')}; left out of --render)` : ''}`);
   out.push(`inputs losing >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.length}${s.placedDrops.length ? ` (${s.placedDrops.join('; ')})` : ''}`);
+  out.push(`inputs losing a brief essential against the baseline: ${s.essentialDrops.length}${s.essentialDrops.length ? ` (${s.essentialDrops.join('; ')})` : ''}`);
+  out.push(`inputs dropping at least one item the baseline places: ${s.itemDrops}`);
   out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`, '');
   out.push('## Metrics (baseline = captured solve, candidate = working tree)', '');
   out.push(table(['metric', 'n base', 'baseline', 'n cand', 'candidate', 'pairs', 'paired delta'], LAYOUT_METRICS.map((m) => {
@@ -227,9 +266,10 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
       : [],
     // AI-07 E9 no-loss retry: inputs solved again with the unplaced items first, and how many kept the retry.
     ...(['baseline', 'candidate'] as const).some((arm) => s.rows.some((r) => r[arm].search.noLossRetry))
-      ? [['no-loss retry (retry kept)', ...(['baseline', 'candidate'] as const).map((arm) => {
+      ? [['no-loss retry (promoted kept / relaxed kept / skipped)', ...(['baseline', 'candidate'] as const).map((arm) => {
           const runs = s.rows.flatMap((r) => (r[arm].search.noLossRetry ? [r[arm].search.noLossRetry!] : []));
-          return `${runs.length} (retry kept ${runs.filter((x) => x.kept === 'retry').length})`;
+          const n = (kept: string) => runs.filter((x) => x.kept === kept).length;
+          return `${runs.length} (${n('retry')} / ${n('relaxed')} / ${n('skipped')})`;
         })]]
       : [],
   ]), '');
@@ -239,10 +279,11 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   const diff = s.rows.filter((r) => !r.identical || !r.deterministic || r.moved > 0 || !r.baseline.shippable || !r.candidate.shippable);
   out.push(`## Inputs that differ (${diff.length})`, '');
   if (diff.length) {
-    out.push(table(['cell', 'brief', 'room', 'split', 'identical', 'deterministic', 'validity b / c', 'placed b/c', 'unplaced baseline', 'unplaced candidate', 'curtains b / c', 'moved', 'cost b/c'], diff.map((r) => [
+    out.push(table(['cell', 'brief', 'room', 'split', 'identical', 'deterministic', 'validity b / c', 'placed b/c', 'unplaced baseline', 'unplaced candidate', 'curtains b / c', 'moved', 'lost items', 'cost b/c'], diff.map((r) => [
       r.cellKey.slice(0, 12), r.briefId, r.templateKey, r.split, r.identical ? 'yes' : 'NO', r.deterministic ? 'yes' : 'NO',
       `${valid(r.baseline)} / ${valid(r.candidate)}`, `${r.baseline.placed}/${r.candidate.placed}`,
       hist(r.baseline.unplaced), hist(r.candidate.unplaced), `${hist(r.baseline.curtainUnplaced)} / ${hist(r.candidate.curtainUnplaced)}`, r.moved,
+      r.lostItems.join(', ') || '-',
       `${r.baseline.search.cost}/${r.candidate.search.cost}`,
     ])), '');
   }
@@ -281,7 +322,11 @@ export function writeReplayJudge(
   return renders.length;
 }
 
-export interface ReplayOptions { split?: string; out?: string; render?: boolean }
+export interface ReplayOptions {
+  split?: string; out?: string; render?: boolean;
+  /** Brief id -> essentials (default: the eval brief files). */
+  essentials?: ReadonlyMap<string, readonly string[]>;
+}
 
 /** Why the replay gate fails (empty when it passes); `identical` adds the E9a byte-identity requirement. */
 export function gateFailures(s: ReplaySummary, options: { identical: boolean }): string[] {
@@ -299,7 +344,8 @@ export function gateFailures(s: ReplaySummary, options: { identical: boolean }):
 export function replayRuns(runIds: readonly string[], options: ReplayOptions = {}, env: NodeJS.ProcessEnv = process.env): ReplaySummary {
   const corpus = loadCorpus(runIds.map((runId) => ({ runId, dir: runDir(runId, env) })));
   const entries = corpus.entries.filter((e) => !options.split || e.capture.split === options.split);
-  const solved = entries.map((entry) => ({ entry, ...replayEntry(entry) }));
+  const essentials = options.essentials ?? briefEssentials();
+  const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? []) }));
   const summary = summarise(corpus, solved.map((s) => s.row));
   if (options.out) {
     mkdirSync(options.out, { recursive: true });
