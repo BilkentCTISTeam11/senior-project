@@ -29,8 +29,8 @@ import { bulkGateOptions, BULK_ANCHOR_RULE_TEXT } from './selection-r4';
 import { ManifestSchema } from './schema';
 import { LEAVES } from './testing/a09-synthetic';
 import { bulkImportScenario } from './testing/bulk-import-synthetic';
-import { embeddedBulkData } from './bulk-import';
-import { BULK_REVIEWED_PINS } from './a09-additions';
+import { BULK_IMPORT_PINS, embeddedBulkData } from './bulk-import';
+import { assertBulkPinShape, BULK_REVIEWED_PINS } from './a09-additions';
 import { A09_REVIEWED_PINS } from './selection-r3';
 import {
   loadSelectionR4Bulk,
@@ -1016,6 +1016,15 @@ describe('r4 freeze: the committed frozen data', () => {
     expect(sha256(familiesBytes)).toBe(FROZEN.families);
     expect(() => assertCanonicalBytes(bulkBytes)).not.toThrow();
     expect(() => assertCanonicalBytes(familiesBytes)).not.toThrow();
+  });
+
+  it('the committed pins (P1) are these digests, and the anchor count is the new anchors only', () => {
+    expect(BULK_REVIEWED_PINS.selectionR4BulkSha256).toBe(FROZEN.bulk);
+    expect(BULK_REVIEWED_PINS.selectionR4FamiliesSha256).toBe(FROZEN.families);
+    expect(BULK_IMPORT_PINS.selectionR4BulkSha256).toBe(FROZEN.bulk);
+    expect(BULK_IMPORT_PINS.selectionR4FamiliesSha256).toBe(FROZEN.families);
+    expect(BULK_IMPORT_PINS.anchorCount).toBe(4306);
+    expect(() => assertBulkPinShape(BULK_REVIEWED_PINS)).not.toThrow();
   });
 
   it('the loaders accept both files', () => {

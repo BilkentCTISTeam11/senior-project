@@ -74,10 +74,21 @@ const code = (fn: () => unknown) => {
 const mk = (id: string) => `abo:model:${id}`;
 
 describe('pins and reviewed data', () => {
-  it('ships with the r4 and run-2 pins unset and refuses to verify anything (bulk_pins_unset)', () => {
-    expect(BULK_IMPORT_PINS.anchorCount).toBeNull();
-    expect(BULK_IMPORT_PINS.manifestsSha256).toBeNull();
-    expect(BULK_IMPORT_PINS.selectionR4BulkSha256).toBeNull();
+  it('ships with the r4 pins set (P1) and the run-2 pins unset (P2) and refuses to verify anything (bulk_pins_unset)', () => {
+    expect(BULK_IMPORT_PINS.anchorCount).toBe(4306);
+    expect(BULK_IMPORT_PINS.selectionR4BulkSha256).toBe(
+      '260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79',
+    );
+    expect(BULK_IMPORT_PINS.selectionR4FamiliesSha256).toBe(
+      '8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad',
+    );
+    for (const key of [
+      'manifestsSha256',
+      'registrySha256',
+      'reportSha256',
+      'dryRunReportSha256',
+    ] as const)
+      expect(BULK_IMPORT_PINS[key], key).toBeNull();
     expect(() => assertBulkImportPinsSet()).toThrow('bulk_pins_unset');
     const s = bulkImportScenario();
     expect(code(() => verifyBulkImportInputs(s.bytes, BULK_IMPORT_PINS, s.data))).toBe(

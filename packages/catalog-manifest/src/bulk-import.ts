@@ -100,7 +100,7 @@ const MOUNTS = ['floor', 'wall', 'ceiling', 'surface'] as const;
 /**
  * Reviewed pins of the bulk importer inputs (spec 4.1). The run-2 shas are the shared `BULK_RUN2_PINS`; the r4 files, the sibling list and the
  * reviewed side files are the values `BULK_REVIEWED_PINS` already holds (one place each). `anchorCount` is the count frozen with r4.
- * Unset values fail closed (`bulk_pins_unset`) until the r4 freeze (05f2d) fills them in.
+ * Unset values fail closed (`bulk_pins_unset`): the r4 files and the count are set by P1, the run-2 shas by P2 (05f2d).
  */
 export interface BulkImportPins {
   manifestsSha256: string | null;
@@ -139,8 +139,8 @@ export const BULK_IMPORT_PINS: Readonly<BulkImportPins> = Object.freeze({
   categoryOverridesBulkSha256: BULK_REVIEWED_PINS.categoryOverridesBulkSha256 ?? null,
   categoryOverridesSha256: SEED_IMPORT_PINS.categoryOverridesSha256,
   assetRevisionsSha256: '2080cecd10a7a7a4e6adb9d83c3e9f6feb55e0f3ec9ca12d1b7d31528cdf3b8a',
-  // The anchor count is frozen with r4 (05f2d); until then the importer verifies nothing.
-  anchorCount: null,
+  // The anchor count frozen with r4 (05f2d P1): the new anchors only (r3's 212 ABO models are not counted). The run-2 shas stay null until P2.
+  anchorCount: 4306,
 });
 /** Throws `bulk_pins_unset` unless every pin is a sha256 hex string and the count a positive integer (fail closed before any input is read). */
 export function assertBulkImportPinsSet(pins: BulkImportPins = BULK_IMPORT_PINS): void {

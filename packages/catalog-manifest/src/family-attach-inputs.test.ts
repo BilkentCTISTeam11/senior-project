@@ -4,6 +4,7 @@ import {
   adaptA09Final,
   BULK_ANCHOR_RULE_TEXT,
   BULK_FAMILIES_INPUT_KIND,
+  BULK_REVIEWED_PINS,
   BULK_ROLES_SHA256,
   BULK_RUN2_PINS,
   CategoryRolesSchema,
@@ -219,8 +220,25 @@ function scenario(options: { quarantineSibling?: boolean; roles?: CategoryRoles 
 }
 
 describe('pins fail closed', () => {
-  it('ships with every pin unset and refuses to verify anything (bulk_pins_unset)', () => {
-    expect(Object.values(FAMILY_ATTACH_PINS).every((v) => v === null)).toBe(true);
+  it('ships with the r4 and sibling pins set (P1) and the rest unset, and refuses to verify anything (bulk_pins_unset)', () => {
+    // After P1 only the four run-2 pins (P2) and the variant labels (a wave-2 deliverable) are null.
+    expect(
+      Object.entries(FAMILY_ATTACH_PINS)
+        .filter(([, v]) => v === null)
+        .map(([k]) => k)
+        .sort(),
+    ).toEqual([
+      'dryRunReportSha256',
+      'manifestsSha256',
+      'registrySha256',
+      'reportSha256',
+      'variantLabelsSha256',
+    ]);
+    expect(FAMILY_ATTACH_PINS.selectionR4BulkSha256).toBe(BULK_REVIEWED_PINS.selectionR4BulkSha256);
+    expect(FAMILY_ATTACH_PINS.selectionR4FamiliesSha256).toBe(
+      BULK_REVIEWED_PINS.selectionR4FamiliesSha256,
+    );
+    expect(FAMILY_ATTACH_PINS.siblingOfSeededSha256).toBe(BULK_REVIEWED_PINS.siblingOfSeededSha256);
     expect(() => assertAttachPinsSet()).toThrow('bulk_pins_unset');
     const s = scenario();
     expect(() => verifyAttachInputs(s.bytes, FAMILY_ATTACH_PINS, s.data, s.bulkPins)).toThrow(
