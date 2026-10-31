@@ -29,6 +29,16 @@ import { bulkGateOptions, BULK_ANCHOR_RULE_TEXT } from './selection-r4';
 import { ManifestSchema } from './schema';
 import { LEAVES } from './testing/a09-synthetic';
 import { bulkImportScenario } from './testing/bulk-import-synthetic';
+import { embeddedBulkData } from './bulk-import';
+import { BULK_REVIEWED_PINS } from './a09-additions';
+import { A09_REVIEWED_PINS } from './selection-r3';
+import {
+  loadSelectionR4Bulk,
+  loadSelectionR4Families,
+  MAX_FAMILY_MEMBERS,
+  SelectionR4FamiliesSchema,
+} from './selection-r4';
+import { SelectionSchema } from './schema';
 
 /** Literal digests of the files the scenario freeze produces: any change to the rule, the sorting or the serialisation fails here. */
 const GOLDEN = {
@@ -982,5 +992,92 @@ describe('r4 freeze: golden fixture of the Python twin', () => {
     }
     for (const [name, bytes] of Object.entries(files))
       expect(sha256(readFileSync(new URL(name, dir))), name).toBe(sha256(bytes));
+  });
+});
+
+/**
+ * The frozen revision-4 files (CV2-05f2d-4, released by the owner 2026-10-31). The literal digests are the release; any edit of a data file fails here. The
+ * run-1b report and the sibling list are server files, so the loader checks that need them (gate rows, siblings) ran at the freeze and again at run 2.
+ */
+describe('r4 freeze: the committed frozen data', () => {
+  const FROZEN = {
+    bulk: '260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79',
+    families: '8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad',
+    run1bReport: '85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8',
+  };
+  const read = (name: string) => readFileSync(new URL(`../data/${name}`, import.meta.url));
+  const bulkBytes = read('selection-r4-bulk.json');
+  const familiesBytes = read('selection-r4-families.json');
+  const data = embeddedBulkData();
+  const r3 = SelectionSchema.parse(data.r3);
+
+  it('hashes to the released digests; raw bytes are canonical', () => {
+    expect(sha256(bulkBytes)).toBe(FROZEN.bulk);
+    expect(sha256(familiesBytes)).toBe(FROZEN.families);
+    expect(() => assertCanonicalBytes(bulkBytes)).not.toThrow();
+    expect(() => assertCanonicalBytes(familiesBytes)).not.toThrow();
+  });
+
+  it('the loaders accept both files', () => {
+    const bulk = loadSelectionR4Bulk(bulkBytes, FROZEN.bulk, r3, data.r3FileSha256, new Set());
+    const families = loadSelectionR4Families(familiesBytes, FROZEN.families, {
+      bulk,
+      r3,
+      siblingModelIds: new Set(),
+      candidatesSha256: BULK_REVIEWED_PINS.candidatesSha256!,
+      dryRunReportSha256: FROZEN.run1bReport,
+      familiesSha256: BULK_REVIEWED_PINS.familiesSha256!,
+      reportFamiliesSha256: BULK_REVIEWED_PINS.familiesSha256!,
+    });
+    expect(SelectionR4FamiliesSchema.safeParse(families).success).toBe(true);
+  });
+
+  it('counts: 267 r3 records unchanged + 4,306 new anchors, 4,518 families, 459 staged', () => {
+    const bulk = SelectionSchema.parse(JSON.parse(bulkBytes.toString('utf8')));
+    const families = SelectionR4FamiliesSchema.parse(JSON.parse(familiesBytes.toString('utf8')));
+    const key = (r: { source: string; modelId: string }) => `${r.source}:${r.modelId}`;
+    const r3Keys = new Set(r3.records.map(key));
+    expect(r3.records).toHaveLength(267);
+    expect(bulk.records).toHaveLength(267 + 4306);
+    expect(bulk.records.filter((r) => !r3Keys.has(key(r)))).toHaveLength(4306);
+    expect(r3.records.every((r) => bulk.records.some((b) => key(b) === key(r)))).toBe(true);
+    const sorted = [...bulk.records.map(key)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    expect(bulk.records.map(key)).toEqual(sorted);
+    const abo = bulk.records.filter((r) => r.source === 'abo');
+    expect(abo).toHaveLength(212 + 4306);
+    expect(families.families).toHaveLength(4518);
+    expect(new Set(families.families.map((f) => f.anchor))).toEqual(
+      new Set(abo.map((r) => `abo:model:${r.modelId}`)),
+    );
+    const members = families.families.flatMap((f) => f.members);
+    expect(members).toHaveLength(7052);
+    expect(new Set(members).size).toBe(7052);
+    expect(Math.max(...families.families.map((f) => f.members.length))).toBeLessThanOrEqual(
+      MAX_FAMILY_MEMBERS,
+    );
+    expect(families.staged).toHaveLength(459);
+    expect(families.staged.every((s) => !members.includes(s.modelKey))).toBe(true);
+    expect(members.length - families.families.length).toBe(2534);
+  });
+
+  it('names the pinned rule, revisions, sources and derivation', () => {
+    const bulk = JSON.parse(bulkBytes.toString('utf8'));
+    const families = JSON.parse(familiesBytes.toString('utf8'));
+    expect(bulk.revision).toBe(R4_BULK_REVISION);
+    expect(bulk.policy).toBeUndefined();
+    expect(bulk.sourceArtifacts).toEqual([
+      {
+        kind: 'selection',
+        path: 'control/inputs/selection.json',
+        sha256: A09_REVIEWED_PINS.selection.sha256,
+      },
+    ]);
+    expect(families.revision).toBe(R4_FAMILIES_REVISION);
+    expect(families.rule.text).toBe(BULK_ANCHOR_RULE_TEXT);
+    expect(families.derivation).toEqual({
+      candidatesSha256: BULK_REVIEWED_PINS.candidatesSha256,
+      dryRunReportSha256: FROZEN.run1bReport,
+      familiesSha256: BULK_REVIEWED_PINS.familiesSha256,
+    });
   });
 });
