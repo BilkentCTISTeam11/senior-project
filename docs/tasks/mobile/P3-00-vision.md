@@ -177,3 +177,23 @@ Decided (owner, 2026-10-30):
   targets interiors, so the P3-1 garden trial decides between RoomPlan and another method.
   - Candidates: plane detection, or tracing the boundary on the plan.
   - Owner's home for the measurements: 4 storeys, 4+2, 4 bathrooms, a storage room and a garden.
+
+Decided (owner, 2026-10-31):
+- **Interior and exterior are both captured.**
+  - A customer must be able to capture the home, the garden and the exterior without gaps.
+  - The order is free: outside then inside, or inside then outside.
+  - Reference: the owner's vision video `P3-villa-odadan-binaya.mp4` (Drive Senior-Project/startup-studio). It shows an
+    exterior walk that yields facade lengths, storey count, height, facade material labels, pool and garden, then a
+    RoomPlan interior scan placed inside the building.
+- **The garden is not captured with RoomPlan.** Run 2 confirmed that RoomPlan cannot capture open areas.
+- **Exterior method:** ARKit world tracking in the same session, without RoomPlan.
+  - The walked path and vertical facade planes give the footprint.
+  - A tap at the roof edge gives the height.
+  - Corner taps outline the garden, pool and car port.
+  - The exterior footprint then constrains interior placement and storey heights.
+  - Material labels only, no images or meshes (CON-12); material recognition is M9 work.
+- **Order of work:**
+  1. P3-1c exterior capture probe on the owner's home, with tape checks on one reachable facade and the balcony
+     overhang.
+  2. If it holds, an exterior step in the home capture (P3-9 brought forward).
+  3. Drawing the boundary on the plan stays as the fallback.
