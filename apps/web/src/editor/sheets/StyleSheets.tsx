@@ -16,7 +16,7 @@ import {
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
+import { kindAllowed, type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
 import { toErrorText } from '../../lib/errorText';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
@@ -25,7 +25,8 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
-import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { toOpeningInput } from '../openingInput';
 import { resolveLights } from '../three/fixtureLights';
 import { OpeningProductPicker } from './OpeningProductPicker';
 import {
@@ -407,19 +408,6 @@ function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
   return {
     id: o.id,
     structureId: o.structureId,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
-
-function toOpeningInput(o: RoomOpening): OpeningInput {
-  return {
-    id: o.id,
-    wallIndex: o.wallIndex,
     type: o.type,
     width: o.width,
     height: o.height,
@@ -825,7 +813,11 @@ function OpeningsTab() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-[13px] font-semibold">
-                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}{t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+                    {activeOpeningId === o.id && <span aria-hidden>✓ </span>}
+                    {inOuterWall(o) && o.kind && kindAllowed(o.kind, o.type)
+                      ? t(`editor.openingKinds.${o.kind}`)
+                      : t(`editor.openingTypes.${o.type}`)}{' '}
+                    {counters[o.type]}
                     <span className="font-normal text-ink-500">
                       {' '}
                       · {hostLabel(o)}

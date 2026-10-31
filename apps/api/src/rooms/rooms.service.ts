@@ -5,6 +5,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import {
   retypeCapturedObject,
   RetypeCapturedObjectError,
+  kindAllowed,
   type RoomDocument,
   RoomDocumentSchema,
   CeilingAreaSchema,
@@ -174,7 +175,8 @@ export class RoomsService {
       dto.originClass ?? CapabilityClass.C,
       doc.floorPolygon,
       doc.ceilingHeight,
-      doc.openings.map(({ id: _id, ...o }) => o),
+      // A template opening whose kind does not fit its type (a bad template row) loses the kind instead of a 400.
+      doc.openings.map(({ id: _id, kind, ...o }) => (kind && kindAllowed(kind, o.type) ? { ...o, kind } : o)),
       doc.raisedAreas,
       doc.ceilingAreas,
       doc.ceilingFrame,
@@ -251,7 +253,7 @@ export class RoomsService {
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings
-      ? this.buildOpenings(polygon, dto.openings, new Set(current.openings.map((o) => o.id)))
+      ? this.buildOpenings(polygon, dto.openings, { existing: new Map(current.openings.map((o) => [o.id, o])) })
       : current.openings;
     // Existing areas are already origin-relative; move them into a new polygon input's frame
     // before buildDocument applies that input's origin shift.
@@ -314,6 +316,7 @@ export class RoomsService {
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
     );
+    if (dto.openings) assertOpeningKinds(dto.openings);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
@@ -321,7 +324,8 @@ export class RoomsService {
     const changed =
       existing.source === RoomSource.CAPTURE &&
       scannedByUser &&
-      captureFingerprint(current) !== captureFingerprint(document);
+      // Q6 (P3-2f): a kind or confidence change is not a geometry change, so it does not re-queue the capture check.
+      captureFingerprint(withoutOpeningKinds(current)) !== captureFingerprint(withoutOpeningKinds(document));
     const room = await this.prisma.$transaction(async (tx) => {
       // Home lock first (lock order home → room, P3-0 §5.1/§5.3).
       const space = await this.homes.lockRoomHome(tx, id);
@@ -485,7 +489,8 @@ export class RoomsService {
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
     const { tx, surfaceColors, withHome = true } = options;
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
-    const openings = this.buildOpenings(polygon, openingsInput);
+    // P3-2f: RoomPlan's opening confidence is kept only on the capture paths (`/rooms/capture`, `/homes/capture/rooms`).
+    const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence: source === RoomSource.CAPTURE });
     const { document, originShift } = this.buildDocument(
       source,
       originClass,
@@ -499,6 +504,7 @@ export class RoomsService {
       structuresInput,
       surfaceColors,
     );
+    assertOpeningKinds(openingsInput);
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
     // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
     const write = async (db: Prisma.TransactionClient) => {
@@ -744,8 +750,9 @@ export class RoomsService {
   private buildOpenings(
     _polygon: readonly Vec2[],
     input: OpeningInputDto[],
-    existingIds: ReadonlySet<string> = new Set(),
+    options: { existing?: ReadonlyMap<string, RoomDocument['openings'][number]>; acceptConfidence?: boolean } = {},
   ): RoomDocument['openings'] {
+    const existing = options.existing ?? new Map<string, RoomDocument['openings'][number]>();
     // Preserving a client-supplied id (an unchanged opening re-sent as part of a full replace) keeps
     // its scene-level style/colour override (SceneDocument.openings, keyed by this id) attached — but
     // only when it actually names an opening already on THIS room; a new room (empty `existingIds`),
@@ -754,8 +761,18 @@ export class RoomsService {
     // layer instead of validating cleanly.
     const usedIds = new Set<string>();
     return input.map((o) => {
-      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      const id = o.id && existing.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
       usedIds.add(id);
+      // P3-2f §3.4: a kept id keeps its stored kind while it still fits the type (old clients omit `kind`), and always
+      // its stored confidence (PATCH input ignored); a new opening gets `kind` as sent and confidence only on capture.
+      const stored = existing.get(id);
+      const kind =
+        o.kind !== undefined ? o.kind : stored?.kind && kindAllowed(stored.kind, o.type) ? stored.kind : undefined;
+      const captureConfidence = stored
+        ? stored.captureConfidence
+        : options.acceptConfidence
+          ? o.captureConfidence
+          : undefined;
       return {
         id,
         wallIndex: o.wallIndex,
@@ -765,6 +782,8 @@ export class RoomsService {
         sillHeight: o.sillHeight ?? 0,
         offset: o.offset,
         swing: o.swing ?? 'NONE',
+        ...(kind !== undefined ? { kind } : {}),
+        ...(captureConfidence !== undefined ? { captureConfidence } : {}),
       };
     });
   }
@@ -840,6 +859,28 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** P3-2f §3.4: a sent opening kind must be allowed for its type; runs after the geometry checks of `buildDocument`. */
+function assertOpeningKinds(input: readonly Pick<OpeningInputDto, 'kind' | 'type'>[]): void {
+  const details = input.flatMap((o, index) =>
+    o.kind !== undefined && !kindAllowed(o.kind, o.type) ? [{ index, kind: o.kind, type: o.type }] : [],
+  );
+  if (details.length > 0) {
+    throw new BadRequestException({
+      code: 'OPENING_KIND_INVALID',
+      message: `Opening ${details[0]!.index + 1}: kind ${details[0]!.kind} does not fit type ${details[0]!.type}.`,
+      details,
+    });
+  }
+}
+
+/** Q6 (P3-2f): the capture re-check compares geometry, so opening kind and confidence are left out here only. */
+function withoutOpeningKinds(document: RoomDocument): RoomDocument {
+  return {
+    ...document,
+    openings: document.openings.map(({ kind: _kind, captureConfidence: _confidence, ...o }) => o),
+  };
+}
 
 /** Capture ids are local indices. Preserve malformed values for the existing schema errors. */
 function captureIds(value: unknown): unknown {

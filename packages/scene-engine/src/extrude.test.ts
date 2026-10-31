@@ -419,6 +419,24 @@ describe('extrudeRoom door/window cut-outs', () => {
     expect(meshArea(wall0)).toBeCloseTo(0, 5);
     expect(meshArea(wall0.outer)).toBeCloseTo(0, 5);
   });
+
+  it('a whole-wall passage (P3-2f) leaves only the lintel strip on that wall and the other walls intact', () => {
+    const passage: RoomOpening = {
+      id: 'passage-1',
+      wallIndex: 0,
+      type: 'OPENING',
+      kind: 'PASSAGE',
+      width: 4,
+      height: 2.7 - 0.05,
+      sillHeight: 0,
+      offset: 0,
+      swing: 'NONE',
+    };
+    const walls = extrudeRoom(roomWith([passage])).walls;
+    expect(meshArea(walls[0]!)).toBeCloseTo(walls[0]!.length * 0.05, 5);
+    expect(meshArea(walls[0]!.outer)).toBeCloseTo(walls[0]!.length * 0.05, 5);
+    for (const wall of walls.slice(1)) expect(meshArea(wall)).toBeCloseTo(wall.length * 2.7, 5);
+  });
 });
 
 describe('baseboardStrips (§13)', () => {

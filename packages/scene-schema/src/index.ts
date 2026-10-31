@@ -40,6 +40,54 @@ export const OpeningTypeSchema = z.enum(['DOOR', 'WINDOW', 'OPENING']);
 export type OpeningType = z.infer<typeof OpeningTypeSchema>;
 
 /**
+ * Finer opening kind (P3-2f). `type` stays the geometry / rendering class; `kind` refines it and must be
+ * allowed for that type. Absent means "not checked"; there is no UNKNOWN kind.
+ */
+export const OpeningKindSchema = z.enum([
+  'DOOR', 'SLIDING_DOOR', 'WINDOW', 'FIXED_GLAZING', 'FOLDING_GLAZING', 'PASSAGE',
+]);
+export type OpeningKind = z.infer<typeof OpeningKindSchema>;
+
+/** RoomPlan confidence levels stored on scanned openings. */
+export const OpeningCaptureConfidenceSchema = z.enum(['high', 'medium', 'low']);
+export type OpeningCaptureConfidence = z.infer<typeof OpeningCaptureConfidenceSchema>;
+
+const OPENING_KIND_TYPES: Readonly<Record<OpeningKind, readonly OpeningType[]>> = Object.freeze({
+  DOOR: ['DOOR'],
+  SLIDING_DOOR: ['DOOR'],
+  WINDOW: ['WINDOW'],
+  FIXED_GLAZING: ['WINDOW'],
+  FOLDING_GLAZING: ['DOOR', 'WINDOW'],
+  PASSAGE: ['OPENING'],
+});
+
+/** Capture registry key per kind; null where the registry has none yet (catalogue task decides). */
+export const OPENING_KIND_REGISTRY_KEY: Readonly<Record<OpeningKind, string | null>> = Object.freeze({
+  DOOR: 'openings.door',
+  SLIDING_DOOR: 'openings.sliding_door',
+  WINDOW: 'openings.window',
+  FIXED_GLAZING: null,
+  FOLDING_GLAZING: null,
+  PASSAGE: 'openings.opening',
+});
+
+/** True when `kind` may refine an opening of `type`. */
+export function kindAllowed(kind: OpeningKind, type: OpeningType): boolean {
+  return OPENING_KIND_TYPES[kind]?.includes(type) ?? false;
+}
+
+const DEFAULT_OPENING_KIND: Readonly<Record<OpeningType, OpeningKind>> = Object.freeze({
+  DOOR: 'DOOR',
+  WINDOW: 'WINDOW',
+  OPENING: 'PASSAGE',
+});
+
+/** The stored kind when it fits the type, else the type's default kind (lenient read). */
+export function effectiveOpeningKind(opening: { type: OpeningType; kind?: OpeningKind | null }): OpeningKind {
+  return opening.kind && kindAllowed(opening.kind, opening.type) ? opening.kind : DEFAULT_OPENING_KIND[opening.type];
+}
+
+/**
  * Door swing, seen from inside the room looking at the wall.
  * Feeds the FR-DSN-26 door-swing block check. Windows/openings use NONE.
  */
@@ -78,6 +126,10 @@ export const RoomOpeningSchema = z.object({
   /** Distance from the wall's start vertex to the opening's left edge, metres. */
   offset: z.number().nonnegative(),
   swing: SwingDirectionSchema.default('NONE'),
+  /** Finer kind; must fit `type` on write (API), ignored at read time when it does not (`effectiveOpeningKind`). */
+  kind: OpeningKindSchema.optional(),
+  /** RoomPlan's confidence for a scanned opening; absent for drawn, added or merged ones. */
+  captureConfidence: OpeningCaptureConfidenceSchema.optional(),
 });
 export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
 

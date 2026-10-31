@@ -2862,6 +2862,14 @@
       "WINDOW": "Window",
       "OPENING": "Opening"
     },
+    "openingKinds": {
+      "DOOR": "Door",
+      "SLIDING_DOOR": "Sliding door",
+      "WINDOW": "Window",
+      "FIXED_GLAZING": "Fixed glazing",
+      "FOLDING_GLAZING": "Folding balcony glazing",
+      "PASSAGE": "Open passage"
+    },
     "doorStyles": {
       "FLAT": "Flat",
       "PANEL": "Panelled",

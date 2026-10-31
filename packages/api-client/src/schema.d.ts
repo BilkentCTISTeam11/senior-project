@@ -5846,10 +5846,17 @@ export interface components {
             vendorId?: string;
         };
         OpeningInputDto: {
+            /**
+             * @description RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.
+             * @enum {string}
+             */
+            captureConfidence?: "high" | "medium" | "low";
             /** @description metres */
             height: number;
             /** @description Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour overrides (keyed by this id) survive the update; a new id is generated when omitted. */
             id?: string;
+            /** @description P3-2f finer kind; must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected. */
+            kind?: components["schemas"]["OpeningKind"];
             /** @description distance from the wall start, metres */
             offset: number;
             /** @default 0 */
@@ -5865,6 +5872,11 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        /**
+         * @description Finer opening kind (P3-2f); refines the opening type and must be allowed for it.
+         * @enum {string}
+         */
+        OpeningKind: "DOOR" | "SLIDING_DOOR" | "WINDOW" | "FIXED_GLAZING" | "FOLDING_GLAZING" | "PASSAGE";
         OpeningSpecDto: {
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";

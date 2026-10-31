@@ -28,8 +28,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
-  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema,
-  type AnchorType, type CapturedObjectSource,
+  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema, OpeningCaptureConfidenceSchema,
+  OpeningKindSchema, type AnchorType, type CapturedObjectSource, type OpeningCaptureConfidence, type OpeningKind,
 } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
@@ -60,6 +60,23 @@ export class OpeningInputDto {
   @IsOptional()
   @IsEnum(SwingDirection)
   swing?: SwingDirection;
+  @ApiPropertyOptional({
+    enum: OpeningKindSchema.options,
+    enumName: 'OpeningKind',
+    description:
+      'P3-2f finer kind; must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored ' +
+      'kind of the same id is kept while it fits the type. `null` is rejected.',
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsEnum(OpeningKindSchema.enum)
+  kind?: OpeningKind;
+  @ApiPropertyOptional({
+    enum: OpeningCaptureConfidenceSchema.options,
+    description: "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsIn(OpeningCaptureConfidenceSchema.options)
+  captureConfidence?: OpeningCaptureConfidence;
 }
 
 /** Task 50-E: a door/window in an interior wall (`RoomDocument.structureOpenings`). */

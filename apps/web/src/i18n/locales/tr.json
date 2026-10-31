@@ -2862,6 +2862,14 @@
       "WINDOW": "Pencere",
       "OPENING": "Açıklık"
     },
+    "openingKinds": {
+      "DOOR": "Kapı",
+      "SLIDING_DOOR": "Sürme kapı",
+      "WINDOW": "Pencere",
+      "FIXED_GLAZING": "Sabit cam",
+      "FOLDING_GLAZING": "Katlanır cam balkon",
+      "PASSAGE": "Kapısız geçiş"
+    },
     "doorStyles": {
       "FLAT": "Düz",
       "PANEL": "Panelli",

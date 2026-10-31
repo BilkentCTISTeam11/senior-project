@@ -263,3 +263,34 @@ it('P3-2f0: openings on one wall may touch within the shared tolerance; 2e-6 m o
     .rejects.toMatchObject({ response: { code: 'OPENING_OVERLAP' } });
   expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
 });
+it('P3-2f1: buildOpenings keeps a fitting stored kind and the stored confidence by id; a new id gets neither unless sent', async () => {
+  const stored = { wallIndex: 0, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({
+      ...document,
+      openings: [
+        { ...stored, id: 'a', type: 'DOOR', offset: 0, kind: 'SLIDING_DOOR', captureConfidence: 'low' },
+        { ...stored, id: 'b', type: 'DOOR', offset: 1, kind: 'SLIDING_DOOR', captureConfidence: 'medium' },
+        { ...stored, id: 'c', type: 'DOOR', offset: 2, kind: 'FOLDING_GLAZING' },
+      ],
+    }),
+  });
+  await service.update('owner', 'room', {
+    openings: [
+      { ...stored, id: 'a', type: 'DOOR', offset: 0, captureConfidence: 'high' }, // kind omitted: kept; confidence ignored
+      { ...stored, id: 'b', type: 'WINDOW', offset: 1, sillHeight: 0.9, height: 1.2 }, // SLIDING_DOOR no longer fits
+      { ...stored, id: 'c', type: 'WINDOW', offset: 2, sillHeight: 0.9, height: 1.2 }, // FOLDING_GLAZING fits WINDOW too
+      { ...stored, id: 'c2', type: 'DOOR', offset: 3, kind: 'DOOR', captureConfidence: 'high' }, // new id
+    ],
+  });
+  const written = tx.room.updateMany.mock.calls[0]?.[0].data.document.openings as Record<string, unknown>[];
+  expect(written.map((o) => [o.kind, o.captureConfidence])).toEqual([
+    ['SLIDING_DOOR', 'low'],
+    [undefined, 'medium'],
+    ['FOLDING_GLAZING', undefined],
+    ['DOOR', undefined],
+  ]);
+  expect(written[1]).not.toHaveProperty('kind');
+  expect(written[3]!.id).not.toBe('c2');
+});
