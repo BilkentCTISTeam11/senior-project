@@ -133,7 +133,13 @@ Findings:
     411.5 cm (−8.5 cm). The +24.5 cm comes from the wardrobe recess. The owner measured at floor level.
   - Storey 3 (room 13): the large wardrobe was detected as storage (263 × 222 × 64 cm, low confidence), flush with the
     east wall. RoomPlan put the wall behind it, so the wardrobe does not lengthen the room. The floor came out L-shaped,
-    with a 2.76 m wall segment inside the polygon at x ≈ −0.5 m, so the +28 cm is not explained yet. Run 2 rechecks it.
+    with a 2.76 m wall segment inside the polygon at x ≈ −0.5 m. The owner confirms there is a recess but no wall in the
+    middle, so that segment is a phantom.
+  - The tape runs skirting to skirting, from behind the bed (west wall) to behind the big wardrobe (east wall). The bed
+    and the wardrobe are flush with those walls in RoomPlan, and the walls are 560 cm apart against the tape's 530 cm:
+    +30 cm (5.7 %). This is the largest plan error so far.
+  - Hypothesis: tracking drift along the long axis while scanning the L-shaped part, which also left the phantom
+    wall. Run 2 rescans this room to check. Review needs "delete wall" for phantom segments; the editor already has it.
 - Storey 4 window tape values (77 and 44 cm) were taken from the balcony side and are not compared.
   - The sign differs, so the error is not a missing slab. Storey placement is only as good as RoomPlan's vertical
     tracking through the stairwell, which is the weakest-fitting space (51–67 cm wall-fit RMS).
