@@ -1047,7 +1047,20 @@
         "summaryRooms_one": "{{count}} oda",
         "summaryRooms_other": "{{count}} oda",
         "summaryLevels_one": "{{count}} kat",
-        "summaryLevels_other": "{{count}} kat"
+        "summaryLevels_other": "{{count}} kat",
+        "openings_one": "Açıklıklar ({{count}})",
+        "openings_other": "Açıklıklar ({{count}})",
+        "openingsToCheck_one": "{{count}} açıklık kontrol bekliyor",
+        "openingsToCheck_other": "{{count}} açıklık kontrol bekliyor",
+        "openingsTitle": "Açıklıklar: {{name}}",
+        "openingsSave": "Açıklıkları kaydet",
+        "openingsSaved": "Açıklıklar kaydedildi",
+        "openingsConflict": "Oda başka bir yerde değişti. Yeniden yüklendi; değişikliğini tekrar yap.",
+        "openingsUnsaved": "Değişiklikler kaydedilmedi. Çıkılsın mı?",
+        "openingsLeave": "Çık",
+        "openingsClose": "Kapat",
+        "openingsLoadError": "Oda yüklenemedi.",
+        "openingsReadOnly": "Ev bilgisi henüz yüklenmedi; açıklıklar şimdilik yalnızca görüntülenebilir."
       }
     },
     "objects": {
@@ -1119,6 +1132,11 @@
       "merge": "Yanındakiyle birleştir ({{kind}}, {{width}} m)",
       "mergeConnected": "İki açıklık da başka odalara bağlı; birleştirilemez.",
       "mergeInvalid": "Birleşen açıklık duvara sığmıyor ya da başka bir açıklıkla çakışıyor.",
+      "connected": "Bu kapı başka bir odaya bağlı.",
+      "hideConnected": "Bu kapı başka bir odaya bağlı. Gizlersen bağlantı kopar.",
+      "connectedOpening": "Bu açıklık başka bir odaya bağlı.",
+      "hideConnectedOpening": "Bu açıklık başka bir odaya bağlı. Gizlersen bağlantı kopar.",
+      "connectedMoved": "Bu açıklık başka bir odaya bağlı; yerini değiştirirsen bağlantı kopabilir.",
       "mergeSaveFirst": "Önce değişiklikleri kaydet.",
       "merged": "Açıklıklar birleştirildi: {{width}} m",
       "add": "Açıklık ekle",

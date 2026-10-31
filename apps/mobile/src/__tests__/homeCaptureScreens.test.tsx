@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactElement } from 'react';
@@ -7,9 +8,10 @@ import HomeReview from '../app/rooms/home-review';
 import { useMe } from '../api/client';
 import { useSession } from '../auth/session';
 import * as homeCapture from '../capture/homeCapture';
-import { renameHomeLevel, updateHomeSpace, useHome } from '../capture/homeCapture.api';
+import { ApiError } from '@keyif/api-client';
+import { fetchReviewRoom, renameHomeLevel, saveRoomOpenings, updateHomeSpace, useHome } from '../capture/homeCapture.api';
 import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger, type HomeSessionView } from '../capture/homeUploader';
-import { buildReviewModel } from '../capture/homeReview';
+import { buildReviewModel, connectedOpeningIds } from '../capture/homeReview';
 import { deleteRoom } from '../rooms/rooms.api';
 import i18n, { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import * as announcer from '../ui/announce';
@@ -39,7 +41,10 @@ jest.mock('../capture/homeCapture.api', () => ({
   renameHomeLevel: jest.fn().mockResolvedValue(undefined),
   renameHomeRoom: jest.fn().mockResolvedValue(undefined),
   updateHomeSpace: jest.fn().mockResolvedValue(undefined),
+  fetchReviewRoom: jest.fn(),
+  saveRoomOpenings: jest.fn(),
 }));
+jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
 jest.mock('../capture/homeUploader', () => ({
   ...jest.requireActual('../capture/homeUploader'),
   scheduleHomeUpload: jest.fn().mockResolvedValue(undefined),
@@ -348,5 +353,209 @@ describe('home-review: review fixes', () => {
     await act(async () => { useHomeCaptureStore.setState({ sessions: { [SESSION]: done } }); });
     expect(announceSpy).toHaveBeenCalledWith('Tüm odalar kaydedildi');
     await screen.unmount();
+  });
+});
+
+describe('home-review: openings sheet (P3-2f §5.4)', () => {
+  const door = { id: 'a', type: 'DOOR', wallIndex: 0, offset: 0.5, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };
+  const glazing = { id: 'w', type: 'WINDOW', wallIndex: 1, offset: 0.5, width: 1.6, height: 1.2, sillHeight: 0.9, swing: 'NONE', captureConfidence: 'low' };
+  const withOpenings = { ...home, spaces: home.spaces.map((space) => space.id === 's0' ? { ...space, room: { ...space.room, openings: [door, glazing] } } : space) };
+  const room = (openings: unknown[] = [door, glazing], updatedAt = '2026-10-31T10:00:00.000Z') => ({
+    id: 'r0', name: 'Salon', updatedAt,
+    document: { schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: square, ceilingHeight: 2.7, openings, capturedObjects: [] },
+  });
+  beforeEach(() => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    jest.mocked(useHome).mockReturnValue({ data: withOpenings } as never);
+    jest.mocked(fetchReviewRoom).mockResolvedValue(room() as never);
+    jest.mocked(saveRoomOpenings).mockResolvedValue(room([door, { ...glazing, kind: 'FIXED_GLAZING' }], '2026-10-31T10:05:00.000Z') as never);
+  });
+  const openSheet = async () => {
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-openings-0')); });
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+    return screen;
+  };
+  const setKind = async (screen: Awaited<ReturnType<typeof wrap>>, index: number, kind: string) => {
+    await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    await fireEvent.press(screen.getByTestId(`capture-opening-kind-option-${kind}`));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  };
+
+  it('counts the openings and the flagged ones; connected ids come from live connections only', () => {
+    const model = buildReviewModel(view(), withOpenings as never, (index) => `Oda ${index + 1}`);
+    expect(model.levels[0]!.rooms[0]).toMatchObject({ openings: 2, openingsToCheck: 1 });
+    expect(connectedOpeningIds(withOpenings as never, 's0')).toEqual(['a']);
+    expect(connectedOpeningIds(withOpenings as never, 's1')).toEqual(['b']);
+    expect(connectedOpeningIds({ connections: [{ ...home.connections[0]!, stale: true }] } as never, 's0')).toEqual([]);
+  });
+  it('is hidden before the final layout is acknowledged', async () => {
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({}, { layout: { sentRevision: 3, dirty: false } }) } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.queryByTestId('home-review-openings-0')).toBeNull();
+  });
+  it('shows the count and the openings to check on the room card', async () => {
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-openings-0').props.accessibilityLabel).toBe('Açıklıklar (2), Salon, 1 açıklık kontrol bekliyor');
+    expect(screen.getByTestId('home-review-openings-check-0', { includeHiddenElements: true }).props.children).toBe('1 açıklık kontrol bekliyor');
+  });
+  it('saves all openings with ids and baseUpdatedAt, then announces "Açıklıklar kaydedildi"', async () => {
+    const screen = await openSheet();
+    expect(fetchReviewRoom).toHaveBeenCalledWith('r0');
+    expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);
+    await setKind(screen, 1, 'FIXED_GLAZING');
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(saveRoomOpenings).toHaveBeenCalledWith('home-1', 'r0', [
+      { id: 'a', type: 'DOOR', wallIndex: 0, width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' },
+      { id: 'w', type: 'WINDOW', wallIndex: 1, width: 1.6, height: 1.2, sillHeight: 0.9, offset: 0.5, swing: 'NONE', kind: 'FIXED_GLAZING' },
+    ], '2026-10-31T10:00:00.000Z');
+    expect(screen.getByTestId('capture-openings-status').props).toMatchObject({ accessibilityLiveRegion: 'polite', children: 'Açıklıklar kaydedildi' });
+    // The saved state is the new base: nothing left to save, and the next save is guarded by the new updatedAt.
+    expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);
+    await setKind(screen, 0, 'SLIDING_DOOR');
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(jest.mocked(saveRoomOpenings).mock.calls[1]![3]).toBe('2026-10-31T10:05:00.000Z');
+  });
+  it('reloads the room on 409 and says so', async () => {
+    jest.mocked(saveRoomOpenings).mockRejectedValueOnce(new ApiError(409, 'ROOM_CHANGED', 'The room changed.'));
+    const screen = await openSheet();
+    await setKind(screen, 1, 'FIXED_GLAZING');
+    jest.mocked(fetchReviewRoom).mockResolvedValueOnce(room([door, { ...glazing, width: 1.2 }], '2026-10-31T11:00:00.000Z') as never);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(fetchReviewRoom).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('home-openings-error').props.children).toBe(i18n.t('capture.home.review.openingsConflict'));
+    expect(screen.getByTestId('capture-opening-1').props.accessibilityLabel).toContain('1,20');
+    expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);
+  });
+  it('maps a 400 OPENING_* error to its reason text', async () => {
+    jest.mocked(saveRoomOpenings).mockRejectedValueOnce(new ApiError(400, 'OPENING_OVERLAP', 'overlap'));
+    const screen = await openSheet();
+    await setKind(screen, 1, 'FIXED_GLAZING');
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(screen.getByTestId('home-openings-error').props.children).toBe(i18n.t('capture.openings.reasons.OVERLAP'));
+  });
+  it('a linked door cannot become a window kind', async () => {
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    expect(screen.getByTestId('capture-opening-connected').props.children).toBe('Bu kapı başka bir odaya bağlı.');
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    expect(screen.getByTestId('capture-opening-kind-option-WINDOW').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-opening-kind-option-WINDOW'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(jest.mocked(saveRoomOpenings).mock.calls[0]![2][0]).toMatchObject({ id: 'a', type: 'DOOR', kind: 'DOOR' });
+    // The window is not linked: its kinds stay open.
+    await fireEvent.press(screen.getByTestId('capture-opening-1'));
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    expect(screen.getByTestId('capture-opening-kind-option-PASSAGE').props.accessibilityState.disabled).toBeFalsy();
+  });
+  it('asks before hiding a linked door and before leaving with unsaved changes (native confirm)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      const screen = await openSheet();
+      await fireEvent.press(screen.getByTestId('capture-opening-0'));
+      await fireEvent.press(screen.getByTestId('capture-opening-hide'));
+      expect(screen.getByTestId('capture-opening-hide-connected').props.children).toBe('Bu kapı başka bir odaya bağlı. Gizlersen bağlantı kopar.');
+      await fireEvent.press(screen.getByTestId('capture-opening-hide-confirm'));
+      expect(screen.queryByTestId('capture-opening-1')).toBeNull();
+      await fireEvent.press(screen.getByTestId('home-openings-close'));
+      expect(alert).toHaveBeenCalledWith('Değişiklikler kaydedilmedi. Çıkılsın mı?', undefined, [
+        expect.objectContaining({ text: 'Vazgeç', style: 'cancel' }), expect.objectContaining({ text: 'Çık', style: 'destructive' }),
+      ]);
+      expect(screen.getByTestId('home-openings-sheet')).toBeTruthy();
+      await act(async () => { alert.mock.calls[0]![2]![1]!.onPress!(); });
+      expect(screen.queryByTestId('home-openings-sheet')).toBeNull();
+      expect(saveRoomOpenings).not.toHaveBeenCalled();
+    } finally {
+      alert.mockRestore();
+    }
+  });
+  it('confirming the shown kind is not "Düzenlendi" but can be saved', async () => {
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(screen.queryByText('Düzenlendi')).toBeNull();
+    expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(false);
+  });
+  it('sends an added opening without id or captureConfidence', async () => {
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('capture-opening-add'));
+    await fireEvent.press(screen.getByTestId('capture-opening-add-wall-2'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(screen.getByText('Düzenlendi')).toBeTruthy();
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    const body = jest.mocked(saveRoomOpenings).mock.calls[0]![2];
+    expect(body.map((opening) => opening.id)).toEqual(['a', 'w', undefined]);
+    expect(body[2]).toEqual({ type: 'DOOR', kind: 'DOOR', wallIndex: 2, width: 0.9, height: 2.1, sillHeight: 0, offset: expect.any(Number), swing: 'NONE' });
+    expect(body.some((opening) => 'captureConfidence' in opening)).toBe(false);
+  });
+  it('a merge keeps the linked id and warns when the link may move', async () => {
+    const narrow = { id: 'n', type: 'WINDOW', wallIndex: 0, offset: 1.5, width: 0.6, height: 1.2, sillHeight: 0.9, swing: 'NONE' };
+    jest.mocked(fetchReviewRoom).mockResolvedValue(room([door, narrow, glazing]) as never);
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('capture-opening-1'));
+    expect(screen.getByTestId('capture-opening-merge-0-moved', { includeHiddenElements: true }).props.children)
+      .toBe('Bu açıklık başka bir odaya bağlı; yerini değiştirirsen bağlantı kopabilir.');
+    await fireEvent.press(screen.getByTestId('capture-opening-merge-0'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(jest.mocked(saveRoomOpenings).mock.calls[0]![2].map((opening) => opening.id)).toEqual(['a', 'w']);
+    expect(jest.mocked(saveRoomOpenings).mock.calls[0]![2][0]).toMatchObject({ type: 'DOOR', offset: 0.5, width: 1.6 });
+  });
+  it('falls back to the generic error for an unmapped 400', async () => {
+    jest.mocked(saveRoomOpenings).mockRejectedValueOnce(new ApiError(400, 'OPENING_KIND_INVALID', 'kind'));
+    const screen = await openSheet();
+    await setKind(screen, 1, 'FIXED_GLAZING');
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(screen.getByTestId('home-openings-error').props.children).toBe(i18n.t('common.error'));
+  });
+  it('shows the load error and its retry when the reload after a 409 fails', async () => {
+    jest.mocked(saveRoomOpenings).mockRejectedValueOnce(new ApiError(409, 'ROOM_CHANGED', 'changed'));
+    const screen = await openSheet();
+    await setKind(screen, 1, 'FIXED_GLAZING');
+    jest.mocked(fetchReviewRoom).mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'offline'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(screen.getByTestId('home-openings-load-error')).toBeTruthy();
+    expect(screen.queryByTestId('home-openings-error')).toBeNull();
+    expect(screen.queryByTestId('capture-openings')).toBeNull();
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-reload')); });
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+  });
+  it('is read-only with a note while the home is not loaded, and while the layout is sent again', async () => {
+    const screen = await openSheet();
+    jest.mocked(useHome).mockReturnValue({ data: undefined } as never);
+    await screen.rerender(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><HomeReview /></SafeAreaProvider>);
+    const expectLocked = async (note: string) => {
+      expect(screen.getByTestId('home-openings-locked').props.children).toBe(note);
+      expect(screen.getByTestId('capture-opening-add').props.accessibilityState.disabled).toBe(true);
+      expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);
+      // Rows still open the editor, read-only.
+      await fireEvent.press(screen.getByTestId('capture-opening-1'));
+      expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
+      expect(screen.getByTestId('capture-opening-kind').props.accessibilityState.disabled).toBe(true);
+      expect(screen.getByTestId('capture-opening-hide').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+    };
+    await expectLocked(i18n.t('capture.home.review.openingsReadOnly'));
+    jest.mocked(useHome).mockReturnValue({ data: withOpenings } as never);
+    await act(async () => { useHomeCaptureStore.setState({ sessions: { [SESSION]: view({}, { layout: { sentRevision: 4, dirty: true } }) } }); });
+    await expectLocked(i18n.t('capture.home.review.locked'));
+  });
+  it('hides the card\'s to-check line from VoiceOver (the button says it)', async () => {
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-openings-check-0', { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
+  });
+  it('closes at once without changes, and shows a retry when the room cannot be read', async () => {
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('home-openings-close'));
+    expect(screen.queryByTestId('home-openings-sheet')).toBeNull();
+    jest.mocked(fetchReviewRoom).mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'x'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-openings-0')); });
+    expect(screen.getByTestId('home-openings-load-error')).toBeTruthy();
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-reload')); });
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
   });
 });

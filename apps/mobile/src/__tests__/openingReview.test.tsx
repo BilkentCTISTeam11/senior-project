@@ -177,7 +177,7 @@ describe('OpeningList / OpeningEditor without the store', () => {
     expect(screen.getByTestId('capture-opening-kind').props.accessibilityLabel).toBe('Window, Type');
     expect(screen.getByText(i18n.t('capture.openings.kindHelp'))).toBeTruthy();
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(0, [{ ...openings[0], kind: 'WINDOW' }]);
+    expect(onApply).toHaveBeenCalledWith(0, [{ ...openings[0], kind: 'WINDOW' }], 'a');
     expect(onClose).toHaveBeenCalled();
   });
   test('the six kinds are radios in order; the shown kind is selected', async () => {
@@ -195,7 +195,7 @@ describe('OpeningList / OpeningEditor without the store', () => {
     await pick(screen, 'capture-opening-kind', 'SLIDING_DOOR');
     expect(screen.queryByTestId('capture-opening-swing')).toBeNull();
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(1, [expect.objectContaining({ kind: 'SLIDING_DOOR', type: 'DOOR', swing: 'NONE' })]);
+    expect(onApply).toHaveBeenCalledWith(1, [expect.objectContaining({ kind: 'SLIDING_DOOR', type: 'DOOR', swing: 'NONE' })], 'b');
   });
   test('folding glazing asks floor level or parapet, which sets type and sill, and never shows a swing', async () => {
     const { screen, onApply } = await renderEditor(1);
@@ -209,13 +209,13 @@ describe('OpeningList / OpeningEditor without the store', () => {
     expect(screen.getByRole('radio', { name: 'On a parapet' }).props.accessibilityState.selected).toBe(true);
     await fireEvent.press(screen.getByRole('radio', { name: 'On a parapet' }));
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenLastCalledWith(1, [expect.objectContaining({ kind: 'FOLDING_GLAZING', type: 'WINDOW', sillHeight: 0.9, swing: 'NONE' })]);
+    expect(onApply).toHaveBeenLastCalledWith(1, [expect.objectContaining({ kind: 'FOLDING_GLAZING', type: 'WINDOW', sillHeight: 0.9, swing: 'NONE' })], 'b');
   });
   test('a split hands both parts to onApply with their kinds', async () => {
     const { screen, onApply } = await renderEditor(0);
     await fireEvent.press(screen.getByTestId('capture-opening-split'));
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'WINDOW', kind: 'WINDOW' }), expect.objectContaining({ type: 'DOOR', kind: 'DOOR' })]);
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'WINDOW', kind: 'WINDOW' }), expect.objectContaining({ type: 'DOOR', kind: 'DOOR' })], 'a');
   });
   test('Hide calls onRemove; a refused apply keeps the editor open', async () => {
     const { screen, onApply, onRemove, onClose } = await renderEditor(0);
@@ -272,7 +272,7 @@ describe('2f2 review fixes', () => {
     await fireEvent.press(screen.getByTestId('capture-opening-kind-option-FOLDING_GLAZING'));
     expect(screen.getByTestId('capture-opening-folding-position').props.accessibilityLabel).toBe('On a parapet, Position');
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(0, [parapet]);
+    expect(onApply).toHaveBeenCalledWith(0, [parapet], undefined);
   });
   test('a hidden swing is NONE from the start', async () => {
     const onApply = jest.fn(() => true);
@@ -280,7 +280,7 @@ describe('2f2 review fixes', () => {
       disabled={false} onApply={onApply} onRemove={jest.fn()} onClose={jest.fn()} />);
     expect(screen.queryByTestId('capture-opening-swing')).toBeNull();
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ kind: 'SLIDING_DOOR', swing: 'NONE' })]);
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ kind: 'SLIDING_DOOR', swing: 'NONE' })], undefined);
   });
   test('a 2f0 merge keeps the lower confidence of the two parts', () => {
     const raw = sampleScanV2();

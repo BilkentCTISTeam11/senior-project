@@ -1,9 +1,10 @@
 import { pointInPolygon, polygonArea } from '@keyif/scene-engine';
-import { spaceToHome, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
+import { RoomOpeningSchema, spaceToHome, type RoomOpening, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
 import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
 import { spaceChip, type RoomType } from './homePlacement';
 import { finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
+import { openingReviewReasons } from './openingReview';
 
 /** P3-2 §2.4 review model: rooms grouped by level (lowest first), upload states and badges. Pure. */
 
@@ -24,6 +25,9 @@ export interface ReviewRoom {
   canRetry: boolean;
   /** "Listeden kaldır": only for a room that never reached the server. */
   canDismiss: boolean;
+  /** P3-2f §5.4: the saved room's openings, and how many of them the review rule flags. */
+  openings: number;
+  openingsToCheck: number;
 }
 export interface ReviewLevel {
   id: string;
@@ -49,6 +53,26 @@ export interface ReviewModel {
 }
 
 const SAME_LEVEL = 0.5;
+
+/** A server room's openings (`HomeSpaceRoomResponse.openings` are loosely typed); unreadable entries are skipped. */
+export function roomOpeningsOf(openings: readonly unknown[]): RoomOpening[] {
+  return openings.flatMap((opening) => {
+    const parsed = RoomOpeningSchema.safeParse(opening);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/**
+ * The ids of a space's openings in a live `HomeConnection` (P3-2f §5.4). A stale connection already lost its link
+ * (the API cleared the vanished side), so it protects nothing.
+ */
+export function connectedOpeningIds(home: Pick<HomeDetail, 'connections'> | undefined, spaceId: string | undefined): string[] {
+  if (!home || !spaceId) return [];
+  return [...new Set(home.connections.filter((connection) => !connection.stale).flatMap((connection) => [
+    ...(connection.spaceAId === spaceId && connection.openingAId ? [connection.openingAId] : []),
+    ...(connection.spaceBId === spaceId && connection.openingBId ? [connection.openingBId] : []),
+  ]))];
+}
 const DUPLICATE_SHARE = 0.6;
 
 interface HomePolygon { polygon: Vec2[]; floorY: number; area: number }
@@ -135,11 +159,16 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       canDismiss: room.state === 'failed',
       area: mine ? Math.round(mine.area * 10) / 10 : null,
       badges,
+      openings: 0,
+      openingsToCheck: 0,
       ...(room.roomId ? { roomId: room.roomId } : {}),
       ...(room.spaceId ? { spaceId: room.spaceId } : {}),
       ...(space ? { levelId: space.levelId } : {}),
     };
     const level = space ? levels.find((candidate) => candidate.id === space.levelId) : undefined;
+    const openings = space && !space.room.invalid ? roomOpeningsOf(space.room.openings) : [];
+    row.openings = openings.length;
+    row.openingsToCheck = openingReviewReasons(openings).filter((reasons) => reasons.length).length;
     if (level) level.rooms.push(row);
     else waiting.push(row);
   });

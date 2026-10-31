@@ -29,10 +29,10 @@ export function OpeningCorrections({ input, meta, edited, disabled, selected, on
     {adding && !adding.opening && <OpeningWallPicker polygon={input.floorPolygon} mode={adding.mode} noRoomWall={adding.noRoomWall} disabled={disabled}
       onPick={(wallIndex) => onAdding(addStateOnWall(input, input.openings, adding.mode, wallIndex))} onCancel={() => onAdding(null)} />}
     {selected !== null && input.openings[selected] && <OpeningEditor key={selected} polygon={input.floorPolygon}
-      ceilingHeight={input.ceilingHeight} openings={input.openings} index={selected} disabled={disabled}
+      ceilingHeight={input.ceilingHeight} openings={input.openings} index={selected} disabled={disabled} entranceNotes
       onApply={applyOpeningParts} onRemove={removeOpening} onMerge={mergeOpenings} onAnnounce={setStatus} onClose={() => onSelect(null)} />}
     {adding?.opening && <OpeningEditor key="add" polygon={input.floorPolygon} ceilingHeight={input.ceilingHeight} openings={input.openings}
-      index={input.openings.length} adding={adding.opening} disabled={disabled}
+      index={input.openings.length} adding={adding.opening} disabled={disabled} entranceNotes
       onApply={applyOpeningParts} onRemove={removeOpening} onAdd={addOpening} onAnnounce={setStatus} onClose={() => onAdding(null)} />}
   </>;
 }

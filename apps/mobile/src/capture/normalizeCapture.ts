@@ -13,6 +13,7 @@ import {
   roomPlanBaseKey,
   getCaptureKeyDef,
   OpeningCaptureConfidenceSchema,
+  isEntranceOpening,
   type Vec2,
   type Vec3,
 } from '@keyif/scene-schema';
@@ -534,7 +535,8 @@ export function normalizeCapture(raw: CaptureResult): {
     sections: raw.version === 2 ? raw.sections
       .filter((section) => section.story === raw.story && section.label !== 'unidentified')
       .map((section) => ({ label: section.label as Exclude<typeof section.label, 'unidentified'>, center: project(section.center) })) : [],
-    entrance: input.openings.find((opening) => opening.type === 'DOOR'),
+    // "First DOOR = entrance", without folding glazing (P3-2f4); a fresh scan has no kinds yet.
+    entrance: input.openings.find(isEntranceOpening),
   });
   classifications.forEach((classification, index) => {
     input.capturedObjects[index]!.category = classification.key;

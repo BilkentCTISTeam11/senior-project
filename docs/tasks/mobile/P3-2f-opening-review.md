@@ -53,6 +53,27 @@ decisions (A) and (B) of 2026-10-31; orchestrator decisions Q1–Q7 in §12. Bui
   (the capture save leaves the screen); "Açıklıklar kaydedildi" moves to 2f4. "Bu duvarda yeni açıklığa yer yok." is
   announced again for each picked wall without room.
 
+**2f4 implementation notes** (2026-10-31, after the independent review)
+- **Linked openings:** an opening in a live (non-stale) `HomeConnection` may keep its own type or become a door type;
+  window kinds (Pencere, Sabit cam, Katlanır cam balkon on a parapet) **and Kapısız geçiş** are disabled
+  (orchestrator rule, stricter than §5.4). Folding glazing is taken at floor level. The text is "Bu kapı başka bir
+  odaya bağlı." for doors and "Bu açıklık başka bir odaya bağlı." for other types (same rule for the hide prompt).
+- **`CONNECTED_KIND`:** a merge is also blocked when the linked opening, whose id is kept, would take a window or
+  passage type from the wider one (new, not in rev 4).
+- **Outside links:** a connection to outside (`spaceBId` null) also counts as linked; stale connections do not.
+- **Moving a linked opening:** a wall change or a centre shift of more than 0.30 m (offset, width on a start/end
+  anchor, whole wall, split remainder, merge) shows and announces "Bu açıklık başka bir odaya bağlı; yerini
+  değiştirirsen bağlantı kopabilir." It does not block (R4, Q5).
+- **Sheet:** read-only (rows open a read-only editor, Save disabled, a note) while the layout is sent again or the home
+  data or the room's space is not known. It stays open after a save on the new server state ("Açıklıklar kaydedildi" in a
+  polite live region). A 409 reloads; a failed reload shows the load error with its retry. Unmapped 400s show
+  `common.error`. "Düzenlendi" compares by effective kind, so confirming the shown kind is not an edit (it is still
+  saved, as an explicit kind). Leaving with changes uses the native `Alert`.
+- **Entrance helper:** `isEntranceOpening` / `entranceOpeningIndex` in `scene-schema`: the first DOOR whose effective kind
+  is not FOLDING_GLAZING (FIXED_GLAZING is never allowed on a DOOR). Used by the review editor's opt-in entrance notes
+  (`entranceNotes`, off in the home review), the capture classifier's entrance and `walkwayClearance`.
+- **Swing:** see §7.
+
 **Rev 4 changelog** (final check: A–H approved, 2 blockers in the rail remap)
 - The rail remap runs only on the rectangle resize path: `setRoom(room, { wallSpanRemap })` from DimensionsTab; the
   other six callers and the free-form branch leave rails alone (§5.5 point 4).
@@ -467,6 +488,7 @@ The same component serves the mobile room screen (WebView), so the fix covers bo
 | Connected door → window kind in home review | blocked with "Bu kapı başka bir odaya bağlı." |
 | Opening wider than 6 m after extend / merge / whole-wall passage | `RANGE` blocks; a longer wall needs two openings |
 | Whole-wall passage on a wall with other openings | toggle disabled with a message |
+| Sliding door / folding glazing chosen on a door with a swing | swing is reset to NONE; this is a geometry change, so on a scanned room it re-queues the capture check (Q6 strips only `kind` / `captureConfidence`). No API change |
 | Passage height above the ceiling | `HEIGHT` warning, non-blocking as today |
 | 20 openings | add disabled; merge still allowed |
 | Wardrobe "door" 298.6 cm | flagged `WIDE`; the M9 rule (b) will reclassify it before review (§10) |
@@ -606,6 +628,8 @@ Each part is small: 2f0, 2f1 and 2f5 about one day; 2f2–2f4 about one to two d
   on a layout error (`home-review.tsx:146-151`) still sends one. That PUT sees review edits: an added door or passage
   can gain a capture connection, and a connected door changed to a window kind would lose its pair, which is why §5.4
   blocks that change. Without a retry, review edits never change connections (Q5).
+  **Limit (2f4):** moving a linked opening (another wall, or its centre more than 0.30 m away) is allowed with a warning
+  only; a later retry PUT may then not match it again and the link is lost.
 - **R5, a passage onto unscanned space** shows a hole to nothing. The help text says so; the right fix is P3-4.
 - **R6, 2f0 changes scanned geometry.** Merging or trimming overlaps alters RoomPlan output. It is limited to true
   overlaps (> ε) on one wall, reported by `OPENINGS_MERGED`, and covered by fixtures.
@@ -620,7 +644,7 @@ Decided by the orchestrator (2026-10-31):
 - **Q4 Web picker:** phone review only in this phase. The web editor shows the label and passes `kind` through; the
   picker comes with Katalog v2 z8tj1hpghn.
 - **Q5 Connections after review:** an added door or passage stays as it is; connection matching belongs to P3-3 (see
-  R4 for the retry case).
+  R4 for the retry case). A moved linked opening is only warned about in 2f4 (R4 limit).
 - **Q6 Fingerprint:** `kind` and `captureConfidence` are stripped before the comparison in `rooms.service` only.
 - **Q7 Overlap:** an existing bug; fixed first in P3-2f0, and `OVERLAP` is blocking in review.
 

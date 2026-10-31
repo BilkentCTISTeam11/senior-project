@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_KEYS,
   effectiveOpeningKind,
+  entranceOpeningIndex,
+  isEntranceOpening,
   kindAllowed,
   OPENING_KIND_REGISTRY_KEY,
   OpeningKindSchema,
@@ -96,5 +98,17 @@ describe('opening kind (P3-2f1)', () => {
     }
     expect(OPENING_KIND_REGISTRY_KEY.FIXED_GLAZING).toBeNull();
     expect(OPENING_KIND_REGISTRY_KEY.FOLDING_GLAZING).toBeNull();
+  });
+
+  it('the entrance is the first DOOR that is not folding glazing; a sliding door counts (P3-2f4)', () => {
+    expect(isEntranceOpening({ type: 'DOOR' })).toBe(true);
+    expect(isEntranceOpening({ type: 'DOOR', kind: 'SLIDING_DOOR' })).toBe(true);
+    expect(isEntranceOpening({ type: 'DOOR', kind: 'FOLDING_GLAZING' })).toBe(false);
+    // A kind that does not fit the type is ignored at read time.
+    expect(isEntranceOpening({ type: 'DOOR', kind: 'FIXED_GLAZING' })).toBe(true);
+    expect(isEntranceOpening({ type: 'WINDOW', kind: 'FOLDING_GLAZING' })).toBe(false);
+    expect(isEntranceOpening({ type: 'OPENING' })).toBe(false);
+    expect(entranceOpeningIndex([{ type: 'WINDOW' }, { type: 'DOOR', kind: 'FOLDING_GLAZING' }, { type: 'DOOR' }])).toBe(2);
+    expect(entranceOpeningIndex([{ type: 'DOOR', kind: 'FOLDING_GLAZING' }])).toBe(-1);
   });
 });

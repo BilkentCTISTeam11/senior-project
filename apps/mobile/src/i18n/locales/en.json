@@ -1050,7 +1050,20 @@
         "summaryRooms_one": "{{count}} room",
         "summaryRooms_other": "{{count}} rooms",
         "summaryLevels_one": "{{count}} floor",
-        "summaryLevels_other": "{{count}} floors"
+        "summaryLevels_other": "{{count}} floors",
+        "openings_one": "Openings ({{count}})",
+        "openings_other": "Openings ({{count}})",
+        "openingsToCheck_one": "{{count}} opening to check",
+        "openingsToCheck_other": "{{count}} openings to check",
+        "openingsTitle": "Openings: {{name}}",
+        "openingsSave": "Save openings",
+        "openingsSaved": "Openings saved",
+        "openingsConflict": "The room changed elsewhere. It has been reloaded; make your change again.",
+        "openingsUnsaved": "Your changes are not saved. Leave?",
+        "openingsLeave": "Leave",
+        "openingsClose": "Close",
+        "openingsLoadError": "The room could not be loaded.",
+        "openingsReadOnly": "The home isn't loaded yet; the openings are read-only for now."
       }
     },
     "objects": {
@@ -1122,6 +1135,11 @@
       "merge": "Merge with the one next to it ({{kind}}, {{width}} m)",
       "mergeConnected": "Both openings are linked to other rooms; they can't be merged.",
       "mergeInvalid": "The merged opening doesn't fit the wall or overlaps another opening.",
+      "connected": "This door is linked to another room.",
+      "hideConnected": "This door is linked to another room. Hiding it breaks the link.",
+      "connectedOpening": "This opening is linked to another room.",
+      "hideConnectedOpening": "This opening is linked to another room. Hiding it breaks the link.",
+      "connectedMoved": "This opening is linked to another room; moving it can break the link.",
       "mergeSaveFirst": "Save your changes first.",
       "merged": "Openings merged: {{width}} m",
       "add": "Add opening",

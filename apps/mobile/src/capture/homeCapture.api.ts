@@ -50,3 +50,16 @@ export async function renameHomeRoom(homeId: string, roomId: string, name: strin
   await unwrap(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { name } }));
   await afterHomeEdit(homeId);
 }
+
+export type RoomDetail = JsonOk<ApiPaths['/api/v1/rooms/{id}']['get'], 200>;
+export type RoomOpeningsBody = NonNullable<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>['openings']>;
+/** P3-2f §5.4: the room behind a home-review card, with the `updatedAt` its openings PATCH is guarded by. */
+export function fetchReviewRoom(roomId: string): Promise<RoomDetail> {
+  return unwrap<RoomDetail>(client.GET('/api/v1/rooms/{id}', { params: { path: { id: roomId } } }));
+}
+/** Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after. */
+export async function saveRoomOpenings(homeId: string, roomId: string, openings: RoomOpeningsBody, baseUpdatedAt: string): Promise<RoomDetail> {
+  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, baseUpdatedAt } }));
+  await afterHomeEdit(homeId);
+  return room;
+}

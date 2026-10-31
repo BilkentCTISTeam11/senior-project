@@ -49,8 +49,7 @@ export function openingWithKind(
   polygon: CaptureRoomInput['floorPolygon'], draft: CapturedOpening, kind: OpeningKind,
   position: FoldingPosition = currentFoldingPosition(draft),
 ): CapturedOpening {
-  const type: CapturedOpening['type'] = kind === 'PASSAGE' ? 'OPENING'
-    : kind === 'WINDOW' || kind === 'FIXED_GLAZING' || (kind === 'FOLDING_GLAZING' && position === 'parapet') ? 'WINDOW' : 'DOOR';
+  const type = kindType(kind, position);
   const next = { ...editedOpening(polygon, draft, { type }), kind };
   if (kind === 'SLIDING_DOOR' || kind === 'FOLDING_GLAZING') next.swing = 'NONE';
   if (kind === 'FOLDING_GLAZING') {
@@ -58,6 +57,21 @@ export function openingWithKind(
       : currentFoldingPosition(draft) === 'parapet' ? draft.sillHeight ?? PARAPET_DEFAULT_SILL : PARAPET_DEFAULT_SILL;
   }
   return next;
+}
+
+/** The type a kind gives an opening (P3-2f §5.2); folding glazing by its position. */
+export function kindType(kind: OpeningKind, position: FoldingPosition = 'floor'): CapturedOpening['type'] {
+  return kind === 'PASSAGE' ? 'OPENING'
+    : kind === 'WINDOW' || kind === 'FIXED_GLAZING' || (kind === 'FOLDING_GLAZING' && position === 'parapet') ? 'WINDOW' : 'DOOR';
+}
+
+/**
+ * P3-2f §5.4: an opening linked to another room (a `HomeConnection`) may not become a window kind (Pencere, Sabit cam,
+ * Katlanır cam balkon on a parapet) or a passage: the capture layout PUT rebuilds door links from the server openings,
+ * and the pair would break. Keeping its current type, or turning it into a door type, is always allowed.
+ */
+export function breaksConnection(fromType: CapturedOpening['type'], toType: CapturedOpening['type']): boolean {
+  return toType !== fromType && toType !== 'DOOR';
 }
 
 /** Swing is a choice only for a plain door (P3-2f §5.2). */
@@ -182,7 +196,8 @@ export function newReviewOpening(
 
 export type MergeResult<T extends CapturedOpening> =
   | { ok: true; openings: T[]; index: number; removed: number; opening: T }
-  | { ok: false; reason: 'NOT_ADJACENT' | 'CONNECTED' | 'INVALID' };
+  /** `CONNECTED`: both are linked; `CONNECTED_KIND`: the linked one would become a window or passage (§5.4). */
+  | { ok: false; reason: 'NOT_ADJACENT' | 'CONNECTED' | 'CONNECTED_KIND' | 'INVALID' };
 
 /**
  * P3-2f §5.3: merges openings `a` and `b` (neighbours on one wall) into one, at the lower list index:
@@ -192,7 +207,7 @@ export type MergeResult<T extends CapturedOpening> =
  * - no RoomPlan `captureConfidence`: a merged opening is drawn in review (§3.2), and its kind is explicit anyway;
  * - width and height rounded down to millimetres, as the API stores them (never past a neighbour or the ceiling);
  * - the lower index's id; with `connectedIds` (home review), the other's id when only that one is linked, and blocked
- *   when both are;
+ *   when both are, or when the linked one would take a window or passage type from the wider one (§5.4);
  * - blocked when the result does not fit the wall, is out of range or overlaps a third opening.
  */
 export function mergeReviewOpenings<T extends CapturedOpening & { id?: string }>(
@@ -211,6 +226,9 @@ export function mergeReviewOpenings<T extends CapturedOpening & { id?: string }>
   const top = Math.min(input.ceilingHeight, Math.max((first.sillHeight ?? 0) + first.height, (second.sillHeight ?? 0) + second.height));
   const { captureConfidence: _confidence, ...base } = first;
   const id = !linked(first) && linked(second) ? second.id : first.id;
+  // The linked one's id is kept, so its link stays only while the merged type does not break it (§5.4).
+  const kept = linked(first) ? first : linked(second) ? second : null;
+  if (kept && breaksConnection(kept.type, wider.type)) return { ok: false, reason: 'CONNECTED_KIND' };
   const opening = {
     ...base, ...(id !== undefined ? { id } : {}), type: wider.type, kind: effectiveOpeningKind(wider),
     offset: start, width: floorMm(end - start), sillHeight: sill, height: floorMm(top - sill), swing: 'NONE',

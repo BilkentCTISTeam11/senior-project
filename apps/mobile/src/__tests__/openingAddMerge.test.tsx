@@ -1,9 +1,9 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import type { Vec2 } from '@keyif/scene-schema';
+import { entranceOpeningIndex as entranceIndex, isEntranceOpening as entranceCandidate, type Vec2 } from '@keyif/scene-schema';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type ReviewOpening } from '../capture/OpeningList';
 import {
-  mergeReviewOpenings, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
+  breaksConnection, mergeReviewOpenings, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
 } from '../capture/openingEdits';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { rectangle, roomDocument, wallAtPoint, wallHitAtPoint } from '../rooms/configurator';
@@ -101,14 +101,14 @@ describe('resizeAnchored (P3-2f §5.3)', () => {
     await typeWidth(screen, '2');
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
     // Wall 2 is 4 m: centred at 1.5 for 1 m, then 2 m around the same centre.
-    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ wallIndex: 1, width: 2, offset: 1 })]);
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ wallIndex: 1, width: 2, offset: 1 })], undefined);
   });
   test('an offset edit re-bases the width', async () => {
     const { screen, onApply } = await renderEditor({ openings: [window] });
     await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '2');
     await typeWidth(screen, '1.5');
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ width: 1.5, offset: 1.75 })]);
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ width: 1.5, offset: 1.75 })], undefined);
   });
   test('an anchor change re-bases the width', async () => {
     const { screen, onApply } = await renderEditor({ openings: [{ ...window, offset: 1 }] });
@@ -117,7 +117,7 @@ describe('resizeAnchored (P3-2f §5.3)', () => {
     await typeWidth(screen, '1');
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
     // Centre: 2 m from offset 1 → 0.5; then the start edge 0.5 stays (not the original 1).
-    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ width: 1, offset: 0.5 })]);
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ width: 1, offset: 0.5 })], undefined);
   });
 });
 
@@ -313,7 +313,7 @@ describe('passage (P3-2f §5.3)', () => {
     const { screen, onApply } = await renderEditor({ openings: [passage] });
     await fireEvent.press(screen.getByTestId('capture-opening-whole-wall'));
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
-    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ offset: 0, width: 5 })]);
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ offset: 0, width: 5 })], undefined);
     const other = await renderEditor({ openings: [window] });
     expect(other.screen.queryByTestId('capture-opening-whole-wall')).toBeNull();
   });
@@ -424,4 +424,150 @@ test.each(['tr', 'en'] as const)('2f3 strings exist in %s', (language) => {
     expect(i18n.exists(`capture.openings.${key}`, { lng: language })).toBe(true);
     expect(t(`capture.openings.${key}`)).not.toBe(`capture.openings.${key}`);
   }
+});
+
+describe('P3-2f4 contract: entrance, connected openings, onApply id', () => {
+  const linked: ReviewOpening = { ...door, id: 'd1', kind: 'DOOR' };
+  test('the shared entrance helper: folding glazing is no entrance; a sliding door is', () => {
+    const folding: CapturedOpening = { ...door, kind: 'FOLDING_GLAZING', swing: 'NONE' };
+    expect(entranceIndex([window, folding, door])).toBe(2);
+    expect(entranceIndex([{ ...door, kind: 'SLIDING_DOOR' }, door])).toBe(0);
+    // A kind that does not fit the type is ignored at read time.
+    expect(entranceIndex([{ ...door, kind: 'FIXED_GLAZING' }])).toBe(0);
+    expect(entranceIndex([window])).toBe(-1);
+    expect(entranceCandidate({ ...door, kind: 'FOLDING_GLAZING' })).toBe(false);
+  });
+  test('the entrance notes are opt-in and skip a folding glazing door before the entrance', async () => {
+    const folding: ReviewOpening = { ...door, offset: 0, width: 0.9, wallIndex: 1, kind: 'FOLDING_GLAZING', swing: 'NONE' };
+    const off = await renderEditor({ openings: [folding, door], index: 1 });
+    expect(off.screen.queryByTestId('capture-opening-hide-entrance-note')).toBeNull();
+    const entrance = await renderEditor({ openings: [folding, door], index: 1, entranceNotes: true });
+    expect(entrance.screen.getByTestId('capture-opening-hide-entrance-note')).toBeTruthy();
+    const glazing = await renderEditor({ openings: [folding, door], index: 0, entranceNotes: true });
+    expect(glazing.screen.queryByTestId('capture-opening-hide-entrance-note')).toBeNull();
+    // Turning the glazing into a door puts it before the entrance: the note says so.
+    await pick(glazing.screen, 'capture-opening-kind', 'DOOR');
+    expect(glazing.screen.getByTestId('capture-opening-entrance-note')).toBeTruthy();
+    // A sliding door is the entrance; folding glazing makes it no longer one.
+    const sliding = await renderEditor({ openings: [{ ...door, kind: 'SLIDING_DOOR', swing: 'NONE' }], entranceNotes: true });
+    expect(sliding.screen.getByTestId('capture-opening-hide-entrance-note')).toBeTruthy();
+    await pick(sliding.screen, 'capture-opening-kind', 'FOLDING_GLAZING');
+    expect(sliding.screen.getByTestId('capture-opening-entrance-note')).toBeTruthy();
+  });
+  test('onApply carries the opening id', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [linked] });
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ id: 'd1', kind: 'DOOR' })], 'd1');
+  });
+  test('a linked door cannot become a window kind or a passage; the options say why', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [linked], connectedIds: ['d1'] });
+    expect(screen.getByTestId('capture-opening-connected').props.children).toBe('This door is linked to another room.');
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    for (const kind of ['WINDOW', 'FIXED_GLAZING', 'PASSAGE']) {
+      const option = screen.getByTestId(`capture-opening-kind-option-${kind}`);
+      expect(option.props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+      expect(option.props.accessibilityHint).toBe('This door is linked to another room.');
+      expect(screen.getByTestId(`capture-opening-kind-option-${kind}-reason`, { includeHiddenElements: true })).toBeTruthy();
+    }
+    for (const kind of ['DOOR', 'SLIDING_DOOR', 'FOLDING_GLAZING']) {
+      expect(screen.getByTestId(`capture-opening-kind-option-${kind}`).props.accessibilityState.disabled).toBeFalsy();
+    }
+    await fireEvent.press(screen.getByTestId('capture-opening-kind-option-WINDOW'));
+    // Folding glazing is taken at floor level; the parapet is disabled.
+    await fireEvent.press(screen.getByTestId('capture-opening-kind-option-FOLDING_GLAZING'));
+    await fireEvent.press(screen.getByTestId('capture-opening-folding-position'));
+    expect(screen.getByTestId('capture-opening-folding-position-option-parapet').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-opening-folding-position-option-parapet'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'DOOR', kind: 'FOLDING_GLAZING', sillHeight: 0 })], 'd1');
+  });
+  test('an unlinked door keeps every kind; a linked one asks before hiding', async () => {
+    const free = await renderEditor({ openings: [linked], connectedIds: ['other'] });
+    await fireEvent.press(free.screen.getByTestId('capture-opening-kind'));
+    expect(free.screen.getByTestId('capture-opening-kind-option-WINDOW').props.accessibilityState.disabled).toBeFalsy();
+    const { screen, onRemove, onClose } = await renderEditor({ openings: [linked], connectedIds: ['d1'] });
+    await fireEvent.press(screen.getByTestId('capture-opening-hide'));
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(screen.getByTestId('capture-opening-hide-connected').props.children).toBe('This door is linked to another room. Hiding it breaks the link.');
+    await fireEvent.press(screen.getByTestId('capture-opening-hide-cancel'));
+    expect(screen.queryByTestId('capture-opening-hide-connected')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-opening-hide'));
+    await fireEvent.press(screen.getByTestId('capture-opening-hide-confirm'));
+    expect(onRemove).toHaveBeenCalledWith(0);
+    expect(onClose).toHaveBeenCalled();
+  });
+  test('a merge that would turn the linked door into a window is blocked', () => {
+    const wide: ReviewOpening = { ...window, id: 'w', offset: 0, width: 1.5 };
+    expect(mergeReviewOpenings(input, [wide, linked], 0, 1, ['d1'])).toEqual({ ok: false, reason: 'CONNECTED_KIND' });
+    expect(mergeReviewOpenings(input, [wide, linked], 0, 1).ok).toBe(true);
+    expect(breaksConnection('DOOR', 'WINDOW')).toBe(true);
+    expect(breaksConnection('DOOR', 'OPENING')).toBe(true);
+    expect(breaksConnection('OPENING', 'DOOR')).toBe(false);
+    expect(breaksConnection('OPENING', 'OPENING')).toBe(false);
+  });
+});
+
+describe('P3-2f4 review fixes: linked openings', () => {
+  const linked: ReviewOpening = { ...door, id: 'd1', kind: 'DOOR' };
+  test('moving a linked opening warns, visibly and announced; a small move does not', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    try {
+      const { screen } = await renderEditor({ openings: [linked], connectedIds: ['d1'] });
+      expect(screen.queryByTestId('capture-opening-connected-moved')).toBeNull();
+      await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '1.8');
+      expect(screen.queryByTestId('capture-opening-connected-moved')).toBeNull();
+      await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '2.0');
+      const text = 'This opening is linked to another room; moving it can break the link.';
+      expect(screen.getByTestId('capture-opening-connected-moved').props).toMatchObject({ children: text, accessibilityLiveRegion: 'polite' });
+      await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '1.6');
+      expect(screen.queryByTestId('capture-opening-connected-moved')).toBeNull();
+      // A width change kept on the start edge moves the centre too.
+      await pick(screen, 'capture-opening-anchor', 'start');
+      await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '0.6');
+      expect(screen.getByTestId('capture-opening-connected-moved')).toBeTruthy();
+      const wall = await renderEditor({ openings: [linked], connectedIds: ['d1'] });
+      await pick(wall.screen, 'capture-opening-wall', '1');
+      expect(wall.screen.getByTestId('capture-opening-connected-moved')).toBeTruthy();
+      // Not linked: no warning.
+      const free = await renderEditor({ openings: [linked] });
+      await fireEvent.changeText(free.screen.getByTestId('capture-opening-offset'), '3');
+      expect(free.screen.queryByTestId('capture-opening-connected-moved')).toBeNull();
+    } finally {
+      announce.mockRestore();
+    }
+  });
+  test('a blocked CONNECTED_KIND merge shows the linked door text', async () => {
+    const wide: ReviewOpening = { ...window, id: 'w', offset: 0, width: 1.5 };
+    const { screen, onMerge } = await renderEditor({ openings: [wide, linked], connectedIds: ['d1'] });
+    const button = screen.getByTestId('capture-opening-merge-1');
+    expect(button.props.accessibilityState.disabled).toBe(true);
+    expect(button.props.accessibilityHint).toBe('This door is linked to another room.');
+    expect(screen.getByTestId('capture-opening-merge-1-blocked', { includeHiddenElements: true }).props.children).toBe('This door is linked to another room.');
+    await fireEvent.press(button);
+    expect(onMerge).not.toHaveBeenCalled();
+  });
+  test('a linked passage uses the opening texts and can still become a door, not a window', async () => {
+    const passage: ReviewOpening = { ...door, id: 'p1', type: 'OPENING', kind: 'PASSAGE', sillHeight: 0, swing: 'NONE' };
+    const { screen, onRemove } = await renderEditor({ openings: [passage], connectedIds: ['p1'] });
+    expect(screen.getByTestId('capture-opening-connected').props.children).toBe('This opening is linked to another room.');
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    expect(screen.getByTestId('capture-opening-kind-option-WINDOW').props.accessibilityHint).toBe('This opening is linked to another room.');
+    expect(screen.getByTestId('capture-opening-kind-option-DOOR').props.accessibilityState.disabled).toBeFalsy();
+    expect(screen.getByTestId('capture-opening-kind-option-PASSAGE').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId('capture-opening-kind-option-PASSAGE'));
+    await fireEvent.press(screen.getByTestId('capture-opening-hide'));
+    expect(screen.getByTestId('capture-opening-hide-connected').props.children).toBe('This opening is linked to another room. Hiding it breaks the link.');
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+});
+
+test.each(['tr', 'en'] as const)('2f4 strings exist in %s', (language) => {
+  for (const key of ['capture.openings.connected', 'capture.openings.hideConnected', 'capture.openings.connectedOpening',
+    'capture.openings.hideConnectedOpening', 'capture.openings.connectedMoved', 'capture.home.review.openingsReadOnly', 'capture.home.review.openingsTitle',
+    'capture.home.review.openingsSave', 'capture.home.review.openingsSaved', 'capture.home.review.openingsConflict',
+    'capture.home.review.openingsUnsaved', 'capture.home.review.openingsLeave', 'capture.home.review.openingsClose',
+    'capture.home.review.openingsLoadError', 'capture.home.review.openings_one', 'capture.home.review.openingsToCheck_other']) {
+    expect(i18n.exists(key, { lng: language })).toBe(true);
+  }
+  expect(i18n.getFixedT(language)('capture.openings.connected')).toBe(language === 'tr' ? 'Bu kapı başka bir odaya bağlı.' : 'This door is linked to another room.');
 });

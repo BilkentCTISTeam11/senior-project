@@ -88,6 +88,19 @@ export function effectiveOpeningKind(opening: { type: OpeningType; kind?: Openin
 }
 
 /**
+ * "First DOOR = entrance" (P3-2f4): a DOOR may be the room's entrance unless its effective kind is folding glazing.
+ * A sliding door still is one. (Fixed glazing is never allowed on a DOOR, so it needs no branch.)
+ */
+export function isEntranceOpening(opening: { type: OpeningType; kind?: OpeningKind | null }): boolean {
+  return opening.type === 'DOOR' && effectiveOpeningKind(opening) !== 'FOLDING_GLAZING';
+}
+
+/** The index of the room's entrance: the first `isEntranceOpening`, else −1. */
+export function entranceOpeningIndex(openings: readonly { type: OpeningType; kind?: OpeningKind | null }[]): number {
+  return openings.findIndex(isEntranceOpening);
+}
+
+/**
  * Door swing, seen from inside the room looking at the wall.
  * Feeds the FR-DSN-26 door-swing block check. Windows/openings use NONE.
  */

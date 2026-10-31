@@ -7,7 +7,8 @@ import { useSession } from '../../auth/session';
 import { HOME_CAPTURE_CHIPS, type HomeCaptureChip } from '../../capture/homeCapture';
 import { homeKey, renameHomeLevel, renameHomeRoom, updateHomeSpace, useHome } from '../../capture/homeCapture.api';
 import { chipSpace } from '../../capture/homePlacement';
-import { buildReviewModel, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
+import { buildReviewModel, connectedOpeningIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
+import { HomeRoomOpenings } from '../../capture/HomeRoomOpenings';
 import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger } from '../../capture/homeUploader';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { deleteRoom } from '../../rooms/rooms.api';
@@ -30,6 +31,8 @@ export default function HomeReview() {
   const [finishing, setFinishing] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: 'delete' | 'dismiss'; room: ReviewRoom } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  /** P3-2f §5.4: the room whose "Açıklıklar" sheet is open. */
+  const [openingsRoom, setOpeningsRoom] = useState<ReviewRoom | null>(null);
   useEffect(() => {
     if (!ownerKey || !session) return;
     let disposed = false;
@@ -208,6 +211,7 @@ export default function HomeReview() {
                   }
                 }}
                 onDelete={() => setConfirm({ kind: 'delete', room })}
+                onOpenings={room.roomId ? () => setOpeningsRoom(room) : undefined}
               />
             ))}
           </LevelSection>
@@ -251,6 +255,14 @@ export default function HomeReview() {
           </Text>
         )}
       </View>
+      {openingsRoom?.roomId && homeId && (() => {
+        // Linked openings are known only with the home loaded and the room's space: until then the sheet is read-only.
+        const linksKnown = !!home.data && !!openingsRoom.spaceId;
+        return <HomeRoomOpenings homeId={homeId} roomId={openingsRoom.roomId} roomName={openingsRoom.name}
+          connectedIds={connectedOpeningIds(home.data, openingsRoom.spaceId)} disabled={!model.unlocked || !linksKnown}
+          lockedNote={t(!linksKnown ? 'capture.home.review.openingsReadOnly' : 'capture.home.review.locked')}
+          onClose={() => setOpeningsRoom(null)} />;
+      })()}
       <Modal visible={!!confirm} transparent animationType="fade" onRequestClose={() => { if (!confirmBusy) setConfirm(null); }}>
         <View accessibilityViewIsModal style={{ flex: 1, justifyContent: 'center', padding: spacing.gutter, backgroundColor: '#0008' }}>
           <Card style={{ gap: spacing[4] }}>
@@ -374,7 +386,7 @@ function LevelSection({ level, unlocked, editingLevel, onEditLevel, onRenameLeve
 }
 
 interface RoomPatch { name?: string; chip?: HomeCaptureChip; levelId?: string }
-function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, onRetry, onDismiss }: {
+function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, onRetry, onDismiss, onOpenings }: {
   room: ReviewRoom;
   unlocked: boolean;
   editing: boolean;
@@ -384,6 +396,8 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
   onDelete?: () => void;
   onRetry?: () => void;
   onDismiss?: () => void;
+  /** Opens the room's "Açıklıklar" sheet (P3-2f §5.4). */
+  onOpenings?: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(room.name);
@@ -449,6 +463,23 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
           accessibilityLabel={t('capture.home.review.editRoom', { name: room.name })} onPress={open}>
           {t('capture.home.review.edit')}
         </Button>
+      )}
+      {unlocked && room.state === 'saved' && onOpenings && (
+        <>
+          <Button testID={`home-review-openings-${room.index}`} size="sm" variant="secondary"
+            accessibilityLabel={[t('capture.home.review.openings', { count: room.openings }), room.name,
+              ...(room.openingsToCheck ? [t('capture.home.review.openingsToCheck', { count: room.openingsToCheck })] : [])].join(', ')}
+            onPress={onOpenings}>
+            {t('capture.home.review.openings', { count: room.openings })}
+          </Button>
+          {room.openingsToCheck > 0 && (
+            // The button's label already speaks it.
+            <Text testID={`home-review-openings-check-${room.index}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+              maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+              {t('capture.home.review.openingsToCheck', { count: room.openingsToCheck })}
+            </Text>
+          )}
+        </>
       )}
       {unlocked && editing && onSave && (
         <View testID={`home-review-editor-${room.index}`} style={{ gap: spacing[3] }}>
