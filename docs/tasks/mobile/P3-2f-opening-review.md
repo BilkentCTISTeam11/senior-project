@@ -12,6 +12,20 @@ decisions (A) and (B) of 2026-10-31; orchestrator decisions Q1–Q7 in §12. Bui
 - 2f0 implementation: same-type manual+scanned merge keeps manual meta (§3.0); `OPENINGS_MERGED` counts each affected
   opening once; the API-side `/homes/capture/rooms` overlap test is deferred to the 2f1 e2e file (§8.2).
 
+**2f2 implementation notes** (2026-10-31, after the independent review)
+- **Release gate:** a 2f2 build sends `captureConfidence` (and `kind`) on every capture save. With
+  `forbidNonWhitelisted`, an API without 2f1 answers each save with a 400. 2f1 must be deployed to every API a 2f2
+  build talks to first; this goes into the validation note and the PR description.
+- **2f4 contract gaps (deferred to 2f4):** `connectedIds` is declared on `OpeningList` / `OpeningEditor` but not
+  wired; `onApply` should carry the opening id, not only the index; the entrance notes ("first DOOR = entrance")
+  should become an opt-in prop, since the home review has no single-room entrance.
+- **Open for 2f4:** should `FOLDING_GLAZING` and `SLIDING_DOOR` (type DOOR) be excluded from the "first DOOR =
+  entrance" rule?
+- Choices made in 2f2: "checked" means a `kind` allowed for `type`; re-picking the kind in effect changes nothing; the
+  sill rule for folding glazing applies only on switching into it (already folding, the position follows the type);
+  a 2f0 merge keeps the lower confidence of the two parts; confirming the shown kind marks an opening checked but not
+  "edited"; `DOOR`'s label is the generic "Kapı" (§3.1), the other registry-keyed kinds use the registry labels.
+
 **Rev 4 changelog** (final check: A–H approved, 2 blockers in the rail remap)
 - The rail remap runs only on the rectangle resize path: `setRoom(room, { wallSpanRemap })` from DimensionsTab; the
   other six callers and the free-form branch leave rails alone (§5.5 point 4).

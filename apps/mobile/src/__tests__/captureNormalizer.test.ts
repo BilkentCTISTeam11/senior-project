@@ -420,8 +420,13 @@ it('produces identical geometry and warnings for v2 and the same scan stripped t
   };
   const actual = normalizeCapture(raw);
   const expected = normalizeCapture(v1);
-  const geometry = (input: CaptureRoomInput) => ({ ...input, capturedObjects: input.capturedObjects.map((object) => ({ ...object, category: undefined })) });
+  // v1 has no confidence; v2 also keeps it on each opening (P3-2f), which is not geometry.
+  const geometry = (input: CaptureRoomInput) => ({ ...input,
+    openings: input.openings.map(({ captureConfidence: _confidence, ...opening }) => opening),
+    capturedObjects: input.capturedObjects.map((object) => ({ ...object, category: undefined })) });
   expect(geometry(actual.input)).toEqual(geometry(expected.input));
+  expect(actual.input.openings.map((opening) => opening.captureConfidence)).toEqual(actual.meta.openings.map((meta) => meta.confidence));
+  expect(expected.input.openings.every((opening) => opening.captureConfidence === undefined)).toBe(true);
   expect(actual.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables.coffee']);
   expect(expected.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables.dining']);
   expect(actual.warnings).toEqual(expected.warnings);

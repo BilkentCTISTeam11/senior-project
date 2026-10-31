@@ -12,6 +12,7 @@ import {
   RoomDocumentSchema,
   roomPlanBaseKey,
   getCaptureKeyDef,
+  OpeningCaptureConfidenceSchema,
   type Vec2,
   type Vec3,
 } from '@keyif/scene-schema';
@@ -520,7 +521,10 @@ export function normalizeCapture(raw: CaptureResult): {
     ...(Object.keys(surfaceColors).length ? { surfaceColors } : {}),
     ceilingHeight,
     floorPolygon,
-    openings: keptOpenings.map((pair) => pair.opening),
+    // P3-2f §3.2: RoomPlan's confidence also travels on the opening, since a home-capture room is saved before review.
+    openings: keptOpenings.map(({ opening, meta: openingMeta }) => openingMeta.confidence
+      && OpeningCaptureConfidenceSchema.safeParse(openingMeta.confidence).success
+      ? { ...opening, captureConfidence: openingMeta.confidence } : opening),
     capturedObjects: capturedObjects.slice(0, 150),
   };
   const classifications = classifyCapturedObjects(input.capturedObjects.map((object, index) => ({

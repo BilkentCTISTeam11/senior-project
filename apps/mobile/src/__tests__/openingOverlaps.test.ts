@@ -21,7 +21,7 @@ it('leaves touching and separate openings alone and never mutates its input', ()
   expect(result).toEqual({ pairs: copy, merged: 0, dropped: [] });
   expect(input).toEqual(copy);
 });
-it('merges two overlapping same-type parts: span, sill, top and the wider one\'s meta', () => {
+it('merges two overlapping same-type parts: span, sill, top, the wider one\'s meta with the lower confidence', () => {
   const result = resolveOpeningOverlaps([
     pair('WINDOW', 0.5, 1, { sillHeight: 1, height: 1 }, { confidence: 'low' }),
     pair('WINDOW', 1.2, 1.5, { sillHeight: 0.8, height: 1 }, { confidence: 'high' }),
@@ -31,7 +31,8 @@ it('merges two overlapping same-type parts: span, sill, top and the wider one\'s
   expect(result.pairs[0]!.opening).toMatchObject({ type: 'WINDOW', offset: 0.5, sillHeight: 0.8 });
   expect(result.pairs[0]!.opening.width).toBeCloseTo(2.2);
   expect(result.pairs[0]!.opening.height).toBeCloseTo(1.2);
-  expect(result.pairs[0]!.meta).toEqual({ confidence: 'high' });
+  // P3-2f2: the merge keeps the lower (more cautious) confidence of the two.
+  expect(result.pairs[0]!.meta).toEqual({ confidence: 'low' });
 });
 it('the wider opening wins, not the larger-area one; the narrower keeps its outside part with touching edges', () => {
   // The door is narrower (0.9 m) but has the larger area (0.9 × 2.1 > 1.2 × 1.2).
@@ -91,7 +92,7 @@ it('a chain of three overlapping parts resolves in repeated passes to a clean se
   expect(windows).toHaveLength(1);
   expect(windows[0]!.opening.offset).toBe(0.5);
   expect(windows[0]!.opening.offset + windows[0]!.opening.width).toBeCloseTo(3.5);
-  expect(windows[0]!.meta).toEqual({ confidence: 'medium' });
+  expect(windows[0]!.meta).toEqual({ confidence: 'low' });
   const door = result.pairs.find(({ opening }) => opening.type === 'DOOR')!.opening;
   expect(door.offset).toBe(windows[0]!.opening.offset + windows[0]!.opening.width);
   expect(door.offset + door.width).toBeCloseTo(4.2);

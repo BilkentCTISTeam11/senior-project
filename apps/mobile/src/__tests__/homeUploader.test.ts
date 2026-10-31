@@ -594,3 +594,15 @@ it('P3-2f0: overlapping RoomPlan doors on one wall reach the server as one door,
   }));
   expect(ledger().rooms[0]).toMatchObject({ state: 'saved' });
 });
+
+it('P3-2f2: a home-capture room carries RoomPlan confidence on each opening, never a kind before review', async () => {
+  const scan = sampleScanV2();
+  scan.doors[0]!.confidence = 'low';
+  seed([room(0, { scan })]);
+  await scheduleHomeUpload(OWNER, SESSION);
+  const body = jest.mocked(postCaptureHomeRoom).mock.calls[0]![0];
+  const door = body.openings.find((opening) => opening.type === 'DOOR')!;
+  expect(door.captureConfidence).toBe('low');
+  expect(body.openings.filter((opening) => opening.type === 'WINDOW').map((opening) => opening.captureConfidence)).toEqual(['high', 'high']);
+  body.openings.forEach((opening) => expect(opening).not.toHaveProperty('kind'));
+});

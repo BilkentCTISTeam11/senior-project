@@ -10,7 +10,7 @@ import { stripCaptureColors } from './colors';
 import { deriveLevel, type LevelState } from './levels';
 import type { CaptureMeta, CaptureRoomInput } from './types';
 import { deriveRoomStructure } from './structures';
-import { roomPlanBaseKey } from '@keyif/scene-schema';
+import { kindAllowed, OpeningCaptureConfidenceSchema, OpeningKindSchema, roomPlanBaseKey } from '@keyif/scene-schema';
 
 export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
@@ -62,12 +62,26 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
   const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
   const payload: CaptureRoomInput = {
     ...payloadInput,
+    openings: payloadInput.openings.map(captureOpeningInput),
     capturedObjects: remaining,
     ...(derived.structures.length ? { structures: derived.structures } : {}),
     ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
     ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
   };
   return { payload, convertedIds };
+}
+/**
+ * P3-2f §3.2: the opening's `kind` (the review's choice) and `captureConfidence` (RoomPlan's, set by
+ * `normalizeCapture`) are sent when valid; a kind that does not fit the type is left out, so the API never answers
+ * `OPENING_KIND_INVALID`.
+ */
+function captureOpeningInput(opening: CaptureRoomInput['openings'][number]): CaptureRoomInput['openings'][number] {
+  const { kind, captureConfidence, ...rest } = opening;
+  return {
+    ...rest,
+    ...(kind && OpeningKindSchema.safeParse(kind).success && kindAllowed(kind, opening.type) ? { kind } : {}),
+    ...(captureConfidence && OpeningCaptureConfidenceSchema.safeParse(captureConfidence).success ? { captureConfidence } : {}),
+  };
 }
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();

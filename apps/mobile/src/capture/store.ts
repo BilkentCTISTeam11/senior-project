@@ -9,7 +9,7 @@ import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
 import { isStructureTrusted } from './structures';
-import { getCaptureKeyDef } from '@keyif/scene-schema';
+import { effectiveOpeningKind, getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
 export interface ObjectCorrection { category: string; visible: boolean; confirm?: true; width?: number; depth?: number; height?: number }
@@ -200,17 +200,29 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
 
 /** Atomically commit a normalized sheet draft, preserving its explicit offset. */
 export function applyOpeningCorrection(index: number, draft: CapturedOpening, split?: OpeningSplit): boolean {
+  const { input } = useCaptureStore.getState();
+  if (!input) return false;
+  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
+  return !!parts && applyOpeningParts(index, parts);
+}
+
+/**
+ * The `OpeningEditor` `onApply` binding: replace opening `index` with one part (an edit) or two (a split). Confirming
+ * the shown kind marks it checked but not "edited"; a geometry or kind change marks it edited.
+ */
+export function applyOpeningParts(index: number, parts: readonly CapturedOpening[]): boolean {
   const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
-  if (split && input.openings.length >= MAX_OPENINGS) return false;
-  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
-  if (!parts) return false;
+  if (parts.length < 1 || parts.length > 2 || (parts.length === 2 && input.openings.length >= MAX_OPENINGS)) return false;
   // The new parts are checked against every other opening too (P3-2f0: an overlap blocks), but only their own
   // issues refuse the commit, as in the editor; an unrelated opening's problem is fixed on that opening.
   const candidate = input.openings.flatMap((value, i) => i === index ? parts : [value]);
   if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
     .some((issue) => issue.blocking && issue.index >= index && issue.index < index + parts.length)) return false;
-  const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
+  const original = input.openings[index]!, draft = parts[0]!;
+  const changed = parts.length > 1 || effectiveOpeningKind(draft) !== effectiveOpeningKind(original)
+    || [...new Set([...Object.keys(draft), ...Object.keys(original)])].some((key) => key !== 'kind'
+      && !Object.is(draft[key as keyof CapturedOpening], original[key as keyof CapturedOpening]));
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },
     meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>

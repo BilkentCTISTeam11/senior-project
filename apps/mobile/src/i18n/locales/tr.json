@@ -1074,11 +1074,31 @@
     "openings": {
       "title": "Kapılar ve pencereler",
       "empty": "Düzeltecek açıklık yok.",
-      "row": "{{type}} · Duvar {{wall}} · {{width}} m",
+      "row": "{{kind}} · Duvar {{wall}} · {{width}} m",
       "edited": "Düzenlendi",
       "lowConfidence": "Düşük güven — bu açıklığı kontrol et",
+      "mediumConfidence": "Orta güven — bu açıklığı kontrol et",
+      "wide": "Geniş açıklık ({{width}} m)",
+      "adjacent": "Aynı duvarda yan yana açıklıklar; tek açıklık olabilir",
+      "checked": "Kontrol edildi",
+      "checkTitle": "Kontrol edilecek açıklıklar ({{count}})",
+      "checkHelp": "RoomPlan bu açıklıkların türünü ayırt edemiyor. Her birine dokunup türünü seç.",
       "editTitle": "Açıklığı düzenle",
       "type": "Tür",
+      "kindHelp": "Tür, kapı ve pencere ürünlerini eşleştirmek için kullanılır.",
+      "kinds": {
+        "DOOR": "Kapı",
+        "SLIDING_DOOR": "Sürme kapı",
+        "WINDOW": "Pencere",
+        "FIXED_GLAZING": "Sabit cam",
+        "FOLDING_GLAZING": "Katlanır cam balkon",
+        "PASSAGE": "Kapısız geçiş"
+      },
+      "foldingPosition": "Yerleşim",
+      "folding": {
+        "floor": "Zemin seviyesinde",
+        "parapet": "Parapet üstünde"
+      },
       "frameHelp": "RoomPlan kapıyı kasanın içinden ölçer. Kasayla ölçtüysen kasa payını çıkar.",
       "split": "Kapı + kalan bölüm olarak böl",
       "splitHint": "Böl",

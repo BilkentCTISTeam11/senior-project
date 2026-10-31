@@ -1,0 +1,320 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { fireEvent, render } from '@testing-library/react-native';
+import { buildCapturePayload } from '../capture/flow';
+import { OpeningEditor, OpeningList, type ReviewOpening } from '../capture/OpeningList';
+import { foldingPositionOf, openingWithKind, OPENING_KINDS, showsSwing, splitCapturedOpening, type CapturedOpening } from '../capture/openingEdits';
+import { isChecked, openingReviewReasons, openingsToCheck } from '../capture/openingReview';
+import { normalizeCapture } from '../capture/normalizeCapture';
+import { captureTransform, sampleScanV2 } from '../capture/sample';
+import { getCaptureKeyDef, OPENING_KIND_REGISTRY_KEY, OpeningKindSchema } from '@keyif/scene-schema';
+import { Choice } from '../rooms/OpeningEditors';
+import { rectangle, validateCapturedOpenings } from '../rooms/configurator';
+import i18n from '../i18n';
+
+
+jest.mock('../api/client', () => ({ useMe: jest.fn(), client: { POST: jest.fn() } }));
+jest.mock('../rooms/rooms.api', () => ({ createDesign: jest.fn() }));
+
+const polygon = rectangle(5, 4);
+const window: CapturedOpening = { type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 1, wallIndex: 0, offset: 1, swing: 'NONE' };
+const door: CapturedOpening = { type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, wallIndex: 1, offset: 1, swing: 'INWARD_LEFT' };
+
+beforeAll(async () => {
+  await i18n.changeLanguage('en');
+});
+
+describe('openingReviewReasons (P3-2f §4)', () => {
+  test('WIDE from 1.50 m, not 1.49 m', () => {
+    expect(openingReviewReasons([{ ...window, width: 1.49 }, { ...window, width: 1.5, wallIndex: 2 }]))
+      .toEqual([[], [{ code: 'WIDE' }]]);
+  });
+  test('CONFIDENCE for medium and low, from the confidences list or else the stored captureConfidence', () => {
+    const openings = [0, 1, 2].map((wallIndex) => ({ ...window, wallIndex }));
+    expect(openingReviewReasons(openings, ['high', 'medium', 'low'])).toEqual([
+      [], [{ code: 'CONFIDENCE', level: 'medium' }], [{ code: 'CONFIDENCE', level: 'low' }],
+    ]);
+    expect(openingReviewReasons(openings.map((opening, i) => ({ ...opening, captureConfidence: (['high', 'medium', 'low'] as const)[i] }))))
+      .toEqual([[], [{ code: 'CONFIDENCE', level: 'medium' }], [{ code: 'CONFIDENCE', level: 'low' }]]);
+    // The review list wins over a stored value.
+    expect(openingReviewReasons([{ ...window, captureConfidence: 'low' }], ['high'])).toEqual([[]]);
+  });
+  test('ADJACENT within a 0.30 m edge gap on the same wall, not at 0.31 m or on another wall', () => {
+    const at = (gap: number) => openingReviewReasons([window, { ...window, offset: window.offset + window.width + gap }]);
+    expect(at(0.3)).toEqual([[{ code: 'ADJACENT', neighbours: [1] }], [{ code: 'ADJACENT', neighbours: [0] }]]);
+    expect(at(0)).toEqual([[{ code: 'ADJACENT', neighbours: [1] }], [{ code: 'ADJACENT', neighbours: [0] }]]);
+    expect(at(0.31)).toEqual([[], []]);
+    expect(openingReviewReasons([window, { ...window, wallIndex: 2 }])).toEqual([[], []]);
+    // The neighbour on the left counts as well.
+    expect(openingReviewReasons([{ ...window, offset: 3 }, { ...window, offset: 1.5, width: 1.2 }])[0]).toEqual([{ code: 'ADJACENT', neighbours: [1] }]);
+  });
+  test('an explicit kind clears every reason; its unchecked neighbour keeps ADJACENT', () => {
+    const wide = { ...window, width: 2.4, captureConfidence: 'low' as const };
+    expect(openingReviewReasons([{ ...wide, kind: 'WINDOW' }, { ...window, offset: 3.4, width: 1 }])).toEqual([
+      [], [{ code: 'ADJACENT', neighbours: [0] }],
+    ]);
+  });
+  test('the check order is low confidence first, then the widest', () => {
+    const openings = [
+      { ...window, width: 1.6, wallIndex: 0 }, { ...window, width: 2.2, wallIndex: 1 },
+      { ...window, width: 0.8, wallIndex: 2, captureConfidence: 'low' as const }, { ...window, width: 0.8, wallIndex: 3 },
+    ];
+    expect(openingsToCheck(openings, openingReviewReasons(openings))).toEqual([2, 1, 0]);
+  });
+});
+
+describe('kind edits (P3-2f §5.2)', () => {
+  test.each([
+    ['DOOR', 'DOOR'], ['SLIDING_DOOR', 'DOOR'], ['WINDOW', 'WINDOW'], ['FIXED_GLAZING', 'WINDOW'], ['PASSAGE', 'OPENING'],
+  ] as const)('%s sets type %s and writes the kind', (kind, type) => {
+    const next = openingWithKind(polygon, door, kind);
+    expect(next).toMatchObject({ kind, type });
+    if (type !== 'DOOR') expect(next.swing).toBe('NONE');
+    if (type !== 'WINDOW') expect(next.sillHeight).toBe(0);
+  });
+  test('a plain door keeps its swing; a sliding door is forced to NONE', () => {
+    expect(openingWithKind(polygon, door, 'DOOR').swing).toBe('INWARD_LEFT');
+    expect(openingWithKind(polygon, door, 'SLIDING_DOOR').swing).toBe('NONE');
+    expect(showsSwing({ type: 'DOOR', kind: 'DOOR' })).toBe(true);
+    expect(showsSwing({ type: 'DOOR' })).toBe(true);
+    for (const kind of ['SLIDING_DOOR', 'FOLDING_GLAZING'] as const) expect(showsSwing({ type: 'DOOR', kind })).toBe(false);
+  });
+  test('folding glazing: floor level is a DOOR at sill 0, a parapet a WINDOW at 0.90 m or the current parapet sill', () => {
+    expect(foldingPositionOf(window)).toBe('parapet');
+    expect(foldingPositionOf({ ...window, sillHeight: 0.29 })).toBe('floor');
+    expect(foldingPositionOf(door)).toBe('floor');
+    expect(openingWithKind(polygon, window, 'FOLDING_GLAZING')).toMatchObject({ type: 'WINDOW', sillHeight: 1, swing: 'NONE', kind: 'FOLDING_GLAZING' });
+    expect(openingWithKind(polygon, door, 'FOLDING_GLAZING')).toMatchObject({ type: 'DOOR', sillHeight: 0, swing: 'NONE' });
+    expect(openingWithKind(polygon, window, 'FOLDING_GLAZING', 'floor')).toMatchObject({ type: 'DOOR', sillHeight: 0, swing: 'NONE' });
+    expect(openingWithKind(polygon, door, 'FOLDING_GLAZING', 'parapet')).toMatchObject({ type: 'WINDOW', sillHeight: 0.9, swing: 'NONE' });
+  });
+  test('split: the door part is a DOOR kind and the remainder keeps the original effective kind', () => {
+    const input = { floorPolygon: polygon, ceilingHeight: 2.6 };
+    expect(splitCapturedOpening(input, { ...window, width: 2 }, { doorWidth: 0.9, doorSide: 'end' })!.map((part) => part.kind)).toEqual(['WINDOW', 'DOOR']);
+    expect(splitCapturedOpening(input, { ...window, width: 2, kind: 'FIXED_GLAZING' }, { doorWidth: 0.9, doorSide: 'start' })!.map((part) => part.kind))
+      .toEqual(['FIXED_GLAZING', 'DOOR']);
+    expect(splitCapturedOpening(input, { ...window, type: 'OPENING', sillHeight: 0, width: 2 }, { doorWidth: 0.9, doorSide: 'end' })!.map((part) => part.kind))
+      .toEqual(['PASSAGE', 'DOOR']);
+  });
+  test.each(['start', 'end'] as const)('split edges: a 1.20 m window with a 0.90 m door at the %s stays inside its span', (doorSide) => {
+    const neighbour: CapturedOpening = { ...door, wallIndex: 0, offset: window.offset + window.width };
+    const parts = splitCapturedOpening({ floorPolygon: polygon, ceilingHeight: 2.6 }, window, { doorWidth: 0.9, doorSide })!;
+    const spans = parts.map((part) => [part.offset, part.offset + part.width] as const).sort((a, b) => a[0] - b[0]);
+    expect(spans[0]![0]).toBe(window.offset);
+    expect(spans[0]![1]).toBe(spans[1]![0]);
+    expect(spans[1]![1]).toBeCloseTo(window.offset + window.width, 9);
+    expect(spans[1]![1]).toBeLessThanOrEqual(window.offset + window.width + 1e-9);
+    parts.forEach((part) => expect(part.width).toBeGreaterThanOrEqual(0.3));
+    expect(parts.find((part) => part.type === 'DOOR')!.width).toBeCloseTo(0.9, 9);
+    expect(validateCapturedOpenings(polygon, [...parts, neighbour], 2.6).filter((issue) => issue.blocking)).toEqual([]);
+  });
+});
+
+describe('buildCapturePayload (P3-2f §3.2)', () => {
+  test('carries kind and RoomPlan confidence, and drops a kind that does not fit the type', () => {
+    const raw = sampleScanV2();
+    raw.doors[0]!.confidence = 'medium';
+    const { input, meta } = normalizeCapture(raw);
+    const index = input.openings.findIndex((opening) => opening.type === 'DOOR');
+    const openings = input.openings.map((opening, i) => i === index ? { ...opening, kind: 'SLIDING_DOOR' as const }
+      : { ...opening, kind: 'PASSAGE' as const });
+    const { payload } = buildCapturePayload({ input: { ...input, openings }, meta, level: null, saveColors: true });
+    expect(payload.openings[index]).toMatchObject({ kind: 'SLIDING_DOOR', captureConfidence: 'medium' });
+    payload.openings.forEach((opening, i) => {
+      if (i !== index) expect(opening).not.toHaveProperty('kind');
+      expect(opening.captureConfidence).toBe(meta.openings[i]!.confidence);
+    });
+  });
+});
+
+describe('OpeningList / OpeningEditor without the store', () => {
+  test('the shared components never import the capture store', () => {
+    const source = readFileSync(join(__dirname, '../capture/OpeningList.tsx'), 'utf8');
+    expect(source).not.toMatch(/from '\.\/store'/);
+  });
+  const openings: ReviewOpening[] = [
+    { ...window, width: 2, id: 'a', captureConfidence: 'medium' },
+    { ...door, id: 'b', kind: 'DOOR' },
+    { ...window, wallIndex: 2, width: 0.8, id: 'c', captureConfidence: 'low' },
+  ];
+  test('lists the openings to check with their reasons and the full list; rows call onSelect', async () => {
+    const onSelect = jest.fn();
+    const screen = await render(<OpeningList openings={openings} issues={[]} disabled={false} onSelect={onSelect} />);
+    expect(screen.getByText(i18n.t('capture.openings.checkTitle', { count: 2 }))).toBeTruthy();
+    expect(screen.getByText(i18n.t('capture.openings.checkHelp'))).toBeTruthy();
+    expect(screen.queryByTestId('capture-opening-check-1')).toBeNull();
+    const check = screen.getByTestId('capture-opening-check-0');
+    expect(check.props.accessibilityLabel).toBe(['Window · Wall 1 · 2.00 m', 'Wide opening (2.00 m)',
+      i18n.t('capture.openings.mediumConfidence')].join(' · '));
+    // Low confidence first.
+    const order = screen.getAllByTestId(/^capture-opening-check-/).map((node) => node.props.testID);
+    expect(order).toEqual(['capture-opening-check-2', 'capture-opening-check-0']);
+    expect(screen.getByTestId('capture-opening-check-2').props.accessibilityLabel).toContain(i18n.t('capture.openings.lowConfidence'));
+    expect(screen.getByTestId('capture-opening-1').props.accessibilityLabel).toBe('Door · Wall 2 · 0.90 m · Checked');
+    expect(screen.getByText('Checked')).toBeTruthy();
+    expect(screen.getByTestId('capture-opening-0').props.accessibilityLabel).toContain('Wide opening (2.00 m)');
+    await fireEvent.press(check);
+    await fireEvent.press(screen.getByTestId('capture-opening-1'));
+    expect(onSelect.mock.calls).toEqual([[0], [1]]);
+  });
+  test('confidences override the stored value; no section when nothing is flagged', async () => {
+    const screen = await render(<OpeningList openings={[openings[2]!]} confidences={['high']} issues={[]} disabled={false} onSelect={jest.fn()} />);
+    expect(screen.queryByTestId('capture-openings-check')).toBeNull();
+  });
+
+  const renderEditor = (index: number, list = openings) => {
+    const onApply = jest.fn(() => true), onRemove = jest.fn(() => true), onClose = jest.fn();
+    return render(<OpeningEditor polygon={polygon} ceilingHeight={2.6} openings={list} index={index} disabled={false}
+      onApply={onApply} onRemove={onRemove} onClose={onClose} />).then((screen) => ({ screen, onApply, onRemove, onClose }));
+  };
+  const pick = async (screen: Awaited<ReturnType<typeof render>>, testID: string, value: string) => {
+    await fireEvent.press(screen.getByTestId(testID));
+    await fireEvent.press(screen.getByTestId(`${testID}-option-${value}`));
+  };
+
+  test('Bitti writes the shown kind even when unchanged, through onApply', async () => {
+    const { screen, onApply, onClose } = await renderEditor(0);
+    expect(screen.getByTestId('capture-opening-kind').props.accessibilityLabel).toBe('Window, Type');
+    expect(screen.getByText(i18n.t('capture.openings.kindHelp'))).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [{ ...openings[0], kind: 'WINDOW' }]);
+    expect(onClose).toHaveBeenCalled();
+  });
+  test('the six kinds are radios in order; the shown kind is selected', async () => {
+    const { screen } = await renderEditor(0);
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((radio) => radio.props.accessibilityLabel ?? radio.props.testID)).toEqual(
+      ['DOOR', 'SLIDING_DOOR', 'WINDOW', 'FIXED_GLAZING', 'FOLDING_GLAZING', 'PASSAGE'].map((kind) => `capture-opening-kind-option-${kind}`));
+    expect(radios.map((radio) => radio.props.accessibilityState.selected)).toEqual([false, false, true, false, false, false]);
+    expect(screen.getByRole('radio', { name: 'Folding balcony glazing' })).toBeTruthy();
+  });
+  test('a sliding door hides the swing and commits swing NONE', async () => {
+    const { screen, onApply } = await renderEditor(1);
+    expect(screen.getByTestId('capture-opening-swing')).toBeTruthy();
+    await pick(screen, 'capture-opening-kind', 'SLIDING_DOOR');
+    expect(screen.queryByTestId('capture-opening-swing')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(1, [expect.objectContaining({ kind: 'SLIDING_DOOR', type: 'DOOR', swing: 'NONE' })]);
+  });
+  test('folding glazing asks floor level or parapet, which sets type and sill, and never shows a swing', async () => {
+    const { screen, onApply } = await renderEditor(1);
+    await pick(screen, 'capture-opening-kind', 'FOLDING_GLAZING');
+    expect(screen.getByTestId('capture-opening-folding-position').props.accessibilityLabel).toBe('At floor level, Position');
+    expect(screen.queryByTestId('capture-opening-swing')).toBeNull();
+    expect(screen.queryByTestId('capture-opening-sill')).toBeNull();
+    await pick(screen, 'capture-opening-folding-position', 'parapet');
+    expect(screen.getByTestId('capture-opening-sill').props.value).toBe('0.90');
+    await fireEvent.press(screen.getByTestId('capture-opening-folding-position'));
+    expect(screen.getByRole('radio', { name: 'On a parapet' }).props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByRole('radio', { name: 'On a parapet' }));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenLastCalledWith(1, [expect.objectContaining({ kind: 'FOLDING_GLAZING', type: 'WINDOW', sillHeight: 0.9, swing: 'NONE' })]);
+  });
+  test('a split hands both parts to onApply with their kinds', async () => {
+    const { screen, onApply } = await renderEditor(0);
+    await fireEvent.press(screen.getByTestId('capture-opening-split'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'WINDOW', kind: 'WINDOW' }), expect.objectContaining({ type: 'DOOR', kind: 'DOOR' })]);
+  });
+  test('Hide calls onRemove; a refused apply keeps the editor open', async () => {
+    const { screen, onApply, onRemove, onClose } = await renderEditor(0);
+    onApply.mockReturnValueOnce(false);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onClose).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('capture-opening-hide'));
+    expect(onRemove).toHaveBeenCalledWith(0);
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+test('Choice options expose selected and disabled, and a disabled option keeps its reason as a hint', async () => {
+  const onSelect = jest.fn();
+  const screen = await render(<Choice testID="choice" label="Type" value="Door" selected="DOOR" onSelect={onSelect}
+    options={[{ value: 'DOOR', label: 'Door' }, { value: 'WINDOW', label: 'Window', disabled: true, hint: 'Linked to another room.' }]} />);
+  await fireEvent.press(screen.getByTestId('choice'));
+  const [first, second] = screen.getAllByRole('radio');
+  expect(first!.props.accessibilityState).toMatchObject({ selected: true, disabled: false });
+  expect(second!.props.accessibilityState).toMatchObject({ selected: false, disabled: true });
+  expect(second!.props.accessibilityHint).toBe('Linked to another room.');
+  await fireEvent.press(second!);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+describe('2f2 review fixes', () => {
+  test('a kind that does not fit the type is not "checked": the reasons stay', () => {
+    const wide = { ...window, width: 2 };
+    expect(isChecked({ ...wide, kind: 'PASSAGE' })).toBe(false);
+    expect(isChecked({ ...wide, kind: 'FIXED_GLAZING' })).toBe(true);
+    expect(openingReviewReasons([{ ...wide, kind: 'PASSAGE' }])).toEqual([[{ code: 'WIDE' }]]);
+  });
+  test('a row with a mismatched kind shows no "Checked" and its effective kind', async () => {
+    const screen = await render(<OpeningList openings={[{ ...door, kind: 'WINDOW' }]} issues={[]} disabled={false} onSelect={jest.fn()} />);
+    expect(screen.getByTestId('capture-opening-0').props.accessibilityLabel).toBe('Door · Wall 2 · 0.90 m');
+    expect(screen.queryByText('Checked')).toBeNull();
+  });
+  test('re-selecting folding glazing keeps the type-based position, even on a low parapet sill', () => {
+    const parapet: CapturedOpening = { ...window, kind: 'FOLDING_GLAZING', sillHeight: 0.2 };
+    expect(openingWithKind(polygon, parapet, 'FOLDING_GLAZING')).toMatchObject({ type: 'WINDOW', sillHeight: 0.2 });
+    expect(openingWithKind(polygon, parapet, 'FOLDING_GLAZING', 'parapet')).toMatchObject({ type: 'WINDOW', sillHeight: 0.2 });
+    const floor: CapturedOpening = { ...door, kind: 'FOLDING_GLAZING', swing: 'NONE' };
+    expect(openingWithKind(polygon, floor, 'FOLDING_GLAZING')).toMatchObject({ type: 'DOOR', sillHeight: 0 });
+    expect(openingWithKind(polygon, floor, 'FOLDING_GLAZING', 'parapet')).toMatchObject({ type: 'WINDOW', sillHeight: 0.9 });
+    // Switching into folding glazing still follows the sill.
+    expect(openingWithKind(polygon, { ...window, sillHeight: 0.2 }, 'FOLDING_GLAZING')).toMatchObject({ type: 'DOOR', sillHeight: 0 });
+  });
+  test('re-picking the kind in effect in the editor changes nothing', async () => {
+    const onApply = jest.fn(() => true);
+    const parapet: ReviewOpening = { ...window, kind: 'FOLDING_GLAZING', sillHeight: 0.2 };
+    const screen = await render(<OpeningEditor polygon={polygon} ceilingHeight={2.6} openings={[parapet]} index={0} disabled={false}
+      onApply={onApply} onRemove={jest.fn()} onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    await fireEvent.press(screen.getByTestId('capture-opening-kind-option-FOLDING_GLAZING'));
+    expect(screen.getByTestId('capture-opening-folding-position').props.accessibilityLabel).toBe('On a parapet, Position');
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [parapet]);
+  });
+  test('a hidden swing is NONE from the start', async () => {
+    const onApply = jest.fn(() => true);
+    const screen = await render(<OpeningEditor polygon={polygon} ceilingHeight={2.6} openings={[{ ...door, kind: 'SLIDING_DOOR' }]} index={0}
+      disabled={false} onApply={onApply} onRemove={jest.fn()} onClose={jest.fn()} />);
+    expect(screen.queryByTestId('capture-opening-swing')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ kind: 'SLIDING_DOOR', swing: 'NONE' })]);
+  });
+  test('a 2f0 merge keeps the lower confidence of the two parts', () => {
+    const raw = sampleScanV2();
+    // A second, narrower part of the door on the same wall (0.95–1.85 m), with a low confidence.
+    raw.doors.push({ ...raw.doors[0]!, identifier: 'door-part', confidence: 'low', transform: captureTransform(1.4, 1.05, 0) });
+    const { input, meta } = normalizeCapture(raw);
+    const index = input.openings.findIndex((opening) => opening.type === 'DOOR');
+    expect(input.openings.filter((opening) => opening.type === 'DOOR')).toHaveLength(1);
+    expect(meta.openings[index]!.confidence).toBe('low');
+    expect(input.openings[index]!.captureConfidence).toBe('low');
+  });
+  test('reason lines under the check rows are hidden from VoiceOver; the row label speaks them', async () => {
+    const screen = await render(<OpeningList openings={[{ ...window, width: 2 }]} issues={[]} disabled={false} onSelect={jest.fn()} />);
+    expect(screen.getByTestId('capture-opening-check-0').props.accessibilityLabel).toContain('Wide opening (2.00 m)');
+    expect(screen.queryByText('Wide opening (2.00 m)')).toBeNull();
+    expect(screen.getByText('Wide opening (2.00 m)', { includeHiddenElements: true })).toBeTruthy();
+  });
+  test('Choice options sit in a radio group; a disabled option shows its reason', async () => {
+    const screen = await render(<Choice testID="choice" label="Type" value="Door" selected="DOOR" onSelect={jest.fn()}
+      options={[{ value: 'DOOR', label: 'Door' }, { value: 'WINDOW', label: 'Window', disabled: true, hint: 'Linked to another room.' }]} />);
+    await fireEvent.press(screen.getByTestId('choice'));
+    expect(screen.getByTestId('choice-options').props).toMatchObject({ accessibilityRole: 'radiogroup', accessibilityLabel: 'Type' });
+    expect(screen.getByTestId('choice-option-WINDOW-reason', { includeHiddenElements: true }).props.children).toBe('Linked to another room.');
+    expect(screen.queryByTestId('choice-option-DOOR-reason', { includeHiddenElements: true })).toBeNull();
+  });
+  test.each(['tr', 'en'] as const)('kind labels match the capture registry in %s (DOOR is the generic "Kapı", §3.1)', (language) => {
+    const t = i18n.getFixedT(language);
+    expect([...OPENING_KINDS]).toEqual(OpeningKindSchema.options);
+    for (const kind of OPENING_KINDS) {
+      const key = OPENING_KIND_REGISTRY_KEY[kind];
+      if (kind === 'DOOR') { expect(t('capture.openings.kinds.DOOR')).toBe(t('configurator.DOOR')); continue; }
+      if (!key) continue;
+      const def = getCaptureKeyDef(key)!;
+      expect(t(`capture.openings.kinds.${kind}`)).toBe(language === 'tr' ? def.nameTr : def.nameEn);
+    }
+  });
+});

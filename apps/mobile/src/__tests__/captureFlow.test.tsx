@@ -1,6 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '@keyif/api-client';
+import { effectiveOpeningKind } from '@keyif/scene-schema';
 import { router, useLocalSearchParams } from 'expo-router';
 import NewRoom from '../app/rooms/new';
 import Capture from '../app/rooms/capture';
@@ -1005,7 +1006,7 @@ it('edits a draft only on Done, preserves Cancel, exposes modal/header/labels an
   const original = useCaptureStore.getState().input!.openings[0]!;
   const row = screen.getByTestId('capture-opening-0');
   expect(row.props.accessibilityRole).toBe('button');
-  const visible = i18n.t('capture.openings.row', { type: i18n.t(`configurator.${original.type}`), wall: original.wallIndex + 1,
+  const visible = i18n.t('capture.openings.row', { kind: i18n.t(`capture.openings.kinds.${effectiveOpeningKind(original)}`), wall: original.wallIndex + 1,
     width: original.width.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
   expect(row.props.accessibilityLabel.startsWith(visible)).toBe(true);
   expect(screen.getByText(visible)).toBeTruthy();
@@ -1031,6 +1032,36 @@ it('edits a draft only on Done, preserves Cancel, exposes modal/header/labels an
   expect(body).not.toHaveProperty('openingEdited');
   expect(body).not.toHaveProperty('meta');
   body.openings.forEach((opening: object) => expect(opening).not.toHaveProperty('confidence'));
+});
+it('P3-2f2: "Openings to check" lists flagged openings; confirming the type marks it checked and the POST sends the kind', async () => {
+  const raw = sampleScanV2();
+  raw.doors[0]!.confidence = 'low';
+  reviewCapture(raw, true, 'Check');
+  const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'DOOR');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByText(i18n.t('capture.openings.checkTitle', { count: 1 }))).toBeTruthy();
+  const check = screen.getByTestId(`capture-opening-check-${index}`);
+  expect(check.props.accessibilityLabel).toContain(i18n.t('capture.openings.lowConfidence'));
+  await fireEvent.press(check);
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe(`opening-${index}`);
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().input!.openings[index]!.kind).toBe('DOOR');
+  // Confirming the shown kind checks it without counting as an edit.
+  expect(useCaptureStore.getState().openingEdited[index]).toBe(false);
+  expect(screen.queryByTestId('capture-openings-check')).toBeNull();
+  expect(screen.getByTestId(`capture-opening-${index}`).props.accessibilityLabel).toMatch(/ · Checked$/);
+  // A real kind change is an edit.
+  await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
+  await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+  await fireEvent.press(screen.getByRole('radio', { name: i18n.t('capture.openings.kinds.SLIDING_DOOR') }));
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().openingEdited[index]).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(client.POST).toHaveBeenCalled());
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(body.openings[index]).toMatchObject({ type: 'DOOR', kind: 'SLIDING_DOOR', swing: 'NONE', captureConfidence: 'low' });
+  body.openings.forEach((opening: { kind?: string }, i: number) => { if (i !== index) expect(opening).not.toHaveProperty('kind'); });
 });
 it('Hide closes the sheet, clears the highlight and removes the opening from the POST', async () => {
   reviewCapture(sampleScanV2(), true, 'Hide');
@@ -1060,6 +1091,9 @@ it('targets the current widest window from the hint and removes the action after
   const openings = useCaptureStore.getState().input!.openings;
   expect(openings[index]!.type).toBe('WINDOW');
   expect(openings[index + 1]!.type).toBe('DOOR');
+  // P3-2f2: both parts count as checked.
+  expect([openings[index]!.kind, openings[index + 1]!.kind]).toEqual(['WINDOW', 'DOOR']);
+  expect(screen.queryByTestId(`capture-opening-check-${index}`)).toBeNull();
   expect(screen.queryByTestId('capture-opening-split-hint')).toBeNull();
   expect(useCaptureStore.getState().meta!.openings).toHaveLength(openings.length);
   await fireEvent.press(screen.getByTestId('capture-save'));
@@ -1136,17 +1170,17 @@ it('marks retained low confidence and notes an entrance change without blocking'
   expect(screen.getByText('Hiding this changes the entrance')).toBeTruthy();
   await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.1');
   expect(screen.queryByTestId('capture-opening-entrance-note')).toBeNull();
-  await fireEvent.press(screen.getByTestId('capture-opening-type'));
-  await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.OPENING') }));
+  await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+  await fireEvent.press(screen.getByRole('radio', { name: i18n.t('capture.openings.kinds.PASSAGE') }));
   expect(screen.getByTestId('capture-opening-entrance-note')).toBeTruthy();
   expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(false);
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
-  expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ type: 'OPENING', sillHeight: 0, swing: 'NONE' });
+  expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ type: 'OPENING', kind: 'PASSAGE', sillHeight: 0, swing: 'NONE' });
 });
 
 it.each([
-  ['en', /^Opening · Wall/, 'Opening, Type', 'Unknown, Door swing'],
-  ['tr', /^Açıklık · Duvar/, 'Açıklık, Tür', 'Bilinmiyor, Kapı açılış yönü'],
+  ['en', /^Open passage · Wall/, 'Open passage, Type', 'Unknown, Door swing'],
+  ['tr', /^Kapısız geçiş · Duvar/, 'Kapısız geçiş, Tür', 'Bilinmiyor, Kapı açılış yönü'],
 ] as const)('renders literal opening and unknown swing labels in %s', async (language, rowName, typeLabel, swingLabel) => {
   await act(() => i18n.changeLanguage(language));
   try {
@@ -1158,7 +1192,9 @@ it.each([
       { ...source, type: 'DOOR', sillHeight: 0, swing: 'NONE' },
     ] }, meta: { ...state.meta!, openings: [{}, {}] }, openingEdited: [false, false] });
     const screen = await renderScreen(CaptureReview);
-    await fireEvent.press(screen.getByRole('button', { name: rowName }));
+    // Both rows sit on one wall, so they are also listed under "Openings to check".
+    expect(screen.getByTestId('capture-opening-0').props.accessibilityLabel).toMatch(rowName);
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
     expect(screen.getByRole('button', { name: typeLabel })).toBeTruthy();
     await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
     await fireEvent.press(screen.getByTestId('capture-opening-1'));
@@ -1265,10 +1301,10 @@ it('wall and swing choices commit a centered opening with an explicit offset', a
   const screen = await renderScreen(CaptureReview);
   await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
   await fireEvent.press(screen.getByTestId('capture-opening-wall'));
-  await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.wallNumber', { number: 2 }) }));
+  await fireEvent.press(screen.getByRole('radio', { name: i18n.t('configurator.wallNumber', { number: 2 }) }));
   await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '0.2');
   await fireEvent.press(screen.getByTestId('capture-opening-swing'));
-  await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.swings.INWARD_LEFT') }));
+  await fireEvent.press(screen.getByRole('radio', { name: i18n.t('configurator.swings.INWARD_LEFT') }));
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
   expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ wallIndex: 1, offset: 0.2, swing: 'INWARD_LEFT' });
 });

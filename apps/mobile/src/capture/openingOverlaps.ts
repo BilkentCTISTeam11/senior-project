@@ -16,6 +16,12 @@ export interface ResolvedOpenings<P extends OpeningPair> {
 }
 
 const MIN_WIDTH = 0.3;
+const CONFIDENCE_RANK = { low: 0, medium: 1, high: 2 } as const;
+type OpeningConfidence = keyof typeof CONFIDENCE_RANK;
+/** Only when both parts have one: a manual opening without a RoomPlan confidence keeps its own meta. */
+function lowerConfidence(a?: OpeningConfidence, b?: OpeningConfidence): OpeningConfidence | undefined {
+  return a && b ? (CONFIDENCE_RANK[a] <= CONFIDENCE_RANK[b] ? a : b) : undefined;
+}
 /** The DTO maximum width and height (`room.dto.ts`): a same-type merge wider than this is trimmed instead. */
 const MAX_SIZE = 6;
 
@@ -24,7 +30,7 @@ const MAX_SIZE = 6;
  * offset order and the sweep repeats until a full pass changes nothing (a merge can reach the next span).
  * - The winner is the wider one (ties: the earlier offset); a manual glass door always wins over a scanned one.
  * - Same type: merged into one span with the winner's meta (a manual one's, against a scanned one), unless it would
- *   exceed 6 m.
+ *   exceed 6 m. When both parts have a confidence, the merged one keeps the lower (more cautious) one (P3-2f2).
  * - Otherwise the loser keeps its longer part outside the winner, with touching edges; under 0.30 m it is dropped.
  */
 export function resolveOpeningOverlaps<P extends OpeningPair>(
@@ -53,6 +59,9 @@ export function resolveOpeningOverlaps<P extends OpeningPair>(
           const sill = Math.min(a.opening.sillHeight ?? 0, b.opening.sillHeight ?? 0);
           const top = Math.max((a.opening.sillHeight ?? 0) + a.opening.height, (b.opening.sillHeight ?? 0) + b.opening.height);
           winner.opening = { ...winner.opening, offset: start, width: end - start, sillHeight: sill, height: Math.min(MAX_SIZE, top - sill) };
+          // The merged opening keeps the more cautious (lower) RoomPlan confidence of the two.
+          const confidence = lowerConfidence(a.meta.confidence, b.meta.confidence);
+          if (confidence) winner.meta = { ...winner.meta, confidence };
           removed.add(loser);
           affected.add(loser);
           continue;

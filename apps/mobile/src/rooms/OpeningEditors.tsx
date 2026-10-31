@@ -16,14 +16,26 @@ export function LengthField({ label, value, onChange, testID }: { label: string;
     onBlur={() => { if (Number.isFinite(value)) setText(formatLength(value, i18n.language)); }} />;
 }
 
-export function Choice({ label, value, options, onSelect, testID }: { label: string; value: string; options: { value: string; label: string }[]; onSelect: (value: string) => void; testID?: string }) {
+export interface ChoiceOption { value: string; label: string; disabled?: boolean; /** Why it is disabled (VoiceOver hint). */ hint?: string }
+
+/** Options are radios (P3-2f §6); `selected` is the chosen option value, else the option whose label is `value`. */
+export function Choice({ label, value, options, onSelect, testID, selected, disabled }: { label: string; value: string; options: ChoiceOption[]; onSelect: (value: string) => void; testID?: string; selected?: string; disabled?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return <View style={{ gap: 4 }}><Text style={{ color: colors.ink[700] }}>{label}</Text>
-    <Button testID={testID} variant="secondary" block accessibilityLabel={`${value}, ${label}`} onPress={() => setOpen(true)}>{value}</Button>
+    <Button testID={testID} variant="secondary" block disabled={disabled} accessibilityLabel={`${value}, ${label}`} onPress={() => setOpen(true)}>{value}</Button>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
       <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><Card accessibilityViewIsModal style={{ maxHeight: '80%', gap: 12 }}>
-        <Text accessibilityRole="header">{label}</Text><ScrollView>{options.map((option) => <Button key={option.value} variant="ghost" block onPress={() => { onSelect(option.value); setOpen(false); }}>{option.label}</Button>)}</ScrollView>
+        <Text accessibilityRole="header">{label}</Text><ScrollView><View testID={testID ? `${testID}-options` : undefined} accessibilityRole="radiogroup" accessibilityLabel={label}>{options.map((option) => <View key={option.value}>
+          <Button testID={testID ? `${testID}-option-${option.value}` : undefined}
+            variant="ghost" block accessibilityRole="radio" disabled={option.disabled} accessibilityHint={option.disabled ? option.hint : undefined}
+            accessibilityState={{ selected: selected === undefined ? option.label === value : option.value === selected }}
+            onPress={() => { onSelect(option.value); setOpen(false); }}>{option.label}</Button>
+          {/* The hint is spoken on the option; the visible line is for sighted users. */}
+          {option.disabled && option.hint && <Text testID={testID ? `${testID}-option-${option.value}-reason` : undefined}
+            accessibilityElementsHidden importantForAccessibility="no-hide-descendants" maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={{ color: colors.ink[700], paddingHorizontal: 16 }}>{option.hint}</Text>}
+        </View>)}</View></ScrollView>
         <Button variant="secondary" block onPress={() => setOpen(false)}>{t('common.cancel')}</Button>
       </Card></View>
     </Modal>

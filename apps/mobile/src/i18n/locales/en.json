@@ -1077,11 +1077,31 @@
     "openings": {
       "title": "Doors and windows",
       "empty": "No openings to correct.",
-      "row": "{{type}} · Wall {{wall}} · {{width}} m",
+      "row": "{{kind}} · Wall {{wall}} · {{width}} m",
       "edited": "Edited",
       "lowConfidence": "Low confidence — check this opening",
+      "mediumConfidence": "Medium confidence — check this opening",
+      "wide": "Wide opening ({{width}} m)",
+      "adjacent": "Openings side by side on one wall; they may be one opening",
+      "checked": "Checked",
+      "checkTitle": "Openings to check ({{count}})",
+      "checkHelp": "RoomPlan can't tell what type these openings are. Tap each one and choose its type.",
       "editTitle": "Edit opening",
       "type": "Type",
+      "kindHelp": "The type is used to match door and window products.",
+      "kinds": {
+        "DOOR": "Door",
+        "SLIDING_DOOR": "Sliding door",
+        "WINDOW": "Window",
+        "FIXED_GLAZING": "Fixed glazing",
+        "FOLDING_GLAZING": "Folding balcony glazing",
+        "PASSAGE": "Open passage"
+      },
+      "foldingPosition": "Position",
+      "folding": {
+        "floor": "At floor level",
+        "parapet": "On a parapet"
+      },
       "frameHelp": "RoomPlan measures doors inside the frame. If you measured with the frame, subtract the frame width.",
       "split": "Split into door + rest",
       "splitHint": "Split it",
