@@ -242,19 +242,35 @@ extension RoomCaptureSerializer {
       if !attributes.isEmpty { value["attributes"] = attributes }
       return value
     }
+    // Run 2 (P3-1 results §3c): one non-finite element made JSONSerialization refuse the whole structure.
+    // Drop such elements and count them instead.
+    var dropped = 0
+    func finite(_ transform: simd_float4x4, _ dimensions: SIMD3<Float>) -> Bool {
+      let columns = [transform.columns.0, transform.columns.1, transform.columns.2, transform.columns.3]
+      let ok = isFinite(dimensions) && columns.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite }
+      if !ok { dropped += 1 }
+      return ok
+    }
+    let walls = structure.walls.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    let doors = structure.doors.filter { finite($0.transform, $0.dimensions) }.map { door -> [String: Any] in
+      var value = surface(door)
+      if case .door(let isOpen) = door.category { value["isOpen"] = isOpen }
+      return value
+    }
+    let windows = structure.windows.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    let openings = structure.openings.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    let objects = structure.objects.filter { finite($0.transform, $0.dimensions) }.map(object)
+    let floors = structure.floors.filter { finite($0.transform, $0.dimensions) }.map(surface)
     return [
       "version": structure.version,
       "identifier": structure.identifier.uuidString,
-      "walls": structure.walls.map(surface),
-      "doors": structure.doors.map { door in
-        var value = surface(door)
-        if case .door(let isOpen) = door.category { value["isOpen"] = isOpen }
-        return value
-      },
-      "windows": structure.windows.map(surface),
-      "openings": structure.openings.map(surface),
-      "objects": structure.objects.map(object),
-      "floors": structure.floors.map(surface),
+      "droppedNonFinite": dropped,
+      "walls": walls,
+      "doors": doors,
+      "windows": windows,
+      "openings": openings,
+      "objects": objects,
+      "floors": floors,
       "sections": sections(structure.sections),
       "rooms": structure.rooms.map { room in
         [
