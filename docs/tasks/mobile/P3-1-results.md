@@ -100,6 +100,16 @@ Storey 4 balcony glazing mixes frameless folding panels with thin handles, fixed
 RoomPlan returns only door / window / opening (room 17: doors 213, 156, 153, 95 cm, one 141 cm window), so the glazing
 type is not captured. The question went to M9 together with built-in wardrobe recognition (2026-10-31).
 
+M9 answer (2026-10-31): neither is distinguished today. The detector has one `wardrobe` class, a RoomPlan duplicate,
+with no built-in or recess split. `glass_door` is unmapped, and there is no folding, fixed-glazing or sliding class.
+Owner decision (2026-10-31) on built-in wardrobes:
+- (a) a user "gömülü" toggle on storage objects in review and in the editor;
+- (b) a geometry rule: storage flush to a wall, floor to ceiling and filling the wall width is suggested as built-in,
+  optionally as a recess behind the wall line.
+
+Balcony glazing type is still open. M9 recommends a user choice per opening (catalogue product, Katalog v2
+z8tj1hpghn) and suggestions after M9-1b.
+
 Storey 2 kitchen: the floor is raised by 30 cm and the ceiling has a 20 cm soffit (kitchen-side clear height 247 cm). RoomPlan
 uses one floor plane per room, so the step appears only as a wall height (264 cm on the kitchen side). The M8-11 raised
 area handles it.
