@@ -308,8 +308,11 @@ and `source`. Frames and crops stay in memory and are discarded.
     taps, and the tap is raycast onto RoomPlan surfaces with an ARKit fallback. Up to 40 marks, 5 s undo.
   - The extension: tap first, then run the detector on the current frame around the tap to suggest the class and
     box size; the user confirms or picks a class.
-  - Add a "Diğer / bilinmeyen" choice. It maps to the existing `unknown` capture key, so no schema change is
-    expected; the spec verifies this.
+  - Add a "Diğer / bilinmeyen" choice. The `unknown` capture key exists, but `pickableCaptureKey` excludes it on
+    purpose, so the spec decides how an unknown mark is represented.
+  - Openings (glazing type, missed or partial openings) are RoomPlan surfaces owned by roomplan's capture track, not
+    M9-1a+. Today `openings.glass_door` is the only opening key that can be marked, and it is a wall-anchored object.
+    M9 can share the chip and cooldown from (b) as a reusable component.
   - Native and strings only; no API change.
 - **M9-1a+ (b), "Bu ne?" prompt (owner: "harika olur", size M):**
   - When to ask: a low-confidence detection, a class mapped to null, or a box where RoomPlan and the detector
