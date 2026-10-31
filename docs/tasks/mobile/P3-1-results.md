@@ -86,6 +86,19 @@ is not committed, because it holds the geometry of the owner's home.
 | Storey 2: kitchen window | 130 cm (may include part of the outer frame, owner) | window 124.6 cm | ≤ −5 cm, likely tape method |
 | Storey 2: entrance door with frame | 96 × 213 cm (91 without frame) | opening 95.6–96.1 cm wide (2.41 m high) | width ≈ 0; height over-reported |
 | Stair from storey 2 (15 risers measured one by one) | 290.5 cm | storey 2 → 3 gap 298 cm | +7.5 cm (2.6 %); the owner confirmed this stair connects storeys 2 → 3 |
+| Storey 3 bedroom | 530 × 433 cm | room 13 floor bbox 558 × 422 cm (7-corner polygon; longest wall 422) | +28 / −11 cm; built-in wardrobes in the room |
+| Storey 3 bedroom ceiling | 250 cm | wall height 252 cm | +2 cm |
+| Storey 3 bedroom door (frame / no frame) | 97.5 / 80.5 × 213 cm | doors 84.5 × 203 and 78.1 × 211 cm | between leaf and frame, as on storey 1 |
+| Storey 3 bedroom balcony door (frame / no frame) | 80 / 73.5 × 201 cm | door 67.9 × 204.9 cm (nearest) | about −6 cm |
+| Storey 3 → 4 stair (15 risers, read as 18.3, 20, 19.3, 20 ×4, 20.3, 20 ×5, 19.3, 18; dictated values) | ≈ 295 cm | storey 3 → 4 gap 280 cm | ≈ −15 cm (5 %) |
+| Storey 4 room | 411.5 × 405 cm | room 15 floor bbox 436 × 408 cm (walls 433, 406) | +24.5 / +3 cm; built-in wardrobes, some not detected (owner) |
+| Storey 4 ceiling | 266 cm | wall height 261 cm | −5 cm |
+| Storey 4 entrance door with frame | 92 × 213 cm (75 without frame) | door 89.8 × 212.0 cm | −2 / −1 cm |
+| Storey 4 bathroom door (frame / no frame) | 88 / 70.5 cm | door 77.8 or 72.0 cm | within leaf–frame range |
+
+Storey 4 balcony glazing mixes frameless folding panels with thin handles, fixed glazed panels and a sliding door.
+RoomPlan returns only door / window / opening (room 17: doors 213, 156, 153, 95 cm, one 141 cm window), so the glazing
+type is not captured. The question went to M9 together with built-in wardrobe recognition (2026-10-31).
 
 Storey 2 kitchen: the floor is raised by 30 cm and the ceiling has a 20 cm soffit (kitchen-side clear height 247 cm). RoomPlan
 uses one floor plane per room, so the step appears only as a wall height (264 cm on the kitchen side). The M8-11 raised
@@ -102,6 +115,9 @@ Findings:
   - Both stairs were measured riser by riser.
   - Storey 1 → 2: the true height is 305.5 cm; StructureBuilder gives 274 cm, which is 31.5 cm (10 %) low.
   - Storey 2 → 3: the true height is 290.5 cm; StructureBuilder gives 298 cm, which is 7.5 cm (2.6 %) high.
+  - Storey 3 → 4: about 295 cm measured; StructureBuilder gives 280 cm, about 15 cm (5 %) low.
+- **Rooms with built-in wardrobes come out up to 6 % long on one axis** (storey 3: +28 cm, storey 4: +24.5 cm). The
+  other axis stays within 3 %. A likely cause is a wall placed at a wardrobe recess; run 2 checks this.
   - The sign differs, so the error is not a missing slab. Storey placement is only as good as RoomPlan's vertical
     tracking through the stairwell, which is the weakest-fitting space (51–67 cm wall-fit RMS).
   - Plan sizes stay within 0–3 %.
