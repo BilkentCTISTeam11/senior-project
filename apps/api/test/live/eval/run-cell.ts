@@ -4,7 +4,7 @@ import type { AiLease } from '../../../src/ai/ai-lease.service';
 import { AiError } from '../../../src/ai/ai.errors';
 import type { AiOperationUsage } from '../../../src/ai/ai.types';
 import { unitBudgets } from '../../../src/ai/propose/budget';
-import { inlineLayoutRunner, ProposalPipeline, type LayoutCapture, type PipelinePorts } from '../../../src/ai/propose/pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type DensityStats, type LayoutCapture, type PipelinePorts } from '../../../src/ai/propose/pipeline';
 import { AiProposalFailedException } from '../../../src/ai/propose/propose.errors';
 import type { ProposalCore } from '../../../src/ai/propose/propose.types';
 import { planSlots, type SlotPlan } from '../../../src/ai/propose/slots';
@@ -107,11 +107,13 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   // AI-07 E9a: a detached copy of the chosen solve (review L2: a later in-place change of the pipeline's objects cannot reach the
   // corpus); measured and serialised only after the cell's latency is taken.
   let layoutSeen: LayoutCapture | null = null;
+  let densitySeen: DensityStats | null = null;
   // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
   const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void; brief(stats: BriefTrimView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
     observe: {
       relations: relationsRecorder.relations, candidates: relationsRecorder.candidates, brief: relationsRecorder.brief,
+      density: (stats: DensityStats) => { densitySeen = { ...stats }; },
       layout: (capture: LayoutCapture) => { layoutSeen = { input: structuredClone(capture.input), result: structuredClone(capture.result), solveMs: capture.solveMs }; },
     },
   };
@@ -211,6 +213,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core),
     ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}),
     ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), ...(layout ? { layout } : {}),
+    ...(densitySeen ? { density: densitySeen as DensityStats } : {}),
     finishedAt: new Date().toISOString(),
   };
 

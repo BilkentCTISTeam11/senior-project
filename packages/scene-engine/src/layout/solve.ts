@@ -28,7 +28,7 @@ import {
 } from '../validation';
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
-import { effectiveRelations, namedWallOf, type EffectiveRelation } from './effective';
+import { effectiveRelations, GROUP_OPTIONS, namedWallOf, type EffectiveRelation, type GroupOptions } from './effective';
 import {
   dependenciesOf,
   LayoutRelationsSchema,
@@ -303,6 +303,25 @@ export function solveLayoutWith(
       } else relaxedRun = 'rejected';
     } else if (relax.size) relaxedRun = 'skipped';
   }
+  // E9e review finding 3 (c34): with `reseatBesideChains` on, a seated dining group is wider than the model's chair row and can
+  // take the length a standalone FLOOR item (a wardrobe) needed. When seats were actually re-seated and the winner leaves such an
+  // item unplaced for want of room, the input is solved once more with re-seating off, with what the shared budget has left, and
+  // kept by `keepReseatFallback` (the no-loss keep rule, or as many items with one more root and no root lost).
+  let reseatFallback: 'kept' | 'rejected' | 'skipped' | undefined;
+  if (reseatedSeats(input) > 0 && hasRoomlessStandalone(input, winner)) {
+    const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
+    if (rest.cost > 0 && rest.total > 0) {
+      const plain = solveCore(input, keys, rest, new Set(), new Set(), {
+        ...GROUP_OPTIONS,
+        reseatBesideChains: false,
+      }).result;
+      spent = sumSearch(spent, plain.search);
+      if (keepReseatFallback(input, winner, plain)) {
+        winner = plain;
+        reseatFallback = 'kept';
+      } else reseatFallback = 'rejected';
+    } else reseatFallback = 'skipped';
+  }
   return {
     ...winner,
     search: {
@@ -313,8 +332,45 @@ export function solveLayoutWith(
         : {}),
       // Suggestion 2: a relaxed retry that applied but found no budget left is reported (`relaxed: 'skipped'`).
       noLossRetry: { kept, promoted: promote.size, ...(relaxedRun ? { relaxed: relaxedRun } : {}) },
+      ...(reseatFallback ? { reseatFallback } : {}),
     },
   };
+}
+
+/**
+ * Keep rule of the reseat fallback: `keepNoLossRetry`, or, at an equal item count, a fallback that places every root `first`
+ * places plus at least one more (the wardrobe the seated group crowded out, traded for a member such as a chair), with no
+ * pinned drift and at most one more item side-on to its named wall. A root is never traded. Exported for tests only.
+ */
+export function keepReseatFallback(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
+  if (keepNoLossRetry(input, first, candidate)) return true;
+  if (candidate.placed.length < first.placed.length || !keepsRoots(input, candidate, first)) return false;
+  const roots = rootsOf(input);
+  const count = (r: LayoutResult) => r.placed.filter((i) => roots.has(i.id)).length;
+  return (
+    count(candidate) > count(first) &&
+    namedSideOn(input, candidate) - namedSideOn(input, first) <= 1 &&
+    !pinnedDrift(input, candidate, first, true)
+  );
+}
+
+/** Seats that `reseatBesideChains` re-seats in this input: a model `beside` chain that the effective relations turned into a seat slot. */
+export function reseatedSeats(input: LayoutInput): number {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success || !GROUP_OPTIONS.reseatBesideChains) return 0;
+  const effective = effectiveRelations(input, parsed.data);
+  return parsed.data.items.filter((r) => r.beside && effective.get(r.item)?.pair?.rule === 'seat').length;
+}
+
+/** Whether `result` leaves a FLOOR request outside every functional group unplaced `NO_FIT` / `WALKWAY_BLOCKED`. */
+function hasRoomlessStandalone(input: LayoutInput, result: LayoutResult): boolean {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success) return false;
+  const effective = effectiveRelations(input, parsed.data);
+  const floor = new Set(input.requests.filter((r) => r.anchor === 'FLOOR').map((r) => r.itemId));
+  return result.unplaced.some(
+    (u) => RELAX_REASONS.has(u.reason) && floor.has(u.itemId) && !effective.get(u.itemId)?.group,
+  );
 }
 
 /**
@@ -546,9 +602,10 @@ function solveCore(
   budget: SolveBudget,
   promote: ReadonlySet<string> = new Set(),
   relax: ReadonlySet<string> = new Set(),
+  groupOptions: GroupOptions = GROUP_OPTIONS,
 ): { result: LayoutResult; softRanked: boolean } {
   const state = { softRanked: false };
-  const result = solveWith(input, keys, state, budget, promote, relax);
+  const result = solveWith(input, keys, state, budget, promote, relax, groupOptions);
   return { result, softRanked: state.softRanked };
 }
 
@@ -559,6 +616,7 @@ function solveWith(
   budget: SolveBudget,
   promote: ReadonlySet<string>,
   relax: ReadonlySet<string>,
+  groupOptions: GroupOptions,
 ): LayoutResult {
   const comfortOptions = useZones.comfortOptions;
   const ranked = () => {
@@ -957,7 +1015,7 @@ function solveWith(
   };
   const requests = new Map(input.requests.map((r) => [r.itemId, r]));
   // Spec 3.4: model relations plus code defaults, built before the dependency map; the input is never mutated.
-  const relationMap = effectiveRelations(input, relations);
+  const relationMap = effectiveRelations(input, relations, groupOptions);
   // No-loss retry (relaxed variant): the blockers' side-on poses on their named wall come first and cost no `violation`.
   for (const id of [...relax].sort(lexical)) {
     const e = relationMap.get(id);

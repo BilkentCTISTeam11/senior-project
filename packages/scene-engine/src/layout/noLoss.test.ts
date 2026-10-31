@@ -6,7 +6,7 @@ import { footprintCorners } from '../geometry';
 import { footprintOf } from '../validation';
 import { LayoutRelationsSchema } from './relations';
 import { pointRelationDistance } from './scoring';
-import { keepNoLossRetry, pinnedDrift, solveLayout } from './solve';
+import { keepNoLossRetry, keepReseatFallback, pinnedDrift, reseatedSeats, solveLayout } from './solve';
 import { LAYOUT_LIMITS, type LayoutInput, type LayoutResult } from './types';
 
 /**
@@ -283,6 +283,16 @@ describe('AI-07 E9 no-loss retry', () => {
       expect(keepNoLossRetry(input, first, resultOf(placedOf(2, 0)))).toBe(false);
     });
 
+    it('reseat fallback: at an equal count it is kept only with one more root and no root lost', () => {
+      const first = resultOf([...placedOf(1, 0), wallItem]);
+      // Box b (a root) for the mirror (not a root): equal count, one more root.
+      expect(keepNoLossRetry(input, first, resultOf(placedOf(2, 0)))).toBe(false);
+      expect(keepReseatFallback(input, first, resultOf(placedOf(2, 0)))).toBe(true);
+      // Equal count, same roots: not kept; a lost root: never.
+      expect(keepReseatFallback(input, first, first)).toBe(false);
+      expect(keepReseatFallback(input, first, resultOf([floor('b', 1, false), wallItem]))).toBe(false);
+    });
+
     it('gives up a non-root item only for at least two more items: a 1-for-1 swap is not kept, 2-for-1 is', () => {
       const first = resultOf([...placedOf(1, 0), wallItem]);
       // Without the mirror, +1 net (two boxes for one mirror): gain 1 < 2 x 1 dropped.
@@ -293,5 +303,25 @@ describe('AI-07 E9 no-loss retry', () => {
       const noA = ids.slice(1).map((id, i) => floor(id, i + 1, false));
       expect(keepNoLossRetry(input, first, resultOf([...noA, wallItem]))).toBe(false);
     });
+  });
+
+  it('E9e review finding 3 (c34|3, e9c0 capture): re-seated chairs that cost the wardrobe fall back to the chair row', () => {
+    // Long narrow studio: with the chairs re-seated around the dining table the wardrobe found no room (5 -> 4 placed against
+    // E8). The fallback solve with re-seating off places it again and is kept by the keep rule.
+    const input = load('e9e-c34');
+    expect(reseatedSeats(input)).toBeGreaterThan(0);
+    const result = solveTwice(input);
+    const wardrobe = input.requests.find((r) => input.products.get(r.productId)?.categorySlug === 'gardirop')!.itemId;
+    expect(result.placed.some((i) => i.id === wardrobe)).toBe(true);
+    expect(result.search.reseatFallback).toBe('kept');
+    expect(result.validation.ok).toBe(true);
+    expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost);
+    expect(byId(solveLayout(reversed(input)))).toBe(byId(result));
+  });
+
+  it('no reseat fallback when nothing was re-seated (c31|1)', () => {
+    const input = load('nl-c31');
+    expect(reseatedSeats(input)).toBe(0);
+    expect(solveLayout(input).search.reseatFallback).toBeUndefined();
   });
 });

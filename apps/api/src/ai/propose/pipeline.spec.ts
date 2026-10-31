@@ -1421,7 +1421,8 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
 
   it('drops the lowest-ranked instances before A5 as ROOM_FULL; must-haves stay; nothing is repaired or priced for them', async () => {
     // 5.4 x 4.2 m (22.68 m2). Sofa 2.09 + TV unit 0.64 + floor lamp 0.16 + a 4.5 x 2.8 m coffee table 12.6 = 0.683 > 0.65. The
-    // lamp (priority 1) goes first, still 0.676; then the coffee table (priority 2); the must-have sofa and TV unit stay.
+    // lamp (priority 1) goes first, still 0.676; then the coffee table (priority 2); the give-back returns the lamp (review
+    // finding 2); the must-have sofa and TV unit stay.
     const r = rig({
       brief: () => briefOut({ slots: [slot('kanepe', 5, true), slot('tv-unitesi', 4, true), slot('sehpa', 2, false), slot('lambader', 1, false)] }),
       selection: cheapest, relations: relationsResponder,
@@ -1429,10 +1430,10 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
     sizeOf(r, 'sehpa', [4.5, 2.8, 0.4]);
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
     const full = out.unplaced.filter((u) => u.reason === 'ROOM_FULL');
-    expect(full.map((u) => u.category).sort()).toEqual(['lambader', 'sehpa']);
+    expect(full.map((u) => u.category)).toEqual(['sehpa']);
     for (const u of full) expect(u).toEqual({ slotId: expect.any(String), itemId: expect.any(String), category: u.category, reason: 'ROOM_FULL', issueCodes: [] });
-    expect(a5Categories(r).sort()).toEqual(['kanepe', 'tv-unitesi']);
-    expect(out.slots.filter((x) => x.category === 'sehpa' || x.category === 'lambader').map((x) => [x.status, x.itemIds])).toEqual([['UNPLACED', []], ['UNPLACED', []]]);
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'lambader', 'tv-unitesi']);
+    expect(out.slots.filter((x) => x.category === 'sehpa').map((x) => [x.status, x.itemIds])).toEqual([['UNPLACED', []]]);
     expect(out.slots.filter((x) => x.category === 'kanepe' || x.category === 'tv-unitesi').every((x) => x.status === 'PLACED')).toBe(true);
     expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
@@ -1456,6 +1457,31 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
     expect(out.unplaced.some((u) => u.reason === 'ROOM_FULL')).toBe(false);
     expect(a5Categories(r).sort()).toEqual(['kanepe', 'sehpa']);
+  });
+
+  it('review finding 12: a pinned instance is never dropped (pinned slots keep, whatever their priority)', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [slot('kanepe', 5, true), slot('lambader', 1, false)] }), selection: cheapest, relations: relationsResponder, 'layout-repair': () => ({ relations: [] }) });
+    sizeOf(r, 'sehpa', [4.5, 2.8, 0.4]);
+    const coffee = r.world.product('sehpa');
+    const pinned: PinnedProduct = { id: coffee.id, categorySlug: 'sehpa', candidate: toCandidate(coffee) };
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, pinned: [pinned] }));
+    expect(out.unplaced.filter((u) => u.reason === 'ROOM_FULL').map((u) => u.category)).not.toContain('sehpa');
+    expect(a5Categories(r)).toContain('sehpa');
+  });
+
+  it('review finding 12: a moved item (PLACE_ONLY + allowMoveManual) is never dropped, even far above the cap', async () => {
+    const r = rig({ relations: (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+      return { relations: trusted.items.map((i) => ({ item: i.alias })) };
+    }, 'layout-repair': () => ({ relations: [] }) });
+    sizeOf(r, 'sehpa', [5, 3.2, 0.4]); // 16 + 0.16 m2 of 22.68: 0.71 > 0.65
+    const coffee = r.world.product('sehpa', 0);
+    const lamp = r.world.product('lambader', 0);
+    const at = (id: string, productId: string, x: number, z: number) => ({ id, productId, variantId: null, assetVersion: 2, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+    const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [at('big', coffee.id, 2.7, 2.1), at('mine', lamp.id, 5.0, 0.6)] };
+    // The oversized table blocks the room as it stands (BASELINE_BLOCKED); what matters here is that A5 saw both moved items.
+    await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene })).catch(() => undefined);
+    expect(a5Categories(r).sort()).toEqual(['lambader', 'sehpa']);
   });
 
   describe('densityDrops (group-aware ranking, architect re-read 6)', () => {
@@ -1490,7 +1516,7 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
 
     it('never drops an anchor while keeping its members: a kept member keeps its anchor', () => {
       const items = [item('sofa', 'sofa', 1), item('coffee', 'coffee', 4, { keep: true }), item('w', 'big', 5)];
-      expect(drop(items, 0.1).dropped).toEqual(['w']);
+      expect(drop(items, 0.12).dropped).toEqual(['w']);
     });
 
     it('tucked chairs take no floor (as in densityRatio) and go with their table; the pendant too', () => {
@@ -1505,10 +1531,35 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
         item('w-1', 'wardrobe', 2, { instance: 1 }), item('w-2', 'wardrobe', 2, { instance: 2 }), item('b', 'big', 3), item('a', 'arm', 2),
       ];
       const out = drop(items, 0.05);
-      expect(out.dropped).toEqual(['w-2', 'w-1', 'a', 'b']);
+      // All four are needed in rank order to reach 0.05; the give-back then returns the armchair (0.765 m2 fits under the cap).
+      expect(out.dropped).toEqual(['w-2', 'w-1', 'b']);
       expect(drop([...items].reverse(), 0.05)).toEqual(out);
       // Stops as soon as the estimate is at the cap.
       expect(drop(items, (1.2 + 10 + 0.765) / 22.68).dropped).toEqual(['w-2']);
+    });
+
+    it('review finding 1: nothing is dropped when the cap cannot be reached (kept or existing floor alone is above it)', () => {
+      const items = [item('w', 'big', 5, { keep: true }), item('a', 'arm', 1), item('w2', 'wardrobe', 2)];
+      expect(drop(items, 0.4)).toMatchObject({ dropped: [], after: drop(items, 0.4).before });
+      // Existing furniture alone above the cap: a 4 x 2.5 m fixed wardrobe in the scene.
+      const fixed = { ...scene, items: [{ id: 'fx', productId: 'big', variantId: null, assetVersion: 1, anchor: 'FLOOR' as const, position: { x: 2.72, y: 0, z: 1.32 }, rotationY: 0, origin: 'MANUAL' as const }] };
+      expect(densityDrops(room, fixed, products, [item('a', 'arm', 1)], 0.4).dropped).toEqual([]);
+    });
+
+    it('review finding 2: give-back returns low-priority units the cap did not need (b16 shape)', () => {
+      // Priority 2 armchair and wardrobe go first, but only the large priority 4 one brings the room under the cap; both come back.
+      const items = [item('a', 'arm', 2), item('w2', 'wardrobe', 2), item('b', 'big', 4), item('s', 'sofa', 5, { keep: true })];
+      const out = drop(items, (2.09 + 0.765 + 1.2 + 0.1) / 22.68);
+      expect(out.dropped).toEqual(['b']);
+      expect(out.after).toBeLessThanOrEqual(out.cap);
+    });
+
+    it('review finding 2: a member never comes back without its anchor', () => {
+      // The coffee table (member) goes first, then the sofa with its rug; the give-back cannot return the sofa, so the coffee
+      // table, which alone would fit, stays out too.
+      const items = [item('sofa', 'sofa', 1), item('coffee', 'coffee', 1), item('rug', 'rug', 1), item('w', 'wardrobe', 5, { keep: true })];
+      const out = drop(items, (1.2 + 0.7) / 22.68);
+      expect(out.dropped).toEqual(['coffee', 'sofa', 'rug']);
     });
 
     it('below the cap or without droppable floor nothing goes', () => {

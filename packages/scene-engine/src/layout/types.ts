@@ -81,6 +81,12 @@ export interface LayoutResult {
       /** The relaxed retry applied but was not kept: it ran and lost (`rejected`) or found no budget left (`skipped`). */
       relaxed?: 'rejected' | 'skipped';
     };
+    /**
+     * AI-07 E9e review finding 3: seats were re-seated (`reseatBesideChains`) and the winner left a standalone FLOOR item unplaced
+     * for want of room, so the input was solved once more with re-seating off: kept, rejected by the keep rule, or skipped (no
+     * budget left).
+     */
+    reseatFallback?: 'kept' | 'rejected' | 'skipped';
   };
 }
 

@@ -304,6 +304,12 @@ floor or is kept, and then with them (tucked chairs, rug, pendant); a member is 
 and moved instances never go; the drop stops at the cap. The cap is one value, 0.65 for every room type (`DENSITY_CAPS.DEFAULT`):
 on the `e9c0` corpus it drops instances in 6 of 432 core cells (1.4%); 0.60 would drop in 12 (2.8%). Eval scoring: `ROOM_FULL`
 instances are missed slot instances (`rowsFromCore` counts placed item ids; no harness change, decision 3).
+After the E9e review (`AI-07-E9e-review.md`): nothing is dropped when the cap cannot be reached at all (must-haves or existing
+furniture alone above it); after the cap is reached, units not needed for it come back in reverse drop order (a member only with
+its anchor). The cap is on the estimate's scale, not `densityRatio`'s, and is a tail guard with no measured quality gain (the
+judge's CRAMPED tags peak at estimates 0.45-0.60); quality evidence is deferred to 6.4. A reseat fallback solve (re-seating off)
+covers a standalone FLOOR item that re-seated chairs crowd out (c34). `ROOM_FULL` is forward-only: a rollback cannot parse a stored
+receipt with it (deploy note).
 
 ## 6. Metrics and acceptance
 
@@ -424,7 +430,9 @@ Decided 2026-10-31 (owner):
    for every room type (`AI-07-E9e-replay.md`).
 3. **`ROOM_FULL` in `scoreAdj`: counts as a missed slot** (no harness change: unplaced instances are not placed item ids).
 5. **Dining seat slots: yes.** `reseatBesideChains` default on: code seats dining chairs that Haiku chained with `beside` around
-   the table, with the narrow rule as implemented (no bar stools; only chains whose `beside` links reach the table).
+   the table, with the narrow rule as implemented (no bar stools; only chains whose `beside` links reach the table). A reseat
+   fallback solve with re-seating off recovers a standalone FLOOR item the seated group crowded out when it places one more root
+   and loses none (E9e review finding 3; 2 of 3 c34 inputs recovered, `AI-07-E9e-replay.md`).
 - **S2 exception accepted** for `orientationErrorsNamed` (+9-11% relative) from the no-loss small-room recovery (c31, b14);
   recorded in the 6.2 gate.
 

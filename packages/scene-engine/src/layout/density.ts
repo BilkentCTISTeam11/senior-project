@@ -17,6 +17,11 @@ export interface DensityRequest {
  * seat at a dining table or desk (`detectGroups` without relations, role `seat`) adds 0, as `layoutDensity` leaves out a chair
  * tucked at a table. Requests have no position yet, so they cannot overlap each other or the scene: their areas are summed.
  * `ratio = (fixedM2 + sum(areas)) / freeM2` (0 without free floor). Pure, deterministic, independent of the order of `requests`.
+ *
+ * Not the same quantity as `layoutDensity` / `densityRatio` (E9e review finding 5), so thresholds do not carry over: (a) a seat
+ * is "tucked" here by kind-table group membership (a dining table takes any number of seats), there by geometric overlap with a
+ * table footprint; (b) requests are summed here, rasterised there; (c) every request counts here, only placed items there (an
+ * overfull room estimates 0.74 here and measures 0.33 after the solve). The E9e cap (0.65) is on this scale.
  */
 export interface DensityEstimate {
   ratio: number;

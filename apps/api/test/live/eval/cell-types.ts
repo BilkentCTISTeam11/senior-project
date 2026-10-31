@@ -89,6 +89,8 @@ export interface CellResult {
   candidatePhase?: { phaseMs: number; queries: number; maxSlotMs: number; maxSlotQueries: number; unfinished: number };
   /** AI-07 E8: the server's brief cut from `observe.brief` (slots as `TOO_MANY_SLOTS`, styles, accents). Absent before E8. */
   briefTrim?: { slots: number; style: number; accents: number };
+  /** AI-07 E9e: the pipeline's density check (`observe.density`); `dropped` > 0 is a ROOM_FULL cell. Absent before E9e. */
+  density?: { before: number; after: number; cap: number; dropped: number };
   /** AI-07 E9a: absent on cells written before it and on cells whose pipeline never solved. */
   layout?: CellLayout;
   finishedAt: string;

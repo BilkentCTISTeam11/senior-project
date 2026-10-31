@@ -164,6 +164,9 @@ export function briefEssentials(): Map<string, readonly string[]> {
   ]);
 }
 
+/** Must-have instances the simulated drop removed, per cell (filled by `replayEntry`; 0 by construction). */
+const mustHaveDropped = new Map<string, number>();
+
 /** One input: solve twice with the working-tree solver, compare with the capture. */
 export function replayEntry(
   entry: CorpusEntry, essentials: readonly string[] = [], briefs: BriefIndex | null = null,
@@ -174,6 +177,7 @@ export function replayEntry(
   const meta = briefs?.metaOf(capture);
   const simulate = () => (meta ? simulateDensity(capture, deserialiseLayoutInput(capture.input), meta) : null);
   const sim = simulate();
+  mustHaveDropped.set(capture.cellKey, sim?.mustHaveDropped ?? 0);
   const candInput = sim ? sim.input : input;
   // The faster of two timed solves (review L3): the first one of a process also pays for JIT warm-up.
   let started = performance.now();
@@ -304,7 +308,7 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push(`inputs dropping at least one item the baseline places: ${s.itemDrops}`);
   if (s.density.enabled) {
     const d = s.density;
-    out.push(`E9e density drop (simulated before A5): ${d.cells.length} inputs, ${d.items} instances (${d.placedInBaseline} placed by the baseline, surface guests removed with a host ${d.orphanGuests}), must-have dropped ${d.mustHave}; categories ${hist(d.categories)}; essentials lost by the drop: ${d.essentials.length}${d.essentials.length ? ` (${d.essentials.join('; ')})` : ''}; brief match ${hist(d.match)}`);
+    out.push(`E9e density drop (simulated before A5): ${d.cells.length} inputs, ${d.items} instances (${d.placedInBaseline} placed by the baseline, surface guests removed with a host ${d.orphanGuests}), must-have dropped ${d.mustHave} (0 by construction); categories ${hist(d.categories)}; essentials lost by the drop: ${d.essentials.length}${d.essentials.length ? ` (${d.essentials.join('; ')})` : ''}; brief match ${hist(d.match)}`);
     if (d.cells.length) out.push(`E9e inputs: ${d.cells.join('; ')}`);
   }
   out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`, '');
@@ -415,12 +419,9 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
   const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? [], briefs) }));
   const summary = summarise(corpus, solved.map((s) => s.row), solverBuild(), !!options.density);
   if (briefs) {
-    const metas = entries.map((e) => briefs.metaOf(e.capture));
-    summary.density.match = histogram(metas.map((m) => m.match));
-    summary.density.mustHave = entries.reduce((n, e, i) => {
-      const sim = simulateDensity(e.capture, deserialiseLayoutInput(e.capture.input), metas[i]!);
-      return n + sim.mustHaveDropped;
-    }, 0);
+    summary.density.match = histogram(entries.map((e) => briefs.metaOf(e.capture).match));
+    // True by construction (`keep` includes must-have); a check of the simulation, not evidence about the cap.
+    summary.density.mustHave = entries.reduce((n, e) => n + (mustHaveDropped.get(e.capture.cellKey) ?? 0), 0);
   }
   if (options.out) {
     mkdirSync(options.out, { recursive: true });

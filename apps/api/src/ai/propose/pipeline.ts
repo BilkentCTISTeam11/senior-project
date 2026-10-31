@@ -58,6 +58,8 @@ export interface PipelinePorts extends StagePorts {
   observe?: {
     relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void; brief?(stats: BriefTrimStats): void;
     layout?(capture: LayoutCapture): void;
+    /** AI-07 E9e (review finding 4): the density check of a proposal (estimate before and after, cap, instances dropped). */
+    density?(stats: DensityStats): void;
   };
 }
 
@@ -67,6 +69,9 @@ export interface PipelinePorts extends StagePorts {
  * pipeline itself never writes it anywhere.
  */
 export interface LayoutCapture { input: LayoutInput; result: LayoutResult; solveMs: number }
+
+/** AI-07 E9e: counts only (no ids, no user text), so a live run can report its `ROOM_FULL` rate. */
+export interface DensityStats { before: number; after: number; cap: number; dropped: number }
 
 /**
  * AI-07 E6d: the candidate phase as the eval harness sees it: its wall time, and per finished slot the number of
@@ -711,6 +716,11 @@ export class ProposalPipeline {
       instances.map((i) => ({ id: i.requestId, productId: i.productId, anchor: i.moved ? i.moved.anchor : i.primaryAnchor, priority: i.priority, instance: i.instance, keep: i.keep || !!i.moved })),
       densityCapFor(brief?.roomType),
     );
+    try {
+      this.ports.observe?.density?.({ before: crowd.before, after: crowd.after, cap: crowd.cap, dropped: crowd.dropped.length });
+    } catch { /* an observer never fails a proposal */ }
+    // Code relations were computed above for the code-placed instances (curtains, spots). They take no floor and are never group
+    // members, so the drop cannot remove one (review finding 9); a future code-placed floor category must filter `code.relations`.
     const roomFull = new Set(crowd.dropped);
     for (const inst of instances.filter((i) => roomFull.has(i.requestId))) {
       preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'ROOM_FULL', issueCodes: [] });

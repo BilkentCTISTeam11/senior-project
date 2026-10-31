@@ -55,6 +55,10 @@ const lexical = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * own and always goes before its anchor; an anchor can go only once none of its remaining members takes floor and none is kept,
  * and then takes its remaining members (tucked chairs, a rug, a pendant) with it, so no member is left without its anchor. Items
  * that take no floor (a rug, a wall or ceiling item, a tucked chair) are never dropped on their own.
+ *
+ * Review fixes: nothing is dropped when the cap cannot be reached at all; after the cap is reached, units not needed for it come
+ * back in reverse drop order (a member only with its anchor). The cap (0.65) is on the scale of this pre-solve estimate, not
+ * of the post-solve `densityRatio` (see `layoutDensityEstimate`).
  */
 export function densityDrops(
   room: RoomDocument,
@@ -73,8 +77,10 @@ export function densityDrops(
     if (!byId.has(g.anchor)) continue;
     membersOf.set(g.anchor, g.members.map((m) => m.id).filter((id) => byId.has(id)));
   }
+  const anchorOf = new Map<string, string>();
+  for (const [anchor, members] of membersOf) for (const m of members) anchorOf.set(m, anchor);
   const left = new Set(items.map((i) => i.id));
-  const dropped: string[] = [];
+  const units: { unit: string[]; gain: number }[] = [];
   let used = estimate.fixedM2 + [...estimate.areas.values()].reduce((a, b) => a + b, 0);
   const ratio = () => used / estimate.freeM2;
   while (ratio() > cap) {
@@ -99,8 +105,25 @@ export function densityDrops(
     }
     if (!best) break;
     for (const m of best.unit) left.delete(m);
-    dropped.push(...best.unit);
+    units.push({ unit: best.unit, gain: best.gain });
     used -= best.gain;
   }
+  // Review finding 1: when even every droppable unit cannot bring the room to the cap (its must-haves or its existing furniture
+  // alone are above it), nothing is dropped: the drop would only cost items and gain no room. The solver's NO_FIT / walkway
+  // rules decide, and a proposal never ends NOTHING_PLACED because of the cap.
+  if (ratio() > cap + 1e-12) return { cap, before, after: before, dropped: [] };
+  // Review finding 2 (give-back): the ranking stays, but a unit that is not needed to stay at the cap comes back, in reverse
+  // drop order. A member unit comes back only when its anchor is not dropped (an anchor is dropped after its members, so
+  // reverse order considers the anchor first).
+  const out = new Set(units.flatMap((u) => u.unit));
+  for (let k = units.length - 1; k >= 0; k--) {
+    const { unit, gain } = units[k]!;
+    const anchor = anchorOf.get(unit[0]!);
+    if (anchor !== undefined && out.has(anchor)) continue;
+    if ((used + gain) / estimate.freeM2 > cap + 1e-12) continue;
+    used += gain;
+    for (const m of unit) out.delete(m);
+  }
+  const dropped = units.flatMap((u) => u.unit).filter((id) => out.has(id));
   return { cap, before, after: ratio(), dropped };
 }

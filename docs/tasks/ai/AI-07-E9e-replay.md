@@ -5,6 +5,9 @@ Date 2026-10-31. Branch `feature/ai-assistant`, base `bb112984`. All numbers $0 
 nothing written under `out/`. Solver dist sha256 `0b91dd7939584054` (previous: E9d no-loss fixes `27c09e70b1f836a9`).
 Spec: `AI-07-E9-layout-spec.md` 5.E9e (as built), section 10 (owner decisions of 2026-10-31), 6.2 (S2 exception).
 
+**The section "Review fixes" at the end supersedes the drop behaviour and the numbers of the sections before it** (review
+`AI-07-E9e-review.md`; dist `6a769d9280ddd9ba`).
+
 ## Owner decisions applied (2026-10-31)
 
 - **1, density cap: yes**, calibrated on the replay corpus (at most 2% of core cells drop an instance); union of footprints incl.
@@ -193,3 +196,116 @@ E8 (+16 final on `e9c0`), E9e drops reported apart; `NO_FIT` / `SEARCH_LIMIT` no
    (1 lamp on `e9c0`); the live confirmation run (6.3) will show what A5 does.
 5. **Brief match ambiguity** on the corpus (82 of 497 captures) is resolved conservatively; it can only under-drop.
 6. Not done here (needs the owner's spend): 6.3 paid confirmation (ROOM_FULL ≤ 2% live) and the 6.4 blind judge after E9e.
+
+## Review fixes (after `AI-07-E9e-review.md`)
+
+Solver dist sha256 `6a769d9280ddd9ba`. What changed:
+
+- **Finding 1, no drop without gain.** `densityDrops` runs the ranked loop as before, but when even every droppable unit cannot
+  bring the estimate to the cap (must-haves or existing furniture alone above it), it drops nothing: the solver's `NO_FIT` and
+  walkway rules decide, and the cap can never turn a proposal into `NOTHING_PLACED`. Tests: kept floor alone above the cap,
+  fixed scene furniture alone above the cap.
+- **Finding 2, give-back.** After the cap is reached, the dropped units are re-admitted in reverse drop order while the estimate
+  stays at or below the cap; a member unit only when its anchor is not dropped. The ranking is unchanged. Tests: the b16 shape
+  (only the large unit stays out), a member never re-admitted without its anchor, the pipeline test (the lamp comes back).
+- **Finding 3, reseat fallback (c34).** When `reseatBesideChains` actually re-seated seats (`reseatedSeats(input) > 0`) and the
+  winner of `solveLayoutWith` leaves a FLOOR item outside every group unplaced `NO_FIT`/`WALKWAY_BLOCKED`, one more solve with
+  re-seating off runs on what the shared `LAYOUT_LIMITS` budget has left (`solveCore` now takes `GroupOptions`). It is kept by
+  `keepReseatFallback`: `keepNoLossRetry`, or at an equal item count a result that places every root the winner places plus at
+  least one more, with no pinned drift and at most one more item side-on to a named wall. Deviation from the review's
+  "`keepNoLossRetry` only": with that rule e9d c34|2 and |3 tie on count (the seated chair is traded for the wardrobe) and stay
+  lost; the tie variant recovers |3, never trades a root, and is unit-tested. Reported as `search.reseatFallback: 'kept' |
+  'rejected' | 'skipped'`. Fixture `__fixtures__/e9-e9e-c34.json` (the e9c0 capture of c34|3): the wardrobe is placed again,
+  `reseatFallback: 'kept'`, cost within `LAYOUT_LIMITS`, order-independent.
+- **Finding 4.** `observe.density?.({ before, after, cap, dropped })` (counts only, no ids or text; production never sets it);
+  the eval harness stores it as `CellResult.density`, so the 6.3 live run reports its ROOM_FULL rate. `density-calibrate.ts
+  --judge <dir>` cross-tabulates the estimate with the judge's CRAMPED tags (below).
+- **Finding 5.** `layoutDensityEstimate`'s doc comment names the three differences to `densityRatio` (tucked rule by group
+  membership vs overlap; summed vs rasterised; every request vs placed items). **The 0.65 cap is on the estimate scale, not
+  the `densityRatio` scale** (an overfull room estimates 0.74 and measures 0.33 after the solve).
+- **Finding 9.** Comment at the drop point: code relations (curtains, spots) are computed before the drop; they take no floor and
+  are never group members, so they cannot be dropped; a future code-placed floor category must filter `code.relations`.
+- **Finding 10.** `density-sim.ts` no longer double-counts moved items (the scene passed to the estimate excludes requests, as
+  the pipeline's `fixed`). **Finding 11.** The replay caches the simulation's must-have count; the report says the 0 is by
+  construction. **Finding 12.** Pipeline tests for pinned and moved instances (never dropped).
+- **Finding 6 (accepted, not changed):** a SURFACE-only guest of a dropped host still goes to A5 and may end `NO_SUPPORT`, which is
+  repairable, so one bounded `layout-repair` round can be spent on it; with the give-back no such guest occurs on either corpus
+  (0 on both). **Finding 7 (note):** `enforceBudget` runs before the drop, so a slot can stay downgraded although a `ROOM_FULL`
+  drop freed money; it behaves as for any unplaced item.
+- **Finding 8, deploy note:** `ROOM_FULL` is forward-only. After a rollback, `StoredProposalSchema.parse`
+  (`propose.service.ts:169`) rejects a stored receipt that contains it (as with `WINDOW_FULL`, spec S9). Put this line in the PR
+  description and the deploy notes; no consumer switches on unplaced codes (the web falls back to `unplaced.generic`).
+
+### Calibration after the fixes (`e9c0`, cap 0.65)
+
+| room type | core cells affected | core items dropped | hard cells affected | hard items dropped |
+| --- | --- | --- | --- | --- |
+| BEDROOM | 1 / 103 | 1 | 1 / 15 | 1 |
+| LIVING | 2 / 187 | 2 | 0 / 45 | 0 |
+| other types | 0 | 0 | 0 | 0 |
+
+Core cells with a drop: **3 of 432 (0.69%)** (before the fixes 6). The three b23 cells whose must-haves alone are above the cap
+(0.706 after any drop) now drop nothing. b16 bedroom-small|3 drops only the wardrobe (0.680 → 0.561; placed 7 → 7: the
+nightstand, headboard and lamp stay). b23 bedroom-small|1, |2 drop the bookcase (0.657 → 0.628, 0.670 → 0.642). Hard c25 drops
+the unplaced wardrobe (3 → 3 placed). Must-haves dropped 0 (by construction), essentials lost by the drop 0.
+
+**Estimate against the judge** (`AI-07-E9-judge.md` renders of the hard suite, `e9c0-hs` cells, 98 renders per arm):
+
+| arm | estimate | renders | CRAMPED | rate | placement mean |
+| --- | --- | --- | --- | --- | --- |
+| E8 solver | < 0.30 | 75 | 8 | 0.11 | 2.88 |
+| E8 solver | 0.30-0.45 | 12 | 4 | 0.33 | 2.67 |
+| E8 solver | 0.45-0.60 | 5 | 3 | 0.60 | 2.20 |
+| E8 solver | ≥ 0.65 | 6 | 2 | 0.33 | 2.33 |
+| E9d solver | < 0.30 | 75 | 8 | 0.11 | 3.07 |
+| E9d solver | 0.30-0.45 | 12 | 4 | 0.33 | 2.92 |
+| E9d solver | 0.45-0.60 | 5 | 5 | 1.00 | 2.60 |
+| E9d solver | ≥ 0.65 | 6 | 1 | 0.17 | 2.33 |
+
+(No judged render is in 0.60-0.65.) CRAMPED rises with the estimate up to 0.6; above 0.65 it falls, because those rooms hold
+must-haves that the solver cannot place (fewer items, less crowding, and the cap drops nothing there now). **The cap is a tail
+guard with no measured quality gain**: it is safe against the 2% budget (robustly: only 7 of 432 core cells are above it at
+all), but the judge data put the crowding at 0.45-0.60, where a cap would cost ordinary bedrooms (R10). The quality evidence
+is deferred to the 6.4 judge; the CRAMPED lever remains use zones (E9d) and the solver's `NO_FIT`.
+
+### Replay after the fixes (`--gate --density`, final = this branch as built)
+
+| metric | E9d no-loss (`e9c0`) | first E9e (`e9c0`) | **fixed (`e9c0`)** | E9d no-loss (`e9d`) | first E9e (`e9d`) | **fixed (`e9d`)** |
+| --- | --- | --- | --- | --- | --- | --- |
+| placed, all / hard suite | 3015 / 668 | 3008 / 668 | **3016 / 669** | 2993 / 658 | 2988 / 658 | **2991 / 658** |
+| ROOM_FULL inputs / instances (placed by baseline) | - | 7 / 9 (7) | **4 / 4 (1)** | - | 7 / 8 (5) | **4 / 5 (2)** |
+| essentials lost by the drop / must-haves dropped | - | 0 / 0 | 0 / 0 | - | 0 / 0 | 0 / 0 |
+| inputs losing a brief essential vs baseline (solver) | 5 | 6 | **5** | 0 | 2 | **1** |
+| c34 wardrobe lost (inputs) | 0 | 1 | **0** | 0 | 2 | **1** (c34\|2) |
+| reseat fallback kept / rejected | - | - | 2 / 1 | - | - | 1 / 3 |
+| inputs losing >= 2 items (gate) | 0 | 0 | 0 | 0 | 0 | 0 |
+| groupCohesion, core / hard / all | .752 / .569 / .719 | .830 / .688 / .804 | **.827 / .682 / .801** | .743 / .532 / .707 | .825 / .653 / .796 | **.825 / .647 / .795** |
+| useZoneIntrusions, all (hard) | .171 (.273) | .149 (.212) | **.155 (.232)** | .149 (.265) | .145 (.194) | **.143 (.184)** |
+| walkwayWidthM; inputs at 0.8 m or wider | .833; 382 | .834; 385 | **.833; 385** | .824; 363 | .826; 370 | **.826; 370** |
+| orientationErrorsNamed (items) | .183 (91) | .185 (92) | **.187 (93)** | .198 (98) | .198 (98) | **.198 (98)** |
+| no-loss retries run / promoted / relaxed kept; relaxed rejected | 66 / 10 / 1 | 65 / 9 / 1; 21 | 65 / 9 / 1; 21 | 66 / 10 / 1 | 66 / 10 / 1; 16 | 66 / 10 / 1; 16 |
+| solve ms p50 / p95 / max | 26 / 182 / 771 | 26 / 177 / 790 | **25 / 188 / 994** | 25 / 186 / 611 | 27 / 198 / 601 | **26 / 201 / 771** |
+| search cost max / validations max | 86614 / 2199 | 79927 / 1980 | 100145 / 2546 | 138573 / - | 138573 / 1499 | 138573 / 1975 |
+
+`--gate --density` exit 0 on both corpora; deterministic 497/497 and 495/495; unshippable regressed 0; dist not stale. Outputs:
+`/private/tmp/claude-501/-Users-ulasctmac-projects-keyif/c64d75fc-c2ba-43ae-a70f-78a4fe4fef33/scratchpad/e9e3/` (replays),
+`.../scratchpad/e9e2/calib/` (calibration with the judge cross-tab).
+
+- Per input against the first E9e replay, the fixes change 6 inputs on `e9c0` and 4 on `e9d`, every one up in placed count or
+  equal: the b23 cells that no longer drop place one more item each; b16 bedroom-small|3 places 7 instead of 4 (cohesion
+  0.50 → 0.25, its nightstands are no longer dropped but stand apart); the reseat fallback is kept on c34|3 (both corpora;
+  wardrobe back, cohesion 0.50 → 0, the chairs return to the model's row) and on b21 bedroom-large|2 (`e9c0`, 10 → 11 placed,
+  cohesion 0.78 → 0.11: a standalone item recovered at the price of the seated dining group). The whole cohesion change
+  (-0.003 all, -0.006 hard on `e9c0`) comes from these inputs. Max solve 994 ms (< 2 s) and validations max 2546 (one extra
+  solve in the worst input; `cost max` 100,145 is the summed effort of all solves of that input).
+- p95 is 1.21-1.30x the E8 capture's 155 ms, within the 1.5x gate (loaded machine).
+- **Remaining c34 loss:** e9d c34|2 (one re-seated chair) still loses the wardrobe: the fallback solve places no extra root
+  without losing one, so it is rejected. Covering it needs slot priority in `LayoutInput` (no-loss review option c).
+
+### Tests after the fixes
+
+- scene-engine: 47 files, 841 tests (new: c34 fallback on the fixture, no fallback without re-seating, `keepReseatFallback`
+  tie rule); `tsc` clean.
+- API: 101 files, 1310 tests (new: unreachable cap x2, give-back x2, pinned keep, moved keep; existing expectations updated for
+  the give-back); `tsc` clean; `nest build` ok.
+- web AI: 9 files, 162 tests. eslint clean on the changed files.

@@ -1,5 +1,5 @@
 import { layoutQuality, solveLayout, type LayoutInput } from '@keyif/scene-engine';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { densityCapFor } from '../../../src/ai/propose/density';
 import { quantile } from './aggregate';
@@ -13,7 +13,7 @@ import { readCells } from './spend';
  * AI-07 E9e calibration of the density cap (spec 5 E9e.2, review R10), $0 and offline:
  *
  *   pnpm --filter @keyif/api exec tsx test/live/eval/density-calibrate.ts --core e9c0-ta,e9c0-tb,e9c0-v --hard e9c0-hs [--out <dir>]
- *     [--cap <value>] [--solve]
+ *     [--cap <value>] [--solve] [--judge <replay judge dir>]
  *
  * Prints the pre-solve density estimate (`layoutDensityEstimate`, what the pipeline compares with the cap) per room type for the
  * core and hard cells, the share of core cells above a range of caps, and, for the caps in `DENSITY_CAPS` (or one `--cap` for
@@ -34,7 +34,7 @@ const f = (n: number | null | undefined, d = 3): string => (n === null || n === 
 const table = (head: string[], rows: (string | number)[][]): string =>
   [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n');
 
-export function calibrate(core: readonly string[], hard: readonly string[], options: { cap?: number; solve?: boolean } = {}): string {
+export function calibrate(core: readonly string[], hard: readonly string[], options: { cap?: number; solve?: boolean; judge?: string } = {}): string {
   const index = new BriefIndex();
   const essentials = briefEssentials();
   const rows: Row[] = [];
@@ -73,6 +73,31 @@ export function calibrate(core: readonly string[], hard: readonly string[], opti
     const n = coreRows.filter((r) => r.before > cap).length;
     return [cap, n, f((100 * n) / coreCells, 2), f((100 * n) / coreRows.length, 2), rows.filter((r) => r.set === 'hard' && r.before > cap).length];
   })), '');
+
+  // Review finding 4: the estimate against the judge's CRAMPED tags (a replay judge dir: key.json + outbox/*.json), per arm.
+  if (options.judge && existsSync(join(options.judge, 'key.json'))) {
+    const key = JSON.parse(readFileSync(join(options.judge, 'key.json'), 'utf8')) as { opaque: Record<string, { kind: string; run: string; cellKey: string; duplicate: boolean }>; arms: Record<string, string> };
+    const scores = readdirSync(join(options.judge, 'outbox')).filter((f) => f.endsWith('.json')).sort()
+      .flatMap((f) => (JSON.parse(readFileSync(join(options.judge!, 'outbox', f), 'utf8')) as { scores: { id: string; issues: string[]; placementSense: number }[] }).scores);
+    const estimate = new Map(rows.map((r) => [r.entry.capture.cellKey, r.before]));
+    const bins = [0, 0.3, 0.45, 0.6, 0.65, Infinity];
+    const tab: (string | number)[][] = [];
+    for (const arm of Object.keys(key.arms).sort()) {
+      const judged = scores.flatMap((x) => {
+        const k = key.opaque[x.id];
+        const e = k && k.kind === 'cell' && !k.duplicate && k.run === arm ? estimate.get(k.cellKey) : undefined;
+        return e === undefined ? [] : [{ e, cramped: x.issues.includes('CRAMPED'), placement: x.placementSense }];
+      });
+      for (let b = 0; b + 1 < bins.length; b++) {
+        const inBin = judged.filter((j) => j.e >= bins[b]! && j.e < bins[b + 1]!);
+        if (!inBin.length) continue;
+        tab.push([`${arm} (${key.arms[arm]})`, `${bins[b]}-${bins[b + 1] === Infinity ? '' : bins[b + 1]}`, inBin.length, inBin.filter((j) => j.cramped).length,
+          f(inBin.filter((j) => j.cramped).length / inBin.length, 2), f(inBin.reduce((n, j) => n + j.placement, 0) / inBin.length, 2)]);
+      }
+    }
+    out.push('## Pre-solve estimate against the judge (CRAMPED tags, placementSense)', '');
+    out.push(table(['arm', 'estimate', 'renders', 'CRAMPED', 'CRAMPED rate', 'placement mean'], tab), '');
+  }
 
   // The caps under test: the pipeline's table, or one value for every room type.
   const capOf = (r: Row) => options.cap ?? densityCapFor(r.meta.roomType);
@@ -122,7 +147,8 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const list = (name: string) => (value(name) ?? '').split(',').filter(Boolean);
   const cap = value('--cap');
-  const report = calibrate(list('--core'), list('--hard'), { ...(cap ? { cap: Number(cap) } : {}), solve: args.includes('--solve') });
+  const judge = value('--judge');
+  const report = calibrate(list('--core'), list('--hard'), { ...(cap ? { cap: Number(cap) } : {}), solve: args.includes('--solve'), ...(judge ? { judge: resolve(judge) } : {}) });
   process.stdout.write(report);
   const out = value('--out');
   if (out) {

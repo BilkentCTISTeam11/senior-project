@@ -152,7 +152,10 @@ export function simulateDensity(capture: LayoutCaptureFile, input: LayoutInput, 
     const productId = capture.proposal!.core.slots.find((s) => s.slotId === u.slotId)?.productId;
     if (productId && products.has(productId)) add(u.itemId, productId, u.slotId, u.category);
   }
-  const drop = densityDrops(input.room, input.scene, products, items, cap ?? densityCapFor(meta.roomType));
+  // As the pipeline (`fixed`): a moved item is a request, not part of the fixed scene (review finding 10).
+  const asRequest = new Set(items.map((i) => i.id));
+  const fixedScene = { ...input.scene, items: input.scene.items.filter((i) => !asRequest.has(i.id)) };
+  const drop = densityDrops(input.room, fixedScene, products, items, cap ?? densityCapFor(meta.roomType));
   const gone = new Set(drop.dropped);
   const mustHaveDropped = drop.dropped.filter((id) => meta.slots.get(slotOf(id)?.slotId ?? '')?.mustHave).length;
   const base = { meta, drop, categories: drop.dropped.map((id) => categoryOf.get(id) ?? '?').sort(), mustHaveDropped };
