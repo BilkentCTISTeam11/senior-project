@@ -254,21 +254,68 @@ const PROMOTED_REASONS: ReadonlySet<string> = new Set([
  * bed or a sofa is never traded for a dining table and its chairs); gives up any other item only for at least two more items
  * each; turns at most one more item side-on to its named wall than it places extra items; and leaves no item of a model point
  * relation unplaced or more than `pinnedDriftM` further from its point than the
- * first result (review R1), so explicit model relations still win. These structural rules stand in for a slot priority or
- * must-have flag (AI-07 E10a1 adds both as optional request fields, read by no solver path before E10b); a tie keeps the first
- * result.
+ * first result (review R1), so explicit model relations still win. Without the optional importance fields (AI-07 E10a1) these
+ * structural rules stand in for a slot priority or must-have flag; a tie keeps the first result.
  *
  * All solves share one `LAYOUT_LIMITS` budget (review R2): the preference solve may use all of it while the E9d keys have
  * ranked nothing (it is then exactly the plain solve, and no second solve runs), but at most half once they have; the plain
  * solve gets what is left, and each retry what the solves before it left (`skipped` when nothing is left). The returned
  * `search` sums every solve and says which one was kept (`preferenceResolve`, `noLossRetry`).
+ *
+ * AI-07 E10b (spec 4.4): with importance the retries keep by `keepWithImportance`, the reseat fallback runs for an essential
+ * left without room, and a displacement retry follows (`solveRetries`). The retries live in `solveRetries` so that a post-pass
+ * can wrap each of its return paths here (spec 4.4.4, E10d). Test seams: `limits`, the shared search budget (`LAYOUT_LIMITS`
+ * except in tests that exhaust it on purpose); `trace`, called with the displacement solve before its keep decision (an observer
+ * only: it never changes the result).
  */
 export function solveLayoutWith(
   input: LayoutInput,
   zones: UseZoneOptions,
   comfort: ComfortOptions,
+  limits: { cost: number; total: number } = LAYOUT_LIMITS,
+  trace?: (displacement: DisplacementTrace) => void,
 ): LayoutResult {
-  const full = { cost: LAYOUT_LIMITS.cost, total: LAYOUT_LIMITS.total };
+  return solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
+}
+
+/** What a test sees of the displacement solve (`solveLayoutWith` `trace`): its inputs, the winner it competes with, its result. */
+export interface DisplacementTrace {
+  winner: LayoutResult;
+  displaced: LayoutResult;
+  promote: ReadonlySet<string>;
+  defer: ReadonlySet<string>;
+  relax: ReadonlySet<string>;
+  groupOptions: GroupOptions;
+}
+
+/**
+ * The variant of one solve (AI-07 E10b, review finding 3): its E9d keys, the relaxed variant's wall blockers and the group
+ * options (the reseat fallback's `reseatBesideChains: false`). The displacement retry solves with the winner's variant, so a kept
+ * fallback never brings back the wide seated group that crowded out the wardrobe (c34).
+ */
+interface SolveVariant {
+  keys: SoftKeys;
+  relax: ReadonlySet<string>;
+  groupOptions: GroupOptions;
+}
+
+/**
+ * The body of `solveLayoutWith`: the preference solve, the no-loss retry and its relaxed variant, the reseat fallback and (AI-07
+ * E10b, only with importance) the displacement retry.
+ *
+ * Displacement (spec 4.4.3, Q12): when the winner after the reseat fallback still leaves an essential request unplaced for want
+ * of room (`RELAX_REASONS`), the input is solved once more with the winner's variant, those essentials promoted and every
+ * non-essential FLOOR request the winner places deferred to the end of the solve order (`deferredFor`); a deferred item is still
+ * placed when room remains. Kept by `keepWithImportance` against the winner, with what the shared budget has left; not solved
+ * when it would only repeat the no-loss retry (`duplicate`, review finding 2).
+ */
+function solveRetries(
+  input: LayoutInput,
+  zones: UseZoneOptions,
+  comfort: ComfortOptions,
+  full: { cost: number; total: number },
+  trace?: (displacement: DisplacementTrace) => void,
+): LayoutResult {
   const { result, keys } = preferenceSolve(input, zones, comfort, full);
   const promote = new Set(
     result.unplaced.filter((u) => PROMOTED_REASONS.has(u.reason)).map((u) => u.itemId),
@@ -277,17 +324,27 @@ export function solveLayoutWith(
     cost: full.cost - result.search.cost,
     total: full.total - result.search.total,
   };
+  // E10b (finding 1): displacement is reachable only here, an essential unplaced for `RELAX_REASONS` (a subset of the promoted
+  // reasons) makes the result PARTIAL with a promoted item.
   if (result.status !== 'PARTIAL' || !promote.size) return result;
   // Review 5: a retry the budget leaves no room for is reported, not silently absent.
   if (left.cost <= 0 || left.total <= 0)
     return {
       ...result,
-      search: { ...result.search, noLossRetry: { kept: 'skipped', promoted: promote.size } },
+      search: {
+        ...result.search,
+        noLossRetry: { kept: 'skipped', promoted: promote.size },
+        // E10b (spec 4.4.4): so is the displacement retry the input would have needed.
+        ...(roomlessEssentials(input, result).size ? { displaceRetry: 'skipped' as const } : {}),
+      },
     };
-  const better = (candidate: LayoutResult) => keepNoLossRetry(input, result, candidate);
+  // E10b (spec 4.4.1): `keepWithImportance` is exactly `keepNoLossRetry` without importance.
+  const better = (candidate: LayoutResult) => keepWithImportance(input, result, candidate);
   const retry = solveCore(input, keys, left, promote).result;
   let spent = sumSearch(result.search, retry.search);
   let winner = result;
+  const firstVariant: SolveVariant = { keys, relax: new Set(), groupOptions: GROUP_OPTIONS };
+  let variant = firstVariant;
   let kept: 'retry' | 'relaxed' | 'first' = 'first';
   let relaxedRun: 'rejected' | 'skipped' | undefined;
   if (better(retry)) {
@@ -304,6 +361,7 @@ export function solveLayoutWith(
       spent = sumSearch(spent, relaxed.search);
       if (better(relaxed)) {
         winner = relaxed;
+        variant = { keys, relax, groupOptions: GROUP_OPTIONS };
         kept = 'relaxed';
       } else relaxedRun = 'rejected';
     } else if (relax.size) relaxedRun = 'skipped';
@@ -311,21 +369,54 @@ export function solveLayoutWith(
   // E9e review finding 3 (c34): with `reseatBesideChains` on, a seated dining group is wider than the model's chair row and can
   // take the length a standalone FLOOR item (a wardrobe) needed. When seats were actually re-seated and the winner leaves such an
   // item unplaced for want of room, the input is solved once more with re-seating off, with what the shared budget has left, and
-  // kept by `keepReseatFallback` (the no-loss keep rule, or as many items with one more root and no root lost).
+  // kept by `keepReseatFallback` (the no-loss keep rule, or as many items with one more root and no root lost). E10b (spec
+  // 4.4.2): with importance it also runs for an essential left without room, of any anchor or group; the standalone trigger
+  // stays (c34|3 on `e9e-hs`: without it a non-essential TV unit the fallback places is lost), and the keep rule never lets
+  // the fallback give up an essential for it.
   let reseatFallback: 'kept' | 'rejected' | 'skipped' | undefined;
-  if (reseatedSeats(input) > 0 && hasRoomlessStandalone(input, winner)) {
+  if (
+    reseatedSeats(input) > 0 &&
+    (hasRoomlessStandalone(input, winner) || roomlessEssentials(input, winner).size > 0)
+  ) {
     const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
     if (rest.cost > 0 && rest.total > 0) {
-      const plain = solveCore(input, keys, rest, new Set(), new Set(), {
-        ...GROUP_OPTIONS,
-        reseatBesideChains: false,
-      }).result;
+      const groupOptions = { ...GROUP_OPTIONS, reseatBesideChains: false };
+      const plain = solveCore(input, keys, rest, new Set(), new Set(), groupOptions).result;
       spent = sumSearch(spent, plain.search);
       if (keepReseatFallback(input, winner, plain)) {
         winner = plain;
+        variant = { keys, relax: new Set(), groupOptions };
         reseatFallback = 'kept';
       } else reseatFallback = 'rejected';
     } else reseatFallback = 'skipped';
+  }
+  let displaceRetry: NonNullable<LayoutResult['search']['displaceRetry']> | undefined;
+  const essentials = roomlessEssentials(input, winner);
+  if (essentials.size) {
+    const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
+    const defer = deferredFor(input, winner, essentials, variant.groupOptions);
+    // E10b review finding 2: nothing to defer, the first variant and exactly the retry's promote set is the no-loss retry
+    // solved again (with less budget). Its verdict is already known: the winner is the retry, or the first result that the
+    // same keep rule preferred to it. Not solved again, so the shared budget stays for a later pass (E10d).
+    if (!defer.size && variant === firstVariant && sameSet(essentials, promote))
+      displaceRetry = 'duplicate';
+    else if (rest.cost > 0 && rest.total > 0) {
+      const displaced = solveCore(
+        input,
+        variant.keys,
+        rest,
+        essentials,
+        variant.relax,
+        variant.groupOptions,
+        defer,
+      ).result;
+      spent = sumSearch(spent, displaced.search);
+      trace?.({ winner, displaced, promote: essentials, defer, relax: variant.relax, groupOptions: variant.groupOptions });
+      if (keepWithImportance(input, winner, displaced)) {
+        winner = displaced;
+        displaceRetry = 'kept';
+      } else displaceRetry = 'rejected';
+    } else displaceRetry = 'skipped';
   }
   return {
     ...winner,
@@ -338,17 +429,87 @@ export function solveLayoutWith(
       // Suggestion 2: a relaxed retry that applied but found no budget left is reported (`relaxed: 'skipped'`).
       noLossRetry: { kept, promoted: promote.size, ...(relaxedRun ? { relaxed: relaxedRun } : {}) },
       ...(reseatFallback ? { reseatFallback } : {}),
+      ...(displaceRetry ? { displaceRetry } : {}),
     },
   };
+}
+
+/** Whether two id sets hold the same ids. */
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every((id) => b.has(id));
+
+/**
+ * AI-07 E10b: the essential requests `result` leaves unplaced for want of room (`RELAX_REASONS`), sorted. Empty without
+ * importance, so no E10b rule runs on an input without the fields. An essential unplaced for `SEARCH_LIMIT` (budget) or
+ * `DEPENDENCY_UNPLACED` (its target failed, and the target is the one to help) triggers nothing, not even `skipped`
+ * (spec: "for want of room").
+ */
+function roomlessEssentials(input: LayoutInput, result: LayoutResult): Set<string> {
+  if (!hasImportance(input)) return new Set();
+  const importance = importanceOf(input);
+  return new Set(
+    result.unplaced
+      .filter((u) => RELAX_REASONS.has(u.reason) && importance.get(u.itemId)?.essential === true)
+      .map((u) => u.itemId)
+      .sort(lexical),
+  );
+}
+
+/**
+ * AI-07 E10b (spec 4.4.3, review finding 4): the displacement retry's `defer` set, every non-essential FLOOR request `result`
+ * places, except the targets and group anchors a promoted request depends on, directly or through another item (a dining table
+ * whose chair is promoted, the nightstand under a promoted lamp): those are solved first, with the promoted request in their
+ * transaction (`promotedDependents`), and must not take it to the end of the order. The chains follow the **model** relations'
+ * dependencies (with `reseatBesideChains` a model `beside` chain between chairs may protect a chair the solver no longer ties to
+ * another): conservative, it only protects more. Sorted, deterministic. Exported for tests only (not in the package index).
+ */
+export function deferredFor(
+  input: LayoutInput,
+  result: LayoutResult,
+  promote: ReadonlySet<string>,
+  groupOptions: GroupOptions,
+): Set<string> {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  if (!parsed.success) return new Set();
+  const importance = importanceOf(input);
+  const requests = new Map(input.requests.map((r) => [r.itemId, r]));
+  const effective = effectiveRelations(input, parsed.data, groupOptions);
+  const model = new Map(parsed.data.items.map((r) => [r.item, r]));
+  const protectedIds = new Set<string>();
+  const stack = [...promote].sort(lexical);
+  while (stack.length) {
+    const id = stack.pop()!;
+    const r = model.get(id);
+    const anchor = effective.get(id)?.group?.anchor;
+    for (const up of [...(r ? dependenciesOf(r) : []), ...(anchor && anchor !== id ? [anchor] : [])])
+      if (requests.has(up) && !protectedIds.has(up)) {
+        protectedIds.add(up);
+        stack.push(up);
+      }
+  }
+  return new Set(
+    result.placed
+      .filter(
+        (i) =>
+          requests.get(i.id)?.anchor === 'FLOOR' &&
+          importance.get(i.id)?.essential === false &&
+          !protectedIds.has(i.id),
+      )
+      .map((i) => i.id)
+      .sort(lexical),
+  );
 }
 
 /**
  * Keep rule of the reseat fallback: `keepNoLossRetry`, or, at an equal item count, a fallback that places every root `first`
  * places plus at least one more (the wardrobe the seated group crowded out, traded for a member such as a chair), with no
- * pinned drift and at most one more item side-on to its named wall. A root is never traded. Exported for tests only.
+ * pinned drift and at most one more item side-on to its named wall. A root is never traded. AI-07 E10b (spec 4.4.2): with
+ * importance the first clause is `keepWithImportance`, and the equal-count clause applies only when no essential is lost.
+ * Exported for tests only.
  */
 export function keepReseatFallback(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
-  if (keepNoLossRetry(input, first, candidate)) return true;
+  if (keepWithImportance(input, first, candidate)) return true;
+  if (hasImportance(input) && !keepsEssentials(input, first, candidate)) return false;
   if (candidate.placed.length < first.placed.length || !keepsRoots(input, candidate, first)) return false;
   const roots = rootsOf(input);
   const count = (r: LayoutResult) => r.placed.filter((i) => roots.has(i.id)).length;
@@ -408,15 +569,14 @@ export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candida
  *   (`added`: items it places that `first` does not, Q3); roots may be traded for the essential;
  * - otherwise: exactly `keepNoLossRetry` (2-for-1, roots kept, every point-relation item vetoes), so non-essential items are
  *   traded only by the E9 rule.
- * Without importance it is `keepNoLossRetry`. Pure. Exported for E10b and for the API's repair and neutral rounds (finding 5);
- * until E10b no solver path calls it.
+ * Without importance it is `keepNoLossRetry`. Pure. The keep rule of every E10b retry (spec 4.4) and of the API's repair and
+ * neutral rounds (finding 5).
  */
 export function keepWithImportance(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
   if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate);
+  if (!keepsEssentials(input, first, candidate)) return false;
   const importance = importanceOf(input);
   const essential = (id: string) => importance.get(id)?.essential === true;
-  const ids = new Set(candidate.placed.map((i) => i.id));
-  if (!first.placed.every((i) => !essential(i.id) || ids.has(i.id))) return false;
   const essentialPlaced = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
   if (essentialPlaced(candidate) <= essentialPlaced(first)) return keepNoLossRetry(input, first, candidate);
   const firstIds = new Set(first.placed.map((i) => i.id));
@@ -425,6 +585,13 @@ export function keepWithImportance(input: LayoutInput, first: LayoutResult, cand
     namedSideOn(input, candidate) - namedSideOn(input, first) <= added + 1 &&
     !pinnedDrift(input, candidate, first, true, essential)
   );
+}
+
+/** AI-07 E10 (spec 3.2): whether `candidate` places every essential request `first` places (any anchor). Needs importance. */
+function keepsEssentials(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
+  const importance = importanceOf(input);
+  const ids = new Set(candidate.placed.map((i) => i.id));
+  return first.placed.every((i) => importance.get(i.id)?.essential !== true || ids.has(i.id));
 }
 
 /**
@@ -629,6 +796,9 @@ interface SolveBudget {
 /**
  * One greedy solve; `softRanked`: an E9d key was non-zero for some scored candidate (else a solve without them is identical).
  * `promote`: request ids whose roots go first in the solve order (the no-loss retry), else the usual footprint order among them.
+ * `defer` (AI-07 E10b displacement): request ids whose roots go last within each readiness round (the comparator of spec 4.4.3);
+ * a root that is not deferred but still waits on a dependency is solved in a later round, after them. A deferred member still
+ * counts in its protected anchor's group envelope (`groupEnvelopes` does not read `defer`), so deferring it frees less room.
  */
 function solveCore(
   input: LayoutInput,
@@ -637,9 +807,10 @@ function solveCore(
   promote: ReadonlySet<string> = new Set(),
   relax: ReadonlySet<string> = new Set(),
   groupOptions: GroupOptions = GROUP_OPTIONS,
+  defer: ReadonlySet<string> = new Set(),
 ): { result: LayoutResult; softRanked: boolean } {
   const state = { softRanked: false };
-  const result = solveWith(input, keys, state, budget, promote, relax, groupOptions);
+  const result = solveWith(input, keys, state, budget, promote, relax, groupOptions, defer);
   return { result, softRanked: state.softRanked };
 }
 
@@ -651,6 +822,7 @@ function solveWith(
   promote: ReadonlySet<string>,
   relax: ReadonlySet<string>,
   groupOptions: GroupOptions,
+  defer: ReadonlySet<string>,
 ): LayoutResult {
   const comfortOptions = useZones.comfortOptions;
   const ranked = () => {
@@ -1216,13 +1388,16 @@ function solveWith(
   /**
    * AI-07 E9c.3: a member the group positions (`groupDefault`) sorts right after its anchor (by role order, then id); everything
    * else, members the model positioned included, keeps the footprint order (they already wait for their target through it).
+   * E10b displacement: a deferred member of an anchor that is not deferred leaves the group and goes last on its own.
    */
   const groupOf = (r: LayoutRequest) => {
     const e = relationMap.get(r.itemId);
     const g = e?.group;
     if (!g || !requests.has(g.anchor)) return undefined;
+    if (g.anchor !== r.itemId && defer.has(r.itemId) && !defer.has(g.anchor)) return undefined;
     return g.anchor === r.itemId || e.groupDefault ? g : undefined;
   };
+  /** Group heads in order: promoted first, deferred last (E10b, spec 4.4.3), then the footprint order. */
   const priority = (a: LayoutRequest, b: LayoutRequest) => {
     const ga = groupOf(a),
       gb = groupOf(b);
@@ -1230,7 +1405,9 @@ function solveWith(
       hb = gb ? requests.get(gb.anchor)! : b;
     if (ha.itemId !== hb.itemId)
       return (
-        Number(promote.has(hb.itemId)) - Number(promote.has(ha.itemId)) || basePriority(ha, hb)
+        Number(promote.has(hb.itemId)) - Number(promote.has(ha.itemId)) ||
+        Number(defer.has(ha.itemId)) - Number(defer.has(hb.itemId)) ||
+        basePriority(ha, hb)
       );
     return (ga?.order ?? 0) - (gb?.order ?? 0) || lexical(a.itemId, b.itemId);
   };
@@ -1586,6 +1763,8 @@ function solveWith(
           .filter((r) => relationMap.get(r.itemId)?.group?.anchor === head && r.itemId !== head)
           // Soft members are the members E9c positions (R6); a member the model positioned keeps its own order.
           .filter((r) => relationMap.get(r.itemId)?.groupDefault)
+          // E10b displacement: a deferred member of an anchor that is not deferred is solved alone, last.
+          .filter((r) => !defer.has(r.itemId) || defer.has(head))
           .sort(priority);
         const extra = promotedDependents().filter((r) => !grouped.includes(r));
         for (const r of [...grouped, ...extra]) {

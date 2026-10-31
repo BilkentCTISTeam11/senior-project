@@ -9,8 +9,8 @@ import {
   type LayoutCaptureFile,
 } from '../../../test/live/eval/layout-capture';
 import {
-  canonicalResult, gateFailures, lostCategories, PLACED_DROP_GATE, placedDrops, renderReplayReport, replayRuns, reversedInput, summarise, tradesOf,
-  type ReplayRow,
+  canonicalResult, ESSENTIAL_LOST_ALLOWED, essentialLossAllowed, gateFailures, lostCategories, PLACED_DROP_GATE, placedDrops, renderReplayReport,
+  replayRuns, reversedInput, summarise, tradesOf, type ReplayRow,
 } from '../../../test/live/eval/layout-replay';
 import { allowOf, buildBriefManifest, readBriefManifest } from '../../../test/live/eval/brief-index';
 import { renderCrossTab, type CrossRender } from '../../../test/live/eval/cramped-crosstab';
@@ -573,6 +573,19 @@ describe('AI-07 E10a2 replay tooling (frozen brief index, importance, reversed c
     expect(placedDrops(lose(2, { essentialLost: ['kanepe'] }))).toHaveLength(1);
     const lostSummary = summarise(loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]), lose(1, { essentialLost: ['kanepe'] }), summary.solver, false, { importance: 'reconstructed' });
     expect(gateFailures(lostSummary, { identical: false })).toEqual([`1 inputs lose an essential item against the baseline: ${cellLabelOf(row)}: kanepe`]);
+    // E10b review finding 3: a reviewed residual (exact cell and categories) is listed, not failing; anything more still fails.
+    expect(Object.keys(ESSENTIAL_LOST_ALLOWED).sort()).toEqual(['5a2c7b30f7ed', 'caf94fd797ca', 'df182ee181bc']);
+    const residual = (lost: string[]) => lose(1, { cellKey: `df182ee181bc${row.cellKey.slice(12)}`, essentialLost: lost });
+    expect(essentialLossAllowed(residual(['gardirop'])[0]!)).toBe(true);
+    expect(essentialLossAllowed(residual(['gardirop', 'yatak'])[0]!)).toBe(false);
+    expect(essentialLossAllowed(residual(['yatak'])[0]!)).toBe(false);
+    expect(essentialLossAllowed({ cellKey: row.cellKey, essentialLost: ['gardirop'] })).toBe(row.cellKey.startsWith('df182ee181bc'));
+    const allowed = summarise(loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]), residual(['gardirop']), summary.solver, false, { importance: 'reconstructed' });
+    expect(gateFailures(allowed, { identical: false })).toEqual([]);
+    expect(allowed.essentialLostAllowed).toHaveLength(1);
+    expect(renderReplayReport(allowed, ['run-a'])).toContain('reviewed residuals (ESSENTIAL_LOST_ALLOWED) 1');
+    const extra = summarise(loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]), residual(['gardirop', 'yatak']), summary.solver, false, { importance: 'reconstructed' });
+    expect(gateFailures(extra, { identical: false })).toHaveLength(1);
     // Listed by cell in the summary and the report.
     const rows = summary.rows.map((r) => ({ ...r, importance: { source: 'reconstructed' as const, match: 'exact' as const, fromSlot: 2, moved: 0, headboards: 0, unfilled: 0, counts: null }, yieldDrops: ['tv-unitesi'], essentialTrades: ['sehpa'] }));
     const listed = summarise(loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]), rows, summary.solver, false, { importance: 'reconstructed' });

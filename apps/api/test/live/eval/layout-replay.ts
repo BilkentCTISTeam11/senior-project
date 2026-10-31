@@ -49,8 +49,9 @@ import { RENDER_VERSION, renderProposalText } from './render-proposal';
  *   `search.yielded` histograms and the registered CRAMPED proxy (`cramped-proxy.ts`); per input the trades (via `counts`).
  * - With importance, the placed-drop gate leaves out non-essential solver `ROOM_FULL` items (`yieldDrops`) and non-essential
  *   items given up in a trade that placed more essentials (`essentialTrades`); both are listed by cell. An essential the baseline
- *   places and the candidate does not (`essentialLost`) is never left out and fails `--gate`. Without importance the gate is
- *   unchanged.
+ *   places and the candidate does not (`essentialLost`) is never left out and fails `--gate`, unless the cell and its lost
+ *   categories are exactly a reviewed residual in `ESSENTIAL_LOST_ALLOWED` (E10b review finding 3; listed in the report). Without
+ *   importance the gate is unchanged.
  */
 
 /** AI-07 E10a2: how the replay treats the importance fields of the candidate input. */
@@ -192,6 +193,8 @@ export interface ReplaySummary {
   essentialTrades: string[];
   /** Cells losing an essential item against the baseline (with importance); fails `--gate`. */
   essentialLost: string[];
+  /** AI-07 E10b review finding 3: cells whose loss matches `ESSENTIAL_LOST_ALLOWED` exactly; listed, not failing. */
+  essentialLostAllowed: string[];
   /** `--reversed-check`: inputs checked, canonical-identical, and the cells that differ; null when not checked. */
   reversed: { checked: number; identical: number; differing: string[] } | null;
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
@@ -205,6 +208,27 @@ export interface ReplaySummary {
 const MOVED_M = 0.5;
 /** AI-07 E9 judge follow-up: an input whose candidate places this many items fewer than the baseline fails `--gate`. */
 export const PLACED_DROP_GATE = 2;
+
+const B10_DRIFT_VETO =
+  'b10 (e9c0, E8 baseline): the wardrobe fits only with an essential nightstand 1.8-2.2 m off its `beside` point (E8 had 2.33 m); ' +
+  'the essential drift veto of spec 3.2 / Q2 rejects that, kept by decision (AI-07-E10b-review.md Q3)';
+/**
+ * AI-07 E10b review finding 3: reviewed residuals of the `essentialLost` gate, by the first 12 characters of the cell key, with
+ * the exact categories lost. A row is allowed only when its cell is listed and its lost categories equal the listed ones; any
+ * other loss, or one more category on a listed cell, still fails `--gate`. Additions need a review and a validation entry.
+ */
+export const ESSENTIAL_LOST_ALLOWED: Readonly<Record<string, { lost: readonly string[]; reason: string }>> = Object.freeze({
+  '5a2c7b30f7ed': { lost: ['gardirop'], reason: B10_DRIFT_VETO },
+  caf94fd797ca: { lost: ['gardirop'], reason: B10_DRIFT_VETO },
+  df182ee181bc: { lost: ['gardirop'], reason: B10_DRIFT_VETO },
+});
+
+/** Whether a row's `essentialLost` is exactly a reviewed residual (`ESSENTIAL_LOST_ALLOWED`). */
+export function essentialLossAllowed(row: Pick<ReplayRow, 'cellKey' | 'essentialLost'>): boolean {
+  const allowed = ESSENTIAL_LOST_ALLOWED[row.cellKey.slice(0, 12)];
+  const lost = row.essentialLost ?? [];
+  return !!allowed && lost.length > 0 && JSON.stringify([...lost].sort()) === JSON.stringify([...allowed.lost].sort());
+}
 
 const histogram = (keys: readonly string[]): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -578,7 +602,10 @@ export function summarise(
     },
     yieldDrops: rows.filter((r) => r.yieldDrops?.length).map((r) => `${cellLabel(r)}: ${r.yieldDrops!.join(', ')}`),
     essentialTrades: rows.filter((r) => r.essentialTrades?.length).map((r) => `${cellLabel(r)}: ${r.essentialTrades!.join(', ')}`),
-    essentialLost: rows.filter((r) => r.essentialLost?.length).map((r) => `${cellLabel(r)}: ${r.essentialLost!.join(', ')}`),
+    essentialLost: rows
+      .filter((r) => r.essentialLost?.length && !essentialLossAllowed(r))
+      .map((r) => `${cellLabel(r)}: ${r.essentialLost!.join(', ')}`),
+    essentialLostAllowed: rows.filter((r) => essentialLossAllowed(r)).map((r) => `${cellLabel(r)}: ${r.essentialLost!.join(', ')}`),
     reversed: extras.reversedCheck || checked.length
       ? { checked: checked.length, identical: checked.filter((r) => r.reversed).length, differing: checked.filter((r) => !r.reversed).map(cellLabel) }
       : null,
@@ -613,7 +640,7 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
     out.push(`## Importance (AI-07 E10a2): mode ${im.mode}`, '');
     out.push(`coverage: inputs exact ${im.coverage.exact} / ambiguous ${im.coverage.ambiguous} / none ${im.coverage.none}${im.coverage.captured ? ` / captured ${im.coverage.captured}` : ''}${im.coverage.without ? ` / without importance ${im.coverage.without}` : ''}; requests from slot ${im.requests.fromSlot}, moved ${im.requests.moved}, headboards 0/false ${im.requests.headboards}, unfilled ${im.requests.unfilled}`);
     out.push(`inputs with a headboard beside a bed (0/false): ${im.headboardInputs.length}${im.headboardInputs.length ? ` (${im.headboardInputs.join('; ')})` : ''}`);
-    out.push(`placed-drop accounting: yield drops ${s.yieldDrops.length}${s.yieldDrops.length ? ` (${s.yieldDrops.join('; ')})` : ''}; essential trades ${s.essentialTrades.length}${s.essentialTrades.length ? ` (${s.essentialTrades.join('; ')})` : ''}; essentials lost ${s.essentialLost.length}${s.essentialLost.length ? ` (${s.essentialLost.join('; ')})` : ''}`);
+    out.push(`placed-drop accounting: yield drops ${s.yieldDrops.length}${s.yieldDrops.length ? ` (${s.yieldDrops.join('; ')})` : ''}; essential trades ${s.essentialTrades.length}${s.essentialTrades.length ? ` (${s.essentialTrades.join('; ')})` : ''}; essentials lost ${s.essentialLost.length}${s.essentialLost.length ? ` (${s.essentialLost.join('; ')})` : ''}; reviewed residuals (ESSENTIAL_LOST_ALLOWED) ${s.essentialLostAllowed?.length ?? 0}${s.essentialLostAllowed?.length ? ` (${s.essentialLostAllowed.join('; ')})` : ''}`);
     out.push(`inputs with trades: ${s.trades.length}; lost ${hist(s.tradeCategories.lost)}; gained ${hist(s.tradeCategories.gained)}`, '');
   }
   out.push(`## E10 metrics per split (registered CRAMPED proxy: ${s.crampedProxy})`, '');

@@ -94,6 +94,14 @@ export interface LayoutResult {
      * budget left).
      */
     reseatFallback?: 'kept' | 'rejected' | 'skipped';
+    /**
+     * AI-07 E10b (spec 4.4.3): only with importance. The kept solve left an essential request unplaced for want of room
+     * (`NO_FIT`, `WALKWAY_BLOCKED`), so the input was solved once more with the winner's variant, those essentials first and the
+     * non-essential FLOOR items it placed last: kept, rejected by `keepWithImportance`, skipped (no budget left), or
+     * `duplicate`: nothing to defer, the first variant and the no-loss retry's promote set, so it would only repeat that retry,
+     * whose verdict is known (not kept); not solved (E10b review finding 2).
+     */
+    displaceRetry?: 'kept' | 'rejected' | 'skipped' | 'duplicate';
   };
 }
 

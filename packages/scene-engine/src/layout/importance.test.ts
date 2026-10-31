@@ -7,8 +7,8 @@ import { keepNoLossRetry, keepWithImportance, pinnedDrift, solveLayout } from '.
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
 
 /**
- * AI-07 E10a1 (spec 3.1, 3.2, 4.2): the optional importance contract on `LayoutRequest`. No solver path reads it before E10b, so
- * an input with the fields solves exactly as without them.
+ * AI-07 E10a1 (spec 3.1, 3.2, 4.2): the optional importance contract on `LayoutRequest`. The retries read it from E10b on
+ * (`noLoss.test.ts`); an input without the fields solves exactly as E9.
  */
 
 const load = (key: string): LayoutInput => {
@@ -100,13 +100,18 @@ describe('AI-07 E10a1 importance contract', () => {
     expect(better(counts(input, placed('e')), counts(input, placed('e')))).toBe(false);
   });
 
-  it('changes no solve: the E9 fixtures with every field set solve byte for byte as without them', () => {
+  it('with every field set the first solve reports the same preference outcome and promoted count, and the solve is deterministic', () => {
+    // E10a1 asserted byte identity here; since E10b the retries read the fields, so only the first (preference) solve, which
+    // never reads them, is compared. Byte identity without the fields is the replay gate (spec 4.8) and `noLoss.test.ts`.
     for (const key of ['nl-c31', 'nl-b10', 'nl-b23', 'e9e-c34']) {
       const input = load(key);
-      const plain = JSON.stringify(solveLayout(input));
+      const plain = solveLayout(input);
       const marked = withImportance(input, (_r, i) => ({ priority: i % 6, essential: i % 2 === 0 }));
       expect(hasImportance(marked)).toBe(true);
-      expect(JSON.stringify(solveLayout(marked))).toBe(plain);
+      const result = solveLayout(marked);
+      expect(result.search.preferenceResolve).toEqual(plain.search.preferenceResolve);
+      expect(result.search.noLossRetry?.promoted).toBe(plain.search.noLossRetry?.promoted);
+      expect(JSON.stringify(solveLayout(structuredClone(marked)))).toBe(JSON.stringify(result));
     }
   });
 

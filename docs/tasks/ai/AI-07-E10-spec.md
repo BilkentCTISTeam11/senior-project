@@ -211,8 +211,9 @@ Gate ($0): `--expect-identical` on `e9e-*` 495/495 with and without `--importanc
 Changes (all behind `hasImportance`; without it today's code path runs unchanged):
 1. **Keep rule.** `keepNoLossRetry` (`solve.ts:382-397`) uses `keepWithImportance` (3.2) when the input has importance.
 2. **Reseat fallback** (`keepReseatFallback`, `:345-356`; trigger `hasRoomlessStandalone`, `:366-376`): with importance the
-   trigger is "an essential request unplaced for `RELAX_REASONS`" (`:417`), and the keep rule is `keepWithImportance`, or
-   today's reseat clause (as many items, one more root, no root lost) when no essential is lost.
+   trigger is **the E9 standalone trigger, or** "an essential request unplaced for `RELAX_REASONS`" (`:417`) (E10b review Q1:
+   the union keeps the E9 behaviour, c34|3's TV unit), and the keep rule is `keepWithImportance`, or today's reseat clause (as
+   many items, one more root, no root lost) when no essential is lost.
 3. **Displacement retry (new), Q12.** After the reseat fallback, on the post-fallback winner: when it leaves an essential request
    unplaced for `RELAX_REASONS`, solve once more with **the winner's variant** (finding 3): **new** `winnerVariant = { keys, relax,
    groupOptions }` is tracked beside `winner` in `solveLayoutWith` (`:261-338`; the reseat fallback's `reseatBesideChains: false`,
@@ -223,7 +224,8 @@ Changes (all behind `hasImportance`; without it today's code path runs unchanged
    `promote(hb) - promote(ha) || defer(ha) - defer(hb) || basePriority`, on group heads (`groupOf`, `:1186-1191`); a deferred soft
    member leaves its anchor's transaction (`softMembers`, `:1546-1570`) and is solved alone later. Deferred items are still placed
    if room remains. Kept by `keepWithImportance` against the current winner. Shares the `LAYOUT_LIMITS` budget;
-   `search.displaceRetry: 'kept' | 'rejected' | 'skipped'`.
+   `search.displaceRetry: 'kept' | 'rejected' | 'skipped' | 'duplicate'` (`duplicate`, E10b review finding 2: an empty `defer`,
+   the first variant and the no-loss retry's promote set would only repeat that retry, so it is not solved).
 4. **Reachability (finding 1).** Displacement is reachable only through the PARTIAL path (`RELAX_REASONS ⊂ PROMOTED_REASONS`,
    `:227-232`). The budget-skipped early return (`:274-278`) sets `displaceRetry: 'skipped'` when an essential is unplaced for
    `RELAX_REASONS`. The body of `solveLayoutWith` moves into **new** `solveRetries(...)`, so E10d can wrap every return path
