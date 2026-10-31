@@ -22,7 +22,7 @@ Status as of 2026-10-13. The remaining tests are listed in checklist version 3. 
 | B2 | Edit, save, editor | PASS | Hidden objects are not shown. The ceiling was not changed. |
 | B3 | Share the raw scan (2–3 rooms) | PASS (2 files) | Open-plan floor `1791575084987-0B354249-….json` and the multi-room ground floor `1791576121622-929D0BE8-….json`, both v2. They match the whitelist. The multi-room floor becomes one room (P3). Small or unknown items are not shown (M8 detection). |
 | B4 | Low Power Mode, no touches | PASS | No lock and no stutter; about 10 s tested. |
-| B5 | Background during a scan | **FAIL (message)** | The scan stops and restarts from zero, but **no "interrupted" message appears**. To fix in M7-06e. |
+| B5 | Background during a scan | **PASS (retest 2026-10-31)** | Retested on the iPhone 17 Pro, dev client 38584f25 (contains the M7-06e fix 7ab3acb). After going to the home screen and back, the inline message "The scan was interrupted. Start a new scan; it cannot be resumed." shows above Start scan (owner screenshot). Originally failed on the 2026-10-09 client (toast). |
 | B6 | Withdraw consent | PASS | Raw scans are removed, rooms are kept. The consent row disappears after withdrawal (by design: it shows only while consent is active). Ticking the box again grants consent again. |
 | F1 | Pre-scan tips | PASS | The 1.6× font was not checked on the device (checked in the browser e2e). |
 | F2 | Settings → Raw scans | PASS | List, share and delete work. "Delete all" was not tried. |
