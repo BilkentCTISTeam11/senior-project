@@ -90,7 +90,7 @@ is not committed, because it holds the geometry of the owner's home.
 | Storey 3 bedroom ceiling | 250 cm | wall height 252 cm | +2 cm |
 | Storey 3 bedroom door (frame / no frame) | 97.5 / 80.5 × 213 cm | doors 84.5 × 203 and 78.1 × 211 cm | between leaf and frame, as on storey 1 |
 | Storey 3 bedroom balcony door (frame / no frame) | 80 / 73.5 × 201 cm | door 67.9 × 204.9 cm (nearest) | about −6 cm |
-| Storey 3 → 4 stair (15 risers, read as 18.3, 20, 19.3, 20 ×4, 20.3, 20 ×5, 19.3, 18; dictated values) | ≈ 295 cm | storey 3 → 4 gap 280 cm | ≈ −15 cm (5 %) |
+| Storey 3 → 4 stair (15 risers: 18.5, 20, 19.5, 20 ×4, 20.5, 20 ×5, 19.5, 18; owner confirmed the halves) | 296 cm | storey 3 → 4 gap 280 cm | −16 cm (5.4 %) |
 | Storey 4 room | 411.5 × 405 cm | room 15 floor bbox 436 × 408 cm (walls 433, 406) | +24.5 / +3 cm; built-in wardrobes, some not detected (owner) |
 | Storey 4 ceiling | 266 cm | wall height 261 cm | −5 cm |
 | Storey 4 entrance door with frame | 92 × 213 cm (75 without frame) | door 89.8 × 212.0 cm | −2 / −1 cm |
@@ -125,9 +125,16 @@ Findings:
   - Both stairs were measured riser by riser.
   - Storey 1 → 2: the true height is 305.5 cm; StructureBuilder gives 274 cm, which is 31.5 cm (10 %) low.
   - Storey 2 → 3: the true height is 290.5 cm; StructureBuilder gives 298 cm, which is 7.5 cm (2.6 %) high.
-  - Storey 3 → 4: about 295 cm measured; StructureBuilder gives 280 cm, about 15 cm (5 %) low.
+  - Storey 3 → 4: 296 cm measured; StructureBuilder gives 280 cm, 16 cm (5.4 %) low.
 - **Rooms with built-in wardrobes come out up to 6 % long on one axis** (storey 3: +28 cm, storey 4: +24.5 cm). The
-  other axis stays within 3 %. A likely cause is a wall placed at a wardrobe recess; run 2 checks this.
+  other axis stays within 3 %.
+  - Storey 4 (room 15): RoomPlan drew a 32 cm recess in the east wall (x 0.58 → 0.90 m over 1.67 m), and a storage
+    box 167 × 165 × 41 cm sits in it. Measured to the main wall line, the width is 403 cm against the tape's
+    411.5 cm (−8.5 cm). The +24.5 cm comes from the wardrobe recess. The owner measured at floor level.
+  - Storey 3 (room 13): the large wardrobe was detected as storage (263 × 222 × 64 cm, low confidence), flush with the
+    east wall. RoomPlan put the wall behind it, so the wardrobe does not lengthen the room. The floor came out L-shaped,
+    with a 2.76 m wall segment inside the polygon at x ≈ −0.5 m, so the +28 cm is not explained yet. Run 2 rechecks it.
+- Storey 4 window tape values (77 and 44 cm) were taken from the balcony side and are not compared.
   - The sign differs, so the error is not a missing slab. Storey placement is only as good as RoomPlan's vertical
     tracking through the stairwell, which is the weakest-fitting space (51–67 cm wall-fit RMS).
   - Plan sizes stay within 0–3 %.
