@@ -1,0 +1,15 @@
+{"batch":"batch-05","scores":[
+{"id":"jbbb23ca1","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["CRAMPED"],"comment":"Konsol ve portmanto ~72 cm geçiş bırakıyor (80 cm istendi); ayna yok, orta kısım spotsuz."},
+{"id":"ja51d1403","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, sakin; koltuk TV'ye bakıyor, halı ve sehpa grubun altında. Koltuk pencereye sırtı dönük."},
+{"id":"j3ce3faee","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Mutfak donanımı yok; masa pencere önünde duvara yapışık, 49.000 TL masa bütçenin çoğunu yiyor."},
+{"id":"jd3bdc9e9","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL","FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Bordo/koyu tavan, loş ışık: açık ton isteğine ters; TV ve sehpa yok, 3 lambader pencere önünde sıralı."},
+{"id":"j9214addf","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Oturma grubu sehpa etrafında makul; bitki yok, puf ve bir koltuk pencere önünde, zemin meşe (seramik değil)."},
+{"id":"jc08c897c","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Mutfak hattı ve sarkıt yok; 2 sandalye köşede masadan kopuk, sandalyeler masadan pahalı."},
+{"id":"j38a4ca05","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Yatak, masa, gardırop var ama masa-gardırop arası sıkışık; mutfak, kanepe, TV, çalışma masası yok."},
+{"id":"j229ef997","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Sakin krem/meşe, loş ışık uygun; beşik ve oyuncak sepeti yok, berjer boşluğa bakıyor."},
+{"id":"jc4398ad7","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak donanımı yok, yalnızca masa ve 2 tabure; masa bütçenin %70'i."},
+{"id":"j528725b2","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Modüler kanepe yok; tek koltuk köşede, sehpa halıdan ve koltuktan kopuk."},
+{"id":"je978cb21","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Boş odada sadece sehpa ve sehpa üstünde sarkıt; bitki, koltuk, halı yok."},
+{"id":"j3e75e501","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Ayakkabılık ve ayna yok; iki aplik yan yana, konsol ~72 cm geçiş bırakıyor."},
+{"id":"j93fbf970","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Sehpa kanepenin arkasında ve pencere önünde; koltuklar kanepeye bitişik, puf boşta; bitki yok."}
+]}

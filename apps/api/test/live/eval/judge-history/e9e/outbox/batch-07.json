@@ -1,0 +1,15 @@
+{"batch":"batch-07","scores":[
+{"id":"j561a93ee","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece sehpa, avize, perde; kanepe ve bitki yok, sehpa avizeyle ayni noktada."},
+{"id":"j3c5447de","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","WRONG_STYLE"],"comment":"Mutfak hatti, gardirop, masa yok; parke zemin endustriyel beton gri degil."},
+{"id":"jdda4c879","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Konsol yolu 80 cm altina daraltiyor; ayna ve ayakkabilik yok, aplikler bitisik."},
+{"id":"jae3cbdc8","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Kanepe TV'ye bakmiyor, hali sadece berjerin altinda; piyano gorunmuyor."},
+{"id":"jb0e2c97e","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, hali, sehpa TV'ye dogru duzgun grup; acik tonlar uyumlu, lambader var."},
+{"id":"jf41612e4","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Celiskili brief; tek kanepe duvara dayali, oda neredeyse bos."},
+{"id":"j9b40e098","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Banyoda sadece plafonyer var; klozet, dusakabin, lavabo yok."},
+{"id":"jc0a53176","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Bordo/antrasit, kapiyi kapatan 88k kanepe, camin onunde lambaderler; TV yok."},
+{"id":"j20f26c0f","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Yatak ve gardirop cok yakin, dar oda; oyuncu koltugu, LED, raf yok."},
+{"id":"j6c067b8e","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Berjer-hali-sifonyer mantikli, krem/mese uyumlu; besik ve sepet eksik."},
+{"id":"j80f8ff57","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL","CRAMPED"],"comment":"Her sey buyuk odanin ortasinda ust uste; koltuk-sehpa cakisiyor, kanepe yok."},
+{"id":"jc05f2740","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa-lamba-spot tamam, koltuk masanin yaninda; kitaplik, monitor, yazici yok."},
+{"id":"jd6064ec5","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Iki komodin de yatagin ayni tarafinda ve yataktan pahali; basligi yok."}
+]}

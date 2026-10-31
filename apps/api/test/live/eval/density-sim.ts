@@ -7,6 +7,8 @@ import { planSlots } from '../../../src/ai/propose/slots';
 import { safeNote } from '../../../src/ai/propose/sanitize';
 import { trimBrief, type Brief } from '../../../src/ai/propose/stages/brief';
 import type { LayoutCaptureFile } from './layout-capture';
+import { allowOf, BRIEF_INDEX_MANIFEST, readBriefManifest } from './brief-index';
+import { sha256 } from './hash';
 import { outRoot } from './out-dir';
 import { MAX_NEW_ITEMS } from './run-cell';
 
@@ -39,16 +41,32 @@ const keyOf = (categories: Iterable<string>): string => [...new Set(categories)]
 
 export class BriefIndex {
   private readonly byKey = new Map<string, Brief[]>();
-  constructor(dir: string = join(outRoot(), 'brief-cache')) {
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
+  /** Files loaded (allowed and present). */
+  readonly files: number = 0;
+  /**
+   * AI-07 E10a2 (spec 4.3.1): with `allow` (file name -> sha256, from the committed `brief-index.manifest.json`) only those
+   * files are loaded, an allowed file that is missing or whose content changed is an error, and unlisted files are ignored.
+   * Without `allow` every `.json` file of `dir` is loaded (the pre-E10 behaviour).
+   */
+  constructor(dir: string = join(outRoot(), 'brief-cache'), allow?: ReadonlyMap<string, string>) {
+    if (allow) {
+      const missing = [...allow.keys()].filter((name) => !existsSync(join(dir, name)));
+      if (missing.length) throw new Error(`brief index: ${missing.length} allowed brief-cache files are missing (first ${missing[0]})`);
+    } else if (!existsSync(dir)) return;
+    const names = allow ? [...allow.keys()].sort() : readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+    let files = 0;
+    for (const name of names) {
+      const text = readFileSync(join(dir, name), 'utf8');
+      if (allow && sha256(text) !== allow.get(name)) throw new Error(`brief index: brief-cache file ${name} changed since the manifest`);
+      files++;
       try {
-        const brief = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Brief;
+        const brief = JSON.parse(text) as Brief;
         if (!Array.isArray(brief.slots)) continue;
         const key = keyOf(brief.slots.map((s) => s.category));
         this.byKey.set(key, [...(this.byKey.get(key) ?? []), brief]);
       } catch { /* a corrupt entry is skipped */ }
     }
+    this.files = files;
   }
 
   /** The slot metadata of a capture (see the module comment, step 1). */
@@ -99,6 +117,65 @@ export class BriefIndex {
     if (roomTypes.size > 1) agree = false;
     return { roomType: found[0]!.brief.roomType, slots, match: agree ? 'exact' : 'ambiguous' };
   }
+}
+
+/** The frozen brief index (spec 4.3.1): the committed manifest's files under the eval out root, and the manifest's list hash. */
+export function frozenBriefIndex(
+  env: NodeJS.ProcessEnv = process.env, manifestFile: string = BRIEF_INDEX_MANIFEST,
+): { index: BriefIndex; manifestSha256: string; files: number } {
+  const manifest = readBriefManifest(manifestFile);
+  return { index: new BriefIndex(join(outRoot(env), manifest.dir), allowOf(manifest)), manifestSha256: manifest.listSha256, files: manifest.count };
+}
+
+/** AI-07 E9g / E10 spec 4.3.2 (Q7): the headboard category, and the adult bed that carries its own (as `pipeline.ts`). */
+export const HEADBOARD_CATEGORY = 'yatak-basligi';
+export const BED_CATEGORY = 'yatak';
+
+export interface ImportanceFill {
+  /** The input with `priority` / `essential` set (the input itself when the brief match is `none`). */
+  input: LayoutInput;
+  match: SlotMeta['match'];
+  /** Requests filled from their slot, moved scene items (5/true), headboards beside a bed (0/false), requests left without fields. */
+  fromSlot: number;
+  moved: number;
+  headboards: string[];
+  unfilled: number;
+}
+
+/**
+ * AI-07 E10a2 (spec 4.3.2): the importance a pre-E10 capture's requests would have carried, rebuilt from the brief (`metaOf`):
+ * per request its slot's `priority` and `essential = mustHave` (a pinned slot, id `p…`, is essential, as `inst.keep`); a request
+ * whose item id is a scene item (a moved item) gets 5/true; a `yatak-basligi` request, when the captured requests or the scene
+ * hold a `yatak`, gets 0/false (the pipeline's E9g `yields` ranks it so; live never sends it to the solver). A `none` match fills
+ * nothing; a request whose slot the brief plan does not know stays without fields (counted; it then reads as 5/true).
+ */
+export function fillImportance(capture: LayoutCaptureFile, input: LayoutInput, meta: SlotMeta): ImportanceFill {
+  const out: ImportanceFill = { input, match: meta.match, fromSlot: 0, moved: 0, headboards: [], unfilled: 0 };
+  if (meta.match === 'none') return out;
+  const categoryOf = (productId: string) => input.products.get(productId)?.categorySlug ?? '';
+  const sceneIds = new Set(input.scene.items.map((i) => i.id));
+  const hasBed = input.requests.some((r) => categoryOf(r.productId) === BED_CATEGORY)
+    || input.scene.items.some((i) => categoryOf(i.productId) === BED_CATEGORY);
+  const requests = input.requests.map((r): LayoutRequest => {
+    const { priority: _p, essential: _e, ...plain } = r;
+    if (sceneIds.has(r.itemId)) { out.moved++; return { ...plain, priority: 5, essential: true }; }
+    const slot = capture.proposal?.requestSlots[r.itemId];
+    // E10a2 review finding 9: pinned is read from the slot id (`p…`) only; a pinned product on an `s…` slot (`pinnedProductId`,
+    // which the pipeline's `keep` and E9g `userPinned` also count) is not in the capture. The eval pins nothing (`pinned: []`).
+    const pinned = !!slot && slot.slotId.startsWith('p');
+    const category = slot?.category ?? categoryOf(r.productId);
+    if (hasBed && category === HEADBOARD_CATEGORY && !pinned) { out.headboards.push(r.itemId); return { ...plain, priority: 0, essential: false }; }
+    const s = slot ? meta.slots.get(slot.slotId) : undefined;
+    if (!s) { out.unfilled++; return plain; }
+    out.fromSlot++;
+    return { ...plain, priority: s.priority, essential: s.mustHave || pinned };
+  });
+  return { ...out, input: { ...input, requests } };
+}
+
+/** The input without any `priority` / `essential` (spec 4.3.2 `--strip-importance`: the E9 arm of a v2 corpus). */
+export function stripImportance(input: LayoutInput): LayoutInput {
+  return { ...input, requests: input.requests.map(({ priority: _p, essential: _e, ...r }) => r) };
 }
 
 /** The 1-based instance number in a request id `ai-<nonce>-<slot>` or `ai-<nonce>-<slot>-<n>` (1 for a single-instance slot). */

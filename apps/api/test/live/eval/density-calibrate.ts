@@ -5,7 +5,8 @@ import { densityCapFor } from '../../../src/ai/propose/density';
 import { quantile } from './aggregate';
 import { deserialiseLayoutInput, loadCorpus, type CorpusEntry } from './layout-capture';
 import { briefEssentials } from './layout-replay';
-import { BriefIndex, simulateDensity, type SlotMeta } from './density-sim';
+import { crampedCrossTab, JUDGE_HISTORY_DIR } from './cramped-crosstab';
+import { BriefIndex, frozenBriefIndex, simulateDensity, type SlotMeta } from './density-sim';
 import { runDir } from './out-dir';
 import { readCells } from './spend';
 
@@ -13,13 +14,18 @@ import { readCells } from './spend';
  * AI-07 E9e calibration of the density cap (spec 5 E9e.2, review R10), $0 and offline:
  *
  *   pnpm --filter @keyif/api exec tsx test/live/eval/density-calibrate.ts --core e9c0-ta,e9c0-tb,e9c0-v --hard e9c0-hs [--out <dir>]
- *     [--cap <value>] [--solve] [--judge <replay judge dir>]
+ *     [--cap <value>] [--solve] [--judge <replay judge dir>] [--judge-history [<dir>]] [--judge-inbox e9=<dir>,e9e=<dir>]
  *
  * Prints the pre-solve density estimate (`layoutDensityEstimate`, what the pipeline compares with the cap) per room type for the
  * core and hard cells, the share of core cells above a range of caps, and, for the caps in `DENSITY_CAPS` (or one `--cap` for
  * every room type), what the drop does: cells affected, instances dropped and their categories, must-haves and brief essentials
  * among them (must be 0), and with `--solve` the working-tree solve before and after the drop (placed, `densityRatio`,
  * `walkwayWidthM`) of every affected cell. The simulation is `density-sim.ts`.
+ *
+ * AI-07 E10a2: the brief cache is read through the committed frozen index (`brief-index.manifest.json`, spec 4.3.1).
+ * `--judge-history` (spec 4.3.6) adds the CRAMPED proxy cross-tab over the committed judge history (`cramped-crosstab.ts`;
+ * default `judge-history/`, rounds `e9` and `e9e`) on the `--hard` corpus (`e9c0-hs`); `--judge-inbox` names the original judge
+ * inboxes (outside the repo) to check that every rebuilt render is the text the judge saw.
  */
 
 interface Row {
@@ -34,8 +40,12 @@ const f = (n: number | null | undefined, d = 3): string => (n === null || n === 
 const table = (head: string[], rows: (string | number)[][]): string =>
   [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n');
 
-export function calibrate(core: readonly string[], hard: readonly string[], options: { cap?: number; solve?: boolean; judge?: string } = {}): string {
-  const index = new BriefIndex();
+export function calibrate(
+  core: readonly string[], hard: readonly string[],
+  options: { cap?: number; solve?: boolean; judge?: string; judgeHistory?: string; judgeInbox?: Record<string, string>; briefs?: BriefIndex } = {},
+): string {
+  const frozen = options.briefs ? null : frozenBriefIndex();
+  const index = options.briefs ?? frozen!.index;
   const essentials = briefEssentials();
   const rows: Row[] = [];
   const cellsOf = (runs: readonly string[]) => runs.reduce((n, r) => n + readCells(join(runDir(r), 'cells.jsonl')).length, 0);
@@ -57,7 +67,12 @@ export function calibrate(core: readonly string[], hard: readonly string[], opti
     const s = rows.filter((r) => r.set === set);
     return `${set} brief match exact ${s.filter((r) => r.meta.match === 'exact').length} / ambiguous ${s.filter((r) => r.meta.match === 'ambiguous').length} / none ${s.filter((r) => r.meta.match === 'none').length}`;
   };
-  out.push(matches('core'), matches('hard'), '');
+  out.push(matches('core'), matches('hard'));
+  if (frozen) out.push(`frozen brief index: ${frozen.files} files, list sha256 ${frozen.manifestSha256}`);
+  out.push('');
+  if (options.judgeHistory) {
+    out.push(crampedCrossTab(hard, index, { historyDir: options.judgeHistory, ...(options.judgeInbox ? { inboxes: options.judgeInbox } : {}) }).report);
+  }
 
   out.push('## Pre-solve density estimate per room type', '');
   const types = [...new Set(rows.map((r) => r.meta.roomType ?? '-'))].sort();
@@ -148,7 +163,16 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   const list = (name: string) => (value(name) ?? '').split(',').filter(Boolean);
   const cap = value('--cap');
   const judge = value('--judge');
-  const report = calibrate(list('--core'), list('--hard'), { ...(cap ? { cap: Number(cap) } : {}), solve: args.includes('--solve'), ...(judge ? { judge: resolve(judge) } : {}) });
+  // `--judge-history` takes an optional directory (default: the committed `judge-history/`).
+  const historyArg = value('--judge-history');
+  const judgeHistory = args.includes('--judge-history') ? resolve(historyArg && !historyArg.startsWith('--') ? historyArg : JUDGE_HISTORY_DIR) : undefined;
+  const judgeInbox = value('--judge-inbox')
+    ? Object.fromEntries(value('--judge-inbox')!.split(',').map((kv) => kv.split('=') as [string, string]).map(([k, v]) => [k, resolve(v)]))
+    : undefined;
+  const report = calibrate(list('--core'), list('--hard'), {
+    ...(cap ? { cap: Number(cap) } : {}), solve: args.includes('--solve'), ...(judge ? { judge: resolve(judge) } : {}),
+    ...(judgeHistory ? { judgeHistory } : {}), ...(judgeInbox ? { judgeInbox } : {}),
+  });
   process.stdout.write(report);
   const out = value('--out');
   if (out) {

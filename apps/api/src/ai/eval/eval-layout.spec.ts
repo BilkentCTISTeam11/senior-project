@@ -1,5 +1,5 @@
 import { solveLayout, type LayoutQuality } from '@keyif/scene-engine';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,12 +9,16 @@ import {
   type LayoutCaptureFile,
 } from '../../../test/live/eval/layout-capture';
 import {
-  gateFailures, lostCategories, PLACED_DROP_GATE, placedDrops, renderReplayReport, replayRuns, type ReplayRow,
+  canonicalResult, gateFailures, lostCategories, PLACED_DROP_GATE, placedDrops, renderReplayReport, replayRuns, reversedInput, summarise, tradesOf,
+  type ReplayRow,
 } from '../../../test/live/eval/layout-replay';
+import { allowOf, buildBriefManifest, readBriefManifest } from '../../../test/live/eval/brief-index';
+import { renderCrossTab, type CrossRender } from '../../../test/live/eval/cramped-crosstab';
+import { BriefIndex, fillImportance, stripImportance, type SlotMeta } from '../../../test/live/eval/density-sim';
 import { renderProposalText } from '../../../test/live/eval/render-proposal';
 import { buildResults, renderReport } from '../../../test/live/eval/report';
 import { runCell } from '../../../test/live/eval/run-cell';
-import { fakeCell, happy, testBrief, unitRig } from './support';
+import { briefOut, fakeCell, happy, testBrief, unitRig } from './support';
 
 const spec = (over = {}) => ({ brief: testBrief(over), templateKey: 'living-room' as const, repeat: 1 });
 
@@ -325,5 +329,255 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     expect(report).toMatch(/\| floatingRatio \| 2 \| 0\.125 \|/);
     expect(report).toMatch(/### Paired layout deltas/);
     expect(renderReport(buildResults({ ...results, cells: [fakeCell()], cap: 1, catalogue: results.catalogue, config: results.config }))).not.toMatch(/## Layout/);
+  });
+});
+
+describe('AI-07 E10a2 replay tooling (frozen brief index, importance, reversed check, placed-drop accounting)', () => {
+  const roots: string[] = [];
+  const tempRoot = () => {
+    const root = mkdtempSync(join(tmpdir(), 'e10a2-layout-'));
+    roots.push(root);
+    return root;
+  };
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  const cellLabelOf = (r: ReplayRow) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)}`;
+  const meta = { runId: '', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' };
+
+  /** A capture run turned into a pre-E10 corpus: version 1 captures without the request fields (as `e9c0-*` / `e9e-*`). */
+  async function noneRun(root: string, runId: string, briefs: string[]) {
+    const run = await captureRun(root, runId, briefs);
+    const inputs = join(run.dir, LAYOUT_INPUTS_DIR);
+    for (const name of readdirSync(inputs).filter((f) => f !== MANIFEST_FILE)) {
+      const capture = JSON.parse(readFileSync(join(inputs, name), 'utf8')) as LayoutCaptureFile;
+      capture.version = 1;
+      capture.input.requests = capture.input.requests.map(({ priority: _p, essential: _e, ...r }) => r);
+      writeFileSync(join(inputs, name), JSON.stringify(capture));
+    }
+    const { importance: _i, ...rest } = writeManifest(run.dir, { ...meta, runId });
+    writeFileSync(join(inputs, MANIFEST_FILE), JSON.stringify({ ...rest, version: 1 }));
+    return run;
+  }
+  const A_JSON = `${'a'.repeat(64)}.json`, Z_JSON = `${'f'.repeat(64)}.json`;
+  /** A brief cache holding the brief the scripted model wrote, plus one unrelated brief; the index allows only the first. */
+  function briefCache(root: string) {
+    const dir = join(root, 'brief-cache');
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, A_JSON), JSON.stringify(briefOut()));
+    writeFileSync(join(dir, Z_JSON), JSON.stringify(briefOut({ summary: 'Başka bir salon.' })));
+    const manifest = buildBriefManifest(dir);
+    const allow = new Map([...allowOf(manifest)].filter(([name]) => name === A_JSON));
+    return { dir, allow, manifest };
+  }
+
+  it('the frozen index loads only allowed files and refuses a missing or changed one; a tampered manifest is refused', () => {
+    const root = tempRoot();
+    const { dir, allow, manifest } = briefCache(root);
+    expect(manifest).toMatchObject({ version: 1, count: 2 });
+    expect(new BriefIndex(dir, allow).files).toBe(1);
+    expect(new BriefIndex(dir).files).toBe(2);
+    writeFileSync(join(dir, Z_JSON), '{}');
+    expect(new BriefIndex(dir, allow).files).toBe(1); // an unlisted file is ignored, whatever it holds
+    writeFileSync(join(dir, A_JSON), JSON.stringify(briefOut({ summary: 'changed' })));
+    expect(() => new BriefIndex(dir, allow)).toThrow(/a{64}\.json changed since the manifest/);
+    rmSync(join(dir, A_JSON));
+    expect(() => new BriefIndex(dir, allow)).toThrow(/1 allowed brief-cache files are missing/);
+    const file = join(root, 'manifest.json');
+    writeFileSync(file, JSON.stringify(manifest));
+    expect(readBriefManifest(file).listSha256).toBe(manifest.listSha256);
+    writeFileSync(file, JSON.stringify({ ...manifest, files: [{ ...manifest.files[0]!, sha256: '0'.repeat(64) }, manifest.files[1]] }));
+    expect(() => readBriefManifest(file)).toThrow(/list hash does not match/);
+    // Review finding 3: a manifest can never point outside the cache directory.
+    writeFileSync(file, JSON.stringify({ ...manifest, dir: '../..' }));
+    expect(() => readBriefManifest(file)).toThrow(/dir must be brief-cache/);
+    for (const name of ['../secret.json', 'sub/x.json', 'a.json']) {
+      writeFileSync(file, JSON.stringify({ ...manifest, files: [{ name, sha256: '0'.repeat(64) }] }));
+      expect(() => readBriefManifest(file)).toThrow(/invalid file entry/);
+    }
+  });
+
+  it('metaOf + fillImportance rebuild exactly the fields the pipeline sent; moved items are 5/true, a headboard beside a bed 0/false', async () => {
+    const root = tempRoot();
+    const { dir, allow } = briefCache(root);
+    const { outputs } = await captureRun(root, 'run-a', ['b01']);
+    const capture = JSON.parse(JSON.stringify(outputs[0]!.layoutCapture)) as LayoutCaptureFile;
+    const sent = new Map(capture.input.requests.map((r) => [r.itemId, { priority: r.priority, essential: r.essential }]));
+    const m = new BriefIndex(dir, allow).metaOf(capture);
+    expect(m.match).toBe('exact');
+    const plain = stripImportance(deserialiseLayoutInput(capture.input));
+    const fill = fillImportance(capture, plain, m);
+    expect(fill).toMatchObject({ match: 'exact', moved: 0, headboards: [], unfilled: 0, fromSlot: plain.requests.length });
+    expect(new Map(fill.input.requests.map((r) => [r.itemId, { priority: r.priority, essential: r.essential }]))).toEqual(sent);
+    expect(plain.requests.some((r) => 'priority' in r)).toBe(false); // the input is not mutated
+
+    // Headboard rule: a `yatak-basligi` request while a `yatak` is requested reads 0/false; without a bed its slot's values.
+    const [sofa, other] = [plain.requests.find((r) => capture.proposal!.requestSlots[r.itemId]?.category === 'kanepe')!, plain.requests.find((r) => capture.proposal!.requestSlots[r.itemId]?.category === 'tv-unitesi')!];
+    const withBed: LayoutCaptureFile = JSON.parse(JSON.stringify(capture));
+    withBed.proposal!.requestSlots[other.itemId]!.category = 'yatak-basligi';
+    const bedInput = { ...plain, products: new Map([...plain.products].map(([id, p]) => [id, id === sofa.productId ? { ...p, categorySlug: 'yatak' } : p])) };
+    const hb = fillImportance(withBed, bedInput, m);
+    expect(hb.headboards).toEqual([other.itemId]);
+    expect(hb.input.requests.find((r) => r.itemId === other.itemId)).toMatchObject({ priority: 0, essential: false });
+    expect(fillImportance(withBed, plain, m).input.requests.find((r) => r.itemId === other.itemId)).toMatchObject({ priority: 4, essential: true });
+    // A request whose id is a scene item is a moved item: 5/true; a `none` match fills nothing.
+    const movedInput = { ...plain, scene: { ...plain.scene, items: [...plain.scene.items, { ...capture.result.placed.find((i) => i.id === other.itemId)! }] } };
+    const mv = fillImportance(capture, movedInput, m);
+    expect(mv.moved).toBe(1);
+    expect(mv.input.requests.find((r) => r.itemId === other.itemId)).toMatchObject({ priority: 5, essential: true });
+    const none: SlotMeta = { roomType: null, slots: new Map(), match: 'none' };
+    expect(fillImportance(capture, plain, none)).toMatchObject({ match: 'none', fromSlot: 0, input: plain });
+    // Review finding 8: a pinned slot (`p…`) is essential whatever its must-have, and a pinned headboard never yields to a bed.
+    const pinnedCapture: LayoutCaptureFile = JSON.parse(JSON.stringify(withBed));
+    pinnedCapture.proposal!.requestSlots[other.itemId]!.slotId = 'p1';
+    const pinnedMeta: SlotMeta = { ...m, slots: new Map([...m.slots, ['p1', { priority: 2, mustHave: false, count: 1 }]]) };
+    const pinnedFill = fillImportance(pinnedCapture, bedInput, pinnedMeta);
+    expect(pinnedFill.headboards).toEqual([]);
+    expect(pinnedFill.input.requests.find((r) => r.itemId === other.itemId)).toMatchObject({ priority: 2, essential: true });
+  });
+
+  it('metaOf merges briefs that agree on the slots but disagree on priority / must-have conservatively (ambiguous)', async () => {
+    const root = tempRoot();
+    const { dir } = briefCache(root);
+    const { outputs } = await captureRun(root, 'run-a', ['b01']);
+    const capture = JSON.parse(JSON.stringify(outputs[0]!.layoutCapture)) as LayoutCaptureFile;
+    const slots = (briefOut().slots as Record<string, unknown>[]).map((sl) => (sl.category === 'tv-unitesi' ? { ...sl, priority: 2, mustHave: false } : sl.category === 'hali' ? { ...sl, priority: 5, mustHave: true } : sl));
+    writeFileSync(join(dir, Z_JSON), JSON.stringify(briefOut({ slots })));
+    const both = new BriefIndex(dir, allowOf(buildBriefManifest(dir)));
+    const m = both.metaOf(capture);
+    expect(m.match).toBe('ambiguous');
+    const tvSlot = capture.proposal!.requestSlots[capture.input.requests.find((r) => capture.proposal!.requestSlots[r.itemId]!.category === 'tv-unitesi')!.itemId]!.slotId;
+    expect(m.slots.get(tvSlot)).toMatchObject({ priority: 4, mustHave: true }); // max priority, OR of must-have
+    const fill = fillImportance(capture, stripImportance(deserialiseLayoutInput(capture.input)), m);
+    expect(fill.match).toBe('ambiguous');
+    expect(fill.input.requests.every((r) => r.essential === true)).toBe(true);
+  });
+
+  it('--importance fills a none corpus (coverage, metrics, still byte-identical), is refused on a captured corpus; --strip-importance', async () => {
+    const root = tempRoot();
+    const { dir, allow } = briefCache(root);
+    const briefIndex = { index: new BriefIndex(dir, allow), manifestSha256: 'f'.repeat(64), files: 1 };
+    const env = { AI_EVAL_OUT: root };
+    await noneRun(root, 'run-none', ['b01', 'b02']);
+    const plain = replayRuns(['run-none'], { reversedCheck: true }, env);
+    expect(plain.importance.mode).toBe('none');
+    expect(plain.splits.all!.candidate.essentialPlacedShare).toBeNull();
+    expect(plain.reversed).toEqual({ checked: 2, identical: 2, differing: [] });
+    const out = join(root, 'replay');
+    const s = replayRuns(['run-none'], { importance: true, briefIndex, out }, env);
+    expect(s).toMatchObject({ inputs: 2, identical: 2, deterministic: 2, briefIndex: { manifestSha256: 'f'.repeat(64), files: 1 } });
+    expect(s.importance).toMatchObject({ mode: 'reconstructed', coverage: { exact: 2, ambiguous: 0, none: 0 }, requests: { moved: 0, headboards: 0, unfilled: 0 } });
+    const all = s.splits.all!;
+    expect(all.candidate.essentialPlacedShare).toBe(1);
+    expect(all.candidate.essentialRequests).toBe(4); // kanepe and tv-unitesi in both inputs
+    expect(all.baseline.evalEssentialCoverage).toBe(1);
+    expect(all.candidate).toMatchObject({ roomFullSolver: 0, displaceRetry: {}, yielded: {} });
+    expect(s.trades).toEqual([]);
+    expect(JSON.parse(readFileSync(join(out, 'replay.json'), 'utf8')).briefIndex.manifestSha256).toBe('f'.repeat(64));
+    expect(readFileSync(join(out, 'report.md'), 'utf8')).toMatch(/coverage: inputs exact 2 \/ ambiguous 0 \/ none 0/);
+    // A captured (v2) corpus already carries the pipeline's fields: --importance is refused, --strip-importance is the E9 arm.
+    await captureRun(root, 'run-v2', ['b01']);
+    expect(() => replayRuns(['run-v2'], { importance: true, briefIndex }, env)).toThrow(/refused on a corpus captured with importance/);
+    const stripped = replayRuns(['run-v2'], { stripImportance: true }, env);
+    expect(stripped).toMatchObject({ identical: 1, importance: { mode: 'stripped', coverage: { captured: 1 } } });
+    expect(stripped.splits.all!.candidate.essentialPlacedShare).toBe(1);
+    expect(() => replayRuns(['run-v2'], { importance: true, stripImportance: true }, env)).toThrow(/exclude each other/);
+  });
+
+  it('cross-tab: registers the best trigger form, and refuses to register when a rebuilt render is not the judged text', () => {
+    const r = (i: number, cramped: boolean, walkway: number, intrusions: number, verified: boolean | null = true): CrossRender => ({
+      round: 'e9e', arm: 'baseline', id: `j${i}`, cellKey: `c${i}`, pairId: '', duplicate: false, cramped, placement: 3, verified,
+      quality: { walkwayWidthM: walkway, useZoneIntrusions: intrusions, densityRatio: 0.2 }, cap: 0.65, estimate: 0.2,
+    });
+    const renders = [r(1, true, 0.7, 0), r(2, true, 0.9, 2), r(3, false, 0.9, 0), r(4, false, 0.9, 0)];
+    const ok = renderCrossTab(renders, [], ['e9e']);
+    expect(ok.registration).toMatchObject({ proxy: 'walkwayWidthM < 0.8 or useZoneIntrusions > 0', balancedAccuracy: 1 });
+    const bad = renderCrossTab([...renders.slice(0, 3), r(4, false, 0.9, 0, false)], [], ['e9e']);
+    expect(bad.registration.proxy).toBeNull();
+    expect(bad.registration.rule).toMatch(/refused: 1 rebuilt renders differ .*e9e\/j4/);
+    expect(renderCrossTab([...renders.slice(0, 3), r(4, false, 0.9, 0, null)], [], ['e9e']).report).toMatch(/without an inbox file in the checked rounds \(e9e\): 1/);
+  });
+
+  it('--reversed-check compares canonically; a difference fails the gate', async () => {
+    const root = tempRoot();
+    await captureRun(root, 'run-a', ['b01']);
+    const corpus = loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]);
+    const input = deserialiseLayoutInput(corpus.entries[0]!.capture.input);
+    const forward = solveLayout(input), back = solveLayout(reversedInput(input));
+    const rev = reversedInput(input);
+    expect(canonicalResult(back, rev)).toBe(canonicalResult(forward, input));
+    // The raw order follows the request order; the canonical form does not.
+    expect(canonicalResult({ ...forward, placed: [...forward.placed].reverse(), unplaced: [...forward.unplaced].reverse() }, input)).toBe(canonicalResult(forward, input));
+    expect(canonicalResult({ ...forward, placed: forward.placed.slice(1) }, input)).not.toBe(canonicalResult(forward, input));
+    // Review finding 2: an INVALID_INPUT result; its error indices are positions the reversal permutes, mapped to item ids.
+    const relations = input.relations as { items: { item: string }[] };
+    const bad = { ...input, relations: { ...relations, items: relations.items.map((r, i) => (i === 0 ? { ...r, facing: 'no-such-item' } : r)) } } as typeof input;
+    const invalid = solveLayout(bad), invalidBack = solveLayout(reversedInput(bad));
+    expect(invalid.status).toBe('INVALID_INPUT');
+    expect(invalid.relationErrors.length).toBeGreaterThan(0);
+    if (bad.requests.length > 1) expect(JSON.stringify(invalidBack.relationErrors)).not.toBe(JSON.stringify(invalid.relationErrors));
+    expect(canonicalResult(invalidBack, reversedInput(bad))).toBe(canonicalResult(invalid, bad));
+    const e0 = invalid.relationErrors[0]!;
+    const recoded = { ...invalid, relationErrors: [{ ...e0, code: `${e0.code}_X` }, ...invalid.relationErrors.slice(1)] };
+    expect(canonicalResult(recoded, bad)).not.toBe(canonicalResult(invalid, bad));
+    const unattributed = { ...invalid, relationErrors: [{ ...e0, requestIndex: null, relationIndex: null }, ...invalid.relationErrors.slice(1)] };
+    if (e0.requestIndex !== null || e0.relationIndex !== null) expect(canonicalResult(unattributed, bad)).not.toBe(canonicalResult(invalid, bad));
+    const other = { ...invalid, relationErrors: [{ ...e0, requestIndex: e0.requestIndex === 0 ? 1 : 0 }, ...invalid.relationErrors.slice(1)] };
+    if (bad.requests.length > 1) expect(canonicalResult(other, bad)).not.toBe(canonicalResult(invalid, bad));
+    const s = replayRuns(['run-a'], { reversedCheck: true }, { AI_EVAL_OUT: root });
+    expect(gateFailures(s, { identical: true })).toEqual([]);
+    expect(gateFailures({ ...s, reversed: { checked: 1, identical: 0, differing: ['x'] } }, { identical: true })).toEqual(['1 inputs differ on the reversed input']);
+  });
+
+  it('placed-drop accounting: solver ROOM_FULL yields and items traded for more essentials leave the gate and are listed', async () => {
+    const root = tempRoot();
+    const { outputs } = await captureRun(root, 'run-a', ['b01']);
+    const capture = JSON.parse(JSON.stringify(outputs[0]!.layoutCapture)) as LayoutCaptureFile;
+    // The scripted World requests a sofa (p5, essential) and a TV unit; the TV unit is made optional here (p2).
+    const captured = deserialiseLayoutInput(capture.input);
+    const ref = { ...captured, requests: captured.requests.map((r) => (capture.proposal!.requestSlots[r.itemId]!.category === 'tv-unitesi' ? { ...r, priority: 2, essential: false } : r)) };
+    const base = capture.result;
+    const cat = (id: string) => capture.proposal!.requestSlots[id]!.category;
+    const idOf = (c: string) => base.placed.find((i) => cat(i.id) === c)!.id;
+    const without = (r: typeof base, id: string, reason: string) => ({
+      ...r, placed: r.placed.filter((i) => i.id !== id), unplaced: [...r.unplaced, { itemId: id, reason: reason as 'NO_FIT', issueCodes: [] }],
+    });
+    // A synthetic yield: the optional TV unit reported as solver ROOM_FULL.
+    const yielded = tradesOf(ref, base, without(base, idOf('tv-unitesi'), 'ROOM_FULL'));
+    expect(yielded).toMatchObject({ yieldDrops: ['tv-unitesi'], essentialTrades: [], trades: ['-tv-unitesi(p2)'] });
+    // A synthetic essential trade: the baseline lacks the essential sofa, the candidate places it and gives up the TV unit.
+    const noSofa = without(base, idOf('kanepe'), 'NO_FIT');
+    const traded = tradesOf(ref, noSofa, without(base, idOf('tv-unitesi'), 'NO_FIT'));
+    expect(traded).toMatchObject({ yieldDrops: [], essentialTrades: ['tv-unitesi'], trades: ['+kanepe(p5,e)', '-tv-unitesi(p2)'] });
+    expect(traded.counts.candidate[0]).toBe(traded.counts.baseline[0]! + 1);
+    // The reverse (an essential lost for an optional item) is no essential trade.
+    expect(tradesOf(ref, without(base, idOf('tv-unitesi'), 'NO_FIT'), noSofa).essentialTrades).toEqual([]);
+    // Review finding 1: a lost essential is never a trade or a yield, even when the candidate places more essentials.
+    const allEssential = { ...captured, requests: [...captured.requests, { ...captured.requests.find((r) => r.itemId === idOf('kanepe'))!, itemId: 'extra-sofa' }] };
+    const sofaItem = base.placed.find((i) => i.id === idOf('kanepe'))!;
+    const onlyTv = { ...base, placed: base.placed.filter((i) => i.id === idOf('tv-unitesi')) };
+    const twoSofas = { ...base, placed: [sofaItem, { ...sofaItem, id: 'extra-sofa' }], unplaced: [{ itemId: idOf('tv-unitesi'), reason: 'NO_FIT' as const, issueCodes: [] }] };
+    const netGain = tradesOf(allEssential, onlyTv, twoSofas);
+    expect(netGain.counts.candidate[0]).toBe(netGain.counts.baseline[0]! + 1);
+    expect(netGain).toMatchObject({ essentialTrades: [], yieldDrops: [], essentialLost: ['tv-unitesi'] });
+    const essentialYield = tradesOf(captured, base, without(base, idOf('tv-unitesi'), 'ROOM_FULL'));
+    expect(essentialYield).toMatchObject({ yieldDrops: [], essentialTrades: [], essentialLost: ['tv-unitesi'] });
+
+    const summary = replayRuns(['run-a'], {}, { AI_EVAL_OUT: root });
+    const row = summary.rows[0]!;
+    const lose = (n: number, over: Partial<ReplayRow> = {}): ReplayRow[] => [{ ...row, ...over, candidate: { ...row.candidate, placed: row.baseline.placed - n } }];
+    expect(placedDrops(lose(3))).toHaveLength(1);
+    expect(placedDrops(lose(3, { yieldDrops: ['hali', 'sehpa'] }))).toEqual([]);
+    expect(placedDrops(lose(3, { essentialTrades: ['hali', 'sehpa'] }))).toEqual([]);
+    expect(placedDrops(lose(3, { yieldDrops: ['hali'] }))).toHaveLength(1);
+    // A lost essential stays in the count and fails the gate on its own.
+    expect(placedDrops(lose(2, { essentialLost: ['kanepe'] }))).toHaveLength(1);
+    const lostSummary = summarise(loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]), lose(1, { essentialLost: ['kanepe'] }), summary.solver, false, { importance: 'reconstructed' });
+    expect(gateFailures(lostSummary, { identical: false })).toEqual([`1 inputs lose an essential item against the baseline: ${cellLabelOf(row)}: kanepe`]);
+    // Listed by cell in the summary and the report.
+    const rows = summary.rows.map((r) => ({ ...r, importance: { source: 'reconstructed' as const, match: 'exact' as const, fromSlot: 2, moved: 0, headboards: 0, unfilled: 0, counts: null }, yieldDrops: ['tv-unitesi'], essentialTrades: ['sehpa'] }));
+    const listed = summarise(loadCorpus([{ runId: 'run-a', dir: join(root, 'run-a') }]), rows, summary.solver, false, { importance: 'reconstructed' });
+    const label = cellLabelOf(row);
+    expect(listed).toMatchObject({ yieldDrops: [`${label}: tv-unitesi`], essentialTrades: [`${label}: sehpa`] });
+    expect(renderReplayReport(listed, ['run-a'])).toContain(`placed-drop accounting: yield drops 1 (${label}: tv-unitesi); essential trades 1 (${label}: sehpa)`);
   });
 });

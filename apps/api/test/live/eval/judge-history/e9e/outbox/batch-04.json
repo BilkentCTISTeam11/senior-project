@@ -1,0 +1,15 @@
+{"batch":"batch-04","scores":[
+{"id":"jc703a5ae","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon, tüm istenenler var; kanepe pencere önünde, TV hafif ofset."},
+{"id":"jbe7cc712","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Klima hariç hepsi var; çekyat odanın ortasında kapıya yakın, koltuk masanın ucunda."},
+{"id":"j02668b20","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Berjer+lambader köşesi ayrı, kanepe halı sehpa grubu düzgün; TV uzak."},
+{"id":"j79a2f8e8","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak gereçleri yok; 6 kişilik masaya 3 sandalye, ikinci avize sandalye üstünde."},
+{"id":"jcdf44daa","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Bütçeye uygun, düzen mantıklı; halı bütçe nedeniyle eksik, perde pencerede."},
+{"id":"j6c64f0ae","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED"],"comment":"1.8 m masa 10 kişilik değil, köşeye sıkışmış, sandalyeler eksik; kolon isteği ele alınmamış."},
+{"id":"j9d498cc6","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/antrasit loş oda açık ton isteğine ters; 3.4 m kanepe kapıyı kapatıyor, TV ve sehpa yok."},
+{"id":"j042233ad","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sehpa ve avize pencere önünde tek başına; kanepe, bitki, halı yok; oturulabilir oda değil."},
+{"id":"j2424d8b8","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Dar stüdyoda 4 parça yerleşmiş, mutfak/kanepe/TV/masa yok; sandalye batı kapısı önünde."},
+{"id":"j604f19e9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenen tüm parçalar var; komodinler yatağı çerçeveliyor, perde pencerede, kapı açık."},
+{"id":"j824164fe","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, halı ve lambader duvara yakın makul grup; sıcak, sade."},
+{"id":"j26058ac0","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Ayna yok; konsol ve ayakkabılık ile geçiş ~72 cm, istenen 80 cm altında."},
+{"id":"ja561f2d9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa, sandalye, kitaplık ve lamba mantıklı; koltuk eşleşmedi ama bant içinde."}
+]}

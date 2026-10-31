@@ -1,0 +1,49 @@
+# AI-07 E10 replay record
+
+Running record of the $0 replays and paid runs of `AI-07-E10-spec.md`. Sections are added per part.
+
+## CRAMPED proxy registration (E10a2, spec 4.3.6), 2026-10-31
+
+Registered **before E10d is measured** (spec 4.3.6, risk 9). Source: `density-calibrate.ts --hard e9c0-hs --judge-history`
+over the committed `apps/api/test/live/eval/judge-history/{e9,e9e}` (judge rounds 1 and 2, rubric.v1, render.v2), working tree
+`feature/ai-assistant` `f8e49bcd` + E10a2, scene-engine dist sha256 `0cbe47eb17ba6dd8`, frozen brief index list sha256
+`21c33eb100fc90cfa4f9d83a56c37543aa14dcbca920d4b42b73f413edc26f0c` (1412 files).
+
+- Arms used (rebuildable from the current tree): round 1 baseline (captured E8), round 2 baseline (captured E8), round 2
+  candidate (working tree + `--density`). Left out: round 1 candidate (E9d-era solver). 294 renders (98 per arm, duplicates
+  excluded), 47 tagged CRAMPED.
+- Fidelity: every rebuilt render (324 including the 30 in-round duplicates) is byte-equal to the text the judge saw (original
+  inboxes in the orchestrator scratchpad, not committed).
+- Test-retest of the tag: the 98 E8 scenes tagged in both rounds: CRAMPED 17 / 15, agreement 0.918, Cohen's kappa 0.701;
+  in-round duplicates 23/30 agree.
+
+| proxy (pooled 294 renders) | TP | FP | FN | TN | precision | recall | balanced accuracy |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **walkwayWidthM < 0.8 or useZoneIntrusions > 0** | 41 | 68 | 6 | 179 | 0.376 | 0.872 | **0.799** |
+| useZoneIntrusions > 0 | 28 | 21 | 19 | 226 | 0.571 | 0.596 | 0.755 |
+| useZoneIntrusions > 1 | 17 | 5 | 30 | 242 | 0.773 | 0.362 | 0.671 |
+| walkwayWidthM < 0.8 | 26 | 57 | 21 | 190 | 0.313 | 0.553 | 0.661 |
+| pre-solve estimate > 0.35 (best of family) | 25 | 32 | 22 | 215 | 0.439 | 0.532 | 0.701 |
+| densityRatio > 0.3 (= cap − 0.35; best of family) | 23 | 31 | 24 | 216 | 0.426 | 0.489 | 0.682 |
+
+Per arm group, the registered proxy: round 1 E8 BA 0.816, round 2 E8 0.804, round 2 E9 candidate 0.770.
+
+**Registered proxy: `walkwayWidthM < 0.8 or useZoneIntrusions > 0`** (balanced accuracy 0.799 ≥ 0.6), the E10d default trigger of
+spec 4.5.2 (walkway at `YIELD_OPTIONS.walkwayM` 0.8, or a use-zone intrusion). The Q11 `densityRatio` fallback is not needed.
+Code: `REGISTERED_CRAMPED_PROXY` in `apps/api/test/live/eval/cramped-proxy.ts`; the replay reports it per split. Caveat: the
+quality metric counts every use-zone intrusion pair, while the E10d trigger counts a yieldable item intruding into an
+essential's zone, a subset; the proxy is a mechanism check (finding 14), acceptance stays with the judge.
+
+Method notes (`AI-07-E10a2-review.md` finding 7):
+- The pooled 294 renders count the 98 E8 scenes twice (tagged in both rounds, identical proxy values), so E8 scenes carry double
+  weight. Per arm group the registered proxy scores 0.816 (round 1 E8), 0.804 (round 2 E8), 0.770 (round 2 E9). The scene-level
+  figure over round 2 only (98 E8 + 98 E9 renders, each scene once): **balanced accuracy 0.787** (TP 25, FP 43, FN 5, TN 123;
+  precision 0.368, recall 0.833). The registration does not depend on the double weight.
+- Round 3's "CRAMPED vs the registered proxy" on `e9c0-hs` is in-sample for the E8 arm (the data the proxy was chosen on);
+  report the agreement on the held-out `e9c0-v` slice separately.
+- E10d's gate ("registered proxy −30%") measures the mechanism's own trigger; it is not quality evidence. Acceptance stays with
+  the judge rounds (spec section 6).
+- `crampedCrossTab` refuses to register (`proxy: null`) when any rebuilt render differs from the text the judge saw
+  (`--judge-inbox`), and prints how many renders of a checked round had no inbox file, so a later re-run after a renderer or
+  solver change cannot register silently. Re-run after the review fixes: 324/324 equal, 0 without an inbox file, same
+  registration (0.799).

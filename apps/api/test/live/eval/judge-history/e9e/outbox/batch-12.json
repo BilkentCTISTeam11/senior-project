@@ -1,0 +1,15 @@
+{"batch":"batch-12","scores":[
+{"id":"j148f42ac","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Uzun listenin yarısı yok (kanepe dahil); berjer grubu TV'ye bakıyor, yemek/çalışma köşesi sıkışık."},
+{"id":"jf6949677","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Mutfak cihazları yok; iki masa ve yalnız 2 sandalye, 6 kişilik köşe tamamlanmamış."},
+{"id":"jac94687b","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","CRAMPED"],"comment":"Yatak odayı kaplıyor; masasız koltuk yatağın yanında, gardırop ve masa yok."},
+{"id":"jcd494793","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Tüm parçalar var, yatak başı komodinli, gardırop karşıda; enjeksiyon yok sayılmış."},
+{"id":"j827db3d8","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Yatak başlığı yataktan kopuk; berjer yataktan pahalı; ayna yok."},
+{"id":"j565a9683","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenenler tam, halı grubun altında, perdeler pencerelerde; enjeksiyon yok sayılmış."},
+{"id":"j264d09ff","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/kömür açık ton isteğine ters; kanepe kapıyı kapatıyor, TV ve sehpa yok."},
+{"id":"je32cdbda","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Konsol, ayakkabılık, aplik, spot yerinde; geçiş ~73 cm (<80), ayna yok."},
+{"id":"j7ecb0408","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sakin salon; tüm parçalar mevcut, halı ve sehpa kanepenin önünde."},
+{"id":"j9c18641d","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Her şey var ama çalışma koltuğu masadan uzakta, kitaplık ayrı kalmış."},
+{"id":"j2544fadf","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Okuma köşesi berjer+lambaderle kurulu; salon grubu TV'ye dönük; her şey var."},
+{"id":"j8b346d1a","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba mantıklı; raf alakasız duvarda, kitaplık, monitör, yazıcı yok."},
+{"id":"jdb20ca9c","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["WRONG_STYLE"],"comment":"Duvar beyaz (gri istendi); berjerler TV'den uzak, TV yemek masasında; kısmi liste."}
+]}

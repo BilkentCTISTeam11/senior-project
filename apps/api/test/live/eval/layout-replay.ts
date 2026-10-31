@@ -1,12 +1,16 @@
-import { CURTAIN_CATEGORIES, layoutQuality, solveLayout, type LayoutInput, type LayoutQuality, type LayoutResult } from '@keyif/scene-engine';
+import {
+  counts, CURTAIN_CATEGORIES, hasImportance, importanceOf, layoutQuality, solveLayout, type LayoutInput, type LayoutQuality, type LayoutResult,
+} from '@keyif/scene-engine';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { densityCapFor } from '../../../src/ai/propose/density';
 import { LAYOUT_METRICS, layoutMetricMeans, mean, quantile, type LayoutMetric } from './aggregate';
 import { loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs } from './briefs';
+import { flags, REGISTERED_CRAMPED_PROXY } from './cramped-proxy';
+import { BriefIndex, fillImportance, frozenBriefIndex, simulateDensity, stripImportance, type SlotMeta } from './density-sim';
 import { seedOf, sha256 } from './hash';
-import { BriefIndex, simulateDensity } from './density-sim';
 import { buildJudgeBatches, MAX_SUBAGENTS, RUBRIC_MD, RUBRIC_VERSION, type RenderItem } from './judge';
 import { deserialiseLayoutInput, loadCorpus, rebuildCore, renderNamesOf, type Corpus, type CorpusEntry } from './layout-capture';
 import { runDir } from './out-dir';
@@ -17,7 +21,7 @@ import { RENDER_VERSION, renderProposalText } from './render-proposal';
  * The API resolves `@keyif/scene-engine` through its `dist`, so rebuild it first (`pnpm --filter @keyif/scene-engine build`):
  *
  *   pnpm --filter @keyif/api exec tsx test/live/eval/layout-replay.ts <runId> [<runId> ...] [--split hard] [--out <dir>] [--render]
- *     [--density] [--gate | --expect-identical]
+ *     [--density] [--importance | --strip-importance] [--reversed-check] [--brief-manifest <file>] [--gate | --expect-identical]
  *
  * `--density` (AI-07 E9e) applies the simulated pre-A5 density drop (`density-sim.ts`) to the candidate arm; its instances are
  * reported on their own line and left out of the placed-drop gate, the lost items and the solver's essentials line.
@@ -32,7 +36,25 @@ import { RENDER_VERSION, renderProposalText } from './render-proposal';
  * per reason) and items moved by more than 0.5 m. `--out` writes `report.md` and `replay.json`; `--render` also writes a blind judge
  * inbox of both arms under `<out>/judge` (new opaque ids, `key.json` for the orchestrator only). Ids and numbers only, except the
  * judge renders, which carry the synthetic brief text like the live run's renders.
+ *
+ * AI-07 E10a2 (spec 4.3):
+ * - `--density` and `--importance` read the brief cache through the committed frozen index (`brief-index.manifest.json`; its
+ *   list hash is printed and written to `replay.json`); `--brief-manifest <file>` names another manifest.
+ * - `--importance` fills `priority` / `essential` on a corpus captured without them (`importance: none`) from the brief
+ *   (`fillImportance`); refused on a `captured` corpus. `--strip-importance` removes them from the candidate input (the E9 arm
+ *   of a v2 corpus). Coverage line: inputs exact / ambiguous / none, and the requests filled, moved, headboards and unfilled.
+ * - `--reversed-check` also solves each candidate input with its requests, relation items and products reversed and compares
+ *   canonically (placed, unplaced and scene items sorted by id, the rest as is); a difference fails `--gate`.
+ * - Per split and arm: `essentialPlacedShare`, `evalEssentialCoverage`, solver `ROOM_FULL`, `search.displaceRetry` /
+ *   `search.yielded` histograms and the registered CRAMPED proxy (`cramped-proxy.ts`); per input the trades (via `counts`).
+ * - With importance, the placed-drop gate leaves out non-essential solver `ROOM_FULL` items (`yieldDrops`) and non-essential
+ *   items given up in a trade that placed more essentials (`essentialTrades`); both are listed by cell. An essential the baseline
+ *   places and the candidate does not (`essentialLost`) is never left out and fails `--gate`. Without importance the gate is
+ *   unchanged.
  */
+
+/** AI-07 E10a2: how the replay treats the importance fields of the candidate input. */
+export type ImportanceMode = 'none' | 'captured' | 'reconstructed' | 'stripped';
 
 export interface ArmStats {
   status: LayoutResult['status'];
@@ -53,7 +75,28 @@ export interface ArmStats {
     cost: number; total: number;
     preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
     noLossRetry?: { kept: 'retry' | 'relaxed' | 'first' | 'skipped'; promoted: number; relaxed?: 'rejected' | 'skipped' };
+    /** AI-07 E10b / E10d (spec 4.4.3, 4.5.4): absent without importance; read here before the solver reports them. */
+    displaceRetry?: string;
+    yielded?: { count: number; walkway?: number; useZone?: number; skipped?: boolean };
   };
+  /** AI-07 E10a2: essential requests of the arm's input and how many it places; null when the input carries no importance. */
+  essential: { requests: number; placed: number } | null;
+  /** Brief essentials (categories) among the requested categories, and how many the arm places at least once. */
+  evalEssentials: { requested: number; placed: number };
+  /** Solver `ROOM_FULL` unplaced items (E10d yields). */
+  roomFullSolver: number;
+  /** The registered CRAMPED proxy fires on this arm's scene. */
+  crampedProxy: boolean;
+}
+
+/** AI-07 E10a2: the importance view of an input. */
+export interface RowImportance {
+  source: 'captured' | 'reconstructed';
+  /** Brief match of the reconstruction (`captured` when the capture carried the fields). */
+  match: SlotMeta['match'] | 'captured';
+  fromSlot: number; moved: number; headboards: number; unfilled: number;
+  /** `counts` vectors `[essential, p5, p4, p3, p2, p1, p0, total]` of both arms (null when the input has no importance). */
+  counts: { baseline: number[]; candidate: number[] } | null;
 }
 
 export interface ReplayRow {
@@ -80,8 +123,35 @@ export interface ReplayRow {
   roomFullPlaced: number;
   roomFullEssentials: string[];
   densityBefore: number | null;
+  /** AI-07 E10a2 (4.3.2): the importance of the input (captured or reconstructed), or null when the replay has none. */
+  importance?: RowImportance | null;
+  /** Trades against the baseline arm, `-category(pN[,e])` / `+category(pN[,e])`, sorted; empty without importance or a change. */
+  trades?: string[];
+  /** AI-07 E10a2 (4.3.5), with importance only: categories the baseline places that the candidate reports as solver `ROOM_FULL`. */
+  yieldDrops?: string[];
+  /** With importance only: categories the baseline places that the candidate gave up while placing more essentials. */
+  essentialTrades?: string[];
+  /** With importance only (review finding 1): essential items the baseline places and the candidate does not (E9e drop left out). */
+  essentialLost?: string[];
+  /** `--reversed-check`: the reversed solve equals the candidate canonically (null when not checked). */
+  reversed?: boolean | null;
   baseline: ArmStats;
   candidate: ArmStats;
+}
+
+/** AI-07 E10a2 (4.3.4): one arm's new metrics over the inputs of a split. */
+export interface SplitArmMetrics {
+  /** Essential requests placed / essential requests, over inputs with importance; null when none has it. */
+  essentialPlacedShare: number | null;
+  essentialRequests: number;
+  /** Brief essentials placed at least once / brief essentials among the requested categories; null without any. */
+  evalEssentialCoverage: number | null;
+  evalEssentials: number;
+  roomFullSolver: number;
+  displaceRetry: Record<string, number>;
+  yielded: Record<string, number>;
+  /** Inputs on which the registered CRAMPED proxy fires. */
+  crampedProxy: number;
 }
 
 export interface SolverBuild { dist: string; sha256: string; stale: boolean }
@@ -102,6 +172,28 @@ export interface ReplaySummary {
     enabled: boolean; cells: string[]; items: number; placedInBaseline: number; orphanGuests: number;
     categories: Record<string, number>; essentials: string[]; mustHave: number; match: Record<string, number>;
   };
+  /** AI-07 E10a2 (4.3.1): the frozen brief index the brief-based flags read (null when none did). */
+  briefIndex: { manifestSha256: string; files: number } | null;
+  /** AI-07 E10a2 (4.3.2): importance mode, reconstruction coverage and the inputs whose headboard was made 0/false. */
+  importance: {
+    mode: ImportanceMode;
+    coverage: { exact: number; ambiguous: number; none: number; captured: number; without: number };
+    requests: { fromSlot: number; moved: number; headboards: number; unfilled: number };
+    headboardInputs: string[];
+  };
+  /** AI-07 E10a2 (4.3.4): the new metrics per split and over `all`, both arms. */
+  splits: Record<string, { inputs: number; baseline: SplitArmMetrics; candidate: SplitArmMetrics }>;
+  crampedProxy: string;
+  /** Inputs with trades (`brief|template|repeat cell12: trades`), and the traded categories (lost / gained). */
+  trades: string[];
+  tradeCategories: { lost: Record<string, number>; gained: Record<string, number> };
+  /** AI-07 E10a2 (4.3.5): cells with yield drops and with essential trades (left out of `placedDrops`). */
+  yieldDrops: string[];
+  essentialTrades: string[];
+  /** Cells losing an essential item against the baseline (with importance); fails `--gate`. */
+  essentialLost: string[];
+  /** `--reversed-check`: inputs checked, canonical-identical, and the cells that differ; null when not checked. */
+  reversed: { checked: number; identical: number; differing: string[] } | null;
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
   arms: Record<'baseline' | 'candidate', {
     placed: number; unplaced: Record<string, number>; curtainUnplaced: Record<string, number>;
@@ -120,16 +212,47 @@ const histogram = (keys: readonly string[]): Record<string, number> => {
   return out;
 };
 
-function armStats(input: LayoutInput, result: LayoutResult, solveMs: number, overBand: boolean | null): ArmStats {
+const categoryMap = (input: LayoutInput): Map<string, string> =>
+  new Map(input.requests.map((r) => [r.itemId, input.products.get(r.productId)?.categorySlug ?? '?']));
+
+/** What `armStats` needs beyond the arm itself (AI-07 E10a2). */
+export interface ArmContext {
+  /** The input whose fields define importance (the captured or reconstructed one), or null. */
+  importanceRef: LayoutInput | null;
+  /** Brief essentials (categories) requested by the input (all requests, before any density drop). */
+  requestedEssentials: readonly string[];
+  /** Category of every request of the full input. */
+  category: ReadonlyMap<string, string>;
+  /** The room type's density cap, for a cap-based CRAMPED proxy. */
+  cap: number;
+  estimate: number | null;
+}
+
+const NO_CONTEXT: ArmContext = { importanceRef: null, requestedEssentials: [], category: new Map(), cap: densityCapFor(null), estimate: null };
+
+function armStats(input: LayoutInput, result: LayoutResult, solveMs: number, overBand: boolean | null, ctx: ArmContext = NO_CONTEXT): ArmStats {
   const ok = result.validation.ok;
   const unreachable = result.unreachableOpeningIds.length;
   const curtain = new Set(input.requests.filter((r) => CURTAIN_CATEGORIES.has(input.products.get(r.productId)?.categorySlug ?? '')).map((r) => r.itemId));
+  const quality = layoutQuality(input, result);
+  const placedIds = new Set(result.placed.map((i) => i.id));
+  let essential: ArmStats['essential'] = null;
+  if (ctx.importanceRef && hasImportance(ctx.importanceRef)) {
+    const imp = importanceOf(ctx.importanceRef);
+    const ids = input.requests.map((r) => r.itemId).filter((id) => imp.get(id)?.essential === true);
+    essential = { requests: ids.length, placed: ids.filter((id) => placedIds.has(id)).length };
+  }
+  const placedCategories = new Set(result.placed.map((i) => ctx.category.get(i.id)));
   return {
     status: result.status, ok, unreachable, overBand, shippable: ok && unreachable === 0 && overBand !== true,
     placed: result.placed.length,
     unplaced: histogram(result.unplaced.map((u) => u.reason)),
     curtainUnplaced: histogram(result.unplaced.filter((u) => curtain.has(u.itemId)).map((u) => u.reason)),
-    quality: layoutQuality(input, result), solveMs, search: { ...result.search },
+    quality, solveMs, search: { ...result.search },
+    essential,
+    evalEssentials: { requested: ctx.requestedEssentials.length, placed: ctx.requestedEssentials.filter((e) => placedCategories.has(e)).length },
+    roomFullSolver: result.unplaced.filter((u) => (u.reason as string) === 'ROOM_FULL').length,
+    crampedProxy: flags(REGISTERED_CRAMPED_PROXY, { quality, cap: ctx.cap, estimate: ctx.estimate }),
   };
 }
 
@@ -141,7 +264,7 @@ function armStats(input: LayoutInput, result: LayoutResult, solveMs: number, ove
 export function lostCategories(
   input: LayoutInput, baseline: LayoutResult, candidate: LayoutResult, essentials: readonly string[], excluded: ReadonlySet<string> = new Set(),
 ): { lostItems: string[]; lostEssentials: string[]; excludedEssentials: string[] } {
-  const category = new Map(input.requests.map((r) => [r.itemId, input.products.get(r.productId)?.categorySlug ?? '?']));
+  const category = categoryMap(input);
   const kept = new Set(candidate.placed.map((i) => i.id));
   const lostItems = baseline.placed.filter((i) => !kept.has(i.id) && !excluded.has(i.id)).map((i) => category.get(i.id) ?? '?').sort();
   const placedIn = (r: LayoutResult) => new Set(r.placed.map((i) => category.get(i.id)));
@@ -153,6 +276,73 @@ export function lostCategories(
     lostEssentials: unique.filter((e) => before.has(e) && !withExcluded.has(e)).sort(),
     excludedEssentials: unique.filter((e) => before.has(e) && !after.has(e) && withExcluded.has(e)).sort(),
   };
+}
+
+/**
+ * AI-07 E10a2 (4.3.4, 4.3.5): the trades of `candidate` against `baseline` on an input with importance (`ref`), and the lost
+ * items the placed-drop gate leaves out: non-essential solver `ROOM_FULL` items (`yieldDrops`) and, when the candidate places
+ * more essentials, the non-essential items it gave up (`essentialTrades`). A lost essential is never left out: it is listed in
+ * `essentialLost` (review finding 1; the replay compares arms, so it cannot assume the solver's own `keepsEssentials`). Items in
+ * `excluded` (the E9e drop) are none of these.
+ */
+export function tradesOf(
+  ref: LayoutInput, baseline: LayoutResult, candidate: LayoutResult, excluded: ReadonlySet<string> = new Set(),
+): { trades: string[]; yieldDrops: string[]; essentialTrades: string[]; essentialLost: string[]; counts: { baseline: number[]; candidate: number[] } } {
+  const category = categoryMap(ref);
+  const imp = importanceOf(ref);
+  const label = (id: string) => {
+    const i = imp.get(id);
+    return `${category.get(id) ?? '?'}(p${i?.priority ?? '?'}${i?.essential ? ',e' : ''})`;
+  };
+  const before = new Set(baseline.placed.map((i) => i.id)), after = new Set(candidate.placed.map((i) => i.id));
+  const lost = [...before].filter((id) => !after.has(id) && !excluded.has(id) && imp.has(id));
+  const gained = [...after].filter((id) => !before.has(id) && imp.has(id));
+  const roomFull = new Set(candidate.unplaced.filter((u) => (u.reason as string) === 'ROOM_FULL').map((u) => u.itemId));
+  const optional = (id: string) => imp.get(id)?.essential === false;
+  const yields = lost.filter((id) => roomFull.has(id) && optional(id));
+  const cb = counts(ref, baseline), cc = counts(ref, candidate);
+  const essentialTrades = cc[0]! > cb[0]! ? lost.filter((id) => !roomFull.has(id) && optional(id)) : [];
+  return {
+    trades: [...lost.map((id) => `-${label(id)}`), ...gained.map((id) => `+${label(id)}`)].sort(),
+    yieldDrops: yields.map((id) => category.get(id) ?? '?').sort(),
+    essentialTrades: essentialTrades.map((id) => category.get(id) ?? '?').sort(),
+    essentialLost: lost.filter((id) => !optional(id)).map((id) => category.get(id) ?? '?').sort(),
+    counts: { baseline: cb, candidate: cc },
+  };
+}
+
+/** The same input with its requests, relation items and product map in reverse order (as `noLoss.test.ts`). */
+export function reversedInput(input: LayoutInput): LayoutInput {
+  const copy = structuredClone(input);
+  const relations = copy.relations as { items: unknown[] };
+  return {
+    ...copy,
+    products: new Map([...copy.products].reverse()),
+    requests: [...copy.requests].reverse(),
+    relations: { ...relations, items: [...relations.items].reverse() } as LayoutInput['relations'],
+  };
+}
+
+/**
+ * A result in canonical order (review finding 11): placed, unplaced and scene items sorted by id; every other field as is,
+ * except `relationErrors` of an `INVALID_INPUT` result: their `requestIndex` / `relationIndex` are positions in the input arrays
+ * the reversal permutes, so they are mapped to the request's item id and the relation item's `item` (null stays null) and sorted
+ * (E10a2 validation, inputs b14|dining-room|2 and one more on `e9c0-*`; E10a2 review finding 2).
+ */
+export function canonicalResult(result: LayoutResult, input: Pick<LayoutInput, 'requests' | 'relations'>): string {
+  const relationItems = (input.relations as { items?: { item?: string }[] }).items ?? [];
+  const byId = <T>(list: readonly T[], id: (x: T) => string): T[] => [...list].sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
+  return JSON.stringify({
+    ...result,
+    placed: byId(result.placed, (i) => i.id),
+    unplaced: byId(result.unplaced, (u) => u.itemId),
+    scene: { ...result.scene, items: byId(result.scene.items, (i) => i.id) },
+    relationErrors: byId(result.relationErrors.map((e) => ({
+      code: e.code, itemId: e.itemId,
+      request: e.requestIndex === null ? null : input.requests[e.requestIndex]?.itemId ?? `#${e.requestIndex}`,
+      relation: e.relationIndex === null ? null : relationItems[e.relationIndex]?.item ?? `#${e.relationIndex}`,
+    })), (e) => JSON.stringify(e)),
+  });
 }
 
 /** Brief id -> essentials over the core, hard-probe and hard-suite brief files (ids are disjoint by schema: b, h, c). */
@@ -167,24 +357,43 @@ export function briefEssentials(): Map<string, readonly string[]> {
 /** Must-have instances the simulated drop removed, per cell (filled by `replayEntry`; 0 by construction). */
 const mustHaveDropped = new Map<string, number>();
 
+/** AI-07 E10a2: how `replayEntry` builds the candidate input besides the density drop. */
+export interface EntryOptions {
+  /** `fill`: rebuild importance from the brief (`briefs` required); `strip`: remove it. */
+  importance?: 'fill' | 'strip';
+  /** The brief index `fill` reads (the density index when `briefs` is given). */
+  importanceBriefs?: BriefIndex | null;
+  reversedCheck?: boolean;
+}
+
 /** One input: solve twice with the working-tree solver, compare with the capture. */
 export function replayEntry(
-  entry: CorpusEntry, essentials: readonly string[] = [], briefs: BriefIndex | null = null,
+  entry: CorpusEntry, essentials: readonly string[] = [], briefs: BriefIndex | null = null, options: EntryOptions = {},
 ): { row: ReplayRow; candidate: LayoutResult; input: LayoutInput } {
   const { capture } = entry;
   const input = deserialiseLayoutInput(capture.input);
+  const index = briefs ?? options.importanceBriefs ?? null;
+  if (options.importance === 'fill' && !index) throw new Error('layout replay: --importance needs the brief index');
+  const meta = index && (briefs || options.importance === 'fill') ? index.metaOf(capture) : undefined;
+  // AI-07 E10a2: the candidate input before the density drop (importance filled or stripped), rebuilt fresh for every solve.
+  const fill = options.importance === 'fill' ? fillImportance(capture, input, meta!) : null;
+  const base = (): LayoutInput => {
+    const fresh = deserialiseLayoutInput(capture.input);
+    if (options.importance === 'fill') return fillImportance(capture, fresh, meta!).input;
+    if (options.importance === 'strip') return stripImportance(fresh);
+    return fresh;
+  };
   // AI-07 E9e (`--density`): the candidate arm solves the input without the instances the pre-A5 drop removes.
-  const meta = briefs?.metaOf(capture);
-  const simulate = () => (meta ? simulateDensity(capture, deserialiseLayoutInput(capture.input), meta) : null);
+  const simulate = () => (briefs && meta ? simulateDensity(capture, base(), meta) : null);
   const sim = simulate();
   mustHaveDropped.set(capture.cellKey, sim?.mustHaveDropped ?? 0);
-  const candInput = sim ? sim.input : input;
+  const candInput = sim ? sim.input : base();
   // The faster of two timed solves (review L3): the first one of a process also pays for JIT warm-up.
   let started = performance.now();
   const candidate = solveLayout(candInput);
   const first = performance.now() - started;
   started = performance.now();
-  const again = solveLayout(simulate()?.input ?? deserialiseLayoutInput(capture.input));
+  const again = solveLayout(simulate()?.input ?? base());
   const ms = Math.min(first, performance.now() - started);
   const p = capture.proposal;
   const overBand = (arm: LayoutResult, armInput: LayoutInput = input): boolean | null => {
@@ -208,13 +417,34 @@ export function replayEntry(
       roomFullPlaced: [...excluded].filter((id) => baselinePlaced.has(id)).length, densityBefore: sim ? sim.drop.before : null,
     };
   };
+  // AI-07 E10a2: the importance reference (captured fields, or the reconstruction) and the new per-arm context.
+  const ref = fill ? fill.input : input;
+  const important = hasImportance(ref);
+  const category = categoryMap(input);
+  const requestedCategories = new Set(category.values());
+  const ctx: ArmContext = {
+    importanceRef: important ? ref : null, category,
+    requestedEssentials: [...new Set(essentials)].filter((e) => requestedCategories.has(e)).sort(),
+    cap: densityCapFor(meta?.roomType ?? null), estimate: sim ? sim.drop.before : null,
+  };
+  const trade = important ? tradesOf(ref, capture.result, candidate, excluded) : null;
+  const importance: RowImportance | null = fill
+    ? { source: 'reconstructed', match: fill.match, fromSlot: fill.fromSlot, moved: fill.moved, headboards: fill.headboards.length, unfilled: fill.unfilled, counts: trade?.counts ?? null }
+    : important ? { source: 'captured', match: 'captured', fromSlot: 0, moved: 0, headboards: 0, unfilled: 0, counts: trade?.counts ?? null } : null;
+  const reversedOf = () => {
+    const back = reversedInput(simulate()?.input ?? base());
+    return canonicalResult(solveLayout(back), back) === canonicalResult(candidate, candInput);
+  };
+  const reversed = options.reversedCheck ? reversedOf() : null;
   return {
     row: {
       runId: entry.runId, cellKey: capture.cellKey, briefId: capture.briefId, templateKey: capture.templateKey, repeat: capture.repeat, split: capture.split,
       identical: text === JSON.stringify(capture.result), deterministic: text === JSON.stringify(again), moved,
       ...lostOf(),
-      baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result)),
-      candidate: armStats(candInput, candidate, ms, overBand(candidate, candInput)),
+      importance, trades: trade?.trades ?? [], yieldDrops: trade?.yieldDrops ?? [], essentialTrades: trade?.essentialTrades ?? [],
+      essentialLost: trade?.essentialLost ?? [], reversed,
+      baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result), ctx),
+      candidate: armStats(candInput, candidate, ms, overBand(candidate, candInput), ctx),
     },
     candidate, input,
   };
@@ -234,15 +464,47 @@ export function solverBuild(): SolverBuild {
   return { dist, sha256: sha256(readFileSync(dist, 'utf8')), stale: newest > statSync(dist).mtimeMs };
 }
 
-/** Inputs losing `PLACED_DROP_GATE` or more placed items against the baseline arm, labelled `brief|template|repeat cell12`. */
+const cellLabel = (r: ReplayRow) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)}`;
+
+/**
+ * Inputs losing `PLACED_DROP_GATE` or more placed items against the baseline arm, labelled `brief|template|repeat cell12`.
+ * AI-07 E10a2 (4.3.5): with importance, solver `ROOM_FULL` items and items given up in a trade that placed more essentials are
+ * not counted (rows without importance carry neither, so the gate is unchanged for them).
+ */
 export function placedDrops(rows: readonly ReplayRow[]): string[] {
   // AI-07 E9e: instances the pre-A5 drop removed are reported separately (spec 6.2), not counted as solver losses.
   return rows
-    .filter((r) => r.baseline.placed - (r.roomFullPlaced ?? 0) - r.candidate.placed >= PLACED_DROP_GATE)
-    .map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)} (${r.baseline.placed} -> ${r.candidate.placed})`);
+    .filter((r) => r.baseline.placed - (r.roomFullPlaced ?? 0) - (r.yieldDrops?.length ?? 0) - (r.essentialTrades?.length ?? 0) - r.candidate.placed >= PLACED_DROP_GATE)
+    .map((r) => `${cellLabel(r)} (${r.baseline.placed} -> ${r.candidate.placed})`);
 }
 
-export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: SolverBuild = solverBuild(), density = false): ReplaySummary {
+/** AI-07 E10a2 (4.3.4): one arm's new metrics over `rows`. */
+export function splitArmMetrics(rows: readonly ReplayRow[], side: 'baseline' | 'candidate'): SplitArmMetrics {
+  const s = rows.map((r) => r[side]);
+  const ess = s.flatMap((x) => (x.essential ? [x.essential] : []));
+  const essentialRequests = ess.reduce((n, e) => n + e.requests, 0);
+  const evalEssentials = s.reduce((n, x) => n + (x.evalEssentials?.requested ?? 0), 0);
+  return {
+    essentialPlacedShare: essentialRequests ? ess.reduce((n, e) => n + e.placed, 0) / essentialRequests : null,
+    essentialRequests,
+    evalEssentialCoverage: evalEssentials ? s.reduce((n, x) => n + (x.evalEssentials?.placed ?? 0), 0) / evalEssentials : null,
+    evalEssentials,
+    roomFullSolver: s.reduce((n, x) => n + (x.roomFullSolver ?? 0), 0),
+    displaceRetry: histogram(s.flatMap((x) => (x.search.displaceRetry ? [x.search.displaceRetry] : []))),
+    yielded: histogram(s.flatMap((x) => (x.search.yielded ? [`${x.search.yielded.count}${x.search.yielded.skipped ? ' skipped' : ''}`] : []))),
+    crampedProxy: s.filter((x) => x.crampedProxy).length,
+  };
+}
+
+export interface SummaryExtras {
+  importance?: ImportanceMode;
+  briefIndex?: { manifestSha256: string; files: number } | null;
+  reversedCheck?: boolean;
+}
+
+export function summarise(
+  corpus: Corpus, rows: readonly ReplayRow[], solver: SolverBuild = solverBuild(), density = false, extras: SummaryExtras = {},
+): ReplaySummary {
   const arm = (side: 'baseline' | 'candidate') => {
     const s = rows.map((r) => r[side]);
     const ms = s.map((x) => x.solveMs);
@@ -265,6 +527,10 @@ export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: So
     });
     return [m, { baseline: base[m], candidate: cand[m], pairs: deltas.length, delta: mean(deltas) }];
   })) as ReplaySummary['metrics'];
+  const splitNames = [...new Set(rows.map((r) => r.split))].sort();
+  const splitOf = (list: readonly ReplayRow[]) => ({ inputs: list.length, baseline: splitArmMetrics(list, 'baseline'), candidate: splitArmMetrics(list, 'candidate') });
+  const imp = rows.flatMap((r) => (r.importance ? [r.importance] : []));
+  const checked = rows.filter((r) => r.reversed !== null && r.reversed !== undefined);
   return {
     inputs: rows.length, orphans: corpus.orphans, missing: corpus.missing.length,
     identical: rows.filter((r) => r.identical).length, deterministic: rows.filter((r) => r.deterministic).length,
@@ -276,11 +542,11 @@ export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: So
     placedDrops: placedDrops(rows),
     essentialDrops: rows
       .filter((r) => r.lostEssentials.length)
-      .map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)}: ${r.lostEssentials.join(', ')}`),
+      .map((r) => `${cellLabel(r)}: ${r.lostEssentials.join(', ')}`),
     itemDrops: rows.filter((r) => r.lostItems.length).length,
     density: {
       enabled: density,
-      cells: rows.filter((r) => r.roomFull?.length).map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)} (${r.densityBefore === null ? '-' : r.densityBefore.toFixed(3)}: ${r.roomFullCategories.join(', ')})`),
+      cells: rows.filter((r) => r.roomFull?.length).map((r) => `${cellLabel(r)} (${r.densityBefore === null ? '-' : r.densityBefore.toFixed(3)}: ${r.roomFullCategories.join(', ')})`),
       items: rows.reduce((n, r) => n + (r.roomFull?.length ?? 0), 0),
       placedInBaseline: rows.reduce((n, r) => n + (r.roomFullPlaced ?? 0), 0),
       orphanGuests: rows.reduce((n, r) => n + (r.orphanGuests?.length ?? 0), 0),
@@ -289,6 +555,33 @@ export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: So
       mustHave: 0,
       match: {},
     },
+    briefIndex: extras.briefIndex ?? null,
+    importance: {
+      mode: extras.importance ?? (imp.some((i) => i.source === 'captured') ? 'captured' : 'none'),
+      coverage: {
+        exact: imp.filter((i) => i.match === 'exact').length, ambiguous: imp.filter((i) => i.match === 'ambiguous').length,
+        none: imp.filter((i) => i.match === 'none').length, captured: imp.filter((i) => i.match === 'captured').length,
+        without: rows.length - imp.length,
+      },
+      requests: {
+        fromSlot: imp.reduce((n, i) => n + i.fromSlot, 0), moved: imp.reduce((n, i) => n + i.moved, 0),
+        headboards: imp.reduce((n, i) => n + i.headboards, 0), unfilled: imp.reduce((n, i) => n + i.unfilled, 0),
+      },
+      headboardInputs: rows.filter((r) => r.importance?.headboards).map(cellLabel),
+    },
+    splits: Object.fromEntries([...splitNames.map((s) => [s, splitOf(rows.filter((r) => r.split === s))] as const), ['all', splitOf(rows)] as const]),
+    crampedProxy: REGISTERED_CRAMPED_PROXY.name,
+    trades: rows.filter((r) => r.trades?.length).map((r) => `${cellLabel(r)}: ${r.trades!.join(' ')}`),
+    tradeCategories: {
+      lost: histogram(rows.flatMap((r) => (r.trades ?? []).filter((t) => t.startsWith('-')).map((t) => t.slice(1).replace(/\(.*$/, '')))),
+      gained: histogram(rows.flatMap((r) => (r.trades ?? []).filter((t) => t.startsWith('+')).map((t) => t.slice(1).replace(/\(.*$/, '')))),
+    },
+    yieldDrops: rows.filter((r) => r.yieldDrops?.length).map((r) => `${cellLabel(r)}: ${r.yieldDrops!.join(', ')}`),
+    essentialTrades: rows.filter((r) => r.essentialTrades?.length).map((r) => `${cellLabel(r)}: ${r.essentialTrades!.join(', ')}`),
+    essentialLost: rows.filter((r) => r.essentialLost?.length).map((r) => `${cellLabel(r)}: ${r.essentialLost!.join(', ')}`),
+    reversed: extras.reversedCheck || checked.length
+      ? { checked: checked.length, identical: checked.filter((r) => r.reversed).length, differing: checked.filter((r) => !r.reversed).map(cellLabel) }
+      : null,
     metrics, arms: { baseline: arm('baseline'), candidate: arm('candidate') }, rows: [...rows],
   };
 }
@@ -301,6 +594,7 @@ const table = (head: string[], rows: (string | number)[][]): string =>
 export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]): string {
   const out: string[] = [`# AI-07 layout replay over ${runIds.join(', ')}`, ''];
   out.push(`solver dist ${s.solver.dist} sha256 ${s.solver.sha256.slice(0, 16)}${s.solver.stale ? ' WARNING: src/layout is newer than dist, rebuild scene-engine' : ''}`);
+  if (s.briefIndex) out.push(`frozen brief index: ${s.briefIndex.files} files, list sha256 ${s.briefIndex.manifestSha256}`);
   out.push(`inputs ${s.inputs}, orphans ignored ${s.orphans}, missing captures ${s.missing}`);
   out.push(`unshippable arms (validator not ok, unreachable opening or over the band): baseline ${s.unshippable.baseline}, candidate ${s.unshippable.candidate}, regressed ${s.unshippable.regressed.length}${s.unshippable.regressed.length ? ` (${s.unshippable.regressed.map((k) => k.slice(0, 12)).join(', ')}; left out of --render)` : ''}`);
   out.push(`inputs losing >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.length}${s.placedDrops.length ? ` (${s.placedDrops.join('; ')})` : ''}`);
@@ -311,7 +605,25 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
     out.push(`E9e density drop (simulated before A5): ${d.cells.length} inputs, ${d.items} instances (${d.placedInBaseline} placed by the baseline, surface guests removed with a host ${d.orphanGuests}), must-have dropped ${d.mustHave} (0 by construction); categories ${hist(d.categories)}; essentials lost by the drop: ${d.essentials.length}${d.essentials.length ? ` (${d.essentials.join('; ')})` : ''}; brief match ${hist(d.match)}`);
     if (d.cells.length) out.push(`E9e inputs: ${d.cells.join('; ')}`);
   }
-  out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`, '');
+  out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`);
+  if (s.reversed) out.push(`reversed input canonical-identical ${s.reversed.identical}/${s.reversed.checked}${s.reversed.differing.length ? ` (differ: ${s.reversed.differing.join('; ')})` : ''}`);
+  out.push('');
+  const im = s.importance;
+  if (im.mode !== 'none' || im.coverage.captured > 0) {
+    out.push(`## Importance (AI-07 E10a2): mode ${im.mode}`, '');
+    out.push(`coverage: inputs exact ${im.coverage.exact} / ambiguous ${im.coverage.ambiguous} / none ${im.coverage.none}${im.coverage.captured ? ` / captured ${im.coverage.captured}` : ''}${im.coverage.without ? ` / without importance ${im.coverage.without}` : ''}; requests from slot ${im.requests.fromSlot}, moved ${im.requests.moved}, headboards 0/false ${im.requests.headboards}, unfilled ${im.requests.unfilled}`);
+    out.push(`inputs with a headboard beside a bed (0/false): ${im.headboardInputs.length}${im.headboardInputs.length ? ` (${im.headboardInputs.join('; ')})` : ''}`);
+    out.push(`placed-drop accounting: yield drops ${s.yieldDrops.length}${s.yieldDrops.length ? ` (${s.yieldDrops.join('; ')})` : ''}; essential trades ${s.essentialTrades.length}${s.essentialTrades.length ? ` (${s.essentialTrades.join('; ')})` : ''}; essentials lost ${s.essentialLost.length}${s.essentialLost.length ? ` (${s.essentialLost.join('; ')})` : ''}`);
+    out.push(`inputs with trades: ${s.trades.length}; lost ${hist(s.tradeCategories.lost)}; gained ${hist(s.tradeCategories.gained)}`, '');
+  }
+  out.push(`## E10 metrics per split (registered CRAMPED proxy: ${s.crampedProxy})`, '');
+  const share = (v: number | null, n: number) => (v === null ? '-' : `${f(v)} (${n})`);
+  out.push(table(['split', 'inputs', 'arm', 'essentialPlacedShare (n)', 'evalEssentialCoverage (n)', 'solver ROOM_FULL', 'displaceRetry', 'yielded', 'CRAMPED proxy'],
+    Object.entries(s.splits).flatMap(([split, x]) => (['baseline', 'candidate'] as const).map((a) => [
+      split, x.inputs, a, share(x[a].essentialPlacedShare, x[a].essentialRequests), share(x[a].evalEssentialCoverage, x[a].evalEssentials),
+      x[a].roomFullSolver, hist(x[a].displaceRetry), hist(x[a].yielded), x[a].crampedProxy,
+    ]))), '');
+  if (s.trades.length) out.push('### Trades by input', '', ...s.trades.map((t) => `- ${t}`), '');
   out.push('## Metrics (baseline = captured solve, candidate = working tree)', '');
   out.push(table(['metric', 'n base', 'baseline', 'n cand', 'candidate', 'pairs', 'paired delta'], LAYOUT_METRICS.map((m) => {
     const x = s.metrics[m];
@@ -344,7 +656,7 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push('Baseline solve times were measured inside the capture run\'s pipeline, candidate times here (the faster of two solves): for',
     'the 1.5x gate, take baseline times from a replay at the capture commit on the same machine.', '');
   const valid = (a: ArmStats) => `${a.status}${a.ok ? '' : ' !ok'}${a.unreachable ? ` unreach ${a.unreachable}` : ''}${a.overBand ? ' overBand' : ''}`;
-  const diff = s.rows.filter((r) => !r.identical || !r.deterministic || r.moved > 0 || !r.baseline.shippable || !r.candidate.shippable);
+  const diff = s.rows.filter((r) => !r.identical || !r.deterministic || r.moved > 0 || !r.baseline.shippable || !r.candidate.shippable || r.reversed === false);
   out.push(`## Inputs that differ (${diff.length})`, '');
   if (diff.length) {
     out.push(table(['cell', 'brief', 'room', 'split', 'identical', 'deterministic', 'validity b / c', 'placed b/c', 'unplaced baseline', 'unplaced candidate', 'curtains b / c', 'moved', 'lost items', 'cost b/c'], diff.map((r) => [
@@ -369,12 +681,10 @@ export function writeReplayJudge(
     const p = entry.capture.proposal;
     // A pair with an arm the pipeline would reject never reaches the judge (review M5); the report lists such cells.
     if (!p || entry.cell.outcome !== 'OK' || !row.baseline.shippable || !row.candidate.shippable) return [];
-    const names = renderNamesOf(p);
     const pairId = `${entry.capture.briefId}|${entry.capture.templateKey}|${entry.capture.repeat}`;
-    const text = (arm: LayoutResult) => renderProposalText(rebuildCore(p, input, entry.capture.result, arm), input.room, names);
     return [
-      { run: 'baseline' as const, cellKey: entry.capture.cellKey, pairId, text: text(entry.capture.result) },
-      { run: 'candidate' as const, cellKey: entry.capture.cellKey, pairId, text: text(candidate) },
+      { run: 'baseline' as const, cellKey: entry.capture.cellKey, pairId, text: armRender(entry, input, entry.capture.result) },
+      { run: 'candidate' as const, cellKey: entry.capture.cellKey, pairId, text: armRender(entry, input, candidate) },
     ];
   });
   const { files, key } = buildJudgeBatches(renders, seedOf(`layout-replay:${seedText}`));
@@ -390,10 +700,26 @@ export function writeReplayJudge(
   return renders.length;
 }
 
+/** The judge render of one arm of a captured input (as `writeReplayJudge` writes it); the cell must carry a proposal. */
+export function armRender(entry: CorpusEntry, input: LayoutInput, arm: LayoutResult): string {
+  const p = entry.capture.proposal!;
+  return renderProposalText(rebuildCore(p, input, entry.capture.result, arm), input.room, renderNamesOf(p));
+}
+
 export interface ReplayOptions {
   split?: string; out?: string; render?: boolean;
   /** AI-07 E9e: apply the simulated pre-A5 density drop to the candidate arm (`density-sim.ts`). */
   density?: boolean;
+  /** AI-07 E10a2: rebuild importance from the brief on a `none` corpus (4.3.2). */
+  importance?: boolean;
+  /** AI-07 E10a2: remove importance from the candidate input. */
+  stripImportance?: boolean;
+  /** AI-07 E10a2: canonical comparison with the reversed input (4.3.3). */
+  reversedCheck?: boolean;
+  /** The frozen brief index manifest (default: the committed `brief-index.manifest.json`). */
+  briefManifest?: string;
+  /** A ready brief index (tests); replaces the frozen one. */
+  briefIndex?: { index: BriefIndex; manifestSha256: string; files: number };
   /** Brief id -> essentials (default: the eval brief files). */
   essentials?: ReadonlyMap<string, readonly string[]>;
 }
@@ -407,17 +733,33 @@ export function gateFailures(s: ReplaySummary, options: { identical: boolean }):
   if (s.unshippable.regressed.length > 0) out.push(`${s.unshippable.regressed.length} candidate arms the pipeline would reject`);
   if (s.placedDrops.length > 0) out.push(`${s.placedDrops.length} inputs lose >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.join('; ')}`);
   if (options.identical && s.identical !== s.inputs) out.push(`${s.inputs - s.identical} inputs not reproduced byte for byte`);
+  if (s.essentialLost?.length) out.push(`${s.essentialLost.length} inputs lose an essential item against the baseline: ${s.essentialLost.join('; ')}`);
+  if (s.reversed && s.reversed.identical !== s.reversed.checked) out.push(`${s.reversed.checked - s.reversed.identical} inputs differ on the reversed input`);
   if (s.solver.stale) out.push('scene-engine dist is older than src/layout');
   return out;
 }
 
 export function replayRuns(runIds: readonly string[], options: ReplayOptions = {}, env: NodeJS.ProcessEnv = process.env): ReplaySummary {
+  if (options.importance && options.stripImportance) throw new Error('layout replay: --importance and --strip-importance exclude each other');
   const corpus = loadCorpus(runIds.map((runId) => ({ runId, dir: runDir(runId, env) })));
+  // Spec 4.3.2: a corpus captured with importance already carries the pipeline's own fields; never overwrite them.
+  if (options.importance && corpus.manifests.some((m) => m.importance === 'captured')) {
+    throw new Error('layout replay: --importance is refused on a corpus captured with importance (use --strip-importance for the E9 arm)');
+  }
   const entries = corpus.entries.filter((e) => !options.split || e.capture.split === options.split);
   const essentials = options.essentials ?? briefEssentials();
-  const briefs = options.density ? new BriefIndex() : null;
-  const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? [], briefs) }));
-  const summary = summarise(corpus, solved.map((s) => s.row), solverBuild(), !!options.density);
+  const frozen = options.density || options.importance ? options.briefIndex ?? frozenBriefIndex(env, options.briefManifest) : null;
+  const briefs = options.density ? frozen!.index : null;
+  const entryOptions: EntryOptions = {
+    ...(options.importance ? { importance: 'fill' as const } : options.stripImportance ? { importance: 'strip' as const } : {}),
+    importanceBriefs: frozen?.index ?? null, reversedCheck: !!options.reversedCheck,
+  };
+  const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? [], briefs, entryOptions) }));
+  const mode: ImportanceMode = options.importance ? 'reconstructed' : options.stripImportance ? 'stripped'
+    : corpus.manifests.some((m) => m.importance === 'captured') ? 'captured' : 'none';
+  const summary = summarise(corpus, solved.map((s) => s.row), solverBuild(), !!options.density, {
+    importance: mode, briefIndex: frozen ? { manifestSha256: frozen.manifestSha256, files: frozen.files } : null, reversedCheck: !!options.reversedCheck,
+  });
   if (briefs) {
     summary.density.match = histogram(entries.map((e) => briefs.metaOf(e.capture).match));
     // True by construction (`keep` includes must-have); a check of the simulation, not evidence about the cap.
@@ -436,14 +778,19 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   const args = process.argv.slice(2);
   const flag = (name: string) => args.includes(name);
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-  const valued = new Set(['--split', '--out']);
+  const valued = new Set(['--split', '--out', '--brief-manifest']);
   const runIds = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? ''));
   const out = value('--out');
-  if (runIds.length === 0 || (flag('--render') && !out)) {
-    process.stderr.write('usage: layout-replay <runId> [<runId> ...] [--split <split>] [--out <dir>] [--render] [--density] [--gate | --expect-identical]\n');
+  const manifest = value('--brief-manifest');
+  if (runIds.length === 0 || (flag('--render') && !out) || (flag('--importance') && flag('--strip-importance'))) {
+    process.stderr.write('usage: layout-replay <runId> [<runId> ...] [--split <split>] [--out <dir>] [--render] [--density] [--importance | --strip-importance] [--reversed-check] [--brief-manifest <file>] [--gate | --expect-identical]\n');
     process.exit(1);
   }
-  const summary = replayRuns(runIds, { split: value('--split'), out: out ? resolve(out) : undefined, render: flag('--render'), density: flag('--density') });
+  const summary = replayRuns(runIds, {
+    split: value('--split'), out: out ? resolve(out) : undefined, render: flag('--render'), density: flag('--density'),
+    importance: flag('--importance'), stripImportance: flag('--strip-importance'), reversedCheck: flag('--reversed-check'),
+    ...(manifest ? { briefManifest: resolve(manifest) } : {}),
+  });
   process.stdout.write(renderReplayReport(summary, runIds));
   if (flag('--gate') || flag('--expect-identical')) {
     const failures = gateFailures(summary, { identical: flag('--expect-identical') });
