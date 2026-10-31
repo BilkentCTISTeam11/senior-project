@@ -160,7 +160,7 @@ describe('E9d use zones (benchmark-style budget, review R2)', () => {
       );
       const { result, ms } = timed(input);
       console.info(
-        `[perf] E9d ${slug} 64 / ${width}x${depth}: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}, second solve ${result.search.preferenceResolve?.kept ?? '-'}`,
+        `[perf] E9d ${slug} 64 / ${width}x${depth}: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}, second solve ${result.search.preferenceResolve?.kept ?? '-'}, no-loss retry ${result.search.noLossRetry?.kept ?? '-'}`,
       );
       expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost + 10_000);
       expect(result.search.total).toBeLessThanOrEqual(LAYOUT_LIMITS.total + 64);

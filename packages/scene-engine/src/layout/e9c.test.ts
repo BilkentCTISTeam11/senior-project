@@ -547,9 +547,11 @@ describe('E9c.4: transaction fallback', () => {
       [{ item: 'sofa', against: { wallIndex: 2 } }, ...bare('coffee')],
     );
     const result = solveTwice(input);
-    // One transaction per solve; E9d solves a PARTIAL input once more without its keys and sums both (review finding 4).
+    // One transaction per solve; E9d solves a PARTIAL input once more without its keys and sums both (review finding 4), and
+    // the no-loss retry solves it a third time with the coffee table first (it still fits nowhere: the first result is kept).
     expect(result.search.preferenceResolve).toBeDefined();
-    expect(result.search.transactions).toBe(2);
+    expect(result.search.noLossRetry).toEqual({ kept: 'first', promoted: 1 });
+    expect(result.search.transactions).toBe(3);
     expect(at(result, 'sofa')).toBeDefined();
     expect(result.unplaced.map((u) => u.itemId)).toEqual(['coffee']);
     expect(result.unplaced[0]!.reason).not.toMatch(/^DEPENDENCY/);

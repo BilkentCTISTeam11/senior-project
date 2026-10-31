@@ -256,3 +256,90 @@ Cells losing items against E9c: 0; gaining 3.
   the reported `search` is the sum.
 - `yatak-basligi` beside a bed counts as an intrusion into the bed's side zone (decision 6 is still open).
 - Reviews still due (spec section 8): code and performance review of E9d; the 6.4 judge comparison is pre-registered after E9d.
+
+## No-loss retry (judge follow-up, after `AI-07-E9-judge.md`)
+
+Queued fix from the blind judge: c31|1 (`c31-misafir-ofis-karma`, repeat 1, cell `ad801e069e51`) lost desk, bookcase and lamp
+under E9b/E9c (E8 6 placed, E9d 4). Haiku named the west wall (3.2 m) for the 2.29 m wardrobe, the desk and the bookcase; E9d
+put the wardrobe flat on it first (largest footprint goes first) and the other two found no admissible pose. $0 replay, no
+Haiku, no paid call. Solver dist sha256 `a99796d2ea7db5df` (the measurement build `e456866fafad755e` differed only in
+formatting; both replays reproduce byte for byte apart from timings) (E9d rev 2: `74ab3f484ada1076`, rebuilt from `0dcfdb5b` for the
+paired timings and the pinned guard below; identical sha).
+
+What changed (`solve.ts`, `solveLayoutWith`; `validateScene`, `CHAIR_CATEGORIES`, the editor and every relation, pose rule and
+score key are unchanged):
+- **Retry with the failed items first.** When the kept solve (preference or plain) is PARTIAL with an item unplaced for lack of
+  an admissible pose (`NO_FIT`, `WALKWAY_BLOCKED`, `BLOCKED`, `NO_WALL`; not `SEARCH_LIMIT`, not `DEPENDENCY_UNPLACED`, whose
+  target is promoted itself), the input is solved once more with those items' roots at the front of the solve order (same
+  footprint order among them), with the keys of the kept solve. This is the judge's "item placed after the failed slots",
+  general rather than wardrobe-specific: the large item that took the room is now solved after them.
+- **Promoted dependents go with their target.** A promoted item that depends on a placed one (an armchair `beside` a sofa)
+  cannot go first. Its target is solved in an E9c transaction with it (25% of the remaining budget, as in E9c.4), where a member
+  left out weighs as one broken model field (`EXPLICIT_VIOLATION_WEIGHT`), so the target may take the side-on pose on its named
+  wall that E9b.1 already allows as a fallback; the search looks at up to 4x the poses while every pose sheds a member (like a
+  zone-bound member in E9c). Order edges of such a member are ignored (order only).
+- **Keep rule.** The retry is kept only when it places more items and leaves no item of a model point relation more than 0.3 m
+  further from its point than the first result (the R1 pinned guard). `LayoutInput` carries no slot priority or must-have flag,
+  so the count decides; a tie keeps the first result. Tried and dropped on the replay: a footprint-area tie-break (it kept 6
+  equal-count trades with lower cohesion), and the retry without the pinned guard (+71 items instead of +56, but 16 pinned items
+  ended 0.4-3.0 m off their point, nightstands away from their bed: explicit relations must win).
+- **One budget.** The retry gets what the solves before it left of `LAYOUT_LIMITS` and does not run when nothing is left (the two
+  64-item zoned crowds of `performance.test.ts` exhaust it: no retry, cost 3,000,238 / 3,000,912 as before). `search` sums all
+  solves; `search.noLossRetry: { kept: 'retry' | 'first', promoted }` says what happened. Deterministic and input-order
+  independent (unit tests reverse requests, relation items and the product map).
+- **Replay gate line** (`layout-replay.ts`): any input whose candidate places 2 or more items fewer than the baseline arm is
+  listed in the report (`brief|template|repeat cell (b -> c)`) and fails `--gate` (`PLACED_DROP_GATE`, `placedDrops`, unit
+  test in `eval-layout.spec.ts`). Against E8 it would have failed E9d on 6 `e9c0-*` inputs: c31|1 (6 -> 4), b09 home-office|2
+  (5 -> 3), b14 home-office|1 (5 -> 2), b14 home-office|2, b14 bedroom-small|1 and |2 (4 -> 2 each). All six now place as many
+  as E8.
+
+Gate commands (`--gate`, exit 0 on both; `e9c0-*` run twice, `replay.json` identical apart from timings):
+`layout-replay.ts e9c0-ta e9c0-tb e9c0-v e9c0-hs --gate` and `layout-replay.ts e9d-ta e9d-tb e9d-v e9d-hs --gate`.
+
+### E9d -> no-loss retry
+
+`e9c0-*` (497 inputs, E8 capture as baseline; E9d column from the rev 2 replay). `e9d-*` (495 inputs, fresh Haiku draws
+captured with the E9d solver: 429/495 candidates byte-identical to their capture, the other 66 are the inputs the retry ran on).
+
+| metric | E8 (`e9c0`) | E9d (`e9c0`) | retry (`e9c0`) | E9d (`e9d` capture) | retry (`e9d`) |
+| --- | --- | --- | --- | --- | --- |
+| placed, all | 2992 | 2996 | **3052** | 2978 | **3031** |
+| placed, hard suite | 659 | 665 | 672 | 655 | 659 |
+| inputs losing items against E8 (>= 2 items) | - | 14 (6) | 7 (**0**) | - | - |
+| inputs losing items against E9d | - | - | 0 | - | 0 |
+| inputs gaining items against E9d | - | - | 23 | - | 22 |
+| NO_FIT / WALKWAY_BLOCKED / DEPENDENCY_UNPLACED | 47 / 63 / 52 | 30 / 71 / 57 | 27 / 55 / 20 | 30 / 64 / 60 | 29 / 51 / 21 |
+| curtain NO_FIT | 28 | 13 | 8 | 16 | 11 |
+| groupCohesion, core / hard / all | 0.503 / 0.321 / 0.470 | 0.758 / 0.575 / 0.725 | 0.746 / 0.563 / 0.713 | 0.750 / 0.532 / 0.713 | 0.736 / 0.532 / 0.701 |
+| floatingRatio, all | 0.047 | 0.028 | 0.028 | 0.035 | 0.035 |
+| useZoneIntrusions, all (pairs) | 0.209 (104) | 0.169 (84) | 0.169 (84) | 0.147 (73) | 0.154 (76) |
+| walkwayWidthM, all; inputs at 0.8 m or wider | 0.812; 338 | 0.833; 381 | 0.835; 386 | 0.826; 369 | 0.824; 363 |
+| orientationErrorsNamed, all | 0.527 | 0.165 | 0.185 | 0.182 | 0.196 |
+| pinned guard: point-relation items > 0.3 m further than in E9d | - | - | 0 of 1683 | - | 0 of 1711 |
+| solve ms p50 / p95 / max (paired, same machine, faster of 2) | 39 / 155 / 470 (capture) | 13 / 67 / 228 | 12 / 82 / 292 | 13 / 65 / 248 | 13 / 86 / 241 |
+| search cost mean / max | 4483 / 94960 | 4876 / 85460 | 5533 / 85460 | 5047 / 138573 | 5670 / 138573 |
+| retry run / kept | - | - | 66 / 23 | - | 66 / 22 |
+| unshippable baseline / candidate, regressed | 2 / 2, 0 | | 2 / 2, 0 | 2 / 2, 0 | 2 / 2, 0 |
+
+- **c31|1 recovers**: 6 placed (sofa, desk, desk chair, bookcase, lamp on the desk, curtain); the wardrobe is now the one
+  `WALKWAY_BLOCKED`. Desk and bookcase stand on their named west wall. c31|2 gains one item (6 -> 7), c31|3 is unchanged.
+- Every metric change comes from the 23 / 22 inputs where the retry was kept: on every other input the result is identical to
+  E9d (quality byte-equal on `e9c0`, result byte-identical to the capture on `e9d`). The cohesion dip (all -1.7% on `e9c0`,
+  -1.7% on `e9d`; hard -2.1% / 0%) and the named-orientation rise are the price of the extra items: they are mostly side-on
+  anchors on their named wall in 3.1-3.4 m rooms (E9b.1's own fallback), and an added item that joins a group it cannot fully
+  complete. The `e9d` intrusions (+3 pairs) and 0.8 m walkways (-6 inputs) are the same 22 inputs carrying more furniture.
+  All within the S2 5%.
+- Remaining single-item losses against E8 (7, all present in E9d too): b14 dining-room|1, b24 bedroom-small|1, b14
+  home-office|3, b16 dining-room|2, b21 dining-room|1, b10 home-office|1 and |2. In six of them (all but b10 home-office|1) a
+  retry that placed the item was rejected by the pinned guard (it pushed a `beside` nightstand or dining chair off its point).
+- Solve time: p95 +15-21 ms against E9d on the same machine, still well under E8's 155 ms; max < 0.3 s.
+
+### Tests
+
+- scene-engine: 46 files, 830 tests. New `noLoss.test.ts` (5 tests): c31|1 fixture (`__fixtures__/e9-nl-c31.json`) places desk,
+  bookcase and lamp on the named wall, retry kept, input-order independent; the dependent transaction (`e9-nl-b09.json`, corpus
+  cell a90bfb8163b8, COMPLETE as in E8); the pinned guard (`e9-nl-b10.json`, corpus cell 32125a68e97f: the retry that would push a
+  nightstand 2.8 m off its bed is not kept); no retry on a COMPLETE input; a tie keeps the first result. The E9c release test now
+  expects 3 transactions (the retry is a third solve) and `noLossRetry: { kept: 'first' }`. Typecheck and eslint clean.
+- API: 101 files, 1292 tests (new gate-line test), typecheck clean, `nest build` ok. Web AI tests: 9 files, 161 tests pass (no
+  web change).

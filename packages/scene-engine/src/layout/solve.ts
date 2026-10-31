@@ -38,6 +38,7 @@ import {
 import {
   backToSomeWall,
   candidateScore,
+  EXPLICIT_VIOLATION_WEIGHT,
   compareScores,
   facingAngle,
   lexical,
@@ -218,15 +219,38 @@ const SEARCH_REASONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Unplaced reasons the no-loss retry promotes: the search found no admissible pose for the item. `SEARCH_LIMIT` (the budget) and
+ * `DEPENDENCY_UNPLACED` (the item follows its failed target, which is promoted itself) are not promoted.
+ */
+const PROMOTED_REASONS: ReadonlySet<string> = new Set([
+  'NO_FIT',
+  'WALKWAY_BLOCKED',
+  'BLOCKED',
+  'NO_WALL',
+]);
+
+/**
  * `solveLayout` with explicit E9d switches (tests and the replay; not part of the package API). The use-zone `intrusion` and the
  * comfort keys are preferences that never cost an item: when the solve with them leaves an item unplaced for a search reason
  * and they ranked at least one candidate, the same input is solved once more without them (a hard comfort gate stays), and the
  * preference solve is kept only when it places more items, or as many and every item the plain solve places, and leaves no item
  * of a model point relation more than 0.3 m further from its point than the plain solve does.
  *
- * Both solves share one `LAYOUT_LIMITS` budget (review R2): the preference solve may use all of it while the E9d keys have
+ * AI-07 E9 no-loss retry (judge finding c31|1): when the kept solve still leaves an item unplaced because the search found no
+ * admissible pose for it (`PROMOTED_REASONS`), the same input is solved once more with those items moved to the front of the
+ * solve order, so the larger items solved before them (a wardrobe flat against the wall the desk and bookcase were named on) no
+ * longer take their room first. A promoted item that depends on a placed one (an armchair `beside` a sofa) cannot go first; its
+ * target is solved in an E9c transaction with it, where a member left out weighs as one broken model field, so the target may
+ * fall back to a side-on pose on its named wall (E9b.1 allows that fallback) to keep it. Every relation and score key stays.
+ * The retry is kept only when it places more items and leaves no item of a model point relation more than `pinnedDriftM`
+ * further from its point than the first result (review R1), so explicit model relations still win. The layout input carries no
+ * slot priority or must-have flag, so the count decides; a tie keeps the first result (a footprint-area tie-break was tried on
+ * the replay and only traded items at equal count, with lower cohesion).
+ *
+ * All solves share one `LAYOUT_LIMITS` budget (review R2): the preference solve may use all of it while the E9d keys have
  * ranked nothing (it is then exactly the plain solve, and no second solve runs), but at most half once they have; the plain
- * solve gets what is left. The returned `search` sums both solves and says which one was kept (`preferenceResolve`).
+ * solve gets what is left, and the retry what the solves before it left (it does not run when nothing is left). The returned
+ * `search` sums every solve and says which one was kept (`preferenceResolve`, `noLossRetry`).
  */
 export function solveLayoutWith(
   input: LayoutInput,
@@ -234,58 +258,114 @@ export function solveLayoutWith(
   comfort: ComfortOptions,
 ): LayoutResult {
   const full = { cost: LAYOUT_LIMITS.cost, total: LAYOUT_LIMITS.total };
-  const preferred = solveCore(
-    input,
-    { intrusion: true, comfort: true, zones, comfortOptions: comfort },
-    { ...full, ranked: { cost: full.cost / 2, total: full.total / 2 } },
+  const { result, keys } = preferenceSolve(input, zones, comfort, full);
+  const promote = new Set(
+    result.unplaced.filter((u) => PROMOTED_REASONS.has(u.reason)).map((u) => u.itemId),
   );
-  const first = preferred.result;
-  if (!preferred.softRanked || !first.unplaced.some((u) => SEARCH_REASONS.has(u.reason)))
-    return first;
-  const plain = solveCore(
-    input,
-    { intrusion: false, comfort: false, zones, comfortOptions: comfort },
-    {
-      cost: Math.max(0, full.cost - first.search.cost),
-      total: Math.max(0, full.total - first.search.total),
-    },
-  ).result;
-  const ids = new Set(first.placed.map((i) => i.id));
-  // Review R1: nor may it move an item pinned by a model point relation more than `pinnedDriftM` further from its point.
-  const parsed = LayoutRelationsSchema.safeParse(input.relations);
-  const drifted =
-    parsed.success &&
-    parsed.data.items.some((r) => {
-      const a = first.placed.find((i) => i.id === r.item),
-        b = plain.placed.find((i) => i.id === r.item);
-      if (!a || !b) return false;
-      const da = pointRelationDistance(input, first.scene, a, r, parsed.data),
-        db = pointRelationDistance(input, plain.scene, b, r, parsed.data);
-      return da !== undefined && db !== undefined && da > db + USE_ZONE_LIMITS.pinnedDriftM;
-    });
-  const keep =
-    !drifted &&
-    (first.placed.length > plain.placed.length ||
-      (first.placed.length === plain.placed.length && plain.placed.every((i) => ids.has(i.id))));
-  const winner = keep ? first : plain;
-  const transactions = (first.search.transactions ?? 0) + (plain.search.transactions ?? 0);
+  const left = {
+    cost: full.cost - result.search.cost,
+    total: full.total - result.search.total,
+  };
+  if (result.status !== 'PARTIAL' || !promote.size || left.cost <= 0 || left.total <= 0)
+    return result;
+  const retry = solveCore(input, keys, left, promote).result;
+  const kept = retry.placed.length > result.placed.length && !pinnedDrift(input, retry, result);
+  const winner = kept ? retry : result;
   return {
     ...winner,
     search: {
-      cost: first.search.cost + plain.search.cost,
-      total: first.search.total + plain.search.total,
-      ...(transactions
-        ? {
-            transactions,
-            transactionCost:
-              (first.search.transactionCost ?? 0) + (plain.search.transactionCost ?? 0),
-          }
+      ...winner.search,
+      ...sumSearch(result.search, retry.search),
+      ...(result.search.preferenceResolve
+        ? { preferenceResolve: result.search.preferenceResolve }
         : {}),
-      preferenceResolve: {
-        kept: keep ? 'preference' : 'plain',
-        preferenceUnplaced: first.unplaced.length,
+      noLossRetry: { kept: kept ? 'retry' : 'first', promoted: promote.size },
+    },
+  };
+}
+
+/** `cost`, `total` and the transaction fields of two solves, summed (the transaction fields only when a transaction ran). */
+function sumSearch(
+  a: LayoutResult['search'],
+  b: LayoutResult['search'],
+): Pick<LayoutResult['search'], 'cost' | 'total' | 'transactions' | 'transactionCost'> {
+  const transactions = (a.transactions ?? 0) + (b.transactions ?? 0);
+  return {
+    cost: a.cost + b.cost,
+    total: a.total + b.total,
+    ...(transactions
+      ? { transactions, transactionCost: (a.transactionCost ?? 0) + (b.transactionCost ?? 0) }
+      : {}),
+  };
+}
+
+/**
+ * Whether `candidate` leaves an item of a model point relation (placed in both results) more than `pinnedDriftM` further from
+ * its point than `reference` does (review R1).
+ */
+function pinnedDrift(
+  input: LayoutInput,
+  candidate: LayoutResult,
+  reference: LayoutResult,
+): boolean {
+  const parsed = LayoutRelationsSchema.safeParse(input.relations);
+  return (
+    parsed.success &&
+    parsed.data.items.some((r) => {
+      const a = candidate.placed.find((i) => i.id === r.item),
+        b = reference.placed.find((i) => i.id === r.item);
+      if (!a || !b) return false;
+      const da = pointRelationDistance(input, candidate.scene, a, r, parsed.data),
+        db = pointRelationDistance(input, reference.scene, b, r, parsed.data);
+      return da !== undefined && db !== undefined && da > db + USE_ZONE_LIMITS.pinnedDriftM;
+    })
+  );
+}
+
+/** The E9d preference solve and, when the E9d keys ranked something and an item is unplaced, the plain solve (see above). */
+function preferenceSolve(
+  input: LayoutInput,
+  zones: UseZoneOptions,
+  comfort: ComfortOptions,
+  full: { cost: number; total: number },
+): { result: LayoutResult; keys: SoftKeys } {
+  const preferenceKeys: SoftKeys = {
+    intrusion: true,
+    comfort: true,
+    zones,
+    comfortOptions: comfort,
+  };
+  const plainKeys: SoftKeys = { intrusion: false, comfort: false, zones, comfortOptions: comfort };
+  const preferred = solveCore(input, preferenceKeys, {
+    ...full,
+    ranked: { cost: full.cost / 2, total: full.total / 2 },
+  });
+  const first = preferred.result;
+  if (!preferred.softRanked || !first.unplaced.some((u) => SEARCH_REASONS.has(u.reason)))
+    return { result: first, keys: preferenceKeys };
+  const plain = solveCore(input, plainKeys, {
+    cost: Math.max(0, full.cost - first.search.cost),
+    total: Math.max(0, full.total - first.search.total),
+  }).result;
+  const ids = new Set(first.placed.map((i) => i.id));
+  // Review R1: nor may it move an item pinned by a model point relation more than `pinnedDriftM` further from its point.
+  const keep =
+    !pinnedDrift(input, first, plain) &&
+    (first.placed.length > plain.placed.length ||
+      (first.placed.length === plain.placed.length && plain.placed.every((i) => ids.has(i.id))));
+  const winner = keep ? first : plain;
+  return {
+    result: {
+      ...winner,
+      search: {
+        ...sumSearch(first.search, plain.search),
+        preferenceResolve: {
+          kept: keep ? 'preference' : 'plain',
+          preferenceUnplaced: first.unplaced.length,
+        },
       },
     },
+    keys: keep ? preferenceKeys : plainKeys,
   };
 }
 
@@ -305,14 +385,18 @@ interface SolveBudget {
   ranked?: { cost: number; total: number };
 }
 
-/** One greedy solve; `softRanked`: an E9d key was non-zero for some scored candidate (else a solve without them is identical). */
+/**
+ * One greedy solve; `softRanked`: an E9d key was non-zero for some scored candidate (else a solve without them is identical).
+ * `promote`: request ids whose roots go first in the solve order (the no-loss retry), else the usual footprint order among them.
+ */
 function solveCore(
   input: LayoutInput,
   keys: SoftKeys,
   budget: SolveBudget,
+  promote: ReadonlySet<string> = new Set(),
 ): { result: LayoutResult; softRanked: boolean } {
   const state = { softRanked: false };
-  const result = solveWith(input, keys, state, budget);
+  const result = solveWith(input, keys, state, budget, promote);
   return { result, softRanked: state.softRanked };
 }
 
@@ -321,6 +405,7 @@ function solveWith(
   useZones: SoftKeys,
   state: { softRanked: boolean },
   budget: SolveBudget,
+  promote: ReadonlySet<string>,
 ): LayoutResult {
   const comfortOptions = useZones.comfortOptions;
   const ranked = () => {
@@ -893,7 +978,10 @@ function solveWith(
       gb = groupOf(b);
     const ha = ga ? requests.get(ga.anchor)! : a,
       hb = gb ? requests.get(gb.anchor)! : b;
-    if (ha.itemId !== hb.itemId) return basePriority(ha, hb);
+    if (ha.itemId !== hb.itemId)
+      return (
+        Number(promote.has(hb.itemId)) - Number(promote.has(ha.itemId)) || basePriority(ha, hb)
+      );
     return (ga?.order ?? 0) - (gb?.order ?? 0) || lexical(a.itemId, b.itemId);
   };
   const membersOf = (root: string) =>
@@ -1100,6 +1188,7 @@ function solveWith(
         envelope: Envelope | undefined,
         soft: readonly LayoutRequest[],
         budget?: { cost: number; total: number },
+        noLoss = false,
       ): { scene: SceneDocument; soft: string[] } | undefined => {
         const head = ordered[0]!;
         const headRelation = relationMap.get(head.itemId)!;
@@ -1207,12 +1296,20 @@ function solveWith(
             );
           });
           const score = transactionScore(anchorScore, memberScores, missed);
+          // No-loss retry: a member left out weighs as one broken model field (it breaks all of its own), so a pose that turns
+          // the anchor side-on to its named wall to keep a promoted member ties with one that sheds it, and `missed` decides.
+          if (noLoss) score[1] = score[1]! + EXPLICIT_VIOLATION_WEIGHT * missed;
           if (!best || compareScores(score, best.score) < 0)
             best = { scene: posed, score, soft: placedSoft };
           if (isPerfect(score)) break;
           // E9d.2: a pose with an intruding item counts half.
           good += score[3]! > 0 ? 0.5 : 1;
-          if (good >= ADMISSIBLE_ALTERNATIVES) break;
+          // No-loss retry: like a zone-bound member (E9c), keep looking (up to 4x) while every pose sheds a member.
+          if (
+            good >= ADMISSIBLE_ALTERNATIVES &&
+            !(noLoss && best.score[2]! > 0 && good < ZONE_SEARCH_FACTOR * ADMISSIBLE_ALTERNATIVES)
+          )
+            break;
         }
         lastScore = best?.score;
         return best && { scene: best.scene, soft: best.soft };
@@ -1221,18 +1318,22 @@ function solveWith(
        * E9c transaction members (R6): pending single-request members of this anchor's group, not pre-failed, not an existing
        * scene item, whose model dependencies and order edges point only at placed items, the anchor, its guests or earlier
        * members. At most 8, in group order.
+       *
+       * No-loss retry: after them, the promoted requests that depend on this anchor (`promotedDependents`; their order edges
+       * are ignored, being order only).
        */
       const softMembers = (): LayoutRequest[] => {
         const head = ordered[0]!.itemId;
         const chosen: LayoutRequest[] = [];
         const inside = (id: string) =>
           ids.has(id) || chosen.some((c) => c.itemId === id) || placed.has(id) || !requests.has(id);
-        const candidates = input.requests
+        const grouped = input.requests
           .filter((r) => relationMap.get(r.itemId)?.group?.anchor === head && r.itemId !== head)
           // Soft members are the members E9c positions (R6); a member the model positioned keeps its own order.
           .filter((r) => relationMap.get(r.itemId)?.groupDefault)
           .sort(priority);
-        for (const r of candidates) {
+        const extra = promotedDependents().filter((r) => !grouped.includes(r));
+        for (const r of [...grouped, ...extra]) {
           if (chosen.length >= GROUP_TRANSACTION_MEMBERS) break;
           if (
             !pending.has(r.itemId) ||
@@ -1242,11 +1343,30 @@ function solveWith(
             oldItems.has(r.itemId)
           )
             continue;
-          const deps = [...(dependencies.get(r.itemId) ?? []), ...orderEdgesOf(r.itemId)];
+          const deps = [
+            ...(dependencies.get(r.itemId) ?? []),
+            ...(extra.includes(r) ? [] : orderEdgesOf(r.itemId)),
+          ];
           if (deps.every((id) => inside(id) || failures.has(id))) chosen.push(r);
         }
         return chosen;
       };
+      /**
+       * No-loss retry: the promoted requests that depend on this root's head (a `beside`, `under`, `onSurface`, ... target).
+       * Promotion cannot move them ahead of their target, so the target is solved in a transaction with them instead.
+       */
+      function promotedDependents(): LayoutRequest[] {
+        if (!promote.size) return [];
+        const head = ordered[0]!.itemId;
+        return input.requests
+          .filter(
+            (r) =>
+              promote.has(r.itemId) &&
+              r.itemId !== head &&
+              (dependencies.get(r.itemId) ?? []).includes(head),
+          )
+          .sort(priority);
+      }
       // Root alternatives are bounded by the same per-item and total counters as guest trials.
       const head = ordered[0]!;
       const envelope = head.anchor === 'FLOOR' ? envelopes.get(head.itemId) : undefined;
@@ -1254,12 +1374,14 @@ function solveWith(
         ordered.length === 1
           ? select(head, retained, LAYOUT_LIMITS.perItem, env)
           : poseLoop(env, [])?.scene;
-      let accepted = attempt(envelope);
+      // No-loss retry: a head that promoted requests depend on goes straight to the transaction with them.
+      const retryTransaction = promotedDependents().length > 0;
+      let accepted = retryTransaction ? undefined : attempt(envelope);
       // The envelope is a preference only: a pose it admits that carries a `violation` (a model relation broken, side-on to a
       // named wall or outside a zone, or a missed default wall) is dropped, so the envelope never outranks intent.
       if (accepted && envelope && (lastScore?.[1] ?? 0) > 0) accepted = undefined;
       let softPlaced: string[] = [];
-      if (!accepted && envelope) {
+      if (!accepted && (envelope || retryTransaction)) {
         // E9c.4: the envelope admits no intact anchor pose (none without a `violation`, a default wall included). Transaction
         // over the anchor's poses with its soft members, within at most 25% of the remaining search budget (R7), checked per
         // pose (overshoot at most one pose; successive transactions each take 25% of what is left); members it does not
@@ -1269,10 +1391,15 @@ function solveWith(
           transactions++;
           const costBefore = cost;
           const checksBefore = new Map(soft.map((m) => [m.itemId, checks.get(m.itemId) ?? 0]));
-          const tx = poseLoop(undefined, soft, {
-            cost: cost + GROUP_BUDGET_SHARE * Math.max(0, limit().cost - cost),
-            total: total + GROUP_BUDGET_SHARE * Math.max(0, limit().total - total),
-          });
+          const tx = poseLoop(
+            undefined,
+            soft,
+            {
+              cost: cost + GROUP_BUDGET_SHARE * Math.max(0, limit().cost - cost),
+              total: total + GROUP_BUDGET_SHARE * Math.max(0, limit().total - total),
+            },
+            retryTransaction,
+          );
           transactionCost += cost - costBefore;
           accepted = tx?.scene;
           softPlaced = tx?.soft ?? [];

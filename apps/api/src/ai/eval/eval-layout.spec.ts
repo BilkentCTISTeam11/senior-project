@@ -8,7 +8,9 @@ import {
   deserialiseLayoutInput, LAYOUT_INPUTS_DIR, loadCorpus, MANIFEST_FILE, rebuildCore, removeCapture, renderNamesOf, writeCapture, writeManifest,
   type LayoutCaptureFile,
 } from '../../../test/live/eval/layout-capture';
-import { gateFailures, replayRuns } from '../../../test/live/eval/layout-replay';
+import {
+  gateFailures, PLACED_DROP_GATE, placedDrops, renderReplayReport, replayRuns, type ReplayRow,
+} from '../../../test/live/eval/layout-replay';
 import { renderProposalText } from '../../../test/live/eval/render-proposal';
 import { buildResults, renderReport } from '../../../test/live/eval/report';
 import { runCell } from '../../../test/live/eval/run-cell';
@@ -164,6 +166,28 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     expect(gateFailures({ ...summary, unshippable: { ...summary.unshippable, regressed: ['x'] } }, { identical: false })).toEqual([
       '1 candidate arms the pipeline would reject',
     ]);
+  });
+
+  it('AI-07 E9 judge follow-up: an input whose candidate places two or more items fewer than the baseline fails the gate', async () => {
+    const root = tempRoot();
+    await captureRun(root, 'run-a', ['b01', 'b02']);
+    const summary = replayRuns(['run-a'], {}, { AI_EVAL_OUT: root });
+    expect(summary.placedDrops).toEqual([]);
+    expect(gateFailures(summary, { identical: false })).toEqual([]);
+    const row = summary.rows.find((r) => r.briefId === 'b01')!;
+    const withPlaced = (lost: number): ReplayRow[] =>
+      summary.rows.map((r) => (r === row ? { ...r, candidate: { ...r.candidate, placed: r.baseline.placed - lost } } : r));
+    // One item fewer is reported in the counts only; two or more is a gate failure naming the input.
+    expect(placedDrops(withPlaced(1))).toEqual([]);
+    expect(placedDrops(withPlaced(-3))).toEqual([]);
+    const drops = placedDrops(withPlaced(PLACED_DROP_GATE));
+    expect(drops).toEqual([`b01|${row.templateKey}|${row.repeat} ${row.cellKey.slice(0, 12)} (${row.baseline.placed} -> ${row.baseline.placed - 2})`]);
+    expect(gateFailures({ ...summary, placedDrops: drops }, { identical: false })).toEqual([
+      `1 inputs lose >= 2 placed items against the baseline: ${drops[0]}`,
+    ]);
+    expect(renderReplayReport({ ...summary, placedDrops: drops }, ['run-a'])).toContain(
+      `inputs losing >= 2 placed items against the baseline: 1 (${drops[0]})`,
+    );
   });
 
   it('refuses to mix manifests of different code states and captures that do not belong to their manifest', async () => {

@@ -65,6 +65,12 @@ export interface LayoutResult {
      * how many items the preference solve left unplaced.
      */
     preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
+    /**
+     * AI-07 E9 no-loss retry: present when the kept solve left an item unplaced for lack of an admissible pose and the input was
+     * solved once more with those items (`promoted`) first in the solve order (`cost`, `total` and the transaction fields then
+     * include the retry): whether the retry's placed set ranked higher and was kept.
+     */
+    noLossRetry?: { kept: 'retry' | 'first'; promoted: number };
   };
 }
 

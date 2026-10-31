@@ -45,7 +45,11 @@ export interface ArmStats {
   curtainUnplaced: Record<string, number>;
   quality: LayoutQuality;
   solveMs: number;
-  search: { cost: number; total: number; preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number } };
+  search: {
+    cost: number; total: number;
+    preferenceResolve?: { kept: 'preference' | 'plain'; preferenceUnplaced: number };
+    noLossRetry?: { kept: 'retry' | 'first'; promoted: number };
+  };
 }
 
 export interface ReplayRow {
@@ -67,6 +71,8 @@ export interface ReplaySummary {
   solver: SolverBuild;
   /** Arms the pipeline would reject; `regressed`: candidate arms rejected where the captured arm was shippable. */
   unshippable: { baseline: number; candidate: number; regressed: string[] };
+  /** Inputs whose candidate places at least `PLACED_DROP_GATE` items fewer than the baseline arm (`brief|template|repeat cell`). */
+  placedDrops: string[];
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
   arms: Record<'baseline' | 'candidate', {
     placed: number; unplaced: Record<string, number>; curtainUnplaced: Record<string, number>;
@@ -76,6 +82,8 @@ export interface ReplaySummary {
 }
 
 const MOVED_M = 0.5;
+/** AI-07 E9 judge follow-up: an input whose candidate places this many items fewer than the baseline fails `--gate`. */
+export const PLACED_DROP_GATE = 2;
 
 const histogram = (keys: readonly string[]): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -143,6 +151,13 @@ export function solverBuild(): SolverBuild {
   return { dist, sha256: sha256(readFileSync(dist, 'utf8')), stale: newest > statSync(dist).mtimeMs };
 }
 
+/** Inputs losing `PLACED_DROP_GATE` or more placed items against the baseline arm, labelled `brief|template|repeat cell12`. */
+export function placedDrops(rows: readonly ReplayRow[]): string[] {
+  return rows
+    .filter((r) => r.baseline.placed - r.candidate.placed >= PLACED_DROP_GATE)
+    .map((r) => `${r.briefId}|${r.templateKey}|${r.repeat} ${r.cellKey.slice(0, 12)} (${r.baseline.placed} -> ${r.candidate.placed})`);
+}
+
 export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: SolverBuild = solverBuild()): ReplaySummary {
   const arm = (side: 'baseline' | 'candidate') => {
     const s = rows.map((r) => r[side]);
@@ -174,6 +189,7 @@ export function summarise(corpus: Corpus, rows: readonly ReplayRow[], solver: So
       baseline: rows.filter((r) => !r.baseline.shippable).length, candidate: rows.filter((r) => !r.candidate.shippable).length,
       regressed: rows.filter((r) => r.baseline.shippable && !r.candidate.shippable).map((r) => r.cellKey),
     },
+    placedDrops: placedDrops(rows),
     metrics, arms: { baseline: arm('baseline'), candidate: arm('candidate') }, rows: [...rows],
   };
 }
@@ -188,6 +204,7 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push(`solver dist ${s.solver.dist} sha256 ${s.solver.sha256.slice(0, 16)}${s.solver.stale ? ' WARNING: src/layout is newer than dist, rebuild scene-engine' : ''}`);
   out.push(`inputs ${s.inputs}, orphans ignored ${s.orphans}, missing captures ${s.missing}`);
   out.push(`unshippable arms (validator not ok, unreachable opening or over the band): baseline ${s.unshippable.baseline}, candidate ${s.unshippable.candidate}, regressed ${s.unshippable.regressed.length}${s.unshippable.regressed.length ? ` (${s.unshippable.regressed.map((k) => k.slice(0, 12)).join(', ')}; left out of --render)` : ''}`);
+  out.push(`inputs losing >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.length}${s.placedDrops.length ? ` (${s.placedDrops.join('; ')})` : ''}`);
   out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`, '');
   out.push('## Metrics (baseline = captured solve, candidate = working tree)', '');
   out.push(table(['metric', 'n base', 'baseline', 'n cand', 'candidate', 'pairs', 'paired delta'], LAYOUT_METRICS.map((m) => {
@@ -207,6 +224,13 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
           const runs = s.rows.flatMap((r) => (r[arm].search.preferenceResolve ? [r[arm].search.preferenceResolve!] : []));
           return `${runs.length} (plain kept ${runs.filter((x) => x.kept === 'plain').length})`;
         }).reduce((row, v) => [...row, v], ['E9d second solve (plain kept)'] as (string | number)[])]
+      : [],
+    // AI-07 E9 no-loss retry: inputs solved again with the unplaced items first, and how many kept the retry.
+    ...(['baseline', 'candidate'] as const).some((arm) => s.rows.some((r) => r[arm].search.noLossRetry))
+      ? [['no-loss retry (retry kept)', ...(['baseline', 'candidate'] as const).map((arm) => {
+          const runs = s.rows.flatMap((r) => (r[arm].search.noLossRetry ? [r[arm].search.noLossRetry!] : []));
+          return `${runs.length} (retry kept ${runs.filter((x) => x.kept === 'retry').length})`;
+        })]]
       : [],
   ]), '');
   out.push('Baseline solve times were measured inside the capture run\'s pipeline, candidate times here (the faster of two solves): for',
@@ -266,6 +290,7 @@ export function gateFailures(s: ReplaySummary, options: { identical: boolean }):
   if (s.missing > 0) out.push(`${s.missing} cells report a layout but have no capture`);
   if (s.deterministic !== s.inputs) out.push(`${s.inputs - s.deterministic} non-deterministic inputs`);
   if (s.unshippable.regressed.length > 0) out.push(`${s.unshippable.regressed.length} candidate arms the pipeline would reject`);
+  if (s.placedDrops.length > 0) out.push(`${s.placedDrops.length} inputs lose >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.join('; ')}`);
   if (options.identical && s.identical !== s.inputs) out.push(`${s.inputs - s.identical} inputs not reproduced byte for byte`);
   if (s.solver.stale) out.push('scene-engine dist is older than src/layout');
   return out;
