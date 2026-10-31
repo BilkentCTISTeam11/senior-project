@@ -166,6 +166,43 @@ Findings:
 - Door positions in run 1's structure use merged identifiers. The 270 cm bathroom → computer room distance is checked on
   run 2.
 
+## 3c. Run 2 (2026-10-31, detector on, ANE)
+File: `run-1793442105034.json`, 10:22–11:02 UTC. Build: 38584f25 native, JS from the branch through Metro. The file is
+not committed.
+| Metric | Value |
+|---|---|
+| Session | 2417 s (40 min), 24 entries: 22 rooms + 2 gardens counted in them, plus 1 rescan of room 1 right after room 1; no RoomPlan error |
+| Labels | room 1 unlabelled (the chips are enabled only while scanning, before "Odayı bitir"); storage ×2, bathroom ×4, salon ×2, corridor ×2, stairs ×3, other, balcony ×3, bedroom ×3, garden ×2 |
+| Restart gate | passed, `didStartWith` after 0.04 s |
+| Detector (ANE) | 1–2 Hz effective, inference p50 17–19 ms, p95 21–23 ms, no busy skips |
+| Thermal | nominal 0–421 s, fair to 1836 s, **serious 1836–2185 s** (from room 20, right after the owner's "stutter after room 19"), then fair again; never critical |
+| Memory | peak footprint 2221 MB, minimum available 1155 MB |
+| Battery | 70 % → 45 % (file) / 48 % (owner), unplugged, 40 min |
+| Tracking | limited (insufficientFeatures) 54 s + 74 s between rooms 2 and 3, and 28 s before the gardens |
+| StructureBuilder, 23 inputs | ok in 0.18 s, 4 stories; **the merged structure was not saved** (`serializationFailed`, below) |
+| Merge per room | wall RMS mostly 1–8 cm; 13.5–19.8 cm for some, 39.8 cm (balcony) and 62.8 cm (corridor, room 6) |
+| Doors after merge | 11 pairs, tangential median 5 cm, max 23.8 cm (run 1: 8 cm median) |
+| Loop closure | only the early rescan (right after room 1): hidden-transform fit 37 cm, 3.2° yaw, 44 cm RMS; no end-of-run rescan |
+
+Findings:
+- **Detector cost.** With the detector on, the phone reached `serious` for about 6 minutes after 30 minutes of
+  scanning. The owner felt a short stutter that recovered, and warmth that was not bothersome. The thermal policy
+  stands: warn at `.serious` and stop at `.critical`. Consider lowering the detector rate at `.serious`.
+- **Structure lost from the probe file.** `RoomCaptureSerializer.serializeStructure` produced a non-finite value, so
+  `JSONSerialization` refused it. Per-room scans serialised fine. The likely cause is an element with a non-finite
+  transform or dimensions after the merge, possibly from a garden. This is DEBUG probe code only: production
+  `HomeCaptureHost` never serialises the structure and filters non-finite walls (`HomeCaptureMath.swift:81,87`). Fix
+  before the next probe run: drop non-finite elements in `serializeStructure` and record a count. Without the
+  structure, run 2 gives no storey heights or per-room placement beyond `mergeMovement`.
+- **Gardens.** Garden 1 (storey 2) gave 2 walls and a 2.9 × 0.45 m floor; the owner confirms it was not captured.
+  Garden 2 (under the large balcony, an open car port) gave 3 walls and a 3.7 × 5.8 m floor, with walls taken from
+  the house and the balcony underside. RoomPlan does not capture open outdoor areas. Gardens need a separate method:
+  drawing the boundary on the plan with the tape values, decided earlier.
+- **Balconies.** All three were captured: a 3.1 × 3.6 m floor with a 3.57 m wall on the large one; the glazed ones
+  have 2–3 doors and 2–3 windows (the glazing panels).
+- **Doors.** The owner saw openings found without the door leaf (first room, garden door). This is expected RoomPlan
+  behaviour; P3-2f2's per-opening type picker covers it.
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
