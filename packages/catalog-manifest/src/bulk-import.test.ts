@@ -72,9 +72,15 @@ const code = (fn: () => unknown) => {
   return 'no error';
 };
 const mk = (id: string) => `abo:model:${id}`;
+const RUN2 = {
+  manifestsSha256: 'ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11',
+  registrySha256: '5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d',
+  reportSha256: '81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca',
+  dryRunReportSha256: '85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8',
+} as const;
 
 describe('pins and reviewed data', () => {
-  it('ships with the r4 pins set (P1) and the run-2 pins unset (P2) and refuses to verify anything (bulk_pins_unset)', () => {
+  it('ships with every pin set (P1 r4 files and count, P2 run-2 shas); a file that is not the pinned one fails closed', () => {
     expect(BULK_IMPORT_PINS.anchorCount).toBe(4306);
     expect(BULK_IMPORT_PINS.selectionR4BulkSha256).toBe(
       '260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79',
@@ -82,16 +88,15 @@ describe('pins and reviewed data', () => {
     expect(BULK_IMPORT_PINS.selectionR4FamiliesSha256).toBe(
       '8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad',
     );
-    for (const key of [
-      'manifestsSha256',
-      'registrySha256',
-      'reportSha256',
-      'dryRunReportSha256',
-    ] as const)
-      expect(BULK_IMPORT_PINS[key], key).toBeNull();
-    expect(() => assertBulkImportPinsSet()).toThrow('bulk_pins_unset');
+    for (const [key, sha] of Object.entries(RUN2))
+      expect(BULK_IMPORT_PINS[key as keyof typeof RUN2], key).toBe(sha);
+    expect(() => assertBulkImportPinsSet()).not.toThrow();
+    // Bytes that are not the pinned run 2 are refused at the first pin (the synthetic scenario is not the real run).
     const s = bulkImportScenario();
     expect(code(() => verifyBulkImportInputs(s.bytes, BULK_IMPORT_PINS, s.data))).toBe(
+      'input_pin_mismatch:manifests',
+    );
+    expect(code(() => assertBulkImportPinsSet({ ...BULK_IMPORT_PINS, reportSha256: null }))).toBe(
       'bulk_pins_unset',
     );
     expect(() => assertBulkImportPinsSet(s.pins)).not.toThrow();

@@ -73,8 +73,9 @@ export const MEMBER_CODES = {
 /* ------------------------------------------------------------------ pins */
 
 /**
- * Reviewed pins of the attach inputs (spec 9.2). They do not exist yet: the wave-1 run-2 bundle is still being produced, so every
- * value is `null` and `assertAttachPinsSet` / `verifyAttachInputs` fail closed (`bulk_pins_unset`) until a reviewed commit fills them.
+ * Reviewed pins of the attach inputs (spec 9.2). The run-2 shas and the r4 and sibling pins are the bulk pins (P1, P2 of CV2-05f2d); the variant
+ * labels are a wave-2 deliverable and stay `null`, so `assertAttachPinsSet` / `verifyAttachInputs` still fail closed (`bulk_pins_unset`) until a
+ * reviewed commit fills them.
  */
 export interface FamilyAttachPins {
   /** Run-2 `manifests.json`, `registry.json` and `report.json` (the report carries the gate and the `bulk` block). */

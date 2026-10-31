@@ -97,8 +97,8 @@ export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
 
 /**
  * CV2-05f3-0 (Q8): the shas of the run-2 dry run of the bulk bundle, one constant for the wave-1 importer (`BULK_IMPORT_PINS`) and the wave-2 attach
- * (`FAMILY_ATTACH_PINS`). `dryRunReportSha256` is the run-1 report (re-run at G-0 with this code) the r4 families file was derived from. They do not exist
- * yet (run 2 is produced by 05f2d), so every value is `null` and both consumers fail closed (`bulk_pins_unset`) until a reviewed commit fills them in.
+ * (`FAMILY_ATTACH_PINS`). `dryRunReportSha256` is the run-1 report (re-run at G-0 with this code) the r4 families file was derived from. Filled in by P2
+ * (CV2-05f2d-6) from the accepted run 2 (`a09-bulk-r4-run2`, `freeze-r4 verify-run2` exit 0); a mismatching file fails closed in both consumers.
  */
 export interface BulkRun2Pins {
   /** Run-2 `manifests.json`, `registry.json` and `report.json`. */
@@ -109,10 +109,11 @@ export interface BulkRun2Pins {
   dryRunReportSha256: string | null;
 }
 export const BULK_RUN2_PINS: Readonly<BulkRun2Pins> = Object.freeze({
-  manifestsSha256: null,
-  registrySha256: null,
-  reportSha256: null,
-  dryRunReportSha256: null,
+  manifestsSha256: 'ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11',
+  registrySha256: '5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d',
+  reportSha256: '81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca',
+  // The run-1b report (`derivation.dryRunReportSha256` of the committed families file).
+  dryRunReportSha256: '85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8',
 });
 
 /** Additions bundle plus the pinned side file; `pins` defaults to `BULK_REVIEWED_PINS`. */

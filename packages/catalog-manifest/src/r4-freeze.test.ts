@@ -30,7 +30,7 @@ import { ManifestSchema } from './schema';
 import { LEAVES } from './testing/a09-synthetic';
 import { bulkImportScenario } from './testing/bulk-import-synthetic';
 import { BULK_IMPORT_PINS, embeddedBulkData } from './bulk-import';
-import { assertBulkPinShape, BULK_REVIEWED_PINS } from './a09-additions';
+import { assertBulkPinShape, BULK_REVIEWED_PINS, BULK_RUN2_PINS } from './a09-additions';
 import { A09_REVIEWED_PINS } from './selection-r3';
 import {
   loadSelectionR4Bulk,
@@ -997,7 +997,8 @@ describe('r4 freeze: golden fixture of the Python twin', () => {
 
 /**
  * The frozen revision-4 files (CV2-05f2d-4, released by the owner 2026-10-31). The literal digests are the release; any edit of a data file fails here. The
- * run-1b report and the sibling list are server files, so the loader checks that need them (gate rows, siblings) ran at the freeze and again at run 2.
+ * run-1b report and the sibling list are server files, so the loader checks that need them (gate rows, siblings) ran at the freeze and again at run 2:
+ * **this test does not cover the sibling rule** (no anchor is a sibling of a seeded family; it runs with an empty sibling set), nor the gate-row re-derivation.
  */
 describe('r4 freeze: the committed frozen data', () => {
   const FROZEN = {
@@ -1016,6 +1017,13 @@ describe('r4 freeze: the committed frozen data', () => {
     expect(sha256(familiesBytes)).toBe(FROZEN.families);
     expect(() => assertCanonicalBytes(bulkBytes)).not.toThrow();
     expect(() => assertCanonicalBytes(familiesBytes)).not.toThrow();
+  });
+
+  it('the run-1b report pin (P2) is the one the families file was derived from', () => {
+    const families = JSON.parse(familiesBytes.toString('utf8'));
+    expect(BULK_RUN2_PINS.dryRunReportSha256).toBe(FROZEN.run1bReport);
+    expect(BULK_RUN2_PINS.dryRunReportSha256).toBe(families.derivation.dryRunReportSha256);
+    expect(BULK_IMPORT_PINS.dryRunReportSha256).toBe(FROZEN.run1bReport);
   });
 
   it('the committed pins (P1) are these digests, and the anchor count is the new anchors only', () => {
