@@ -130,7 +130,7 @@ never yield `DEPENDENCY_*` and cannot close a dependency cycle; a failed target 
 Order cycles are broken by the mutual-pair pass (`after`) or by the round-without-progress rule (any order edge).
 
 Two group rules reinterpret a model field, each behind one constant in `GROUP_OPTIONS` (`effective.ts`): `reseatBesideChains`
-(decision 5, default off) and `zoneCentreYields` (decision 7, default on): a coffee table, armchair, seat or rug whose only
+(decision 5, accepted 2026-10-31: default on) and `zoneCentreYields` (decision 7, default on): a coffee table, armchair, seat or rug whose only
 positional field is `centeredOn` a zone keeps that zone as a `violation` constraint and takes its group position inside it. A
 member whose model zone does not overlap its anchor's model zone gets no group default (review finding 1), and a group position
 outside the member's zone is searched in the zone's own grid first, so the explicit zone wins.
@@ -235,7 +235,8 @@ follow wall edits in the editor; side-on items are not carried today.
      soft members are released. At most 8 soft members per transaction.
 5. **Dining seat slots.** Seat candidates: slots on both long sides at 0.6 m pitch, then the ends, positions per 3.2 by
    `productKind`, alternating sides. A model `beside` chain maps to slots only with `reseatBesideChains` (owner decision 5,
-   default off) and only when its `beside` links, seat to seat, reach the table; bar stools (`tabure`, `bar-taburesi`) never.
+   accepted 2026-10-31: default on) and only when its `beside` links, seat to seat, reach the table; bar stools (`tabure`,
+   `bar-taburesi`) never.
 6. **Bed group.** Head to the wall (rule E9b.3), nightstands back-aligned at the head, rug under the lower two thirds. The bed
    stays flush to the wall (R9 option a: a stand-off by headboard depth, 0.07-0.08 m in the fixture, exceeds
    `WALL_CONTACT_BAND` 0.05 m, `wallReproject.ts:27`, and would separate bed and headboard on a wall edit). A separately
@@ -294,6 +295,16 @@ false; the hard switch is tested). Metrics: `useZoneIntrusions` (pairs > 0.05 m�
    back to `unplaced.generic`; `apps/mobile` does not consume proposals. The extension is forward-only (a receipt with
    `ROOM_FULL` would not parse if E9e were reverted, as with `WINDOW_FULL`) (S9).
 
+As built (E9e, `AI-07-E9e-replay.md`): `layoutDensityEstimate` (`layout/density.ts`) is the pre-solve form of 5.E9e.1: the union
+of fixed and captured floor footprints on the `layoutDensity` raster plus each request's own footprint (requests have no position,
+so they are summed); a tucking seat that `detectGroups(…, [])` seats at a dining table or desk adds 0. The drop is
+`densityDrops` (`apps/api/src/ai/propose/density.ts`): units ranked by slot priority, later instance, larger footprint, id; a group
+member that takes floor is its own unit and goes before its anchor; an anchor goes only when none of its remaining members takes
+floor or is kept, and then with them (tucked chairs, rug, pendant); a member is never left without its anchor; must-have, pinned
+and moved instances never go; the drop stops at the cap. The cap is one value, 0.65 for every room type (`DENSITY_CAPS.DEFAULT`):
+on the `e9c0` corpus it drops instances in 6 of 432 core cells (1.4%); 0.60 would drop in 12 (2.8%). Eval scoring: `ROOM_FULL`
+instances are missed slot instances (`rowsFromCore` counts placed item ids; no harness change, decision 3).
+
 ## 6. Metrics and acceptance
 
 ### 6.1 Code-scored metrics (`layoutQuality`)
@@ -324,6 +335,9 @@ false; the hard switch is tested). Metrics: `useZoneIntrusions` (pairs > 0.05 m�
   than in E9c) reported, `search.cost` ≤ `LAYOUT_LIMITS.cost` on every input (one validation of overshoot, as before E9d), and
   hard-suite `groupCohesion` down by at most 6% relative against E9c, accepted only if the 6.4 judge comparison does not score
   E9d worse on hard inputs; E9e cap per 5.E9e.2.
+- **S2 exception (owner, 2026-10-31):** `orientationErrorsNamed` may rise +9-11% relative (above the 5% of S2) from the no-loss
+  retry's small-room recovery (c31, b14: the cells the >= 2 placed-items gate line requires to recover stand side-on on their
+  named wall, as in E8). Recorded here; the replay still reports the metric.
 - No regression elsewhere (S2): ratios and counts below 0.1 or 5 use absolute tolerances (± 0.02 ratio, ± 1 count per 100
   inputs); larger values ≤ 5% relative.
 - Placed count drops ≤ 2% of items (E9e drops reported separately); `NO_FIT` and `SEARCH_LIMIT` each not up by more than
@@ -393,31 +407,39 @@ first. E9b is low risk and acceptable on its own if E9c slips.
 - Budget starvation by groups: envelope path first, 25% sub-budget, 8-member cap, comfort raster only for admissible
   candidates and charged; cost/total reported per input.
 - Overriding the model: defaults fill only empty fields; `violation` ranks before every code preference; two rules
-  reinterpret a model field, each behind a constant: seat chains of one table (decision 5, off) and `centeredOn` a zone for
-  group members (decision 7, on).
+  reinterpret a model field, each behind a constant: seat chains of one table (decision 5, on since 2026-10-31) and
+  `centeredOn` a zone for group members (decision 7, on).
 - Lexicographic surprises: 3.3 is the single vector; unit tests pin it; the replay lists items moved > 0.5 m for a manual look
   at 10 samples.
 - Metric circularity: cohesion is diagnostic; acceptance is the judge on identical inputs.
 - Corpus drift: recapture after any relations-affecting change (E9f) or catalogue change; the manifest refuses mixing.
 - Hard probes vs demo DB: the corpus catalogue differs from the judged E8 renders; both judge arms come from the corpus.
 
-## 10. Open decisions for the owner (still open)
+## 10. Owner decisions
 
-1. **Density cap**: the value (or per-room-type values) is proposed after E9a from the replay corpus (≤ 2% of core cells
-   dropped); the owner accepts it, or chooses no cap (crowding handled by use zones, items fail as `NO_FIT`).
-2. **Comfort walkway**: 0.8 m as a soft solver preference (proposed; shipped as the E9d default) or a hard solver gate
+Decided 2026-10-31 (owner):
+
+1. **Density cap: yes.** The value is calibrated on the replay corpus (drops instances in at most 2% of core cells), per room type
+   only if needed; the numerator is the union of footprints including fixed and captured obstacles (R10). Calibrated value 0.65
+   for every room type (`AI-07-E9e-replay.md`).
+3. **`ROOM_FULL` in `scoreAdj`: counts as a missed slot** (no harness change: unplaced instances are not placed item ids).
+5. **Dining seat slots: yes.** `reseatBesideChains` default on: code seats dining chairs that Haiku chained with `beside` around
+   the table, with the narrow rule as implemented (no bar stools; only chains whose `beside` links reach the table).
+- **S2 exception accepted** for `orientationErrorsNamed` (+9-11% relative) from the no-loss small-room recovery (c31, b14);
+  recorded in the 6.2 gate.
+
+Still open (unchanged, shipped as described):
+
+2. **Comfort walkway**: 0.8 m as a soft solver preference (shipped as the E9d default) or a hard solver gate
    (`COMFORT_OPTIONS.hard`, tested; editor unchanged either way).
-3. **`ROOM_FULL` in `scoreAdj`**: count as a missed slot (proposed, no harness change) or as honest unplaced.
 4. **Spend**: corpus run (core with brief reuse ≈ $0.7, hard probes ≈ $0.3), three confirmations ≈ $1 each; Sonnet usage for
    one or two replay judge rounds (Haiku $0).
-5. **Dining seat slots**: code may seat chairs around the table even when Haiku chained them `beside` each other (narrowed rule
-   and replay numbers on/off in `AI-07-E9c-replay.md`).
 6. **Headboard with a bed**: (a) skip a separately requested `yatak-basligi` when a bed is placed (the fixture beds are
    0.95-1.16 m high and have one) with an honest new unplaced code, or (b) teach `reprojectWallItems` to carry an item standing
    flush against a carried item (web editor change, editor review), then stand the bed off by the headboard depth.
-7. **`zoneCentreYields`** (E9c, default on, still open): a group member whose only positional field is `centeredOn` a zone keeps
-   the zone but takes its group position in it (the main FLOATING/CRAMPED fix for coffee tables: 105 of 150 are zone-centred).
-   Off restores the literal centring; the durable fix is the E9f prompt lever.
+7. **`zoneCentreYields`** (E9c, default on): a group member whose only positional field is `centeredOn` a zone keeps the zone
+   but takes its group position in it (the main FLOATING/CRAMPED fix for coffee tables: 105 of 150 are zone-centred). Off
+   restores the literal centring; the durable fix is the E9f prompt lever.
 8. **Use zones and comfort vs model point relations** (E9d, default on): `pinPointRelations` takes a `beside`/`centeredOn`/
    `under`/... item out of both E9d keys: its intrusion only enters its distance residual, and the soft comfort key is 0 for
    it. Free items, items bound only to a wall or zone, and code defaults still yield. Off follows 3.3 literally (`intrusion`
