@@ -4,6 +4,7 @@ import {
   adaptA09Final,
   BULK_ANCHOR_RULE_TEXT,
   BULK_FAMILIES_INPUT_KIND,
+  BULK_REVIEWED_PINS,
   BULK_ROLES_SHA256,
   BULK_RUN2_PINS,
   CategoryRolesSchema,
@@ -219,8 +220,19 @@ function scenario(options: { quarantineSibling?: boolean; roles?: CategoryRoles 
 }
 
 describe('pins fail closed', () => {
-  it('ships with every pin unset and refuses to verify anything (bulk_pins_unset)', () => {
-    expect(Object.values(FAMILY_ATTACH_PINS).every((v) => v === null)).toBe(true);
+  it('ships with the r4, sibling and run-2 pins set (P1, P2) and only the variant labels unset, so it still refuses to verify (bulk_pins_unset)', () => {
+    // After P2 only the variant labels (a wave-2 deliverable) are null.
+    expect(
+      Object.entries(FAMILY_ATTACH_PINS)
+        .filter(([, v]) => v === null)
+        .map(([k]) => k)
+        .sort(),
+    ).toEqual(['variantLabelsSha256']);
+    expect(FAMILY_ATTACH_PINS.selectionR4BulkSha256).toBe(BULK_REVIEWED_PINS.selectionR4BulkSha256);
+    expect(FAMILY_ATTACH_PINS.selectionR4FamiliesSha256).toBe(
+      BULK_REVIEWED_PINS.selectionR4FamiliesSha256,
+    );
+    expect(FAMILY_ATTACH_PINS.siblingOfSeededSha256).toBe(BULK_REVIEWED_PINS.siblingOfSeededSha256);
     expect(() => assertAttachPinsSet()).toThrow('bulk_pins_unset');
     const s = scenario();
     expect(() => verifyAttachInputs(s.bytes, FAMILY_ATTACH_PINS, s.data, s.bulkPins)).toThrow(
@@ -252,8 +264,13 @@ describe('pins fail closed', () => {
     expect(roles['klima']!.mounts).not.toEqual(ROLES['klima']!.mounts);
   });
 
-  it('shares the run-2 pins with the wave-1 importer (Q8) and ships them unset', () => {
-    expect(Object.values(BULK_RUN2_PINS).every((v) => v === null)).toBe(true);
+  it('shares the run-2 pins with the wave-1 importer (Q8); they are the accepted run 2', () => {
+    expect(BULK_RUN2_PINS).toEqual({
+      manifestsSha256: 'ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11',
+      registrySha256: '5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d',
+      reportSha256: '81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca',
+      dryRunReportSha256: '85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8',
+    });
     expect(Object.isFrozen(BULK_RUN2_PINS)).toBe(true);
     for (const key of [
       'manifestsSha256',

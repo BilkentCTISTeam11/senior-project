@@ -1,0 +1,47 @@
+{
+  "policy": {
+    "base": {
+      "revision": "r2-synthetic",
+      "sha256": "c6f177151b9448e2838425d3a87a001a641dfe7a59c7c131a6fa2b167206e63c"
+    },
+    "changes": [
+      {
+        "change": "drop",
+        "modelId": "basin-pedestal",
+        "reason": "synthetic",
+        "source": "renoda-sam3d"
+      }
+    ],
+    "excluded": [],
+    "expectedCounts": {
+      "abo": 1,
+      "renoda-fixture": 1,
+      "renoda-sam3d": 1
+    },
+    "reason": "synthetic",
+    "revision": 3
+  },
+  "records": [
+    {
+      "modelId": "B000000001",
+      "source": "abo"
+    },
+    {
+      "modelId": "panel-radiator-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "washer-front-white",
+      "source": "renoda-sam3d"
+    }
+  ],
+  "revision": "r3-synthetic-basin",
+  "schemaVersion": 1,
+  "sourceArtifacts": [
+    {
+      "kind": "source_list",
+      "path": "control/selection-inputs.json",
+      "sha256": "1204f73e1b0d2f5538a39eceab712b1d1f19fa18913f9368037bc2a44ebe7fa7"
+    }
+  ]
+}

@@ -72,21 +72,23 @@ export interface BulkReviewedPins {
  */
 export const BULK_ROLES_SHA256 = '4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54';
 /**
- * The reviewed pins of the bulk run as values. They do not exist yet: the policy is committed by
- * CV2-05f2a and the bundle is built by 05f2b/05f2c, so every value is `null` and the CLI refuses to
- * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.
+ * The reviewed pins of the bulk run as values (policy, candidates, sibling list, additions bundle, amended families, public names, bulk category
+ * corrections, widened roles). The CLI refuses to merge additions (`bulk_pins_unset`) while the five run-1 pins are null. No CLI flag can set them.
+ * The two r4 shas are `null` until the r4 freeze (CV2-05f2d, `r4-freeze.ts`) has produced the files and the owner has released them; the
+ * pin-filling commit P1 sets them together with `BULK_IMPORT_PINS.anchorCount`.
  */
 export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
   // CV2-05f2 run 2026-10-30, round 2 (docs/tasks/catalog/CV2-05f2-server-run.md): policy cv2-05f-policy-v3.json (kirlent caps widened), candidates-v3 (category rules v2, 545 category
   // changes, the Dalton family detachment), sibling_of_seeded (unchanged), the amended families file, the reviewed public names and the additions bundle `bundle-v3` over them (6,840 accepted,
-  // 459 quarantined, 7,299 records). Earlier pins: bundle-v2 03fbd6d3 (policy dcc6a348, candidates 7c84ca47), bundle-v1 ded67635. The r4 shas stay null until the freeze (05f2d).
+  // 459 quarantined, 7,299 records). Earlier pins: bundle-v2 03fbd6d3 (policy dcc6a348, candidates 7c84ca47), bundle-v1 ded67635. The r4 shas are the 05f2d freeze (P1).
   policySha256: '974ce569e9d13931bc51afa2f070efb39b3624a3fd726272d13ded4decb09cbb',
   candidatesSha256: '5264511dd38b378d3124cf95acda4d25a73336d5288705287cbf5e9708011793',
   siblingOfSeededSha256: '3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef',
   additionsManifestSha256: '6a3f7b8271d91c06d458f568015ec284b8a388b83bb037ae1e6bfe54c08f8958',
   candidateCount: 7299,
-  selectionR4BulkSha256: null,
-  selectionR4FamiliesSha256: null,
+  // CV2-05f2d-4/P1: the frozen revision-4 files (raw bytes = canonical bytes), released by the owner 2026-10-31; derived from the run-1b report `85d37310...`.
+  selectionR4BulkSha256: '260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79',
+  selectionR4FamiliesSha256: '8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad',
   familiesSha256: 'bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c',
   publicNameOverridesSha256: '6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115',
   categoryOverridesBulkSha256: '08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c',
@@ -95,8 +97,8 @@ export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
 
 /**
  * CV2-05f3-0 (Q8): the shas of the run-2 dry run of the bulk bundle, one constant for the wave-1 importer (`BULK_IMPORT_PINS`) and the wave-2 attach
- * (`FAMILY_ATTACH_PINS`). `dryRunReportSha256` is the run-1 report (re-run at G-0 with this code) the r4 families file was derived from. They do not exist
- * yet (run 2 is produced by 05f2d), so every value is `null` and both consumers fail closed (`bulk_pins_unset`) until a reviewed commit fills them in.
+ * (`FAMILY_ATTACH_PINS`). `dryRunReportSha256` is the run-1 report (re-run at G-0 with this code) the r4 families file was derived from. Filled in by P2
+ * (CV2-05f2d-6) from the accepted run 2 (`a09-bulk-r4-run2`, `freeze-r4 verify-run2` exit 0); a mismatching file fails closed in both consumers.
  */
 export interface BulkRun2Pins {
   /** Run-2 `manifests.json`, `registry.json` and `report.json`. */
@@ -107,10 +109,11 @@ export interface BulkRun2Pins {
   dryRunReportSha256: string | null;
 }
 export const BULK_RUN2_PINS: Readonly<BulkRun2Pins> = Object.freeze({
-  manifestsSha256: null,
-  registrySha256: null,
-  reportSha256: null,
-  dryRunReportSha256: null,
+  manifestsSha256: 'ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11',
+  registrySha256: '5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d',
+  reportSha256: '81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca',
+  // The run-1b report (`derivation.dryRunReportSha256` of the committed families file).
+  dryRunReportSha256: '85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8',
 });
 
 /** Additions bundle plus the pinned side file; `pins` defaults to `BULK_REVIEWED_PINS`. */
@@ -411,6 +414,22 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
       (pins.selectionR4BulkSha256 === null) === (pins.selectionR4FamiliesSha256 === null),
     'bulk_pins_invalid',
   );
+}
+/**
+ * Run-2 pin shape (CV2-05f2d P2, spec 8): the four shas of `BULK_RUN2_PINS` (the three run-2 files and the run-1b report) are either all `null` (before
+ * P2) or all sha256 hex (after it); a partial set or a malformed value is `bulk_pins_invalid`, as for `assertBulkPinShape`. Both consumers run it on the
+ * shipped constant before they judge their own pins.
+ */
+export function assertBulkRun2PinShape(pins: BulkRun2Pins = BULK_RUN2_PINS): void {
+  const values = [
+    pins.manifestsSha256,
+    pins.registrySha256,
+    pins.reportSha256,
+    pins.dryRunReportSha256,
+  ];
+  const allNull = values.every((v) => v === null);
+  const allHex = values.every((v) => HashSchema.safeParse(v).success);
+  check(allNull || allHex, 'bulk_pins_invalid');
 }
 /** Throws `bulk_pins_unset` unless the five run-1 pins are set (fail closed before reading a bundle). */
 export function assertBulkPinsSet(pins: BulkReviewedPins): void {

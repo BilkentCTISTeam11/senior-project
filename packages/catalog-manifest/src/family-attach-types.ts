@@ -6,7 +6,7 @@
  * `family-attach-inputs.ts`; both import from here so neither imports the other.
  */
 import { z } from 'zod';
-import { BULK_RUN2_PINS } from './a09-additions';
+import { assertBulkRun2PinShape, BULK_REVIEWED_PINS, BULK_RUN2_PINS } from './a09-additions';
 import { HashSchema } from './schema';
 import { FIXTURE_TYPES, SEED_KEY_PATTERN, type SeedAnchor } from './seed-import';
 import { VARIANT_AXES, type VariantAxis } from './variant-labels';
@@ -73,8 +73,9 @@ export const MEMBER_CODES = {
 /* ------------------------------------------------------------------ pins */
 
 /**
- * Reviewed pins of the attach inputs (spec 9.2). They do not exist yet: the wave-1 run-2 bundle is still being produced, so every
- * value is `null` and `assertAttachPinsSet` / `verifyAttachInputs` fail closed (`bulk_pins_unset`) until a reviewed commit fills them.
+ * Reviewed pins of the attach inputs (spec 9.2). The run-2 shas and the r4 and sibling pins are the bulk pins (P1, P2 of CV2-05f2d); the variant
+ * labels are a wave-2 deliverable and stay `null`, so `assertAttachPinsSet` / `verifyAttachInputs` still fail closed (`bulk_pins_unset`) until a
+ * reviewed commit fills them.
  */
 export interface FamilyAttachPins {
   /** Run-2 `manifests.json`, `registry.json` and `report.json` (the report carries the gate and the `bulk` block). */
@@ -95,14 +96,16 @@ export const FAMILY_ATTACH_PINS: Readonly<FamilyAttachPins> = Object.freeze({
   manifestsSha256: BULK_RUN2_PINS.manifestsSha256,
   registrySha256: BULK_RUN2_PINS.registrySha256,
   reportSha256: BULK_RUN2_PINS.reportSha256,
-  siblingOfSeededSha256: null,
-  selectionR4BulkSha256: null,
-  selectionR4FamiliesSha256: null,
+  // CV2-05f2d P1: the sibling list and the frozen r4 files are the bulk pins, one place each (as `BULK_IMPORT_PINS`). The variant labels are a wave-2 deliverable.
+  siblingOfSeededSha256: BULK_REVIEWED_PINS.siblingOfSeededSha256,
+  selectionR4BulkSha256: BULK_REVIEWED_PINS.selectionR4BulkSha256,
+  selectionR4FamiliesSha256: BULK_REVIEWED_PINS.selectionR4FamiliesSha256,
   variantLabelsSha256: null,
   dryRunReportSha256: BULK_RUN2_PINS.dryRunReportSha256,
 });
 /** Throws `bulk_pins_unset` unless every pin is a sha256 hex string (fail closed before any input is read). */
 export function assertAttachPinsSet(pins: FamilyAttachPins = FAMILY_ATTACH_PINS): void {
+  assertBulkRun2PinShape();
   for (const value of Object.values(pins))
     if (!HashSchema.safeParse(value).success) throw new Error('bulk_pins_unset');
 }

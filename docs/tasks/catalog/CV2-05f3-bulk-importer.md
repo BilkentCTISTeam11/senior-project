@@ -67,9 +67,10 @@ safety properties as the live seed import (pinned inputs, plan sha + `--ack`, cr
 11. The gate output carries `categoryRolesSha256 = sha256(stableJson(roles))` (`gate.ts:551`). `verifyAttachInputs` recomputes the gate with the
     **embedded repository roles** (`family-attach-inputs.ts:243`, used at `:322-345`). Against a run-2 report produced with the widened table that recompute
     can never be byte-equal (`gate_recompute_mismatch`): **a latent defect of the attach path**, fixed in 05f3-0.
-12. The report's `adapter.bulk` block (`a09-additions.ts:307-334` `bulkReportBlock`) names policy, manifest, completed, candidates and sibling shas but
-    **not** the amended families sha nor the public-name overrides sha; `adapter.bulkCategoryOverrides` names the bulk list (`a09-adapter.ts:1060-1066`).
-13. `SelectionR4FamiliesSchema.derivation` is `{ dryRunReportSha256, candidatesSha256 }` (`selection-r4.ts:34`): **no families-file binding**. The r4
+12. The report's `adapter.bulk` block (`a09-additions.ts` `bulkReportBlock`) names policy, manifest, completed, candidates and sibling shas. *(Amended 05f2d: at the time of
+    the first run-1 report it did not name the amended families sha nor the public-name overrides sha; since 05f3-0b it writes `familiesSha256` and
+    `publicNameOverridesSha256`, which is why the run-1 dry run is repeated as run 1b.)* `adapter.bulkCategoryOverrides` names the bulk list (`a09-adapter.ts:1060-1066`).
+13. *(Amended 05f2d: `SelectionR4FamiliesSchema.derivation` is now `{ dryRunReportSha256, candidatesSha256, familiesSha256 }` (05f3-0c, `selection-r4.ts`); the text below is the finding that led to it.)* Before 05f3-0c the schema had **no families-file binding**. The r4
     draft (`cv2-05f-run-20261029/helpers/r4_draft.py.txt`) groups by the run-1 report's `familyKey`, which already reflects the amended families (Dalton
     models B072C8Q9JB, B072FVHP11 in `abo:family:40cae941...`, the real ottomans in `abo:family:aefd0085...`, run log "Round 2"). Nothing in code stops a freeze
     or a variant-labels build from a report made with the **original** families file, which would put the two Dalton sofa models back into the ottoman family.
