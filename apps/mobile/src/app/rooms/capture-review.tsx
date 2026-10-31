@@ -14,6 +14,7 @@ import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
+import { addStateOnWall, type AddState } from '../../capture/OpeningList';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
 import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
@@ -34,8 +35,9 @@ export default function CaptureReview() {
   const { input, meta, level: levelState, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
-  const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
-  const selectObject = (index: number | null) => { setSelectedOpening(null); setSelectedObject(index); };
+  const [addingOpening, setAddingOpening] = useState<AddState | null>(null);
+  const selectOpening = (index: number | null) => { setSelectedObject(null); setAddingOpening(null); setSelectedOpening(index); };
+  const selectObject = (index: number | null) => { setSelectedOpening(null); setAddingOpening(null); setSelectedObject(index); };
   const me = useMe();
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
@@ -121,10 +123,13 @@ export default function CaptureReview() {
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
-          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} /></View>
+          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined}
+          // P3-2f §5.3: while the add flow asks for a wall, a tap on a wall picks it, centred on the tap.
+          onWall={addingOpening && !addingOpening.opening && !roomId && !saving
+            ? (wallIndex, along) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, along)) : undefined} /></View>
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
-          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} />
+          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} />
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
@@ -226,7 +231,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null}
+          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null || addingOpening !== null}
           onPress={() => {
             void save();
           }}

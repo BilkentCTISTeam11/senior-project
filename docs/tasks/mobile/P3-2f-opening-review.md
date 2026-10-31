@@ -26,6 +26,33 @@ decisions (A) and (B) of 2026-10-31; orchestrator decisions Q1–Q7 in §12. Bui
   a 2f0 merge keeps the lower confidence of the two parts; confirming the shown kind marks an opening checked but not
   "edited"; `DOOR`'s label is the generic "Kapı" (§3.1), the other registry-keyed kinds use the registry labels.
 
+**2f3 implementation notes** (2026-10-31, after the independent review)
+- **Merge confidence:** a review merge carries **no** `captureConfidence` (§3.2: absent for drawn, added or merged
+  openings); its `meta.openings` entry has no confidence either. This differs from the 2f0 normalizer merge, which keeps
+  the lower one.
+- **Merge meta:** the merged opening keeps `manual: true` (and that part's mark meta) when either part is a manual
+  opening, as the 2f0 merge does.
+- **Merge rules made exact:** the "wider one" tie goes to the earlier offset (2f0 rule); width and height are rounded
+  **down** to millimetres, so the span never grows past a touching neighbour, the wall or the ceiling. Merge buttons are
+  offered for every neighbour within 0.30 m, also once the opening is checked. They merge the **stored** openings, so they
+  are disabled while the editor's draft differs from the opening ("Önce değişiklikleri kaydet." / "Save your changes
+  first.") and hidden in split mode. A merge is still allowed at 20 openings.
+- **`connectedIds`:** `mergeReviewOpenings` implements the id rule (keep the linked id; both linked → blocked with the
+  §5.3 text); the single-room review passes none. `onApply` still takes an index (2f4 gap unchanged).
+- **Add:** a new opening starts as Kapı with swing NONE; heights below the ceiling are rounded to mm. Until a measure is
+  edited by hand, a kind change re-applies that type's default size around the same centre; if the default width does
+  not fit, the width is kept and only the height and sill defaults apply (window 1.20 m on a 0.90 m sill). In the add
+  editor a wall change moves the opening to a free spot on the new wall. "No room" means the default width
+  (min(0.90 m, wall)) fits no free span; the width is not shrunk to fit.
+- **Whole wall:** the toggle is shown for any opening of kind Kapısız geçiş (also when editing one); off restores the
+  previous span; a width, offset or wall edit turns it off. Disabled, it speaks the reason as its hint.
+- **Width:** the centre anchor is now the default, replacing the old keep-the-left-edge rule. `base` also resets after
+  the whole-wall toggle and the add-flow default sizing.
+- **Announcements:** merge uses the §5.3 text. The add text **"Açıklık eklendi: {{kind}}, Duvar {{wall}}" / "Opening
+  added: {{kind}}, Wall {{wall}}" is new wording** (not in rev 4), to be confirmed. There is no save announcement in 2f3
+  (the capture save leaves the screen); "Açıklıklar kaydedildi" moves to 2f4. "Bu duvarda yeni açıklığa yer yok." is
+  announced again for each picked wall without room.
+
 **Rev 4 changelog** (final check: A–H approved, 2 blockers in the rail remap)
 - The rail remap runs only on the rectangle resize path: `setRoom(room, { wallSpanRemap })` from DimensionsTab; the
   other six callers and the free-form branch leave rails alone (§5.5 point 4).

@@ -125,13 +125,21 @@ export function openingInput({ id: _id, ...input }: RoomOpening): Omit<RoomOpeni
 
 /** Nearest wall within the canvas's 44pt hit target. */
 export function wallAtPoint(polygon: Vec2[], point: Vec2, tolerance: number): number | undefined {
-  let result: number | undefined;
+  return wallHitAtPoint(polygon, point, tolerance)?.index;
+}
+
+/**
+ * The nearest wall within `tolerance` and the tap projected onto it: `along` is the distance from the wall's start,
+ * clamped to [0, length] (P3-2f §5.3, the add flow centres a new opening there).
+ */
+export function wallHitAtPoint(polygon: Vec2[], point: Vec2, tolerance: number): { index: number; along: number } | undefined {
+  let result: { index: number; along: number } | undefined;
   let nearest = tolerance;
   for (const wall of wallsOf(polygon)) {
     if (!wall.length) continue;
     const along = Math.max(0, Math.min(wall.length, (point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1]));
     const distance = Math.hypot(point[0] - wall.start[0] - along * wall.dir[0], point[1] - wall.start[1] - along * wall.dir[1]);
-    if (distance <= nearest) { nearest = distance; result = wall.index; }
+    if (distance <= nearest) { nearest = distance; result = { index: wall.index, along }; }
   }
   return result;
 }

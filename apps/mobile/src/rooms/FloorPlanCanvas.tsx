@@ -8,7 +8,7 @@ import Svg, { Circle, G, Line, Polygon, Polyline, Text as SvgText } from 'react-
 import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
 import { Button } from '../ui';
-import { formatLength, wallAtPoint } from './configurator';
+import { formatLength, wallHitAtPoint } from './configurator';
 import { canvasMatrix, panOffset, pinchScale, screenToPlan, wallLabelLayout } from './canvasTransform';
 
 const W = 600;
@@ -30,7 +30,9 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
 }
 export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [] }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
-  onPoint?: (point: Vec2) => void; onWall?: (index: number) => void;
+  onPoint?: (point: Vec2) => void;
+  /** `along`: the tap projected onto the wall, metres from its start, clamped to the wall (P3-2f §5.3). */
+  onWall?: (index: number, along: number) => void;
   highlightCorner?: number;
   highlightOpeningId?: string;
   highlightObjectId?: string;
@@ -70,8 +72,8 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     if (!closed) {
       if (point[0] >= 0 && point[0] <= 15 && point[1] >= 0 && point[1] <= 12) onPoint?.(point);
     } else {
-      const edge = wallAtPoint(points, point, 22 * W / width / scale / zoom.value);
-      if (edge !== undefined) onWall?.(edge);
+      const hit = wallHitAtPoint(points, point, 22 * W / width / scale / zoom.value);
+      if (hit) onWall?.(hit.index, hit.along);
     }
   });
   const pinch = Gesture.Pinch().enabled(freeform).onStart(() => { zoomStart.value = zoom.value; }).onUpdate((event) => { zoom.value = pinchScale(zoomStart.value, event.scale); });

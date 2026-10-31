@@ -26,12 +26,22 @@ export function openingReviewReasons(
     if (opening.width >= hintThresholds.wideOpeningReviewMinWidth - EPSILON) reasons.push({ code: 'WIDE' });
     const level = confidences?.[index] ?? opening.captureConfidence;
     if (level === 'medium' || level === 'low') reasons.push({ code: 'CONFIDENCE', level });
-    const neighbours = openings.flatMap((other, otherIndex) => otherIndex !== index && other.wallIndex === opening.wallIndex
-      && Math.max(other.offset - (opening.offset + opening.width), opening.offset - (other.offset + other.width))
-        <= hintThresholds.adjacentOpeningMaxGap + EPSILON ? [otherIndex] : []);
+    const neighbours = adjacentOpenings(openings, index);
     if (neighbours.length) reasons.push({ code: 'ADJACENT', neighbours });
     return reasons;
   });
+}
+
+/**
+ * The openings next to opening `index` on the same wall, with an edge gap ≤ 0.30 m, whether checked or not: the
+ * `ADJACENT` reason and the editor's merge buttons (P3-2f §5.3).
+ */
+export function adjacentOpenings(openings: readonly Pick<CapturedOpening, 'wallIndex' | 'offset' | 'width'>[], index: number): number[] {
+  const opening = openings[index];
+  if (!opening) return [];
+  return openings.flatMap((other, otherIndex) => otherIndex !== index && other.wallIndex === opening.wallIndex
+    && Math.max(other.offset - (opening.offset + opening.width), opening.offset - (other.offset + other.width))
+      <= hintThresholds.adjacentOpeningMaxGap + EPSILON ? [otherIndex] : []);
 }
 
 /** "Checked" means an explicit kind that fits the type; a mismatched kind is ignored, as at read time. */

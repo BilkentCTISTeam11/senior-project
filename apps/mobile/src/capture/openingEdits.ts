@@ -1,5 +1,6 @@
 import { effectiveOpeningKind, type OpeningKind } from '@keyif/scene-schema';
 import { capturedWalls, validateCapturedOpenings } from '../rooms/configurator';
+import { adjacentOpenings } from './openingReview';
 import type { CaptureRoomInput } from './types';
 
 export type CapturedOpening = CaptureRoomInput['openings'][number];
@@ -94,4 +95,128 @@ export function splitCapturedOpening(
   };
   if (validateCapturedOpenings(input.floorPolygon, [remainder, door], input.ceilingHeight).some((issue) => issue.blocking)) return null;
   return [remainder, door];
+}
+
+/** Which edge stays put when the width changes (P3-2f §5.3); `centre` is the default. */
+export type ResizeAnchor = 'start' | 'centre' | 'end';
+export const RESIZE_ANCHORS = ['start', 'centre', 'end'] as const satisfies readonly ResizeAnchor[];
+
+/**
+ * P3-2f §5.3: the opening `base` resized to `newWidth`, keeping its start edge, centre or end edge. It always starts from
+ * `base` (the opening when the editor opened, or after the last wall, offset or anchor change), never from the previous
+ * keystroke, so "1,67" → "" → "2,14" equals typing 2,14 at once. The offset is clamped to [0, wallLength − width]; a
+ * width above the wall length stays at offset 0 and is a `FIT` error. A partial or empty width keeps the base offset.
+ */
+export function resizeAnchored<T extends Pick<CapturedOpening, 'offset' | 'width'>>(
+  base: T, newWidth: number, anchor: ResizeAnchor, wallLength: number,
+): T {
+  if (!Number.isFinite(newWidth)) return { ...base, width: newWidth };
+  const offset = anchor === 'start' ? base.offset
+    : anchor === 'end' ? base.offset + base.width - newWidth : base.offset + (base.width - newWidth) / 2;
+  return { ...base, width: newWidth, offset: Number.isFinite(wallLength) ? Math.max(0, Math.min(offset, wallLength - newWidth)) : offset };
+}
+
+const roundMm = (value: number) => Math.round(value * 1000) / 1000;
+/** Down to millimetres (with float slack), so a merged span never grows past a neighbour, the wall or the ceiling. */
+const floorMm = (value: number) => Math.floor(value * 1000 + 1e-6) / 1000;
+
+/** The two add buttons of P3-2f §5.3: a door, or part of the wall turned into a passage. */
+export type AddMode = 'opening' | 'passage';
+const MIN_WIDTH = 0.3;
+const SPAN_EPSILON = 1e-9;
+
+/** P3-2f §5.3 defaults by type: door 0.90 × min(2.10, ceiling − 0.05); window 1.20 × 1.20 on a 0.90 m sill; passage 0.90 × (ceiling − 0.05). */
+export function defaultOpeningSize(type: CapturedOpening['type'], wallLength: number, ceilingHeight: number):
+  Pick<CapturedOpening, 'width' | 'height' | 'sillHeight'> {
+  if (type === 'WINDOW') return { width: Math.min(1.2, wallLength), height: 1.2, sillHeight: PARAPET_DEFAULT_SILL };
+  // Millimetres, as the API stores them (2.6 − 0.05 is 2.5500000000000003 in floating point).
+  const belowCeiling = roundMm(ceilingHeight - 0.05);
+  return { width: Math.min(0.9, wallLength), height: type === 'OPENING' ? belowCeiling : Math.min(2.1, belowCeiling), sillHeight: 0 };
+}
+
+/**
+ * Where an opening of `width` goes on wall `wallIndex` without overlapping `others` (touching is fine): centred on
+ * `along` and clamped to the wall, else moved to the nearest free spot; without `along`, centred in the largest free
+ * span. `null` when nothing fits (P3-2f §5.3).
+ */
+export function placeOnWall(
+  polygon: CaptureRoomInput['floorPolygon'], others: readonly Pick<CapturedOpening, 'wallIndex' | 'offset' | 'width'>[],
+  wallIndex: number, width: number, along?: number,
+): number | null {
+  const length = capturedWalls(polygon)[wallIndex]?.length;
+  if (!length || !Number.isFinite(width) || width < MIN_WIDTH - SPAN_EPSILON || width > length + SPAN_EPSILON) return null;
+  const free: [number, number][] = [];
+  let cursor = 0;
+  for (const other of others.filter((o) => o.wallIndex === wallIndex).sort((a, b) => a.offset - b.offset)) {
+    if (other.offset > cursor) free.push([cursor, Math.min(other.offset, length)]);
+    cursor = Math.max(cursor, other.offset + other.width);
+  }
+  if (cursor < length) free.push([cursor, length]);
+  const fitting = free.filter(([start, end]) => end - start >= width - SPAN_EPSILON);
+  if (!fitting.length) return null;
+  if (along === undefined || !Number.isFinite(along)) {
+    const [start, end] = fitting.reduce((best, span) => span[1] - span[0] > best[1] - best[0] + SPAN_EPSILON ? span : best);
+    return Math.max(start, start + (end - start - width) / 2);
+  }
+  const desired = Math.max(0, Math.min(along - width / 2, length - width));
+  const candidates = fitting.map(([start, end]) => Math.max(start, Math.min(desired, end - width)));
+  return candidates.reduce((best, offset) => Math.abs(offset - desired) < Math.abs(best - desired) - SPAN_EPSILON ? offset : best);
+}
+
+/**
+ * P3-2f §5.3: the opening the add flow starts with on wall `wallIndex`: a door (kind Kapı) or, for `passage`, an open
+ * passage of ceiling − 0.05 m, placed by `placeOnWall`. `null`: "Bu duvarda yeni açıklığa yer yok."
+ */
+export function newReviewOpening(
+  input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly Pick<CapturedOpening, 'wallIndex' | 'offset' | 'width'>[],
+  wallIndex: number, mode: AddMode, along?: number,
+): CapturedOpening | null {
+  const wall = capturedWalls(input.floorPolygon)[wallIndex];
+  if (!wall) return null;
+  const type: CapturedOpening['type'] = mode === 'passage' ? 'OPENING' : 'DOOR';
+  const size = defaultOpeningSize(type, wall.length, input.ceilingHeight);
+  const offset = placeOnWall(input.floorPolygon, openings, wallIndex, size.width, along);
+  if (offset === null) return null;
+  return { wallIndex, type, kind: mode === 'passage' ? 'PASSAGE' : 'DOOR', ...size, offset, swing: 'NONE' };
+}
+
+export type MergeResult<T extends CapturedOpening> =
+  | { ok: true; openings: T[]; index: number; removed: number; opening: T }
+  | { ok: false; reason: 'NOT_ADJACENT' | 'CONNECTED' | 'INVALID' };
+
+/**
+ * P3-2f §5.3: merges openings `a` and `b` (neighbours on one wall) into one, at the lower list index:
+ * - span from the smaller offset to the larger end; sill = min(sill); height = max(sill + height) − min(sill), with the
+ *   top capped at the ceiling;
+ * - kind and type of the wider one (ties: the earlier offset), the kind set explicitly (checked); swing NONE;
+ * - no RoomPlan `captureConfidence`: a merged opening is drawn in review (§3.2), and its kind is explicit anyway;
+ * - width and height rounded down to millimetres, as the API stores them (never past a neighbour or the ceiling);
+ * - the lower index's id; with `connectedIds` (home review), the other's id when only that one is linked, and blocked
+ *   when both are;
+ * - blocked when the result does not fit the wall, is out of range or overlaps a third opening.
+ */
+export function mergeReviewOpenings<T extends CapturedOpening & { id?: string }>(
+  input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly T[], a: number, b: number,
+  connectedIds: readonly string[] = [],
+): MergeResult<T> {
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  const first = openings[lo], second = openings[hi];
+  if (!first || !second || lo === hi || !adjacentOpenings(openings, lo).includes(hi)) return { ok: false, reason: 'NOT_ADJACENT' };
+  const linked = (opening: T) => !!opening.id && connectedIds.includes(opening.id);
+  if (linked(first) && linked(second)) return { ok: false, reason: 'CONNECTED' };
+  const wider = second.width > first.width || (second.width === first.width && second.offset < first.offset) ? second : first;
+  const start = Math.min(first.offset, second.offset);
+  const end = Math.max(first.offset + first.width, second.offset + second.width);
+  const sill = Math.min(first.sillHeight ?? 0, second.sillHeight ?? 0);
+  const top = Math.min(input.ceilingHeight, Math.max((first.sillHeight ?? 0) + first.height, (second.sillHeight ?? 0) + second.height));
+  const { captureConfidence: _confidence, ...base } = first;
+  const id = !linked(first) && linked(second) ? second.id : first.id;
+  const opening = {
+    ...base, ...(id !== undefined ? { id } : {}), type: wider.type, kind: effectiveOpeningKind(wider),
+    offset: start, width: floorMm(end - start), sillHeight: sill, height: floorMm(top - sill), swing: 'NONE',
+  } as T;
+  const merged = openings.flatMap((value, i) => i === lo ? [opening] : i === hi ? [] : [value]);
+  if (validateCapturedOpenings(input.floorPolygon, merged, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index === lo)) return { ok: false, reason: 'INVALID' };
+  return { ok: true, openings: merged, index: lo, removed: hi, opening };
 }

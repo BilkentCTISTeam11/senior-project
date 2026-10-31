@@ -4,7 +4,7 @@ import { normalizeCapture } from './normalizeCapture';
 import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
-import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
+import { editedOpening, mergeReviewOpenings, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
@@ -228,6 +228,48 @@ export function applyOpeningParts(index: number, parts: readonly CapturedOpening
     meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
+  });
+  return true;
+}
+/**
+ * The `OpeningEditor` `onAdd` binding (P3-2f §5.3): appends an opening drawn in review. It has no RoomPlan meta or
+ * confidence, counts as edited, and its kind is written explicitly (checked). Refused at 20 openings or when it would
+ * not fit, be out of range or overlap another opening.
+ */
+export function addOpening(opening: CapturedOpening): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || input.openings.length >= MAX_OPENINGS) return false;
+  const { captureConfidence: _confidence, ...rest } = opening;
+  const added: CapturedOpening = { ...rest, kind: effectiveOpeningKind(opening) };
+  const candidate = [...input.openings, added];
+  if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index === input.openings.length)) return false;
+  useCaptureStore.setState({
+    input: { ...input, openings: candidate },
+    meta: { objects: meta?.objects ?? [], openings: [...input.openings.map((_, i) => meta?.openings[i] ?? {}), {}] },
+    openingEdited: [...input.openings.map((_, i) => !!openingEdited[i]), true],
+  });
+  return true;
+}
+
+/**
+ * The `OpeningEditor` `onMerge` binding (P3-2f §5.3): neighbours `a` and `b` become one opening at the lower index.
+ * `meta.openings` and `openingEdited` are rebuilt in the same update (R7). The merged opening has no RoomPlan confidence
+ * (§3.2); it keeps the manual mark meta when either part is a manual opening, as the 2f0 merge does.
+ */
+export function mergeOpenings(a: number, b: number): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || !Number.isInteger(a) || !Number.isInteger(b)) return false;
+  const result = mergeReviewOpenings(input, input.openings, a, b);
+  if (!result.ok) return false;
+  const lower = meta?.openings[result.index], higher = meta?.openings[result.removed];
+  const kept = { ...(!lower?.manual && higher?.manual ? higher : lower) };
+  delete kept.confidence;
+  useCaptureStore.setState({
+    input: { ...input, openings: result.openings },
+    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+      i === result.index ? [kept] : i === result.removed ? [] : [meta?.openings[i] ?? {}]) },
+    openingEdited: input.openings.flatMap((_, i) => i === result.index ? [true] : i === result.removed ? [] : [!!openingEdited[i]]),
   });
   return true;
 }

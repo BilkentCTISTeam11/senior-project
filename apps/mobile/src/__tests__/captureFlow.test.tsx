@@ -17,7 +17,8 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
-import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
+import { addOpening, applyObjectCorrection, discardCapture, mergeOpenings, reviewCapture, setObjectVisible, setSaveAsStructure, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
+import { capturedWalls } from '../rooms/configurator';
 import { deriveLevelCandidate } from '../capture/levels';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
@@ -1307,6 +1308,174 @@ it('wall and swing choices commit a centered opening with an explicit offset', a
   await fireEvent.press(screen.getByRole('radio', { name: i18n.t('configurator.swings.INWARD_LEFT') }));
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
   expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ wallIndex: 1, offset: 0.2, swing: 'INWARD_LEFT' });
+});
+
+describe('P3-2f3 add and merge in the single-room review', () => {
+  /** The sample room with the given openings and meta; returns the longest wall and another one. */
+  const withOpenings = (openings: CaptureRoomInputOpening[], meta: NonNullable<ReturnType<typeof useCaptureStore.getState>['meta']>['openings'] = openings.map(() => ({}))) => {
+    reviewCapture(sampleScanV2(), true, 'Add');
+    const state = useCaptureStore.getState();
+    useCaptureStore.setState({ input: { ...state.input!, openings }, meta: { ...state.meta!, openings: meta }, openingEdited: openings.map(() => false) });
+    const walls = capturedWalls(state.input!.floorPolygon);
+    const long = walls.reduce((best, wall) => wall.length > best.length ? wall : best);
+    return { long, other: walls.find((wall) => wall.index !== long.index)! };
+  };
+  type CaptureRoomInputOpening = NonNullable<ReturnType<typeof useCaptureStore.getState>['input']>['openings'][number];
+  const canvas = () => jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+
+  it('adds an opening from the wall list and a passage from a plan tap; both are appended, edited, checked and announced', async () => {
+    const speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    try {
+      const { long, other } = withOpenings([]);
+      const screen = await renderScreen(CaptureReview);
+      expect(canvas().mock.calls.at(-1)![0].onWall).toBeUndefined();
+      await fireEvent.press(screen.getByTestId('capture-opening-add'));
+      expect(screen.getByTestId('capture-opening-add-step')).toBeTruthy();
+      expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+      expect(typeof canvas().mock.calls.at(-1)![0].onWall).toBe('function');
+      await fireEvent.press(screen.getByTestId(`capture-opening-add-wall-${long.index}`));
+      expect(screen.getByTestId('capture-opening-modal')).toBeTruthy();
+      expect(canvas().mock.calls.at(-1)![0].onWall).toBeUndefined();
+      expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('capture-opening-done'));
+      let state = useCaptureStore.getState();
+      expect(state.input!.openings).toEqual([{ wallIndex: long.index, type: 'DOOR', kind: 'DOOR', width: 0.9,
+        height: Math.min(2.1, Math.round((state.input!.ceilingHeight - 0.05) * 1000) / 1000), sillHeight: 0,
+        offset: expect.closeTo((long.length - 0.9) / 2, 9), swing: 'NONE' }]);
+      expect(state.openingEdited).toEqual([true]);
+      expect(state.meta!.openings).toEqual([{}]);
+      const added = `Opening added: Door, Wall ${long.index + 1}`;
+      expect(screen.getByTestId('capture-openings-status').props.children).toBe(added);
+      expect(speak).toHaveBeenCalledWith(added, { queue: true });
+      expect(screen.queryByTestId('capture-openings-check')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('capture-opening-add-passage'));
+      expect(screen.queryByTestId('capture-openings-status')).toBeNull();
+      await act(() => canvas().mock.calls.at(-1)![0].onWall(other.index, 0.2));
+      await fireEvent.press(screen.getByTestId('capture-opening-done'));
+      state = useCaptureStore.getState();
+      expect(state.input!.openings[1]).toMatchObject({ wallIndex: other.index, type: 'OPENING', kind: 'PASSAGE', offset: 0, width: 0.9,
+        height: Math.round((state.input!.ceilingHeight - 0.05) * 1000) / 1000 });
+      expect(state.openingEdited).toEqual([true, true]);
+      expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+      await fireEvent.press(screen.getByTestId('capture-save'));
+      await waitFor(() => expect(client.POST).toHaveBeenCalled());
+      const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+      expect(body.openings.map((opening: { kind?: string }) => opening.kind)).toEqual(['DOOR', 'PASSAGE']);
+      body.openings.forEach((opening: object) => expect(opening).not.toHaveProperty('captureConfidence'));
+    } finally {
+      speak.mockRestore();
+    }
+  });
+  it('the add step says when a wall has no room and can be cancelled', async () => {
+    const { long } = withOpenings([]);
+    const full = { type: 'WINDOW' as const, wallIndex: long.index, offset: 0, width: Math.min(6, long.length), height: 1, sillHeight: 1, swing: 'NONE' as const };
+    useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, openings: [full] }, meta: { ...useCaptureStore.getState().meta!, openings: [{}] }, openingEdited: [false] });
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByTestId('capture-opening-add'));
+    await fireEvent.press(screen.getByTestId(`capture-opening-add-wall-${long.index}`));
+    expect(screen.getByTestId('capture-opening-add-error').props.children).toBe(i18n.t('capture.openings.noRoom'));
+    await fireEvent.press(screen.getByTestId('capture-opening-add-cancel'));
+    expect(screen.queryByTestId('capture-opening-add-step')).toBeNull();
+    expect(useCaptureStore.getState().input!.openings).toEqual([full]);
+  });
+  it('after "no room", a plan tap on another wall picks that wall', async () => {
+    const { long, other } = withOpenings([]);
+    const full = { type: 'WINDOW' as const, wallIndex: long.index, offset: 0, width: Math.min(6, long.length), height: 1, sillHeight: 1, swing: 'NONE' as const };
+    useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, openings: [full] }, meta: { ...useCaptureStore.getState().meta!, openings: [{}] }, openingEdited: [false] });
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByTestId('capture-opening-add'));
+    await act(() => canvas().mock.calls.at(-1)![0].onWall(long.index, 1));
+    expect(screen.getByTestId('capture-opening-add-error')).toBeTruthy();
+    await act(() => canvas().mock.calls.at(-1)![0].onWall(other.index, other.length / 2));
+    expect(screen.queryByTestId('capture-opening-add-step')).toBeNull();
+    expect(screen.getByTestId('capture-opening-wall').props.accessibilityLabel).toContain(`Wall ${other.index + 1}`);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(useCaptureStore.getState().input!.openings[1]).toMatchObject({ wallIndex: other.index, offset: expect.closeTo((other.length - 0.9) / 2, 9) });
+  });
+  it('merges neighbours at the lower index, rebuilding meta and edited flags in one update, and announces the width', async () => {
+    const speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    try {
+      reviewCapture(sampleScanV2(), true, 'Merge');
+      const walls = capturedWalls(useCaptureStore.getState().input!.floorPolygon);
+      const long = walls.reduce((best, wall) => wall.length > best.length ? wall : best);
+      const other = walls.find((wall) => wall.index !== long.index)!;
+      const x: CaptureRoomInputOpening = { type: 'WINDOW', wallIndex: other.index, offset: 0, width: 0.6, height: 1, sillHeight: 1, swing: 'NONE' };
+      const a: CaptureRoomInputOpening = { type: 'WINDOW', wallIndex: long.index, offset: 0.5, width: 1, height: 1.2, sillHeight: 1, swing: 'NONE', captureConfidence: 'medium' };
+      const b: CaptureRoomInputOpening = { type: 'DOOR', wallIndex: long.index, offset: 1.6, width: 1.4, height: 2.1, sillHeight: 0, swing: 'INWARD_LEFT', captureConfidence: 'low' };
+      withOpenings([x, a, b], [{ confidence: 'high' }, { confidence: 'medium' }, { confidence: 'low' }]);
+      useCaptureStore.setState({ openingEdited: [true, false, false] });
+      const screen = await renderScreen(CaptureReview);
+      await fireEvent.press(screen.getByTestId('capture-opening-1'));
+      await fireEvent.press(screen.getByTestId('capture-opening-merge-2'));
+      expect(screen.queryByTestId('capture-opening-modal')).toBeNull();
+      const state = useCaptureStore.getState();
+      const merged = { type: 'DOOR', kind: 'DOOR', wallIndex: long.index, offset: 0.5, width: 2.5, sillHeight: 0, height: 2.2, swing: 'NONE' };
+      expect(state.input!.openings).toEqual([x, merged]);
+      // A review merge carries no RoomPlan confidence (§3.2).
+      expect(state.meta!.openings).toEqual([{ confidence: 'high' }, {}]);
+      expect(state.openingEdited).toEqual([true, true]);
+      expect(screen.getByTestId('capture-openings-status').props.children).toBe('Openings merged: 2.50 m');
+      expect(speak).toHaveBeenCalledWith('Openings merged: 2.50 m', { queue: true });
+      expect(canvas().mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+      await fireEvent.press(screen.getByTestId('capture-save'));
+      await waitFor(() => expect(client.POST).toHaveBeenCalled());
+      const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+      expect(body.openings[1]).toEqual(merged);
+      expect(body.openings[1]).not.toHaveProperty('captureConfidence');
+    } finally {
+      speak.mockRestore();
+    }
+  });
+  it('a store merge with a confidence on one side only has none; a manual part keeps its manual meta', () => {
+    const { long } = withOpenings([]);
+    const a: CaptureRoomInputOpening = { type: 'WINDOW', wallIndex: long.index, offset: 0.5, width: 1, height: 1.2, sillHeight: 1, swing: 'NONE', captureConfidence: 'medium' };
+    const b: CaptureRoomInputOpening = { type: 'DOOR', wallIndex: long.index, offset: 1.6, width: 1.4, height: 2.1, sillHeight: 0, swing: 'NONE' };
+    withOpenings([a, b], [{ confidence: 'medium' }, { manual: true, method: 'arRaycast' }]);
+    expect(mergeOpenings(0, 1)).toBe(true);
+    let state = useCaptureStore.getState();
+    expect(state.input!.openings[0]).not.toHaveProperty('captureConfidence');
+    expect(state.meta!.openings).toEqual([{ manual: true, method: 'arRaycast' }]);
+    withOpenings([a, b], [{ confidence: 'medium' }, {}]);
+    expect(mergeOpenings(1, 0)).toBe(true);
+    state = useCaptureStore.getState();
+    expect(state.meta!.openings).toEqual([{}]);
+    expect(state.openingEdited).toEqual([true]);
+  });
+  it('a store merge is refused while saving, after the room is saved and when the result is invalid; allowed at 20 openings', () => {
+    const { long, other } = withOpenings([]);
+    const a: CaptureRoomInputOpening = { type: 'WINDOW', wallIndex: long.index, offset: 0.5, width: 1, height: 1.2, sillHeight: 1, swing: 'NONE' };
+    const b: CaptureRoomInputOpening = { type: 'DOOR', wallIndex: long.index, offset: 1.6, width: 1.4, height: 2.1, sillHeight: 0, swing: 'NONE' };
+    withOpenings([a, b]);
+    useCaptureStore.setState({ saving: true });
+    expect(mergeOpenings(0, 1)).toBe(false);
+    useCaptureStore.setState({ saving: false, roomId: 'saved' });
+    expect(mergeOpenings(0, 1)).toBe(false);
+    // A third opening in the 0.1 m gap: the merged span would overlap it.
+    const gap: CaptureRoomInputOpening = { ...a, offset: 1.5, width: 0.1 };
+    withOpenings([a, { ...b, offset: 1.8 }, { ...gap, width: 0.3 }]);
+    expect(mergeOpenings(0, 1)).toBe(false);
+    expect(useCaptureStore.getState().input!.openings).toHaveLength(3);
+    const rest = Array.from({ length: 18 }, (_, i): CaptureRoomInputOpening => ({ ...a, wallIndex: other.index, offset: i * 0.01, width: 0.3 }));
+    withOpenings([a, b, ...rest]);
+    expect(mergeOpenings(0, 1)).toBe(true);
+    expect(useCaptureStore.getState().input!.openings).toHaveLength(19);
+  });
+  it('the store refuses an add at 20 openings or over another opening, and a merge of non-neighbours', () => {
+    const { long, other } = withOpenings([]);
+    const door = { type: 'DOOR' as const, wallIndex: long.index, offset: 0, width: 0.9, height: 2, sillHeight: 0, swing: 'NONE' as const };
+    expect(addOpening(door)).toBe(true);
+    expect(addOpening({ ...door, offset: 0.5 })).toBe(false);
+    expect(addOpening({ ...door, wallIndex: other.index, captureConfidence: 'low' })).toBe(true);
+    expect(useCaptureStore.getState().input!.openings[1]).not.toHaveProperty('captureConfidence');
+    expect(mergeOpenings(0, 1)).toBe(false);
+    // The count is checked first, so the twenty need not be a valid layout.
+    const twenty = Array.from({ length: 20 }, () => door);
+    useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, openings: twenty } });
+    expect(addOpening({ ...door, wallIndex: other.index, offset: 2 })).toBe(false);
+    useCaptureStore.setState({ roomId: 'saved' });
+    expect(addOpening(door)).toBe(false);
+  });
 });
 
 it('distinguishes active and current consent, with fixed legacy v2 and older API fallback', () => {
