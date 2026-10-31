@@ -139,7 +139,7 @@ Findings:
     and the wardrobe are flush with those walls in RoomPlan, and the walls are 560 cm apart against the tape's 530 cm:
     +30 cm (5.7 %). This is the largest plan error so far.
   - Hypothesis: tracking drift along the long axis while scanning the L-shaped part, which also left the phantom
-    wall. Run 2 rescans this room to check. Review needs "delete wall" for phantom segments; the editor already has it.
+    wall. Run 2 rescans this room to check. Review needs a way to delete phantom wall segments; whether the editor already has one is not checked yet.
 - Storey 4 window tape values (77 and 44 cm) were taken from the balcony side and are not compared.
   - The sign differs, so the error is not a missing slab. Storey placement is only as good as RoomPlan's vertical
     tracking through the stairwell, which is the weakest-fitting space (51–67 cm wall-fit RMS).
