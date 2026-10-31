@@ -2,8 +2,10 @@
 
     python3 -I -B cmp_run1.py <old dry-run-2 directory> <new dry-run-1b directory>
 
-Required (spec 11, 05f2d-3): the `gate` section of both report.json files is byte-identical text, and `adapter` is equal except for the two keys
-05f3-0b added to the `bulk` block (`familiesSha256`, `publicNameOverridesSha256`; the old report has neither, the new one has both). The manifests
+Required (spec 11, 05f2d-3): the `gate` section of both report.json files is byte-identical text, and `adapter` is equal except for the keys the
+newer code adds, each absent from the old report and equal to its reviewed pin in the new one: `bulk.familiesSha256` and
+`bulk.publicNameOverridesSha256` (05f3-0b) and `adapter.bulkCategoryOverrides` (the bulk K1 list, added after dry-run-2; the importer requires it,
+bulk-import.ts:413). The manifests
 are compared too (everything but the run `revision`); a difference there is reported, not fatal. Exit 0: all required equal. Exit 3: STOP, the
 difference is printed; do not freeze. Exit 2: unreadable, malformed or oversized input (report over 128 MiB, manifests over 512 MiB). Reads only the two directories; writes nothing.
 """
@@ -17,6 +19,11 @@ import sys
 
 MAX_REPORT, MAX_MANIFESTS = 128 * 1024 * 1024, 512 * 1024 * 1024  # bytes; larger input is a STOP (exit 2), not a risk of exhausting memory
 NEW_BULK_KEYS = ('familiesSha256', 'publicNameOverridesSha256')
+# Reviewed pins (BULK_REVIEWED_PINS): the new keys must carry exactly these values.
+NEW_BULK_VALUES = {'familiesSha256': 'bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c',
+                   'publicNameOverridesSha256': '6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115'}
+NEW_ADAPTER_VALUES = {'bulkCategoryOverrides': {'revision': 'bulk-r1-05f-category-corrections',
+                                                'sha256': '08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c'}}
 START = '\n  "gate": '
 # The next line that starts at indent 2 (the following top-level key) or the closing brace: the gate's own lines are indented at least 4.
 END = re.compile(r'\n(?:  "|\})')
@@ -71,14 +78,20 @@ def compare_reports(old_dir, new_dir):
     old_bulk, new_bulk = old['adapter'].get('bulk', {}), new['adapter'].get('bulk', {})
     if any(k in old_bulk for k in NEW_BULK_KEYS):
         stop.append('old report already has a new bulk key')
-    if not all(isinstance(new_bulk.get(k), str) and len(new_bulk[k]) == 64 for k in NEW_BULK_KEYS):
-        stop.append('new report lacks familiesSha256 or publicNameOverridesSha256')
+    if any(new_bulk.get(k) != v for k, v in NEW_BULK_VALUES.items()):
+        stop.append('new report bulk familiesSha256/publicNameOverridesSha256 differ from the reviewed pins')
+    if any(k in old['adapter'] for k in NEW_ADAPTER_VALUES):
+        stop.append('old report already has a new adapter key')
+    if any(new['adapter'].get(k) != v for k, v in NEW_ADAPTER_VALUES.items()):
+        stop.append('new report bulkCategoryOverrides differs from the reviewed pin')
     trimmed = copy.deepcopy(new)
     for key in NEW_BULK_KEYS:
         trimmed['adapter']['bulk'].pop(key, None)
+    for key in NEW_ADAPTER_VALUES:
+        trimmed['adapter'].pop(key, None)
     if trimmed['adapter'] != old['adapter']:
         keys = sorted(k for k in set(old['adapter']) | set(trimmed['adapter']) if old['adapter'].get(k) != trimmed['adapter'].get(k))
-        stop.append('adapter differs beyond the two bulk keys: ' + ', '.join(keys))
+        stop.append('adapter differs beyond the new pinned keys: ' + ', '.join(keys))
     others = sorted(k for k in set(old) | set(new) if k not in ('gate', 'adapter') and old.get(k) != new.get(k))
     print('other top-level keys that differ:', others or 'none')
     return stop
@@ -106,7 +119,7 @@ def main(argv):
         for line in stop:
             print('STOP:', line)
         return 3
-    print('CMP_OK gate byte-equal; adapter equal except', ', '.join(NEW_BULK_KEYS))
+    print('CMP_OK gate byte-equal; adapter equal except', ', '.join(['bulk.' + k for k in NEW_BULK_KEYS] + list(NEW_ADAPTER_VALUES)))
     return 0
 
 
