@@ -164,3 +164,23 @@ move at all, which is what E9e (density cap with an honest drop) is for. Re-run 
 - render.v3 (breaks comparability, so only for a fresh baseline): cut items before the UNPLACED section, so an honestly
   unplaced `NO_MATCH` item stays visible; 18% of renders per arm currently show "+k more" and 21% are at the cap with no
   UNPLACED section.
+
+## Round 2: E8 vs final E9 solver (E9b-E9e, reseat on, density cap), 2026-10-31
+
+Same 99 captured hard-suite inputs (`e9c0-hs`), rendered with `layout-replay.ts e9c0-hs --gate --density --render` (dist 6a769d92), rubric.v1, 7 Sonnet subagents, 20 batches, 98 pairs.
+
+| dimension | E8 | final | paired delta (SE) | better / worse |
+| --- | --- | --- | --- | --- |
+| placementSense | 2.91 | 3.09 | +0.18 (0.06) | 26 / 10 |
+| overall | 2.62 | 2.66 | +0.04 (0.05) | 13 / 9 |
+| styleCoherence | 3.42 | 3.44 | +0.02 (0.04) | 10 / 8 |
+| briefFidelity | 3.19 | 3.17 | -0.02 (0.05) | 7 / 10 |
+
+Tags E8 to final: FLOATING_ITEM 31 to 24, CRAMPED 15 to 15, BLOCKS_DOOR 3 to 1, MISSING_ESSENTIAL 51 to 53, ODD_PRICE_BALANCE 5 to 10.
+
+Judge noise: the E8 arm renders are byte-identical to round 1, yet placement moved 2.79 to 2.91 and overall 2.54 to 2.62 between rounds. The overall delta (+0.11 round 1, +0.04 round 2) is inside that noise; the placement gain is reproduced (+0.19, +0.18).
+
+Paid confirmation (`e9e-*` paired vs `e9c0-*`, same brief cache): core scoreAdj +0.003 (SE 0.003, n 396), vs E9d +0.007 (SE 0.004); core failures 0, p95 16.5 s, max 24.3 s; hard suite 101/103 OK (2 RETRIES_EXHAUSTED in the relations stage before the solver: c04 rep 3, c32 rep 3); spend $0.85.
+
+Decision (orchestrator recommendation, owner to confirm): E9b-E9e are accepted with a reproduced placement gain of +0.18; the spec 6.4 targets (+0.30, FLOATING and CRAMPED halved) are not met. CRAMPED did not move because the density cap only acts in 4 inputs; the next lever is slot priority / essentials in `LayoutInput` (API contract change) and product-size awareness, plus the recurring relations-stage schema failures on c04 (mini bathroom).
+
