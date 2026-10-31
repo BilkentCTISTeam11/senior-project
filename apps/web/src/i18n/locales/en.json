@@ -3351,6 +3351,7 @@
         "WINDOW_FULL": "No room for another curtain on this window",
         "TOO_MANY_SLOTS": "Left out: the plan had too many different items",
         "ROOM_FULL": "Room is full: not enough free floor left for this item",
+        "BED_HAS_HEADBOARD": "The bed has its own headboard: no separate one added",
         "generic": "Could not be placed"
       },
       "unplacedCause": {

@@ -95,6 +95,32 @@ describe('coverage by instance', () => {
     expect(unplacedStats(unplaced).unplacedHistogram).toEqual({ ROOM_FULL: 2 });
   });
 
+  it('AI-07 E9g (review finding 3): a BED_HAS_HEADBOARD instance counts as missed, for the slot and the essential term (c19/c35)', () => {
+    const bedroom = planSlots({
+      brief: briefOut({
+        slots: [
+          { category: 'yatak', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },
+          { category: 'yatak-basligi', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: true },
+          { category: 'komodin', surfaceTarget: 'NONE', count: 2, priority: 3, mustHave: false },
+        ],
+      }) as never,
+      room, pinnedCategories: new Set(), maxNewItems: 15,
+    });
+    const head = bedroom.slots.find((x) => x.category === 'yatak-basligi')!;
+    const unplaced = [{ slotId: head.slotId, itemId: 'i-h', category: 'yatak-basligi', reason: 'BED_HAS_HEADBOARD' as const, issueCodes: [] }];
+    const placed = (headboard: boolean) => [
+      slotOf(bedroom, 'yatak', { status: 'PLACED', itemIds: ['b1'] }),
+      slotOf(bedroom, 'yatak-basligi', headboard ? { status: 'PLACED', itemIds: ['h1'] } : {}),
+      slotOf(bedroom, 'komodin', { status: 'PLACED', itemIds: ['n1', 'n2'] }),
+    ];
+    const skipped = coverageOf(rowsFromCore(bedroom, coreOf(placed(false), { unplaced })), ['yatak', 'yatak-basligi'], new Set());
+    const full = coverageOf(rowsFromCore(bedroom, coreOf(placed(true))), ['yatak', 'yatak-basligi'], new Set());
+    expect(skipped.essentialCoverage).toBe(1 / 2);
+    expect(full.essentialCoverage).toBe(1);
+    expect(skipped.slotCoverage).toBeLessThan(full.slotCoverage);
+    expect(unplacedStats(unplaced).unplacedHistogram).toEqual({ BED_HAS_HEADBOARD: 1 });
+  });
+
   it('finishes-only OK cells count every object essential as unplaced', () => {
     const r = rowsFromCore(p, coreOf([slotOf(p, 'parke', { status: 'FINISH' }), slotOf(p, 'boya', { status: 'FINISH' })]));
     const c = coverageOf(r, ['kanepe', 'sandalye'], new Set());

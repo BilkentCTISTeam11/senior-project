@@ -435,25 +435,20 @@ Decided 2026-10-31 (owner):
    and loses none (E9e review finding 3; 2 of 3 c34 inputs recovered, `AI-07-E9e-replay.md`).
 - **S2 exception accepted** for `orientationErrorsNamed` (+9-11% relative) from the no-loss small-room recovery (c31, b14);
   recorded in the 6.2 gate.
+6. **Headboard with a bed: option (a)** (owner, 2026-10-31, later the same day). Spec `AI-07-E9g-headboard-spec.md`.
+7. **`zoneCentreYields`: kept on** (owner, 2026-10-31): a group member whose only positional field is `centeredOn` a zone keeps
+   the zone but takes its group position in it; the durable fix is the E9f prompt lever.
+8. **`pinPointRelations`: kept on** (owner, 2026-10-31): an item whose model relation fixes its point is exempt from the E9d
+   use-zone intrusion and comfort keys (`AI-07-E9d-replay.md`).
+2. **Comfort walkway: soft preference** (owner, 2026-10-31): 0.8 m stays a soft solver preference (E9d default);
+   `COMFORT_OPTIONS.hard` stays off.
+- E9b-E9e accepted with the measured placement gain (+0.18/+0.19 in two judge rounds); the 6.4 targets (+0.30, FLOATING and
+  CRAMPED halved) move to the next iteration.
 
-Still open (unchanged, shipped as described):
+4. **Spend: decided** (owner, 2026-10-31): $100 test window used (~$11); a further $50 test allowance covers the next
+   iteration.
 
-2. **Comfort walkway**: 0.8 m as a soft solver preference (shipped as the E9d default) or a hard solver gate
-   (`COMFORT_OPTIONS.hard`, tested; editor unchanged either way).
-4. **Spend**: corpus run (core with brief reuse ≈ $0.7, hard probes ≈ $0.3), three confirmations ≈ $1 each; Sonnet usage for
-   one or two replay judge rounds (Haiku $0).
-6. **Headboard with a bed**: (a) skip a separately requested `yatak-basligi` when a bed is placed (the fixture beds are
-   0.95-1.16 m high and have one) with an honest new unplaced code, or (b) teach `reprojectWallItems` to carry an item standing
-   flush against a carried item (web editor change, editor review), then stand the bed off by the headboard depth.
-7. **`zoneCentreYields`** (E9c, default on): a group member whose only positional field is `centeredOn` a zone keeps the zone
-   but takes its group position in it (the main FLOATING/CRAMPED fix for coffee tables: 105 of 150 are zone-centred). Off
-   restores the literal centring; the durable fix is the E9f prompt lever.
-8. **Use zones and comfort vs model point relations** (E9d, default on): `pinPointRelations` takes a `beside`/`centeredOn`/
-   `under`/... item out of both E9d keys: its intrusion only enters its distance residual, and the soft comfort key is 0 for
-   it. Free items, items bound only to a wall or zone, and code defaults still yield. Off follows 3.3 literally (`intrusion`
-   and `comfort` before every residual): `useZoneIntrusions` falls further (−46% against E8 on the first revision's replay,
-   instead of −19% with the switch on after the review fixes), but more model `beside` items move off their point
-   (`AI-07-E9d-replay.md`).
+No E9 decision remains open.
 
 ## 11. Review resolution (`AI-07-E9-spec-review.md`, approve with required changes)
 

@@ -344,6 +344,20 @@ describe('review', () => {
     expect(en.editor.ai.unplaced.ROOM_FULL).toBe('Room is full: not enough free floor left for this item');
   });
 
+  it('AI-07 E9g: a BED_HAS_HEADBOARD instance shows its own reason; both locales carry the text', async () => {
+    render();
+    await toReview((p) => {
+      const row = (p as unknown as { unplaced: { category: string; reason: string; cause?: string }[] }).unplaced.find((u) => u.category === 'berjer')!;
+      row.reason = 'BED_HAS_HEADBOARD';
+      delete row.cause;
+    });
+    const row = q('[data-testid="ai-group-unplaced"]')!;
+    expect(row.textContent).toContain('editor.ai.unplaced.BED_HAS_HEADBOARD');
+    expect(row.textContent).not.toContain('unplacedCause');
+    expect(tr.editor.ai.unplaced.BED_HAS_HEADBOARD).toBe('Yatağın kendi başlığı var: ayrı başlık eklenmedi');
+    expect(en.editor.ai.unplaced.BED_HAS_HEADBOARD).toBe('The bed has its own headboard: no separate one added');
+  });
+
   it('AI-07 E6d: shows the ROOM_TYPE cause', async () => {
     render();
     await toReview((p) => {

@@ -19,6 +19,8 @@ export const UNPLACED_CODES = [
   'TOO_MANY_SLOTS',
   // AI-07 E9e: the room's floor is above its density cap before A5; the lowest-ranked non-must-have instances are left out.
   'ROOM_FULL',
+  // AI-07 E9g: a headboard the user did not pin, in a proposal with a bed (the catalogue beds carry their own); never sent to A5.
+  'BED_HAS_HEADBOARD',
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 

@@ -1,5 +1,5 @@
 import {
-  CURTAIN_CATEGORIES, layoutUnreachableOpenings, LayoutRelationsSchema, roomOpenings, solveLayout,
+  CURTAIN_CATEGORIES, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -206,7 +206,19 @@ interface Instance {
   instance: number;
   /** A must-have, pinned or moved instance. */
   keep: boolean;
+  /** AI-07 E9g: the user's own choice (a pinned slot or a pinned product); unlike `keep`, a brief must-have is not one. */
+  userPinned: boolean;
 }
+
+/**
+ * AI-07 E9g: the headboard category, and the beds that carry their own: only the adult `yatak` of `LAYOUT_KIND_SLUGS.bed` (review
+ * finding 5: `ranza`, `cocuk-karyolasi` and `besik` do not; filtered from the scene-engine list, not a copy).
+ */
+const HEADBOARD_CATEGORY = 'yatak-basligi';
+const BED_CATEGORIES: ReadonlySet<string> = new Set(LAYOUT_KIND_SLUGS.bed.filter((slug) => slug === 'yatak'));
+/** AI-07 E9g (review findings 1, 6): a headboard slot the user did not pin, while the plan or the room has a bed, yields first. */
+const yieldsToBed = (slot: PlanSlot, hasBed: boolean): boolean =>
+  hasBed && slot.category === HEADBOARD_CATEGORY && slot.pinnedProductId === undefined;
 
 /** Request ids whose relation was discarded or trimmed (A5 and repair), for the `RELATION_DROPPED` / `RELATION_TRIMMED` warnings. */
 interface RelationLog { dropped: string[]; trimmed: string[] }
@@ -333,7 +345,11 @@ export class ProposalPipeline {
 
     // ── A3b feasibility (before the largest call) ─────────────────────────────────────────────────────────────────
     const asPick = (e: { slot: PlanSlot; candidates: CompactCandidate[] }): Pick => ({ slot: e.slot, candidates: e.candidates, candidateIndex: 0, variantIndex: null, pinned: false });
-    const minimum = minimumTotal(input.roomId, room, pinnedPicks, eligible.filter((e) => e.slot.mustHave).map(asPick));
+    // AI-07 E9g (review finding 1): with a bed in the plan or the room, a headboard the user did not pin counts as a non-must-have
+    // here, so an item that would be skipped as `BED_HAS_HEADBOARD` anyway never makes the band infeasible.
+    const roomHasBed = working.items.some((it) => BED_CATEGORIES.has(baseCatalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const planHasBed = roomHasBed || pinnedPicks.some((p) => BED_CATEGORIES.has(p.slot.category)) || eligible.some((e) => BED_CATEGORIES.has(e.slot.category));
+    const minimum = minimumTotal(input.roomId, room, pinnedPicks, eligible.filter((e) => e.slot.mustHave && !yieldsToBed(e.slot, planHasBed)).map(asPick));
     if (minimum > input.priceBand.max + 1e-9) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: minimum });
 
     // ── A4 selection ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -356,10 +372,22 @@ export class ProposalPipeline {
         dropped.set(stale.slot.slotId, { slotId: stale.slot.slotId, category: stale.slot.category, layer: stale.slot.layer, reason: 'STALE_PRODUCT' });
         rationale.delete(stale.slot.slotId);
       }
-      const settled = enforceBudget(input.roomId, room, [...pinnedPicks, ...fresh.ok], input.priceBand.max);
+      // AI-07 E9g (review finding 1): over the band, a yielding headboard is shed before any downgrade or `OVER_BUDGET` drop, so
+      // it never costs the bed a downgrade or another item its place. It leaves as `BED_HAS_HEADBOARD`, the reason it would get
+      // after the density drop anyway. Accepted residual: a bed `enforceBudget` then drops itself does not bring it back.
+      let affordable = fresh.ok;
+      const hasBed = roomHasBed || [...pinnedPicks, ...fresh.ok].some((p) => BED_CATEGORIES.has(p.slot.category));
+      if (proposalTotal(input.roomId, room, [...pinnedPicks, ...fresh.ok]).total > input.priceBand.max + 1e-9) {
+        for (const p of fresh.ok.filter((x) => yieldsToBed(x.slot, hasBed))) {
+          dropped.set(p.slot.slotId, { slotId: p.slot.slotId, category: p.slot.category, layer: p.slot.layer, reason: 'BED_HAS_HEADBOARD' });
+          rationale.delete(p.slot.slotId);
+        }
+        affordable = fresh.ok.filter((x) => !yieldsToBed(x.slot, hasBed));
+      }
+      const settled = enforceBudget(input.roomId, room, [...pinnedPicks, ...affordable], input.priceBand.max);
       if (!settled.ok) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: settled.minimumTotal });
       for (const d of settled.dropped) {
-        const slot = fresh.ok.find((p) => p.slot.slotId === d.slotId)!.slot;
+        const slot = affordable.find((p) => p.slot.slotId === d.slotId)!.slot;
         dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: 'OVER_BUDGET' });
         rationale.delete(slot.slotId);
       }
@@ -671,6 +699,7 @@ export class ProposalPipeline {
           productId: c.id, variantId: variantIdOf(pick), assetVersion: c.assetVersion, category: pick.slot.category,
           primaryAnchor: c.anchorType, allowedAnchors: c.allowedAnchors, sizeM: c.dimsM,
           priority: pick.slot.priority, instance: i, keep: pick.slot.mustHave || pick.pinned || pick.slot.pinnedProductId !== undefined,
+          userPinned: pick.pinned || pick.slot.pinnedProductId !== undefined,
         });
       }
     }
@@ -680,7 +709,7 @@ export class ProposalPipeline {
       out.push({
         alias: `a${n}`, requestId: item.id, slotId: 'moved', productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion,
         category: d?.categorySlug ?? 'unknown', primaryAnchor: item.anchor, allowedAnchors: d?.allowedAnchors ?? [item.anchor],
-        sizeM: d ? [d.width, d.depth, d.height] : [0.5, 0.5, 0.5], moved: item, priority: 0, instance: 1, keep: true,
+        sizeM: d ? [d.width, d.depth, d.height] : [0.5, 0.5, 0.5], moved: item, priority: 0, instance: 1, keep: true, userPinned: false,
       });
     }
     return out;
@@ -711,9 +740,16 @@ export class ProposalPipeline {
     instances = instances.filter((i) => !full.has(i.alias));
     // AI-07 E9e (spec 5 E9e, R10/R11): above the room type's density cap the lowest-ranked instances are dropped here, before A5
     // sees them (no relation can reference them), as honest `ROOM_FULL` (not repairable, no extra warning, priced nowhere).
+    // AI-07 E9g (review finding 6): with a bed, a headboard the user neither pinned nor moved ranks lowest and is never kept here,
+    // so its footprint cannot push another item out as `ROOM_FULL`.
+    const roomHasBed = input.working.items.some((it) => BED_CATEGORIES.has(catalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const yields = (i: Instance, hasBed: boolean) => hasBed && i.category === HEADBOARD_CATEGORY && !i.userPinned && !i.moved;
+    const plannedBed = roomHasBed || instances.some((i) => BED_CATEGORIES.has(i.category));
     const crowd = densityDrops(
       room, { ...input.working, items: fixed.map((f) => f.item) }, catalog.dims,
-      instances.map((i) => ({ id: i.requestId, productId: i.productId, anchor: i.moved ? i.moved.anchor : i.primaryAnchor, priority: i.priority, instance: i.instance, keep: i.keep || !!i.moved })),
+      instances.map((i) => yields(i, plannedBed)
+        ? { id: i.requestId, productId: i.productId, anchor: i.primaryAnchor, priority: 0, instance: i.instance, keep: false }
+        : { id: i.requestId, productId: i.productId, anchor: i.moved ? i.moved.anchor : i.primaryAnchor, priority: i.priority, instance: i.instance, keep: i.keep || !!i.moved }),
       densityCapFor(brief?.roomType),
     );
     try {
@@ -722,10 +758,22 @@ export class ProposalPipeline {
     // Code relations were computed above for the code-placed instances (curtains, spots). They take no floor and are never group
     // members, so the drop cannot remove one (review finding 9); a future code-placed floor category must filter `code.relations`.
     const roomFull = new Set(crowd.dropped);
+    // AI-07 E9g (owner decision 6a, review findings 1, 2, 4): the catalogue beds carry their own headboard and stand flush to the
+    // wall, so a separate one only floats. With a bed that survived the density drop (an instance, or any existing item of the
+    // whole working scene, not the 40-capped `fixed` list; a moved bed is also an instance), a headboard the user neither pinned
+    // nor moved leaves as honest `BED_HAS_HEADBOARD`, like `ROOM_FULL`; also when the drop itself took it (verification 2: the
+    // bed is the real reason). Accepted residual: a bed the solver later leaves unplaced does not bring it back.
+    const hasBed = roomHasBed || instances.some((i) => !roomFull.has(i.requestId) && BED_CATEGORIES.has(i.category));
     for (const inst of instances.filter((i) => roomFull.has(i.requestId))) {
-      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'ROOM_FULL', issueCodes: [] });
+      const reason: UnplacedCode = yields(inst, hasBed) ? 'BED_HAS_HEADBOARD' : 'ROOM_FULL';
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason, issueCodes: [] });
     }
     instances = instances.filter((i) => !roomFull.has(i.requestId));
+    const headboards = new Set(instances.filter((i) => yields(i, hasBed)).map((i) => i.requestId));
+    for (const inst of instances.filter((i) => headboards.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'BED_HAS_HEADBOARD', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !headboards.has(i.requestId));
     const codeIds = new Set(codePlaced.map((i) => i.requestId));
     const a5Instances = instances.filter((i) => !isCodePlaced(i.category));
     const sets: TolerantSets = {

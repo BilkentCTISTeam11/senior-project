@@ -1568,3 +1568,172 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
     });
   });
 });
+
+describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () => {
+  const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
+  const slot = (category: string, priority: number, mustHave: boolean) => ({ category, surfaceTarget: 'NONE', count: 1, priority, mustHave });
+  const add = (r: Rig, n: number, name: string, category: string, price: number, dims: [number, number, number]): WorldProduct => {
+    const p: WorldProduct = {
+      id: uuid(n), name, category, kind: 'OBJECT', price, dims, anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2,
+      tags: { style: ['modern'], colour: ['gri'], material: ['ahşap'] },
+    };
+    r.world.products.push(p);
+    r.world.byId.set(p.id, p);
+    return p;
+  };
+  /** A 1.6 x 2.0 m bed (with its own headboard in the catalogue) and a 1.6 m separate headboard (fixture depth 0.08 m). */
+  const bedroom = (responders: Partial<Record<string, Responder>>, bedDims: [number, number, number] = [1.6, 2.0, 1.0]) => {
+    const r = rig({ selection: cheapest, relations: relationsResponder, 'layout-repair': () => ({ relations: [] }), ...responders });
+    return { r, bed: add(r, 900, 'Yatak Sade', 'yatak', 30_000, bedDims), head: add(r, 901, 'Başlık Kumaş', 'yatak-basligi', 8_000, [1.6, 0.08, 1.2]) };
+  };
+  const brief = (slots: ReturnType<typeof slot>[]) => () => briefOut({ roomType: 'BEDROOM', slots });
+  const a5Categories = (r: Rig) => r.ai.calls.filter((c) => c.feature === 'relations')
+    .flatMap((c) => (JSON.parse((c.request.messages[0]!.content[0] as { text: string }).text) as { items: { category: string }[] }).items.map((i) => i.category));
+  const run = (r: Rig, over: Partial<PipelineInput> = {}) => r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, ...over }));
+  const at = (id: string, productId: string, x: number, z: number) => ({ id, productId, variantId: null, assetVersion: 2, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const });
+
+  it('review finding 1: a must-have headboard with a bed leaves as BED_HAS_HEADBOARD before A5; not placed, repaired or priced', async () => {
+    const { r, head } = bedroom({ brief: brief([slot('yatak', 5, true), slot('yatak-basligi', 4, true)]) });
+    const out = await run(r);
+    const skipped = out.unplaced.filter((u) => u.reason === 'BED_HAS_HEADBOARD');
+    expect(skipped).toEqual([{ slotId: expect.any(String), itemId: expect.any(String), category: 'yatak-basligi', reason: 'BED_HAS_HEADBOARD', issueCodes: [] }]);
+    expect(a5Categories(r)).toEqual(['yatak']);
+    expect(out.scene.items.some((i) => i.productId === head.id)).toBe(false);
+    expect(out.slots.filter((x) => x.category === 'yatak-basligi').map((x) => [x.status, x.itemIds])).toEqual([['UNPLACED', []]]);
+    expect(out.cost.lines.some((l) => l.productId === head.id)).toBe(false);
+    expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
+    expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
+    expect(out.warnings.some((w) => w.code === 'BED_HAS_HEADBOARD')).toBe(false);
+    expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
+  });
+
+  it('a headboard without a bed is placed as before', async () => {
+    const { r } = bedroom({ brief: brief([slot('kanepe', 5, true), slot('yatak-basligi', 4, true)]) });
+    const out = await run(r);
+    expect(out.unplaced.some((u) => u.reason === 'BED_HAS_HEADBOARD')).toBe(false);
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'yatak-basligi']);
+  });
+
+  it('review finding 5: only the adult bed carries a headboard; a bunk bed (ranza) does not skip it', async () => {
+    const { r } = bedroom({ brief: brief([slot('ranza', 5, true), slot('yatak-basligi', 4, true)]) });
+    add(r, 904, 'Ranza Sade', 'ranza', 20_000, [1.0, 2.0, 1.6]);
+    const out = await run(r);
+    expect(out.unplaced.some((u) => u.reason === 'BED_HAS_HEADBOARD')).toBe(false);
+    expect(a5Categories(r).sort()).toEqual(['ranza', 'yatak-basligi']);
+  });
+
+  it('review finding 4: an existing (fixed) bed in the working scene also skips a new headboard', async () => {
+    const { r, bed } = bedroom({ brief: brief([slot('kanepe', 5, true), slot('yatak-basligi', 4, true)]) });
+    const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [at('my-bed', bed.id, 4.4, 1.2)] };
+    const out = await run(r, { working: scene, stored: scene });
+    expect(out.unplaced.filter((u) => u.reason === 'BED_HAS_HEADBOARD').map((u) => u.category)).toEqual(['yatak-basligi']);
+    expect(a5Categories(r)).toEqual(['kanepe']);
+  });
+
+  it('review finding 3: an existing bed beyond the 40 existing items the prompt lists still skips the headboard', async () => {
+    const { r, bed } = bedroom({ brief: brief([slot('kanepe', 5, true), slot('yatak-basligi', 4, true)]) });
+    const pendant = r.world.product('avize-sarkit');
+    // 40 ceiling pendants in a grid (no floor), then the bed as item 41: `existingAliases` (limit 40) never lists it.
+    const pendants = Array.from({ length: 40 }, (_, n) => ({
+      ...at(`pd-${n}`, pendant.id, 0.4 + (n % 8) * 0.65, 0.4 + Math.floor(n / 8) * 0.8), anchor: 'CEILING' as const, position: { x: 0.4 + (n % 8) * 0.65, y: 2.2, z: 0.4 + Math.floor(n / 8) * 0.8 },
+    }));
+    const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [...pendants, at('my-bed', bed.id, 4.4, 1.2)] };
+    const out = await run(r, { working: scene, stored: scene });
+    expect(out.unplaced.filter((u) => u.reason === 'BED_HAS_HEADBOARD').map((u) => u.category)).toEqual(['yatak-basligi']);
+    expect(a5Categories(r)).toEqual(['kanepe']);
+  });
+
+  it('review finding 1: a pinned headboard with a bed is the user\'s own choice and stays', async () => {
+    const { r, head } = bedroom({ brief: brief([slot('yatak', 5, true)]) });
+    const pinned: PinnedProduct = { id: head.id, categorySlug: 'yatak-basligi', candidate: toCandidate(head) };
+    const out = await run(r, { pinned: [pinned] });
+    expect(out.unplaced.some((u) => u.reason === 'BED_HAS_HEADBOARD')).toBe(false);
+    expect(a5Categories(r).sort()).toEqual(['yatak', 'yatak-basligi']);
+  });
+
+  it('review finding 2: a moved headboard (PLACE_ONLY + allowMoveManual) with a moved bed stays in the scene', async () => {
+    const { r, bed, head } = bedroom({ relations: (req) => {
+      const trusted = JSON.parse((req.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string }[] };
+      return { relations: trusted.items.map((i) => ({ item: i.alias })) };
+    } });
+    // The bed in the east half, the headboard along the far wall: neither blocks the door or the walkway.
+    const scene: SceneDocument = { ...emptyScene(uuid(1)), items: [at('my-bed', bed.id, 4.4, 1.2), at('my-head', head.id, 1.0, 3.9)] };
+    const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', allowMoveManual: true, working: scene, stored: scene }));
+    expect(out.unplaced.some((u) => u.reason === 'BED_HAS_HEADBOARD')).toBe(false);
+    expect(out.scene.items.map((i) => i.id)).toContain('my-head');
+    expect(a5Categories(r).sort()).toEqual(['yatak', 'yatak-basligi']);
+  });
+
+  it('review finding 2: a bed dropped as ROOM_FULL keeps its headboard in the proposal', async () => {
+    // Sofa 2.09 + a 4.5 x 3.0 m bed 13.5 = 0.69 of 22.68 > 0.65: the non-must-have bed goes; the headboard (0.13 m2) stays.
+    const { r } = bedroom({ brief: brief([slot('kanepe', 5, true), slot('yatak', 1, false), slot('yatak-basligi', 4, true)]) }, [4.5, 3.0, 1.0]);
+    const out = await run(r);
+    expect(out.unplaced.filter((u) => u.reason === 'ROOM_FULL').map((u) => u.category)).toEqual(['yatak']);
+    expect(out.unplaced.some((u) => u.reason === 'BED_HAS_HEADBOARD')).toBe(false);
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'yatak-basligi']);
+  });
+
+  it('accepted residual (review finding 2): a bed the solver leaves unplaced does not bring the skipped headboard back', async () => {
+    // A must-have 5.6 m long bed survives the density drop (must-haves are kept) but is longer than any wall of the 5.4 x 4.2 m
+    // room: the solver leaves it NO_FIT after the headboard was already skipped. Accepted: the user is told why for each.
+    const { r } = bedroom({ brief: brief([slot('kanepe', 5, true), slot('yatak', 4, true), slot('yatak-basligi', 4, true)]) }, [5.6, 0.6, 1.0]);
+    const out = await run(r);
+    expect(out.unplaced.filter((u) => u.category === 'yatak').map((u) => u.reason)).toEqual(['NO_FIT']);
+    expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => u.reason)).toEqual(['BED_HAS_HEADBOARD']);
+    expect(a5Categories(r).sort()).toEqual(['kanepe', 'yatak']);
+  });
+
+  describe('review findings 1 and 6: a yielding headboard is shed first by the budget and the density drop', () => {
+    const withNightstand = (r: Rig) => add(r, 902, 'Komodin Sade', 'komodin', 6_000, [0.5, 0.4, 0.55]);
+    const plan = brief([slot('yatak', 5, true), slot('yatak-basligi', 4, true), slot('komodin', 2, false)]);
+
+    it('a band that fits the bed and nightstand but not the headboard is no BUDGET_TOO_LOW', async () => {
+      // Bed 30 000 + must-have headboard 8 000 = 38 000 > 36 500: the headboard no longer counts towards the minimum.
+      const { r } = bedroom({ brief: plan });
+      withNightstand(r);
+      const out = await run(r, { priceBand: { min: 0, max: 36_500 } });
+      expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => [u.reason, u.itemId])).toEqual([['BED_HAS_HEADBOARD', null]]);
+      expect(out.unplaced.some((u) => u.category === 'komodin')).toBe(false);
+      expect(out.band.proposalTotal).toBeLessThanOrEqual(36_500);
+    });
+
+    it('verification 1: a pinned bed counts too, so a must-have headboard on a tight band is no BUDGET_TOO_LOW', async () => {
+      // Pinned bed 30 000 + must-have headboard 3 000 + must-have nightstand 6 000 = 39 000 > 36 500. Each fits the 6 500 left
+      // after the pin (the price window), only together they do not. The pinned category leaves the plan; the pin is the bed.
+      const { r, bed, head } = bedroom({ brief: brief([slot('yatak-basligi', 4, true), slot('komodin', 3, true)]) });
+      head.price = 3_000;
+      withNightstand(r);
+      const pinned: PinnedProduct = { id: bed.id, categorySlug: 'yatak', candidate: toCandidate(bed) };
+      const out = await run(r, { priceBand: { min: 0, max: 36_500 }, pinned: [pinned] });
+      expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => u.reason)).toEqual(['BED_HAS_HEADBOARD']);
+      expect(out.unplaced.some((u) => u.category === 'komodin')).toBe(false);
+      expect(out.slots.find((x) => x.category === 'yatak')!.productId).toBe(bed.id);
+    });
+
+    it('over the band the headboard is shed before the nightstand goes OVER_BUDGET or the bed is downgraded', async () => {
+      // 30 000 + 8 000 + 6 000 = 44 000 > 39 000: before E9g the nightstand went (the must-have headboard could not).
+      // A cheaper bed exists, so the bed could have been downgraded; selection takes the dearest row of each slot.
+      const dearest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => b.priceTry - a.priceTry)[0]!.c }));
+      const { r, bed } = bedroom({ brief: plan, selection: dearest });
+      withNightstand(r);
+      add(r, 903, 'Yatak Ekonomik', 'yatak', 24_000, [1.6, 2.0, 1.0]);
+      const out = await run(r, { priceBand: { min: 0, max: 39_000 } });
+      expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => u.reason)).toEqual(['BED_HAS_HEADBOARD']);
+      expect(out.unplaced.some((u) => u.category === 'komodin' || u.reason === 'OVER_BUDGET')).toBe(false);
+      expect(out.band.downgrades).toEqual([]);
+      expect(out.slots.find((x) => x.category === 'yatak')!.productId).toBe(bed.id);
+    });
+
+    it('in a room at its cap the headboard is dropped before any other non-must-have', async () => {
+      // Bed 4.0 x 3.616 (14.464) + nightstand 0.2 + headboard 0.128 = 14.792 > 0.65 x 22.68 = 14.742: before E9g the kept
+      // must-have headboard pushed the nightstand out; now the headboard ranks lowest and alone brings the room under the cap. The
+      // bed stays, so the reason shown is the bed (verification 2), not ROOM_FULL.
+      const { r } = bedroom({ brief: plan }, [4.0, 3.616, 1.0]);
+      withNightstand(r);
+      const out = await run(r);
+      expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => u.reason)).toEqual(['BED_HAS_HEADBOARD']);
+      expect(out.unplaced.some((u) => u.reason === 'ROOM_FULL')).toBe(false);
+      expect(out.unplaced.some((u) => u.category === 'komodin' && u.reason === 'ROOM_FULL')).toBe(false);
+    });
+  });
+});
