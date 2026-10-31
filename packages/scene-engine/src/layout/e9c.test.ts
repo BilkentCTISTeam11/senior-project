@@ -289,7 +289,7 @@ describe('E9c.2: group defaults are effective relations only', () => {
     ]);
   });
 
-  it('reseatBesideChains (owner decision 5) is off by default and re-seats a beside chain when switched on', () => {
+  it('reseatBesideChains (owner decision 5, on since 2026-10-31) re-seats a beside chain; off keeps the chain', () => {
     const input = inputOf(
       room,
       [TABLE, CHAIR('c1'), CHAIR('c2')],
@@ -300,11 +300,11 @@ describe('E9c.2: group defaults are effective relations only', () => {
       ],
     );
     const parsed = LayoutRelationsSchema.parse(input.relations);
-    expect(GROUP_OPTIONS.reseatBesideChains).toBe(false);
-    const off = effectiveRelations(input, parsed);
+    expect(GROUP_OPTIONS.reseatBesideChains).toBe(true);
+    const off = effectiveRelations(input, parsed, { ...GROUP_OPTIONS, reseatBesideChains: false });
     expect(off.get('c2')!.beside).toMatchObject({ itemId: 'c1' });
     expect(off.get('c2')!.pair).toBeUndefined();
-    const on = effectiveRelations(input, parsed, { ...GROUP_OPTIONS, reseatBesideChains: true });
+    const on = effectiveRelations(input, parsed);
     expect(on.get('c2')!.beside).toBeUndefined();
     expect(on.get('c2')!.pair).toMatchObject({ rule: 'seat', target: 'table' });
   });

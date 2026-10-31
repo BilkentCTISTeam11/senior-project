@@ -75,7 +75,12 @@ export interface LayoutResult {
      * transaction fields then include the retry) and the retry was kept or not; `relaxed`: that retry was not kept, and a
      * second one, where the roots sharing a named wall with them may stand side-on on it, was; `skipped`: no budget was left.
      */
-    noLossRetry?: { kept: 'retry' | 'relaxed' | 'first' | 'skipped'; promoted: number };
+    noLossRetry?: {
+      kept: 'retry' | 'relaxed' | 'first' | 'skipped';
+      promoted: number;
+      /** The relaxed retry applied but was not kept: it ran and lost (`rejected`) or found no budget left (`skipped`). */
+      relaxed?: 'rejected' | 'skipped';
+    };
   };
 }
 

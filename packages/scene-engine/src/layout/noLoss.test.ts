@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import { footprintCorners } from '../geometry';
 import { footprintOf } from '../validation';
 import { LayoutRelationsSchema } from './relations';
 import { pointRelationDistance } from './scoring';
-import { pinnedDrift, solveLayout } from './solve';
+import { keepNoLossRetry, pinnedDrift, solveLayout } from './solve';
 import { LAYOUT_LIMITS, type LayoutInput, type LayoutResult } from './types';
 
 /**
@@ -212,5 +212,86 @@ describe('AI-07 E9 no-loss retry', () => {
     expect(result.search.noLossRetry).toEqual({ kept: 'first', promoted: 1 });
     expect(result.placed.map((i) => i.id)).toEqual(['sofa']);
     expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost);
+  });
+
+  describe('keep rule (no-loss verification suggestion 3)', () => {
+    // 8 x 4 m; wall 0 is z = 0 (inward normal +Z: rotationY 0 is back to the wall). Boxes a-e are FLOOR roots `against` wall 0;
+    // the mirror m is a WALL item without a point relation (not a root).
+    const room = RoomDocumentSchema.parse({
+      schemaVersion: 1,
+      source: 'TEMPLATE',
+      originClass: 'C',
+      floorPolygon: [
+        [0, 0],
+        [8, 0],
+        [8, 4],
+        [0, 4],
+      ],
+      ceilingHeight: 2.8,
+      openings: [],
+    });
+    const box = { productId: 'box', width: 1, depth: 0.5, height: 0.8, anchorType: 'FLOOR' as const };
+    const mirror = { productId: 'mirror', categorySlug: 'ayna', width: 0.6, depth: 0.03, height: 1, anchorType: 'WALL' as const };
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const input: LayoutInput = {
+      room,
+      scene: emptyScene('nl-keep'),
+      products: new Map([
+        ['box', box],
+        ['mirror', mirror],
+      ]),
+      fixtures: new Map(),
+      requests: [
+        ...ids.map((id) => ({ itemId: id, productId: 'box', variantId: null, assetVersion: 1, anchor: 'FLOOR' as const })),
+        { itemId: 'm', productId: 'mirror', variantId: null, assetVersion: 1, anchor: 'WALL' as const },
+      ],
+      relations: { items: [...ids.map((id) => ({ item: id, against: { wallIndex: 0 } })), { item: 'm' }] },
+    };
+    const floor = (id: string, i: number, sideOn: boolean): PlacedItem =>
+      ({
+        id,
+        productId: 'box',
+        variantId: null,
+        assetVersion: 1,
+        anchor: 'FLOOR',
+        position: { x: 0.8 + i * 1.5, y: 0, z: sideOn ? 0.5 : 0.25 },
+        rotationY: sideOn ? Math.PI / 2 : 0,
+        origin: 'AI',
+      }) as PlacedItem;
+    const wallItem = {
+      id: 'm',
+      productId: 'mirror',
+      variantId: null,
+      assetVersion: 1,
+      anchor: 'WALL',
+      wallIndex: 2,
+      position: { x: 4, y: 1.2, z: 3.985 },
+      rotationY: Math.PI,
+      origin: 'AI',
+    } as PlacedItem;
+    const resultOf = (placed: PlacedItem[]): LayoutResult =>
+      ({ placed, scene: { ...emptyScene('nl-keep'), items: placed } }) as unknown as LayoutResult;
+    const placedOf = (n: number, sideOn: number) => ids.slice(0, n).map((id, i) => floor(id, i, i < sideOn));
+
+    it('turns at most one more item side-on than it adds: gain + 1 is kept, gain + 2 is not', () => {
+      const first = resultOf(placedOf(2, 0));
+      // +2 items, 3 side-on (delta 3 = gain + 1): kept.
+      expect(keepNoLossRetry(input, first, resultOf(placedOf(4, 3)))).toBe(true);
+      // +2 items, 4 side-on (delta 4 = gain + 2): not kept.
+      expect(keepNoLossRetry(input, first, resultOf(placedOf(4, 4)))).toBe(false);
+      // A tie or a loss in count is never kept.
+      expect(keepNoLossRetry(input, first, resultOf(placedOf(2, 0)))).toBe(false);
+    });
+
+    it('gives up a non-root item only for at least two more items: a 1-for-1 swap is not kept, 2-for-1 is', () => {
+      const first = resultOf([...placedOf(1, 0), wallItem]);
+      // Without the mirror, +1 net (two boxes for one mirror): gain 1 < 2 x 1 dropped.
+      expect(keepNoLossRetry(input, first, resultOf(placedOf(3, 0)))).toBe(false);
+      // Without the mirror, +2 net (three boxes for one mirror): gain 2 >= 2 x 1.
+      expect(keepNoLossRetry(input, first, resultOf(placedOf(4, 0)))).toBe(true);
+      // A root (box a) is never given up, whatever the gain.
+      const noA = ids.slice(1).map((id, i) => floor(id, i + 1, false));
+      expect(keepNoLossRetry(input, first, resultOf([...noA, wallItem]))).toBe(false);
+    });
   });
 });

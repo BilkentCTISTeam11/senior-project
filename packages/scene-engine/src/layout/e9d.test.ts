@@ -465,14 +465,23 @@ describe('E9d: preferences never cost an item', () => {
     }
   });
 
-  it.each(['c16', 'c35', 'c19', 'c01', 'c15'] as const)(
-    '%s: no use-zone intrusion, a 0.8 m walkway or better, and order-independent',
-    (key) => {
+  // c01 (owner decision 5, 2026-10-31: `reseatBesideChains` on): its six chairs, which the model chained `beside` the table in two
+  // rows, are seated on both long sides of the table now; the dining group then keeps a 0.7 m walkway (the hard gate is 0.6 m,
+  // the 0.8 m comfort tier is soft) instead of the 0.8 m of the two rows.
+  it.each([
+    ['c16', 0.8],
+    ['c35', 0.8],
+    ['c19', 0.8],
+    ['c01', 0.7],
+    ['c15', 0.8],
+  ] as const)(
+    '%s: no use-zone intrusion, a %s m walkway or better, and order-independent',
+    (key, walkway) => {
       const input = load(key);
       const result = solveTwice(input);
       const q = layoutQuality(input, result);
       expect(q.useZoneIntrusions).toBe(0);
-      expect(q.walkwayWidthM).toBeGreaterThanOrEqual(0.8);
+      expect(q.walkwayWidthM).toBeGreaterThanOrEqual(walkway);
       const shuffled: LayoutInput = {
         ...input,
         requests: [...input.requests].reverse(),

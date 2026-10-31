@@ -25,8 +25,9 @@ export interface EffectivePair {
 
 /**
  * AI-07 E9c switches for the two group rules that reinterpret a model field. Both are easy to flip and covered by tests.
- * - `reseatBesideChains` (owner decision 5, open): a dining/desk seat the model chained with `beside` (to its table or to another
- *   seat of that table) is re-seated around the table. Conservative default: off, only seats without a positional field get slots.
+ * - `reseatBesideChains` (owner decision 5, accepted 2026-10-31: on): a dining/desk seat the model chained with `beside` (to its
+ *   table or to another seat of that table) is re-seated around the table. Narrow: bar stools never, and only chains whose
+ *   `beside` links reach the table. Off gives slots only to seats without a positional field.
  * - `zoneCentreYields`: a group member whose only positional field is `centeredOn` a zone keeps that zone as a constraint (a
  *   `violation` outside it) but takes its group position inside it instead of the zone's centre.
  */
@@ -35,7 +36,7 @@ export interface GroupOptions {
   zoneCentreYields: boolean;
 }
 export const GROUP_OPTIONS: Readonly<GroupOptions> = Object.freeze({
-  reseatBesideChains: false,
+  reseatBesideChains: true,
   zoneCentreYields: true,
 });
 

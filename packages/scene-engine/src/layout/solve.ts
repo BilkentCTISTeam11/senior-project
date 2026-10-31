@@ -279,31 +279,19 @@ export function solveLayoutWith(
       ...result,
       search: { ...result.search, noLossRetry: { kept: 'skipped', promoted: promote.size } },
     };
-  const firstIds = new Set(result.placed.map((i) => i.id));
-  const better = (candidate: LayoutResult) => {
-    const ids = new Set(candidate.placed.map((i) => i.id));
-    const dropped = [...firstIds].filter((id) => !ids.has(id)).length;
-    const gain = candidate.placed.length - result.placed.length;
-    return (
-      gain > 0 &&
-      // A non-root item (a curtain, a guest) is given up only for at least two more items each (c31|1: three for one).
-      gain >= 2 * dropped &&
-      // Review finding 3: at most one more item side-on to its named wall than the retry places extra items.
-      namedSideOn(input, candidate) - namedSideOn(input, result) <= gain + 1 &&
-      keepsRoots(input, candidate, result) &&
-      !pinnedDrift(input, candidate, result, true)
-    );
-  };
+  const better = (candidate: LayoutResult) => keepNoLossRetry(input, result, candidate);
   const retry = solveCore(input, keys, left, promote).result;
   let spent = sumSearch(result.search, retry.search);
   let winner = result;
   let kept: 'retry' | 'relaxed' | 'first' = 'first';
+  let relaxedRun: 'rejected' | 'skipped' | undefined;
   if (better(retry)) {
     winner = retry;
     kept = 'retry';
   } else {
-    // Relaxed variant: the roots that share a named wall with a promoted item and were placed with their back to it may stand
-    // side-on on that wall, in the usual order, with what the budget still has.
+    // Relaxed variant: the roots that share a named wall with a promoted item that failed for want of room on it (`NO_FIT`,
+    // `WALKWAY_BLOCKED`) and were placed with their back to it may stand side-on on that wall, in the usual order, with what
+    // the budget still has (no-loss verification suggestion 1: it runs only when such a wall exists).
     const relax = wallBlockers(input, result, promote);
     const rest = { cost: full.cost - spent.cost, total: full.total - spent.total };
     if (relax.size && rest.cost > 0 && rest.total > 0) {
@@ -312,8 +300,8 @@ export function solveLayoutWith(
       if (better(relaxed)) {
         winner = relaxed;
         kept = 'relaxed';
-      }
-    }
+      } else relaxedRun = 'rejected';
+    } else if (relax.size) relaxedRun = 'skipped';
   }
   return {
     ...winner,
@@ -323,9 +311,32 @@ export function solveLayoutWith(
       ...(result.search.preferenceResolve
         ? { preferenceResolve: result.search.preferenceResolve }
         : {}),
-      noLossRetry: { kept, promoted: promote.size },
+      // Suggestion 2: a relaxed retry that applied but found no budget left is reported (`relaxed: 'skipped'`).
+      noLossRetry: { kept, promoted: promote.size, ...(relaxedRun ? { relaxed: relaxedRun } : {}) },
     },
   };
+}
+
+/**
+ * The keep rule of the no-loss retry (see `solveLayoutWith`): `candidate` replaces `first` only when it places more items, gives
+ * up a non-root item only for at least two more items each, turns at most one more item side-on to its named wall than it places
+ * extra items, places every root `first` places and leaves no model point-relation item unplaced or further than `pinnedDriftM`
+ * from its point. Pure. Exported for tests only (not in the package index).
+ */
+export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
+  const firstIds = new Set(first.placed.map((i) => i.id));
+  const ids = new Set(candidate.placed.map((i) => i.id));
+  const dropped = [...firstIds].filter((id) => !ids.has(id)).length;
+  const gain = candidate.placed.length - first.placed.length;
+  return (
+    gain > 0 &&
+    // A non-root item (a curtain, a guest) is given up only for at least two more items each (c31|1: three for one).
+    gain >= 2 * dropped &&
+    // Review finding 3: at most one more item side-on to its named wall than the retry places extra items.
+    namedSideOn(input, candidate) - namedSideOn(input, first) <= gain + 1 &&
+    keepsRoots(input, candidate, first) &&
+    !pinnedDrift(input, candidate, first, true)
+  );
 }
 
 /**
@@ -346,9 +357,13 @@ function namedSideOn(input: LayoutInput, result: LayoutResult): number {
   }).length;
 }
 
+/** Unplaced reasons of a promoted item that a relaxed wall pose can help: no room found on the wall (verification suggestion 1). */
+const RELAX_REASONS: ReadonlySet<string> = new Set(['NO_FIT', 'WALKWAY_BLOCKED']);
+
 /**
- * The relaxed variant's blockers: placed FLOOR roots of `result` whose model names a wall that a promoted item's model names
- * too (a wardrobe, a desk and a bookcase all `against` the west wall). Sorted, deterministic.
+ * The relaxed variant's blockers: placed FLOOR roots of `result` whose model names a wall that the model of a promoted item
+ * unplaced for want of room (`RELAX_REASONS`) names too (a wardrobe, a desk and a bookcase all `against` the west wall). Sorted,
+ * deterministic.
  */
 function wallBlockers(
   input: LayoutInput,
@@ -358,8 +373,11 @@ function wallBlockers(
   const parsed = LayoutRelationsSchema.safeParse(input.relations);
   if (!parsed.success) return new Set();
   const model = new Map(parsed.data.items.map((r) => [r.item, r]));
+  const roomless = new Set(
+    result.unplaced.filter((u) => RELAX_REASONS.has(u.reason)).map((u) => u.itemId),
+  );
   const walls = new Set(
-    [...promote].flatMap((id) => {
+    [...promote].filter((id) => roomless.has(id)).flatMap((id) => {
       const r = model.get(id);
       const wall = r && namedWallOf(r);
       return wall === undefined ? [] : [wall];
