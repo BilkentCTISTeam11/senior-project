@@ -144,3 +144,55 @@ No `pnpm install`, `git stash`, paid/live call or `eval:db`; nothing written und
 1. Owner decision on finding 1 (drop nothing when the cap is unreachable) and on finding 3 (guard vs accepted cost).
 2. Implement finding 2 (give-back) and finding 1 together in `density.ts`, then re-run `--density` on `e9c0` and `e9d`.
 3. Doc touch-ups for findings 4, 5, 7 and 11. Then the 6.3/6.4 paid steps per the owner's spend decision.
+
+## Verification of 96eb6227
+
+Date 2026-10-31, same reviewer, read-only. **Verdict: verified. The fixes are accepted, including the `keepReseatFallback`
+deviation.** Nothing blocks.
+
+**Evidence (run by the reviewer).**
+
+| check | result |
+| --- | --- |
+| scene-engine `vitest run` / `tsc` | 47 files, 841 passed / clean |
+| API `vitest run src/ai` / `tsc` | 44 files, 746 passed / clean |
+| `layout-replay.ts e9c0-ta e9c0-tb e9c0-v e9c0-hs --gate --density` | exit 0; dist `index.cjs` sha256 `6a769d9280ddd9ba` (matches); deterministic 497/497; unshippable regressed 0; `>= 2` losses 0; essentials lost vs baseline 5 (c34 gone); ROOM_FULL 4 inputs / 4 instances (1 placed by baseline), must-have 0 (by construction), essentials lost by the drop 0; placed 3016; cohesion .801; named orientation .187; intrusions .155; walkway .833; p95 193 ms, max 1009 ms; search cost max 100,145 (≪ `LAYOUT_LIMITS.cost` 3,000,000). All match the "Review fixes" section. Output: `/private/tmp/claude-501/-Users-ulasctmac-projects-keyif/c64d75fc-c2ba-43ae-a70f-78a4fe4fef33/scratchpad/e9e-verify-replay/` |
+
+**Findings 1 and 2 (`apps/api/src/ai/propose/density.ts`): correct.**
+- No drop without gain: after the ranked loop, if the ratio is still above the cap, the function returns `dropped: []` with
+  `after = before`. This covers both cases: kept floor above the cap, and fixed furniture alone above it. NOTHING_PLACED can no
+  longer come from the cap. Tests for both cases are present.
+- Give-back: units are re-admitted in reverse drop order while `(used + gain) / free <= cap`. Each member's anchor is looked up
+  in `anchorOf`, which is built only from request anchors. An anchor unit is always dropped after its floor members, so reverse
+  order considers it first. A member whose anchor stays out stays out. A member of a kept or scene anchor can come back. An
+  anchor's unit carries its zero-floor members back with it. The invariant "no member without its anchor" holds, and the final
+  ratio is at or below the cap. The b16 shape now drops only the wardrobe (7 → 7 placed).
+
+**Finding 3, reseat fallback (`packages/scene-engine/src/layout/solve.ts:306-324, 344-375`): accepted.**
+- Trigger: `reseatedSeats(input) > 0` and a FLOOR request outside every effective group is unplaced `NO_FIT` or
+  `WALKWAY_BLOCKED`. The fallback is one `solveCore` call with `reseatBesideChains: false` on the remaining shared budget, and it
+  is reported as `search.reseatFallback`. It sits after the early return, so it runs only for PARTIAL results with promoted
+  items, which is exactly the c34 situation.
+- `keepReseatFallback` cannot trade a root. Both paths require `keepsRoots(candidate, first)`: the no-loss rule calls it
+  internally, and the tie path checks it explicitly. The tie path also needs an equal or higher item count, more roots placed,
+  at most +1 named side-on, and no pinned drift. So at an equal count it can only trade non-roots (chairs, members) for roots.
+  I see no route where cohesion is the objective that gets gamed. Cohesion is not in the rule at all, and the fallback is an
+  existing configuration (reseat off), not a new search.
+- **b21 bedroom-large|2** (cohesion 0.78 → 0.11, 10 → 11 placed) **is acceptable.** The fallback result is byte-equivalent in
+  quality to the earlier reseat-off replay of the same input (`e9e/e9c0-reseatoff`): floor items 10, `densityRatio` 0.225,
+  walkway 0.8, `groupCohesion` 0.111. It also places the same 11 items as the E8 baseline. The previous reseat-on arm (10 placed,
+  walkway 0.7, one `WALKWAY_BLOCKED`) was the regression. The fallback returns that input to its pre-decision-5 layout, so it
+  does not create a new bad state, and the no-loss principle (count first) outranks cohesion, which is diagnostic (S12). The
+  cost is visible as the whole −0.003 cohesion delta.
+- Residual risk (💭, no action now): the fallback turns re-seating off for the whole input, not just the group that crowded the
+  standalone item. In a room with two tables this could also undo a harmless reseat. A per-group switch would be finer, but no
+  corpus input needs it. e9d c34|2 still loses its wardrobe; covering it needs slot priority (option c), as reported.
+
+**Finding 4, observer: correct.** `observe.density?.({ before, after, cap, dropped })` carries counts only: no ids, no user
+text. It is wrapped in try/catch like the other observers. When `dropped` is 0 and `before` is above the cap, it marks the
+"unreachable, nothing dropped" case. Production never sets the observer. The CRAMPED cross-tab is now reported, and the report
+now states plainly that the cap is a tail guard with no measured quality gain.
+
+**Findings 5 and 8–12:** addressed as described (doc comment on the estimate scale, deploy note, code-relations comment,
+simulation no longer double-counts moved items, the "by construction" wording, pinned/moved keep tests). Findings 6 and 7 are
+accepted with notes. With the give-back, no orphaned surface guest occurs on either corpus.
