@@ -47,3 +47,22 @@ Method notes (`AI-07-E10a2-review.md` finding 7):
   (`--judge-inbox`), and prints how many renders of a checked round had no inbox file, so a later re-run after a renderer or
   solver change cannot register silently. Re-run after the review fixes: 324/324 equal, 0 without an inbox file, same
   registration (0.799).
+
+## E10d T calibration (spec 4.5.6), 2026-10-31
+
+$0, working tree `9f50ed37` + E10d (uncommitted), solver from `src` (identical to the rebuilt dist), frozen brief index
+`21c33eb1…f0c`. Arms per input in one process: E9 (no importance), E10b (importance, yield off: `maxYields: 0`), T = 2, T = 3.
+`e9e-*` without density, `e9c0-*` with `--density`. Full numbers: `AI-07-E10d-validation.md`.
+
+| gate (spec 4.5) | T = 2 e9e | T = 2 e9c0 | T = 3 e9e | T = 3 e9c0 |
+| --- | --- | --- | --- | --- |
+| hard CRAMPED proxy vs E9 arm (≤ −30%) | 29 → 28 (−3.4%) **miss** | 27 → 26 (−3.7%) **miss** | 29 → 21 (−27.6%) **miss** | 27 → 16 (−40.7%) met |
+| solver ROOM_FULL, share of core inputs (≤ 3%) | 0.75% | 1.51% | **6.03%** | **7.04%** |
+| eval essentials lost to yields per 100 inputs (≤ 1) | 0.40 | 0.00 | **2.42** | **1.81** |
+| essentials lost vs E10b | 0 | 0 | 0 | 0 |
+
+**Choice: T = 2** (pre-registered). T = 2 misses the proxy gate, but T = 3 does not meet every gate (ROOM_FULL share, eval
+essentials lost to yields, and on `e9e-hs` the proxy too), so the spec's rule keeps T = 2. The miss is structural: the hard
+suite's cramped rooms are crowded by essentials (pairs essential–essential; 290 of 540 placed hs FLOOR items are essential) and
+only 14 placed hs items are p2 (4 of 29 flagged e9e-hs inputs have any T = 2 candidate besides a simulated headboard). For the
+orchestrator: the proxy gate is not met; E10d stands as a safety valve, not as a CRAMPED fix.
