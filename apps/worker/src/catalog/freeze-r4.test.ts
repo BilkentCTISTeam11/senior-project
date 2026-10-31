@@ -222,13 +222,17 @@ describe('freeze-r4 wrapper (CV2-05f2d-2)', () => {
         put('bulk.json', sc.bytes.selectionR4Bulk),
         '--r4-families',
         put('families.json', sc.bytes.selectionR4Families),
+        '--run2-cli-exit-code',
+        '0',
+        '--run1b-report-sha256',
+        sc.run1.sha256,
       ];
       return { dir, put, flags };
     }
     it('accepts the run pair and prints the shas P2 enters', () => {
       const { flags } = runTwo();
       const { io, lines } = recording();
-      run(['verify-run2', ...flags, '--run2-cli-exit-code', '0'], io);
+      run(['verify-run2', ...flags], io);
       const result = JSON.parse(lines.join('\n'));
       expect(result).toMatchObject({
         anchors: 2,
@@ -240,20 +244,36 @@ describe('freeze-r4 wrapper (CV2-05f2d-2)', () => {
         },
       });
     });
+    const set = (flags: string[], flag: string, value: string) => {
+      const copy = [...flags];
+      copy[copy.indexOf(flag) + 1] = value;
+      return copy;
+    };
     it('stops on a non-zero CLI exit code, a run-1b sha flag mismatch and a wrong run pair', () => {
       const { flags, put } = runTwo();
-      expect(code(() => run(['verify-run2', ...flags, '--run2-cli-exit-code', '2']))).toBe(
+      expect(code(() => run(['verify-run2', ...set(flags, '--run2-cli-exit-code', '2')]))).toBe(
         'r4_run2_cli_exit',
       );
-      expect(code(() => run(['verify-run2', ...flags, '--run2-cli-exit-code', 'x']))).toBe(
+      expect(code(() => run(['verify-run2', ...set(flags, '--run2-cli-exit-code', 'x')]))).toBe(
         'invalid_cli_flag',
       );
       expect(
-        code(() => run(['verify-run2', ...flags, '--run1b-report-sha256', sha256('other')])),
+        code(() => run(['verify-run2', ...set(flags, '--run1b-report-sha256', sha256('other'))])),
       ).toBe('r4_input_sha_mismatch:--run1b-report');
-      const swapped = [...flags];
-      swapped[swapped.indexOf('--run2-manifests') + 1] = put('same.json', sc.run1.bytes.manifests);
+      const swapped = set(flags, '--run2-manifests', put('same.json', sc.run1.bytes.manifests));
       expect(code(() => run(['verify-run2', ...swapped]))).not.toBe('did_not_throw');
+    });
+    it('the CLI exit code and the run-1b report sha are required flags', () => {
+      const { flags } = runTwo();
+      for (const flag of ['--run2-cli-exit-code', '--run1b-report-sha256']) {
+        const without = flags.filter(
+          (_, i) => i !== flags.indexOf(flag) && i !== flags.indexOf(flag) + 1,
+        );
+        expect(
+          code(() => run(['verify-run2', ...without])),
+          flag,
+        ).toBe('missing_cli_flag');
+      }
     });
   });
 });

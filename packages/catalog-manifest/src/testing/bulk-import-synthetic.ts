@@ -45,6 +45,7 @@ import { SeedImportDefaultsSchema, seedSlug, uuid5, type SeedImportDefaults } fr
 import { SYN_DEFAULTS } from './attach-synthetic';
 import {
   ABO_MAPPED_ARTIFACT,
+  fixtureRecord,
   LEAVES,
   ROLES,
   SELECTION_ARTIFACT,
@@ -97,7 +98,6 @@ export const BULK_SYN_HASHES = {
   names: sha256('public-name-overrides'),
   bulkOverrides: sha256('category-overrides-bulk'),
   k1Overrides: sha256('category-overrides-k1'),
-  runOneReport: sha256('run-1 report'),
   amendedFamilies: Buffer.from('{"synthetic":"amended abo-families"}\n'),
 };
 
@@ -117,6 +117,11 @@ export interface BulkImportScenarioOptions {
   defaults?: SeedImportDefaults;
   /** `false`: r3 keeps the blocked synthetic basin, so the recomputed gate is not seed-admissible. */
   admissibleSeed?: boolean;
+  /**
+   * The selected fixture (`panel-radiator-600`) is filed under `sehpa` (reviewed K1 override) with dimensions far from its generator parameters, so it is
+   * gross-deviant: the adapter then lists the accepted selected `sehpa` rows as its `equivalents`, which grow when run 2 selects the new anchors.
+   */
+  grossDeviantSeed?: boolean;
 }
 /**
  * A complete, clean wave-1 input: a seeded family with one sibling (A4, never an anchor), two new single-model anchors (A1, A3) and one quarantined
@@ -174,7 +179,16 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
     categoryOverrides: {
       sha256: BULK_SYN_HASHES.k1Overrides,
       revision: 'k1',
-      bySourceId: new Map(),
+      bySourceId: new Map(
+        options.grossDeviantSeed
+          ? [
+              [
+                'fixture-panel-radiator-600',
+                { categorySlug: 'sehpa', winner: 'a' as const, reason: 'synthetic K1' },
+              ],
+            ]
+          : [],
+      ),
     },
     bulkCategoryOverrides: {
       sha256: BULK_SYN_HASHES.bulkOverrides,
@@ -189,7 +203,18 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
   });
   const buildRun = (selection: Selection, revision: string, extraArtifacts: Artifact[]) => {
     const s = bulkScenario({
-      base: [...standardRecords(), unselectedBaseAboRecord()],
+      base: [
+        ...standardRecords().map((r) =>
+          options.grossDeviantSeed && r.sourceId === 'fixture-panel-radiator-600'
+            ? fixtureRecord('panel-radiator-600', {
+                categorySlug: 'sehpa',
+                mount: 'floor',
+                dims: { width: 1.2, depth: 0.5, height: 0.6 },
+              })
+            : r,
+        ),
+        unselectedBaseAboRecord(),
+      ],
       extraInputs: [familiesInput],
       pins: { familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies) },
       additions: [
@@ -229,8 +254,6 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
   const keyOf = (modelId: string) =>
     one.result.manifests.flatMap((m) => m.records).find((r) => r.modelId === modelId)!.familyKey;
   const mk = (id: string) => `abo:model:${id}`;
-  const gateReasons = (modelId: string) =>
-    one.gate.records.find((r) => r.id === `abo:${modelId}`)!.reasons;
   // Hand-built (not derived): the expected r4 families file of this scenario.
   const families: SelectionR4Families = {
     schemaVersion: 1,
@@ -250,7 +273,7 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
         members: [mk('B000000001'), mk('B0000000A4')],
       },
     ].sort((a, b) => (a.productKey < b.productKey ? -1 : 1)),
-    staged: [{ modelKey: mk('B0000000A2'), reasons: gateReasons('B0000000A2') }],
+    staged: [{ modelKey: mk('B0000000A2'), reasons: ['status_review'] }],
   };
   const selectionR4BulkBytes = Buffer.from(stableJson(bulkSelection));
   const selectionR4FamiliesBytes = Buffer.from(stableJson(families));
@@ -325,6 +348,7 @@ export function bulkImportScenario(options: BulkImportScenarioOptions = {}) {
     },
     selectionR3Sha256: r3Sha,
     categoryOverridesSha256: BULK_SYN_HASHES.k1Overrides,
+    bulkCompletedSha256: one.result.report.bulk!.completedSha256,
     bulk: {
       ...s.input.pins!,
       familiesSha256: sha256(BULK_SYN_HASHES.amendedFamilies),

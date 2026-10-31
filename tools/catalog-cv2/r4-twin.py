@@ -11,7 +11,7 @@ follow `stableJson`: sorted keys, 2-space indent, LF, trailing newline; keys and
 ensure_ascii=False)` is byte-identical to it.
 
 Hard stops (the draft silently took `seeded[0]` and skipped anchorless families): `r4_duplicate_model_row`, `r4_seed_missing`,
-`r4_seed_not_admitted`, `r4_family_multiple_seeded`, `r4_sibling_without_seeded_family`, `r4_family_too_large`, `r4_r3_cite_path_mismatch`,
+`r4_seed_not_admitted`, `r4_family_multiple_seeded`, `r4_sibling_without_seeded_family`, `r4_sibling_outranks_anchor`, `r4_family_too_large`, `r4_r3_cite_path_mismatch`,
 `r4_universe_mismatch`.
 """
 import argparse
@@ -105,6 +105,8 @@ def derive(report, report_sha, manifests, sibling_ids, r3_bytes):
             candidates = [r for r in admitted if r['modelId'] not in sibling_ids]
             need(candidates, 'r4_sibling_without_seeded_family')
             anchor = sorted(candidates, key=sort_key)[0]['modelId']
+            # The loader re-derives a non-seeded family's anchor over ALL its admitted members: a sibling that outranks the best non-sibling stops the freeze.
+            need(sorted(admitted, key=sort_key)[0]['modelId'] == anchor, 'r4_sibling_outranks_anchor')
             new_anchors.append(anchor)
         keys = sorted('abo:model:' + r['modelId'] for r in admitted)
         need(len(keys) <= MAX_FAMILY_MEMBERS, 'r4_family_too_large')

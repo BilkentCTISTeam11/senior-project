@@ -17,7 +17,12 @@ import {
   type A09ReviewedPins,
   type BulkReviewedPins,
 } from '@keyif/catalog-manifest';
-import { deriveR4Freeze, type R4FreezePins } from '@keyif/catalog-manifest/r4-freeze';
+import {
+  checkAdmissionEquality,
+  deriveR4Freeze,
+  diffRun1bRun2,
+  type R4FreezePins,
+} from '@keyif/catalog-manifest/r4-freeze';
 import type { BulkReviewedData } from '@keyif/catalog-manifest/bulk-import';
 import { runCli } from './cli.js';
 import { runA09Mode } from './a09-cli.js';
@@ -1490,6 +1495,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       selectionR3Sha256: r3Sha,
       categoryOverridesSha256: run1.adapter.categoryOverrides.sha256,
       bulk: pins1,
+      bulkCompletedSha256: run1.adapter.bulk.completedSha256,
     };
     const frozen = deriveR4Freeze(
       { report, manifests, registry, siblingOfSeeded: siblingBytes([]) },
@@ -1532,6 +1538,26 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     const gate2 = JSON.parse(await readFile(join(root, 'run2/report.json'), 'utf8')).gate;
     expect(gate2.selectionSha256).toBe(frozen.bulkSha256);
     expect(gate2.selectedCount).toBe(t.r3b.records.length + frozen.derivation.newAnchors.length);
+    // The real run pair differs by exactly the allowed difference (F1): the same check the acceptance runs on the server output.
+    const runBytes = async (dir: string) => ({
+      report: await read(`${dir}/report.json`),
+      manifests: await read(`${dir}/manifests.json`),
+      registry: await read(`${dir}/registry.json`),
+    });
+    const [real1, real2] = [await runBytes('run1'), await runBytes('run2')];
+    expect(frozen.derivation.newAnchors.length).toBeGreaterThan(0);
+    expect(
+      diffRun1bRun2(real1, real2, {
+        leaves: Object.keys(ROLES),
+        newAnchors: frozen.derivation.newAnchors,
+        extra: {
+          bulk: { sha256: frozen.bulkSha256, path: 'control/selection-r4-bulk.json' },
+          families: { sha256: frozen.familiesSha256, path: 'control/selection-r4-families.json' },
+          dryRunReport: { sha256: sha256(report), path: 'run1/report-r4.json' },
+        },
+      }),
+    ).toMatchObject({ newAnchors: frozen.derivation.newAnchors.length });
+    expect(checkAdmissionEquality(real1.report, real2.report).records).toBe(gate2.totalRecords);
     // The same r3 bytes only at another path: the cited path is gone, so run 2 stops (fails closed).
     await put(
       root,

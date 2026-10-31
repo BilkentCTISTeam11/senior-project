@@ -79,6 +79,8 @@ export interface R4FreezePins {
   categoryOverridesSha256: string;
   /** The additions bundle and reviewed side files. */
   bulk: BulkReviewedPins;
+  /** sha256 of the additions bundle's `COMPLETED.json` (bundle-v3 `3c4906be...`; `BulkReviewedPins` pins only its manifest). */
+  bulkCompletedSha256: string;
 }
 export const R4_FREEZE_PINS: Readonly<R4FreezePins> = Object.freeze({
   base: Object.freeze({
@@ -94,6 +96,7 @@ export const R4_FREEZE_PINS: Readonly<R4FreezePins> = Object.freeze({
   selectionR3Sha256: A09_REVIEWED_PINS.selection.sha256,
   categoryOverridesSha256: A09_REVIEWED_PINS.categoryOverridesSha256,
   bulk: BULK_REVIEWED_PINS,
+  bulkCompletedSha256: '3c4906be504615ff5b878915faa121b14881e084f271cbce5ae5090429a3fde1',
 });
 
 /** Expected values of the release packet (spec 6): shown next to the actual ones, never a hard failure. */
@@ -266,7 +269,7 @@ export function verifyR4ReportIdentity(
   const a = report.adapter;
   const b = pins.bulk;
   const bulk = a.bulk;
-  check('bulk_missing', bulk !== undefined);
+  if (bulk === undefined) throw new Error('r4_report_bulk_missing');
   // Base bundle.
   check('manifest', a.manifestSha256 === pins.base.manifestSha256);
   check('completed', a.completedSha256 === pins.base.completedSha256);
@@ -288,7 +291,7 @@ export function verifyR4ReportIdentity(
     'bulk_manifest',
     !!b.additionsManifestSha256 && bulk!.manifestSha256 === b.additionsManifestSha256,
   );
-  check('bulk_completed', HashSchema.safeParse(bulk!.completedSha256).success);
+  check('bulk_completed', bulk.completedSha256 === pins.bulkCompletedSha256);
   check('bulk_policy', !!b.policySha256 && bulk!.policySha256 === b.policySha256);
   check('bulk_candidates', !!b.candidatesSha256 && bulk!.candidatesSha256 === b.candidatesSha256);
   check(
@@ -385,6 +388,9 @@ export function deriveR4Families(
       const candidates = admitted.filter((row) => !ctx.siblings.has(row.modelId));
       need(candidates.length > 0, 'r4_sibling_without_seeded_family');
       anchor = deriveBulkAnchor(candidates)!;
+      // The loader re-derives a non-seeded family's anchor over ALL its admitted members: a sibling that outranks the best non-sibling would
+      // make the file fail there, so the freeze stops (owner question 2 of the spec; fail closed, the loader is not changed).
+      need(deriveBulkAnchor(admitted)!.modelId === anchor.modelId, 'r4_sibling_outranks_anchor');
       newAnchors.push(anchor.modelId);
     }
     const members = admitted.map((row) => modelKeyOf(row.modelId)).sort(byteCompare);
@@ -779,7 +785,8 @@ export function assertR4Writable(
     'r4_expected_sha_mismatch',
   );
   need(
-    result.summary.schemaViolations.badCodes.length === 0 &&
+    result.selfChecked &&
+      result.summary.schemaViolations.badCodes.length === 0 &&
       result.summary.schemaViolations.tooManyReasons.length === 0,
     'selection_r4_families_invalid',
   );
@@ -911,7 +918,20 @@ export interface R4RunBytes {
   registry: Uint8Array;
   report: Uint8Array;
 }
+/** One run parsed once (the freeze tool holds at most the two runs, never a third copy). */
+export interface R4ParsedRun {
+  manifests: unknown;
+  registry: unknown;
+  report: unknown;
+}
+const parseRun = (run: R4RunBytes): R4ParsedRun => ({
+  manifests: strict(run.manifests),
+  registry: strict(run.registry),
+  report: strict(run.report),
+});
 export interface R4DiffContext {
+  /** The canonical leaves of the role table (`data.leaves`): `equivalents` is recomputed with them. */
+  leaves: readonly string[];
   /** `modelId` of every new anchor (the ABO records of the bulk file that r3 does not hold). */
   newAnchors: readonly string[];
   /** The three artifacts run 2 added to its source artifacts; `path` is checked when given. */
@@ -992,6 +1012,10 @@ function diffSourceArtifacts(run1: unknown, run2: unknown, ctx: R4DiffContext): 
  * an `r4_diff_*` code.
  */
 export function diffRun1bRun2(run1: R4RunBytes, run2: R4RunBytes, ctx: R4DiffContext): R4RunDiff {
+  return diffParsed(parseRun(run1), parseRun(run2), ctx);
+}
+/** `diffRun1bRun2` on runs parsed once (the same code, no further parse). */
+export function diffParsed(run1: R4ParsedRun, run2: R4ParsedRun, ctx: R4DiffContext): R4RunDiff {
   const revisions = ctx.revisions ?? { run1: R4_RUN1B_REVISION, run2: R4_RUN2_REVISION };
   const anchors = new Set(ctx.newAnchors);
   need(anchors.size === ctx.newAnchors.length, 'r4_diff_anchor_missing');
@@ -999,8 +1023,8 @@ export function diffRun1bRun2(run1: R4RunBytes, run2: R4RunBytes, ctx: R4DiffCon
   const seenAnchors = new Set<string>();
 
   // Manifests.
-  const m1 = asArray(strict(run1.manifests), 'r4_diff_manifest');
-  const m2 = asArray(strict(run2.manifests), 'r4_diff_manifest');
+  const m1 = asArray(run1.manifests, 'r4_diff_manifest');
+  const m2 = asArray(run2.manifests, 'r4_diff_manifest');
   need(m1.length === m2.length, 'r4_diff_manifest');
   let manifestRecords = 0;
   for (let i = 0; i < m1.length; i++) {
@@ -1036,8 +1060,8 @@ export function diffRun1bRun2(run1: R4RunBytes, run2: R4RunBytes, ctx: R4DiffCon
   need(seenAnchors.size === anchors.size, 'r4_diff_anchor_missing');
 
   // Gate and adapter report.
-  const r1 = asObject(strict(run1.report), 'r4_diff_report');
-  const r2 = asObject(strict(run2.report), 'r4_diff_report');
+  const r1 = asObject(run1.report, 'r4_diff_report');
+  const r2 = asObject(run2.report, 'r4_diff_report');
   need(
     same(
       without(r1, 'gate', 'adapter', 'selectionR4'),
@@ -1101,20 +1125,41 @@ export function diffRun1bRun2(run1: R4RunBytes, run2: R4RunBytes, ctx: R4DiffCon
   need(ar1.length === ar2.length, 'r4_diff_adapter');
   let reportRecords = 0;
   let equivalentsGrown = 0;
+  // `equivalents` is recomputed exactly as `assignEquivalents` does it: for a gross-deviant row, the other accepted, selected, non-gross rows of its canonical
+  // leaf, in id order; every other row has none. The two runs may differ only where both rows are gross-deviant and run 2 holds exactly that value.
+  const leafSet = new Set(ctx.leaves);
+  const expectedEquivalents = (rows: Json[]) => {
+    const eligible = new Map<string, string[]>();
+    for (const row of rows) {
+      const slug = String(asObject(row.category, 'r4_diff_adapter').slug);
+      if (
+        row.aStatus === 'accepted' &&
+        row.selected === true &&
+        row.grossDeviation !== true &&
+        leafSet.has(slug)
+      )
+        eligible.set(slug, [...(eligible.get(slug) ?? []), String(row.id)]);
+    }
+    return (row: Json): string[] =>
+      row.grossDeviation === true
+        ? (eligible.get(String(asObject(row.category, 'r4_diff_adapter').slug)) ?? [])
+            .filter((id) => id !== row.id)
+            .sort(byteCompare)
+        : [];
+  };
+  const expect1 = expectedEquivalents(ar1);
+  const expect2 = expectedEquivalents(ar2);
   for (let i = 0; i < ar1.length; i++) {
     const x = ar1[i]!;
     const y = ar2[i]!;
     need(x.id === y.id, 'r4_diff_adapter');
-    // `equivalents` (gross-deviant rows only) lists accepted selected rows of the leaf: it may only gain new anchors.
     const e1 = asArray(x.equivalents ?? [], 'r4_diff_adapter').map(String);
     const e2 = asArray(y.equivalents ?? [], 'r4_diff_adapter').map(String);
-    const kept = new Set(e1);
-    const grown = e2.filter((id) => !kept.has(id));
-    need(
-      e1.every((id) => e2.includes(id)) && grown.every((id) => anchorGateIds.has(id)),
-      'r4_diff_adapter',
-    );
-    if (grown.length) equivalentsGrown++;
+    need(same(e1, expect1(x)) && same(e2, expect2(y)), 'r4_diff_adapter');
+    if (!same(e1, e2)) {
+      need(x.grossDeviation === true && y.grossDeviation === true, 'r4_diff_adapter');
+      equivalentsGrown++;
+    }
     const rowRest = (row: Json, ...keys: string[]) => without(row, 'equivalents', ...keys);
     if (anchorGateIds.has(String(y.id))) {
       need(x.selected === false && y.selected === true, 'r4_diff_adapter');
@@ -1130,8 +1175,8 @@ export function diffRun1bRun2(run1: R4RunBytes, run2: R4RunBytes, ctx: R4DiffCon
   need(reportRecords === anchors.size, 'r4_diff_anchor_missing');
 
   // Registry: the same families, the run's revision.
-  const g = asObject(strict(run1.registry), 'r4_diff_registry');
-  const h = asObject(strict(run2.registry), 'r4_diff_registry');
+  const g = asObject(run1.registry, 'r4_diff_registry');
+  const h = asObject(run2.registry, 'r4_diff_registry');
   need(
     g.revision === revisions.run1 &&
       h.revision === revisions.run2 &&
@@ -1149,8 +1194,15 @@ export function diffRun1bRun2(run1: R4RunBytes, run2: R4RunBytes, ctx: R4DiffCon
 
 /** Per record `{id, admitted, reasons}` identical in both gates; returns the counts. */
 export function checkAdmissionEquality(report1: Uint8Array, report2: Uint8Array) {
-  const rows = (bytes: Uint8Array) =>
-    parseAs('r4_report_invalid', () => R4ReportShape.parse(strict(bytes))).gate.records;
+  return admissionEquality(strict(report1), strict(report2));
+}
+/** `checkAdmissionEquality` on reports parsed once. */
+export function admissionEquality(report1: unknown, report2: unknown) {
+  const rows = (report: unknown) =>
+    asArray(
+      asObject(asObject(report, 'r4_report_invalid').gate, 'r4_report_invalid').records,
+      'r4_report_invalid',
+    ).map((row) => asObject(row, 'r4_report_invalid'));
   const a = rows(report1);
   const b = rows(report2);
   need(a.length === b.length, 'r4_admission_changed');
@@ -1227,14 +1279,21 @@ export function verifyR4Run2(
     reportSha256: sha256(input.run2.report),
   };
   const dryRunReportSha256 = sha256(input.run1b.report);
-  // Pins that are already filled in (P1, P2) must be exactly what these files are; unset ones are taken from the files.
-  const agrees = (pin: string | number | null, actual: string | number) =>
-    pin === null || pin === actual;
+  // The P1 pins (r4 files, anchor count) must already be committed: run 2 is judged against them, never against the files themselves.
   need(
-    agrees(pins.selectionR4BulkSha256, bulkSha256) &&
-      agrees(pins.selectionR4FamiliesSha256, familiesSha256) &&
+    HashSchema.safeParse(pins.selectionR4BulkSha256).success &&
+      HashSchema.safeParse(pins.selectionR4FamiliesSha256).success &&
+      Number.isSafeInteger(pins.anchorCount) &&
+      pins.anchorCount! > 0,
+    'bulk_pins_unset',
+  );
+  // Only the four run-2 pins come from the files while P2 is not committed; once set they must equal them.
+  const agrees = (pin: string | null, actual: string) => pin === null || pin === actual;
+  need(
+    pins.selectionR4BulkSha256 === bulkSha256 &&
+      pins.selectionR4FamiliesSha256 === familiesSha256 &&
+      pins.anchorCount === newAnchors.length &&
       agrees(pins.dryRunReportSha256, dryRunReportSha256) &&
-      agrees(pins.anchorCount, newAnchors.length) &&
       agrees(pins.manifestsSha256, run2.manifestsSha256) &&
       agrees(pins.registrySha256, run2.registrySha256) &&
       agrees(pins.reportSha256, run2.reportSha256),
@@ -1265,7 +1324,10 @@ export function verifyR4Run2(
     SelectionR4FamiliesSchema.parse(strict(input.selectionR4Families)),
   );
   const expectedStaged = options.expectedStaged ?? families.staged.length;
-  const report = asObject(strict(input.run2.report), 'r4_run2_report');
+  // Both runs are parsed once here and handed to the checks (the importer above parses its own transient copy of run 2).
+  const parsed1 = parseRun(input.run1b);
+  const parsed2 = parseRun(input.run2);
+  const report = asObject(parsed2.report, 'r4_run2_report');
   need(
     families.staged.length === expectedStaged &&
       same(report.selectionR4, {
@@ -1286,9 +1348,10 @@ export function verifyR4Run2(
     'r4_run2_unrecognised_reasons',
   );
 
-  const admission = checkAdmissionEquality(input.run1b.report, input.run2.report);
+  const admission = admissionEquality(parsed1.report, parsed2.report);
   const paths = options.paths === undefined ? R4_RUN2_PATHS : options.paths;
-  const diff = diffRun1bRun2(input.run1b, input.run2, {
+  const diff = diffParsed(parsed1, parsed2, {
+    leaves: data.leaves,
     newAnchors: newAnchors.map((r) => r.modelId),
     extra: {
       bulk: { sha256: bulkSha256, ...(paths ? { path: paths.bulk } : {}) },

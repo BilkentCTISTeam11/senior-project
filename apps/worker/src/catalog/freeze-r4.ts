@@ -6,7 +6,7 @@
  *   print   --report R --report-sha256 H --manifests M --manifests-sha256 H --registry G --registry-sha256 H --sibling-of-seeded S [--r3-cite-path P]
  *   write   <the same> --out-dir D --expect-bulk-sha256 H --expect-families-sha256 H
  *   verify-run2 --run1b-report R --run1b-manifests M --run1b-registry G --run2-report R --run2-manifests M --run2-registry G
- *               --sibling-of-seeded S --r4-bulk B --r4-families F [--run2-cli-exit-code N]
+ *               --sibling-of-seeded S --r4-bulk B --r4-families F --run2-cli-exit-code 0 --run1b-report-sha256 H
  *
  * `print` runs every check and prints the release summary (stableJson); it writes nothing. `write` runs the same, requires the shas of the two files
  * to equal the owner-released ones, then writes `selection-r4-bulk.json`, `selection-r4-families.json` and `r4-freeze-summary.json` into the
@@ -84,8 +84,10 @@ const MODES: Record<string, { required: readonly string[]; optional: readonly st
       '--sibling-of-seeded',
       '--r4-bulk',
       '--r4-families',
+      '--run2-cli-exit-code',
+      '--run1b-report-sha256',
     ],
-    optional: ['--run2-cli-exit-code', '--run1b-report-sha256'],
+    optional: [],
   },
 };
 
@@ -137,8 +139,8 @@ export function runFreezeR4(
 
   if (mode === 'verify-run2') {
     const run1bReport = readInput(io, args, '--run1b-report', '--run1b-report-sha256');
-    const exit = args.get('--run2-cli-exit-code');
-    if (exit !== undefined && !/^\d{1,3}$/.test(exit)) throw new Error('invalid_cli_flag');
+    const exit = args.get('--run2-cli-exit-code')!;
+    if (!/^\d{1,3}$/.test(exit)) throw new Error('invalid_cli_flag');
     const result = verifyR4Run2(
       {
         run1b: {
@@ -157,7 +159,7 @@ export function runFreezeR4(
       },
       deps.importPins,
       deps.data,
-      exit === undefined ? {} : { cliExitCode: Number(exit) },
+      { cliExitCode: Number(exit) },
     );
     io.out(stableJson(result).trim());
     return;

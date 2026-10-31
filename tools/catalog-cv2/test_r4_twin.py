@@ -118,6 +118,21 @@ class RuleTests(Golden):
         abo['records'].append(copy.deepcopy(next(r for r in abo['records'] if r['modelId'] == 'B0000000A1')))
         self.stop('r4_duplicate_model_row', manifests=duplicated)
 
+    def test_a_sibling_that_outranks_the_best_non_sibling_stops(self):
+        args = self.inputs()
+        manifests, report = copy.deepcopy(args['manifests']), copy.deepcopy(args['report'])
+        abo = next(m for m in manifests if m['sourceSet'] == 'abo')
+        clone = copy.deepcopy(next(r for r in abo['records'] if r['modelId'] == 'B0000000A1'))
+        clone['modelId'] = 'C000000001'
+        clone['images'].append(dict(clone['images'][0], sha256=sha(b'one more distinct image')))  # 3 distinct images against A1's 2
+        abo['records'].append(clone)
+        report['adapter']['bulk']['gateIds'].append('abo:C000000001')
+        report['gate']['records'].append(dict(id='abo:C000000001', admitted=True, reasons=[]))
+        self.stop('r4_sibling_outranks_anchor', manifests=manifests, report=report, sibling_ids={'C000000001'})
+        # without the sibling flag the better model is simply the anchor
+        _, families, _ = self.derive(manifests=manifests, report=report)
+        self.assertIn('abo:model:C000000001', [f['anchor'] for f in json.loads(families)['families']])
+
     def test_two_seeded_models_in_one_family_and_a_family_over_the_cap(self):
         r3 = json.loads(load('selection-r3.json'))
         r3['records'].append(dict(source='abo', modelId='B0000000A4'))

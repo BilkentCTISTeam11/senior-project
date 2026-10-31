@@ -69,6 +69,7 @@ const run2Of = (sc: ReturnType<typeof scenario>): R4RunBytes => ({
   report: sc.bytes.report,
 });
 const diffContext = (sc: ReturnType<typeof scenario>) => ({
+  leaves: LEAVES,
   newAnchors: ['B0000000A1', 'B0000000A3'],
   extra: {
     bulk: { sha256: sha256(sc.bytes.selectionR4Bulk), path: R4_RUN2_PATHS.bulk },
@@ -270,6 +271,21 @@ describe('r4 freeze: the anchor rule, family by family', () => {
     ).toBe('r4_seed_not_admitted');
     expect(code(() => derive([base('B1', 'a')], [], r3Abo))).toBe('r4_seed_missing');
     expect(code(() => derive([base('B1', 'a')], ['B1']))).toBe('r4_sibling_without_seeded_family');
+    // A sibling that outranks the best non-sibling of a family without a seeded model: the loader would re-derive another anchor, so the freeze stops.
+    expect(
+      code(() =>
+        derive(
+          [base('B1', 'a', { distinctImages: 2 }), base('B2', 'a', { distinctImages: 9 })],
+          ['B2'],
+        ),
+      ),
+    ).toBe('r4_sibling_outranks_anchor');
+    expect(
+      derive(
+        [base('B1', 'a', { distinctImages: 9 }), base('B2', 'a', { distinctImages: 2 })],
+        ['B2'],
+      ).families[0]!.anchor,
+    ).toBe('abo:model:B1');
     const big = Array.from({ length: 41 }, (_, i) => base(`B${String(i).padStart(3, '0')}`, 'a'));
     expect(code(() => derive(big))).toBe('r4_family_too_large');
     expect(derive(big.slice(0, 40)).families[0]!.members).toHaveLength(40);
@@ -330,17 +346,12 @@ describe('r4 freeze: exact coverage (independent of the loader)', () => {
     expect(code(() => check(outside))).toBe('r4_coverage_staged');
     expect(code(() => check({ ...derivation, staged: [] }))).toBe('r4_coverage_staged');
   });
-  it('anchors that disagree with the bulk file, a sibling anchor, a changed r3 record', () => {
+  it('anchors that disagree with the bulk file, a changed r3 record', () => {
     const missing = {
       ...bulk,
       records: bulk.records.filter((r: Json) => r.modelId !== 'B0000000A1'),
     };
     expect(code(() => check(derivation, missing))).toBe('r4_coverage_anchors');
-    expect(
-      code(() =>
-        check({ ...derivation, newAnchors: [...derivation.newAnchors, 'B0000000A4'] }, bulk),
-      ),
-    ).toBe('r4_coverage_anchors');
     const swapped = {
       ...bulk,
       records: bulk.records.map((r: Json) =>
@@ -349,6 +360,36 @@ describe('r4 freeze: exact coverage (independent of the loader)', () => {
     };
     expect(code(() => check(derivation, swapped))).toBe('r4_coverage_bulk_records');
   });
+  it('a sibling that is an anchor', () => {
+    // A4 gets a family of its own (a different key) and is made an anchor by an empty sibling list: only the sibling check can object.
+    const own = rows.map((r) =>
+      r.modelId === 'B0000000A4' ? { ...r, productKey: 'abo:family:' + 'd'.repeat(32) } : r,
+    );
+    const noSiblings = deriveR4Families(own, {
+      r3Abo: new Set(['B000000001']),
+      siblings: new Set(),
+    });
+    expect(noSiblings.newAnchors).toContain('B0000000A4');
+    const withA4 = {
+      ...bulk,
+      records: [...bulk.records, { source: 'abo', modelId: 'B0000000A4' }].sort(
+        (a: Json, b: Json) => (`${a.source}:${a.modelId}` < `${b.source}:${b.modelId}` ? -1 : 1),
+      ),
+    };
+    expect(code(() => check(noSiblings, withA4, own))).toBe('r4_coverage_anchor_sibling');
+  });
+  it('a family that no admitted row belongs to', () => {
+    const extra = {
+      ...derivation,
+      families: [
+        ...derivation.families,
+        { productKey: 'abo:family:' + 'f'.repeat(32), anchor: 'abo:model:B000000001', members: [] },
+      ],
+    };
+    expect(code(() => check(extra))).toBe('r4_coverage_families');
+  });
+  // The `r4_invariant_*` codes (universe, staged, anchors, bulk_records) re-state arithmetic that `deriveR4Families` and `checkR4Coverage` already
+  // guarantee; they are defensive and unreachable by construction, so they have no negative test of their own.
   it('a duplicate model row', () => {
     expect(code(() => check(derivation, bulk, [...rows, rows[0]!]))).toBe('r4_duplicate_model_row');
   });
@@ -375,6 +416,7 @@ describe('r4 freeze: identity and binding negatives', () => {
         (d.adapter.supplement = { manifestSha256: other, completedSha256: other, replaced: [] }),
     );
     mismatch('bulk_manifest', (d) => (d.adapter.bulk.manifestSha256 = other));
+    mismatch('bulk_completed', (d) => (d.adapter.bulk.completedSha256 = other));
     mismatch('bulk_policy', (d) => (d.adapter.bulk.policySha256 = other));
     mismatch('bulk_candidates', (d) => (d.adapter.bulk.candidatesSha256 = other));
     mismatch('bulk_sibling', (d) => (d.adapter.bulk.siblingOfSeededSha256 = other));
@@ -386,6 +428,10 @@ describe('r4 freeze: identity and binding negatives', () => {
     mismatch('unrecognised_reasons', (d) => (d.adapter.unrecognisedReasons = { odd: 1 }));
     mismatch('selection', (d) => (d.adapter.selection.sha256 = other));
     mismatch('run_kind', (d) => (d.selectionR4 = { bulkSha256: other }));
+  });
+
+  it('a report without the bulk block is refused with its own code', () => {
+    expect(code(() => withReport((d) => delete d.adapter.bulk))).toBe('r4_report_bulk_missing');
   });
 
   it('a run-1 report without familiesSha256 (the old dry-run-2) is refused', () => {
@@ -572,6 +618,9 @@ describe('r4 freeze: identity and binding negatives', () => {
       { modelKey: 'abo:model:B2', reasons: Array.from({ length: 65 }, (_, i) => `r${i}`) },
     ]);
     expect(bad).toEqual({ badCodes: ['Bad Code'], tooManyReasons: ['abo:model:B2'] });
+    expect(
+      code(() => assertR4Writable({ ...r, selfChecked: false }, r.bulkSha256, r.familiesSha256)),
+    ).toBe('selection_r4_families_invalid');
     const flagged = { ...r, summary: { ...r.summary, schemaViolations: bad } };
     expect(code(() => assertR4Writable(flagged, r.bulkSha256, r.familiesSha256))).toBe(
       'selection_r4_families_invalid',
@@ -728,30 +777,11 @@ describe('r4 freeze: run 1b to run 2 diff (F1) and the run-2 acceptance (F2)', (
     expect(code(() => diff({ report: noBlock }))).toBe('r4_diff_report');
   });
 
-  it('equivalents of a row may gain new anchors only', () => {
-    const grown = mutate(
-      sc.bytes.report,
-      (d) =>
-        (d.adapter.records.find((r: Json) => r.id === 'abo:B000000001').equivalents = [
-          'abo:B0000000A1',
-        ]),
-    );
-    expect(diff({ report: grown }).equivalentsGrown).toBe(1);
-    const foreign = mutate(
-      sc.bytes.report,
-      (d) =>
-        (d.adapter.records.find((r: Json) => r.id === 'abo:B000000001').equivalents = [
-          'abo:B0000000A4',
-        ]),
-    );
-    expect(code(() => diff({ report: foreign }))).toBe('r4_diff_adapter');
-    const lost = mutate(
-      sc.run1.bytes.report,
-      (d) =>
-        (d.adapter.records.find((r: Json) => r.id === 'abo:B000000001').equivalents = [
-          'abo:B0000000A4',
-        ]),
-    );
+  it('a non-gross row never has equivalents, in either run', () => {
+    const row = (d: Json) => d.adapter.records.find((r: Json) => r.id === 'abo:B000000001');
+    const invented = mutate(sc.bytes.report, (d) => (row(d).equivalents = ['abo:B0000000A1']));
+    expect(code(() => diff({ report: invented }))).toBe('r4_diff_adapter');
+    const lost = mutate(sc.run1.bytes.report, (d) => (row(d).equivalents = ['abo:B0000000A4']));
     expect(code(() => diff({}, diffContext(sc), { report: lost }))).toBe('r4_diff_adapter');
   });
 
@@ -819,9 +849,112 @@ describe('r4 freeze: run 1b to run 2 diff (F1) and the run-2 acceptance (F2)', (
       'selection_r4_derivation_mismatch',
     );
     // The base pins are the importer's: unset pins fail closed.
-    expect(code(() => verify({}, {}, { ...sc.pins, familiesSha256: null }))).toBe(
+    expect(code(() => verify({}, {}, { ...unpinned, familiesSha256: null }))).toBe(
       'bulk_pins_unset',
     );
+  });
+
+  it('the P1 pins must be committed before run 2 is judged; the four run-2 pins may still come from the files', () => {
+    // r4 files and anchor count unset (state before P1): fail closed, whatever the files are.
+    for (const over of [
+      { selectionR4BulkSha256: null },
+      { selectionR4FamiliesSha256: null },
+      { anchorCount: null },
+    ])
+      expect(
+        code(() => verify({}, {}, { ...unpinned, ...over })),
+        JSON.stringify(over),
+      ).toBe('bulk_pins_unset');
+    expect(() => verify({}, {}, unpinned)).not.toThrow();
+  });
+
+  it('pins that are filled in must be what the files are (P1, P2)', () => {
+    expect(() => verify({}, {}, sc.pins)).not.toThrow();
+    for (const over of [
+      { selectionR4BulkSha256: sha256('other') },
+      { selectionR4FamiliesSha256: sha256('other') },
+      { anchorCount: 3 },
+      { dryRunReportSha256: sha256('other') },
+      { manifestsSha256: sha256('other') },
+      { registrySha256: sha256('other') },
+      { reportSha256: sha256('other') },
+    ])
+      expect(
+        code(() => verify({}, {}, { ...sc.pins, ...over })),
+        JSON.stringify(over),
+      ).toBe('r4_run2_pin_mismatch');
+  });
+});
+
+describe('r4 freeze: equivalents of a gross-deviant row are recomputed exactly (F1)', () => {
+  // The selected fixture is filed under sehpa and really gross-deviant, so the real adapter lists the sehpa rows as its equivalents.
+  const gs = bulkImportScenario({ grossDeviantSeed: true });
+  const run2: R4RunBytes = {
+    manifests: gs.bytes.manifests,
+    registry: gs.bytes.registry,
+    report: gs.bytes.report,
+  };
+  const context = { ...diffContext(gs), newAnchors: ['B0000000A1', 'B0000000A3'] };
+  const radiator = (d: Json) =>
+    d.adapter.records.find((r: Json) => r.id === 'renoda-fixture:panel-radiator-600');
+  const diff = (over: Partial<R4RunBytes> = {}, run1: Partial<R4RunBytes> = {}) =>
+    diffRun1bRun2({ ...gs.run1.bytes, ...run1 }, { ...run2, ...over }, context);
+  const grown = ['abo:B000000001', 'abo:B0000000A1', 'abo:B0000000A3'];
+
+  it('the real adapter output grows by exactly the new anchors, and the whole acceptance passes', () => {
+    expect(radiator(JSON.parse(text(gs.run1.bytes.report)))).toMatchObject({
+      grossDeviation: true,
+      equivalents: ['abo:B000000001'],
+    });
+    expect(radiator(JSON.parse(text(gs.bytes.report)))).toMatchObject({
+      grossDeviation: true,
+      equivalents: grown,
+    });
+    expect(diff().equivalentsGrown).toBe(1);
+    const frozen = freeze(gs);
+    expect(frozen.bulkBytes.equals(gs.bytes.selectionR4Bulk)).toBe(true);
+    expect(() =>
+      verifyR4Run2(
+        {
+          run1b: gs.run1.bytes,
+          run2,
+          siblingOfSeeded: gs.bytes.siblingOfSeeded,
+          selectionR4Bulk: frozen.bulkBytes,
+          selectionR4Families: frozen.familiesBytes,
+        },
+        gs.pins,
+        gs.data,
+      ),
+    ).not.toThrow();
+  });
+
+  it('anything but the exact recomputed value is refused', () => {
+    const set = (equivalents: string[]) =>
+      mutate(gs.bytes.report, (d) => (radiator(d).equivalents = equivalents));
+    // one new anchor missing, a model that is not an equivalent, a wrong order, a duplicate
+    for (const wrong of [
+      grown.slice(0, 2),
+      [...grown, 'abo:B0000000A4'],
+      [grown[2]!, grown[0]!, grown[1]!],
+      [...grown, grown[2]!],
+      [],
+    ])
+      expect(
+        code(() => diff({ report: set(wrong) })),
+        wrong.join(),
+      ).toBe('r4_diff_adapter');
+    // a row that is not gross-deviant gaining equivalents, or a gross row losing its flag
+    const other = mutate(gs.bytes.report, (d) => {
+      d.adapter.records.find((r: Json) => r.id === 'abo:B000000001').equivalents = [
+        'abo:B0000000A1',
+      ];
+    });
+    expect(code(() => diff({ report: other }))).toBe('r4_diff_adapter');
+    const ungross = mutate(gs.bytes.report, (d) => (radiator(d).grossDeviation = false));
+    expect(code(() => diff({ report: ungross }))).toBe('r4_diff_adapter');
+    // run 1b itself must hold the exact value
+    const stale = mutate(gs.run1.bytes.report, (d) => (radiator(d).equivalents = []));
+    expect(code(() => diff({}, { report: stale }))).toBe('r4_diff_adapter');
   });
 });
 
