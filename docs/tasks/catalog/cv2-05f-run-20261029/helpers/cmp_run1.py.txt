@@ -5,13 +5,17 @@
 Required (spec 11, 05f2d-3): the `gate` section of both report.json files is byte-identical text, and `adapter` is equal except for the two keys
 05f3-0b added to the `bulk` block (`familiesSha256`, `publicNameOverridesSha256`; the old report has neither, the new one has both). The manifests
 are compared too (everything but the run `revision`); a difference there is reported, not fatal. Exit 0: all required equal. Exit 3: STOP, the
-difference is printed; do not freeze. Exit 2: unreadable input. Reads only the two directories; writes nothing.
+difference is printed; do not freeze. Exit 2: unreadable, malformed or oversized input (report over 128 MiB, manifests over 512 MiB). Reads only the two directories; writes nothing.
 """
+import copy
+import gc
 import hashlib
 import json
+import os
 import re
 import sys
 
+MAX_REPORT, MAX_MANIFESTS = 128 * 1024 * 1024, 512 * 1024 * 1024  # bytes; larger input is a STOP (exit 2), not a risk of exhausting memory
 NEW_BULK_KEYS = ('familiesSha256', 'publicNameOverridesSha256')
 START = '\n  "gate": '
 # The next line that starts at indent 2 (the following top-level key) or the closing brace: the gate's own lines are indented at least 4.
@@ -40,9 +44,19 @@ def revision_free(manifests):
     return [{k: v for k, v in m.items() if k != 'revision'} for m in manifests]
 
 
-def main(argv):
-    old_dir, new_dir = argv
-    old_raw, new_raw = read(old_dir + '/report.json'), read(new_dir + '/report.json')
+def sized(path, limit):
+    size = os.path.getsize(path)
+    if size > limit:
+        print('STOP: %s is %d bytes, over the limit of %d' % (path, size, limit))
+        sys.exit(2)
+
+
+def compare_reports(old_dir, new_dir):
+    """Returns (stop lines, printed lines). Report objects are dropped before the manifests are loaded."""
+    old_path, new_path = old_dir + '/report.json', new_dir + '/report.json'
+    sized(old_path, MAX_REPORT)
+    sized(new_path, MAX_REPORT)
+    old_raw, new_raw = read(old_path), read(new_path)
     old_gate, new_gate = gate_text(old_raw, 'old'), gate_text(new_raw, 'new')
     stop = []
     print('old report sha256', hashlib.sha256(old_raw).hexdigest(), len(old_raw))
@@ -51,12 +65,15 @@ def main(argv):
     if old_gate != new_gate:
         stop.append('gate is not byte-equal')
     old, new = json.loads(old_raw), json.loads(new_raw)
+    del old_raw, new_raw
+    if old['gate'] != new['gate']:
+        stop.append('gate objects differ')
     old_bulk, new_bulk = old['adapter'].get('bulk', {}), new['adapter'].get('bulk', {})
     if any(k in old_bulk for k in NEW_BULK_KEYS):
         stop.append('old report already has a new bulk key')
     if not all(isinstance(new_bulk.get(k), str) and len(new_bulk[k]) == 64 for k in NEW_BULK_KEYS):
         stop.append('new report lacks familiesSha256 or publicNameOverridesSha256')
-    trimmed = json.loads(new_raw)
+    trimmed = copy.deepcopy(new)
     for key in NEW_BULK_KEYS:
         trimmed['adapter']['bulk'].pop(key, None)
     if trimmed['adapter'] != old['adapter']:
@@ -64,12 +81,27 @@ def main(argv):
         stop.append('adapter differs beyond the two bulk keys: ' + ', '.join(keys))
     others = sorted(k for k in set(old) | set(new) if k not in ('gate', 'adapter') and old.get(k) != new.get(k))
     print('other top-level keys that differ:', others or 'none')
+    return stop
+
+
+def main(argv):
+    old_dir, new_dir = argv
     try:
+        stop = compare_reports(old_dir, new_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print('STOP: cannot read or compare the reports: %s: %s' % (type(error).__name__, error))
+        return 2
+    gc.collect()
+    try:
+        sized(old_dir + '/manifests.json', MAX_MANIFESTS)
+        sized(new_dir + '/manifests.json', MAX_MANIFESTS)
         old_m, new_m = json.loads(read(old_dir + '/manifests.json')), json.loads(read(new_dir + '/manifests.json'))
         print('manifests equal apart from revision:', revision_free(old_m) == revision_free(new_m),
               '| revisions old', sorted({m['revision'] for m in old_m}), 'new', sorted({m['revision'] for m in new_m}))
-    except OSError as error:
-        print('manifests not compared:', error)
+    except SystemExit:
+        raise
+    except Exception as error:  # informational block: never fatal
+        print('manifests not compared:', type(error).__name__, error)
     if stop:
         for line in stop:
             print('STOP:', line)

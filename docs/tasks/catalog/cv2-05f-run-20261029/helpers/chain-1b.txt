@@ -1,0 +1,22 @@
+#!/bin/bash
+# CV2-05f2d G-0 chain: restage-1b, parse, dryrun-1b, cmp-1b of s6v3c.sh, one phase after the other; stops on the first problem.
+# usage (in ~/catalog-assets/cv2-05f-incoming-v1/):  nohup bash chain-1b.sh <BUNDLE file name> <BUNDLE sha256> > "$HOME/catalog-assets/cv2-05f-20261029/logs/r1b-chain-$(date -u +%Y%m%dT%H%M%SZ).out" 2>&1 &
+set -euo pipefail
+set -o noclobber
+umask 002
+S6V3C_SHA=e0db1a859fe0b9bd741129b94634ff1d055842aa8c868aab23c54173df2a1d1e
+CMP_SHA=693603473cafa191968d1945705b0d7a4682af577a41ecd7cda666be66012e6f
+BUNDLE="${1:?bundle file name}"; BUNDLE_SHA="${2:?bundle sha256}"
+[[ "$BUNDLE" =~ ^[A-Za-z0-9._-]+\.cjs$ ]] || { echo "STOP: bundle name"; exit 1; }
+[[ "$BUNDLE_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "STOP: bundle sha"; exit 1; }
+cd "$HOME/catalog-assets/cv2-05f-incoming-v1"
+test "$(sha256sum s6v3c.sh | cut -d' ' -f1)" = "$S6V3C_SHA" || { echo "STOP: s6v3c.sh sha"; exit 1; }
+test "$(sha256sum cmp_run1.py | cut -d' ' -f1)" = "$CMP_SHA" || { echo "STOP: cmp_run1.py sha"; exit 1; }
+L="$HOME/catalog-assets/cv2-05f-20261029/logs"; RUN="r1b-$(date -u +%Y%m%dT%H%M%SZ)"
+for ph in restage-1b parse dryrun-1b cmp-1b; do
+  date -u +"%T start $ph"
+  rc=0; env BUNDLE="$BUNDLE" BUNDLE_SHA="$BUNDLE_SHA" CMP_SHA="$CMP_SHA" bash s6v3c.sh "$ph" > "$L/$RUN-$ph.out" 2>&1 || rc=$?
+  tail -n 8 "$L/$RUN-$ph.out" | cut -c1-300 || true
+  if [ "$rc" -ne 0 ] || grep -q "^STOP" "$L/$RUN-$ph.out" || ! grep -q "_DONE" "$L/$RUN-$ph.out"; then echo "CHAIN_STOPPED at $ph (log $L/$RUN-$ph.out)"; exit 1; fi
+done
+echo "CHAIN_DONE $RUN"
