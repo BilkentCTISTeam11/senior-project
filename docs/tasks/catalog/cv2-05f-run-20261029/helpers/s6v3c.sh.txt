@@ -1,0 +1,144 @@
+#!/bin/bash
+# CV2-05f2d: the r4 freeze runs on the ai-server (hardened container exactly like s6v3b.sh `dryrun`; no network, read-only, no sudo; nothing under ~/renoda-veri,
+# no live database, no R2). usage: bash s6v3c.sh <phase>
+#   05f2d-3 (G-0, run 1b = the run-1 dry run repeated with the 05f3-0b code, selection r3):  restage-1b  parse  dryrun-1b  cmp-1b
+#   05f2d-6 (run 2, selection r4; not before the owner released the r4 files and P1 is committed): restage-r4  dryrun-r4
+# env (no defaults): BUNDLE (inspector bundle file name in $I) and BUNDLE_SHA. cmp-1b also CMP_SHA (sha256 of $I/cmp_run1.py).
+# restage-r4/dryrun-r4 also: R1B_REPORT_SHA, R4_BULK_SHA, R4_FAMILIES_SHA (the files are in $I/r4/). Optional: MEM (default 10g), NODEFLAGS.
+set -euo pipefail
+set -o noclobber
+umask 002
+PH="${1:?usage: bash s6v3c.sh <phase>}"
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; S="$B/s6-v3"; BV=bundle-v3
+IMG=sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12
+BUNDLE="${BUNDLE:?}"; BUNDLE_SHA="${BUNDLE_SHA:?}"
+MEM="${MEM:-10g}"; NODEFLAGS="${NODEFLAGS:---max-old-space-size=8192}"; read -r -a NODEARGS <<< "$NODEFLAGS"
+# Reviewed pins (the values compiled into packages/catalog-manifest: A09_REVIEWED_PINS, BULK_REVIEWED_PINS). A mismatch is a STOP, never a recompute.
+MAN=0ae2cb32d36c4c13d545fe93c4d0ad3b6dbcdf42bbe85e955fa74c14427a1f0f; COMP=acd6ee7d81de7fb25fb6a209883c452bcd7368256191c3e42cf724e23f3e379b
+SEL=7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc; EQV=bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2
+OVR=7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba; BULK_SHA=08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c
+NAMES_SHA=6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115; FAM_SHA=bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c
+ADD_MAN=6a3f7b8271d91c06d458f568015ec284b8a388b83bb037ae1e6bfe54c08f8958; ADD_COMP=3c4906be504615ff5b878915faa121b14881e084f271cbce5ae5090429a3fde1
+SIB_SHA=3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef; ROLES_SHA=4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54
+REV_1B=a09-bulk-r4-run1b; REV_2=a09-bulk-r4-run2
+SUPP_HOST="$C/cv2-05a7-20261026"; FINAL_HOST="$C/a09-20261026/final-v1"
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+stop() { echo "STOP: $*"; exit 1; }
+want() { test "$(sha "$1")" = "$2" || stop "$3 sha"; } # file, expected sha, label
+DOCKER=(docker run --rm --pull never --network none --read-only --init --cap-drop ALL --security-opt no-new-privileges --memory "$MEM" --memory-swap "$MEM" --cpus 2 --pids-limit 64 --stop-timeout 10
+  -u "$(id -u):$(id -g)" --workdir /app/worker --env NODE_PATH=/app/worker/node_modules:/app/node_modules --env VIPS_CONCURRENCY=1 --env UV_THREADPOOL_SIZE=2
+  --mount "type=bind,src=$S/$BUNDLE,dst=/opt/catalog-inspector.cjs,readonly")
+ROOTS=(--mount "type=bind,src=$C,dst=/data/a09/catalog,readonly" --mount "type=bind,src=$HOME/seed-abo,dst=/data/a09/abo,readonly"
+  --mount "type=bind,src=$HOME/seed-fixtures,dst=/data/a09/fixtures,readonly" --mount "type=bind,src=$HOME/seed-sam3d,dst=/data/a09/sam,readonly")
+ALIASES=(--alias-catalog a09/catalog --alias-abo a09/abo --alias-fixtures a09/fixtures --alias-sam a09/sam)
+PINS=(--manifest-sha256 "$MAN" --completed-sha256 "$COMP")
+SUPP_MAN=$(sha "$SUPP_HOST/supplement-v1/final-manifest-v1.jsonl"); SUPP_COMP=$(sha "$SUPP_HOST/supplement-v1/COMPLETED.json")
+SUPP=(--supplement a09/catalog/cv2-05a7-20261026/supplement-v1 --supplement-manifest-sha256 "$SUPP_MAN" --supplement-completed-sha256 "$SUPP_COMP" --supplement-expectations a09/catalog/cv2-05a7-20261026/control-v1/cv2-05a7-base-expectations.json)
+ADD=(--additions "a09/catalog/cv2-05f-20261029/$BV" --additions-manifest-sha256 "$ADD_MAN" --additions-completed-sha256 "$ADD_COMP" --additions-sibling-of-seeded a09/catalog/cv2-05f-20261029/control-v1/sibling_of_seeded.json --profile bulk-abo-1)
+guard() {
+  test "$(docker image inspect -f '{{.Id}}' "$IMG" 2>/dev/null)" = "$IMG" || stop image
+  want "$S/$BUNDLE" "$BUNDLE_SHA" "bundle"
+  want "$B/$BV/final-manifest-v1.jsonl" "$ADD_MAN" "additions manifest"
+  want "$B/$BV/COMPLETED.json" "$ADD_COMP" "additions completed"
+  want "$B/control-v1/sibling_of_seeded.json" "$SIB_SHA" "sibling_of_seeded"
+  want "$B/control-v1/category-roles-widened.json" "$ROLES_SHA" "widened roles"
+  want "$S/inputs/selection.json" "$SEL" "r3 selection"
+  want "$S/inputs/category-overrides-r3.json" "$OVR" "r3 K1 list"
+  want "$S/inputs/category-overrides-bulk-r1.json" "$BULK_SHA" "bulk list"
+  want "$S/inputs/abo-families-amended.json" "$FAM_SHA" "amended families"
+  want "$S/inputs/public-name-overrides.json" "$NAMES_SHA" "public names"
+  want "$S/inputs/CV2-05a6-sam-equivalents.json" "$EQV" "sam equivalents"
+  test -d "$S/facts" || stop "no facts (the inspection facts are kept, not rerun)"
+  local free; free=$(df -Pk "$S" | awk 'NR==2 {print int($4/1048576)}'); echo "free GiB: $free"
+  test "$free" -ge 10 || stop "less than 10 GiB free"
+}
+runc() { # name limit [extra docker args...] -- cli args...
+  local name="$1" limit="$2"; shift 2
+  timeout --signal=TERM --kill-after=30s "$limit" "${DOCKER[@]}" --name "cv2-05f-s6-$name-$$" "$@"
+}
+# One dry run: dryrun_common <out dir name> <revision> <log> [extra cli args...] (the output directory is new: mkdir -m 700 fails if it exists). SELECTION_PATH is the --selection value.
+dryrun_common() {
+  local out="$1" rev="$2" log="$3"; shift 3
+  : "${SELECTION_PATH:?}"
+  guard; mkdir -m 700 "$S/$out"
+  local cited=() path
+  while IFS= read -r path; do
+    cited+=(--mount "type=bind,src=$S/inputs/cited/$path,dst=/data/$path,readonly")
+  done < <(python3 -I -B -c 'import json,sys; [print(a["path"]) for a in json.load(open(sys.argv[1]))["sourceArtifacts"]]' "$S/inputs/selection.json")
+  test "${#cited[@]}" -gt 0 || stop "no cited artifacts of the r3 selection"
+  local rc=0
+  runc "$out" 2h "${ROOTS[@]}" "${cited[@]}" --mount "type=bind,src=$S/inputs,dst=/data/control/inputs,readonly" \
+    --mount "type=bind,src=$B/control-v1/category-roles-widened.json,dst=/data/control/roles-widened.json,readonly" --mount "type=bind,src=$S/facts,dst=/data/control/facts,readonly" \
+    --mount "type=bind,src=$S/$out,dst=/work" --entrypoint node "$IMG" "${NODEARGS[@]}" /opt/catalog-inspector.cjs a09-dry-run --root /data --final a09/catalog/a09-20261026/final-v1 "${PINS[@]}" "${SUPP[@]}" "${ADD[@]}" "${ALIASES[@]}" \
+    --mapped control/inputs/abo-mapped.json --families control/inputs/abo-families-amended.json --public-name-overrides control/inputs/public-name-overrides.json --public-name-overrides-sha256 "$NAMES_SHA" \
+    --sam control/inputs/sam3d-sources.json --roles control/roles-widened.json --categories control/inputs/catalog.json \
+    --selection "$SELECTION_PATH" --selection-sha256 "$SEL" --base-selection control/inputs/selection-r2.json --category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVR" \
+    --category-overrides-bulk control/inputs/category-overrides-bulk-r1.json --category-overrides-bulk-sha256 "$BULK_SHA" --equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQV" \
+    --facts-abo control/facts/facts-a09-abo.json --facts-fixtures control/facts/facts-a09-fixtures.json --facts-sam control/facts/facts-a09-sam3d.json \
+    "$@" --revision "$rev" --manifest-out /work/manifests.json --report-out /work/report.json --registry-out /work/registry.json > "$S/$log" 2>&1 || rc=$?
+  echo "a09-dry-run exit $rc (0 = admissible, 2 = not admissible; anything else stops)"; cut -c1-400 "$S/$log" | head -20 || true
+  ls -la "$S/$out"
+  sha256sum "$S/$out/manifests.json" "$S/$out/report.json" "$S/$out/registry.json" > "$S/$out/SHA256SUMS"; cat "$S/$out/SHA256SUMS"
+  test "$rc" -eq 0 || stop "dry-run exit $rc"
+}
+case "$PH" in
+restage-1b)
+  # The inspector bundle IB-1 (merged main, r4 pins null) comes from $I; the staged inputs of s6-v3 and the inspection facts are reused unchanged.
+  test "$(sha "$I/$BUNDLE")" = "$BUNDLE_SHA" || stop "incoming bundle sha"
+  test ! -e "$S/$BUNDLE" || stop "bundle already staged: $S/$BUNDLE"
+  cp "$I/$BUNDLE" "$S/$BUNDLE"; chmod a-w "$S/$BUNDLE"
+  guard
+  echo "bundle $BUNDLE_SHA"; echo RESTAGE_DONE ;;
+parse)
+  guard
+  runc parse 10m --mount "type=bind,src=$FINAL_HOST,dst=/data/final,readonly" --mount "type=bind,src=$SUPP_HOST/supplement-v1,dst=/data/supplement,readonly" \
+    --mount "type=bind,src=$SUPP_HOST/control-v1/cv2-05a7-base-expectations.json,dst=/data/expectations.json,readonly" \
+    --mount "type=bind,src=$B/$BV,dst=/data/additions,readonly" --mount "type=bind,src=$B/control-v1/sibling_of_seeded.json,dst=/data/sibling.json,readonly" \
+    --entrypoint node "$IMG" /opt/catalog-inspector.cjs a09-parse --root /data --final final "${PINS[@]}" \
+      --supplement supplement --supplement-manifest-sha256 "$SUPP_MAN" --supplement-completed-sha256 "$SUPP_COMP" --supplement-expectations expectations.json \
+      --additions additions --additions-manifest-sha256 "$ADD_MAN" --additions-completed-sha256 "$ADD_COMP" --additions-sibling-of-seeded sibling.json --profile bulk-abo-1 \
+    > "$S/a09-parse-1b.log" 2>&1 || stop "a09-parse failed (see $S/a09-parse-1b.log)"
+  python3 -I -B -c "
+import json
+d=json.load(open('$S/a09-parse-1b.log'))
+print({k:d[k] for k in ('records','sources','statuses','inputPins','references')})
+assert d['records']==7584, d['records']" 2>&1 | cut -c1-900 || stop "a09-parse output"
+  echo PARSE_DONE ;;
+dryrun-1b)
+  # Run 1b: the run-1 dry run (selection r3, no r4 flags) with the current main code and the fixed revision; a NEW directory next to the old dry-run-2.
+  SELECTION_PATH=control/inputs/selection.json
+  dryrun_common dry-run-1b "$REV_1B" a09-dry-run-1b.log
+  echo DRYRUN1B_DONE ;;
+cmp-1b)
+  # G-0: the gate of run 1b must be byte-equal to the old dry-run-2; adapter equal except the two new bulk keys. Not equal: STOP, do not freeze.
+  CMP_SHA="${CMP_SHA:?}"; want "$I/cmp_run1.py" "$CMP_SHA" "cmp_run1.py"
+  test -f "$S/dry-run-2/report.json" && test -f "$S/dry-run-1b/report.json" || stop "missing dry-run-2 or dry-run-1b report"
+  python3 -I -B "$I/cmp_run1.py" "$S/dry-run-2" "$S/dry-run-1b" || stop "gate/adapter comparison failed: do not freeze, explain the difference in the run log"
+  cat "$S/dry-run-1b/SHA256SUMS"; echo CMP1B_DONE ;;
+restage-r4)
+  # 05f2d-6: the released r4 files and the run-1b report are staged beside the inputs; IB-2 (BUNDLE) replaces IB-1. R3_PATH is read from the committed r4 file.
+  R1B_REPORT_SHA="${R1B_REPORT_SHA:?}"; R4_BULK_SHA="${R4_BULK_SHA:?}"; R4_FAMILIES_SHA="${R4_FAMILIES_SHA:?}"
+  test "$(sha "$I/$BUNDLE")" = "$BUNDLE_SHA" || stop "incoming bundle sha"
+  want "$S/dry-run-1b/report.json" "$R1B_REPORT_SHA" "run-1b report"
+  want "$I/r4/selection-r4-bulk.json" "$R4_BULK_SHA" "r4 bulk file"
+  want "$I/r4/selection-r4-families.json" "$R4_FAMILIES_SHA" "r4 families file"
+  test ! -e "$S/$BUNDLE" || stop "bundle already staged: $S/$BUNDLE"
+  cp "$I/$BUNDLE" "$S/$BUNDLE"; chmod a-w "$S/$BUNDLE"
+  cp "$I/r4/selection-r4-bulk.json" "$S/inputs/selection-r4-bulk.json"; cp "$I/r4/selection-r4-families.json" "$S/inputs/selection-r4-families.json"
+  mkdir -m 700 "$S/inputs/run1"; cp "$S/dry-run-1b/report.json" "$S/inputs/run1/report.json"
+  guard
+  python3 -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceArtifacts"][0]["path"])' "$S/inputs/selection-r4-bulk.json"
+  echo RESTAGER4_DONE ;;
+dryrun-r4)
+  R1B_REPORT_SHA="${R1B_REPORT_SHA:?}"; R4_BULK_SHA="${R4_BULK_SHA:?}"; R4_FAMILIES_SHA="${R4_FAMILIES_SHA:?}"
+  want "$S/inputs/selection-r4-bulk.json" "$R4_BULK_SHA" "r4 bulk file"
+  want "$S/inputs/selection-r4-families.json" "$R4_FAMILIES_SHA" "r4 families file"
+  want "$S/inputs/run1/report.json" "$R1B_REPORT_SHA" "run-1b report"
+  # One source for the r3 path: the committed r4 file cites it; the --selection flag must be the same string and resolve to the staged r3 file.
+  SELECTION_PATH=$(python3 -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["sourceArtifacts"][0]["path"])' "$S/inputs/selection-r4-bulk.json")
+  case "$SELECTION_PATH" in control/inputs/*) want "$S/inputs/${SELECTION_PATH#control/inputs/}" "$SEL" "R3_PATH file" ;; *) stop "R3_PATH outside control/inputs: $SELECTION_PATH" ;; esac
+  dryrun_common dry-run-r4 "$REV_2" a09-dry-run-r4.log --selection-r4 control/inputs/selection-r4-bulk.json --selection-r4-sha256 "$R4_BULK_SHA" \
+    --selection-r4-families control/inputs/selection-r4-families.json --selection-r4-families-sha256 "$R4_FAMILIES_SHA" --dry-run-report control/inputs/run1/report.json
+  echo DRYRUNR4_DONE ;;
+*) stop "unknown phase $PH" ;;
+esac

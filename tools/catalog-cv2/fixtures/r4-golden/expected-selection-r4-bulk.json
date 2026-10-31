@@ -1,0 +1,33 @@
+{
+  "records": [
+    {
+      "modelId": "B000000001",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0000000A1",
+      "source": "abo"
+    },
+    {
+      "modelId": "B0000000A3",
+      "source": "abo"
+    },
+    {
+      "modelId": "panel-radiator-600",
+      "source": "renoda-fixture"
+    },
+    {
+      "modelId": "washer-front-white",
+      "source": "renoda-sam3d"
+    }
+  ],
+  "revision": "r4-bulk-abo-1",
+  "schemaVersion": 1,
+  "sourceArtifacts": [
+    {
+      "kind": "selection",
+      "path": "selection-r3.json",
+      "sha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0"
+    }
+  ]
+}

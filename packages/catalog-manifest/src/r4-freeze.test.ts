@@ -1,3 +1,4 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sha256, stableJson } from './identity';
 import {
@@ -766,10 +767,18 @@ describe('r4 freeze: run 1b to run 2 diff (F1) and the run-2 acceptance (F2)', (
     );
   });
 
+  // The run-2 shas are unpinned here (as before P2), so a tampered run-2 file reaches the check under test; the pinned case has its own test.
+  const unpinned = {
+    ...sc.pins,
+    manifestsSha256: null,
+    registrySha256: null,
+    reportSha256: null,
+    dryRunReportSha256: null,
+  };
   const verify = (
     over: Partial<Parameters<typeof verifyR4Run2>[0]> = {},
     options = {},
-    pins = sc.pins,
+    pins = unpinned,
   ) =>
     verifyR4Run2(
       {
@@ -813,5 +822,32 @@ describe('r4 freeze: run 1b to run 2 diff (F1) and the run-2 acceptance (F2)', (
     expect(code(() => verify({}, {}, { ...sc.pins, familiesSha256: null }))).toBe(
       'bulk_pins_unset',
     );
+  });
+});
+
+/**
+ * The golden scenario as files for the Python twin (`tools/catalog-cv2/test_r4_twin.py` runs `r4-twin.py` on them and compares its output with the
+ * expected files and the literal shas above). This test keeps the committed bytes equal to the scenario, so the fixture cannot drift from the TypeScript
+ * rule; regenerate with `R4_WRITE_TWIN_FIXTURE=1 pnpm exec vitest run src/r4-freeze.test.ts`.
+ */
+describe('r4 freeze: golden fixture of the Python twin', () => {
+  const dir = new URL('../../../tools/catalog-cv2/fixtures/r4-golden/', import.meta.url);
+  const sc = scenario();
+  const result = freeze(sc);
+  const files: Record<string, Uint8Array> = {
+    'report.json': sc.run1.bytes.report,
+    'manifests.json': sc.run1.bytes.manifests,
+    'sibling_of_seeded.json': sc.bytes.siblingOfSeeded,
+    'selection-r3.json': Buffer.from(stableJson(sc.data.r3)),
+    'expected-selection-r4-bulk.json': result.bulkBytes,
+    'expected-selection-r4-families.json': result.familiesBytes,
+  };
+  it('the committed fixture equals the scenario bytes', () => {
+    if (process.env.R4_WRITE_TWIN_FIXTURE === '1') {
+      mkdirSync(dir, { recursive: true });
+      for (const [name, bytes] of Object.entries(files)) writeFileSync(new URL(name, dir), bytes);
+    }
+    for (const [name, bytes] of Object.entries(files))
+      expect(sha256(readFileSync(new URL(name, dir))), name).toBe(sha256(bytes));
   });
 });

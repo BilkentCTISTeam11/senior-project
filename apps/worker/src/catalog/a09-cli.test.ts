@@ -17,6 +17,8 @@ import {
   type A09ReviewedPins,
   type BulkReviewedPins,
 } from '@keyif/catalog-manifest';
+import { deriveR4Freeze, type R4FreezePins } from '@keyif/catalog-manifest/r4-freeze';
+import type { BulkReviewedData } from '@keyif/catalog-manifest/bulk-import';
 import { runCli } from './cli.js';
 import { runA09Mode } from './a09-cli.js';
 import { normalizedPath, readUnderRoot } from './inspect.js';
@@ -1409,6 +1411,136 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     staleReport[staleReport.length - 1] = 'run2/report.json';
     await expect(rerun([...t.additionsArgs, ...staleReport], pins4, 'f5')).rejects.toThrow(
       'selection_r4_derivation_mismatch',
+    );
+  });
+  it('CV2-05f2d F4: run 2 cites the r3 file at the path the freeze derived from run 1; the same bytes elsewhere fail closed', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const detachedKey = 'sehpa|synthetic detached coffee table';
+    const familiesBytes = amended({ B000000002: detachedKey });
+    const namesBytes = Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        revision: 'synthetic',
+        overrides: [
+          { sourceId: 'abo-B000000002', publicName: 'Synthetic Detached Table', reason: 'owner' },
+        ],
+      }),
+    );
+    const listBytes = Buffer.from(
+      JSON.stringify({ schemaVersion: 1, revision: 'bulk-synthetic', overrides: [] }),
+    );
+    const t = await bulkTree({
+      familyKey: detachedKey,
+      extraInputs: [
+        {
+          root: 'catalog',
+          path: 'cv2-05f/control-v1/abo-families-amended.json',
+          sha256: sha256(familiesBytes),
+          bytes: familiesBytes.length,
+          kind: BULK_FAMILIES_INPUT_KIND,
+        },
+      ],
+    });
+    const { root } = t;
+    await put(root, 'control/families-amended.json', familiesBytes);
+    await put(root, 'control/public-name-overrides.json', namesBytes);
+    await put(root, 'control/overrides-bulk.json', listBytes);
+    const pins1: BulkReviewedPins = pinsFor(t.additionsBundle, 1, siblingBytes([]), {
+      familiesSha256: sha256(familiesBytes),
+      publicNameOverridesSha256: sha256(namesBytes),
+      categoryOverridesBulkSha256: sha256(listBytes),
+    });
+    const commonFlags = [
+      ...t.additionsArgs,
+      '--public-name-overrides',
+      'control/public-name-overrides.json',
+      '--public-name-overrides-sha256',
+      sha256(namesBytes),
+      '--category-overrides-bulk',
+      'control/overrides-bulk.json',
+      '--category-overrides-bulk-sha256',
+      sha256(listBytes),
+    ];
+    const argsFor = async (out: string, extra: string[], selection = 'selection-r3b.json') => {
+      await mkdir(join(root, out));
+      return withFamilyFile(
+        await dryRunArgs(root, t.bundle, out, { selection, extra }),
+        'control/families-amended.json',
+      );
+    };
+    // Run 1b: selection r3, the fixed freeze revision.
+    const run1Args = await argsFor('run1', commonFlags);
+    run1Args[run1Args.indexOf('--revision') + 1] = 'a09-bulk-r4-run1b';
+    expect(await runBulkDry(run1Args, root, pins1)).toBe(0);
+    const read = (path: string) => readFile(join(root, path));
+    const [report, manifests, registry] = await Promise.all([
+      read('run1/report.json'),
+      read('run1/manifests.json'),
+      read('run1/registry.json'),
+    ]);
+    const run1 = JSON.parse(report.toString());
+    const r3Sha = await fileSha(root, 'selection-r3b.json');
+    const freezePins: R4FreezePins = {
+      base: {
+        manifestSha256: run1.adapter.manifestSha256,
+        completedSha256: run1.adapter.completedSha256,
+        samEquivalentsSha256: run1.adapter.samEquivalentsSha256,
+        supplement: null,
+      },
+      selectionR3Sha256: r3Sha,
+      categoryOverridesSha256: run1.adapter.categoryOverrides.sha256,
+      bulk: pins1,
+    };
+    const frozen = deriveR4Freeze(
+      { report, manifests, registry, siblingOfSeeded: siblingBytes([]) },
+      freezePins,
+      {
+        r3: t.r3b,
+        r3FileSha256: r3Sha,
+        roles: ROLES,
+        leaves: Object.keys(ROLES),
+      } as unknown as BulkReviewedData,
+    );
+    // The derived path is the one run 1 loaded the r3 file from, and run 2 reads the cited path under --root.
+    expect(frozen.r3Path).toBe('control/selection-r3b.json');
+    await put(root, 'control/selection-r4-bulk.json', frozen.bulkBytes);
+    await put(root, 'control/selection-r4-families.json', frozen.familiesBytes);
+    await put(root, 'run1/report-r4.json', report);
+    const pins4: BulkReviewedPins = {
+      ...pins1,
+      selectionR4BulkSha256: frozen.bulkSha256,
+      selectionR4FamiliesSha256: frozen.familiesSha256,
+    };
+    const r4Flags = [
+      '--selection-r4',
+      'control/selection-r4-bulk.json',
+      '--selection-r4-sha256',
+      frozen.bulkSha256,
+      '--selection-r4-families',
+      'control/selection-r4-families.json',
+      '--selection-r4-families-sha256',
+      frozen.familiesSha256,
+      '--dry-run-report',
+      'run1/report-r4.json',
+    ];
+    const run2 = async (out: string, selection: string) => {
+      const args = await argsFor(out, [...commonFlags, ...r4Flags], selection);
+      args[args.indexOf('--revision') + 1] = 'a09-bulk-r4-run2';
+      return runBulkDry(args, root, pins4, { selection });
+    };
+    expect(await run2('run2', 'selection-r3b.json')).toBe(0);
+    const gate2 = JSON.parse(await readFile(join(root, 'run2/report.json'), 'utf8')).gate;
+    expect(gate2.selectionSha256).toBe(frozen.bulkSha256);
+    expect(gate2.selectedCount).toBe(t.r3b.records.length + frozen.derivation.newAnchors.length);
+    // The same r3 bytes only at another path: the cited path is gone, so run 2 stops (fails closed).
+    await put(
+      root,
+      'control/elsewhere/selection-r3b.json',
+      await read('control/selection-r3b.json'),
+    );
+    await rm(join(root, 'control/selection-r3b.json'));
+    await expect(run2('run2-elsewhere', 'elsewhere/selection-r3b.json')).rejects.toThrow(
+      'file_missing',
     );
   });
   it('checks the pins before reading anything and rejects a partial pin set', async () => {

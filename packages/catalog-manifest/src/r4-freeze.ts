@@ -1227,6 +1227,19 @@ export function verifyR4Run2(
     reportSha256: sha256(input.run2.report),
   };
   const dryRunReportSha256 = sha256(input.run1b.report);
+  // Pins that are already filled in (P1, P2) must be exactly what these files are; unset ones are taken from the files.
+  const agrees = (pin: string | number | null, actual: string | number) =>
+    pin === null || pin === actual;
+  need(
+    agrees(pins.selectionR4BulkSha256, bulkSha256) &&
+      agrees(pins.selectionR4FamiliesSha256, familiesSha256) &&
+      agrees(pins.dryRunReportSha256, dryRunReportSha256) &&
+      agrees(pins.anchorCount, newAnchors.length) &&
+      agrees(pins.manifestsSha256, run2.manifestsSha256) &&
+      agrees(pins.registrySha256, run2.registrySha256) &&
+      agrees(pins.reportSha256, run2.reportSha256),
+    'r4_run2_pin_mismatch',
+  );
   const verified = verifyBulkImportInputs(
     {
       manifests: input.run2.manifests,

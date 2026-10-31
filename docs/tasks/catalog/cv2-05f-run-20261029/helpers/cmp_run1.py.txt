@@ -1,0 +1,85 @@
+"""CV2-05f2d G-0: compares the run-1 dry run repeated with the 05f3-0b code (run 1b) with the earlier `dry-run-2` of the same inputs.
+
+    python3 -I -B cmp_run1.py <old dry-run-2 directory> <new dry-run-1b directory>
+
+Required (spec 11, 05f2d-3): the `gate` section of both report.json files is byte-identical text, and `adapter` is equal except for the two keys
+05f3-0b added to the `bulk` block (`familiesSha256`, `publicNameOverridesSha256`; the old report has neither, the new one has both). The manifests
+are compared too (everything but the run `revision`); a difference there is reported, not fatal. Exit 0: all required equal. Exit 3: STOP, the
+difference is printed; do not freeze. Exit 2: unreadable input. Reads only the two directories; writes nothing.
+"""
+import hashlib
+import json
+import re
+import sys
+
+NEW_BULK_KEYS = ('familiesSha256', 'publicNameOverridesSha256')
+START = '\n  "gate": '
+# The next line that starts at indent 2 (the following top-level key) or the closing brace: the gate's own lines are indented at least 4.
+END = re.compile(r'\n(?:  "|\})')
+
+
+def read(path):
+    with open(path, 'rb') as handle:
+        return handle.read()
+
+
+def gate_text(raw, name):
+    text = raw.decode('utf-8')
+    if text.count(START) != 1:
+        print('STOP: %s: top-level "gate" section not found once' % name)
+        sys.exit(2)
+    begin = text.index(START)
+    end = END.search(text, begin + len(START))
+    if end is None:
+        print('STOP: %s: end of the gate section not found' % name)
+        sys.exit(2)
+    return text[begin:end.start()]
+
+
+def revision_free(manifests):
+    return [{k: v for k, v in m.items() if k != 'revision'} for m in manifests]
+
+
+def main(argv):
+    old_dir, new_dir = argv
+    old_raw, new_raw = read(old_dir + '/report.json'), read(new_dir + '/report.json')
+    old_gate, new_gate = gate_text(old_raw, 'old'), gate_text(new_raw, 'new')
+    stop = []
+    print('old report sha256', hashlib.sha256(old_raw).hexdigest(), len(old_raw))
+    print('new report sha256', hashlib.sha256(new_raw).hexdigest(), len(new_raw))
+    print('gate text sha256 old', hashlib.sha256(old_gate.encode()).hexdigest(), 'new', hashlib.sha256(new_gate.encode()).hexdigest())
+    if old_gate != new_gate:
+        stop.append('gate is not byte-equal')
+    old, new = json.loads(old_raw), json.loads(new_raw)
+    old_bulk, new_bulk = old['adapter'].get('bulk', {}), new['adapter'].get('bulk', {})
+    if any(k in old_bulk for k in NEW_BULK_KEYS):
+        stop.append('old report already has a new bulk key')
+    if not all(isinstance(new_bulk.get(k), str) and len(new_bulk[k]) == 64 for k in NEW_BULK_KEYS):
+        stop.append('new report lacks familiesSha256 or publicNameOverridesSha256')
+    trimmed = json.loads(new_raw)
+    for key in NEW_BULK_KEYS:
+        trimmed['adapter']['bulk'].pop(key, None)
+    if trimmed['adapter'] != old['adapter']:
+        keys = sorted(k for k in set(old['adapter']) | set(trimmed['adapter']) if old['adapter'].get(k) != trimmed['adapter'].get(k))
+        stop.append('adapter differs beyond the two bulk keys: ' + ', '.join(keys))
+    others = sorted(k for k in set(old) | set(new) if k not in ('gate', 'adapter') and old.get(k) != new.get(k))
+    print('other top-level keys that differ:', others or 'none')
+    try:
+        old_m, new_m = json.loads(read(old_dir + '/manifests.json')), json.loads(read(new_dir + '/manifests.json'))
+        print('manifests equal apart from revision:', revision_free(old_m) == revision_free(new_m),
+              '| revisions old', sorted({m['revision'] for m in old_m}), 'new', sorted({m['revision'] for m in new_m}))
+    except OSError as error:
+        print('manifests not compared:', error)
+    if stop:
+        for line in stop:
+            print('STOP:', line)
+        return 3
+    print('CMP_OK gate byte-equal; adapter equal except', ', '.join(NEW_BULK_KEYS))
+    return 0
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        print('usage: cmp_run1.py <old dir> <new dir>')
+        sys.exit(2)
+    sys.exit(main(sys.argv[1:]))
