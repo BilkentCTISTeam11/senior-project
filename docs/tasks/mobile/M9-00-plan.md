@@ -320,6 +320,16 @@ and `source`. Frames and crops stay in memory and are discarded.
   - Openings (glazing type, missed or partial openings) are RoomPlan surfaces owned by roomplan's capture track, not
     M9-1a+. Today `openings.glass_door` is the only opening key that can be marked, and it is a wall-anchored object.
     M9 can share the chip and cooldown from (b) as a reusable component.
+  - **Live AR marker (owner requirement, phone test on 38584f25, 2026-10-31).** After "Eşya eklendi" the owner
+    could not tell whether the scan went on or the item was boxed, because only RoomPlan's own boxes are drawn
+    live. Each mark must be drawn in the AR view during the scan, like RoomPlan's 16 categories: a box or marker
+    with the label at the mark, removable with undo. After saving, his marks were in the right place (curtain,
+    wardrobe, bed, radiator).
+  - **Size.** Default sizes can be wrong: a folded, narrow curtain became a full-size default curtain, while the
+    radiator was right. This is evidence for the detector-hinted size above. When there is no hint, the user can
+    adjust the size in review.
+  - A replacement product should fit the marked item's size. That belongs to the catalogue match (M9-1b /
+    Katalog v2), not to M9-1a+.
   - Native and strings only; no API change.
 - **M9-1a+ (b), "Bu ne?" prompt (owner: "harika olur", size M):**
   - When to ask: a low-confidence detection, a class mapped to null, or a box where RoomPlan and the detector
