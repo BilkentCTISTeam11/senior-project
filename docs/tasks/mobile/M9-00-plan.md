@@ -289,3 +289,37 @@ own look comes from M9-B2 instead.
 - NeRF or Gaussian splats of whole rooms, as measurement or display.
 - Relighting / intrinsic decomposition (ScribbleLight, SAIL): research only.
 - Android capture.
+
+## 11. Capture-time labelling (owner ideas, 2026-10-31, relayed by roomplan)
+These are not specced yet. Each part gets its own spec and architect review, and roomplan is pinged before any
+RoomPlan capture change. Everything stores geometry only (CON-12): a point or box, the surface, yaw, a category key
+and `source`. Frames and crops stay in memory and are discarded.
+
+- **Built-in wardrobes (approved):**
+  - (a) a user "gömülü" toggle on storage objects;
+  - (b) a geometry rule: storage that is flush with a wall, runs floor to ceiling and spans the wall suggests
+    built-in, and possibly a recess behind the wall line. This may explain the 25–28 cm floor overshoot from the
+    owner's tape session; roomplan confirms it from the raw scan.
+
+  Recorded in roomplan `P3-1-results.md` (0306b93b). The ClickUp task waits for the owner; roomplan opens it, not
+  M9. M9 plans (b) after M9-1a.
+- **M9-1a+ (a), tap first (proposed, size S–M):**
+  - Manual marks already exist: `RoomCaptureHost.swift` `enterMarkMode` / `mark(at:)`. The user picks a category,
+    taps, and the tap is raycast onto RoomPlan surfaces with an ARKit fallback. Up to 40 marks, 5 s undo.
+  - The extension: tap first, then run the detector on the current frame around the tap to suggest the class and
+    box size; the user confirms or picks a class.
+  - Add a "Diğer / bilinmeyen" choice. It maps to the existing `unknown` capture key, so no schema change is
+    expected; the spec verifies this.
+  - Native and strings only; no API change.
+- **M9-1a+ (b), "Bu ne?" prompt (owner: "harika olur", size M):**
+  - When to ask: a low-confidence detection, a class mapped to null, or a box where RoomPlan and the detector
+    disagree.
+  - How: a non-blocking chip anchored on the box, showing the top 2–3 classes, "Diğer / bilinmeyen" and a dismiss.
+  - Rate limit: at most one open prompt at a time, with a cooldown.
+  - Unanswered prompts become review suggestions.
+  - What it needs: live per-cluster state and top-k classes in Release (today only the end snapshot leaves the
+    detector), projecting the box onto the screen every frame, and a live comparison with RoomPlan objects.
+  - Shares the class picker with (a), so it comes after (a).
+  - Its thresholds and cooldown are set from the M9-1a phone-run data. Precision is about 0.36, so untuned prompts
+    would fire too often.
+
