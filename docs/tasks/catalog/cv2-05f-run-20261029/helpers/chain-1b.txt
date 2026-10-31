@@ -4,7 +4,7 @@
 set -euo pipefail
 set -o noclobber
 umask 002
-S6V3C_SHA=e0db1a859fe0b9bd741129b94634ff1d055842aa8c868aab23c54173df2a1d1e
+S6V3C_SHA=3076c303f66ffdcb9516af96c5a05e90abd7e6395aad3a51c543ae580e80c5ee
 CMP_SHA=693603473cafa191968d1945705b0d7a4682af577a41ecd7cda666be66012e6f
 BUNDLE="${1:?bundle file name}"; BUNDLE_SHA="${2:?bundle sha256}"
 [[ "$BUNDLE" =~ ^[A-Za-z0-9._-]+\.cjs$ ]] || { echo "STOP: bundle name"; exit 1; }

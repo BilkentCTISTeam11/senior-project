@@ -31,6 +31,8 @@ SEL=7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc; SEL_R2=036
 EQV=bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2; MAPPED=0cfd7fb1154101e6a4500e1bae71fdafc9f657ea35c9741bd1f203b5f4492da6
 OVR=7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba; BULK_SHA=08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c
 NAMES_SHA=6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115; FAM_SHA=bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c
+# The reviewed run-1 dry run (s6-v3/dry-run-2, the corrected repeat; read on the server 2026-10-31): trust anchor of bind_inputs and the old side of G-0.
+DRY2_REPORT=df89f6f48b37634da4373d26ba069a6f05f53ad933c91bc72fb175a815e1f15f
 ADD_MAN=6a3f7b8271d91c06d458f568015ec284b8a388b83bb037ae1e6bfe54c08f8958; ADD_COMP=3c4906be504615ff5b878915faa121b14881e084f271cbce5ae5090429a3fde1
 SIB_SHA=3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef; ROLES_SHA=4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54
 REV_1B=a09-bulk-r4-run1b; REV_2=a09-bulk-r4-run2
@@ -49,6 +51,7 @@ ADD=(--additions "a09/catalog/cv2-05f-20261029/$BV" --additions-manifest-sha256 
 # Every other mounted input (sam3d-sources, catalog, the three facts files, the files the r3 selection cites) must be the file the earlier dry-run-2 loaded:
 # its gate.sourceArtifacts name each by path and sha256. Paths come in through argv, never interpolated into the source.
 bind_inputs() {
+  want "$S/dry-run-2/report.json" "$DRY2_REPORT" "dry-run-2 report"
   python3 -I -B - "$S/dry-run-2/report.json" "$S/inputs" "$S/facts" <<'PY' || stop "mounted inputs differ from what dry-run-2 loaded"
 import hashlib, json, sys
 report, inputs, facts = sys.argv[1:4]
@@ -62,7 +65,11 @@ pairs += [('control/facts/' + n, facts + '/' + n) for n in ('facts-a09-abo.json'
 pairs += [(a['path'], inputs + '/cited/' + a['path']) for a in sel['sourceArtifacts']]
 bad = 0
 for artifact, host in pairs:
-    got = hashlib.sha256(open(host, 'rb').read()).hexdigest()
+    h = hashlib.sha256()
+    with open(host, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    got = h.hexdigest()
     if known.get(artifact) != got:
         bad += 1
         print('MISMATCH', artifact, 'dry-run-2:', known.get(artifact), 'host:', got)
@@ -157,6 +164,7 @@ cmp-1b)
   # G-0: the gate of run 1b must be byte-equal to the old dry-run-2; adapter equal except the two new bulk keys. Not equal: STOP, do not freeze.
   CMP_SHA="${CMP_SHA:?}"; want "$I/cmp_run1.py" "$CMP_SHA" "cmp_run1.py"
   test -f "$S/dry-run-2/report.json" && test -f "$S/dry-run-1b/report.json" || stop "missing dry-run-2 or dry-run-1b report"
+  want "$S/dry-run-2/report.json" "$DRY2_REPORT" "dry-run-2 report"
   python3 -I -B "$I/cmp_run1.py" "$S/dry-run-2" "$S/dry-run-1b" || stop "gate/adapter comparison failed: do not freeze, explain the difference in the run log"
   cat "$S/dry-run-1b/SHA256SUMS"; echo CMP1B_DONE ;;
 restage-r4)
@@ -168,9 +176,9 @@ restage-r4)
   want "$I/r4/selection-r4-families.json" "$R4_FAMILIES_SHA" "r4 families file"
   test ! -e "$S/$BUNDLE" || stop "bundle already staged: $S/$BUNDLE"
   guard nobundle
-  cp "$I/$BUNDLE" "$S/$BUNDLE"; chmod a-w "$S/$BUNDLE"
   for f in selection-r4-bulk.json selection-r4-families.json; do test ! -e "$S/inputs/$f" || stop "already staged: $S/inputs/$f"; done
   test ! -e "$S/inputs/run1" || stop "already staged: $S/inputs/run1"
+  cp "$I/$BUNDLE" "$S/$BUNDLE"; chmod a-w "$S/$BUNDLE"
   cp "$I/r4/selection-r4-bulk.json" "$S/inputs/selection-r4-bulk.json"; cp "$I/r4/selection-r4-families.json" "$S/inputs/selection-r4-families.json"
   mkdir "$S/inputs/run1"; cp "$S/dry-run-1b/report.json" "$S/inputs/run1/report.json"
   guard
