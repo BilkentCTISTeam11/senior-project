@@ -301,6 +301,13 @@ and `source`. Frames and crops stay in memory and are discarded.
     built-in, and possibly a recess behind the wall line. This may explain the 25–28 cm floor overshoot from the
     owner's tape session; roomplan confirms it from the raw scan.
 
+  Evidence from run 1 (roomplan `P3-1-results.md`, 6b270d1e): deep built-ins flush with the wall come back as wide
+  RoomPlan **doors**, with the wall line on the wardrobe front. Room 12 has a 298.6 × 252.7 cm door and room 13 a
+  254.6 × 201.5 cm one, back to back. So rule (b) also looks at doors: a door wider than about 150 cm, or as tall as
+  the room, that leads into no captured space suggests a built-in wardrobe, with the real wall behind it.
+  Reclassifying such a door touches RoomDocument openings, which roomplan owns, so the interface is agreed with
+  roomplan when (b) is specced.
+
   Recorded in roomplan `P3-1-results.md` (0306b93b). The ClickUp task waits for the owner; roomplan opens it, not
   M9. M9 plans (b) after M9-1a.
 - **M9-1a+ (a), tap first (proposed, size S–M):**
