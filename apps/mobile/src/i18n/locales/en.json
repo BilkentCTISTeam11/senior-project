@@ -1156,6 +1156,7 @@
       "CEILING_CLAMPED": "Ceiling height was adjusted to the supported {{min}}–{{max}} m range.",
       "AREA_CHANGED": "Simplifying the floor changed its area by {{percent}}%. Check the outline before saving.",
       "OPENINGS_DROPPED": "{{count}} openings were omitted because they were too far away, did not fit, or exceeded the supported limits.",
+      "OPENINGS_MERGED": "{{count}} overlapping openings were merged or shortened.",
       "SILLS_CLAMPED": "{{count}} window sill heights were adjusted to the supported range.",
       "OBJECTS_DROPPED": "{{count}} furniture items were omitted because they were outside this room or exceeded the supported limits.",
       "MARKS_DROPPED": "{{count}} marked items could not be placed. Add them again."

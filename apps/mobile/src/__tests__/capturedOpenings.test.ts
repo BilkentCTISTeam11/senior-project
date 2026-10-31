@@ -35,17 +35,37 @@ test('all four door directions are valid and unknown directions fail', () => {
   for (const swing of ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const) expect(issues({ ...door, swing })).toEqual([]);
   expect(issues({ ...door, swing: 'INVALID' as CapturedOpening['swing'] })).toContainEqual({ index: 0, reason: 'SWING', blocking: true });
 });
-test('count blocks at 21, while overlaps and ceiling excess only warn', () => {
+test('count and overlaps block (P3-2f0), while ceiling excess only warns', () => {
   expect(validateCapturedOpenings(polygon, Array.from({ length: 21 }, () => window)).filter((issue) => issue.reason === 'COUNT')).toHaveLength(21);
   const warnings = validateCapturedOpenings(polygon, [window, { ...window, height: 3, offset: 1.1 }], 2.7);
-  expect(warnings.filter((issue) => issue.blocking)).toEqual([]);
   expect(warnings).toEqual(expect.arrayContaining([
-    { index: 0, reason: 'OVERLAP', blocking: false }, { index: 1, reason: 'OVERLAP', blocking: false },
+    { index: 0, reason: 'OVERLAP', blocking: true }, { index: 1, reason: 'OVERLAP', blocking: true },
     { index: 1, reason: 'HEIGHT', blocking: false },
   ]));
-  for (const offset of [2, 1.999]) expect(validateCapturedOpenings(polygon, [
+  // The shared server tolerance: touching (or within 1e-6 m) passes; 2e-6 m of overlap blocks.
+  for (const offset of [2, 2 - 0.5e-6]) expect(validateCapturedOpenings(polygon, [
     { ...window, width: 1, offset: 1 }, { ...window, width: 1, offset },
   ]).filter((issue) => issue.reason === 'OVERLAP')).toEqual([]);
+  expect(validateCapturedOpenings(polygon, [{ ...window, width: 1, offset: 1 }, { ...window, width: 1, offset: 2 - 2e-6 }]))
+    .toEqual([{ index: 1, reason: 'OVERLAP', blocking: true }, { index: 0, reason: 'OVERLAP', blocking: true }]);
+  expect(validateCapturedOpenings(polygon, [window, { ...window, wallIndex: 2 }])).toEqual([]);
+});
+test('a correction that overlaps another opening is refused; the parts\' own issues decide, not unrelated ones', () => {
+  // Opening 0: a door at 1..3 m on wall 0; opening 2: a door at 0..2 m on wall 2.
+  const state = useCaptureStore.getState();
+  useCaptureStore.setState({ input: { ...state.input!, openings: [door, { ...window, wallIndex: 1, offset: 0.5 }, { ...door, wallIndex: 2, offset: 0 }] } });
+  const before = useCaptureStore.getState();
+  expect(applyOpeningCorrection(1, { ...window, wallIndex: 2, offset: 1, width: 1 })).toBe(false);
+  expect(applyOpeningCorrection(1, { ...window, wallIndex: 0, offset: 2.5, width: 1 })).toBe(false);
+  expect(applyOpeningCorrection(1, { ...window, wallIndex: 1, offset: 0.4, width: 1.6 }, { doorWidth: 0.9, doorSide: 'end' })).toBe(true);
+  expect(useCaptureStore.getState()).not.toBe(before);
+  // Touching the door's end is fine.
+  expect(applyOpeningCorrection(0, { ...window, wallIndex: 2, offset: 2, width: 1 })).toBe(true);
+  // An unrelated overlap elsewhere does not block correcting another opening.
+  const current = useCaptureStore.getState();
+  useCaptureStore.setState({ input: { ...current.input!, openings: [{ ...door, wallIndex: 3, offset: 0 }, { ...door, wallIndex: 3, offset: 0.5 }, window] } });
+  expect(applyOpeningCorrection(2, { ...window, width: 1.5 })).toBe(true);
+  expect(applyOpeningCorrection(1, { ...door, wallIndex: 3, offset: 0.2, width: 1 })).toBe(false);
 });
 test('fit uses rounded polygon coordinates and the server 1e-6 tolerance', () => {
   const rounded: Vec2[] = [[0, 0], [4.00049, 0], [4.00049, 3], [0, 3]];

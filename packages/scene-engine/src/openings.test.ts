@@ -3,6 +3,7 @@ import {
   clampOpeningOffset,
   findFreeOffsetOnWall,
   offsetAtPoint,
+  OPENING_OVERLAP_EPSILON,
   openingsOverlap,
   validateOpeningResize,
 } from './openings';
@@ -14,6 +15,12 @@ describe('openingsOverlap', () => {
     expect(openingsOverlap({ offset: 0, width: 1 }, { offset: 3, width: 1 })).toBe(false);
     // One fully inside the other still counts.
     expect(openingsOverlap({ offset: 0, width: 3 }, { offset: 1, width: 0.5 })).toBe(true);
+  });
+
+  it('uses the shared tolerance: within it passes, 2e-6 m of overlap fails', () => {
+    expect(OPENING_OVERLAP_EPSILON).toBe(1e-6);
+    expect(openingsOverlap({ offset: 0, width: 1 }, { offset: 1 - 0.5e-6, width: 1 })).toBe(false);
+    expect(openingsOverlap({ offset: 0, width: 1 }, { offset: 1 - 2e-6, width: 1 })).toBe(true);
   });
 });
 

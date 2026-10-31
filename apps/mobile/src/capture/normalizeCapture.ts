@@ -27,6 +27,7 @@ import {
 } from './types';
 import { normalizedColor, wallEdgeColors } from './colors';
 import { markSize, pickableCaptureKey } from './markDefaults';
+import { resolveOpeningOverlaps } from './openingOverlaps';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -445,7 +446,11 @@ export function normalizeCapture(raw: CaptureResult): {
       rotationY, visible: true, userCorrected: false });
     objectMeta.push(manualMeta);
   }
-  const orderedOpenings = openingPairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
+  // P3-2f0: after the marks (which can add glass doors) and before the cut, so no overlap reaches the API.
+  const resolved = resolveOpeningOverlaps(openingPairs, walls);
+  marksDropped += resolved.dropped.filter((pair) => pair.meta.manual).length;
+  openingsDropped += resolved.dropped.filter((pair) => !pair.meta.manual).length;
+  const orderedOpenings = resolved.pairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
     || b.opening.width * b.opening.height - a.opening.width * a.opening.height);
   marksDropped += orderedOpenings.slice(20).filter((pair) => pair.meta.manual).length;
   openingsDropped += orderedOpenings.slice(20).filter((pair) => !pair.meta.manual).length;
@@ -502,6 +507,8 @@ export function normalizeCapture(raw: CaptureResult): {
   if (marksDropped) warnings.push({ code: 'MARKS_DROPPED', params: { count: marksDropped } });
   if (openingsDropped)
     warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped } });
+  if (resolved.merged)
+    warnings.push({ code: 'OPENINGS_MERGED', params: { count: resolved.merged } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });
   if (sillsClamped) warnings.push({ code: 'SILLS_CLAMPED', params: { count: sillsClamped } });
   const surfaceColors = {

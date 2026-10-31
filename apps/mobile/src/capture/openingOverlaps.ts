@@ -1,0 +1,77 @@
+import { openingsOverlap } from '@keyif/scene-engine';
+import type { CaptureMeta, CaptureRoomInput } from './types';
+
+/** An opening and its review metadata, as `normalizeCapture` collects them. */
+export interface OpeningPair {
+  opening: CaptureRoomInput['openings'][number];
+  meta: CaptureMeta['openings'][number];
+}
+export interface ResolvedOpenings<P extends OpeningPair> {
+  /** The kept pairs (copies), in input order; a merge keeps the winner's place. */
+  pairs: P[];
+  /** Distinct kept openings merged or shortened, plus those absorbed by a merge (`OPENINGS_MERGED`). */
+  merged: number;
+  /** Pairs removed because their kept part was under the minimum width. */
+  dropped: P[];
+}
+
+const MIN_WIDTH = 0.3;
+/** The DTO maximum width and height (`room.dto.ts`): a same-type merge wider than this is trimmed instead. */
+const MAX_SIZE = 6;
+
+/**
+ * P3-2f §3.0: resolves same-wall overlaps (> `OPENING_OVERLAP_EPSILON`), so the room saves. Each wall is swept in
+ * offset order and the sweep repeats until a full pass changes nothing (a merge can reach the next span).
+ * - The winner is the wider one (ties: the earlier offset); a manual glass door always wins over a scanned one.
+ * - Same type: merged into one span with the winner's meta (a manual one's, against a scanned one), unless it would
+ *   exceed 6 m.
+ * - Otherwise the loser keeps its longer part outside the winner, with touching edges; under 0.30 m it is dropped.
+ */
+export function resolveOpeningOverlaps<P extends OpeningPair>(
+  pairs: readonly P[], walls: readonly { index: number }[],
+): ResolvedOpenings<P> {
+  const kept = pairs.map((pair) => ({ ...pair, opening: { ...pair.opening }, meta: { ...pair.meta } }));
+  const removed = new Set<P>();
+  const dropped: P[] = [];
+  const affected = new Set<P>();
+  for (const wall of walls) {
+    for (let changed = true; changed;) {
+      changed = false;
+      const spans = kept.filter((pair) => !removed.has(pair) && pair.opening.wallIndex === wall.index)
+        .sort((a, b) => a.opening.offset - b.opening.offset);
+      for (let i = 0; i + 1 < spans.length && !changed; i++) {
+        const a = spans[i]!, b = spans[i + 1]!;
+        if (!openingsOverlap(a.opening, b.opening)) continue;
+        changed = true;
+        // One manual, one scanned: the manual one wins (a merge keeps its meta). Two manual ones follow the normal rules.
+        const mixed = !!a.meta.manual !== !!b.meta.manual;
+        const [winner, loser] = mixed ? (a.meta.manual ? [a, b] : [b, a])
+          : b.opening.width > a.opening.width ? [b, a] : [a, b];
+        const start = Math.min(a.opening.offset, b.opening.offset);
+        const end = Math.max(a.opening.offset + a.opening.width, b.opening.offset + b.opening.width);
+        if (a.opening.type === b.opening.type && end - start <= MAX_SIZE) {
+          const sill = Math.min(a.opening.sillHeight ?? 0, b.opening.sillHeight ?? 0);
+          const top = Math.max((a.opening.sillHeight ?? 0) + a.opening.height, (b.opening.sillHeight ?? 0) + b.opening.height);
+          winner.opening = { ...winner.opening, offset: start, width: end - start, sillHeight: sill, height: Math.min(MAX_SIZE, top - sill) };
+          removed.add(loser);
+          affected.add(loser);
+          continue;
+        }
+        const winnerEnd = winner.opening.offset + winner.opening.width;
+        const before = winner.opening.offset - loser.opening.offset;
+        const after = loser.opening.offset + loser.opening.width - winnerEnd;
+        if (Math.max(before, after) < MIN_WIDTH) {
+          removed.add(loser);
+          dropped.push(loser);
+        } else {
+          // Edges are set exactly equal to the winner's (touching), never left within the tolerance.
+          loser.opening = before >= after ? { ...loser.opening, width: before } : { ...loser.opening, offset: winnerEnd, width: after };
+          affected.add(loser);
+        }
+      }
+    }
+  }
+  // A loser trimmed by two winners counts once; one trimmed and then dropped counts only as dropped.
+  const merged = [...affected].filter((pair) => !dropped.includes(pair)).length;
+  return { pairs: kept.filter((pair) => !removed.has(pair)), merged, dropped };
+}

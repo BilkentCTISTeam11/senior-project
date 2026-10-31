@@ -204,7 +204,12 @@ export function applyOpeningCorrection(index: number, draft: CapturedOpening, sp
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
   if (split && input.openings.length >= MAX_OPENINGS) return false;
   const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
-  if (!parts || validateCapturedOpenings(input.floorPolygon, parts, input.ceilingHeight).some((issue) => issue.blocking)) return false;
+  if (!parts) return false;
+  // The new parts are checked against every other opening too (P3-2f0: an overlap blocks), but only their own
+  // issues refuse the commit, as in the editor; an unrelated opening's problem is fixed on that opening.
+  const candidate = input.openings.flatMap((value, i) => i === index ? parts : [value]);
+  if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index >= index && issue.index < index + parts.length)) return false;
   const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },

@@ -5,8 +5,14 @@ export interface WallSpan {
   width: number;
 }
 
+/**
+ * The one along-wall overlap tolerance (metres), shared by the API's OPENING_OVERLAP check and the
+ * mobile capture review, so a span the phone accepts is never rejected by the server (P3-2f §3.0).
+ */
+export const OPENING_OVERLAP_EPSILON = 1e-6;
+
 /** True when two openings on the same wall overlap along it; touching edge-to-edge is fine. */
-export function openingsOverlap(a: WallSpan, b: WallSpan, epsilon = 1e-6): boolean {
+export function openingsOverlap(a: WallSpan, b: WallSpan, epsilon = OPENING_OVERLAP_EPSILON): boolean {
   return a.offset < b.offset + b.width - epsilon && b.offset < a.offset + a.width - epsilon;
 }
 

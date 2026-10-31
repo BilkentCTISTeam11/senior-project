@@ -8,6 +8,10 @@ decisions (A) and (B) of 2026-10-31; orchestrator decisions Q1–Q7 in §12. Bui
 
 > Numbering: renamed from P3-7 (home-wide design keeps P3-7, P3-00 §8). This is a capture-review follow-up to P3-2.
 
+**2f0 implementation notes** (2026-10-31, after the independent review)
+- 2f0 implementation: same-type manual+scanned merge keeps manual meta (§3.0); `OPENINGS_MERGED` counts each affected
+  opening once; the API-side `/homes/capture/rooms` overlap test is deferred to the 2f1 e2e file (§8.2).
+
 **Rev 4 changelog** (final check: A–H approved, 2 blockers in the rail remap)
 - The rail remap runs only on the rectangle resize path: `setRoom(room, { wallSpanRemap })` from DimensionsTab; the
   other six callers and the free-form branch leave rails alone (§5.5 point 4).
@@ -128,6 +132,8 @@ products by type later.
     sticks out on **both** sides, the **longer** outside part is kept. A kept part narrower than 0.30 m is dropped.
   - **Manual openings:** a manual glass-door opening (`meta.manual`) is never trimmed by a scanned one; the scanned one
     gives way. Two overlapping manual openings are merged (same rules, manual meta kept).
+  - A manual opening and an overlapping scanned one of the **same type** are merged and keep the manual meta (one door
+    over both RoomPlan parts); over 6 m the scanned one is trimmed instead. Different types: the scanned one is trimmed.
   - Resolved edges are set exactly equal (touching), never left within ε.
   - The count goes into a new warning `OPENINGS_MERGED { count }` (TR "{{count}} üst üste gelen açıklık
     birleştirildi veya kısaltıldı." / EN "{{count}} overlapping openings were merged or shortened."); dropped ones
@@ -438,7 +444,8 @@ The same component serves the mobile room screen (WebView), so the fix covers bo
    - an old-shape body works; an unknown field is still a 400;
    - **a kind-only PATCH keeps `captureStatus`** and enqueues no check; a width change still sets PENDING;
    - copy / share keeps `kind`; `room_openings` rows unchanged;
-   - two overlapping openings in a `/homes/capture/rooms` body → 400 `OPENING_OVERLAP` (documents the API side of 2f0).
+   - two overlapping openings in a `/homes/capture/rooms` body → 400 `OPENING_OVERLAP` (documents the API side of
+     2f0); deferred from 2f0 to this 2f1 e2e file (2f0 covers the tolerance with a `rooms.service` unit test).
 3. **Jest (mobile):**
    - 2f0: `normalizeCapture` with two overlapping RoomPlan doors on one wall → one door, `OPENINGS_MERGED`; door over
      window → trimmed; sliver below 0.30 m → dropped; glass-door mark wins; the cut to 20 happens after; **the home

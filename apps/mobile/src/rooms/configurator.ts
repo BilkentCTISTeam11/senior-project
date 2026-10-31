@@ -1,4 +1,4 @@
-import { ensureCounterClockwise, wallsOf } from '@keyif/scene-engine';
+import { ensureCounterClockwise, openingsOverlap, wallsOf } from '@keyif/scene-engine';
 import type { CapabilityClass, RoomDocument, RoomOpening, Vec2 } from '@keyif/scene-schema';
 import type { CaptureRoomInput } from '../capture/types';
 
@@ -65,7 +65,10 @@ export interface CapturedOpeningIssue {
   blocking: boolean;
 }
 
-/** Capture accepts unknown door swing and passages; overlap/ceiling exceedance only warn. */
+/**
+ * Capture accepts unknown door swing and passages; ceiling exceedance only warns. An overlap blocks (P3-2f0): the
+ * API rejects it with `OPENING_OVERLAP`, using the same shared tolerance.
+ */
 export function validateCapturedOpenings(
   polygon: Vec2[], openings: CaptureRoomInput['openings'], ceilingHeight = Infinity,
 ): CapturedOpeningIssue[] {
@@ -90,8 +93,7 @@ export function validateCapturedOpenings(
     if (Number.isFinite(sill + opening.height) && sill + opening.height > ceilingHeight) add(index, 'HEIGHT', false);
     openings.slice(0, index).forEach((other, otherIndex) => {
       if (opening.wallIndex !== other.wallIndex || !wall) return;
-      const overlap = Math.min(opening.offset + opening.width, other.offset + other.width) - Math.max(opening.offset, other.offset);
-      if (overlap > 0.001 + 1e-9) { add(index, 'OVERLAP', false); add(otherIndex, 'OVERLAP', false); }
+      if (openingsOverlap(opening, other)) { add(index, 'OVERLAP'); add(otherIndex, 'OVERLAP'); }
     });
   });
   return issues;

@@ -153,6 +153,7 @@ export type CaptureWarning =
   | { code: 'CEILING_CLAMPED'; params: { min: number; max: number } }
   | { code: 'AREA_CHANGED'; params: { percent: number } }
   | { code: 'OPENINGS_DROPPED'; params: { count: number } }
+  | { code: 'OPENINGS_MERGED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'MARKS_DROPPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };

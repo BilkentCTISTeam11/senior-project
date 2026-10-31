@@ -1,4 +1,5 @@
 import { ApiError } from '@keyif/api-client';
+import { openingsOverlap } from '@keyif/scene-engine';
 import { useSession } from '../auth/session';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
@@ -18,7 +19,7 @@ import {
   useHomeCaptureStore,
   type HomeCaptureLedger,
 } from '../capture/homeUploader';
-import { sampleScanV2 } from '../capture/sample';
+import { captureTransform, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
 
 jest.mock('../capture/homeCapture', () => ({
@@ -578,3 +579,18 @@ describe('re-review fixes', () => {
   });
 });
 
+it('P3-2f0: overlapping RoomPlan doors on one wall reach the server as one door, never as an overlapping body', async () => {
+  const scan = sampleScanV2();
+  // Two parts of one wide door on the same wall: 0.55–1.45 m and 0.95–1.85 m.
+  scan.doors.push({ ...scan.doors[0]!, identifier: 'door-part', transform: captureTransform(1.4, 1.05, 0) });
+  seed([room(0, { scan })]);
+  await scheduleHomeUpload(OWNER, SESSION);
+  const body = jest.mocked(postCaptureHomeRoom).mock.calls[0]![0];
+  const doors = body.openings.filter((opening) => opening.type === 'DOOR');
+  expect(doors).toHaveLength(1);
+  expect(doors[0]!.width).toBeCloseTo(1.3);
+  body.openings.forEach((a, i) => body.openings.slice(i + 1).forEach((b) => {
+    if (a.wallIndex === b.wallIndex) expect(openingsOverlap(a, b)).toBe(false);
+  }));
+  expect(ledger().rooms[0]).toMatchObject({ state: 'saved' });
+});

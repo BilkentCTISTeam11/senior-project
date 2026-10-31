@@ -255,3 +255,11 @@ it('P3-0: a geometry update takes the home lock before the room write and report
   expect(shift).toEqual([-1, 0]);
   expect(doc.floorPolygon[0]).toEqual([0, 0]);
 });
+it('P3-2f0: openings on one wall may touch within the shared tolerance; 2e-6 m of overlap is OPENING_OVERLAP', async () => {
+  const door = { type: 'DOOR' as const, wallIndex: 0, width: 1, height: 2, sillHeight: 0, swing: 'NONE' as const };
+  await service.update('owner', 'room', { openings: [{ ...door, offset: 0 }, { ...door, offset: 1 - 0.5e-6 }] });
+  expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+  await expect(service.update('owner', 'room', { openings: [{ ...door, offset: 0 }, { ...door, offset: 1 - 2e-6 }] }))
+    .rejects.toMatchObject({ response: { code: 'OPENING_OVERLAP' } });
+  expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+});

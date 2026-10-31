@@ -23,6 +23,7 @@ const warning = z.discriminatedUnion('code', [
   z.object({ code: z.literal('CEILING_CLAMPED'), params: z.object({ min: number, max: number }) }),
   z.object({ code: z.literal('AREA_CHANGED'), params: z.object({ percent: number }) }),
   z.object({ code: z.literal('OPENINGS_DROPPED'), params: count }),
+  z.object({ code: z.literal('OPENINGS_MERGED'), params: count }),
   z.object({ code: z.literal('SILLS_CLAMPED'), params: count }),
   z.object({ code: z.literal('OBJECTS_DROPPED'), params: count }),
   z.object({ code: z.literal('MARKS_DROPPED'), params: count }),

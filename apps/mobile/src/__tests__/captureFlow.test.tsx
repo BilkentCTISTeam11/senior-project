@@ -1088,7 +1088,7 @@ it('blocks invalid drafts with a specific announced error and blocks invalid sto
   expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
   announce.mockRestore();
 });
-it('height and overlap warnings never block saving; ceiling changes refresh height warnings', async () => {
+it('height warnings never block saving, an overlap does (P3-2f0); ceiling changes refresh height warnings', async () => {
   reviewCapture(sampleScanV2(), true, 'Warnings');
   const state = useCaptureStore.getState();
   useCaptureStore.setState({ input: { ...state.input!, openings: [{ ...state.input!.openings[0]!, type: 'WINDOW', height: 2.7, sillHeight: 0 }] },
@@ -1103,7 +1103,25 @@ it('height and overlap warnings never block saving; ceiling changes refresh heig
     useCaptureStore.setState({ input: { ...current.input!, openings: [...current.input!.openings, { ...current.input!.openings[0]! }] } });
   });
   expect(screen.getAllByText(i18n.t('capture.openings.reasons.OVERLAP'))).toHaveLength(2);
-  expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+  expect(screen.getByTestId('capture-openings-summary').props.children).toContain(i18n.t('capture.openings.reasons.OVERLAP'));
+  expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+  expect(await saveCapture()).toBeNull();
+  expect(client.POST).not.toHaveBeenCalled();
+});
+it('the opening editor shows an overlap with another opening and disables "Bitti" (P3-2f0)', async () => {
+  reviewCapture(sampleScanV2(), true, 'Overlap');
+  const openings = useCaptureStore.getState().input!.openings;
+  const index = openings.findIndex((opening) => opening.type === 'DOOR');
+  const other = openings.findIndex((opening, i) => i !== index && opening.wallIndex !== openings[index]!.wallIndex);
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId(`capture-opening-${other}`));
+  await fireEvent.press(screen.getByTestId('capture-opening-wall'));
+  await fireEvent.press(screen.getByText(i18n.t('configurator.wallNumber', { number: openings[index]!.wallIndex + 1 })));
+  await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), String(openings[index]!.offset));
+  expect(screen.getByTestId('capture-opening-error').props.children).toContain(i18n.t('capture.openings.reasons.OVERLAP'));
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().input!.openings).toEqual(openings);
 });
 it('marks retained low confidence and notes an entrance change without blocking', async () => {
   const raw = sampleScanV2();

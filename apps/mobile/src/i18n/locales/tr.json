@@ -1153,6 +1153,7 @@
       "CEILING_CLAMPED": "Tavan yüksekliği desteklenen {{min}}–{{max}} m aralığına ayarlandı.",
       "AREA_CHANGED": "Zemin sadeleştirilirken alanı %{{percent}} değişti. Kaydetmeden önce sınırı kontrol et.",
       "OPENINGS_DROPPED": "{{count}} açıklık çok uzakta olduğu, sığmadığı veya desteklenen sınırları aştığı için çıkarıldı.",
+      "OPENINGS_MERGED": "{{count}} üst üste gelen açıklık birleştirildi veya kısaltıldı.",
       "SILLS_CLAMPED": "{{count}} pencere denizliği desteklenen aralığa ayarlandı.",
       "OBJECTS_DROPPED": "{{count}} mobilya bu odanın dışında olduğu veya desteklenen sınırları aştığı için çıkarıldı.",
       "MARKS_DROPPED": "{{count}} işaretlenen eşya yerleştirilemedi. Tekrar ekle."

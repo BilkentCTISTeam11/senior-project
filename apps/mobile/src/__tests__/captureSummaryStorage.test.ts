@@ -79,3 +79,9 @@ it('preserves fresh orphans at the exact refetch grace boundary while pruning ol
   await pruneCaptureSummaries('a', ['listed-room'], 200_000);
   expect(await readCaptureSummaries('a')).toEqual([entry('listed-room', 1)]);
 });
+it('P3-2f0: a summary with OPENINGS_MERGED round-trips (write, read, parse)', async () => {
+  const merged: CaptureSummary = { ...entry('merged', 1), warnings: [{ code: 'OPENINGS_MERGED', params: { count: 2 } }, { code: 'OPENINGS_DROPPED', params: { count: 1 } }] };
+  await upsertCaptureSummary('a', merged);
+  expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)).toEqual([merged]);
+  expect(await readCaptureSummaries('a')).toEqual([merged]);
+});
