@@ -202,12 +202,14 @@ struct ProbeMergeMovement {
   let translation: Double?
   let rotationDegrees: Double?
   let rms: Double?
+  /// P3-1c: the signed input -> structure fit, so the Mac script can apply it (no matching redone there).
+  var fit: RoomRigidFit? = nil
 
   var json: [String: Any] {
     ["input": input, "structureRoom": structureRoom ?? NSNull(), "byIdentifier": byIdentifier,
      "matchedWalls": matchedWalls, "translationCm": translation.map { probeNumber($0 * 100) } ?? NSNull(),
      "rotationDegrees": rotationDegrees.map { probeNumber($0, scale: 100) } ?? NSNull(),
-     "rmsCm": rms.map { probeNumber($0 * 100) } ?? NSNull()]
+     "rmsCm": rms.map { probeNumber($0 * 100) } ?? NSNull(), "fit": fit.map(probeFitJSON) ?? NSNull()]
   }
 }
 
@@ -254,7 +256,7 @@ func probeMergeMovement(inputs: [[RoomWallSnapshot]], structure: [[RoomWallSnaps
     }
     return ProbeMergeMovement(input: i, structureRoom: candidate.room, byIdentifier: candidate.ids,
       matchedWalls: candidate.count, translation: translation,
-      rotationDegrees: fit.map { abs($0.yaw) * 180 / .pi }, rms: fit?.rms)
+      rotationDegrees: fit.map { abs($0.yaw) * 180 / .pi }, rms: fit?.rms, fit: fit)
   }
 }
 
@@ -287,7 +289,8 @@ struct MultiRoomSessionAccumulator {
   private var finished = false
 
   mutating func add(t: Double, room: Int?, phase: String, thermal: String, footprint: UInt64?, available: UInt64?, tracking code: String,
-                    camera: ProbeVector? = nil, yawDegrees: Double? = nil) {
+                    camera: ProbeVector? = nil, yawDegrees: Double? = nil, ext: Int? = nil, planes: Int? = nil,
+                    battery: Double? = nil) {
     guard !finished, t.isFinite else { return }
     if let last { thermalSeconds[last.thermal, default: 0] += max(0, t - last.t) }
     last = (t, thermal)
@@ -304,6 +307,10 @@ struct MultiRoomSessionAccumulator {
     // P3-1b: the ARKit-world camera trajectory (metres at 1 mm), so any frame jump is visible.
     row["cam"] = camera.flatMap { probeIsFinite($0) ? [$0.x, $0.y, $0.z].map { probeNumber($0, scale: 1000) } : nil } ?? NSNull()
     row["yaw"] = yawDegrees.map { probeNumber($0) } ?? NSNull()
+    // P3-1c: the exterior segment index (null outside), the plane count in a segment, the battery every 60 s.
+    row["ext"] = ext ?? NSNull()
+    if let planes { row["planes"] = planes }
+    if let battery { row["battery"] = probeNumber(battery, scale: 100) }
     samples.append(row)
   }
 
@@ -551,14 +558,15 @@ struct ProbeFrameVerdict {
   }
 }
 
-/// §4.2 item 8. The verdict needs `roomInWorld`; the builder flag is reported beside it. Room 0 is always
-/// `undetermined`: its ARKit origin is where its own scan starts, so a world frame and a room-local frame both put
-/// the camera inside the room (its flags are still reported).
+/// §4.2 item 8. The verdict needs `roomInWorld`; the builder flag is reported beside it. Room 0 is
+/// `undetermined` unless it has a preRun (P3-1c: an exterior segment ran first): without one its ARKit origin is
+/// where its own scan starts, so a world frame and a room-local frame both put the camera inside the room (its
+/// flags are still reported).
 func probeFrameVerdict(index: Int, preRun: ProbePose?, postStart: ProbePose?, liveToBuilt: RoomRigidFit?,
-                       cameraInBuilt: Double?, cameraSamples: Int) -> ProbeFrameVerdict {
+                       cameraInBuilt: Double?, cameraSamples: Int, hasPreRun: Bool = false) -> ProbeFrameVerdict {
   typealias T = ProbeFrameThresholds
   var continuityCm: Double?, continuityYaw: Double?, continuous: Bool?, reset: Bool?
-  if index > 0, let pre = preRun, let post = postStart {
+  if index > 0 || hasPreRun, let pre = preRun, let post = postStart {
     let distance = probeLength(post.position - pre.position)
     let yaw = probeYawDifferenceDegrees(post.yawDegrees, pre.yawDegrees)
     continuityCm = distance * 100; continuityYaw = yaw
@@ -581,7 +589,7 @@ func probeFrameVerdict(index: Int, preRun: ProbePose?, postStart: ProbePose?, li
   let sameWorld = continuous == true
   let verdict: String
   switch (inWorld, sameWorld, reset == true) {
-  case _ where index == 0: verdict = "undetermined"
+  case _ where index == 0 && !hasPreRun: verdict = "undetermined"
   case (true?, true, _): verdict = "world"
   case (true?, false, true): verdict = "sessionReset"
   case (false?, true, _): verdict = "roomLocal"
@@ -592,8 +600,9 @@ func probeFrameVerdict(index: Int, preRun: ProbePose?, postStart: ProbePose?, li
                            sessionReset: reset, roomInWorld: inWorld, builderReframed: reframed, verdict: verdict)
 }
 
-/// Run-level summary over the built non-rescan rooms' verdicts. `sharedFrame` rests on rooms >= 1 only (room 0 is
-/// `undetermined`); with no such room it is null.
+/// Run-level summary over the built non-rescan rooms' verdicts. `undetermined` verdicts (room 0 without a preRun)
+/// are left out of `sharedFrame`; room 0 after an exterior segment carries a real verdict and counts. With no
+/// determined room it is null.
 func probeFrameDiagnosis(_ all: [String]) -> [String: Any] {
   var counts: [String: Int] = [:]
   for verdict in all { counts[verdict, default: 0] += 1 }
@@ -681,6 +690,237 @@ struct ProbeDetectorRoomMarks {
   }
 }
 
+// MARK: - P3-1c exterior probe (docs/tasks/mobile/P3-1c-exterior-probe.md; raw taps/planes plus live values only)
+
+/// A vector for JSON, rounded (positions at 1 mm by default); non-finite components become null.
+func probeVectorJSON(_ v: ProbeVector, scale: Double = 1000) -> [Any] {
+  [v.x, v.y, v.z].map { probeNumber($0, scale: scale) }
+}
+
+/// Horizontal (XZ) distance in metres.
+func probeHorizontalDistance(_ a: ProbeVector, _ b: ProbeVector) -> Double { hypot(a.x - b.x, a.z - b.z) }
+
+struct ProbePathSample {
+  let t: Double
+  let position: ProbeVector
+}
+
+/// §6.1 live path: the sum of horizontal steps between consecutive normal-tracking samples. A step faster than
+/// `jumpSpeed` (5 m in 1 s; longer gaps scale the limit) is a tracking jump: counted, not added.
+func probePathLength(samples: [ProbePathSample], jumpSpeed: Double = 5) -> (lengthM: Double, jumps: Int) {
+  let samples = samples.filter { $0.t.isFinite && probeIsFinite($0.position) }
+  var length = 0.0, jumps = 0
+  for (a, b) in zip(samples, samples.dropFirst()) {
+    let step = probeHorizontalDistance(a.position, b.position)
+    if step > jumpSpeed * max(1, b.t - a.t) { jumps += 1 } else { length += step }
+  }
+  return (length, jumps)
+}
+
+/// §6.5 `startReturnCm`: the last Kontrol noktası tap against the first one (3D, cm); nil with fewer than two.
+func probeStartReturn(taps: [ProbeVector]) -> Double? {
+  let taps = taps.filter(probeIsFinite)
+  guard let first = taps.first, let last = taps.last, taps.count >= 2 else { return nil }
+  return probeLength(last - first) * 100
+}
+
+/// The tap a repeat refers to: the nearest non-repeat tap of the same label in the run (by the new tap's point),
+/// or the label's first tap when the new tap or the candidates have no point (far labels).
+func probeExteriorRepeatOriginal(label: String, point: ProbeVector?, taps: [ProbeExteriorTap]) -> ProbeExteriorTap? {
+  let originals = taps.filter { $0.label == label && $0.repeatOf == nil }
+  if let point {
+    let placed = originals.compactMap { tap in (tap.anchorPoint ?? tap.point).map { (tap, probeLength($0 - point)) } }
+    if let nearest = placed.min(by: { $0.1 < $1.1 }) { return nearest.0 }
+  }
+  return originals.first
+}
+
+struct ProbeExteriorPrecondition: Equatable {
+  let refused: String?
+  let warning: String?
+  static let ok = ProbeExteriorPrecondition(refused: nil, warning: nil)
+}
+
+/// §4.3. `alignment` is the session configuration's world alignment ("gravity", "gravityAndHeading", "camera"), nil
+/// when the session has no configuration yet (exterior first: the fresh path sets gravity). `battery` is the 0...1
+/// level (nil when unknown, which does not refuse). Run start: battery >= 80 % and thermal nominal or fair. Later
+/// segments: battery >= 25 %, serious thermal is allowed with a warning, critical is refused.
+func probeExteriorPreconditions(alignment: String?, isRunStart: Bool, battery: Double?,
+                                thermal: String) -> ProbeExteriorPrecondition {
+  if let alignment, alignment != "gravity" { return ProbeExteriorPrecondition(refused: "worldAlignment", warning: nil) }
+  if isRunStart {
+    if let battery, battery < 0.8 { return ProbeExteriorPrecondition(refused: "battery", warning: nil) }
+    guard thermal == "nominal" || thermal == "fair" else { return ProbeExteriorPrecondition(refused: "thermal", warning: nil) }
+    return .ok
+  }
+  if thermal == "critical" { return ProbeExteriorPrecondition(refused: "thermal", warning: nil) }
+  if let battery, battery < 0.25 { return ProbeExteriorPrecondition(refused: "battery", warning: nil) }
+  return ProbeExteriorPrecondition(refused: nil, warning: thermal == "serious" ? "thermal" : nil)
+}
+
+struct ProbeExteriorHit {
+  let method: String
+  let point: ProbeVector
+  let distance: Double
+  var json: [String: Any] { ["method": method, "point": probeVectorJSON(point), "distanceM": probeNumber(distance, scale: 1000)] }
+}
+
+/// One crosshair tap (§6.3). Numbers only: the ray, raycast hit points, the camera position and the anchor read.
+struct ProbeExteriorTap {
+  let id: Int
+  let label: String
+  let group: Int
+  let side: String?
+  let target: String?
+  let cladding: String?
+  let t: Double
+  let ext: Int
+  let tracking: String
+  let rayOrigin: ProbeVector
+  let rayDirection: ProbeVector
+  let hits: [ProbeExteriorHit]
+  /// The winning hit (near labels only); far labels keep the ray only.
+  let point: ProbeVector?
+  let camera: ProbeVector
+  let cameraYawDegrees: Double
+  let repeatOf: Int?
+  let anchorName: String?
+  /// The named anchor's position at segment end (ARKit's corrected position for the tap).
+  var anchorPoint: ProbeVector? = nil
+
+  var anchorShiftCm: Double? {
+    guard let anchorPoint, let point else { return nil }
+    return probeLength(anchorPoint - point) * 100
+  }
+
+  var json: [String: Any] {
+    ["id": id, "label": label, "group": group, "side": side ?? NSNull(), "target": target ?? NSNull(),
+     "cladding": cladding ?? NSNull(), "t": probeNumber(t, scale: 100), "ext": ext, "tracking": tracking,
+     "ray": ["origin": probeVectorJSON(rayOrigin), "direction": probeVectorJSON(rayDirection, scale: 100_000)],
+     "hits": hits.map(\.json), "point": point.map { probeVectorJSON($0) } ?? NSNull(),
+     "camera": ["position": probeVectorJSON(camera), "yawDegrees": probeNumber(cameraYawDegrees, scale: 100)],
+     "repeatOf": repeatOf ?? NSNull(), "anchorName": anchorName ?? NSNull(),
+     "anchorPoint": anchorPoint.map { probeVectorJSON($0) } ?? NSNull(),
+     "anchorShiftCm": anchorShiftCm.map { probeNumber($0) } ?? NSNull()]
+  }
+}
+
+/// Latest values of one ARPlaneAnchor (§6.4). No boundary vertices; the in-memory identifier never reaches the file.
+struct ProbeExteriorPlane {
+  let index: Int
+  var alignment: String
+  var classification: String
+  var center: ProbeVector
+  /// Heading of the plane normal on XZ, atan2(n.x, n.z) in degrees; nil for a (near) horizontal plane.
+  var yawDegrees: Double?
+  var extent: [Double]
+  let firstSeen: Double
+  var lastUpdated: Double
+  var updates: Int
+
+  init(index: Int, alignment: String, classification: String, center: ProbeVector, normal: ProbeVector, extent: [Double], t: Double) {
+    self.index = index; self.alignment = alignment; self.classification = classification; self.center = center
+    yawDegrees = probeExteriorNormalYaw(normal); self.extent = extent; firstSeen = t; lastUpdated = t; updates = 1
+  }
+
+  /// Takes a new poll; `updates` counts the polls whose values changed.
+  mutating func update(alignment: String, classification: String, center: ProbeVector, normal: ProbeVector, extent: [Double], t: Double) {
+    let yaw = probeExteriorNormalYaw(normal)
+    let changed = alignment != self.alignment || classification != self.classification
+      || probeLength(center - self.center) > 0.0005 || zip(extent, self.extent).contains { abs($0 - $1) > 0.0005 }
+      || (yaw ?? 0) != (yawDegrees ?? 0)
+    guard changed else { return }
+    self.alignment = alignment; self.classification = classification; self.center = center; yawDegrees = yaw
+    self.extent = extent; lastUpdated = t; updates += 1
+  }
+
+  var json: [String: Any] {
+    ["index": index, "alignment": alignment, "classification": classification, "center": probeVectorJSON(center),
+     "yawDegrees": yawDegrees.map { probeNumber($0, scale: 100) } ?? NSNull(),
+     "extent": extent.map { probeNumber($0, scale: 1000) }, "firstSeen": probeNumber(firstSeen, scale: 100),
+     "lastUpdated": probeNumber(lastUpdated, scale: 100), "updates": updates]
+  }
+}
+
+func probeExteriorNormalYaw(_ normal: ProbeVector) -> Double? {
+  guard probeIsFinite(normal), hypot(normal.x, normal.z) > 0.1 else { return nil }
+  return atan2(normal.x, normal.z) * 180 / .pi
+}
+
+/// §6.4 at segment end: planes whose centre is more than `maxDistance` (horizontally) from every Cephe köşesi tap of
+/// the segment are dropped (none kept without facade taps), then the earliest `cap` are kept.
+func probeExteriorKeptPlanes(_ planes: [ProbeExteriorPlane], facadeTaps: [ProbeVector], maxDistance: Double = 3,
+                             cap: Int = 300) -> (kept: [ProbeExteriorPlane], droppedFar: Int, droppedPlanes: Int) {
+  let taps = facadeTaps.filter(probeIsFinite)
+  let near = planes.filter { plane in taps.contains { probeHorizontalDistance($0, plane.center) <= maxDistance } }
+    .sorted { ($0.firstSeen, $0.index) < ($1.firstSeen, $1.index) }
+  return (Array(near.prefix(cap)), planes.count - near.count, max(0, near.count - cap))
+}
+
+/// One exterior segment (§6.2). Planes are written only at segment end, after the far-plane filter.
+struct ProbeExteriorSegment {
+  let index: Int
+  let startedAt: Double
+  let afterRooms: Int
+  var endedAt: Double?
+  var endedBy: String?
+  var refused: String?
+  var configSource: String?
+  var original: Any = NSNull()
+  var applied: Any = NSNull()
+  var entry: [String: Any] = ["preRun": NSNull(), "postRun": NSNull(), "entryGapMs": NSNull(),
+                              "framesAdvancingAfterRun": NSNull(), "trackingAfterRunMs": NSNull()]
+  var previewMode = "captureView"
+  /// The owner's chip answer (E0): whether the preview is live.
+  var previewLive: Bool?
+  var delegateUnchanged: Bool?
+  var overlayDetachFramesAdvance: Bool?
+  var tracking: [String: Double] = [:]
+  var thermalSeconds: [String: Double] = [:]
+  var batteryStart: Any = NSNull()
+  var batteryEnd: Any = NSNull()
+  var persistMsMax: Double?
+  var taps: [ProbeExteriorTap] = []
+  var planes: [ProbeExteriorPlane] = []
+  var path: [ProbePathSample] = []
+  var droppedFar = 0
+  var droppedPlanes = 0
+  var anchorsLeft: Int?
+
+  init(index: Int, startedAt: Double, afterRooms: Int) {
+    self.index = index; self.startedAt = startedAt; self.afterRooms = afterRooms
+  }
+
+  /// The last baseline (Ölçü bandı) group's first two non-repeat taps, 3D distance in metres.
+  var lastBaselineM: Double? {
+    guard let group = taps.last(where: { $0.label == "baseline" && $0.repeatOf == nil })?.group else { return nil }
+    let points = taps.filter { $0.label == "baseline" && $0.group == group && $0.repeatOf == nil }.compactMap(\.point)
+    guard points.count >= 2 else { return nil }
+    return probeLength(points[1] - points[0])
+  }
+
+  var live: [String: Any] {
+    let path = probePathLength(samples: path)
+    let checkpoint = probeStartReturn(taps: taps.filter { $0.label == "checkpoint" }.compactMap(\.point))
+    return ["taps": taps.count, "pathLengthM": probeNumber(path.lengthM, scale: 100), "jumps": path.jumps,
+            "startReturnCm": checkpoint.map { probeNumber($0) } ?? NSNull(),
+            "lastBaselineM": lastBaselineM.map { probeNumber($0, scale: 1000) } ?? NSNull()]
+  }
+
+  var json: [String: Any] {
+    ["index": index, "startedAtSeconds": probeNumber(startedAt), "endedAtSeconds": endedAt.map { probeNumber($0) } ?? NSNull(),
+     "endedBy": endedBy ?? NSNull(), "afterRooms": afterRooms, "refused": refused ?? NSNull(),
+     "configSource": configSource ?? NSNull(), "original": original, "applied": applied, "entry": entry,
+     "previewMode": previewMode, "previewLive": previewLive ?? NSNull(), "delegateUnchanged": delegateUnchanged ?? NSNull(),
+     "overlayDetachFramesAdvance": overlayDetachFramesAdvance ?? NSNull(),
+     "tracking": tracking.mapValues { probeNumber($0) }, "thermalSeconds": thermalSeconds.mapValues { probeNumber($0) },
+     "batteryStart": batteryStart, "batteryEnd": batteryEnd,
+     "persistMsMax": persistMsMax.map { probeNumber($0) } ?? NSNull(), "live": live,
+     "taps": taps.map(\.json), "planes": planes.map(\.json), "droppedFar": droppedFar, "droppedPlanes": droppedPlanes,
+     "anchorsLeft": anchorsLeft ?? NSNull()]
+  }
+}
+
 // MARK: - Run file (crash-safe)
 
 /// The run document. It is written with `end: null` before room 1 and rewritten atomically after
@@ -704,24 +944,28 @@ struct MultiRoomRunDocument {
   var doorResidualsPreMerge: Any = NSNull()
   var structureFit: Any = NSNull()
   var detector: Any = NSNull()
+  // Version 3 (P3-1c).
+  var exteriorOptions: [String: Any] = ["startWith": "room", "overlay": "0"]
+  var exteriorSegments: [[String: Any]] = []
   var end: (reason: String, at: String)?
   /// True while StructureBuilder runs after an ending: the reason is known, the results are not yet written.
   var endPending = false
 
   var json: [String: Any] {
-    ["version": 2, "device": device, "osVersion": osVersion, "buildConfig": "Debug", "startedAt": startedAt,
+    ["version": 3, "device": device, "osVersion": osVersion, "buildConfig": "Debug", "startedAt": startedAt,
      "mode": mode, "rooms": rooms, "samples": samples, "session": session, "doorResiduals": doorResiduals,
      "loopClosure": loopClosure, "mergeMovement": mergeMovement, "structure": structure,
      "structureScaling": structureScaling, "restartGate": restartGate, "frameDiagnosis": frameDiagnosis,
      "doorResidualsPreMerge": doorResidualsPreMerge, "structureFit": structureFit, "detector": detector,
+     "exterior": ["options": exteriorOptions, "segments": exteriorSegments],
      "end": end.map { endPending ? ["reason": $0.reason, "at": $0.at, "pending": true] as [String: Any]
                                  : ["reason": $0.reason, "at": $0.at] as [String: Any] } ?? NSNull()]
   }
 }
 
 /// Summary row for the dev list. `end: null` (or a missing/malformed end) means the app died mid-run,
-/// unless the file is the currently active run. Reads version 1 and 2 files: a missing version is 1, and the
-/// v2-only fields default to null / "off".
+/// unless the file is the currently active run. Reads version 1, 2 and 3 files: a missing version is 1, the
+/// v2-only fields default to null / "off", and `exteriorSegments` (v3, segments that ran) defaults to 0.
 func multiRoomRunListEntry(name: String, json: [String: Any], active: Bool = false) -> [String: Any] {
   let rooms = json["rooms"] as? [[String: Any]] ?? []
   let end = json["end"] as? [String: Any]
@@ -734,7 +978,9 @@ func multiRoomRunListEntry(name: String, json: [String: Any], active: Bool = fal
           "charging": session?["charging"] as? Bool ?? false, "mode": json["mode"] as? String ?? "",
           "endPending": end?["pending"] as? Bool ?? false, "version": json["version"] as? Int ?? 1,
           "sharedFrame": (json["frameDiagnosis"] as? [String: Any])?["sharedFrame"] as? Bool ?? NSNull(),
-          "detector": (json["detector"] as? [String: Any])?["mode"] as? String ?? "off"]
+          "detector": (json["detector"] as? [String: Any])?["mode"] as? String ?? "off",
+          "exteriorSegments": ((json["exterior"] as? [String: Any])?["segments"] as? [[String: Any]] ?? [])
+            .filter { $0["refused"] == nil || $0["refused"] is NSNull }.count]
 }
 
 /// Run file names are `run-<13-digit epoch ms>.json`; anything else in the folder is ignored.

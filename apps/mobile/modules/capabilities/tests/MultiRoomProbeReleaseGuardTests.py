@@ -14,7 +14,9 @@ PROBE_FILES = ['MultiRoomProbeHost.swift', 'MultiRoomProbeMath.swift', 'MultiRoo
 PROBE_REFERENCE = re.compile(
     r'MultiRoomProbe|multiRoomProbe|MultiRoomRun|MultiRoomSession|startMultiRoomProbe|listMultiRoomProbes|'
     r'deleteMultiRoomProbes|serializeStructure|roomPlanCaptureErrorCode|matchProbeDoors|probeLoopClosure|'
-    r'probeMergeMovement|probeShapeFit|probeFrameVerdict')
+    r'probeMergeMovement|probeShapeFit|probeFrameVerdict|'
+    # P3-1c exterior segments (docs/tasks/mobile/P3-1c-exterior-probe.md §2); the code lives in the probe files above.
+    r'probeExterior|ProbeExterior|ExteriorProbe|exteriorSegment')
 
 
 def unguarded_probe_lines(text):
@@ -72,6 +74,9 @@ class MultiRoomProbeReleaseGuardTests(unittest.TestCase):
         self.assertEqual(len(unguarded_probe_lines('#if DEBUG\n#else\nstartMultiRoomProbe\n#endif')), 1)
         self.assertEqual(len(unguarded_probe_lines('#if !DEBUG\nmultiRoomProbe\n#endif')), 1)
         self.assertEqual(unguarded_probe_lines('#if DEBUG && canImport(RoomPlan)\nroomPlanCaptureErrorCode\n#endif'), [])
+        self.assertEqual(len(unguarded_probe_lines('probeExteriorPreconditions(alignment: nil)')), 1)
+        self.assertEqual(len(unguarded_probe_lines('let s = ProbeExteriorSegment(index: 0)')), 1)
+        self.assertEqual(len(unguarded_probe_lines('exteriorSegments = []')), 1)
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # P3-1c — exterior capture probe: ARKit world tracking around the house (dev-only)
 
-Status: spec **rev 3**, 2026-10-31. Rev 1 had an architect review (APPROVE WITH CHANGES: 15 findings plus 8 code
+Status: spec **rev 3** (plus the implementation-review notes in §0), 2026-10-31. Rev 1 had an architect review (APPROVE WITH CHANGES: 15 findings plus 8 code
 corrections), and rev 2 a re-review (APPROVE WITH CHANGES: 9 items). All are applied (changelog §0, mapping §17). Parent: [P3-00-vision.md](P3-00-vision.md), "Decided
 (owner, 2026-10-31)", order of work step 1. Builds on [P3-1-multi-room-probe.md](P3-1-multi-room-probe.md),
 [P3-1b-probe-fixes.md](P3-1b-probe-fixes.md) and [P3-1-results.md](P3-1-results.md) (§3b tape, §3c run 2).
@@ -8,6 +8,22 @@ Production context: [P3-2-multi-room-capture.md](P3-2-multi-room-capture.md). Pa
 stated. Line numbers are at `b11458b4`.
 
 ## 0. Changelog
+**Implementation review (2026-10-31, CHANGES REQUESTED, applied; verification in [P3-1c-verification.md](P3-1c-verification.md)):**
+- Owner decision: the glazed garden porch is the new room chip **Giriş** (`entrance`); the Mac script treats it as the
+  porch (§8.3, §10, §11 step 2.10). `--porch-room <index>` overrides the name.
+- The footprint comes from the loop segment only; later-segment facade and door taps are cross-segment checks (§8.3).
+  A repeat refers to the nearest original tap of its label in the run.
+- An unknown thermal state is recorded as `unknown` and never ends the run. Critical thermal now ends **room-only runs
+  too**, so ANE thermal curves of P3-1c runs are not comparable with P3-1b runs that continued at critical.
+- A changed session delegate after attaching the overlay ends the run with reason `overlayRefused` (the probe never sets
+  the delegate).
+- Room frame metrics add `planeAnchorsPreRun` / `planeAnchorsPostStart`; raycasts run inside `autoreleasepool`.
+- The run-start gate applies only to exterior-first runs (§4.3); the dev screen shows refusals and `overlayRefused` as
+  text.
+- The optional far-aim L baseline tap is exempt from the 6 m cap (ray kept, hit distance recorded).
+- `afterExteriorGate.roomPlanCode` is null without an error; a didStartWith after the timeout is `lateDidStartSeconds`.
+- The Mac path length uses the phone's gap-scaled 5 m jump rule and counts jumps.
+
 **rev 3 (2026-10-31), after the re-review:**
 - **R1, battery and thermal gates:**
   - at run start, battery ≥ 80 % and thermal nominal/fair;
@@ -285,8 +301,10 @@ alignment, yaw continuous). It is a translation-only reset, and the probe's preR
 - **World alignment:** accepted when `session.configuration` is nil (exterior first; the fresh path sets `.gravity`) or
   its `worldAlignment == .gravity`. Otherwise the segment is refused with "Dış ölçüm için yerçekimi hizalaması gerekli"
   and `refused: "worldAlignment"`.
-- **Run start only:** at `beginRun`, the battery must be ≥ 80 % and thermal `.nominal` or `.fair`. Otherwise the probe
-  does not start (`refused: "battery" | "thermal"`, shown on the dev screen).
+- **Run start only:** at `beginRun` of an **exterior-first** run (`startWith: "exterior"`), the battery must be ≥ 80 %
+  and thermal `.nominal` or `.fair`. Otherwise the probe does not start (native error `REFUSED_BATTERY` /
+  `REFUSED_THERMAL`, shown as text on the dev screen; no run file). A room-first run has no run-start gate; its first
+  exterior segment is a later segment.
 - **Later segments:**
   - the battery must be ≥ 25 % (`refused: "battery"`);
   - `.serious` thermal is allowed, with the warning "Telefon ısınıyor; mümkünse mola verin";
@@ -344,7 +362,8 @@ on `footprintFit` plus the door (§8.3), which this probe already measures indep
 - **`requestEnd` in `.exterior`** (background, "Evi bitir", thermal): it closes the segment (`endedBy`), removes the
   anchors, persists, and continues as from `.between` (`:845-863`).
 - **Thermal `.critical`** at any time ends the run with reason `thermal`, as production does
-  (`HomeCaptureHost.swift:343-347`).
+  (`HomeCaptureHost.swift:343-347`). This includes room-only runs (a change from P3-1b). An unknown future thermal
+  state is recorded as `unknown` and never ends the run.
 - **Thermal `.serious`** shows "Telefon ısınıyor; mümkünse mola verin" (§11 cool-down) and blocks nothing.
 - **Tracking:** `notAvailable` for 5 s or more in a segment shows a warning and keeps the segment open. The scanning-only
   rule at `:465-468` is unchanged.
@@ -599,7 +618,8 @@ relocalisation corrections). Raw taps are reported beside them. F1/F2/G1 are com
     1. Orient each wall's normal away from its own room's wall centroid. RoomPlan wall normals have no guaranteed
        sign.
     2. The wall is outer when that outward normal faces no other room within 1 m. Stair rooms, glazed bays, balconies and
-    the glazed porch are excluded: their "walls" are glazing or cantilevers, not the facade line.
+    the glazed porch (room chip **Giriş**, `entrance`; `--porch-room <index>` overrides) are excluded: their "walls" are
+    glazing or cantilevers, not the facade line. A facade wall that faces the porch still counts as outer.
   - Fit them rigidly to the footprint facade lines with one common wall-thickness offset `t`, solved jointly. It
     reports yaw, translation, `t` and residuals.
   - The 4 / 2-fold symmetry of a rectangular footprint is resolved by the door: the solution that puts the RoomPlan
@@ -612,11 +632,15 @@ relocalisation corrections). Raw taps are reported beside them. F1/F2/G1 are com
   - **normal offset:** from the taped door reveal depth (§9), not from taps.
   - It is compared with `structureAlignment` and `footprintFit` as information (A3).
 - **The shared door** is the garden entrance: the outer door of the glazed porch at storey 2. The porch is scanned as a
-  room.
-  - Its outer door is the door used for the side rule and for `doorAlignment`.
+  room named **Giriş** (`entrance`).
+  - Its outer door is the door used for the side rule and for `doorAlignment`; the entrance room's doors are preferred.
+  - `doorAlignment` uses the first segment's Ortak kapı jambs only; later segments' jambs are checked against them.
   - The porch itself is not part of the facade line.
   - The storey-1 French doors to the car port (barred, split by RoomPlan in run 1) are recorded as a second,
     informational opening.
+- **Footprint segment.** The footprint and `footprintFit` use only the loop segment: the one holding the D2 repeat,
+  else the first segment with ≥ 3 facade groups. Cephe köşesi taps of later segments are cross-segment checks: their
+  chain distance to the nearest fitted facade line.
 - **Containment and gaps, per side:**
   - the side's matching storey wall endpoints inside the footprint grown by 0.3 m (A1);
   - per footprint edge, the parallel outer wall's gap, compared with the fitted `t` (A2). The gap differs between stone
@@ -665,6 +689,9 @@ additions approved by the review.
 | `target.s2` / `target.s3` / `target.s4` | Kat 2 / Kat 3 / Kat 4 | Storey 2 / 3 / 4 | Kat hattı |
 | `target.underside` | Balkon altı | Balcony underside | Kat hattı (H0) |
 | `cladding.stone` / `cladding.render` | Taş / Sıva | Stone / Render | Cephe köşesi (texture and A2 per cladding) |
+
+**Room chip** (implementation review): `dev.multiroom.rooms.entrance`, TR **Giriş**, EN **Entrance**, after `garden` in
+`MultiRoomProbeHost.roomNames` and `MULTI_ROOM_NAMES`. The glazed garden porch is scanned under this name.
 
 **Native strings** (`dev.multiroom.native.*`, through `NATIVE_LABELS`, `src/capture/multiRoomProbe.ts:13-17`; native
 `{name}` placeholders, `MultiRoomProbeHost.swift:323-328`):
@@ -760,7 +787,7 @@ Critical ends the run automatically, and everything already tapped is kept. Late
    8. **Ortak kapı:** the porch's outer door, both jambs at the floor line, from outside.
    9. Repeat-tap the Kontrol noktası. "Dışı bitir".
    10. **Rooms:** go in through the porch and scan storey 2:
-       - the porch first;
+       - the porch first, named **Giriş**;
        - then the entrance hall and the salon/kitchen;
        - then the stairs down (as Merdiven; excluded from the fits);
        - then the large storey-1 room and the computer room.

@@ -38,3 +38,6 @@ test-results/
 
 # Private local on-device detector weights (dev experiment)
 apps/mobile/modules/capabilities/ios/Detector/
+
+# P3-1c probe run files hold the owner's home geometry: never committed (tools/p3/README.md)
+tools/p3/*.json

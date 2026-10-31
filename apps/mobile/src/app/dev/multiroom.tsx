@@ -9,12 +9,21 @@ import {
   startMultiRoomProbe,
   type MultiRoomDetectorMode,
   type MultiRoomProbeRun,
+  type MultiRoomStartWith,
 } from '../../capture/multiRoomProbe';
 import i18n from '../../i18n';
 import { spacing } from '../../theme';
 import { AppBar, Button, Card, Chip, ChipRow, Screen, toast } from '../../ui';
 import { ErrorText } from '../../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
+
+/** P3-1c: run-start refusals of an exterior-first run (native error codes) and their messages. */
+const REFUSAL_KEYS: Record<string, string> = {
+  REFUSED_BATTERY: 'dev.multiroom.refusedBattery',
+  REFUSED_THERMAL: 'dev.multiroom.refusedThermal',
+};
+/** End reasons with their own text; every other native reason is shown as its code. */
+const REASON_KEYS: Record<string, string> = { overlayRefused: 'dev.multiroom.overlayRefused' };
 
 /** P3-1 dev-only multi-room session probe. Renders nothing outside development builds. */
 export default function MultiRoomProbeRoute() {
@@ -29,8 +38,11 @@ function MultiRoomProbeScreen() {
   const [busy, setBusy] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [detector, setDetector] = useState<MultiRoomDetectorMode>('off');
+  const [startWith, setStartWith] = useState<MultiRoomStartWith>('room');
+  const [overlay, setOverlay] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reasonText = (reason: string) => (REASON_KEYS[reason] ? t(REASON_KEYS[reason]) : reason);
 
   const refresh = useCallback(async () => {
     try {
@@ -53,10 +65,11 @@ function MultiRoomProbeScreen() {
     setBusy(true);
     setError(null);
     try {
-      const result = await startMultiRoomProbe({ presentFallback: fallback, detector });
-      toast.show(t('dev.multiroom.saved', { rooms: result.rooms, built: result.builtRooms, reason: result.endReason }));
+      const result = await startMultiRoomProbe({ presentFallback: fallback, detector, startWith, overlay });
+      toast.show(t('dev.multiroom.saved', { rooms: result.rooms, built: result.builtRooms, reason: reasonText(result.endReason) }));
     } catch (failure) {
-      setError(t('dev.multiroom.failed', { code: captureNativeErrorCode(failure) ?? 'UNKNOWN' }));
+      const code = captureNativeErrorCode(failure) ?? 'UNKNOWN';
+      setError(REFUSAL_KEYS[code] ? t(REFUSAL_KEYS[code]) : t('dev.multiroom.failed', { code }));
     } finally {
       setBusy(false);
       await refresh();
@@ -104,6 +117,19 @@ function MultiRoomProbeScreen() {
             </Chip>
           ))}
         </ChipRow>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('dev.multiroom.startWith')}</Text>
+        <ChipRow>
+          {(['room', 'exterior'] as const).map((value) => (
+            <Chip key={value} testID={`multiroom-start-${value}`} active={startWith === value} accessibilityRole="radio"
+              accessibilityState={{ checked: startWith === value }} disabled={busy} onPress={() => setStartWith(value)}>
+              {t(value === 'room' ? 'dev.multiroom.startRoom' : 'dev.multiroom.startExterior')}
+            </Chip>
+          ))}
+          <Chip testID="multiroom-overlay" active={overlay} accessibilityRole="switch" accessibilityState={{ checked: overlay }}
+            disabled={busy} onPress={() => setOverlay((value) => !value)}>
+            {t('dev.multiroom.overlay')}
+          </Chip>
+        </ChipRow>
         <Button testID="multiroom-start" block loading={busy} disabled={!available || busy} onPress={() => void start()}>
           {t('dev.multiroom.start')}
         </Button>
@@ -117,13 +143,14 @@ function MultiRoomProbeScreen() {
               <Card key={run.id} testID={`multiroom-run-${run.id}`} style={{ gap: spacing[2] }}>
                 <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{date}</Text>
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>
-                  {t('dev.multiroom.runSummary', { rooms: run.rooms, built: run.builtRooms, reason: run.endPending ? `${run.endReason}…` : run.endReason })}
+                  {t('dev.multiroom.runSummary', { rooms: run.rooms, built: run.builtRooms, reason: run.endPending ? `${reasonText(run.endReason)}…` : reasonText(run.endReason) })}
                 </Text>
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>
                   {t(run.structureOk ? 'dev.multiroom.structureOk' : 'dev.multiroom.structureFailed')}
                   {run.charging ? ` · ${t('dev.multiroom.charging')}` : ''}
                   {` · v${run.version ?? 1}`}
                   {run.detector && run.detector !== 'off' ? ` · ${t(`capture.detector.${run.detector}`, { defaultValue: run.detector })}` : ''}
+                  {run.exteriorSegments ? ` · ${t('dev.multiroom.exteriorSummary', { n: run.exteriorSegments })}` : ''}
                 </Text>
                 <Button variant="secondary" disabled={busy} testID={`multiroom-share-${run.id}`}
                   accessibilityLabel={t('dev.multiroom.shareLabel', { date })} onPress={() => void share(run)}>

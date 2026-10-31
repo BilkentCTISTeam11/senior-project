@@ -1657,6 +1657,14 @@
       "unavailable": "Bu geliştirici istemcisinde çok odalı ölçüm yok. iOS geliştirici istemcisini yeniden derleyin.",
       "fallback": "Yedek: RoomPlan'ın kendi işlemesi",
       "start": "Ölçümü başlat",
+      "startWith": "Başlangıç",
+      "startRoom": "Oda",
+      "startExterior": "Dış",
+      "overlay": "Önizleme katmanı",
+      "exteriorSummary": "{{n}} dış bölüm",
+      "refusedBattery": "Pil %80'in altında: dışla başlayan ölçümden önce en az %80'e şarj edin.",
+      "refusedThermal": "Telefon sıcak: dışla başlayan ölçümü telefon soğuyunca başlatın.",
+      "overlayRefused": "önizleme katmanı reddedildi (oturum temsilcisi değişti)",
       "empty": "Henüz ölçüm yok.",
       "saved": "Kaydedildi: {{rooms}} oda ({{built}} oluşturuldu), bitiş nedeni {{reason}}",
       "failed": "Ölçüm başarısız: {{code}}",
@@ -1678,6 +1686,7 @@
         "balcony": "Balkon",
         "storage": "Depo",
         "garden": "Bahçe",
+        "entrance": "Giriş",
         "other": "Diğer"
       },
       "native": {
@@ -1698,7 +1707,57 @@
         "scaling": "Ölçek testi çalışıyor…",
         "scaled": "Ölçek testi bitti ({n} çalıştırma). Hazır olunca Kapat.",
         "structureOk": "yapı oluşturuldu",
-        "structureFailed": "yapı yok"
+        "structureFailed": "yapı yok",
+        "exterior": "Dış",
+        "exteriorFinish": "Dışı bitir",
+        "exteriorAdd": "Nokta ekle",
+        "exteriorUndo": "Geri al",
+        "exteriorNewGroup": "Yeni grup",
+        "exteriorHoldStill": "Telefonu 3 sn sabit tutun.",
+        "exteriorStatus": "{label} · grup {g} · {n} nokta · son {cm} cm · yol {m} m · izleme {tracking}",
+        "exteriorNotNormal": "İzleme normal değil; biraz bekleyin veya dokulu bir yüzeye bakın.",
+        "exteriorMiss": "Yüzey bulunamadı; daha yakından deneyin.",
+        "exteriorTooFar": "Yüzey çok uzak; yaklaşın.",
+        "exteriorRayLine": "Işın kaydedildi ({n}/2). En az 3 m geri çekilin (cepheden uzaklaşın) ve aynı çizgiye nişan alın.",
+        "exteriorRayPoint": "Işın kaydedildi ({n}/2). En az 3 m başka bir yere geçin ve aynı noktaya nişan alın.",
+        "exteriorThermalWarning": "Telefon ısınıyor; mümkünse mola verin.",
+        "exteriorTrackingLost": "İzleme 5 sn'dir yok. Bölüm açık kalıyor.",
+        "exteriorRefusedAlignment": "Dış ölçüm için yerçekimi hizalaması gerekli.",
+        "exteriorRefusedThermal": "Telefon sıcak; soğuyunca başlatın.",
+        "exteriorRefusedBatteryStart": "Pil %80'in altında; şarj edip başlatın.",
+        "exteriorRefusedBattery": "Pil %25'in altında; dış bölüm açılamaz.",
+        "exteriorEnded": "Dış bölüm {k} kaydedildi: {n} nokta, yol {m} m, başlangıca dönüş {cm} cm.",
+        "previewLive": "Önizleme canlı",
+        "previewDark": "Önizleme karanlık"
+      },
+      "exterior": {
+        "labels": {
+          "facadeCorner": "Cephe köşesi",
+          "gardenBoundary": "Bahçe sınırı",
+          "pool": "Havuz",
+          "carPort": "Otopark",
+          "balconyOverhang": "Balkon çıkıntısı",
+          "roofEdge": "Çatı kenarı",
+          "floorLine": "Kat hattı",
+          "sharedDoor": "Ortak kapı",
+          "checkpoint": "Kontrol noktası",
+          "baseline": "Ölçü bandı"
+        },
+        "side": {
+          "street": "Sokak",
+          "garden": "Bahçe",
+          "flank": "Yan"
+        },
+        "target": {
+          "s2": "Kat 2",
+          "s3": "Kat 3",
+          "s4": "Kat 4",
+          "underside": "Balkon altı"
+        },
+        "cladding": {
+          "stone": "Taş",
+          "render": "Sıva"
+        }
       }
     }
   }

@@ -45,6 +45,10 @@ struct MultiRoomProbeTests {
     residualFrames()
     structureLoopClosure()
     detectorMarks()
+    exteriorPreconditions()
+    exteriorLiveValues()
+    exteriorRecords()
+    try fitParity()
     try runFile()
     print("MultiRoomProbeTests: all checks passed")
   }
@@ -137,8 +141,21 @@ struct MultiRoomProbeTests {
     check(result[1].structureRoom == 0 && result[1].byIdentifier == 0 && result[1].matchedWalls == 4, "bedroom by nearest walls")
     check(near(result[1].rotationDegrees ?? -1, 2, 1e-6) && (result[1].translation ?? 1) < 1e-6, "bedroom rotated in place")
     // A structure missing a room leaves that input unmatched.
+    // P3-1c: rows carry the signed fit (the Mac script applies it); the existing keys are unchanged.
+    let living0 = result[0].json, bed1 = result[1].json
+    let fit0 = living0["fit"] as? [String: Any], fit1 = bed1["fit"] as? [String: Any]
+    check(number((fit0?["translationCm"] as? [String: Any])?["x"]) == 10 && number(fit0?["yawDegrees"]) == 0, "living fit signed +10 cm x")
+    check(near(number(fit1?["yawDegrees"]), 2, 0.01), "bedroom fit signed yaw")
+    for key in ["input", "structureRoom", "byIdentifier", "matchedWalls", "translationCm", "rotationDegrees", "rmsCm"] {
+      check(living0.keys.contains(key), "merge row keeps \(key)")
+    }
+    let living10 = room("l2").map { RoomWallSnapshot(identifier: "m" + $0.identifier, x: $0.x - 0.25, y: $0.y, z: $0.z + 0.4,
+                                                     yaw: $0.yaw, width: $0.width, height: $0.height, depth: $0.depth) }
+    let signed = probeMergeMovement(inputs: [room("l2")], structure: [living10])[0]
+    check(near(signed.fit?.translationX ?? 0, -0.25, 1e-9) && near(signed.fit?.translationZ ?? 0, 0.4, 1e-9), "negative components kept")
     let missing = probeMergeMovement(inputs: [living, bedroom], structure: [movedLiving])
     check(missing[1].structureRoom == nil && missing[1].translation == nil, "unmatched input")
+    check(missing[1].json["fit"] is NSNull, "unmatched row fit is null")
     check(JSONSerialization.isValidJSONObject(missing.map(\.json)), "merge JSON valid")
   }
 
@@ -161,6 +178,13 @@ struct MultiRoomProbeTests {
     check(acc.limitedIntervals.count == 2 && acc.relocalizingIntervals.count == 1 && acc.notAvailableIntervals.count == 1, "intervals")
     check(number(acc.relocalizingIntervals[0]["seconds"]) == 2 && acc.relocalizingIntervals[0]["room"] as? Int == 0, "relocalising timestamped")
     check(JSONSerialization.isValidJSONObject(acc.json) && JSONSerialization.isValidJSONObject(acc.samples), "accumulator JSON valid")
+    // P3-1c sample fields: ext (null outside a segment), planes in a segment, battery only when read (every 60 s).
+    check(acc.samples[0]["ext"] is NSNull && acc.samples[0]["planes"] == nil && acc.samples[0]["battery"] == nil, "v2 rows plus ext null")
+    var ext = MultiRoomSessionAccumulator()
+    ext.add(t: 0, room: nil, phase: "exterior", thermal: "fair", footprint: nil, available: nil, tracking: "normal", ext: 1, planes: 12,
+            battery: 0.876)
+    check(ext.samples[0]["ext"] as? Int == 1 && ext.samples[0]["planes"] as? Int == 12 && number(ext.samples[0]["battery"]) == 0.88,
+          "exterior sample fields")
   }
 
   /// Asymmetric 4 x 3 m room: the -Z wall is split into a 1 m and a 3 m segment, so 180 degrees is not a symmetry.
@@ -269,6 +293,20 @@ struct MultiRoomProbeTests {
     check(probeFrameVerdict(index: 0, preRun: nil, postStart: nil, liveToBuilt: nil, cameraInBuilt: 0.1,
                             cameraSamples: 10).verdict == "undetermined", "room 0 never local")
     check(JSONSerialization.isValidJSONObject(v.json), "verdict JSON valid")
+    // P3-1c: room 0 after an exterior segment has a preRun and is judged like any other room.
+    var r0 = probeFrameVerdict(index: 0, preRun: pose(3, 0.1, 0, yawDegrees: 40), postStart: pose(0.01, 0, 0.02, yawDegrees: 1),
+                               liveToBuilt: identity, cameraInBuilt: 0.9, cameraSamples: 30, hasPreRun: true)
+    check(r0.verdict == "sessionReset" && r0.sessionReset == true && near(r0.continuityCm ?? 0, 300, 3), "room 0 3 m shift: sessionReset")
+    r0 = probeFrameVerdict(index: 0, preRun: pose(5, 0.1, 3, yawDegrees: 40), postStart: pose(5.02, 0.1, 3, yawDegrees: 40.5),
+                           liveToBuilt: identity, cameraInBuilt: 0.95, cameraSamples: 30, hasPreRun: true)
+    check(r0.verdict == "world" && r0.continuous == true, "room 0 continuous with the camera in the room: world")
+    r0 = probeFrameVerdict(index: 0, preRun: nil, postStart: pose(0, 0, 0), liveToBuilt: identity, cameraInBuilt: 0.9,
+                           cameraSamples: 30, hasPreRun: false)
+    check(r0.verdict == "undetermined" && r0.continuityCm == nil, "room 0 without a preRun stays undetermined")
+    let withRoom0 = probeFrameDiagnosis(["sessionReset", "world"])
+    check(withRoom0["sharedFrame"] as? Bool == false && (withRoom0["counts"] as? [String: Int])?["sessionReset"] == 1,
+          "a judged room 0 counts towards sharedFrame")
+    check(probeFrameDiagnosis(["world", "world"])["sharedFrame"] as? Bool == true, "room 0 world counts")
     let diagnosis = probeFrameDiagnosis(["undetermined", "world", "world"])
     check(diagnosis["sharedFrame"] as? Bool == true && (diagnosis["counts"] as? [String: Int])?["undetermined"] == 1, "shared from rooms >= 1")
     check(probeFrameDiagnosis(["undetermined", "sessionReset"])["sharedFrame"] as? Bool == false, "not shared")
@@ -357,16 +395,155 @@ struct MultiRoomProbeTests {
     check(JSONSerialization.isValidJSONObject(row), "marks JSON valid")
   }
 
+  static func exteriorPreconditions() {
+    typealias P = ProbeExteriorPrecondition
+    // World alignment: no configuration yet (exterior first) or gravity; anything else refused.
+    check(probeExteriorPreconditions(alignment: nil, isRunStart: false, battery: 0.9, thermal: "nominal") == .ok, "nil configuration")
+    check(probeExteriorPreconditions(alignment: "gravity", isRunStart: false, battery: 0.9, thermal: "nominal") == .ok, "gravity")
+    for alignment in ["gravityAndHeading", "camera"] {
+      check(probeExteriorPreconditions(alignment: alignment, isRunStart: false, battery: 0.9, thermal: "nominal").refused == "worldAlignment",
+            "\(alignment) refused")
+    }
+    // Run start: battery >= 80 %, thermal nominal or fair.
+    check(probeExteriorPreconditions(alignment: nil, isRunStart: true, battery: 0.79, thermal: "nominal").refused == "battery", "79 % at start")
+    check(probeExteriorPreconditions(alignment: nil, isRunStart: true, battery: 0.95, thermal: "serious").refused == "thermal", "serious at start")
+    check(probeExteriorPreconditions(alignment: nil, isRunStart: true, battery: 0.8, thermal: "fair") == .ok, "80 % fair at start")
+    // Later segments: >= 25 %, serious with a warning, critical refused.
+    check(probeExteriorPreconditions(alignment: "gravity", isRunStart: false, battery: 0.3, thermal: "serious")
+          == P(refused: nil, warning: "thermal"), "30 % serious accepted with a warning")
+    check(probeExteriorPreconditions(alignment: "gravity", isRunStart: false, battery: 0.24, thermal: "nominal").refused == "battery", "24 % refused")
+    check(probeExteriorPreconditions(alignment: "gravity", isRunStart: false, battery: 0.9, thermal: "critical").refused == "thermal", "critical")
+    check(probeExteriorPreconditions(alignment: nil, isRunStart: true, battery: nil, thermal: "nominal") == .ok, "unknown battery does not refuse")
+    // An unknown thermal state (a future iOS case) never ends or blocks a later segment; it is not a run-start pass.
+    check(probeExteriorPreconditions(alignment: "gravity", isRunStart: false, battery: 0.5, thermal: "unknown") == .ok, "unknown later")
+    check(probeExteriorPreconditions(alignment: nil, isRunStart: true, battery: 0.9, thermal: "unknown").refused == "thermal", "unknown at start")
+  }
+
+  static func exteriorLiveValues() {
+    check(near(probeHorizontalDistance(ProbeVector(0, 5, 0), ProbeVector(3, -2, 4)), 5), "horizontal distance ignores y")
+    // 1 m steps at 1 Hz, one 6 m jump in 1 s (excluded and counted), a 3 s gap with a 4 m step (kept).
+    let points: [(Double, Double)] = [(0, 0), (1, 1), (2, 2), (3, 8), (4, 9), (7, 13)]
+    let samples = points.map { ProbePathSample(t: $0.0, position: ProbeVector($0.1, 1.4, 0)) }
+    let path = probePathLength(samples: samples)
+    check(near(path.lengthM, 1 + 1 + 1 + 4) && path.jumps == 1, "path length with a 6 m jump excluded")
+    check(probePathLength(samples: []).lengthM == 0 && probePathLength(samples: [samples[0]]).jumps == 0, "empty path")
+    // Start return: last checkpoint tap against the first, in cm.
+    check(near(probeStartReturn(taps: [ProbeVector(1, 0, 1), ProbeVector(9, 0, 9), ProbeVector(1.03, 0, 1.04)]) ?? 0, 5, 1e-9), "start return")
+    check(probeStartReturn(taps: [ProbeVector(1, 0, 1)]) == nil, "one tap: no return")
+  }
+
+  static func exteriorRecords() {
+    func tap(_ id: Int, _ label: String, group: Int, at p: ProbeVector?, repeatOf: Int? = nil) -> ProbeExteriorTap {
+      ProbeExteriorTap(id: id, label: label, group: group, side: label == "facadeCorner" ? "street" : nil, target: nil,
+                       cladding: nil, t: Double(id), ext: 0, tracking: "normal", rayOrigin: ProbeVector(0, 1.5, 0),
+                       rayDirection: ProbeVector(0, 0, -1), hits: p.map { [ProbeExteriorHit(method: "estimatedPlane", point: $0, distance: 2)] } ?? [],
+                       point: p, camera: ProbeVector(0, 1.5, 0), cameraYawDegrees: 0, repeatOf: repeatOf,
+                       anchorName: p == nil ? nil : "p3c-0000000000001-\(id)")
+    }
+    var segment = ProbeExteriorSegment(index: 0, startedAt: 2, afterRooms: 0)
+    segment.taps = [tap(1, "checkpoint", group: 1, at: ProbeVector(0, 0, 0)), tap(2, "baseline", group: 2, at: ProbeVector(0, 0, -1)),
+                    tap(3, "baseline", group: 2, at: ProbeVector(6.004, 0, -1)), tap(4, "baseline", group: 2, at: ProbeVector(0.01, 0, -1), repeatOf: 2),
+                    tap(5, "facadeCorner", group: 3, at: ProbeVector(10, 0, 0)), tap(6, "floorLine", group: 4, at: nil),
+                    tap(7, "checkpoint", group: 1, at: ProbeVector(0.06, 0, 0.08), repeatOf: 1)]
+    segment.taps[4].anchorPoint = ProbeVector(10.03, 0, 0.04)
+    check(near(segment.taps[4].anchorShiftCm ?? 0, 5, 1e-9) && segment.taps[5].anchorShiftCm == nil, "anchor shift")
+    check(near(segment.lastBaselineM ?? 0, 6.004, 1e-9), "last baseline from the first two non-repeat taps")
+    segment.path = [ProbePathSample(t: 0, position: ProbeVector(0, 0, 0)), ProbePathSample(t: 1, position: ProbeVector(3, 0, 4))]
+    let live = segment.live
+    check(live["taps"] as? Int == 7 && number(live["pathLengthM"]) == 5 && number(live["startReturnCm"]) == 10
+          && number(live["lastBaselineM"]) == 6.004, "live values")
+    // A repeat refers to the nearest original of its label (D2 after the loop, D4 in a later segment), not the first.
+    let originals = [tap(10, "facadeCorner", group: 5, at: ProbeVector(0, 0, 0)), tap(11, "facadeCorner", group: 5, at: ProbeVector(8, 0, 0)),
+                     tap(12, "facadeCorner", group: 6, at: ProbeVector(8, 0, 6)), tap(13, "facadeCorner", group: 5, at: ProbeVector(0.1, 0, 0), repeatOf: 10)]
+    check(probeExteriorRepeatOriginal(label: "facadeCorner", point: ProbeVector(7.9, 0, 0.2), taps: originals)?.id == 11, "nearest original")
+    check(probeExteriorRepeatOriginal(label: "facadeCorner", point: ProbeVector(0.05, 0, 0), taps: originals)?.id == 10, "repeat taps never originals")
+    check(probeExteriorRepeatOriginal(label: "floorLine", point: nil, taps: [tap(20, "floorLine", group: 7, at: nil), tap(21, "floorLine", group: 8, at: nil)])?.id == 20,
+          "no point: first original")
+    check(probeExteriorRepeatOriginal(label: "checkpoint", point: ProbeVector(0, 0, 0), taps: originals) == nil, "no original: not a repeat")
+    // Planes: the far one (more than 3 m from every facade tap) is dropped, then the cap keeps the earliest.
+    let near1 = ProbeExteriorPlane(index: 0, alignment: "vertical", classification: "wall", center: ProbeVector(10.5, 1, 1),
+                                   normal: ProbeVector(1, 0, 0), extent: [3, 2], t: 4)
+    var near2 = ProbeExteriorPlane(index: 1, alignment: "horizontal", classification: "floor", center: ProbeVector(12.9, 0, 0),
+                                   normal: ProbeVector(0, 1, 0), extent: [2, 2], t: 3)
+    let far = ProbeExteriorPlane(index: 2, alignment: "vertical", classification: "none", center: ProbeVector(30, 1, 0),
+                                 normal: ProbeVector(0, 0, 1), extent: [5, 3], t: 1)
+    check(near1.yawDegrees.map { near($0, 90, 1e-9) } == true && near2.yawDegrees == nil, "normal yaw, none for horizontal")
+    near2.update(alignment: "horizontal", classification: "floor", center: ProbeVector(12.9, 0, 0), normal: ProbeVector(0, 1, 0),
+                 extent: [2, 2], t: 5)
+    check(near2.updates == 1 && near2.lastUpdated == 3, "unchanged poll is not an update")
+    near2.update(alignment: "horizontal", classification: "floor", center: ProbeVector(12.9, 0, 0), normal: ProbeVector(0, 1, 0),
+                 extent: [2.5, 2], t: 6)
+    check(near2.updates == 2 && near2.lastUpdated == 6, "changed poll is an update")
+    let facade = [ProbeVector(10, 0, 0)]
+    let kept = probeExteriorKeptPlanes([near1, near2, far], facadeTaps: facade)
+    check(kept.kept.map(\.index) == [1, 0] && kept.droppedFar == 1 && kept.droppedPlanes == 0, "far plane dropped, earliest first")
+    let capped = probeExteriorKeptPlanes([near1, near2, far], facadeTaps: facade, cap: 1)
+    check(capped.kept.map(\.index) == [1] && capped.droppedPlanes == 1, "cap")
+    check(probeExteriorKeptPlanes([near1], facadeTaps: []).kept.isEmpty, "no facade taps: nothing kept")
+    segment.planes = kept.kept
+    segment.endedAt = 60; segment.endedBy = "finishExterior"
+    let json = segment.json
+    check(JSONSerialization.isValidJSONObject(json), "segment JSON valid")
+    for key in ["index", "startedAtSeconds", "endedAtSeconds", "endedBy", "afterRooms", "refused", "configSource", "original",
+                "applied", "entry", "previewMode", "delegateUnchanged", "overlayDetachFramesAdvance", "tracking", "thermalSeconds",
+                "batteryStart", "batteryEnd", "persistMsMax", "live", "taps", "planes", "droppedFar", "droppedPlanes", "anchorsLeft"] {
+      check(json.keys.contains(key), "segment has \(key)")
+    }
+    let tapJSON = (json["taps"] as? [[String: Any]])?[4] ?? [:]
+    for key in ["id", "label", "group", "side", "target", "cladding", "t", "tracking", "ray", "hits", "point", "camera",
+                "repeatOf", "anchorName", "anchorPoint", "anchorShiftCm", "ext"] {
+      check(tapJSON.keys.contains(key), "tap has \(key)")
+    }
+    check((tapJSON["point"] as? [Double]) == [10, 0, 0] && tapJSON["side"] as? String == "street", "tap values")
+    check(((json["taps"] as? [[String: Any]])?[5]["point"]) is NSNull, "far tap keeps the ray only")
+    // CON-12: numbers only. No boundary, image, mesh or location keys anywhere in the record.
+    let text = String(decoding: try! JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]), as: UTF8.self)
+    for forbidden in ["boundary", "vertices", "image", "mesh", "texture", "latitude", "longitude", "gps", "heading\""] {
+      check(!text.lowercased().contains(forbidden), "no \(forbidden) in the segment")
+    }
+    let planeJSON = (json["planes"] as? [[String: Any]])?.first ?? [:]
+    check(Set(planeJSON.keys) == ["index", "alignment", "classification", "center", "yawDegrees", "extent", "firstSeen",
+                                  "lastUpdated", "updates"], "plane keys")
+  }
+
+  /// §8.3 parity: the Swift fit application on the synthetic fixture the Python test also reproduces (to 1 mm).
+  static func fitParity() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let url = root.appendingPathComponent("tools/p3/fixtures/apply_fit_parity.json")
+    let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let fitJSON = fixture["fit"] as! [String: Any], t = fitJSON["translationCm"] as! [String: Double]
+    let fit = RoomRigidFit(yaw: (fitJSON["yawDegrees"] as! Double) * .pi / 180, translationX: t["x"]! / 100,
+                           translationY: t["y"]! / 100, translationZ: t["z"]! / 100, rms: (fitJSON["rmsCm"] as! Double) / 100)
+    let walls = (fixture["walls"] as! [[String: Double]]).enumerated().map { index, w in
+      RoomWallSnapshot(identifier: "w\(index)", x: w["x"]!, y: w["y"]!, z: w["z"]!, yaw: w["yaw"]!, width: w["width"]!, height: 2.6, depth: 0)
+    }
+    let expected = fixture["expected"] as! [[String: Double]]
+    let moved = probeApplyFitToWalls(fit, walls)
+    check(moved.count == expected.count && expected.count >= 4, "parity fixture size")
+    for (wall, want) in zip(moved, expected) {
+      check(abs(wall.x - want["x"]!) <= 0.001 && abs(wall.y - want["y"]!) <= 0.001 && abs(wall.z - want["z"]!) <= 0.001
+            && abs(wall.yaw - want["yaw"]!) <= 1e-6, "fit parity \(wall.identifier)")
+    }
+    // The fixture's fit is what probeFitJSON writes for that fit (signed, rounded).
+    let written = probeFitJSON(fit)
+    check(number(written["yawDegrees"]) == fitJSON["yawDegrees"] as? Double
+          && (written["translationCm"] as? [String: Double]) == t, "fixture fit round-trips through probeFitJSON")
+  }
+
   static func runFile() throws {
     var document = MultiRoomRunDocument(device: "iPhone18,1", osVersion: "27.0", startedAt: "2026-10-29T10:00:00.000Z", mode: "roomBuilder")
     let created = document.json
     check(JSONSerialization.isValidJSONObject(created), "initial document valid")
-    check(created["end"] is NSNull && created["version"] as? Int == 2 && created["buildConfig"] as? String == "Debug", "end: null before room 1")
+    check(created["end"] is NSNull && created["version"] as? Int == 3 && created["buildConfig"] as? String == "Debug", "end: null before room 1")
     for key in ["device", "osVersion", "startedAt", "rooms", "samples", "doorResiduals", "loopClosure", "mergeMovement",
                 "structure", "structureScaling", "restartGate", "end", "frameDiagnosis", "doorResidualsPreMerge",
-                "structureFit", "detector"] {
+                "structureFit", "detector", "exterior"] {
       check(created.keys.contains(key), "shape has \(key)")
     }
+    let exterior = created["exterior"] as? [String: Any]
+    check((exterior?["options"] as? [String: String]) == ["startWith": "room", "overlay": "0"]
+          && (exterior?["segments"] as? [[String: Any]])?.isEmpty == true, "v3 exterior block, room start by default")
     // Crash detection from the bytes actually written: end null lists as crashed.
     let data = try JSONSerialization.data(withJSONObject: created, options: [.sortedKeys])
     check(String(decoding: data, as: UTF8.self).contains("\"end\":null"), "end serialized as null")
@@ -391,7 +568,27 @@ struct MultiRoomProbeTests {
     check(pendingEntry["endReason"] as? String == "finished" && pendingEntry["endPending"] as? Bool == true,
           "an end-pending run lists with its reason, not as crashed")
     check(entry["structureOk"] as? Bool == true && entry["charging"] as? Bool == true && entry["id"] as? String == "run-0000000000002", "summary flags")
-    check(entry["version"] as? Int == 2 && entry["sharedFrame"] is NSNull && entry["detector"] as? String == "off", "v2 defaults")
+    check(entry["version"] as? Int == 3 && entry["sharedFrame"] is NSNull && entry["detector"] as? String == "off"
+          && entry["exteriorSegments"] as? Int == 0, "v3 defaults")
+    var v3 = document
+    v3.exteriorOptions = ["startWith": "exterior", "overlay": "1"]
+    var ran = ProbeExteriorSegment(index: 0, startedAt: 1, afterRooms: 0); ran.endedAt = 30; ran.endedBy = "finishExterior"
+    var refusedSegment = ProbeExteriorSegment(index: 1, startedAt: 40, afterRooms: 2); refusedSegment.refused = "battery"
+    let ran2 = ProbeExteriorSegment(index: 2, startedAt: 50, afterRooms: 2)
+    v3.exteriorSegments = [ran.json, refusedSegment.json, ran2.json]
+    let v3Data = try JSONSerialization.data(withJSONObject: v3.json, options: [.sortedKeys])
+    let v3Entry = multiRoomRunListEntry(name: "run-0000000000005.json",
+                                        json: try JSONSerialization.jsonObject(with: v3Data) as! [String: Any])
+    check(v3Entry["exteriorSegments"] as? Int == 2 && v3Entry["version"] as? Int == 3, "v3 entry counts segments that ran")
+    var v3Crashed = v3; v3Crashed.end = nil
+    check(multiRoomRunListEntry(name: "run-0000000000005.json", json: v3Crashed.json)["endReason"] as? String == "crashed",
+          "v3 end null is crashed")
+    // A version 2 file (P3-1b, no exterior block) keeps its parsing.
+    let v2File: [String: Any] = ["version": 2, "startedAt": "2026-10-30T13:17:00.000Z", "mode": "roomBuilder", "rooms": [],
+      "frameDiagnosis": ["sharedFrame": false], "detector": ["mode": "ane"], "end": ["reason": "finished", "at": "x"]]
+    let v2FileEntry = multiRoomRunListEntry(name: "run-0000000000006.json", json: v2File)
+    check(v2FileEntry["version"] as? Int == 2 && v2FileEntry["sharedFrame"] as? Bool == false && v2FileEntry["detector"] as? String == "ane"
+          && v2FileEntry["exteriorSegments"] as? Int == 0 && v2FileEntry["endReason"] as? String == "finished", "v2 file entry")
     var v2 = document
     v2.frameDiagnosis = probeFrameDiagnosis(["world", "roomLocal"])
     v2.detector = ["mode": "ane", "status": NSNull()]
@@ -405,7 +602,7 @@ struct MultiRoomProbeTests {
     let v1Entry = multiRoomRunListEntry(name: "run-0000000000004.json", json: v1)
     check(v1Entry["version"] as? Int == 1 && v1Entry["sharedFrame"] is NSNull && v1Entry["detector"] as? String == "off"
           && v1Entry["endReason"] as? String == "finished" && v1Entry["rooms"] as? Int == 2 && v1Entry["builtRooms"] as? Int == 1
-          && v1Entry["structureOk"] as? Bool == true, "v1 entry")
+          && v1Entry["structureOk"] as? Bool == true && v1Entry["exteriorSegments"] as? Int == 0, "v1 entry")
     var v1Crashed = v1; v1Crashed["end"] = NSNull()
     check(multiRoomRunListEntry(name: "run-0000000000004.json", json: v1Crashed)["endReason"] as? String == "crashed", "v1 crashed")
     check(multiRoomRunListEntry(name: "run-0000000000004.json", json: ["rooms": []])["version"] as? Int == 1, "missing version is 1")

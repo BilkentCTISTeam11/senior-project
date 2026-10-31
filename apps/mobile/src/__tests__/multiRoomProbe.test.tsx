@@ -7,6 +7,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import MultiRoomProbeRoute from '../app/dev/multiroom';
 import {
   deleteMultiRoomProbes,
+  EXTERIOR_ATTRIBUTES,
+  EXTERIOR_LABELS,
   isMultiRoomProbeAvailable,
   listMultiRoomProbes,
   MULTI_ROOM_NAMES,
@@ -81,7 +83,7 @@ it.each(['en', 'tr'])('passes %s labels and the fallback toggle to the native pr
   await i18n.changeLanguage(language);
   await startMultiRoomProbe({ presentFallback: true });
   const [labels, options] = native.startMultiRoomProbe.mock.calls[0]!;
-  expect(options).toEqual({ presentFallback: '1' });
+  expect(options).toEqual({ presentFallback: '1', startWith: 'room', overlay: '0' });
   expect(labels).toEqual(multiRoomProbeLabels());
   expect(labels.finishRoom).toBe(i18n.t('dev.multiroom.native.finishRoom'));
   expect(labels['room.corridor']).toBe(i18n.t('dev.multiroom.rooms.corridor'));
@@ -112,12 +114,12 @@ it('keeps the chip order identical to the native list', () => {
 it('sends the ANE detector with its classes and status label only when chosen', async () => {
   await startMultiRoomProbe({ presentFallback: false, detector: 'ane' });
   const [labels, options] = native.startMultiRoomProbe.mock.calls[0]!;
-  expect(options).toEqual({ presentFallback: '0', detector: 'ane', detectorClasses: expect.any(String) });
+  expect(options).toEqual({ presentFallback: '0', startWith: 'room', overlay: '0', detector: 'ane', detectorClasses: expect.any(String) });
   expect(JSON.parse(options.detectorClasses)).toBeTruthy();
   expect(labels.detectorStatus).toBe(i18n.t('capture.detector.status'));
   native.startMultiRoomProbe.mockClear();
   await startMultiRoomProbe({ presentFallback: false, detector: 'off' });
-  expect(native.startMultiRoomProbe.mock.calls[0]![1]).toEqual({ presentFallback: '0' });
+  expect(native.startMultiRoomProbe.mock.calls[0]![1]).toEqual({ presentFallback: '0', startWith: 'room', overlay: '0' });
 });
 
 it('lists runs, starts with the fallback toggle, shares and deletes all', async () => {
@@ -130,7 +132,9 @@ it('lists runs, starts with the fallback toggle, shares and deletes all', async 
 
   await fireEvent.press(screen.getByTestId('multiroom-fallback'));
   await fireEvent.press(screen.getByTestId('multiroom-start'));
-  await waitFor(() => expect(native.startMultiRoomProbe).toHaveBeenCalledWith(expect.any(Object), { presentFallback: '1' }));
+  await waitFor(() => expect(native.startMultiRoomProbe).toHaveBeenCalledWith(
+    expect.any(Object), { presentFallback: '1', startWith: 'room', overlay: '0' },
+  ));
   await waitFor(() => expect(native.listMultiRoomProbes).toHaveBeenCalledTimes(2));
   // The toast uses the same room counts as the native end message and the list row.
   expect(show).toHaveBeenCalledWith('Run saved: 7 rooms (6 built), ended by finished');
@@ -174,4 +178,89 @@ it('disables Start when the dev client lacks the probe', async () => {
   const screen = await renderScreen();
   expect(await screen.findByTestId('multiroom-unavailable')).toBeTruthy();
   expect(screen.getByTestId('multiroom-start').props.accessibilityState.disabled).toBe(true);
+});
+
+it('sends the start radio and the overlay switch as startWith and overlay', async () => {
+  const screen = await renderScreen();
+  await screen.findByTestId(`multiroom-run-${run.id}`);
+  expect(screen.getByTestId('multiroom-start-room').props.accessibilityState.checked).toBe(true);
+  expect(screen.getByTestId('multiroom-overlay').props.accessibilityState.checked).toBe(false);
+  await fireEvent.press(screen.getByTestId('multiroom-start-exterior'));
+  await fireEvent.press(screen.getByTestId('multiroom-overlay'));
+  expect(screen.getByTestId('multiroom-start-exterior').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('multiroom-start'));
+  await waitFor(() => expect(native.startMultiRoomProbe).toHaveBeenCalledWith(
+    expect.any(Object), { presentFallback: '0', startWith: 'exterior', overlay: '1' },
+  ));
+});
+
+it.each([
+  ['en', { floorLine: 'Floor line', checkpoint: 'Checkpoint', baseline: 'Tape baseline' }, 'Add point', 'Street'],
+  ['tr', { floorLine: 'Kat hattı', checkpoint: 'Kontrol noktası', baseline: 'Ölçü bandı' }, 'Nokta ekle', 'Sokak'],
+])('passes the exterior labels in %s', async (language, names, add, street) => {
+  await i18n.changeLanguage(language);
+  const labels = multiRoomProbeLabels();
+  for (const [key, name] of Object.entries(names)) expect(labels[`exterior.label.${key}`]).toBe(name);
+  expect(labels.exteriorAdd).toBe(add);
+  expect(labels['exterior.side.street']).toBe(street);
+  for (const key of EXTERIOR_LABELS) expect(labels[`exterior.label.${key}`]).toBeTruthy();
+  for (const key of EXTERIOR_ATTRIBUTES) expect(labels[`exterior.${key}`]).toBeTruthy();
+  for (const key of ['exterior', 'exteriorFinish', 'exteriorUndo', 'exteriorNewGroup', 'exteriorHoldStill', 'exteriorStatus',
+    'exteriorRayLine', 'exteriorRayPoint', 'exteriorEnded', 'previewLive', 'previewDark']) {
+    expect(labels[key]).toBeTruthy();
+  }
+  // Native placeholders stay single-brace ({n}), never i18next's {{n}}.
+  expect(labels.exteriorStatus).toContain('{tracking}');
+  expect(Object.values(labels).every((value) => typeof value === 'string' && value.length > 0 && !value.startsWith('dev.'))).toBe(true);
+});
+
+it('keeps the exterior label and attribute keys identical to the native lists', () => {
+  const swift = readFileSync(join(__dirname, '../../modules/capabilities/ios/MultiRoomProbeHost.swift'), 'utf8');
+  const parse = (name: string) => {
+    const match = new RegExp(`static let ${name} = \\[([^\\]]*)\\]`).exec(swift);
+    expect(match).not.toBeNull();
+    return [...match![1]!.matchAll(/"([A-Za-z0-9.]+)"/g)].map((item) => item[1]);
+  };
+  expect(parse('exteriorLabels')).toEqual([...EXTERIOR_LABELS]);
+  expect(parse('exteriorAttributes')).toEqual([...EXTERIOR_ATTRIBUTES]);
+});
+
+it('renders the exterior segment count of a v3 run', async () => {
+  native.listMultiRoomProbes.mockResolvedValue([
+    { ...run, id: 'run-3', version: 3, exteriorSegments: 3 }, { ...run, id: 'run-4', version: 3, exteriorSegments: 0 },
+  ]);
+  const screen = await renderScreen();
+  await screen.findByTestId('multiroom-run-run-3');
+  expect(screen.getByText(/· v3 · 3 exterior segments/)).toBeTruthy();
+  expect(screen.getAllByText(/exterior segments/)).toHaveLength(1);
+});
+
+it.each([
+  ['en', 'REFUSED_BATTERY', /Battery below 80 %/], ['tr', 'REFUSED_BATTERY', /Pil %80'in altında/],
+  ['en', 'REFUSED_THERMAL', /The phone is warm/], ['tr', 'REFUSED_THERMAL', /Telefon sıcak/],
+])('maps the %s exterior-first refusal %s to text', async (language, code, text) => {
+  await i18n.changeLanguage(language);
+  native.startMultiRoomProbe.mockRejectedValue(Object.assign(new Error(code), { code }));
+  const screen = await renderScreen();
+  await screen.findByTestId(`multiroom-run-${run.id}`);
+  await fireEvent.press(screen.getByTestId('multiroom-start'));
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(screen.queryByText(new RegExp(code))).toBeNull();
+});
+
+it.each([['en', /preview overlay refused/], ['tr', /önizleme katmanı reddedildi/]])(
+  'shows the overlayRefused end reason as text in %s', async (language, text) => {
+    await i18n.changeLanguage(language);
+    native.listMultiRoomProbes.mockResolvedValue([{ ...run, endReason: 'overlayRefused' }]);
+    native.startMultiRoomProbe.mockResolvedValue({ fileUrl: run.fileUrl, rooms: 0, builtRooms: 0, endReason: 'overlayRefused' });
+    const screen = await renderScreen();
+    expect(await screen.findByText(text)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('multiroom-start'));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(expect.stringMatching(text)));
+  });
+
+it.each([['en', 'Entrance'], ['tr', 'Giriş']])('offers the entrance (porch) chip in %s', async (language, name) => {
+  await i18n.changeLanguage(language);
+  expect(multiRoomProbeLabels()['room.entrance']).toBe(name);
+  expect(MULTI_ROOM_NAMES.indexOf('entrance')).toBe(MULTI_ROOM_NAMES.indexOf('garden') + 1);
 });

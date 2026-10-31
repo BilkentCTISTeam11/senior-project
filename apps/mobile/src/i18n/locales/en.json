@@ -1663,6 +1663,14 @@
       "unavailable": "This dev client has no multi-room probe. Rebuild the iOS dev client.",
       "fallback": "Fallback: RoomPlan's own processing",
       "start": "Start probe",
+      "startWith": "Start with",
+      "startRoom": "Room",
+      "startExterior": "Exterior",
+      "overlay": "Preview overlay",
+      "exteriorSummary": "{{n}} exterior segments",
+      "refusedBattery": "Battery below 80 %: charge to at least 80 % before an exterior-first run.",
+      "refusedThermal": "The phone is warm: start the exterior-first run when it cools to normal.",
+      "overlayRefused": "preview overlay refused (session delegate changed)",
       "empty": "No probe runs yet.",
       "saved": "Run saved: {{rooms}} rooms ({{built}} built), ended by {{reason}}",
       "failed": "Probe failed: {{code}}",
@@ -1684,6 +1692,7 @@
         "balcony": "Balcony",
         "storage": "Storage",
         "garden": "Garden",
+        "entrance": "Entrance",
         "other": "Other"
       },
       "native": {
@@ -1704,7 +1713,57 @@
         "scaling": "Running the scale test…",
         "scaled": "Scale test done ({n} runs). Close when ready.",
         "structureOk": "structure built",
-        "structureFailed": "no structure"
+        "structureFailed": "no structure",
+        "exterior": "Exterior",
+        "exteriorFinish": "Finish exterior",
+        "exteriorAdd": "Add point",
+        "exteriorUndo": "Undo",
+        "exteriorNewGroup": "New group",
+        "exteriorHoldStill": "Hold the phone still for 3 s.",
+        "exteriorStatus": "{label} · group {g} · {n} points · last {cm} cm · path {m} m · tracking {tracking}",
+        "exteriorNotNormal": "Tracking is not normal; wait or point at a textured surface.",
+        "exteriorMiss": "No surface found; try from closer.",
+        "exteriorTooFar": "Surface too far; move closer.",
+        "exteriorRayLine": "Ray saved ({n}/2). Step back at least 3 m (away from the facade) and aim at the same line.",
+        "exteriorRayPoint": "Ray saved ({n}/2). Move at least 3 m and aim at the same point.",
+        "exteriorThermalWarning": "The phone is getting warm; take a break if you can.",
+        "exteriorTrackingLost": "Tracking lost for 5 s. The segment stays open.",
+        "exteriorRefusedAlignment": "Exterior needs gravity alignment.",
+        "exteriorRefusedThermal": "The phone is warm; start when it cools.",
+        "exteriorRefusedBatteryStart": "Battery below 80 %; charge and start.",
+        "exteriorRefusedBattery": "Battery below 25 %; an exterior segment cannot start.",
+        "exteriorEnded": "Exterior segment {k} saved: {n} points, path {m} m, return to start {cm} cm.",
+        "previewLive": "Preview live",
+        "previewDark": "Preview dark"
+      },
+      "exterior": {
+        "labels": {
+          "facadeCorner": "Facade corner",
+          "gardenBoundary": "Garden boundary",
+          "pool": "Pool",
+          "carPort": "Car port",
+          "balconyOverhang": "Balcony overhang",
+          "roofEdge": "Roof edge (eave)",
+          "floorLine": "Floor line",
+          "sharedDoor": "Shared door",
+          "checkpoint": "Checkpoint",
+          "baseline": "Tape baseline"
+        },
+        "side": {
+          "street": "Street",
+          "garden": "Garden",
+          "flank": "Flank"
+        },
+        "target": {
+          "s2": "Storey 2",
+          "s3": "Storey 3",
+          "s4": "Storey 4",
+          "underside": "Balcony underside"
+        },
+        "cladding": {
+          "stone": "Stone",
+          "render": "Render"
+        }
       }
     }
   }
