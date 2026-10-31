@@ -4,8 +4,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ensureCounterClockwise,
+  openingsOverlap,
   polygonArea,
+  remapWallSpans,
+  resizeRectangleKeepingVertices,
   validateCeilingAreas,
   validateRaisedAreas,
   wallsOf,
@@ -13,7 +15,7 @@ import {
   type RaisedAreaIssue,
   type StructureIssue,
 } from '@keyif/scene-engine';
-import { type CeilingFrame, type RaisedArea, type Vec2 } from '@keyif/scene-schema';
+import { type CeilingFrame, type RaisedArea, type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -21,6 +23,8 @@ import { Field } from '../../components/ui/Field';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { toOpeningInput } from '../openingInput';
+import { resizeOpenings } from '../resizeOpenings';
 import { toErrorText } from '../../lib/errorText';
 
 const cm = (m: number) => String(Math.round(m * 100));
@@ -112,6 +116,21 @@ function withWallLength(polygon: Vec2[], index: number, length: number): Vec2[] 
 }
 
 /**
+ * The saved room plus the unconfirmed draft opening, carried over the resize like refreshRoom does: remapped with the
+ * same rule as the saved openings (rectangle only) and kept when it still fits its wall without an overlap, else null.
+ */
+function withDraft(document: RoomDocument, draft: RoomOpening, from: readonly Vec2[] | null): RoomDocument | null {
+  const [moved] = from ? remapWallSpans(from, document.floorPolygon, [draft]) : [draft];
+  const wall = wallsOf(document.floorPolygon)[moved!.wallIndex];
+  const fits =
+    wall &&
+    moved!.offset >= 0 &&
+    moved!.offset + moved!.width <= wall.length + 1e-6 &&
+    document.openings.every((o) => o.wallIndex !== moved!.wallIndex || !openingsOverlap(o, moved!));
+  return fits ? { ...document, openings: [...document.openings, moved!] } : null;
+}
+
+/**
  * "Ölçüler" tab of the room panel: rename the room, change width/depth (rectangles) or single wall
  * lengths (free-form), and the ceiling height. Saves through PATCH /rooms/:id and re-validates the scene.
  */
@@ -121,6 +140,8 @@ export function DimensionsTab() {
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
   const setRoom = useEditorStore((s) => s.setRoom);
+  const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
   const roomQuery = useRoom(roomId ?? undefined);
   const update = useUpdateRoom();
 
@@ -151,6 +172,8 @@ export function DimensionsTab() {
     [],
   );
   const [saved, setSaved] = useState(false);
+  const [movedOpenings, setMovedOpenings] = useState(0);
+  const [draftCancelled, setDraftCancelled] = useState(false);
 
   if (!room || !roomId) return null;
 
@@ -160,17 +183,16 @@ export function DimensionsTab() {
       const d = Number(depthCm) / 100;
       if (!Number.isFinite(w) || !Number.isFinite(d) || w < 1 || w > 30 || d < 1 || d > 30)
         return null;
-      const x0 = Math.min(...xs);
-      const z0 = Math.min(...zs);
-      return ensureCounterClockwise([
-        [x0, z0],
-        [x0 + w, z0],
-        [x0 + w, z0 + d],
-        [x0, z0 + d],
-      ]);
+      // Vertex by vertex (P3-2f §5.5 point 1): every wall index, and so every opening, rail and wall item, keeps its side.
+      return resizeRectangleKeepingVertices(room.floorPolygon, w, d);
     }
     return polygon;
   };
+  // Openings stay where they are in the room; a shorter wall moves them back or blocks the save (§5.5 points 2, 5).
+  // The unconfirmed draft opening is not part of the saved room: it is left out here and carried over after the save.
+  const savedOpenings = room.openings.filter((o) => o.id !== draftOpeningId);
+  const resizedOpenings = (floorPolygon: Vec2[] | null) =>
+    rect && floorPolygon ? resizeOpenings(savedOpenings, room.floorPolygon, floorPolygon) : null;
 
   const applyWall = (index: number) => {
     const length = Number(wallCm[index]) / 100;
@@ -182,6 +204,8 @@ export function DimensionsTab() {
 
   const save = async () => {
     setSaved(false);
+    setMovedOpenings(0);
+    setDraftCancelled(false);
     setFieldError('');
     setServerAreaIssues([]);
     setServerCeilingAreaIssues([]);
@@ -219,6 +243,10 @@ export function DimensionsTab() {
       ceilingFrame: frame ?? undefined,
     });
     if (ceilingAreaIssues.length > 0) return;
+    const resized = resizedOpenings(floorPolygon);
+    if (resized && (resized.tooWide > 0 || resized.overlapping > 0)) return;
+    const fromPolygon = room.floorPolygon;
+    const draft = room.openings.find((o) => o.id === draftOpeningId);
     try {
       const result = await update.mutateAsync({
         id: roomId,
@@ -230,10 +258,19 @@ export function DimensionsTab() {
           raisedAreas,
           ceilingAreas,
           ceilingFrame: frame,
+          // Without `openings` the API keeps the stored offsets, so a remap is sent in full, with every id (§5.5 point 3).
+          ...(resized?.changed ? { openings: resized.openings.map(toOpeningInput) } : {}),
         },
       });
       qc.setQueryData(['room', roomId], result);
-      setRoom(result.document);
+      // Only the rectangle resize moves the open design's curtain rails with their windows (§5.5 point 4).
+      const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
+      const kept = draft ? withDraft(result.document, draft, rect ? fromPolygon : null) : null;
+      if (draft && !kept) {
+        cancelOpeningDraft();
+        setDraftCancelled(true);
+      }
+      setRoom(kept ?? result.document, remap);
       setPolygon(result.document.floorPolygon);
       setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
       setAreaDraft(result.document.raisedAreas[0] ? toDraft(result.document.raisedAreas[0]) : null);
@@ -245,6 +282,7 @@ export function DimensionsTab() {
             : null,
       );
       setSaved(true);
+      setMovedOpenings(resized?.moved ?? 0);
       setName(null);
     } catch (error) {
       if (isApiError(error) && error.statusCode === 409) {
@@ -307,6 +345,7 @@ export function DimensionsTab() {
   };
 
   const area = polygonArea(nextPolygon() ?? room.floorPolygon);
+  const openingPlan = resizedOpenings(nextPolygon());
   const parsedArea = areaDraft ? parseArea(areaDraft) : null;
   const draftCeiling = Number(ceilingCm) / 100;
   const raisedIssues =
@@ -592,8 +631,21 @@ export function DimensionsTab() {
       <p className="text-sm text-ink-700">
         {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong>
       </p>
+      {openingPlan && openingPlan.tooWide > 0 && (
+        <Alert tone="danger">{t('editor.resizeOpenings.tooWide', { count: openingPlan.tooWide })}</Alert>
+      )}
+      {openingPlan && openingPlan.overlapping > 0 && (
+        <Alert tone="danger">{t('editor.resizeOpenings.overlap', { count: openingPlan.overlapping })}</Alert>
+      )}
       {fieldError && <Alert tone="danger">{fieldError}</Alert>}
       {saved && <Alert tone="success">{t('editor.dimensionsSaved')}</Alert>}
+      {openingPlan && openingPlan.moved > 0 ? (
+        <Alert tone="info">{t('editor.resizeOpenings.moved', { count: openingPlan.moved })}</Alert>
+      ) : (
+        saved &&
+        movedOpenings > 0 && <Alert tone="info">{t('editor.resizeOpenings.moved', { count: movedOpenings })}</Alert>
+      )}
+      {saved && draftCancelled && <Alert tone="warning">{t('editor.draftOpeningCancelled')}</Alert>}
       <Button
         block
         size="sm"
@@ -603,7 +655,8 @@ export function DimensionsTab() {
           (areaDraft && (!parsedArea || raisedIssues.length > 0)) ||
             (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
             (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
-            combinedCeilingIssues.length > 0,
+            combinedCeilingIssues.length > 0 ||
+            (openingPlan && (openingPlan.tooWide > 0 || openingPlan.overlapping > 0)),
         )}
         onClick={() => void save()}
       >

@@ -19,6 +19,7 @@ export * from './openings';
 export * from './openingProducts';
 export * from './structureOpenings';
 export * from './curtainRails';
+export * from './wallSpans';
 export * from './elevation';
 
 export * from './anchors';

@@ -17,6 +17,7 @@ import {
 } from './structures';
 import { type ProductDims, validateScene } from './validation';
 import { clampMoveToPolygon } from './walkthrough';
+import { resizeRectangleKeepingVertices } from './wallSpans';
 
 // x: 0..4, z: 0..3. Wall 0 runs along z = 0 (+x), wall 1 along x = 4, wall 2 along z = 3, wall 3 along x = 0.
 const room: RoomDocument = {
@@ -252,6 +253,20 @@ describe('reanchorStructures', () => {
     )!;
     const [moved] = reanchorStructures([wall], room.floorPolygon, rectangularRoomPolygon(3, 3));
     expect(wallAttachmentOf(moved!, rectangularRoomPolygon(3, 3))?.offset).toBeCloseTo(2.95, 9);
+  });
+
+  it('keeps an interior wall on wall 2 after a vertex-preserving resize when vertex 0 is not the min corner (P3-2f5)', () => {
+    // CCW, vertex 0 at (4, 3): wall 2 runs (0, 0) -> (4, 0). A rebuild from the min corner would renumber it as wall 0.
+    const before: [number, number][] = [[4, 3], [0, 3], [0, 0], [4, 0]];
+    const after = resizeRectangleKeepingVertices(before, 5, 3.5);
+    expect(after).toEqual([[5, 3.5], [0, 3.5], [0, 0], [5, 0]]);
+    const wall = interiorWallFromAttachment(before, { wallIndex: 2, offset: 1.5 }, { length: 1, thickness: 0.1 }, 'w')!;
+    const [moved] = reanchorStructures([wall], before, after);
+    const back = wallAttachmentOf(moved!, after);
+    expect(back?.wallIndex).toBe(2);
+    expect(back?.offset).toBeCloseTo(1.5, 9);
+    expect(moved!.x).toBeCloseTo(wall.x, 9);
+    expect(moved!.z).toBeCloseTo(wall.z, 9);
   });
 
   it('keeps columns and free walls at the same place relative to the room corner', () => {

@@ -55,6 +55,8 @@ import {
   nearestRail,
   railForWindow,
   recessOf,
+  remapWallSpans,
+  type WallSpanRemap,
   structureOpeningsOf,
   placedItemRotationY,
   type PreviousAnchors,
@@ -415,8 +417,12 @@ export interface EditorState {
    */
   markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }) => void;
   setName: (name: string) => void;
-  /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
-  setRoom: (room: RoomDocument) => void;
+  /**
+   * Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. Only the rectangle resize
+   * passes `wallSpanRemap` (P3-2f §5.5 point 4): the open design's curtain rails then follow it and their curtains are
+   * re-hung; without it the rails are left alone.
+   */
+  setRoom: (room: RoomDocument, options?: { wallSpanRemap?: WallSpanRemap }) => void;
   /** Adds a not-yet-saved door/window to `room.openings` at a free spot on that wall, and marks it
    * the draft so it renders as draggable. Returns its id, or null if nothing fits on that wall. */
   addOpeningDraft: (
@@ -492,6 +498,33 @@ function hangCurtains(
     return { ...item, position: { x: hung.x, y: hung.y, z: hung.z } };
   });
   return changed ? { ...scene, items } : scene;
+}
+
+/**
+ * P3-2f §5.5 point 4: carries the curtain rails over a rectangle resize with the same rule as the openings, so a rail
+ * stays over its window, then re-hangs the curtains on them. A rail that no longer fits is clamped onto its wall; one
+ * longer than its wall is left for validation. Returns the same scene when no rail moves.
+ */
+function remapCurtainRails(
+  scene: SceneDocument,
+  room: RoomDocument,
+  remap: WallSpanRemap,
+  products: Record<string, EditorProduct>,
+): SceneDocument {
+  const rails = scene.curtainRails;
+  if (!rails?.length) return scene;
+  const walls = wallsOf(room.floorPolygon);
+  let changed = false;
+  const next = remapWallSpans(remap.from, remap.to, rails).map((rail, i) => {
+    const wall = walls[rail.wallIndex];
+    const fitted =
+      wall && rail.length <= wall.length + 1e-6 && (rail.offset < 0 || rail.offset + rail.length > wall.length)
+        ? { ...rail, offset: Math.max(0, Math.min(rail.offset, wall.length - rail.length)) }
+        : rail;
+    if (fitted !== rails[i]) changed = true;
+    return fitted;
+  });
+  return changed ? hangCurtains({ ...scene, curtainRails: next }, room, products) : scene;
 }
 
 /** The room with one opening, outer wall or interior wall (50-E), changed. */
@@ -2914,15 +2947,18 @@ const state: EditorState = {
       };
     }),
   setName: (name) => set({ name, dirty: true }),
-  setRoom: (room) =>
+  setRoom: (room, options) =>
     set((s) => {
       // Floor items follow the floor; spots and curtains follow the ceiling (task 43). CV2-12b: wall items (and
       // floor items against a wall) follow their wall first, because the ceiling height under a dropped area depends
-      // on where the item is. Order: re-attach -> pin -> floor relevel -> carry guests.
+      // on where the item is. Order: re-attach -> rails (rectangle resize only) -> pin -> floor relevel -> carry guests.
+      // The rail remap runs here, so `scene`, `past` and `future` all get it (P3-2f §5.5 point 4).
       const dims = s.room ? dimsOf(s.products) : null;
+      const remap = options?.wallSpanRemap;
       const relevel = (original: SceneDocument): SceneDocument => {
         const attached = s.room && dims ? reprojectWallItems(s.room, room, original, dims) : original;
-        const pinned = pinFixedItems(room, attached, s.products);
+        const railed = remap ? remapCurtainRails(attached, room, remap, s.products) : attached;
+        const pinned = pinFixedItems(room, railed, s.products);
         const next = {
           ...pinned,
           items: pinned.items.map((item) =>

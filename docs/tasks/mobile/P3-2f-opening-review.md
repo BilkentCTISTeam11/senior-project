@@ -387,7 +387,13 @@ All strings are TR / EN, in the app's informal TR voice. New keys go under `capt
      the same way as the other designs';
    - interior walls are re-anchored by the API (`reanchorStructures`, `rooms.service.ts:281-286`,
      `scene-engine/src/structures.ts:225-250`), which matches by wall index; vertex-preserving indices are what make
-     that match right.
+     that match right;
+   - wall items other than curtains (mirror, TV, shelf, and floor items against a wall) still keep their **relative**
+     place along the wall (`reprojectWallItems`, `scene-engine/src/wallReproject.ts:208-215`, CV2-12b), while openings
+     and rails now keep their place in the room. On a wall whose start corner moves, such an item can shift relative to
+     a door or window next to it; unchanged by 2f5;
+   - a resize can still be refused by the API with `STRUCTURE_INVALID` (a column or interior wall left outside the
+     room or over a door); DimensionsTab shows it as today (`editor.structures.blocksResize`), it is not pre-checked.
 7. **Tests:** the stored polygon is always CCW (`rooms.service.ts:571-573`), so a CW rectangle test is defensive only;
    the real cases are vertex 0 at each of the four corners (§8.4).
 
@@ -486,7 +492,10 @@ The same component serves the mobile room screen (WebView), so the fix covers bo
        PATCH round-trip, and the PATCH body carries all openings with ids and their `kind`;
      - no opening offset changes → the PATCH carries no `openings`;
      - a door moved back onto a shorter wall; a too wide door blocks the save; a moved-back door overlapping a window
-       blocks the save with the overlap message;
+       blocks the save with the overlap message; a resize the API refuses with `STRUCTURE_INVALID` still shows
+       `editor.structures.blocksResize` (existing behaviour, not pre-checked on the client);
+     - the unconfirmed draft opening is left out of the PATCH and carried over (remapped, kept if it fits, else
+       cancelled with `editor.draftOpeningCancelled`);
      - a CW input (defensive);
    - `remapWallSpans` (scene-engine) and `setRoom`: a curtain rail on the top wall moves with its window when the width
      grows; its curtain is re-hung; a rail on a fixed-start wall is unchanged; the design is marked dirty;

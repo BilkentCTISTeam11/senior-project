@@ -2974,6 +2974,14 @@
     "dimensionsHint": "Changing dimensions updates the room; doors and windows are kept, items left outside get a warning.",
     "applyDimensions": "Save dimensions",
     "dimensionsSaved": "Room dimensions updated.",
+    "resizeOpenings": {
+      "moved_one": "{{count}} opening was moved to fit the new wall.",
+      "moved_other": "{{count}} openings were moved to fit the new wall.",
+      "tooWide_one": "At the new size {{count}} opening doesn't fit its wall. Make it narrower first.",
+      "tooWide_other": "At the new size {{count}} openings don't fit their walls. Make them narrower first.",
+      "overlap_one": "At the new size {{count}} opening overlaps another opening. Move or narrow one first.",
+      "overlap_other": "At the new size {{count}} openings overlap another opening. Move or narrow one first."
+    },
     "wallLengthN": "Wall {{n}} (cm)",
     "polygonNote": "Free-form room: adjust each wall length separately.",
     "roomNameLabel": "Room name",

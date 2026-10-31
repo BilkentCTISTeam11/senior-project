@@ -2974,6 +2974,14 @@
     "dimensionsHint": "Ölçüleri değiştirmek odayı günceller; kapı ve pencereler korunur, dışarıda kalan eşyalar uyarı alır.",
     "applyDimensions": "Ölçüleri kaydet",
     "dimensionsSaved": "Oda ölçüleri güncellendi.",
+    "resizeOpenings": {
+      "moved_one": "{{count}} açıklık yeni duvara sığsın diye kaydırıldı.",
+      "moved_other": "{{count}} açıklık yeni duvara sığsın diye kaydırıldı.",
+      "tooWide_one": "Yeni ölçüde {{count}} açıklık duvara sığmıyor. Önce onu daralt.",
+      "tooWide_other": "Yeni ölçüde {{count}} açıklık duvara sığmıyor. Önce onları daralt.",
+      "overlap_one": "Yeni ölçüde {{count}} açıklık başka bir açıklıkla çakışıyor. Önce birini taşı ya da daralt.",
+      "overlap_other": "Yeni ölçüde {{count}} açıklık başka bir açıklıkla çakışıyor. Önce birini taşı ya da daralt."
+    },
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
