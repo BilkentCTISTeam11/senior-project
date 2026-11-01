@@ -29,6 +29,8 @@ export interface PlanSlot {
   count: number;
   priority: number;
   mustHave: boolean;
+  /** AI-07 E10e-b: the user named or asked for it (merged by OR; pinned slots are named). Implies `mustHave`. */
+  named: boolean;
   /** A user-pinned product: never asked, never downgraded. */
   pinnedProductId?: string;
   /** AI-07 E6d: the user's colour wish of a SURFACE slot (closed vocabulary, at most two; absent when none). */
@@ -98,9 +100,12 @@ export function planSlots(input: PlanInput): SlotPlan {
       target = (wanted && allowed.includes(wanted) ? wanted : allowed[0]) as 'FLOOR' | 'WALL' | 'CEILING';
       accent = target === 'WALL' && s.surfaceTarget === 'ACCENT_WALL';
     }
+    // AI-07 E10e-b (spec 4.6.2.1): named ⇒ mustHave in code, whatever the model wrote; a brief without the field reads false.
+    // Review F2 (Q8): objects only; a surface slot marked named stays as the model wrote mustHave.
+    const named = !surface && (s as { named?: unknown }).named === true;
     const draft: Draft = {
       category: s.category, kind: surface ? 'SURFACE' : 'OBJECT', layer: layerOf(s.category, target), surfaceTarget: target,
-      count: surface ? 1 : s.count, priority: s.priority, mustHave: s.mustHave,
+      count: surface ? 1 : s.count, priority: s.priority, mustHave: s.mustHave || named, named,
       ...(accent ? { accentWallIndex: -1 } : {}),
       ...(surface && s.colours.length > 0 ? { wishColours: firstColours(s.colours) } : {}),
     };
@@ -110,6 +115,7 @@ export function planSlots(input: PlanInput): SlotPlan {
       existing.count = Math.min(8, existing.count + (surface ? 0 : draft.count));
       existing.priority = Math.max(existing.priority, draft.priority);
       existing.mustHave = existing.mustHave || draft.mustHave;
+      existing.named = existing.named || draft.named;
       if (draft.wishColours) existing.wishColours = firstColours([...(existing.wishColours ?? []), ...draft.wishColours]);
     } else {
       merged.set(key, draft);

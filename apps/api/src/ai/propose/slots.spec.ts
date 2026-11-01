@@ -7,7 +7,7 @@ import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { Brief } from './stages/brief';
 
 const room = new World().room;
-const slot = (category: string, over: Record<string, unknown> = {}) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, colours: [] as string[], ...over });
+const slot = (category: string, over: Record<string, unknown> = {}) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, named: false, colours: [] as string[], ...over });
 const brief = (slots: ReturnType<typeof slot>[], over: Partial<Brief> = {}): Brief => ({
   roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: [] }, lighting: 'DAYLIGHT', baseboard: true,
   budgetShare: { floor: 1, wall: 1, ceiling: 1, openings: 1, lighting: 1, furniture: 1, appliance: 1, textile: 1 }, summary: 's', unmet: [],
@@ -123,5 +123,26 @@ describe('normaliseShare', () => {
     const d = normaliseShare({});
     expect(Object.values(d).reduce((a, b) => a + b, 0)).toBeCloseTo(1);
     expect(normaliseShare({ floor: Number.NaN }).furniture).toBeGreaterThan(0);
+  });
+});
+
+describe('AI-07 E10e-b named slots', () => {
+  it('named merges by OR and implies mustHave in code, whatever the model wrote', () => {
+    const p = plan(brief([slot('koltuk', { named: false, priority: 2 }), slot('koltuk', { named: true, priority: 1 }), slot('sehpa', { named: true, mustHave: false })]));
+    expect(p.slots.map((s) => [s.category, s.count, s.named, s.mustHave])).toEqual([['koltuk', 2, true, true], ['sehpa', 1, true, true]]);
+  });
+  it('review F2: named is for objects only; a surface marked named is neither named nor forced must-have', () => {
+    const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR', named: true, mustHave: false }), slot('kanepe', { named: true })]));
+    expect(p.slots.map((s) => [s.category, s.named, s.mustHave])).toEqual([['parke', false, false], ['kanepe', true, true]]);
+  });
+  it('a cached brief without the field reads named: false; mustHave stays as written', () => {
+    const { named: _n, ...old } = slot('kanepe', { mustHave: true });
+    const p = plan(brief([old as ReturnType<typeof slot>, slot('hali')]));
+    expect(p.slots.map((s) => [s.category, s.named, s.mustHave])).toEqual([['kanepe', false, true], ['hali', false, false]]);
+  });
+  it('a pinned product slot is named and must-have', async () => {
+    const { pinnedPick } = await import('./pinned');
+    const pick = pinnedPick({ id: 'p-1', categorySlug: 'kanepe', candidate: {} as never }, 0);
+    expect(pick.slot).toMatchObject({ slotId: 'p1', named: true, mustHave: true });
   });
 });

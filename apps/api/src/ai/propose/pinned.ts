@@ -23,7 +23,7 @@ export function resolvePinned(results: readonly PinnedResult[], roomId: string, 
 /** A pinned product is its own one-candidate slot `p<i+1>`: never asked, never downgraded, counted against the band. */
 export function pinnedPick(p: PinnedProduct, index: number): Pick {
   const slot: PlanSlot = {
-    slotId: `p${index + 1}`, category: p.categorySlug, kind: 'OBJECT', layer: layerOf(p.categorySlug), count: 1, priority: 5, mustHave: true,
+    slotId: `p${index + 1}`, category: p.categorySlug, kind: 'OBJECT', layer: layerOf(p.categorySlug), count: 1, priority: 5, mustHave: true, named: true,
     pinnedProductId: p.id,
   };
   return { slot, candidates: [p.candidate], candidateIndex: 0, variantIndex: null, pinned: true };

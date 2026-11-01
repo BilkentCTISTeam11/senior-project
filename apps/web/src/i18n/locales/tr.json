@@ -3457,6 +3457,9 @@
       "downgrades": "Bütçe için {{count}} ürün daha ucuz bir seçenekle değiştirildi: {{names}}",
       "unlit": "{{count}} lamba ışık bütçesi nedeniyle sönük",
       "repairSkipped": "Yerleşim iyileştirmesi atlandı; bazı ürünler yerleşemedi.",
+      "warnings": {
+        "ROOM_OVER_CAPACITY": "Oda bu kadar eşya için küçük; yerleşim kalabalık görünebilir."
+      },
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {
         "proposed": "Önerilen: {{added}} · Bütçe: {{budget}}",

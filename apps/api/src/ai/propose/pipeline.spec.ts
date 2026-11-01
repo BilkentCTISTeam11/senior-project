@@ -13,11 +13,12 @@ import { resolvePinned, type PinnedProduct } from './pinned';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema } from './propose.types';
 import { serverZones } from './room-summary';
+import { roomCapacity } from './capacity';
 import { DEFAULT_OPTIONS, type Clock, type PipelineOptions } from './stage-runner';
 
 /** AI-07 E6d: every brief slot carries `colours`; a fixture slot without them gets `[]`. */
 const withColours = <T extends { slots: unknown }>(brief: T): T => ({
-  ...brief, slots: (brief.slots as Record<string, unknown>[]).map((slot) => ({ colours: [], ...slot })),
+  ...brief, slots: (brief.slots as Record<string, unknown>[]).map((slot) => ({ colours: [], named: false, ...slot })),
 });
 
 const briefOut = (over: Record<string, unknown> = {}) => withColours({
@@ -400,8 +401,8 @@ describe('AI-07 E5 roomType retry', () => {
 
   it('roomTypeRetrySlotFor: objects get the relaxed window, surfaces their strict one, both without roomType; null without a roomType', () => {
     const room = new World().room;
-    const object: PlanSlot = { slotId: 's1', category: 'yatak', kind: 'OBJECT', layer: 'FURNITURE', count: 1, priority: 3, mustHave: true };
-    const floor: PlanSlot = { slotId: 's2', category: 'parke', kind: 'SURFACE', layer: 'FLOOR', count: 1, priority: 3, mustHave: false, surfaceTarget: 'FLOOR' };
+    const object: PlanSlot = { slotId: 's1', category: 'yatak', kind: 'OBJECT', layer: 'FURNITURE', count: 1, priority: 3, mustHave: true, named: false };
+    const floor: PlanSlot = { slotId: 's2', category: 'parke', kind: 'SURFACE', layer: 'FLOOR', count: 1, priority: 3, mustHave: false, named: false, surfaceTarget: 'FLOOR' };
     const budget = { slotBudget: 10_000, unitBudget: 10_000 };
     const strict = candidateSlotFor(object, budget, room, 'STUDY');
     const retry = roomTypeRetrySlotFor(strict, budget, 1_000_000)!;
@@ -629,8 +630,8 @@ describe('AI-07 E6e unmet', () => {
 
 describe('candidateSlotFor and relaxedSlotFor', () => {
   const room = new World().room;
-  const object: PlanSlot = { slotId: 's1', category: 'kanepe', kind: 'OBJECT', layer: 'FURNITURE', count: 1, priority: 3, mustHave: true };
-  const floor: PlanSlot = { slotId: 's2', category: 'parke', kind: 'SURFACE', layer: 'FLOOR', count: 1, priority: 3, mustHave: false, surfaceTarget: 'FLOOR' };
+  const object: PlanSlot = { slotId: 's1', category: 'kanepe', kind: 'OBJECT', layer: 'FURNITURE', count: 1, priority: 3, mustHave: true, named: false };
+  const floor: PlanSlot = { slotId: 's2', category: 'parke', kind: 'SURFACE', layer: 'FLOOR', count: 1, priority: 3, mustHave: false, named: false, surfaceTarget: 'FLOOR' };
 
   it('object window is 0.3x to 1.25x the unit budget; a surface has no floor', () => {
     expect(candidateSlotFor(object, { slotBudget: 40_000, unitBudget: 40_000 }, room, 'LIVING')).toEqual({
@@ -656,7 +657,7 @@ describe('candidateSlotFor and relaxedSlotFor', () => {
 
 describe('AI-06 S1 slots[].target', () => {
   it('is filled for floor, default wall, accent wall, ceiling, door and window slots, and absent for object slots', async () => {
-    const slot = (category: string, surfaceTarget: string) => ({ category, surfaceTarget, count: 1, priority: 5, mustHave: true });
+    const slot = (category: string, surfaceTarget: string) => ({ category, surfaceTarget, count: 1, priority: 5, mustHave: true, named: false });
     const brief = briefOut({
       budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.05, openings: 0.1, lighting: 0, furniture: 0.6, appliance: 0, textile: 0.05 },
       slots: [slot('parke', 'FLOOR'), slot('boya', 'NONE'), slot('boya', 'ACCENT_WALL'), slot('boya', 'CEILING'), slot('kapi', 'NONE'), slot('pencere', 'NONE'), slot('kanepe', 'NONE')],
@@ -842,7 +843,7 @@ describe('retry, failure and time policy', () => {
   it('AI-07 E8: an over-long brief is cut on the server, not retried; cut slots are TOO_MANY_SLOTS, the observer gets counts', async () => {
     const used = new Set(briefOut().slots.map((x) => x.category));
     const extra = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !['kapi', 'pencere', 'perde'].includes(c) && !used.has(c)).slice(0, 25)
-      .map((category) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, colours: [] }));
+      .map((category) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, named: false, colours: [] }));
     const long = () => {
       const b = briefOut({ style: ['modern', 'klasik', 'minimalist', 'modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri', 'krem', 'gri', 'mavi'] } });
       return { ...b, slots: [...b.slots, ...extra] };
@@ -1434,7 +1435,7 @@ class AiErrorTruncated extends AiError { constructor() { super('AI_MAX_TOKENS');
 
 describe('AI-07 E9e: density cap and ROOM_FULL', () => {
   const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
-  const slot = (category: string, priority: number, mustHave: boolean, count = 1) => ({ category, surfaceTarget: 'NONE', count, priority, mustHave });
+  const slot = (category: string, priority: number, mustHave: boolean, count = 1) => ({ category, surfaceTarget: 'NONE', count, priority, mustHave, named: false });
   const sizeOf = (r: Rig, category: string, dims: [number, number, number]) => { for (const p of r.world.products.filter((x) => x.category === category)) p.dims = dims; };
   const a5Categories = (r: Rig) => r.ai.calls.filter((c) => c.feature === 'relations')
     .flatMap((c) => (JSON.parse((c.request.messages[0]!.content[0] as { text: string }).text) as { items: { category: string }[] }).items.map((i) => i.category));
@@ -1597,7 +1598,7 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
 
 describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () => {
   const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
-  const slot = (category: string, priority: number, mustHave: boolean) => ({ category, surfaceTarget: 'NONE', count: 1, priority, mustHave });
+  const slot = (category: string, priority: number, mustHave: boolean) => ({ category, surfaceTarget: 'NONE', count: 1, priority, mustHave, named: false });
   const add = (r: Rig, n: number, name: string, category: string, price: number, dims: [number, number, number]): WorldProduct => {
     const p: WorldProduct = {
       id: uuid(n), name, category, kind: 'OBJECT', price, dims, anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2,
@@ -1997,3 +1998,64 @@ describe('AI-07 E10e-c compact-first A3 (tight FULL_ROOM only)', () => {
     expect(firstLimit('sandalye')).toBe(20);
   });
 });
+
+describe('AI-07 E10e-b ROOM_OVER_CAPACITY warning and the capacity guide', () => {
+  const N = () => roomCapacity(new World().room, emptyScene(uuid(1)), new Map()).floorItems;
+  /** kanepe (named) + `count` sehpa + `tv` tv units; rugs and parquet never count. */
+  const withSehpa = (count: number, mustHave: boolean, named = false, tv = 0) => briefOut({
+    slots: [
+      { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true, named: true },
+      { category: 'sehpa', surfaceTarget: 'NONE', count, priority: 3, mustHave, named },
+      ...(tv ? [{ category: 'tv-unitesi', surfaceTarget: 'NONE', count: tv, priority: 4, mustHave: true }] : []),
+      { category: 'hali', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: true },
+      { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
+    ],
+  });
+  const run = async (b: Record<string, unknown>, over: Partial<PipelineInput> = {}) => {
+    const r = rig({ brief: () => b, selection: selectionResponder(), relations: relationsResponder });
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 30_000, max: 400_000 }, ...over }));
+    return { r, out, warned: out.warnings.some((w) => w.code === 'ROOM_OVER_CAPACITY') };
+  };
+
+  it('fires exactly when the requested (named or must-have) floor items exceed N; rugs and optional extras do not count', async () => {
+    expect(N()).toBe(9); // the living room: 22.5 m2 usable / 2.5
+    expect((await run(withSehpa(8, true))).warned).toBe(false); // 1 + 8 = 9: not above N
+    const over = await run(withSehpa(8, true, false, 1)); // 1 + 8 + 1 = 10 > 9
+    expect(over.warned).toBe(true);
+    expect(over.out.warnings.find((w) => w.code === 'ROOM_OVER_CAPACITY')!.itemIds).toEqual([]);
+    expect((await run(withSehpa(8, false, false, 1))).warned).toBe(false); // 8 optional sehpa never count: 1 + 1
+    expect((await run(withSehpa(8, false, true, 1))).warned).toBe(true); // named counts (named ⇒ mustHave)
+  });
+
+  it('removes nothing: every planned instance is a request or a solver result, none is a pre-solve ROOM_FULL', async () => {
+    const { out } = await run(withSehpa(8, true, false, 1));
+    expect(out.warnings.some((w) => w.code === 'ROOM_OVER_CAPACITY')).toBe(true);
+    const sehpa = out.slots.find((s) => s.category === 'sehpa')!;
+    expect(sehpa.itemIds.length + out.unplaced.filter((u) => u.category === 'sehpa' && u.itemId !== null).length).toBe(8);
+    expect(out.unplaced.filter((u) => u.reason === 'ROOM_FULL')).toEqual([]);
+  });
+
+  it('never fires in PICK_ONLY, whose block 1 has no capacity guide (review F5); FULL_ROOM block 1 carries it', async () => {
+    const pick = await run(withSehpa(8, true, false, 1), { mode: 'PICK_ONLY' });
+    expect(pick.warned).toBe(false);
+    const block1Of = (r: Rig) => JSON.parse((r.ai.calls.find((c) => c.feature === 'brief')!.request.messages[0]!.content[0] as { text: string }).text) as { capacity?: { floorItems: number } };
+    expect(block1Of(pick.r).capacity).toBeUndefined();
+    const full = await run(withSehpa(1, true));
+    expect(block1Of(full.r).capacity).toEqual({ band: '18-26', usableFloorM2: 22.5, floorItems: 9 });
+  });
+
+  it('review F7: a pinned floor product counts toward the warning; PLACE_ONLY never warns', async () => {
+    const world = new World();
+    const tv = world.product('tv-unitesi');
+    const pinned = [{ id: tv.id, categorySlug: 'tv-unitesi', candidate: toCandidate(tv) }];
+    // 1 kanepe + 8 sehpa = 9 = N: no warning; with one pinned tv unit (its category leaves the brief plan) it is 10 > 9.
+    const plain = await run(withSehpa(8, true));
+    expect(plain.warned).toBe(false);
+    const withPin = await run(withSehpa(8, true), { pinned });
+    expect(withPin.warned).toBe(true);
+    const placeOnly = await run(withSehpa(8, true, false, 1), { mode: 'PLACE_ONLY', pinned });
+    expect(placeOnly.warned).toBe(false);
+    expect(placeOnly.r.ai.calls.some((c) => c.feature === 'brief')).toBe(false);
+  });
+});
+

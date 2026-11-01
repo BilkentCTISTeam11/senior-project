@@ -123,3 +123,18 @@ export function roomCapacity(
   const usableFloorM2 = Math.max(0, Math.round((floorArea(room) - fixed) * 2) / 2);
   return { band: bandOf(usableFloorM2), usableFloorM2, floorItems: floorItemsFor(usableFloorM2, rule) };
 }
+
+/**
+ * AI-07 E10e-b (spec 4.6.2.4): requested floor-object instances of a plan: slots that are named or must-have (named ⇒ mustHave,
+ * so must-have covers both), OBJECT slots that are no opening, plus one per pinned floor product.
+ */
+export function requestedFloorItems(
+  slots: readonly { category: string; kind: 'OBJECT' | 'SURFACE'; openingId?: string; count: number; mustHave: boolean; named?: boolean }[],
+  pinnedCategories: readonly string[],
+): number {
+  return slots.filter((s) => s.kind === 'OBJECT' && s.openingId === undefined && (s.mustHave || s.named === true) && isFloorObjectCategory(s.category))
+    .reduce((n, s) => n + s.count, 0) + pinnedCategories.filter(isFloorObjectCategory).length;
+}
+
+/** AI-07 E10e-b: the proposal warning code when the requested floor items exceed the room's capacity (FULL_ROOM only). */
+export const ROOM_OVER_CAPACITY = 'ROOM_OVER_CAPACITY';

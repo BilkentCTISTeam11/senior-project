@@ -344,6 +344,25 @@ describe('review', () => {
     expect(en.editor.ai.unplaced.ROOM_FULL).toBe('Room is full: not enough free floor left for this item');
   });
 
+  it('AI-07 E10e-b: ROOM_OVER_CAPACITY shows one neutral line in both locales; an unknown warning code is ignored', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { warnings: { code: string; itemIds: string[] }[] }).warnings = [
+        { code: 'ROOM_OVER_CAPACITY', itemIds: [] }, { code: 'SOME_FUTURE_CODE', itemIds: [] },
+      ];
+    });
+    expect(q('[data-testid="ai-over-capacity"]')!.textContent).toBe('editor.ai.warnings.ROOM_OVER_CAPACITY');
+    expect(text()).not.toContain('SOME_FUTURE_CODE');
+    expect(tr.editor.ai.warnings.ROOM_OVER_CAPACITY).toBe('Oda bu kadar eşya için küçük; yerleşim kalabalık görünebilir.');
+    expect(en.editor.ai.warnings.ROOM_OVER_CAPACITY).toBe('This room is small for this many items; the layout may feel crowded.');
+  });
+
+  it('AI-07 E10e-b: without the warning no capacity line renders', async () => {
+    render();
+    await toReview();
+    expect(q('[data-testid="ai-over-capacity"]')).toBeNull();
+  });
+
   it('AI-07 E9g: a BED_HAS_HEADBOARD instance shows its own reason; both locales carry the text', async () => {
     render();
     await toReview((p) => {

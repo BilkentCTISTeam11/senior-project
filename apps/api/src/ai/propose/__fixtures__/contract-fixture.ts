@@ -26,7 +26,7 @@ const BASE_VERSION = 3;
 const PRICE_BAND = { min: 0, max: 190_000 };
 const BRIEF = 'Sade ve sıcak bir oturma odası';
 
-const slot = (category: string, surfaceTarget: string, priority: number, mustHave = true, colours: string[] = []) => ({ category, surfaceTarget, count: 1, priority, mustHave, colours });
+const slot = (category: string, surfaceTarget: string, priority: number, mustHave = true, colours: string[] = []) => ({ category, surfaceTarget, count: 1, priority, mustHave, named: false, colours });
 
 /**
  * Every layer the review shows: floor, default and accent wall, ceiling, window, door, furniture, lighting, textile; the berjer has no

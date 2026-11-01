@@ -80,7 +80,7 @@ describe('brief schema', () => {
   const ok = {
     roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'DIM', baseboard: true,
     budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.1, openings: 0.1, lighting: 0.1, furniture: 0.3, appliance: 0.1, textile: 0.1 },
-    slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true, colours: [] as string[] }], summary: 'x', unmet: [] as string[],
+    slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true, named: true, colours: [] as string[] }], summary: 'x', unmet: [] as string[],
   };
   const { zod } = briefStage(styles);
   it('accepts the fixture and rejects unknown keys, categories, styles, counts, shares and lengths', () => {
@@ -116,11 +116,17 @@ describe('brief schema', () => {
     expect(trimBrief(long).brief.slots).toHaveLength(26); // slots are capped by planSlots (TOO_MANY_SLOTS), not here
   });
   it('AI-07 E6d: slot colours are required, closed-vocabulary and unbounded in zod (review M4: the server keeps two)', () => {
-    const wall = { category: 'boya', surfaceTarget: 'WALL', count: 1, priority: 4, mustHave: false };
+    const wall = { category: 'boya', surfaceTarget: 'WALL', count: 1, priority: 4, mustHave: false, named: false };
     expect(zod.safeParse({ ...ok, slots: [{ ...wall, colours: ['yeşil'] }] }).success).toBe(true);
     expect(zod.safeParse({ ...ok, slots: [{ ...wall, colours: ['pastel yeşil'] }] }).success).toBe(false);
     expect(zod.safeParse({ ...ok, slots: [{ ...wall, colours: ['yeşil', 'krem', 'gri'] }] }).success).toBe(true);
     expect(zod.safeParse({ ...ok, slots: [wall] }).success).toBe(false);
+  });
+  it('AI-07 E10e-b: named is a required boolean on every slot (no optional property added)', () => {
+    const { named: _n, ...noNamed } = ok.slots[0]!;
+    expect(zod.safeParse({ ...ok, slots: [noNamed] }).success).toBe(false);
+    expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], named: 'yes' }] }).success).toBe(false);
+    expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], named: false }] }).success).toBe(true);
   });
   it('AI-07 E6e: unmet is required, accepts [] and six entries, and rejects an entry over 60 characters', () => {
     expect(zod.safeParse({ ...ok, unmet: [] }).success).toBe(true);
@@ -412,3 +418,28 @@ describe('relations: small sets and unusable codes (AI-07 E10c)', () => {
   });
 });
 
+describe('AI-07 E10e-b brief prompt, EXAMPLE and block 1 capacity', () => {
+  const RULE = '- "named" is true for every object category the user explicitly asks to add (not one they already have in "existing" or "pinned", and not one they reject); a named item is always planned and is mustHave: true. Items you add on your own have named: false. "capacity.floorItems" is about how many floor-standing items the room holds comfortably; when the named and pinned items already reach it, add no floor-standing extras of your own.';
+  it('the prefix carries the one new rule exactly once, and stays byte-stable', () => {
+    const prefix = briefPrefix();
+    expect(prefix.split(RULE)).toHaveLength(2);
+    expect(briefPrefix()).toBe(prefix);
+    expect(prefix).not.toMatch(/a ?= ?2\.0|2\.5 m/); // the capacity number never enters the prefix; it is per room in block 1
+  });
+  it('the EXAMPLE in the prefix validates against the brief schema, with named per slot (kanepe true, the others false)', () => {
+    const example = JSON.parse(briefPrefix().split('EXAMPLE OUTPUT:\n')[1]!) as Brief;
+    expect(briefStage([]).zod.safeParse(example).success).toBe(true);
+    expect(example.slots.map((s) => [s.category, s.named, s.mustHave])).toEqual([['kanepe', true, true], ['hali', false, false], ['parke', false, false]]);
+  });
+  it('block 1 carries the server capacity; no brief text enters block 1; without it block 1 is unchanged', () => {
+    const base = { mode: 'FULL_ROOM', priceBand: { min: 1, max: 2 }, maxNewItems: 5, room: {}, existing: [], brief: 'küçük oda, kanepe istiyorum', pinned: [] };
+    const msg = briefMessage({ ...base, capacity: { band: '8-12', usableFloorM2: 10.5, floorItems: 4 } });
+    const [a, b] = msg[0]!.content as unknown as { text: string }[];
+    const block1 = JSON.parse(a!.text) as Record<string, unknown>;
+    expect(block1.capacity).toEqual({ band: '8-12', usableFloorM2: 10.5, floorItems: 4 });
+    expect(a!.text).not.toContain('kanepe istiyorum');
+    expect(b!.text).toContain('kanepe istiyorum');
+    const plain = briefMessage(base);
+    expect((plain[0]!.content as unknown as { text: string }[])[0]!.text).not.toContain('capacity');
+  });
+});

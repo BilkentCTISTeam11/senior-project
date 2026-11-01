@@ -7,7 +7,7 @@ import type { CellResult } from '../../../test/live/eval/cell-types';
 
 /** AI-07 E6d: every brief slot carries `colours`; a fixture slot without them gets `[]`. */
 const withColours = <T extends { slots: unknown }>(brief: T): T => ({
-  ...brief, slots: (brief.slots as Record<string, unknown>[]).map((slot) => ({ colours: [], ...slot })),
+  ...brief, slots: (brief.slots as Record<string, unknown>[]).map((slot) => ({ colours: [], named: false, ...slot })),
 });
 
 /** A brief the scripted model "wrote" for the living-room World. */

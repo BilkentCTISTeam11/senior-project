@@ -3459,6 +3459,9 @@
       "downgrades": "{{count}} products were swapped for cheaper options to fit the budget: {{names}}",
       "unlit": "{{count}} lamps are dim because of the lighting budget",
       "repairSkipped": "Layout improvement was skipped; some products could not be placed.",
+      "warnings": {
+        "ROOM_OVER_CAPACITY": "This room is small for this many items; the layout may feel crowded."
+      },
       "quotaItems": "Your plan allows at most {{limit}} items in this design; remove {{n}} items.",
       "totals": {
         "proposed": "Proposed: {{added}} · Budget: {{budget}}",

@@ -367,6 +367,8 @@ function ReviewBody() {
   const progress = bandMax > 0 ? Math.min(100, Math.max(0, (added / bandMax) * 100)) : 0;
   const hasUnpriced = proposal.slots.some((s) => s.status !== 'UNPLACED' && s.productId && s.unitPrice === null);
   const repairSkipped = proposal.warnings.some((w) => w.code === 'REPAIR_SKIPPED') && proposal.unplaced.length > 0;
+  // AI-07 E10e-b (decision 5b): the room is small for the requested items; neutral, decided before the solve. Unknown codes stay silent.
+  const overCapacity = proposal.warnings.some((w) => w.code === 'ROOM_OVER_CAPACITY');
   // AI-07 E6e: server-sanitised display text, rendered as plain React text nodes only; the client clamps again.
   // AI-07 E6f: an unplaced NO_FIT opening row with a nearest-size suggestion shows the suggestion instead of the plain line.
   const resizeBySlot = new Map((proposal.openingResizes ?? []).map((r) => [r.slotId, r]));
@@ -469,6 +471,7 @@ function ReviewBody() {
         </section>
       )}
       {repairSkipped && <p className="text-xs text-ink-500">{t('editor.ai.repairSkipped')}</p>}
+      {overCapacity && <p className="text-xs text-ink-500" role="note" data-testid="ai-over-capacity">{t('editor.ai.warnings.ROOM_OVER_CAPACITY')}</p>}
 
       {blocks.slice(0, 2).map((issue, index) => (
         <Alert key={`b${index}`} tone="danger">

@@ -15,7 +15,7 @@ import {
 } from './budget';
 import { codeRelations, isCodePlaced, type CodeRelation } from './code-placed';
 import { compactFirst, compactPlan, type CompactPlan } from './compact';
-import { roomCapacity } from './capacity';
+import { requestedFloorItems, ROOM_OVER_CAPACITY, roomCapacity } from './capacity';
 import { composeFinishes } from './compose';
 import { densityCapFor, densityDrops } from './density';
 import { rankOpeningProducts } from './opening-resize';
@@ -344,6 +344,10 @@ export class ProposalPipeline {
 
     const baseCatalog = await this.ports.catalog.catalogForProductIds(working.items.map((i) => i.productId));
     const existing = existingAliases(working, new Set<string>());
+    // AI-07 E10e-b/c (spec 4.6.2, R2-5): one capacity number (frozen `CAPACITY_RULE`) for the brief guide, the warning and the
+    // tight-room trigger. Room-only: the existing furniture is subtracted, the brief never enters it.
+    // Review F4: PLACE_ONLY has no brief, no warning and no tight trigger, so no capacity.
+    const capacity = mode === 'PLACE_ONLY' ? null : roomCapacity(room, working, baseCatalog.dims);
 
     // ── A1 brief ──────────────────────────────────────────────────────────────────────────────────────────────────
     let brief: Brief | null = null;
@@ -356,6 +360,8 @@ export class ProposalPipeline {
         systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
+          // Review F5 (orchestrator): the guide is a layout signal; PICK_ONLY places nothing, so its block 1 has no capacity.
+          ...(mode === 'FULL_ROOM' && capacity ? { capacity: { band: capacity.band, usableFloorM2: capacity.usableFloorM2, floorItems: capacity.floorItems } } : {}),
           existing: existing.map((e) => existingItemRow(e, baseCatalog.dims)),
           pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: promptText(p.candidate.name, 120), priceTry: p.candidate.price })),
           catalogueStyles: stage.extraStyles.map((t) => promptText(t, 40)).filter(Boolean),
@@ -383,9 +389,11 @@ export class ProposalPipeline {
     const budgets = unitBudgets(plan.slots, plan.share, available);
     // AI-07 E10e-c (spec 4.6.3): compact-first A3 for the floor-object slots of a tight FULL_ROOM proposal; otherwise today's A3.
     // `compactSelection: false` (the eval's "off" arm) decides the same plan but applies nothing.
-    const compact: CompactPlan | null = mode === 'FULL_ROOM'
-      ? compactPlan(plan.slots, input.pinned.map((p) => p.categorySlug), roomCapacity(room, working, baseCatalog.dims))
+    const compact: CompactPlan | null = mode === 'FULL_ROOM' && capacity
+      ? compactPlan(plan.slots, input.pinned.map((p) => p.categorySlug), capacity)
       : null;
+    // AI-07 E10e-b (spec 4.6.2.4, decision 5b): an honest warning, FULL_ROOM only; nothing is removed for it.
+    const overCapacity = mode === 'FULL_ROOM' && !!capacity && requestedFloorItems(plan.slots, input.pinned.map((p) => p.categorySlug)) > capacity.floorItems;
     const applied = compact !== null && this.options.compactSelection !== false;
     const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set());
     if (compact && this.ports.observe?.compact) {
@@ -529,7 +537,7 @@ export class ProposalPipeline {
 
     return this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
-      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes,
+      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity,
     });
   }
 
@@ -1083,6 +1091,7 @@ export class ProposalPipeline {
     evaluated: { validation: ValidationResult; cost: CostSummary };
     addedTotal: number;
     openingResizes: OpeningResize[];
+    overCapacity: boolean;
   }): ProposalCore {
     const { input, brief } = s;
     const mode = input.mode;
@@ -1122,6 +1131,7 @@ export class ProposalPipeline {
     }
     const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
     if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
+    if (s.overCapacity) warnings.push({ code: ROOM_OVER_CAPACITY, itemIds: [] });
     // AI-07 E6b diagnostics: request ids whose relation the tolerant parser discarded or trimmed (capped; not a metric source).
     if (s.relationLog.dropped.length > 0) warnings.push({ code: 'RELATION_DROPPED', itemIds: s.relationLog.dropped.slice(0, 20) });
     if (s.relationLog.trimmed.length > 0) warnings.push({ code: 'RELATION_TRIMMED', itemIds: s.relationLog.trimmed.slice(0, 20) });

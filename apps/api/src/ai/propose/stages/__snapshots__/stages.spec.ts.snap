@@ -294,6 +294,9 @@ exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 0 opt
           "mustHave": {
             "type": "boolean",
           },
+          "named": {
+            "type": "boolean",
+          },
           "priority": {
             "enum": [
               1,
@@ -321,6 +324,7 @@ exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 0 opt
           "count",
           "priority",
           "mustHave",
+          "named",
           "colours",
         ],
         "type": "object",

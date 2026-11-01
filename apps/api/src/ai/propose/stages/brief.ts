@@ -13,6 +13,12 @@ export const BriefSlotSchema = z.object({
   priority: z.literal([1, 2, 3, 4, 5]),
   mustHave: z.boolean(),
   /**
+   * AI-07 E10e-b (spec 4.6.2.1, Q13): the user explicitly named or asked for this object category. Required (no optional property
+   * is added: the brief schema stays at 0 optional and 0 union parameters). `planSlots` enforces named ⇒ mustHave; a cached brief
+   * from before E10e-b has no field and reads as false there (its cache key changed with the prefix anyway).
+   */
+  named: z.boolean(),
+  /**
    * AI-07 E6d: the user's colour wish for a surface slot ([] otherwise). No `.max()` (review M4): `maxItems` is stripped for the
    * provider, so a bound here would turn a third colour into a whole-brief failure; `planSlots` keeps the first two.
    */
@@ -102,9 +108,9 @@ const EXAMPLE = JSON.stringify({
   roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.08, ceiling: 0.02, openings: 0.05, lighting: 0.1, furniture: 0.5, appliance: 0, textile: 0.15 },
   slots: [
-    { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true, colours: [] },
-    { category: 'hali', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, colours: [] },
-    { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 4, mustHave: false, colours: [] },
+    { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true, named: true, colours: [] },
+    { category: 'hali', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, named: false, colours: [] },
+    { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 4, mustHave: false, named: false, colours: [] },
   ],
   summary: 'Açık tonlarda, sakin ve modern bir salon.',
   unmet: [],
@@ -121,6 +127,7 @@ export function briefPrefix(): string {
     'Rules:',
     '- Choose categories only from the CATEGORIES list, and only categories that make sense for the room and the brief. Never plan a category the user already has in the room ("existing") or has pinned ("pinned").',
     '- "count" is the number of identical items (1 to 8). "priority" is 1 to 5, 5 = essential. "mustHave" marks what the room cannot do without.',
+    '- "named" is true for every object category the user explicitly asks to add (not one they already have in "existing" or "pinned", and not one they reject); a named item is always planned and is mustHave: true. Items you add on your own have named: false. "capacity.floorItems" is about how many floor-standing items the room holds comfortably; when the named and pinned items already reach it, add no floor-standing extras of your own.',
     '- Use surfaceTarget "NONE" for everything that is not a surface (floor, wall, ceiling finish). Surface categories are marked "surface:" with the targets they can serve; ACCENT_WALL paints or papers one wall.',
     '- Door and window categories (kapi, pencere) are planned once; the server expands them to the room\'s openings.',
     '- Keep "slots" to what the price band can fund; fewer, better choices beat a long list. Never exceed maxNewItems object items in total.',
@@ -153,12 +160,18 @@ export interface BriefMessageInput {
   brief: string;
   /** Catalogue style tags beyond the curated list (enum members), already sanitised. */
   catalogueStyles?: readonly string[];
+  /** AI-07 E10e-b (spec 4.6.2.2): the room's capacity guide (`roomCapacity`, frozen `CAPACITY_RULE`); server values only. */
+  capacity?: { band: string; usableFloorM2: number; floorItems: number };
 }
 
 /** Block 1 holds only server values; the user's brief, vendor product names (pinned) and catalogue style tags are untrusted block 2. */
 export function briefMessage(input: BriefMessageInput) {
   return twoBlockMessage(
-    { task: 'plan', mode: input.mode, priceBandTry: input.priceBand, maxNewItems: input.maxNewItems, room: input.room, existing: input.existing },
+    {
+      task: 'plan', mode: input.mode, priceBandTry: input.priceBand, maxNewItems: input.maxNewItems, room: input.room,
+      ...(input.capacity ? { capacity: { band: input.capacity.band, usableFloorM2: input.capacity.usableFloorM2, floorItems: input.capacity.floorItems } } : {}),
+      existing: input.existing,
+    },
     { brief: input.brief, pinned: input.pinned, catalogueStyles: input.catalogueStyles ?? [] },
   );
 }
