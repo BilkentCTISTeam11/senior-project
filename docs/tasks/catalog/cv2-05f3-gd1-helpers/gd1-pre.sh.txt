@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# CV2-05f3 G-D1 steps 3.1-3.4 (docs/tasks/catalog/CV2-05f3-gd1-deploy-plan.md): read-only live facts, the pre-deploy dump,
+# a restore into the scratch database and the no-migration `migrate deploy` rehearsal against that scratch copy only.
+# It never deploys, never writes the live database, R2 or a running container. Run in the owner's pane:
+#   nohup bash ~/cv2-05f3-gd1-scripts/gd1-pre.sh > ~/cv2-05f3-gd1-pre.log 2>&1 &
+# Verdict: the last line is `G-D1 GO/NO-GO: GO. ...` or `G-D1 GO/NO-GO: NO-GO ...`. Cleanup (drop of the scratch copy this run created,
+# checkout back to its start HEAD) runs on every exit and is part of the verdict. Rev 3 after the security review.
+# Abort: `kill -TERM -- -<PID>` (the whole process group; under nohup only TERM is trapped, and a kill of the parent alone waits for the
+# running docker child). The trap then runs the cleanup and prints NO-GO (interrupted).
+set -uo pipefail
+set -o noclobber
+
+readonly TARGET=8323225227c2
+readonly LIVE=3aee643d859f
+readonly SCRATCH=keyif_restore_rehearsal
+readonly MIGRATIONS=46
+
+cd /srv/renoda/app || { echo "G-D1 GO/NO-GO: NO-GO (no deployment checkout)"; exit 1; }
+c() { docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production "$@"; }
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+BK=$HOME/backups; mkdir -p "$BK"; chmod 700 "$BK"
+UTC=$(stamp); EV="$HOME/cv2-05f3-gd1-$UTC"; mkdir -m 700 "$EV" || { echo "G-D1 GO/NO-GO: NO-GO (evidence dir exists)"; exit 1; }
+echo "evidence $EV"
+
+precheck() {
+  local ref="${PRECHECK_REF:-origin/main}" file out
+  file="$EV/precheck-$1-$(stamp)-$RANDOM.sql"
+  if ! git show "$ref:apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql" > "$file" \
+     || [[ ! -s "$file" ]] || ! grep -q 'surface_integrity preflight' "$file"; then
+    echo "precheck: the SQL is not readable from $ref" >&2; return 2
+  fi
+  out=$(c exec -T postgres psql -U keyif -d "$1" -v ON_ERROR_STOP=1 -At -f - < "$file") \
+    || { echo "precheck: the preflight refused" >&2; return 1; }
+  [[ "$out" == $'BEGIN\nDO\nDO\nROLLBACK' ]] || { echo "precheck: unexpected output '$out'" >&2; return 2; }
+  echo "precheck=ok"
+}
+q() { c exec -T postgres psql -U keyif -d "$1" -v ON_ERROR_STOP=1 -At -c "$2"; }
+FP='SELECT count(*) || chr(58) || coalesce(max(finished_at)::text, chr(32)) FROM _prisma_migrations'
+COUNTS="SELECT 'products=' || (SELECT count(*) FROM products) || ' products_live=' || (SELECT count(*) FROM products WHERE deleted_at IS NULL)
+ || ' batches=' || (SELECT count(*) FROM catalog_import_batches) || ' families=' || (SELECT count(*) FROM product_families)
+ || ' placement_rules=' || (SELECT count(*) FROM category_placement_rules)"
+
+HEAD0=$(git rev-parse --short=12 HEAD) || { echo "G-D1 GO/NO-GO: NO-GO (no HEAD)"; exit 1; }
+echo "checkout_head_start=$HEAD0" | tee "$EV/head0.txt"
+
+# cleanup: runs once, on every exit or signal; its result is part of the verdict
+CLEANED=0; CL=0
+cleanup() {
+  [[ $CLEANED == 1 ]] && return; CLEANED=1
+  [[ "$SCRATCH" == keyif_restore_rehearsal ]] || { echo "cleanup: unexpected scratch name"; CL=1; return; }
+  if [[ -e "$EV/scratch-created" ]]; then
+    q postgres "DROP DATABASE IF EXISTS keyif_restore_rehearsal WITH (FORCE)" || { echo "cleanup: drop failed"; CL=1; }
+    [[ "$(q postgres "SELECT count(*) FROM pg_database WHERE datname = 'keyif_restore_rehearsal'")" == 0 ]] && echo "scratch dropped" || { echo "cleanup: scratch still exists"; CL=1; }
+  fi
+  git checkout --quiet --detach "$HEAD0" || { echo "cleanup: checkout failed"; CL=1; }
+  [[ "$(git rev-parse --short=12 HEAD)" == "$HEAD0" ]] && echo "checkout_head_end=$HEAD0" || { echo "cleanup: checkout not restored"; CL=1; }
+}
+trap 'cleanup; echo "G-D1 GO/NO-GO: NO-GO (interrupted). Read $EV/pre.txt"; exit 130' INT TERM HUP
+trap cleanup EXIT
+
+(
+  set -e
+  echo "== 3.1 read-only facts $(stamp)"
+  [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "STOP: the checkout has local changes"; exit 1; }
+  git fetch --tags --prune origin
+  om=$(git rev-parse --short=12 origin/main); [[ "$om" == "$TARGET" ]] || { echo "STOP: origin/main is $om, not $TARGET"; exit 1; }
+  for s in api worker; do
+    id=$(c ps -q "$s"); [[ -n "$id" ]] || { echo "STOP: $s is not running"; exit 1; }
+    img=$(docker inspect -f '{{.Image}}' "$id")
+    rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")
+    echo "$s revision=$rev"; [[ "$rev" == "$LIVE" ]] || { echo "STOP: $s runs $rev, not $LIVE"; exit 1; }
+  done
+  wid=$(c ps -q web); [[ -n "$wid" ]] || { echo "STOP: web is not running"; exit 1; }
+  web=$(docker inspect -f '{{.Config.Image}}' "$wid"); echo "web image=$web"
+  [[ "$web" == "renoda/web:$LIVE" ]] || { echo "STOP: web runs $web"; exit 1; }
+  c ps --format '{{.Name}} {{.ID}} {{.Image}} {{.RunningFor}}' | tee "$EV/ps-before.txt"
+  docker inspect -f '{{.Image}}' "$(c ps -q postgres)" | tee "$EV/postgres-image-before.txt"
+  docker image ls renoda/api --format '{{.Tag}} {{.ID}} {{.CreatedSince}}' | tee "$EV/api-images-before.txt"
+  grep -q "^$LIVE " "$EV/api-images-before.txt" || { echo "STOP: no renoda/api:$LIVE image"; exit 1; }
+  precheck keyif | tee "$EV/precheck-live-before.txt"; grep -qx 'precheck=ok' "$EV/precheck-live-before.txt" || { echo "STOP: live precheck"; exit 1; }
+  lt=$(q keyif "SELECT count(*) FROM pg_stat_activity WHERE state <> 'idle' AND xact_start < now() - interval '30 seconds'")
+  [[ "$lt" == 0 ]] || { echo "STOP: $lt long transactions"; exit 1; }
+  um=$(q keyif 'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL')
+  [[ "$um" == 0 ]] || { echo "STOP: unfinished migration row"; exit 1; }
+  LIVE_FP=$(q keyif "$FP"); echo "$LIVE_FP" | tee "$EV/fp-before.txt"
+  [[ "${LIVE_FP%%:*}" == "$MIGRATIONS" ]] || { echo "STOP: live has ${LIVE_FP%%:*} migrations, not $MIGRATIONS"; exit 1; }
+  q keyif "$COUNTS" | tee "$EV/counts-before.txt"
+  DBSIZE=$(q keyif "SELECT pg_database_size('keyif')"); echo "db_size_bytes=$DBSIZE" | tee "$EV/db-size.txt"
+  for queue in asset-pipeline room-capture; do
+    n=$(c exec -T valkey valkey-cli LLEN "bull:$queue:active"); echo "active $queue=$n"
+    [[ "$n" == 0 ]] || { echo "STOP: $queue has $n active jobs"; exit 1; }
+  done 2>&1 | tee "$EV/active-jobs-before.txt"
+  uptime | tee "$EV/uptime.txt"
+  docker ps --format '{{.Names}} {{.Status}}' | tee "$EV/docker-ps-all.txt"
+
+  echo "== 3.2 pre-deploy dump $(stamp)"
+  df -h "$BK" /var/lib/docker | cat
+  avail=$(df -B1 --output=avail "$BK" | tail -n 1 | tr -d ' ')
+  [[ "$avail" -ge $((3 * DBSIZE)) ]] || { echo "STOP: $avail bytes free in $BK, need 3 x $DBSIZE"; exit 1; }
+  { c logs --timestamps --since 26h backup 2>&1 | grep 'backup: uploaded' || true; } | tail -n 1 | tee "$EV/daily-backup.txt"
+  [[ -s "$EV/daily-backup.txt" ]] || { echo "STOP: no daily backup upload in the last 26 h"; exit 1; }
+  DUMP="$BK/pre-deploy-$UTC.dump"
+  c exec -T postgres pg_dump -U keyif -Fc keyif > "$DUMP"
+  [[ -s "$DUMP" ]] || { echo "STOP: the dump is empty"; exit 1; }
+  ls -l "$DUMP" | tee "$EV/dump.txt"; sha256sum "$DUMP" > "$EV/dump.sha256"; cat "$EV/dump.sha256"; cp "$EV/dump.sha256" "$DUMP.sha256"
+  c exec -T postgres pg_restore --list < "$DUMP" > "$EV/dump-toc.txt"
+  td=$(grep -c ' TABLE DATA ' "$EV/dump-toc.txt" || true); echo "table_data=$td"; [[ "$td" -gt 0 ]] || { echo "STOP: no TABLE DATA in the dump"; exit 1; }
+  for e in postgis vector pg_trgm unaccent; do grep -Eq " EXTENSION - $e( |$)" "$EV/dump-toc.txt" || { echo "STOP: extension $e missing in the dump"; exit 1; }; done
+
+  echo "== 3.3 restore rehearsal $(stamp)"
+  ex=$(q postgres "SELECT count(*) FROM pg_database WHERE datname = '$SCRATCH'")
+  [[ "$ex" == 0 ]] || { echo "STOP: $SCRATCH already exists (not ours; left untouched)"; exit 1; }
+  : > "$EV/scratch-created"          # before the CREATE: the line above proved it did not exist, so whatever exists at cleanup is ours
+  q postgres "CREATE DATABASE $SCRATCH"
+  c exec -T postgres pg_restore -U keyif -d "$SCRATCH" --no-owner --exit-on-error < "$DUMP"
+  a=$(q keyif 'SELECT count(*) FROM products'); b=$(q "$SCRATCH" 'SELECT count(*) FROM products')
+  echo "products keyif=$a scratch=$b"; [[ "$a" == "$b" ]] || { echo "STOP: product counts differ"; exit 1; }
+  ext=$(q "$SCRATCH" 'SELECT string_agg(extname, chr(32) ORDER BY extname) FROM pg_extension'); echo "extensions=$ext"
+  [[ "$ext" == "pg_trgm plpgsql postgis unaccent vector" ]] || { echo "STOP: scratch extensions differ"; exit 1; }
+
+  echo "== 3.4 migrate deploy rehearsal (no-migration variant) $(stamp)"
+  git checkout --quiet --detach origin/main
+  export IMAGE_TAG; IMAGE_TAG=$(git rev-parse --short=12 HEAD)
+  [[ "$IMAGE_TAG" == "$TARGET" ]] || { echo "STOP: checkout is $IMAGE_TAG"; exit 1; }
+  c build api
+  irev=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "renoda/api:$IMAGE_TAG")
+  [[ "$irev" == "$IMAGE_TAG" ]] || { echo "STOP: built image revision $irev"; exit 1; }
+  LIVE_URL=$(grep -m1 '^DATABASE_URL=' infra/.env.production | cut -d= -f2- | tr -d "\"'")
+  [[ "$LIVE_URL" =~ ^(postgres(ql)?://[^/?#]+)/keyif(\?schema=public)?$ ]] || { echo "STOP: DATABASE_URL is not <postgres url>/keyif[?schema=public]"; exit 1; }
+  SCRATCH_URL="${BASH_REMATCH[1]}/$SCRATCH${BASH_REMATCH[3]}"
+  [[ "$SCRATCH_URL" != "$LIVE_URL" && "$SCRATCH_URL" =~ /keyif_restore_rehearsal(\?schema=public)?$ ]] || { echo "STOP: scratch URL is not the scratch database"; exit 1; }
+  SCRATCH_BEFORE=$(q "$SCRATCH" "$FP"); echo "scratch_fp_before=$SCRATCH_BEFORE"
+  export DATABASE_URL="$SCRATCH_URL"
+  c run --rm --no-deps -T -e DATABASE_URL migrate 2>&1 | tee "$EV/migrate-scratch.txt"
+  unset DATABASE_URL LIVE_URL SCRATCH_URL
+  grep -qF 'PostgreSQL database "keyif_restore_rehearsal"' "$EV/migrate-scratch.txt" || { echo "STOP: prisma did not target $SCRATCH"; exit 1; }
+  ! grep -qF 'PostgreSQL database "keyif",' "$EV/migrate-scratch.txt" || { echo "STOP: prisma targeted keyif"; exit 1; }
+  grep -qF 'No pending migrations to apply' "$EV/migrate-scratch.txt" || { echo "STOP: prisma did not report 'No pending migrations to apply'"; exit 1; }
+  SCRATCH_AFTER=$(q "$SCRATCH" "$FP"); echo "scratch_fp_after=$SCRATCH_AFTER"
+  [[ "$SCRATCH_AFTER" == "$SCRATCH_BEFORE" && "${SCRATCH_AFTER%%:*}" == "$MIGRATIONS" ]] || { echo "STOP: the scratch migration history changed"; exit 1; }
+  pv=$(q "$SCRATCH" "SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261028090000_catalog_import_provenance' AND finished_at IS NOT NULL")
+  [[ "$pv" == 1 ]] || { echo "STOP: provenance migration not finished on the scratch copy"; exit 1; }
+  su=$(q "$SCRATCH" 'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL')
+  [[ "$su" == 0 ]] || { echo "STOP: unfinished migration row on the scratch copy"; exit 1; }
+  lf=$(q keyif "$FP"); [[ "$lf" == "$LIVE_FP" ]] || { echo "STOP: the live migration history moved"; exit 1; }
+  precheck "$SCRATCH" | tee "$EV/precheck-scratch.txt"; grep -qx 'precheck=ok' "$EV/precheck-scratch.txt" || { echo "STOP: scratch precheck"; exit 1; }
+  echo "dump $(cat "$EV/dump.sha256") size $(stat -c %s "$DUMP")"
+  echo "PRE_OK live_fp=$LIVE_FP"
+) 2>&1 | tee "$EV/pre.txt"
+rc=${PIPESTATUS[0]}
+
+trap - EXIT
+cleanup 2>&1 | tee "$EV/cleanup.txt"
+grep -q '^cleanup:' "$EV/cleanup.txt" && CL=1
+
+if [[ $rc == 0 && $CL == 0 ]] && grep -q '^PRE_OK ' "$EV/pre.txt"; then
+  echo "G-D1 GO/NO-GO: GO. No pending migration on the scratch copy, precheck=ok, live migration history unchanged ($(grep -o 'live_fp=.*' "$EV/pre.txt")). Evidence $EV"
+else
+  echo "G-D1 GO/NO-GO: NO-GO (exit $rc, cleanup $CL). Read $EV/pre.txt and $EV/cleanup.txt; nothing live was changed."
+fi
