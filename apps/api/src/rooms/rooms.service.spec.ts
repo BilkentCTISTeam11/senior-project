@@ -456,3 +456,40 @@ it('P3-2g: a kind-only structure-opening PATCH does not re-queue the capture che
   expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
   expect(tx.room.updateMany.mock.calls[0]?.[0].data.document.structureOpenings[0]).toMatchObject({ id: 'so', kind: 'SLIDING_DOOR' });
 });
+
+it('P3-2g-f: the review sheet re-sends structures with a kind-only edit (no re-queue); a removed wall re-queues', async () => {
+  const door = { id: 'so', structureId: 'w', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' as const, captureConfidence: 'medium' as const };
+  const passage = { id: 'sp', structureId: 'w2', type: 'OPENING' as const, width: 0.6, height: 2, sillHeight: 0, offset: 0.2, swing: 'NONE' as const, captureConfidence: 'high' as const };
+  const structures = [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }, { ...hostWall, id: 'w2', x: 1, z: 2, width: 2 }];
+  tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, structures, structureOpenings: [door, passage] }) });
+  const resend = ({ captureConfidence: _c, ...o }: typeof door | typeof passage) => o;
+  // The mobile body: both lists together, ids re-sent, no confidence; only the door's kind changes (confirmed as DOOR).
+  await service.update('owner', 'room', {
+    openings: [], structures, structureOpenings: [{ ...resend(door), kind: 'DOOR' }, resend(passage)], baseUpdatedAt: record.updatedAt.toISOString(),
+  });
+  const data = tx.room.updateMany.mock.calls[0]?.[0].data;
+  expect(data).not.toHaveProperty('captureStatus');
+  expect(queue.add).not.toHaveBeenCalled();
+  expect(data.document.structures.map((s: { id: string }) => s.id)).toEqual(['w', 'w2']);
+  expect(data.document.structureOpenings).toEqual([
+    expect.objectContaining({ id: 'so', kind: 'DOOR', captureConfidence: 'medium' }),
+    expect.objectContaining({ id: 'sp', captureConfidence: 'high' }),
+  ]);
+  // Removing w (with its door) is a geometry change.
+  await service.update('owner', 'room', { openings: [], structures: [structures[1]!], structureOpenings: [resend(passage)] });
+  expect(tx.room.updateMany.mock.calls[1]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
+  expect(tx.room.updateMany.mock.calls[1]?.[0].data.document.structures.map((s: { id: string }) => s.id)).toEqual(['w2']);
+  expect(queue.add).toHaveBeenCalledTimes(1);
+});
+
+it('P3-2g-f: an interior kind chip that changes the swing (swinging door → SLIDING_DOOR, swing NONE) re-queues, as for outer openings', async () => {
+  const door = { id: 'so', structureId: 'w', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' as const };
+  const structures = [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }];
+  tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, structures, structureOpenings: [door] }) });
+  // What `structureOpeningWithKind(door, 'SLIDING_DOOR')` sends: the kind and swing NONE.
+  await service.update('owner', 'room', { openings: [], structures, structureOpenings: [{ ...door, kind: 'SLIDING_DOOR', swing: 'NONE' }] });
+  const data = tx.room.updateMany.mock.calls[0]?.[0].data;
+  expect(data).toMatchObject({ captureStatus: 'PENDING' });
+  expect(data.document.structureOpenings[0]).toMatchObject({ id: 'so', kind: 'SLIDING_DOOR', swing: 'NONE' });
+  expect(queue.add).toHaveBeenCalledTimes(1);
+});

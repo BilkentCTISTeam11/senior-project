@@ -1,5 +1,5 @@
 import { ApiError } from '@keyif/api-client';
-import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
+import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -12,13 +12,19 @@ import { announceError } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { fetchReviewRoom, saveRoomOpenings, type HomeDetail, type RoomDetail, type RoomOpeningsBody } from './homeCapture.api';
 import { neighbourDoorHints, widthMismatches, type WidthMismatch } from './homeReview';
-import { InteriorOpeningList } from './InteriorOpeningList';
-import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type ReviewOpening } from './OpeningList';
+import { InteriorWallList } from './InteriorOpeningList';
+import {
+  interiorDraftIssues, interiorOpeningsToCheck, interiorWallNumbers, removeInteriorWall, removeStructureOpening, structureOpeningsPatchBody,
+  structureOpeningWithKind, structuresPatchBody,
+} from './interiorWallEdits';
+import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type InteriorCheckRow, type ReviewOpening } from './OpeningList';
 import { mergeReviewOpenings, reconcileToSpan, substituteEditedOpening, type CapturedOpening, type ReconcileSides } from './openingEdits';
 import { reviewSelectedWall } from './openingReview';
 
 /** API opening errors with a `capture.openings.reasons` text (P3-2f §5.4); others fall back to `common.error`. */
-const API_REASONS: Record<string, string> = { OPENING_WALL: 'WALL', OPENING_TOO_WIDE: 'FIT', OPENING_OVERLAP: 'OVERLAP', STRUCTURE_INVALID: 'STRUCTURE' };
+const API_REASONS: Record<string, string> = {
+  OPENING_WALL: 'WALL', OPENING_TOO_WIDE: 'FIT', OPENING_OVERLAP: 'OVERLAP', STRUCTURE_INVALID: 'STRUCTURE', STRUCTURE_OPENING_INVALID: 'STRUCTURE_OPENING',
+};
 
 interface Loaded {
   updatedAt: string;
@@ -27,10 +33,15 @@ interface Loaded {
   openings: ReviewOpening[];
   /** The room's captured objects, drawn on the plan (P3-2f6a) and checked against added openings (2f6g). */
   objects: RoomDocument['capturedObjects'];
-  /** P3-2g §6.3: the room's structures (the hosts) and interior-wall openings, drawn read-only and checked on Save. */
+  /** P3-2g §6.3: the room's structures (the hosts) and interior-wall openings, drawn and checked on Save. */
   structures: RoomStructure[];
   structureOpenings: StructureOpening[];
+  /** P3-2g-f §3: "İn" per interior wall, fixed at load so the numbers stay while the sheet is open. */
+  wallNumbers: Map<string, number>;
 }
+
+/** P3-2g-f: the sheet's draft of the interior walls and their openings (removed walls take their openings along). */
+interface InteriorDraft { structures: RoomStructure[]; structureOpenings: StructureOpening[] }
 
 function loadedOf(room: RoomDetail): Loaded | null {
   const parsed = RoomDocumentSchema.safeParse(room.document);
@@ -43,8 +54,10 @@ function loadedOf(room: RoomDetail): Loaded | null {
     objects: parsed.data.capturedObjects,
     structures: parsed.data.structures ?? [],
     structureOpenings: parsed.data.structureOpenings ?? [],
+    wallNumbers: interiorWallNumbers(parsed.data.structures ?? []),
   };
 }
+const interiorOf = (loaded: Loaded): InteriorDraft => ({ structures: loaded.structures, structureOpenings: loaded.structureOpenings });
 
 /**
  * The PATCH body: every opening with its id (new ones without), so kept ids keep their scene finishes and home links
@@ -94,6 +107,11 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<ReviewOpening[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
+  const [interior, setInterior] = useState<InteriorDraft>({ structures: [], structureOpenings: [] });
+  /** P3-2g-f: the selected interior wall row, or the selected interior-wall opening row (its host is highlighted). */
+  const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
+  const [selectedInteriorId, setSelectedInteriorId] = useState<string | null>(null);
+  const [interiorStatus, setInteriorStatus] = useState('');
   const [adding, setAdding] = useState<AddState | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -109,7 +127,11 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     if (!next) { setLoadFailed(true); return false; }
     setLoaded(next);
     setDraft(next.openings);
+    setInterior(interiorOf(next));
     setSelected(null);
+    setSelectedWallId(null);
+    setSelectedInteriorId(null);
+    setInteriorStatus('');
     setAdding(null);
     setLoadFailed(false);
     return true;
@@ -143,7 +165,10 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   }));
   const hintSpeech = [...mismatchTexts, ...hintTexts].join(' ');
   useEffect(() => (hintSpeech ? announce(hintSpeech) : undefined), [hintSpeech]);
-  const dirty = !!loaded && (draft.length !== loaded.openings.length || draft.some((opening, i) => !same(opening, loaded.openings[i])));
+  // P3-2g-f §12 item 7: structures and their openings are sent together whenever either changed.
+  const interiorDirty = !!loaded && (JSON.stringify(interior.structures) !== JSON.stringify(loaded.structures)
+    || JSON.stringify(interior.structureOpenings) !== JSON.stringify(loaded.structureOpenings));
+  const dirty = !!loaded && (interiorDirty || draft.length !== loaded.openings.length || draft.some((opening, i) => !same(opening, loaded.openings[i])));
   function requestClose() {
     if (saving) return;
     if (!dirty) { onClose(); return; }
@@ -169,15 +194,58 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     </Modal>;
   }
   const input = { floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight };
-  // P3-2g §6.3: an opening moved into a structure blocks Save (the PATCH would answer STRUCTURE_INVALID).
+  // P3-2g §6.3: an opening moved into a structure blocks Save (the PATCH would answer STRUCTURE_INVALID); against the
+  // draft structures, so a removed wall no longer conflicts (P3-2g-f §7).
   const issues = [...validateCapturedOpenings(loaded.polygon, draft, loaded.ceilingHeight),
-    ...validateOpeningsAgainstStructures(loaded.polygon, draft, loaded.structures)];
-  const blocking = issues.some((issue) => issue.blocking);
+    ...validateOpeningsAgainstStructures(loaded.polygon, draft, interior.structures)];
+  // P3-2g-f §12 item 7: when the interior walls are sent, the API's structure checks run here first.
+  const interiorIssues = interiorDirty
+    ? interiorDraftIssues({ floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight }, draft, interior.structures, interior.structureOpenings)
+    : { structures: [], openings: [] };
+  const blocking = issues.some((issue) => issue.blocking) || interiorIssues.structures.length > 0 || interiorIssues.openings.length > 0;
   const edited = draft.map((opening) => !opening.id
     || !same(withEffectiveKind(opening), withEffectiveKind(loaded.openings.find((stored) => stored.id === opening.id))));
   const select = (index: number | null) => {
     setStatus(''); setError(''); setAdding(null); setSelected(index);
+    setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus('');
     openedWith.current = index !== null ? draft[index] : undefined;
+  };
+  // P3-2g-f §3/§4: the interior rows; a selection closes the outer editor and the add flow.
+  const selectInterior = (wallId: string | null, openingId: string | null) => {
+    setStatus(''); setError(''); setInteriorStatus(''); setAdding(null); setSelected(null);
+    setSelectedWallId(wallId); setSelectedInteriorId(openingId);
+  };
+  const wallNumber = (id: string) => loaded.wallNumbers.get(id) ?? 0;
+  const removeWall = (id: string) => {
+    if (locked) return;
+    const result = removeInteriorWall(interior.structures, interior.structureOpenings, id);
+    if (!result) return;
+    // 2g-d is not built: no link names an interior-wall opening yet. Should one, it keeps its wall (§4 "Links").
+    if (interior.structureOpenings.some((opening) => opening.structureId === id && connectedIds.includes(opening.id))) {
+      setInteriorStatus(t('capture.openings.connected'));
+      return;
+    }
+    setInterior({ structures: result.structures, structureOpenings: result.structureOpenings });
+    setSelectedWallId(null); setSelectedInteriorId(null);
+    const n = wallNumber(id);
+    setInteriorStatus(result.removedOpenings
+      ? t('capture.openings.interiorWallRemovedWithOpenings', { n, count: result.removedOpenings })
+      : t('capture.openings.interiorWallRemoved', { n }));
+  };
+  const removeInteriorOpening = (id: string) => {
+    if (locked) return;
+    const opening = interior.structureOpenings.find((candidate) => candidate.id === id);
+    const next = removeStructureOpening(interior.structureOpenings, id);
+    if (!opening || !next) return;
+    if (connectedIds.includes(id)) { setInteriorStatus(t('capture.openings.connected')); return; }
+    setInterior({ ...interior, structureOpenings: next });
+    setSelectedInteriorId(null);
+    setInteriorStatus(t('capture.openings.interiorOpeningRemoved', { n: wallNumber(opening.structureId) }));
+  };
+  const setInteriorKind = (id: string, kind: OpeningKind) => {
+    if (locked) return;
+    setInteriorStatus('');
+    setInterior({ ...interior, structureOpenings: interior.structureOpenings.map((opening) => opening.id === id ? structureOpeningWithKind(opening, kind) : opening) });
   };
   // Each binding refuses a result whose own parts are blocking, as the capture store does.
   const partsBlocked = (candidate: ReviewOpening[], from: number, count: number) => validateCapturedOpenings(loaded.polygon, candidate, loaded.ceilingHeight)
@@ -249,9 +317,18 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setError('');
     setStatus('');
     try {
-      const next = loadedOf(await saveRoomOpenings(homeId, roomId, openingsPatchBody(draft), loaded.updatedAt));
+      const body = openingsPatchBody(draft);
+      const room = interiorDirty
+        ? await saveRoomOpenings(homeId, roomId, body, loaded.updatedAt, {
+          structures: structuresPatchBody(interior.structures), structureOpenings: structureOpeningsPatchBody(interior.structureOpenings),
+        })
+        : await saveRoomOpenings(homeId, roomId, body, loaded.updatedAt);
+      const next = loadedOf(room);
       if (!mounted.current) return;
-      if (next) { setLoaded(next); setDraft(next.openings); } else await load();
+      if (next) {
+        setLoaded(next); setDraft(next.openings); setInterior(interiorOf(next));
+        setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus('');
+      } else await load();
       setStatus(t('capture.home.review.openingsSaved'));
     } catch (reason) {
       if (!mounted.current) return;
@@ -270,11 +347,27 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const document: RoomDocument = {
     schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight,
     openings: draft.map((opening, i) => ({ ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' })),
-    capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: loaded.structures, structureOpenings: loaded.structureOpenings,
+    capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: interior.structures, structureOpenings: interior.structureOpenings,
   } as RoomDocument;
   const highlight = selected !== null && draft[selected] ? document.openings[selected]?.id : undefined;
   const planWall = reviewSelectedWall({ selectedOpening: selected !== null ? draft[selected] : null, adding });
   const planObjects = loaded.objects.filter((object) => object.visible);
+  // P3-2g-f §3: the selected wall row, else the host of the selected opening row, is highlighted on the plan.
+  const highlightWall = selectedWallId
+    ?? interior.structureOpenings.find((opening) => opening.id === selectedInteriorId)?.structureId;
+  const structureLabels = Object.fromEntries([...loaded.wallNumbers].map(([id, n]) => [id, t('capture.openings.interiorWallLabel', { n })]));
+  // §12 item 6: interior-wall openings to check, a separate group keyed by id.
+  const interiorToCheck: InteriorCheckRow[] = interiorOpeningsToCheck(interior.structureOpenings).map(({ id, level }) => {
+    const opening = interior.structureOpenings.find((candidate) => candidate.id === id)!;
+    return {
+      id,
+      label: t('capture.openings.interiorRow', {
+        kind: t(`capture.openings.kinds.${effectiveOpeningKind(opening)}`), width: t('configurator.metres', { value: metres(opening.width) }),
+        n: wallNumber(opening.structureId),
+      }),
+      reason: t(level === 'low' ? 'capture.openings.lowConfidence' : 'capture.openings.mediumConfidence'),
+    };
+  });
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={requestClose}>
     <View testID="home-openings-sheet" accessibilityViewIsModal style={{ flex: 1, backgroundColor: colors.ink[50] }}>
       {header}
@@ -282,8 +375,8 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         {/* The plan is decorative for VoiceOver: every plan action has a list path (P3-2f §6). */}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
           <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={planObjects} wallNumbers
-            structures={loaded.structures} structureOpenings={loaded.structureOpenings}
-            selectedWall={planWall} wallStart={planWall}
+            structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
+            highlightStructureId={highlightWall} selectedWall={planWall} wallStart={planWall}
             onWall={adding && !adding.opening && !locked
               ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
         </View>
@@ -324,9 +417,14 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         </View>}
         {disabled && !!lockedNote && <Text testID="home-openings-locked" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{lockedNote}</Text>}
         <OpeningList openings={draft} edited={edited} disabled={locked} browsable={!saving} issues={issues} status={status} adding={!!adding}
-          addNote={hints.length ? undefined : t('capture.home.review.doorLinksNote')}
-          onSelect={select} onAddStart={(mode) => { setStatus(''); setError(''); setSelected(null); setAdding({ mode }); }} />
-        <InteriorOpeningList structures={loaded.structures} structureOpenings={loaded.structureOpenings} />
+          addNote={hints.length ? undefined : t('capture.home.review.doorLinksNote')} interiorToCheck={interiorToCheck}
+          onSelectInterior={(id) => selectInterior(null, id)}
+          onSelect={select} onAddStart={(mode) => { selectInterior(null, null); setAdding({ mode }); }} />
+        <InteriorWallList structures={interior.structures} structureOpenings={interior.structureOpenings} numbers={loaded.wallNumbers}
+          selectedWallId={selectedWallId} selectedOpeningId={selectedInteriorId} disabled={locked} browsable={!saving} status={interiorStatus}
+          wallIssues={interiorIssues.structures} openingIssues={interiorIssues.openings}
+          onSelectWall={(id) => selectInterior(id, null)} onSelectOpening={(id) => selectInterior(null, id)}
+          onRemoveWall={removeWall} onRemoveOpening={removeInteriorOpening} onKind={setInteriorKind} />
         {!!error && <Text testID="home-openings-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
         <Button testID="home-openings-save" block loading={saving} disabled={locked || !dirty || blocking || selected !== null || !!adding} onPress={() => { void save(); }}>
           {t('capture.home.review.openingsSave')}

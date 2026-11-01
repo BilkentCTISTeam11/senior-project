@@ -97,7 +97,10 @@ function useRowLabel() {
   });
 }
 
-export function OpeningList({ openings, confidences, disabled, browsable = false, edited = [], issues, onSelect, onAddStart, adding = false, status = '', addNote }:
+/** P3-2g-f §12 item 6: an interior-wall opening in "to check", keyed by its id (home review). */
+export interface InteriorCheckRow { id: string; label: string; reason: string }
+
+export function OpeningList({ openings, confidences, disabled, browsable = false, edited = [], issues, onSelect, onAddStart, adding = false, status = '', addNote, interiorToCheck = [], onSelectInterior }:
   Pick<OpeningReviewProps, 'openings' | 'confidences' | 'disabled'> & {
   edited?: readonly boolean[];
   /** While `disabled`, rows still open the (then read-only) editor (home review, P3-2f §5.4). */
@@ -113,6 +116,9 @@ export function OpeningList({ openings, confidences, disabled, browsable = false
   status?: string;
   /** A note under the add buttons (home review: added doors make no links yet, P3-2f6e). */
   addNote?: string;
+  /** P3-2g-f: interior-wall openings to check, a separate group after the outer ones (tagged "iç duvar"). */
+  interiorToCheck?: readonly InteriorCheckRow[];
+  onSelectInterior?: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   useAnnouncement(status || null);
@@ -123,9 +129,9 @@ export function OpeningList({ openings, confidences, disabled, browsable = false
   const reasonTexts = (index: number) => reasons[index]!.map((reason) => reviewReasonText(t, reason, openings[index]!, i18n.language));
   return <Card testID="capture-openings" style={{ gap: spacing[3] }}>
     <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.title')}</Text>
-    {toCheck.length > 0 && <View testID="capture-openings-check" style={{ gap: spacing[2] }}>
+    {toCheck.length + interiorToCheck.length > 0 && <View testID="capture-openings-check" style={{ gap: spacing[2] }}>
       <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
-        {t('capture.openings.checkTitle', { count: toCheck.length })}
+        {t('capture.openings.checkTitle', { count: toCheck.length + interiorToCheck.length })}
       </Text>
       <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.checkHelp')}</Text>
       {toCheck.map((index) => {
@@ -139,6 +145,14 @@ export function OpeningList({ openings, confidences, disabled, browsable = false
           </View>
         </View>;
       })}
+      {/* The label ends in "iç duvar n": that is the group's tag. */}
+      {interiorToCheck.map((row) => <View key={`interior-${row.id}`} testID={`capture-opening-check-interior-${row.id}`} style={{ gap: spacing[1] }}>
+        <Button testID={`capture-opening-check-interior-button-${row.id}`} block variant="secondary" disabled={(disabled && !browsable) || !onSelectInterior}
+          accessibilityLabel={[row.label, row.reason].join(' · ')} onPress={() => onSelectInterior?.(row.id)}>{row.label}</Button>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={{ gap: spacing[1] }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{row.reason}</Text>
+        </View>
+      </View>)}
     </View>}
     {!openings.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.empty')}</Text>}
     {openings.map((opening, index) => {

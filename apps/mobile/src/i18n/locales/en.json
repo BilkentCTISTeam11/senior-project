@@ -1241,6 +1241,33 @@
       "interiorTitle": "Openings in interior walls",
       "interiorRow": "{{kind}} · {{width}} · interior wall {{n}}",
       "interiorNote": "You can edit these in the editor.",
+      "interiorWallsTitle": "Interior walls",
+      "interiorWallLabel": "W{{n}}",
+      "interiorWallRow_one": "W{{n}} · {{length}} · {{count}} opening",
+      "interiorWallRow_other": "W{{n}} · {{length}} · {{count}} openings",
+      "interiorWallSpoken_one": "Interior wall {{n}}, {{length}} metres, {{count}} opening",
+      "interiorWallSpoken_other": "Interior wall {{n}}, {{length}} metres, {{count}} openings",
+      "interiorWallRemove": "Not a wall (remove)",
+      "interiorOpeningRemove": "Remove",
+      "interiorWallRemoved": "Interior wall {{n}} removed",
+      "interiorWallRemovedWithOpenings_one": "Interior wall {{n}} and its {{count}} opening removed",
+      "interiorWallRemovedWithOpenings_other": "Interior wall {{n}} and its {{count}} openings removed",
+      "interiorOpeningRemoved": "Opening removed from interior wall {{n}}",
+      "interiorWallsNote": "You can remove an interior wall that is really a passage and choose the kinds of its openings. Add new openings in the editor.",
+      "structureReasons": {
+        "TOO_MANY_STRUCTURES": "A room can have at most 20 columns and interior walls.",
+        "STRUCTURE_SHAPE": "An interior wall must be rectangular.",
+        "STRUCTURE_SIZE_RANGE": "An interior wall must be 0.20–30 m long and 0.05–0.50 m thick.",
+        "STRUCTURE_OUTSIDE": "This interior wall extends outside the room.",
+        "STRUCTURE_BLOCKS_OPENING": "This interior wall covers a door or window.",
+        "STRUCTURE_DOOR_SWING": "This interior wall is in the way of a door opening."
+      },
+      "structureOpeningReasons": {
+        "STRUCTURE_OPENING_HOST": "This opening has no interior wall.",
+        "STRUCTURE_OPENING_FIT": "This opening does not fit in its interior wall. Change its kind or remove it.",
+        "STRUCTURE_OPENING_OVERLAP": "This opening overlaps another opening in the same interior wall.",
+        "STRUCTURE_OPENING_JUNCTION": "This opening sits where another wall or a column meets the wall. Remove it or move it in the editor."
+      },
       "interiorDroppedToast_one": "{{count}} interior-wall opening could not be saved.",
       "interiorDroppedToast_other": "{{count}} interior-wall openings could not be saved.",
       "reasons": {
@@ -1251,7 +1278,8 @@
         "COUNT": "A room can have at most 20 openings.",
         "OVERLAP": "These openings overlap. Check their widths and positions.",
         "HEIGHT": "This opening extends above the ceiling. Check its height and sill height.",
-        "STRUCTURE": "This opening runs into an interior wall. Move it."
+        "STRUCTURE": "This opening runs into an interior wall. Move it.",
+        "STRUCTURE_OPENING": "An opening in an interior wall could not be saved. Check the interior walls."
       }
     },
     "detector": {

@@ -1,0 +1,164 @@
+{
+  "floorPolygon": [
+    [
+      0,
+      2.601
+    ],
+    [
+      1.223,
+      2.483
+    ],
+    [
+      1.223,
+      1.014
+    ],
+    [
+      2.926,
+      1.014
+    ],
+    [
+      3.088,
+      0
+    ],
+    [
+      9.734,
+      0
+    ],
+    [
+      9.734,
+      5.718
+    ],
+    [
+      0,
+      5.718
+    ]
+  ],
+  "ceilingHeight": 2.697857141494751,
+  "openings": [
+    {
+      "id": "c83be2c1-560e-4bcd-8170-9e628aa1a887",
+      "type": "DOOR",
+      "swing": "NONE",
+      "width": 1.186905026435852,
+      "height": 2.333832025527954,
+      "offset": 3.177841918546851,
+      "wallIndex": 5,
+      "sillHeight": 0,
+      "captureConfidence": "high"
+    },
+    {
+      "id": "db54fa19-6e09-49a0-bf69-23e30e25fa6d",
+      "kind": "WINDOW",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.44,
+      "height": 1.6001732349395752,
+      "offset": 0.94,
+      "wallIndex": 5,
+      "sillHeight": 0.7717582285404205,
+      "captureConfidence": "high"
+    },
+    {
+      "id": "2daf5f84-87c3-4908-9088-ef103ed4d045",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.245266318321228,
+      "height": 1.4027072191238403,
+      "offset": 0.8769919390216847,
+      "wallIndex": 7,
+      "sillHeight": 1.237656019628048,
+      "captureConfidence": "high"
+    },
+    {
+      "id": "871873af-6d17-46ac-ab68-6ebbd1790d3d",
+      "type": "DOOR",
+      "swing": "NONE",
+      "width": 0.7090915441513062,
+      "height": 2.3140599727630615,
+      "offset": 0.29351626039219547,
+      "wallIndex": 1,
+      "sillHeight": 0,
+      "captureConfidence": "high"
+    },
+    {
+      "id": "fc75df6c-9f90-4351-b5b0-465dec0f14b2",
+      "kind": "SLIDING_DOOR",
+      "type": "DOOR",
+      "swing": "NONE",
+      "width": 0.7170127630233765,
+      "height": 2.2646453380584717,
+      "offset": 0.857777656919058,
+      "wallIndex": 2,
+      "sillHeight": 0,
+      "captureConfidence": "medium"
+    }
+  ],
+  "structures": [
+    {
+      "x": 4.548719949932505,
+      "z": 1.4262223346014589,
+      "id": "93468d6e-fad3-44ce-ba95-b744c0eeb8b3",
+      "kind": "WALL",
+      "depth": 0.1,
+      "shape": "RECT",
+      "width": 2.7311637826514197,
+      "rotationY": 2.548226783597467e-08
+    },
+    {
+      "x": 3.109105371249503,
+      "z": 1.8885539925036021,
+      "id": "6bc44260-8858-448a-b551-2016c3b1427a",
+      "kind": "WALL",
+      "depth": 0.1,
+      "shape": "RECT",
+      "width": 1.0260389559829288,
+      "rotationY": 1.519006387338634
+    }
+  ],
+  "structureOpenings": [
+    {
+      "id": "164672fb-f546-4ce9-b9e4-577979c1a37a",
+      "type": "DOOR",
+      "swing": "NONE",
+      "width": 0.6759740710258484,
+      "height": 2.3387677669525146,
+      "offset": 0.0024576458597630707,
+      "sillHeight": 0,
+      "structureId": "93468d6e-fad3-44ce-ba95-b744c0eeb8b3",
+      "captureConfidence": "medium"
+    },
+    {
+      "id": "06ec8aee-edf5-4c45-882c-6d4dac7addac",
+      "type": "DOOR",
+      "swing": "NONE",
+      "width": 0.7182568907737732,
+      "height": 2.301706552505493,
+      "offset": 0.7766658917794398,
+      "sillHeight": 0,
+      "structureId": "93468d6e-fad3-44ce-ba95-b744c0eeb8b3",
+      "captureConfidence": "medium"
+    },
+    {
+      "id": "47eaae86-99e5-4ee0-94ef-4b70336cec9f",
+      "type": "OPENING",
+      "swing": "NONE",
+      "width": 1.0047608613967896,
+      "height": 2.619999885559082,
+      "offset": 1.5267882178883423,
+      "sillHeight": 0,
+      "structureId": "93468d6e-fad3-44ce-ba95-b744c0eeb8b3",
+      "captureConfidence": "high"
+    },
+    {
+      "id": "282d248e-f05e-4cf3-a972-5dead3d77390",
+      "type": "OPENING",
+      "swing": "NONE",
+      "width": 0.9759718775749207,
+      "height": 2.440000057220459,
+      "offset": 0,
+      "sillHeight": 0,
+      "structureId": "6bc44260-8858-448a-b551-2016c3b1427a",
+      "captureConfidence": "high"
+    }
+  ]
+}

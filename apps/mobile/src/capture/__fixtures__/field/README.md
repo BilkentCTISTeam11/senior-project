@@ -13,3 +13,8 @@ contract; field tests assert normalization warnings and scan hints.
 
 These are hint and contract regressions, **not measured single-room goldens**. Do not add
 them to `../roomplan/manifest.json` or use them as measured accuracy references.
+
+`salon-interior-walls-2026-11-01.json` is different: the saved room document of the owner's
+"Yeşiltepe salon" home review (2026-11-01), reduced to `floorPolygon`, `ceilingHeight`,
+`openings`, `structures` and `structureOpenings` (geometry only, owner consent Q7). It backs the
+P3-2g-f interior-wall edit tests (S1 2.73 m with 3 openings, S2 1.03 m with 1 opening).

@@ -57,9 +57,16 @@ export type RoomOpeningsBody = NonNullable<JsonBody<ApiPaths['/api/v1/rooms/{id}
 export function fetchReviewRoom(roomId: string): Promise<RoomDetail> {
   return unwrap<RoomDetail>(client.GET('/api/v1/rooms/{id}', { params: { path: { id: roomId } } }));
 }
-/** Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after. */
-export async function saveRoomOpenings(homeId: string, roomId: string, openings: RoomOpeningsBody, baseUpdatedAt: string): Promise<RoomDetail> {
-  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, baseUpdatedAt } }));
+/** P3-2g-f §12 item 7: the interior walls and their openings, sent together (ids kept) whenever either changed. */
+export type RoomInteriorBody = Required<Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings'>>;
+/**
+ * Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after.
+ * `interior` (P3-2g-f) replaces the structures and their openings too; omitted, the server keeps them.
+ */
+export async function saveRoomOpenings(
+  homeId: string, roomId: string, openings: RoomOpeningsBody, baseUpdatedAt: string, interior?: RoomInteriorBody,
+): Promise<RoomDetail> {
+  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, ...interior, baseUpdatedAt } }));
   await afterHomeEdit(homeId);
   return room;
 }

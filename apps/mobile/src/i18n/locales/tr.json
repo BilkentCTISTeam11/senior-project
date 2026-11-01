@@ -1238,6 +1238,33 @@
       "interiorTitle": "İç duvarlardaki açıklıklar",
       "interiorRow": "{{kind}} · {{width}} · iç duvar {{n}}",
       "interiorNote": "Bunları editörde düzenleyebilirsin.",
+      "interiorWallsTitle": "İç duvarlar",
+      "interiorWallLabel": "İ{{n}}",
+      "interiorWallRow_one": "İ{{n}} · {{length}} · {{count}} açıklık",
+      "interiorWallRow_other": "İ{{n}} · {{length}} · {{count}} açıklık",
+      "interiorWallSpoken_one": "İç duvar {{n}}, {{length}} metre, {{count}} açıklık",
+      "interiorWallSpoken_other": "İç duvar {{n}}, {{length}} metre, {{count}} açıklık",
+      "interiorWallRemove": "Bu iç duvar değil (kaldır)",
+      "interiorOpeningRemove": "Kaldır",
+      "interiorWallRemoved": "İç duvar {{n}} kaldırıldı",
+      "interiorWallRemovedWithOpenings_one": "İç duvar {{n}} ve {{count}} açıklığı kaldırıldı",
+      "interiorWallRemovedWithOpenings_other": "İç duvar {{n}} ve {{count}} açıklığı kaldırıldı",
+      "interiorOpeningRemoved": "İç duvar {{n}} üzerindeki açıklık kaldırıldı",
+      "interiorWallsNote": "Geçiş olan bir iç duvarı kaldırabilir, açıklıklarının türünü seçebilirsin. Yeni açıklıkları editörde ekle.",
+      "structureReasons": {
+        "TOO_MANY_STRUCTURES": "Bir odada en fazla 20 kolon ve iç duvar olabilir.",
+        "STRUCTURE_SHAPE": "İç duvar dikdörtgen olmalı.",
+        "STRUCTURE_SIZE_RANGE": "İç duvar 0,20–30 m uzunluğunda ve 0,05–0,50 m kalınlığında olmalı.",
+        "STRUCTURE_OUTSIDE": "Bu iç duvar odanın dışına taşıyor.",
+        "STRUCTURE_BLOCKS_OPENING": "Bu iç duvar bir kapıyı ya da pencereyi kapatıyor.",
+        "STRUCTURE_DOOR_SWING": "Bu iç duvar bir kapının açılmasını engelliyor."
+      },
+      "structureOpeningReasons": {
+        "STRUCTURE_OPENING_HOST": "Bu açıklığın iç duvarı yok.",
+        "STRUCTURE_OPENING_FIT": "Bu açıklık iç duvarına sığmıyor. Türünü değiştir ya da kaldır.",
+        "STRUCTURE_OPENING_OVERLAP": "Bu açıklık aynı iç duvardaki başka bir açıklıkla çakışıyor.",
+        "STRUCTURE_OPENING_JUNCTION": "Bu açıklık başka bir duvarın ya da kolonun birleştiği yerde. Kaldır ya da editörde taşı."
+      },
       "interiorDroppedToast": "{{count}} iç duvar açıklığı kaydedilemedi.",
       "reasons": {
         "WALL": "Var olan bir duvar seç.",
@@ -1247,7 +1274,8 @@
         "COUNT": "Bir odada en fazla 20 açıklık olabilir.",
         "OVERLAP": "Bu açıklıklar üst üste geliyor. Genişliklerini ve yerlerini kontrol et.",
         "HEIGHT": "Bu açıklık tavanı aşıyor. Yüksekliğini ve parapet yüksekliğini kontrol et.",
-        "STRUCTURE": "Bu açıklık bir iç duvara denk geliyor. Konumunu değiştir."
+        "STRUCTURE": "Bu açıklık bir iç duvara denk geliyor. Konumunu değiştir.",
+        "STRUCTURE_OPENING": "İç duvardaki bir açıklık kaydedilemedi. İç duvarları kontrol et."
       }
     },
     "detector": {

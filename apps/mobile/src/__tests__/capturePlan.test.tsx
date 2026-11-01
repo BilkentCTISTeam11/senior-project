@@ -74,7 +74,8 @@ test('selection highlights converted structure and ceiling footprints', async ()
   expect(screen.getByTestId('structure-footprint-s-0').props.stroke).toEqual(copper);
   expect(screen.getByTestId('structure-footprint-s-0').props.strokeWidth).toBe(4);
   await screen.rerender(<FloorPlanCanvas document={document} structures={[structure]} ceilingAreas={[area]} highlightCeilingAreaId="c-0" />);
-  expect(screen.getByTestId('structure-footprint-s-0').props.strokeWidth).toBe(0);
+  // P3-2g-f §3: an interior wall keeps its 1.5 pt ink 950 outline when not highlighted (600 / 360 svg units per point).
+  expect(screen.getByTestId('structure-footprint-s-0').props.strokeWidth).toBeCloseTo(1.5 * 600 / 360, 9);
   expect(screen.getByTestId('ceiling-footprint-c-0').props.stroke).toEqual(copper);
   expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeWidth).toBe(4);
   expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeDasharray).toEqual(['6', '4']);
@@ -356,6 +357,65 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
     expect(onWall).toHaveBeenLastCalledWith(3, expect.closeTo(3, 6), expect.any(Number));
     expect(wallHitAtPoint(rectangle(4, 3), [0, 0], 0.2, 0)!.index).toBe(0);
     expect(wallHitAtPoint(rectangle(4, 3), [0, 0], 0.2, 3)).toEqual({ index: 3, along: 3 });
+  });
+});
+
+describe('P3-2g-f §3: interior walls on the plan', () => {
+  const fontSizeOf = (screen: Awaited<ReturnType<typeof render>>, id: string) => (screen.getByTestId(id).props.font as { fontSize: number }).fontSize;
+  const color = (value: string) => ({ type: 0, payload: (processColor(value) as number) >>> 0 });
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const wall = { id: 'w-1', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 };
+  const column = { id: 'c-1', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 0.5, z: 0.5, width: 0.3, depth: 0.3, rotationY: 0 };
+  const testIds = (screen: Awaited<ReturnType<typeof render>>) => {
+    const ids: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (!node || typeof node !== 'object') return;
+      const { props, children } = node as { props?: { testID?: string }; children?: unknown };
+      if (props?.testID) ids.push(props.testID);
+      walk(children);
+    };
+    walk(screen.toJSON());
+    return ids;
+  };
+
+  test('a WALL is an ink 700 bar with a 1.5 pt ink 950 outline; a COLUMN is unchanged', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} structures={[wall, column]} />);
+    const bar = screen.getByTestId('structure-footprint-w-1');
+    expect(bar.props.fill).toEqual(color(colors.ink[700]));
+    expect(bar.props.stroke).toEqual(color(colors.ink[950]));
+    expect(bar.props.strokeWidth).toBeCloseTo(1.5 * 600 / 360, 9);
+    const pillar = screen.getByTestId('structure-footprint-c-1');
+    expect(pillar.props.fill).toEqual(color(colors.ink[950]));
+    expect(pillar.props.strokeWidth).toBe(0);
+    expect(screen.queryByTestId('structure-halo-w-1')).toBeNull();
+    // Labels are opt-in.
+    expect(screen.queryAllByTestId(/^structure-label-/)).toHaveLength(0);
+  });
+  test('the highlighted WALL gets the copper halo under its copper outline; a highlighted COLUMN keeps its outline only', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} structures={[wall, column]} highlightStructureId="w-1" />);
+    const ids = testIds(screen);
+    expect(ids.indexOf('structure-halo-w-1')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('structure-halo-w-1')).toBeLessThan(ids.indexOf('structure-footprint-w-1'));
+    expect(screen.getByTestId('structure-halo-w-1').props.stroke).toEqual(color(colors.copper[100]));
+    expect(screen.getByTestId('structure-halo-w-1').props.strokeWidth).toBe(14);
+    expect(screen.getByTestId('structure-footprint-w-1').props.stroke).toEqual(color(colors.copper[600]));
+    expect(screen.getByTestId('structure-footprint-w-1').props.strokeWidth).toBe(4);
+    await screen.rerender(<FloorPlanCanvas document={document} structures={[wall, column]} highlightStructureId="c-1" />);
+    expect(screen.queryByTestId('structure-halo-c-1')).toBeNull();
+    expect(screen.queryByTestId('structure-halo-w-1')).toBeNull();
+    expect(screen.getByTestId('structure-footprint-c-1').props.stroke).toEqual(color(colors.copper[600]));
+    expect(screen.getByTestId('structure-footprint-c-1').props.strokeWidth).toBe(4);
+  });
+  test('"İn" labels: on WALLs only, a fixed 13 pt size, drawn after the openings', async () => {
+    const opening = { id: 'so', structureId: 'w-1', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.6, swing: 'NONE' as const };
+    const screen = await render(<FloorPlanCanvas document={document} structures={[wall, column]} structureOpenings={[opening]}
+      structureLabels={{ 'w-1': 'İ1', 'c-1': 'X' }} highlightStructureId="w-1" />);
+    expect(screen.getByTestId('structure-label-w-1').props.children.props.children).toBe('İ1');
+    expect(screen.queryByTestId('structure-label-c-1')).toBeNull();
+    expect(fontSizeOf(screen, 'structure-label-w-1')).toBeCloseTo(13 * 600 / 360, 9);
+    const ids = testIds(screen);
+    expect(ids.indexOf('structure-label-w-1')).toBeGreaterThan(ids.indexOf('structure-opening-so'));
   });
 });
 

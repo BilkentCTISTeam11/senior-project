@@ -660,9 +660,13 @@ describe('P3-2g §6.3: interior-wall openings in the home review', () => {
   };
   afterEach(() => { jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never); });
 
-  it('counts outer and interior-wall openings; a low-confidence interior-wall door is not flagged to check', () => {
+  it('counts outer and interior-wall openings; a low-confidence interior-wall door is to check (P3-2g-f §12 item 6)', () => {
     const model = buildReviewModel(view(), withHost(0.2) as never, (index) => `Oda ${index + 1}`);
-    expect(model.levels[0]!.rooms[0]).toMatchObject({ openings: 2, openingsToCheck: 0 });
+    expect(model.levels[0]!.rooms[0]).toMatchObject({ openings: 2, openingsToCheck: 1 });
+    // An explicit kind that fits clears it.
+    const checked = { ...withHost(0.2), spaces: withHost(0.2).spaces.map((space) => space.id === 's0'
+      ? { ...space, room: { ...space.room, structureOpenings: [{ ...hostDoor, kind: 'DOOR' }] } } : space) };
+    expect(buildReviewModel(view(), checked as never, (index) => `Oda ${index + 1}`).levels[0]!.rooms[0]).toMatchObject({ openingsToCheck: 0 });
     // An API without P3-2g has no structureOpenings key.
     const old = { ...home, spaces: home.spaces.map(({ room: { structureOpenings: _so, ...rest }, ...space }) => ({ ...space, room: rest })) };
     expect(buildReviewModel(view(), old as never, (index) => `Oda ${index + 1}`).levels[0]!.rooms[0]).toMatchObject({ openings: 0 });
@@ -672,21 +676,30 @@ describe('P3-2g §6.3: interior-wall openings in the home review', () => {
     expect(i18n.t('capture.home.review.droppedReasons.INTERIOR_WALL')).toBe('iç duvarı alınamadı');
     expect(i18n.getFixedT('en')('capture.home.review.droppedReasons.INTERIOR_WALL')).toBe('its interior wall could not be kept');
   });
-  it('the sheet passes the hosts and their openings to the plan and lists them read-only (TR, EN)', async () => {
+  it('the sheet passes the hosts, their openings and the "İn" labels to the plan and lists them as "İç duvarlar" (TR, EN)', async () => {
     const screen = await openSheet(0.2);
     const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
     const props = reviewPlan(canvas)![0];
     expect(props.structures).toEqual([expect.objectContaining({ id: 'h' })]);
     expect(props.structureOpenings).toEqual([expect.objectContaining({ id: 'so', structureId: 'h' })]);
-    expect(screen.getByText('İç duvarlardaki açıklıklar')).toBeTruthy();
-    expect(screen.getByTestId('capture-interior-opening-0').props.children).toBe('Kapı · 0,90 m · iç duvar 1');
-    expect(screen.getByText('Bunları editörde düzenleyebilirsin.')).toBeTruthy();
+    expect(props.structureLabels).toEqual({ h: 'İ1' });
+    expect(screen.getByText('İç duvarlar')).toBeTruthy();
+    expect(screen.getByText('İ1 · 1,80 m · 1 açıklık')).toBeTruthy();
+    expect(screen.getByTestId('capture-interior-wall-row-1').props.accessibilityLabel).toBe('İç duvar 1, 1,80 metre, 1 açıklık');
+    expect(screen.getByTestId('capture-interior-wall-opening-so').props.accessibilityLabel).toBe('Kapı · 0,90 m · iç duvar 1');
+    // The low-confidence interior door is in "to check", its label ending in "iç duvar 1".
+    expect(screen.getByTestId('capture-opening-check-interior-button-so').props.accessibilityLabel).toBe('Kapı · 0,90 m · iç duvar 1 · Düşük güven — bu açıklığı kontrol et');
     const en = i18n.getFixedT('en');
-    expect(en('capture.openings.interiorTitle')).toBe('Openings in interior walls');
+    expect(en('capture.openings.interiorWallsTitle')).toBe('Interior walls');
+    expect(en('capture.openings.interiorWallRow', { n: 1, length: '2.73 m', count: 3 })).toBe('W1 · 2.73 m · 3 openings');
+    expect(en('capture.openings.interiorWallRow', { n: 2, length: '1.03 m', count: 1 })).toBe('W2 · 1.03 m · 1 opening');
+    expect(en('capture.openings.interiorWallSpoken', { n: 1, length: '2.73', count: 3 })).toBe('Interior wall 1, 2.73 metres, 3 openings');
     expect(en('capture.openings.interiorRow', { kind: 'Door', width: '0.79 m', n: 1 })).toBe('Door · 0.79 m · interior wall 1');
-    expect(en('capture.openings.interiorNote')).toBe('You can edit these in the editor.');
-    // Read-only: the rows are plain text, not buttons.
-    expect(screen.getByTestId('capture-interior-opening-0').props.accessibilityRole).toBeUndefined();
+    // Rows are buttons now: tapping the wall selects it and the plan highlights it.
+    await fireEvent.press(screen.getByTestId('capture-interior-wall-row-1'));
+    expect(reviewPlan(canvas)![0].highlightStructureId).toBe('h');
+    expect(screen.getByTestId('capture-interior-wall-row-1').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('capture-interior-wall-remove-1')).toBeTruthy();
   });
   it('an outer door at the host\'s foot blocks Save with the STRUCTURE text', async () => {
     const screen = await openSheet(1.55);

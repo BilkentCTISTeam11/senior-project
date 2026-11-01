@@ -45,7 +45,7 @@ const WallLengthLabel = memo(function WallLengthLabel({ start, end, inwardNormal
       fill={danger ? colors.danger : colors.ink[700]}>{text}</SvgText>
   </AnimatedGroup>;
 });
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
@@ -88,6 +88,11 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   structures?: RoomDocument['structures'];
   /** P3-2g §6.3 (opt-in): doors/windows in interior walls, drawn over their host in `structures` (read-only). */
   structureOpenings?: RoomDocument['structureOpenings'];
+  /**
+   * P3-2g-f §3 (opt-in): a label per interior wall id ("İ1"), at the bar's midpoint, off to one side. A plain
+   * `fontSize` prop (fixed, never animated: the 2f8 rule).
+   */
+  structureLabels?: Readonly<Record<string, string>>;
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
 }) {
@@ -355,9 +360,20 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
               stroke={highlighted(o.id) ? colors.copper[600] : colors.ink[700]}
               strokeWidth={(highlighted(o.id) ? 4 : 1) * k} strokeDasharray={!o.visible ? dash : undefined} />)}
-            {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
-              points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
-              stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 * k : 0} />)}
+            {/* P3-2g-f §3: an interior wall is a filled ink 700 bar with a 1.5 pt ink 950 outline; the highlighted one gets
+                the 2f8 copper halo under it and a copper outline. Columns are unchanged. */}
+            {structures.map((structure) => {
+              const points = polygonPoints(structureCorners(structure));
+              const highlight = structure.id === highlightStructureId;
+              if (structure.kind !== 'WALL') return <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`} points={points} fill={colors.ink[950]}
+                stroke={highlight ? colors.copper[600] : undefined} strokeWidth={highlight ? 4 * k : 0} />;
+              return <G key={structure.id}>
+                {highlight && <Polygon testID={`structure-halo-${structure.id}`} points={points} fill={colors.copper[100]} stroke={colors.copper[100]}
+                  strokeWidth={14 * k} strokeLinejoin="round" />}
+                <Polygon testID={`structure-footprint-${structure.id}`} points={points} fill={colors.ink[700]}
+                  stroke={highlight ? colors.copper[600] : colors.ink[950]} strokeWidth={highlight ? 4 * k : 1.5 * pt} />
+              </G>;
+            })}
             {/* P3-2g §6.3: interior-wall openings after the filled structures, so they draw on top: the span across the
                 host footprint in the outer openings' colours and strokes; an arc only for a known swing. */}
             {structureOpenings.map((opening) => {
@@ -442,6 +458,19 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                   stroke={selected ? colors.copper[600] : colors.ink[950]} strokeWidth={1.5 * pt} />
                 <SvgText testID={`wall-number-${wall.index}`} x={cx} y={cy} textAnchor="middle" alignmentBaseline="central"
                   fill={selected ? colors.white : colors.ink[950]} fontSize={13 * pt} fontWeight="600">{String(wall.index + 1)}</SvgText>
+              </G>;
+            })}
+            {structureLabels && structures.map((structure) => {
+              const text = structureLabels[structure.id];
+              if (structure.kind !== 'WALL' || !text) return null;
+              // Off the bar's midpoint along its normal: half the thickness and 12 pt of clearance.
+              const axis = interiorWallAxis(structure);
+              const [lx, ly] = project(axisPoint(axis, axis.length / 2, axis.thickness / 2 + 12 * pt / scale));
+              return <G key={`structure-label-${structure.id}`}>
+                <SvgText x={lx} y={ly} textAnchor="middle" alignmentBaseline="central" fill={colors.white} stroke={colors.white}
+                  strokeWidth={3 * pt} fontSize={13 * pt} fontWeight="600">{text}</SvgText>
+                <SvgText testID={`structure-label-${structure.id}`} x={lx} y={ly} textAnchor="middle" alignmentBaseline="central"
+                  fill={structure.id === highlightStructureId ? colors.copper[600] : colors.ink[950]} fontSize={13 * pt} fontWeight="600">{text}</SvgText>
               </G>;
             })}
             {startWall && startArrow && <G>

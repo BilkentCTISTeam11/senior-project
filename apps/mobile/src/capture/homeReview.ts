@@ -5,6 +5,7 @@ import type { HomeDetail } from './homeCapture.api';
 import { DOOR_MATCH, WIDTH_MISMATCH } from './homeDoors';
 import { spaceChip, type RoomType } from './homePlacement';
 import { droppedItemsOf, finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
+import { interiorOpeningsToCheck } from './interiorWallEdits';
 import { openingReviewReasons } from './openingReview';
 import type { DroppedOpening } from './types';
 
@@ -371,9 +372,10 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
     };
     const level = space ? levels.find((candidate) => candidate.id === space.levelId) : undefined;
     const openings = space && !space.room.invalid ? roomOpeningsOf(space.room.openings) : [];
-    // P3-2g §6.3: interior-wall openings count too; `openingsToCheck` stays outer-only until 2g-f.
-    row.openings = openings.length + (space && !space.room.invalid ? roomStructureOpeningsOf(space.room.structureOpenings).length : 0);
-    row.openingsToCheck = openingReviewReasons(openings).filter((reasons) => reasons.length).length;
+    // P3-2g §6.3: interior-wall openings count too; P3-2g-f §12 item 6: and their low/medium-confidence ones are to check.
+    const interior = space && !space.room.invalid ? roomStructureOpeningsOf(space.room.structureOpenings) : [];
+    row.openings = openings.length + interior.length;
+    row.openingsToCheck = openingReviewReasons(openings).filter((reasons) => reasons.length).length + interiorOpeningsToCheck(interior).length;
     if (space && home) row.neighbourDoors = neighbourDoorHints(home, space.id, openings, placed).length;
     // P3-2h §3: the saved room on the server (no draft here).
     if (space && home) row.widthMismatches = widthMismatches(home, space.id, openings, placed).length;
