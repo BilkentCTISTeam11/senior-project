@@ -88,4 +88,5 @@ A session with `default_transaction_read_only=on` checked 97 slugs: the canonica
 
 ## Still open
 
-The section 7.0 anchors check with `selection-r4-bulk.json` runs once the r4 freeze (05f2d) exists.
+Nothing. The section 7.0 anchors check on the frozen r4 (`selection-r4-bulk.json`, main 8323225) passed: 4,306 checked, 0 outside
+(`CV2-05f3-gd1-validation.md` section 5).
