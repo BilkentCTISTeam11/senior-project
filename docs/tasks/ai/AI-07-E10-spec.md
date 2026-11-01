@@ -670,6 +670,9 @@ Inputs and protocol:
 - The hard suite (pairs present in all three runs; missing arms listed), **plus a held-out slice of 40 validation-split
   requests** (`e9c0-v`/`e9e-v`/`e10e-v`; never judged; chosen by a fixed seed over `briefId|templateKey|repeat` before any render
   is seen, stratified by brief; finding 14).
+  Pre-registered 2026-11-01 before rendering: `--slice 40 --slice-seed 917311 --slice-split validation` over
+  `e9c0-v:E8,e9e-v:E9,e10e-v:E10` (the J0 demo seed 20261101 is not used). The E10 arm predates E10e-w, so it still
+  contains unrequested window/door slots; they are judged as captured.
 - Rubric.v1, render.v2, blind, arms mixed, new opaque ids and one `key.json` (orchestrator only).
 - 10 duplicates per arm and two calibration anchors per batch; about 42 batches over 7-10 subagents.
 
