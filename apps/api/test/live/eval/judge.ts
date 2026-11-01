@@ -118,10 +118,19 @@ export const ANCHORS: readonly Anchor[] = [
 ];
 
 export interface RenderItem { run: 'baseline' | 'candidate'; cellKey: string; pairId: string; text: string }
-export type KeyEntry =
+/**
+ * AI-07 J0: one render of a named arm (`E8`, `E9`, `E10`) of a cross-run judge round: `run` is the run id it was captured in,
+ * `pairId` the request (`briefId|templateKey|repeat`) the arms are paired by.
+ */
+export interface ArmRenderItem { arm: string; run: string; cellKey: string; pairId: string; split: string; text: string }
+/** The two-arm entry (`run` is the arm) and the J0 entry (`arm` the arm, `run` the run id, `sha` the render's sha256). */
+export type CellKeyEntry =
   | { kind: 'cell'; run: RenderItem['run']; cellKey: string; pairId: string; duplicate: boolean }
-  | { kind: 'anchor'; anchor: Anchor['kind']; known: Anchor['known'] };
+  | { kind: 'cell'; arm: string; run: string; cellKey: string; pairId: string; split: string; sha: string; duplicate: boolean };
+export type KeyEntry = CellKeyEntry | { kind: 'anchor'; anchor: Anchor['kind']; known: Anchor['known'] };
 export interface JudgeKey { rubric: string; seed: number; opaque: Record<string, KeyEntry>; batches: Record<string, string[]> }
+/** The arm of a cell entry in either key form (the two-arm form names it in `run`). */
+export const armOf = (entry: CellKeyEntry): string => ('arm' in entry ? entry.arm : entry.run);
 
 export const BATCH_SIZE = 10;
 export const DUPLICATE_SHARE = 0.1;
@@ -135,34 +144,54 @@ export interface JudgeBatches {
   key: JudgeKey;
 }
 
+/** AI-07 J0 (spec 4.7, 6): duplicates per arm of a multi-arm round. */
+export const DUPLICATES_PER_ARM = 10;
+
+const isArmItem = (item: RenderItem | ArmRenderItem): item is ArmRenderItem => 'arm' in item;
+const itemTag = (item: RenderItem | ArmRenderItem): string => (isArmItem(item) ? `${item.arm}:${item.run}:${item.cellKey}` : `${item.run}:${item.cellKey}`);
+const entryOf = (item: RenderItem | ArmRenderItem, duplicate: boolean): CellKeyEntry => (isArmItem(item)
+  ? { kind: 'cell', arm: item.arm, run: item.run, cellKey: item.cellKey, pairId: item.pairId, split: item.split, sha: sha256(item.text), duplicate }
+  : { kind: 'cell', run: item.run, cellKey: item.cellKey, pairId: item.pairId, duplicate });
+
 /**
  * Baseline and candidate renderings are shuffled TOGETHER into the same batches (a seeded shuffle), which cancels batch drift.
  * About 10% are graded a second time under a fresh opaque id in a different batch (that is how the judge's own noise is
  * measured), and every batch gets the two anchors at random positions. Files carry no score, label, model, run id or marker.
+ * AI-07 J0: with arm items (`ArmRenderItem`, any number of arms) the duplicates are `DUPLICATES_PER_ARM` per arm instead of 10%
+ * overall; the two-arm form and its ids are unchanged.
  */
-export function buildJudgeBatches(items: readonly RenderItem[], seed: number): JudgeBatches {
+export function buildJudgeBatches(items: readonly (RenderItem | ArmRenderItem)[], seed: number): JudgeBatches {
   const files = new Map<string, string>();
   const opaque: JudgeKey['opaque'] = {};
   const shuffled = seededShuffle(items, seed);
   const chunks: string[][] = [];
+  const claim = (id: string) => {
+    if (opaque[id]) throw new Error(`judge: opaque id collision ${id}`);
+  };
   shuffled.forEach((item, i) => {
-    const id = opaqueOf(seed, `${item.run}:${item.cellKey}`);
+    const id = opaqueOf(seed, itemTag(item));
+    claim(id);
     files.set(id, item.text);
-    opaque[id] = { kind: 'cell', run: item.run, cellKey: item.cellKey, pairId: item.pairId, duplicate: false };
+    opaque[id] = entryOf(item, false);
     const chunk = Math.floor(i / BATCH_SIZE);
     (chunks[chunk] ??= []).push(id);
   });
   if (chunks.length === 0) return { files, key: { rubric: RUBRIC_VERSION, seed, opaque, batches: {} } };
 
-  const dupes = seededShuffle(shuffled, seedOf(`dup:${seed}`)).slice(0, Math.ceil(DUPLICATE_SHARE * shuffled.length));
+  const armItems = shuffled.filter(isArmItem);
+  const dupes: (RenderItem | ArmRenderItem)[] = armItems.length === 0
+    ? seededShuffle(shuffled, seedOf(`dup:${seed}`)).slice(0, Math.ceil(DUPLICATE_SHARE * shuffled.length))
+    : seededShuffle([...new Set(armItems.map((i) => i.arm))].sort().flatMap((arm) =>
+      seededShuffle(armItems.filter((i) => i.arm === arm), seedOf(`dup:${seed}:${arm}`)).slice(0, DUPLICATES_PER_ARM)), seedOf(`dup:${seed}`));
   for (const item of dupes) {
-    const original = opaqueOf(seed, `${item.run}:${item.cellKey}`);
+    const original = opaqueOf(seed, itemTag(item));
     const home = chunks.findIndex((c) => c.includes(original));
     if (chunks.length < 2) continue; // nowhere else to put it
     const target = [...chunks.keys()].filter((k) => k !== home).sort((a, b) => chunks[a]!.length - chunks[b]!.length || a - b)[0]!;
-    const id = opaqueOf(seed, `dup:${item.run}:${item.cellKey}`);
+    const id = opaqueOf(seed, `dup:${itemTag(item)}`);
+    claim(id);
     files.set(id, item.text);
-    opaque[id] = { kind: 'cell', run: item.run, cellKey: item.cellKey, pairId: item.pairId, duplicate: true };
+    opaque[id] = entryOf(item, true);
     chunks[target]!.push(id);
   }
 
@@ -172,6 +201,7 @@ export function buildJudgeBatches(items: readonly RenderItem[], seed: number): J
     const withAnchors = [...chunk];
     for (const anchor of ANCHORS) {
       const id = opaqueOf(seed, `${name}:anchor:${anchor.kind}`);
+      claim(id);
       files.set(id, anchor.text);
       opaque[id] = { kind: 'anchor', anchor: anchor.kind, known: anchor.known };
       withAnchors.push(id);
@@ -234,7 +264,8 @@ export function mergeJudge(outputs: readonly JudgeBatchOutput[], key: JudgeKey, 
     if (!batchComplete(out, key) || !anchorsOk(out, key)) continue;
     for (const s of out.scores) {
       const entry = key.opaque[s.id];
-      if (entry?.kind !== 'cell') continue;
+      // A J0 multi-arm key is merged by `analyseArms` (judge-arms.ts), not here.
+      if (entry?.kind !== 'cell' || 'arm' in entry) continue;
       const id = `${entry.run}:${entry.cellKey}`;
       const acc = cells.get(id) ?? { run: entry.run, pairId: entry.pairId, grades: [] };
       acc.grades.push(s);

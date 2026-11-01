@@ -16,6 +16,7 @@ import { BriefIndex, fillImportance, frozenBriefIndex, simulateDensity, stripImp
 import { seedOf, sha256 } from './hash';
 import { buildJudgeBatches, MAX_SUBAGENTS, RUBRIC_MD, RUBRIC_VERSION, type RenderItem } from './judge';
 import { deserialiseLayoutInput, loadCorpus, rebuildCore, renderNamesOf, type Corpus, type CorpusEntry } from './layout-capture';
+import { loadArms, matchArms, parseRenderArms, pickSlice, readSelection, renderArmCount, writeArmsJudge, type Selection } from './judge-arms';
 import { runDir } from './out-dir';
 import { RENDER_VERSION, renderProposalText } from './render-proposal';
 
@@ -25,6 +26,7 @@ import { RENDER_VERSION, renderProposalText } from './render-proposal';
  *
  *   pnpm --filter @keyif/api exec tsx test/live/eval/layout-replay.ts <runId> [<runId> ...] [--split hard] [--out <dir>] [--render]
  *     [--density] [--importance | --strip-importance] [--reversed-check] [--brief-manifest <file>] [--gate | --expect-identical]
+ *   ... layout-replay.ts --render-arms <run>[+<run>]:<arm>,... (--count [--slice <n> --slice-seed <s>] | --out <dir> [--select <file>])
  *
  * `--density` (AI-07 E9e) applies the simulated pre-A5 density drop (`density-sim.ts`) to the candidate arm; its instances are
  * reported on their own line and left out of the placed-drop gate, the lost items and the solver's essentials line.
@@ -974,10 +976,62 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
   return summary;
 }
 
+/**
+ * AI-07 J0 (spec 4.7): `--render-arms <run>[+<run>]:<arm>,...` (2-3 arms) renders each run's own captured proposal into one blind
+ * inbox under `<out>/judge`, paired by `briefId|templateKey|repeat` (`judge-arms.ts`); no solve. Options:
+ * - `--count`: the dry sizing check (spec R9): requests with every arm per split and the left-out list; nothing is rendered.
+ * - `--slice <n> --slice-seed <seed> [--slice-split <split>]` (with `--count`): picks the held-out slice over the complete requests
+ *   of the split (default `validation`), stratified by brief, and writes it to `<out>/selection.json` when `--out` is given.
+ * - `--select <file>`: render only the selected requests of the selection's split (other splits unrestricted); the file must
+ *   name its split.
+ * - `--out <dir>` must not hold a `judge/` directory yet (never overwritten); the opaque-id seed takes a random nonce kept only in
+ *   `key.json`.
+ */
+export function renderArmsCli(args: readonly string[], env: NodeJS.ProcessEnv = process.env): { text: string; code: number } {
+  const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  const specs = parseRenderArms(value('--render-arms') ?? '');
+  const out = value('--out');
+  const selectFile = value('--select');
+  const selection = selectFile ? readSelection(resolve(selectFile)) : undefined;
+  const match = matchArms(loadArms(specs, env), selection);
+  const lines: string[] = [];
+  if (args.includes('--count')) {
+    lines.push(renderArmCount(match, selection));
+    const n = value('--slice');
+    if (n !== undefined) {
+      const seed = Number(value('--slice-seed'));
+      const split = value('--slice-split') ?? 'validation';
+      if (!(Number(n) > 0) || !Number.isInteger(seed)) return { text: 'usage: --slice <n> --slice-seed <integer seed> [--slice-split <split>]\n', code: 1 };
+      const keys = pickSlice(match.requests.filter((r) => r.split === split).map((r) => r.key), Number(n), seed);
+      const picked: Selection = { split, seed, n: Number(n), keys };
+      lines.push(`slice ${split}: ${keys.length} of ${match.requests.filter((r) => r.split === split).length} complete requests (seed ${seed}, ${new Set(keys.map((k) => k.split('|')[0])).size} briefs)`);
+      if (out) {
+        const file = join(resolve(out), 'selection.json');
+        if (existsSync(file)) return { text: `render-arms: ${file} exists; refusing to overwrite a selection\n`, code: 1 };
+        mkdirSync(resolve(out), { recursive: true });
+        writeFileSync(file, JSON.stringify(picked, null, 2));
+        lines.push(`wrote ${join(resolve(out), 'selection.json')}`);
+      }
+    }
+    return { text: `${lines.join('\n')}\n`, code: 0 };
+  }
+  if (!out) return { text: 'render-arms: --out <dir> is required to render (or use --count)\n', code: 1 };
+  const r = writeArmsJudge(join(resolve(out), 'judge'), match, `${value('--render-arms')}${selection ? `:${sha256(JSON.stringify(selection.keys))}` : ''}`, selection);
+  lines.push(renderArmCount(match, selection));
+  lines.push(`rendered ${r.renders} renders, ${r.files} inbox files, ${r.batches} batches into ${join(resolve(out), 'judge')}`);
+  return { text: `${lines.join('\n')}\n`, code: 0 };
+}
+
 if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
   const args = process.argv.slice(2);
   const flag = (name: string) => args.includes(name);
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  if (flag('--render-arms')) {
+    let r: { text: string; code: number };
+    try { r = renderArmsCli(args); } catch (error) { r = { text: `${(error as Error).message}\n`, code: 1 }; }
+    (r.code === 0 ? process.stdout : process.stderr).write(r.text);
+    process.exit(r.code);
+  }
   const valued = new Set(['--split', '--out', '--brief-manifest', '--capacity', '--capacity-a', '--compact-sim']);
   // `--capacity g1 raw|emulated`: the arm is the word after `g1` (not a run id).
   const capacityAt = args.indexOf('--capacity');

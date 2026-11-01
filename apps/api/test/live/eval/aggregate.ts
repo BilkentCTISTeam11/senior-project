@@ -378,3 +378,65 @@ export function aggregate(allCells: readonly CellResult[]): Aggregates {
     layout: layoutAggregates(allCells),
   };
 }
+
+/**
+ * AI-07 J0: exact binomial helpers for the judge pairings (log space, so long series do not underflow).
+ * `binomialCdf(k, n)` is P(X <= k) for X ~ Bin(n, 1/2).
+ */
+const lnFactorial = (() => {
+  const cache = [0];
+  return (n: number): number => {
+    for (let i = cache.length; i <= n; i++) cache.push(cache[i - 1]! + Math.log(i));
+    return cache[n]!;
+  };
+})();
+/** Bin(n, 1/2) probabilities: the exact-as-doubles recurrence p(i+1) = p(i)(n-i)/(i+1) while 2^-n is representable, else log space. */
+const binomialPmfs = (n: number): number[] => {
+  const out: number[] = [];
+  if (n <= 1000) {
+    let p = 0.5 ** n;
+    for (let i = 0; i <= n; i++) { out.push(p); p = (p * (n - i)) / (i + 1); }
+  } else {
+    for (let i = 0; i <= n; i++) out.push(Math.exp(lnFactorial(n) - lnFactorial(i) - lnFactorial(n - i) - n * Math.LN2));
+  }
+  return out;
+};
+export function binomialCdf(k: number, n: number): number {
+  if (k < 0) return 0;
+  if (k >= n) return 1;
+  const pmf = binomialPmfs(n);
+  let p = 0;
+  for (let i = 0; i <= k; i++) p += pmf[i]!;
+  return Math.min(1, p);
+}
+/** P(X >= k) for X ~ Bin(n, 1/2), summed directly (no `1 - cdf` cancellation for small tails). */
+export function binomialUpper(k: number, n: number): number {
+  if (k <= 0) return 1;
+  const pmf = binomialPmfs(n);
+  let p = 0;
+  for (let i = n; i >= k; i--) p += pmf[i]!;
+  return Math.min(1, p);
+}
+
+/** Two-sided exact sign test over wins and losses (ties left out): `min(1, 2 x P(X <= min(w, l)))`; 1 when there is no untied pair. */
+export const signTest = (wins: number, losses: number): number => (wins + losses === 0 ? 1 : Math.min(1, 2 * binomialCdf(Math.min(wins, losses), wins + losses)));
+
+/**
+ * Exact paired McNemar test on a binary tag over the same requests: `aOnly` requests carry the tag in arm A only, `bOnly` in arm B
+ * only (the concordant ones carry no information). `pTwoSided` is the exact binomial two-sided p of the discordant pairs, `pAWorse`
+ * the one-sided p that A carries the tag more often (P(X >= aOnly) under Bin(aOnly + bOnly, 1/2)); both are 1 without discordant pairs.
+ */
+export function mcnemarExact(aOnly: number, bOnly: number): { aOnly: number; bOnly: number; pTwoSided: number; pAWorse: number } {
+  const n = aOnly + bOnly;
+  return { aOnly, bOnly, pTwoSided: signTest(aOnly, bOnly), pAWorse: n === 0 ? 1 : binomialUpper(aOnly, n) };
+}
+
+/** Paired deltas: mean, sample SD, SE, and the win / tie / loss sign test. */
+export interface PairedStats { n: number; delta: number; sd: number; se: number; wins: number; ties: number; losses: number; signP: number }
+export function pairedStats(deltas: readonly number[]): PairedStats {
+  const n = deltas.length;
+  const wins = deltas.filter((d) => d > 0).length;
+  const losses = deltas.filter((d) => d < 0).length;
+  const s = sd(deltas);
+  return { n, delta: mean(deltas), sd: s, se: n === 0 ? NaN : s / Math.sqrt(n), wins, ties: n - wins - losses, losses, signP: signTest(wins, losses) };
+}
