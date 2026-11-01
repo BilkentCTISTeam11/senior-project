@@ -386,7 +386,7 @@ def test_invalid_config_fails_closed(pool, change):
 
 def test_committed_configs_class_counts_and_caps():
     directory = Path(__file__).parents[1] / 'configs'
-    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 61, 40000)]:
+    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 62, 40000)]:
         config = pm.load_export_config(directory / f'{name}.yaml')
         assert len(config['classes']) == count
         assert config['public']['train_total_cap'] == cap

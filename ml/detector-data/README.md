@@ -50,9 +50,11 @@ revisions in `~/renoda/models`. Private commands enforce HF offline mode and blo
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
 
-The committed `classes.json` contains 61 target keys: the original 48 followed by
+The committed `classes.json` contains 62 target keys: the original 48 followed by
 trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
-small_appliance, smoke_detector, freezer, heater and coat_rack. `configs/full.yaml` uses all 61;
+small_appliance, smoke_detector, freezer, heater, coat_rack and wall_sconce.
+`wall_sconce` (aplik / duvar lambası) is appended at zero-based index 61; all earlier
+class IDs and prompts remain unchanged. `configs/full.yaml` uses all 62;
 `configs/pilot-2026-10.yaml` retains the historical 48-class pilot export. `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
@@ -86,6 +88,36 @@ Run from a Git checkout or set `RENODA_DATA_GIT_COMMIT` to the full 40-character
 the deployed source. Missing/invalid source revisions fail closed. Module checksums also
 identify the exact implementation, including local changes. No server execution or training
 is performed by the synthetic development tests.
+
+### Wall-sconce rollout (era5)
+
+Era5 adds `wall_sconce` as class 62. Its `served_from` is intentionally unset: the
+committed 62-class exporter refuses exports until the coordinated rollout is verified.
+A private M07-only `RENODA_CLASSES_CONFIG` may expose 62 classes without changing
+shared review services or their source. That service's timestamp is **not** the global
+rollout timestamp. The historical era4 exporter cannot export a wall-sconce positive;
+unknown-class boxes become ignore regions until the era5 exporter is installed.
+
+For the coordinated rollout, save/close review pages, stop all review services (retain
+the team ACL watcher), install this package, and run the existing snapshot command
+with `--tag era5` and **every existing code across all roles**. Its source is the
+hash-verified era4 registry/snapshots. Missing snapshots, source mismatches, partial
+coverage and any review lock abort the transition. Snapshot publication remains
+atomic and no-replace; no label records, pending reviews or backups are rewritten.
+Restart services with 62 classes, verify every port, then record and commit the actual
+global `served_from` timestamp. Do not train/export during the unset interval.
+
+Era5 freezes reviewed frames at their old 40/48/58/61-class scope. Older frozen
+scopes remain frozen even when unreviewed; remaining frames receive 62 classes.
+Editing/reviewing old frames never silently adds wall-sconce negatives. Explicit
+wall-sconce positives are eligible after era5 rollout even in a frozen 61-class frame.
+A separately verified exhaustive recheck is required to widen that frame's negative
+scope. Export ledgers distinguish all five class counts. Public wall-sconce mappings
+require review; no Open Images or LVIS mapping is guessed by this change.
+
+The prior era4 rollout below remains historical evidence; do not rerun it with the
+62-class file. Its original 61-class bytes and digest remain reproducible by slicing
+`classes` and `prompts` to 61 and retaining the original JSON formatting.
 
 ### Class-era snapshots (M8-18g)
 

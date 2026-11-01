@@ -1,7 +1,11 @@
 """Keep native vision modules loaded across temporary sys.modules patches."""
 
+import copy
+import json
 from importlib import import_module
 from importlib.util import find_spec
+
+import pytest
 
 # patch.dict restores a full sys.modules snapshot. Import native extensions before
 # any such snapshot so they cannot be removed and initialized a second time.
@@ -14,3 +18,20 @@ for package, module in (
 ):
     if find_spec(package) is not None:
         import_module(module)
+
+
+# These modules certify the deployed era4 implementation against its historical
+# 61-class bytes. Era5 transition tests use the current file and full era chain.
+@pytest.fixture(autouse=True)
+def historical_era4(request, monkeypatch, tmp_path):
+    if request.module.__name__ not in {
+            'test_class_eras', 'test_class_era4', 'test_export', 'test_export_cli'}:
+        return
+    from renoda_data import export
+    config = json.loads(export.CLASSES_PATH.read_text())
+    for key in ('classes', 'prompts'):
+        config[key] = config[key][:61]
+    path = tmp_path / 'era4-classes.json'
+    path.write_text(json.dumps(config, indent=2) + '\n')
+    monkeypatch.setattr(export, 'CLASSES_PATH', path)
+    monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:3]))

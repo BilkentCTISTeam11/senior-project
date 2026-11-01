@@ -21,9 +21,9 @@ def test_original_48_names_and_prompts_are_exact_prefix():
     prefix = {key: config[key][:48] for key in ('classes', 'prompts')}
     encoded = json.dumps(prefix, separators=(',', ':')).encode()
     assert hashlib.sha256(encoded).hexdigest() == PREFIX_SHA256
-    assert len(config['classes']) == len(config['prompts']) == 61
+    assert len(config['classes']) == len(config['prompts']) == 62
     assert config['classes'][48:58] == NEW_CLASSES
-    assert len(set(config['classes'])) == 61
+    assert len(set(config['classes'])) == 62
 
 
 def test_original_58_names_and_prompts_are_exact_prefix():
@@ -31,8 +31,8 @@ def test_original_58_names_and_prompts_are_exact_prefix():
     prefix = {key: config[key][:58] for key in ('classes', 'prompts')}
     encoded = json.dumps(prefix, separators=(',', ':')).encode()
     assert hashlib.sha256(encoded).hexdigest() == PREFIX58_SHA256
-    assert config['classes'][58:] == ERA4_CLASSES
-    assert config['prompts'][58:] == ['chest freezer or upright freezer',
+    assert config['classes'][58:61] == ERA4_CLASSES
+    assert config['prompts'][58:61] == ['chest freezer or upright freezer',
                                      'portable electric space heater',
                                      'standing coat rack or clothes rack']
 
@@ -92,3 +92,13 @@ def test_canonical_normalizes_prompt_case_and_commas_and_refuses_ambiguity():
     assert canonical('ceiling led panel light', ['ceiling LED panel light'], ['led_panel']) == 'led_panel'
     assert canonical('fan', ['fan', 'FAN'], ['fan', 'ceiling_fan']) is None
     assert canonical('unknown', ['fan'], ['fan']) is None
+
+
+def test_wall_sconce_appended_without_changing_61_class_ids_or_prompts():
+    config = json.loads((SOURCE / 'classes.json').read_text())
+    prefix = {key: config[key][:61] for key in ('classes', 'prompts')}
+    assert hashlib.sha256(json.dumps(prefix, separators=(',', ':')).encode()).hexdigest() == (
+        '0f537053e4394efab74bc6ff88cfbe6f0165403e51bf5bcd40ede14aa6d4c2fa')
+    assert config['classes'][61:] == ['wall_sconce']
+    assert config['prompts'][61:] == ['wall sconce wall mounted light']
+    assert "wall_sconce:'aplik duvar lambası'" in (SOURCE / 'review.html').read_text()

@@ -60,6 +60,7 @@ classes:
   - freezer
   - heater
   - coat_rack
+  - wall_sconce
 owner:
   codes: all-finished
   val_codes: []
