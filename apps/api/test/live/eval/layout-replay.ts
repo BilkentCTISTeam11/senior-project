@@ -5,9 +5,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import type { CapacityRule } from '../../../src/ai/propose/capacity';
 import { densityCapFor } from '../../../src/ai/propose/density';
 import { LAYOUT_METRICS, layoutMetricMeans, mean, quantile, type LayoutMetric } from './aggregate';
 import { loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs } from './briefs';
+import { armMeta, simulateCapacity, type CapacityArm, type CapacitySim } from './capacity-sim';
 import { flags, REGISTERED_CRAMPED_PROXY } from './cramped-proxy';
 import { BriefIndex, fillImportance, frozenBriefIndex, simulateDensity, stripImportance, type SlotMeta } from './density-sim';
 import { seedOf, sha256 } from './hash';
@@ -52,6 +54,13 @@ import { RENDER_VERSION, renderProposalText } from './render-proposal';
  *   places and the candidate does not (`essentialLost`) is never left out and fails `--gate`, unless the cell and its lost
  *   categories are exactly a reviewed residual in `ESSENTIAL_LOST_ALLOWED` (E10b review finding 3; listed in the report). Without
  *   importance the gate is unchanged.
+ *
+ * AI-07 E10e-a (spec 4.6.5.2): `--capacity g1 raw|emulated [--capacity-a <a>]` applies the simulated capacity guard G1
+ * (`capacity-sim.ts`) to the candidate arm before the density drop, with importance filled from the brief (implied on a corpus
+ * without importance). `emulated` treats the eval brief's essentials as named (exempt and must-have); `raw` exempts only the
+ * brief's `mustHave`. `--capacity-a` replaces the frozen `CAPACITY_RULE` by `N = floor(usable / a)` (calibration only). Removed
+ * instances are reported on their own line (guard rows, essentials lost to the guard) and, like the E9e drop, left out of the
+ * placed-drop gate and the lost items. G2 is not built (spec 4.6.1.4).
  */
 
 /** AI-07 E10a2: how the replay treats the importance fields of the candidate input. */
@@ -136,8 +145,20 @@ export interface ReplayRow {
   essentialLost?: string[];
   /** `--reversed-check`: the reversed solve equals the candidate canonically (null when not checked). */
   reversed?: boolean | null;
+  /** AI-07 E10e-a (`--capacity`): the simulated guard of this input, or null. */
+  capacity?: RowCapacity | null;
   baseline: ArmStats;
   candidate: ArmStats;
+}
+
+/** AI-07 E10e-a: the simulated capacity guard of one input (`capacity-sim.ts`), numbers and categories only. */
+export interface RowCapacity {
+  arm: CapacityArm;
+  usableFloorM2: number; band: string; floorItems: number;
+  plannedFloorItems: number; exemptFloorItems: number; allowed: number; optionalBefore: number; optionalAfter: number;
+  /** Guard rows (one per removed planned instance), their categories, the removed solver requests and how many the baseline placed. */
+  removedInstances: number; removedCategories: string[]; removedRequests: string[]; removedPlaced: number;
+  mustHaveRemoved: number; essentialInstancesRemoved: number; essentialsLost: string[];
 }
 
 /** AI-07 E10a2 (4.3.4): one arm's new metrics over the inputs of a split. */
@@ -153,6 +174,29 @@ export interface SplitArmMetrics {
   yielded: Record<string, number>;
   /** Inputs on which the registered CRAMPED proxy fires. */
   crampedProxy: number;
+}
+
+/** AI-07 E10e-a: the simulated guard over the inputs of a split. */
+export interface CapacitySplit {
+  inputs: number;
+  /** Inputs where the guard removed at least one planned instance. */
+  acted: number;
+  /** Guard rows (removed planned instances), removed solver requests, and those the baseline placed. */
+  rows: number; requests: number; placed: number;
+  /** Eval essentials removed entirely by the guard (category count), and instances of eval-essential categories removed. */
+  essentialsLost: number; essentialInstances: number;
+  /** Planned optional floor instances above max(0, N − E) (the model's plan vs the guide, R8): inputs within, and the mean excess. */
+  withinGuide: number;
+}
+
+export function capacitySplit(rows: readonly ReplayRow[]): CapacitySplit {
+  const c = rows.flatMap((r) => (r.capacity ? [r.capacity] : []));
+  return {
+    inputs: c.length, acted: c.filter((x) => x.removedInstances > 0).length, rows: c.reduce((n, x) => n + x.removedInstances, 0),
+    requests: c.reduce((n, x) => n + x.removedRequests.length, 0), placed: c.reduce((n, x) => n + x.removedPlaced, 0),
+    essentialsLost: c.reduce((n, x) => n + x.essentialsLost.length, 0), essentialInstances: c.reduce((n, x) => n + x.essentialInstancesRemoved, 0),
+    withinGuide: c.filter((x) => x.optionalBefore <= x.allowed).length,
+  };
 }
 
 export interface SolverBuild { dist: string; sha256: string; stale: boolean }
@@ -197,6 +241,8 @@ export interface ReplaySummary {
   essentialLostAllowed: string[];
   /** `--reversed-check`: inputs checked, canonical-identical, and the cells that differ; null when not checked. */
   reversed: { checked: number; identical: number; differing: string[] } | null;
+  /** AI-07 E10e-a (`--capacity`): the simulated guard per split and over `all`; null without `--capacity`. */
+  capacity: { arm: CapacityArm; splits: Record<string, CapacitySplit>; essentialsLost: string[]; mustHaveRemoved: number } | null;
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
   arms: Record<'baseline' | 'candidate', {
     placed: number; unplaced: Record<string, number>; curtainUnplaced: Record<string, number>;
@@ -388,6 +434,8 @@ export interface EntryOptions {
   /** The brief index `fill` reads (the density index when `briefs` is given). */
   importanceBriefs?: BriefIndex | null;
   reversedCheck?: boolean;
+  /** AI-07 E10e-a: the simulated capacity guard G1 on the candidate arm (`fill` importance is implied on a none corpus). */
+  capacity?: { arm: CapacityArm; rule?: CapacityRule };
 }
 
 /** One input: solve twice with the working-tree solver, compare with the capture. */
@@ -397,16 +445,22 @@ export function replayEntry(
   const { capture } = entry;
   const input = deserialiseLayoutInput(capture.input);
   const index = briefs ?? options.importanceBriefs ?? null;
-  if (options.importance === 'fill' && !index) throw new Error('layout replay: --importance needs the brief index');
-  const meta = index && (briefs || options.importance === 'fill') ? index.metaOf(capture) : undefined;
+  if ((options.importance === 'fill' || options.capacity) && !index) throw new Error('layout replay: --importance / --capacity need the brief index');
+  const briefMeta = index && (briefs || options.importance === 'fill' || options.capacity) ? index.metaOf(capture) : undefined;
+  // AI-07 E10e-a: the emulated arm marks eval essentials must-have (named), for the guard, the importance fill and the density drop.
+  const meta = briefMeta && options.capacity ? armMeta(capture, briefMeta, essentials, options.capacity.arm) : briefMeta;
   // AI-07 E10a2: the candidate input before the density drop (importance filled or stripped), rebuilt fresh for every solve.
   const fill = options.importance === 'fill' ? fillImportance(capture, input, meta!) : null;
-  const base = (): LayoutInput => {
+  const filled = (): LayoutInput => {
     const fresh = deserialiseLayoutInput(capture.input);
     if (options.importance === 'fill') return fillImportance(capture, fresh, meta!).input;
     if (options.importance === 'strip') return stripImportance(fresh);
     return fresh;
   };
+  // AI-07 E10e-a (`--capacity`): the guard runs in `planSlots`, before the density drop.
+  const guardOf = (): CapacitySim | null => (options.capacity && meta ? simulateCapacity(capture, filled(), meta, essentials, options.capacity.rule) : null);
+  const guard = guardOf();
+  const base = (): LayoutInput => (guard ? guardOf()!.input : filled());
   // AI-07 E9e (`--density`): the candidate arm solves the input without the instances the pre-A5 drop removes.
   const simulate = () => (briefs && meta ? simulateDensity(capture, base(), meta) : null);
   const sim = simulate();
@@ -431,7 +485,9 @@ export function replayEntry(
     const b = before.get(i.id);
     return b !== undefined && Math.hypot(i.position.x - b.position.x, i.position.z - b.position.z) > MOVED_M;
   }).length;
-  const excluded = new Set([...(sim?.droppedRequests ?? []), ...(sim?.orphanGuests ?? [])]);
+  const excluded = new Set([
+    ...(sim?.droppedRequests ?? []), ...(sim?.orphanGuests ?? []), ...(guard?.removedRequests ?? []), ...(guard?.orphanGuests ?? []),
+  ]);
   const lostOf = () => {
     const lost = lostCategories(input, capture.result, candidate, essentials, excluded);
     const baselinePlaced = new Set(capture.result.placed.map((i) => i.id));
@@ -460,13 +516,22 @@ export function replayEntry(
     return canonicalResult(solveLayout(back), back) === canonicalResult(candidate, candInput);
   };
   const reversed = options.reversedCheck ? reversedOf() : null;
+  const baselinePlacedIds = new Set(capture.result.placed.map((i) => i.id));
+  const capacity: RowCapacity | null = guard ? {
+    arm: options.capacity!.arm, usableFloorM2: guard.capacity.usableFloorM2, band: guard.capacity.band, floorItems: guard.capacity.floorItems,
+    plannedFloorItems: guard.plannedFloorItems, exemptFloorItems: guard.exemptFloorItems, allowed: guard.allowed,
+    optionalBefore: guard.optionalBefore, optionalAfter: guard.optionalAfter,
+    removedInstances: guard.removedInstances, removedCategories: guard.removedCategories, removedRequests: guard.removedRequests,
+    removedPlaced: guard.removedRequests.filter((id) => baselinePlacedIds.has(id)).length,
+    mustHaveRemoved: guard.mustHaveRemoved, essentialInstancesRemoved: guard.essentialInstancesRemoved, essentialsLost: guard.essentialsLost,
+  } : null;
   return {
     row: {
       runId: entry.runId, cellKey: capture.cellKey, briefId: capture.briefId, templateKey: capture.templateKey, repeat: capture.repeat, split: capture.split,
       identical: text === JSON.stringify(capture.result), deterministic: text === JSON.stringify(again), moved,
       ...lostOf(),
       importance, trades: trade?.trades ?? [], yieldDrops: trade?.yieldDrops ?? [], essentialTrades: trade?.essentialTrades ?? [],
-      essentialLost: trade?.essentialLost ?? [], reversed,
+      essentialLost: trade?.essentialLost ?? [], reversed, capacity,
       baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result), ctx),
       candidate: armStats(candInput, candidate, ms, overBand(candidate, candInput), ctx),
     },
@@ -609,6 +674,14 @@ export function summarise(
     reversed: extras.reversedCheck || checked.length
       ? { checked: checked.length, identical: checked.filter((r) => r.reversed).length, differing: checked.filter((r) => !r.reversed).map(cellLabel) }
       : null,
+    capacity: rows.some((r) => r.capacity)
+      ? {
+          arm: rows.find((r) => r.capacity)!.capacity!.arm,
+          splits: Object.fromEntries([...splitNames.map((s) => [s, capacitySplit(rows.filter((r) => r.split === s))] as const), ['all', capacitySplit(rows)] as const]),
+          essentialsLost: rows.filter((r) => r.capacity?.essentialsLost.length).map((r) => `${cellLabel(r)}: ${r.capacity!.essentialsLost.join(', ')}`),
+          mustHaveRemoved: rows.reduce((n, r) => n + (r.capacity?.mustHaveRemoved ?? 0), 0),
+        }
+      : null,
     metrics, arms: { baseline: arm('baseline'), candidate: arm('candidate') }, rows: [...rows],
   };
 }
@@ -635,6 +708,16 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`);
   if (s.reversed) out.push(`reversed input canonical-identical ${s.reversed.identical}/${s.reversed.checked}${s.reversed.differing.length ? ` (differ: ${s.reversed.differing.join('; ')})` : ''}`);
   out.push('');
+  if (s.capacity) {
+    const c = s.capacity;
+    out.push(`## Capacity guard G1 (AI-07 E10e-a, simulated, arm ${c.arm})`, '');
+    out.push(`must-have instances removed ${c.mustHaveRemoved} (0 by construction); eval essentials removed entirely: ${c.essentialsLost.length}${c.essentialsLost.length ? ` (${c.essentialsLost.join('; ')})` : ''}`, '');
+    out.push(table(['split', 'inputs', 'guard acts', 'guard rows', 'requests removed (placed by baseline)', 'eval essentials lost (instances)', 'plan within guide'],
+      Object.entries(c.splits).map(([split, x]) => [
+        split, x.inputs, `${x.acted} (${f(x.inputs ? x.acted / x.inputs : null)})`, x.rows, `${x.requests} (${x.placed})`, `${x.essentialsLost} (${x.essentialInstances})`,
+        `${x.withinGuide} (${f(x.inputs ? x.withinGuide / x.inputs : null)})`,
+      ])), '');
+  }
   const im = s.importance;
   if (im.mode !== 'none' || im.coverage.captured > 0) {
     out.push(`## Importance (AI-07 E10a2): mode ${im.mode}`, '');
@@ -749,6 +832,8 @@ export interface ReplayOptions {
   briefIndex?: { index: BriefIndex; manifestSha256: string; files: number };
   /** Brief id -> essentials (default: the eval brief files). */
   essentials?: ReadonlyMap<string, readonly string[]>;
+  /** AI-07 E10e-a: the simulated capacity guard G1 on the candidate arm (implies `importance` on a corpus without it). */
+  capacity?: { arm: CapacityArm; rule?: CapacityRule };
 }
 
 /** Why the replay gate fails (empty when it passes); `identical` adds the E9a byte-identity requirement. */
@@ -773,16 +858,22 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
   if (options.importance && corpus.manifests.some((m) => m.importance === 'captured')) {
     throw new Error('layout replay: --importance is refused on a corpus captured with importance (use --strip-importance for the E9 arm)');
   }
+  // AI-07 E10e-a: the guard simulation rebuilds the plan from the frozen briefs of a pre-E10e corpus; an E10e corpus has the real one.
+  if (options.capacity && (options.stripImportance || corpus.manifests.some((m) => m.importance === 'captured'))) {
+    throw new Error('layout replay: --capacity simulates the guard on a corpus captured without importance only (not with --strip-importance)');
+  }
+  const fillImportanceToo = !!options.importance || !!options.capacity;
   const entries = corpus.entries.filter((e) => !options.split || e.capture.split === options.split);
   const essentials = options.essentials ?? briefEssentials();
-  const frozen = options.density || options.importance ? options.briefIndex ?? frozenBriefIndex(env, options.briefManifest) : null;
+  const frozen = options.density || fillImportanceToo ? options.briefIndex ?? frozenBriefIndex(env, options.briefManifest) : null;
   const briefs = options.density ? frozen!.index : null;
   const entryOptions: EntryOptions = {
-    ...(options.importance ? { importance: 'fill' as const } : options.stripImportance ? { importance: 'strip' as const } : {}),
+    ...(fillImportanceToo ? { importance: 'fill' as const } : options.stripImportance ? { importance: 'strip' as const } : {}),
     importanceBriefs: frozen?.index ?? null, reversedCheck: !!options.reversedCheck,
+    ...(options.capacity ? { capacity: options.capacity } : {}),
   };
   const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? [], briefs, entryOptions) }));
-  const mode: ImportanceMode = options.importance ? 'reconstructed' : options.stripImportance ? 'stripped'
+  const mode: ImportanceMode = fillImportanceToo ? 'reconstructed' : options.stripImportance ? 'stripped'
     : corpus.manifests.some((m) => m.importance === 'captured') ? 'captured' : 'none';
   const summary = summarise(corpus, solved.map((s) => s.row), solverBuild(), !!options.density, {
     importance: mode, briefIndex: frozen ? { manifestSha256: frozen.manifestSha256, files: frozen.files } : null, reversedCheck: !!options.reversedCheck,
@@ -805,18 +896,26 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   const args = process.argv.slice(2);
   const flag = (name: string) => args.includes(name);
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-  const valued = new Set(['--split', '--out', '--brief-manifest']);
-  const runIds = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? ''));
+  const valued = new Set(['--split', '--out', '--brief-manifest', '--capacity', '--capacity-a']);
+  // `--capacity g1 raw|emulated`: the arm is the word after `g1` (not a run id).
+  const capacityAt = args.indexOf('--capacity');
+  const capacityArm = capacityAt >= 0 ? args[capacityAt + 2] : undefined;
+  const runIds = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? '') && !(capacityAt >= 0 && i === capacityAt + 2));
   const out = value('--out');
   const manifest = value('--brief-manifest');
-  if (runIds.length === 0 || (flag('--render') && !out) || (flag('--importance') && flag('--strip-importance'))) {
-    process.stderr.write('usage: layout-replay <runId> [<runId> ...] [--split <split>] [--out <dir>] [--render] [--density] [--importance | --strip-importance] [--reversed-check] [--brief-manifest <file>] [--gate | --expect-identical]\n');
+  const a = value('--capacity-a');
+  // E10e-a review finding 8: `--capacity-a` without `--capacity` is an error, not silently ignored.
+  const capacityBad = capacityAt >= 0 ? value('--capacity') !== 'g1' || (capacityArm !== 'raw' && capacityArm !== 'emulated') : a !== undefined;
+  if (runIds.length === 0 || (flag('--render') && !out) || (flag('--importance') && flag('--strip-importance')) || capacityBad
+    || (a !== undefined && !(Number(a) > 0))) {
+    process.stderr.write('usage: layout-replay <runId> [<runId> ...] [--split <split>] [--out <dir>] [--render] [--density] [--importance | --strip-importance] [--capacity g1 raw|emulated [--capacity-a <m2>]] [--reversed-check] [--brief-manifest <file>] [--gate | --expect-identical]\n');
     process.exit(1);
   }
   const summary = replayRuns(runIds, {
     split: value('--split'), out: out ? resolve(out) : undefined, render: flag('--render'), density: flag('--density'),
     importance: flag('--importance'), stripImportance: flag('--strip-importance'), reversedCheck: flag('--reversed-check'),
     ...(manifest ? { briefManifest: resolve(manifest) } : {}),
+    ...(capacityAt >= 0 ? { capacity: { arm: capacityArm as CapacityArm, ...(a !== undefined ? { rule: { kind: 'perItem' as const, a: Number(a) } } : {}) } } : {}),
   });
   process.stdout.write(renderReplayReport(summary, runIds));
   if (flag('--gate') || flag('--expect-identical')) {

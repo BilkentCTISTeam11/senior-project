@@ -224,8 +224,11 @@ export function simulateDensity(capture: LayoutCaptureFile, input: LayoutInput, 
     add(r.itemId, r.productId, slot?.slotId ?? 'moved', slot?.category ?? products.get(r.productId)?.categorySlug ?? '?');
   }
   const requested = new Set(input.requests.map((r) => r.itemId));
+  // E10e-a review finding 4: an unplaced entry that was a captured solver request is never re-added, also when the input given
+  // here no longer holds it (the simulated capacity guard removed it). Identical to `requested` for every other caller.
+  const capturedRequests = new Set(capture.input.requests.map((r) => r.itemId));
   for (const u of capture.proposal?.core.unplaced ?? []) {
-    if (!u.itemId || requested.has(u.itemId)) continue;
+    if (!u.itemId || requested.has(u.itemId) || capturedRequests.has(u.itemId)) continue;
     const productId = capture.proposal!.core.slots.find((s) => s.slotId === u.slotId)?.productId;
     if (productId && products.has(productId)) add(u.itemId, productId, u.slotId, u.category);
   }
@@ -237,6 +240,23 @@ export function simulateDensity(capture: LayoutCaptureFile, input: LayoutInput, 
   const mustHaveDropped = drop.dropped.filter((id) => meta.slots.get(slotOf(id)?.slotId ?? '')?.mustHave).length;
   const base = { meta, drop, categories: drop.dropped.map((id) => categoryOf.get(id) ?? '?').sort(), mustHaveDropped };
   if (gone.size === 0) return { ...base, droppedRequests: [], input, strippedRefs: 0, reanchored: 0, orphanGuests: [] };
+  const removed = withoutInstances(input, gone);
+  return {
+    ...base, droppedRequests: drop.dropped.filter((id) => requested.has(id)), orphanGuests: removed.orphanGuests,
+    input: removed.input, strippedRefs: removed.strippedRefs, reanchored: removed.reanchored,
+  };
+}
+
+/**
+ * Step 3 of the module comment, shared by the E9e density drop and the AI-07 E10e-a capacity guard (`capacity-sim.ts`): the input
+ * without the instances in `gone` (mutated: surface guests whose only anchor was a removed host are added and listed in
+ * `orphanGuests`), every reference to them stripped from the surviving relations, and a request whose `onSurface` / `above` went
+ * that way back on its product's primary anchor.
+ */
+export function withoutInstances(
+  input: LayoutInput, gone: Set<string>,
+): { input: LayoutInput; strippedRefs: number; reanchored: number; orphanGuests: string[] } {
+  const products = input.products;
   const relations = input.relations as { zones?: unknown[]; items: LayoutRelation[] };
   const orphanGuests: string[] = [];
   for (let changed = true; changed;) {
@@ -280,8 +300,5 @@ export function simulateDensity(capture: LayoutCaptureFile, input: LayoutInput, 
     }
     return r;
   });
-  return {
-    ...base, droppedRequests: drop.dropped.filter((id) => requested.has(id)), orphanGuests: orphanGuests.sort(),
-    input: { ...input, requests, relations: { ...relations, items: items2 } }, strippedRefs, reanchored,
-  };
+  return { input: { ...input, requests, relations: { ...relations, items: items2 } }, strippedRefs, reanchored, orphanGuests: orphanGuests.sort() };
 }

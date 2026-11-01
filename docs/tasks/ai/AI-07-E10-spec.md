@@ -340,7 +340,7 @@ round-4 condition on yield counts is dropped (section 6).
 
 **Result of the capacity guard** (`AI-07-E10e-a-validation.md`, measured on the uncommitted tree at `4f0e1b30`): the guard misses
 its simulated gate.
-- Emulated arm: −3.4% (`e9e-hs`) and −7.4% (`e9c0-hs`) at every `a`, including N = 0, against the −30% gate.
+- Emulated arm: at best −3.4% (`e9e-hs`) and −7.4% (`e9c0-hs`, against the E9 arm, importance fill included), from a ≥ 3.0 and at N = 0; 0% and −3.7% for a ≤ 2.75; against the −30% gate.
 - Raw arm: −31% only by removing 167 eval essentials.
 - G2: acts on 0 hard inputs.
 - Band calibration: fell back to the single parameter, and no `a` meets the gate.

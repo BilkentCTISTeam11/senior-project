@@ -66,3 +66,18 @@ essentials lost to yields, and on `e9e-hs` the proxy too), so the spec's rule ke
 suite's cramped rooms are crowded by essentials (pairs essential–essential; 290 of 540 placed hs FLOOR items are essential) and
 only 14 placed hs items are p2 (4 of 29 flagged e9e-hs inputs have any T = 2 candidate besides a simulated headboard). For the
 orchestrator: the proxy gate is not met; E10d stands as a safety valve, not as a CRAMPED fix.
+
+## E10e-a capacity calibration (spec 4.6.5.1-2), 2026-11-01
+
+$0, working tree `4f0e1b30` + E10e-a (uncommitted), scene-engine dist sha256 `fbfc1d508c68cb37` (unchanged solver), frozen brief
+index `21c33eb1…f0c`. Full numbers: `AI-07-E10e-a-validation.md`. Spend: $0 (cumulative unchanged, $0.010).
+
+- **Band rule** (edges 0-8, 8-12, 12-18, 18-26, 26+; 992 inputs of `e9e-*` + `e9c0-*` pooled): raw N 4 / 4 / 10 / 4 / 13, monotone
+  4 / 4 / 7 / 7 / 13. Rooms per band 4 / 8 / 7 / 10 / 10. The monotone fit changes two bands → **single-parameter fallback
+  triggered**.
+- **Fallback scan** (emulated G1 arm, `N = floor(usable / a)`, a 1.5-6.0 by 0.25): `e9e-hs` proxy 29 → 29 for a ≤ 2.75 and
+  29 → 28 (−3.4%) for a ≥ 3.0; `e9c0-hs` 27 → 26 / 25. **No a meets the −30% gate**; the choice rule selects none.
+- Ceiling of G1 (N = 0): emulated 29 → 28 (`e9e-hs`); raw 29 → 20 (−31%) with 167 eval essentials removed. G2 (lower density cap)
+  acts on 0 hard inputs at caps down to 0.15.
+- `CAPACITY_RULE` stays **provisional** at a = 2.0 (largest scanned a with the guard in ≤ 10% of core cells: 7.5%), **not
+  frozen**. Per spec 4.6.5.2 the orchestrator reports to the owner before E10e-b.

@@ -15,6 +15,8 @@ import {
 import { allowOf, buildBriefManifest, readBriefManifest } from '../../../test/live/eval/brief-index';
 import { renderCrossTab, type CrossRender } from '../../../test/live/eval/cramped-crosstab';
 import { BriefIndex, fillImportance, stripImportance, type SlotMeta } from '../../../test/live/eval/density-sim';
+import { armMeta, capacityGuard, simulateCapacity, type GuardSlot } from '../../../test/live/eval/capacity-sim';
+import { fitBands, pav, type CalibrationRow } from '../../../test/live/eval/capacity-calibrate';
 import { renderProposalText } from '../../../test/live/eval/render-proposal';
 import { buildResults, renderReport } from '../../../test/live/eval/report';
 import { runCell } from '../../../test/live/eval/run-cell';
@@ -592,5 +594,196 @@ describe('AI-07 E10a2 replay tooling (frozen brief index, importance, reversed c
     const label = cellLabelOf(row);
     expect(listed).toMatchObject({ yieldDrops: [`${label}: tv-unitesi`], essentialTrades: [`${label}: sehpa`] });
     expect(renderReplayReport(listed, ['run-a'])).toContain(`placed-drop accounting: yield drops 1 (${label}: tv-unitesi); essential trades 1 (${label}: sehpa)`);
+  });
+});
+
+describe('AI-07 E10e-a capacity guard simulation and calibration (eval only)', () => {
+  const roots: string[] = [];
+  const tempRoot = () => {
+    const root = mkdtempSync(join(tmpdir(), 'e10ea-layout-'));
+    roots.push(root);
+    return root;
+  };
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  const meta = { runId: '', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' };
+  async function noneRun(root: string, runId: string, briefs: string[]) {
+    const run = await captureRun(root, runId, briefs);
+    const inputs = join(run.dir, LAYOUT_INPUTS_DIR);
+    for (const name of readdirSync(inputs).filter((f) => f !== MANIFEST_FILE)) {
+      const capture = JSON.parse(readFileSync(join(inputs, name), 'utf8')) as LayoutCaptureFile;
+      capture.version = 1;
+      capture.input.requests = capture.input.requests.map(({ priority: _p, essential: _e, ...r }) => r);
+      writeFileSync(join(inputs, name), JSON.stringify(capture));
+    }
+    const { importance: _i, ...rest } = writeManifest(run.dir, { ...meta, runId });
+    writeFileSync(join(inputs, MANIFEST_FILE), JSON.stringify({ ...rest, version: 1 }));
+    return run;
+  }
+  /** The frozen brief of the cells, with the TV unit optional (p2), so the guard has an optional floor item to remove. */
+  function optionalTvIndex(root: string) {
+    const dir = join(root, 'brief-cache');
+    mkdirSync(dir, { recursive: true });
+    const slots = (briefOut().slots as Record<string, unknown>[]).map((sl) => (sl.category === 'tv-unitesi' ? { ...sl, priority: 2, mustHave: false } : sl));
+    writeFileSync(join(dir, `${'a'.repeat(64)}.json`), JSON.stringify(briefOut({ slots })));
+    return { index: new BriefIndex(dir, allowOf(buildBriefManifest(dir))), manifestSha256: 'f'.repeat(64), files: 1 };
+  }
+  const tiny = { kind: 'perItem' as const, a: 1000 }; // N = 0: only exempt floor items may stay
+
+  it('simulateCapacity removes the optional TV unit with every reference to it; the emulated arm keeps it as named', async () => {
+    const root = tempRoot();
+    const briefs = optionalTvIndex(root);
+    const { outputs } = await captureRun(root, 'run-a', ['b01']);
+    const capture = JSON.parse(JSON.stringify(outputs[0]!.layoutCapture)) as LayoutCaptureFile;
+    const m = briefs.index.metaOf(capture);
+    const input = stripImportance(deserialiseLayoutInput(capture.input));
+    const tv = input.requests.find((r) => capture.proposal!.requestSlots[r.itemId]?.category === 'tv-unitesi')!.itemId;
+    const raw = simulateCapacity(capture, input, m, ['tv-unitesi'], tiny);
+    expect(raw).toMatchObject({
+      plannedFloorItems: 2, exemptFloorItems: 1, allowed: 0, optionalBefore: 1, optionalAfter: 0, removedInstances: 1,
+      removedCategories: ['tv-unitesi'], removedRequests: [tv], mustHaveRemoved: 0, essentialInstancesRemoved: 1, essentialsLost: ['tv-unitesi'],
+    });
+    expect(raw.input.requests.map((r) => r.itemId)).not.toContain(tv);
+    const relations = raw.input.relations as { items: { item: string; facing?: string }[] };
+    expect(relations.items.some((r) => r.item === tv || r.facing === tv)).toBe(false);
+    expect(input.requests.map((r) => r.itemId)).toContain(tv); // the input is not mutated
+    const emulated = armMeta(capture, m, ['tv-unitesi'], 'emulated');
+    const tvSlot = capture.proposal!.requestSlots[tv]!.slotId;
+    expect(emulated.slots.get(tvSlot)!.mustHave).toBe(true);
+    expect(m.slots.get(tvSlot)!.mustHave).toBe(false);
+    expect(simulateCapacity(capture, input, emulated, ['tv-unitesi'], tiny)).toMatchObject({ removedInstances: 0, essentialsLost: [], input });
+    // A capacity the plan fits in removes nothing; no brief match guards nothing.
+    expect(simulateCapacity(capture, input, m, [], { kind: 'perItem', a: 0.01 }).removedInstances).toBe(0);
+    expect(simulateCapacity(capture, input, { roomType: null, slots: new Map(), match: 'none' }, [], tiny)).toMatchObject({ removedInstances: 0, input });
+  });
+
+  it('--capacity g1 raw|emulated: guard rows are reported and left out of the placed-drop gate; refused on a captured corpus', { timeout: 30_000 }, async () => {
+    const root = tempRoot();
+    const briefIndex = optionalTvIndex(root);
+    const env = { AI_EVAL_OUT: root };
+    await noneRun(root, 'run-none', ['b01', 'b02']);
+    const essentials = new Map([['b01', ['tv-unitesi']], ['b02', []]]);
+    const raw = replayRuns(['run-none'], { capacity: { arm: 'raw', rule: tiny }, briefIndex, essentials, reversedCheck: true }, env);
+    expect(raw.importance.mode).toBe('reconstructed');
+    expect(raw.capacity).toMatchObject({ arm: 'raw', mustHaveRemoved: 0 });
+    expect(raw.capacity!.splits.all).toMatchObject({ inputs: 2, acted: 2, rows: 2, requests: 2, placed: 2, essentialsLost: 1, essentialInstances: 1, withinGuide: 0 });
+    expect(raw.capacity!.essentialsLost).toHaveLength(1);
+    expect(raw.rows.every((r) => r.candidate.placed === r.baseline.placed - 1 && r.lostItems.length === 0)).toBe(true);
+    expect(raw.placedDrops).toEqual([]);
+    expect(gateFailures(raw, { identical: false })).toEqual([]);
+    expect(renderReplayReport(raw, ['run-none'])).toContain('Capacity guard G1 (AI-07 E10e-a, simulated, arm raw)');
+    const emulated = replayRuns(['run-none'], { capacity: { arm: 'emulated', rule: tiny }, briefIndex, essentials }, env);
+    expect(emulated.capacity!.splits.all).toMatchObject({ acted: 1, rows: 1, essentialsLost: 0 });
+    // Without a guard rule that bites, the arm is the --importance arm.
+    const loose = replayRuns(['run-none'], { capacity: { arm: 'raw', rule: { kind: 'perItem', a: 0.01 } }, briefIndex, essentials }, env);
+    expect(loose).toMatchObject({ identical: 2 });
+    expect(loose.capacity!.splits.all).toMatchObject({ acted: 0, withinGuide: 2 });
+    await captureRun(root, 'run-v2', ['b01']);
+    expect(() => replayRuns(['run-v2'], { capacity: { arm: 'raw' }, briefIndex }, env)).toThrow(/--capacity simulates the guard/);
+    expect(() => replayRuns(['run-none'], { capacity: { arm: 'raw' }, stripImportance: true, briefIndex }, env)).toThrow(/--capacity simulates the guard/);
+  });
+
+  it('pav is a non-decreasing weighted fit', () => {
+    expect(pav([1, 2, 3], [1, 1, 1])).toEqual([1, 2, 3]);
+    expect(pav([4, 4, 10, 4, 13], [300, 296, 186, 186, 187])).toEqual([4, 4, 7, 7, 13]);
+    expect(pav([3, 1], [1, 3])).toEqual([1.5, 1.5]);
+  });
+
+  it('fitBands: reference at the core median, the largest pooled count within it, interpolation for thin bands, fallback rule', () => {
+    let n = 0;
+    const row = (templateKey: string, usable: number, planned: number, proxy: boolean, set: 'core' | 'hard' = 'core'): CalibrationRow => ({
+      corpus: 'e9e', runId: 'r', cellKey: `k${n++}`, briefId: 'b', templateKey, repeat: 1, set, usableFloorM2: usable,
+      band: usable < 8 ? '0-8' : usable < 12 ? '8-12' : usable < 18 ? '12-18' : usable < 26 ? '18-26' : '26+', planned, proxy,
+    });
+    const band = (usable: number, base: number) => [
+      ...['a', 'b', 'c', 'd', 'e'].flatMap((t) => [row(`${t}${usable}`, usable, base, false), row(`${t}${usable}`, usable, base, false), row(`${t}${usable}`, usable, base + 1, false)]),
+      row(`h${usable}`, usable, base + 2, true, 'hard'), row(`h${usable}`, usable, base + 2, false, 'hard'),
+    ];
+    const rows = [...band(10, 3), ...band(15, 4), ...band(20, 5), ...band(30, 6), row('t', 5, 2, false, 'hard')];
+    const fit = fitBands(rows);
+    expect(fit.bands.map((b) => [b.band, b.rooms, b.coreMedian, b.reference, b.raw, b.interpolated, b.monotone])).toEqual([
+      ['0-8', 1, null, null, 4, true, 4], ['8-12', 6, 3, 0, 4, false, 4], ['12-18', 6, 4, 0, 5, false, 5], ['18-26', 6, 5, 0, 6, false, 6], ['26+', 6, 6, 0, 7, false, 7],
+    ]);
+    expect(fit.fallback).toMatchObject({ triggered: false, thinBands: 1, monotoneChanged: 0 });
+    // A non-monotone fit that changes two bands, or two thin bands, triggers the single-parameter fallback.
+    const bent = fitBands([...band(10, 3), ...band(15, 8), ...band(20, 3), ...band(30, 3), row('t', 5, 2, false, 'hard')]);
+    expect(bent.fallback.triggered).toBe(true);
+    expect(fitBands([...band(10, 3), ...band(15, 4), ...band(20, 5)]).fallback).toMatchObject({ triggered: true, thinBands: 2 });
+  });
+});
+
+const g = (category: string, count: number, priority: number, exempt = false): GuardSlot => ({ category, count, priority, exempt });
+
+describe('AI-07 E10e-a capacityGuard (eval-only G1 arithmetic, owner decision 5)', () => {
+  it('allows max(0, N - E) optional floor-object instances', () => {
+    const r = capacityGuard([g('yatak', 1, 5, true), g('gardirop', 1, 4, true), g('komodin', 2, 3), g('puf', 1, 2), g('koltuk', 1, 3)], 5);
+    expect(r).toMatchObject({ exemptFloorItems: 2, allowed: 3, optionalBefore: 4, optionalAfter: 3 });
+    expect(r.counts).toEqual([1, 1, 2, 0, 1]);
+  });
+
+  it('when the exempt items reach N, no optional floor item is left, and exempt items are never touched even when E > N', () => {
+    const r = capacityGuard([g('kanepe', 2, 5, true), g('koltuk', 2, 4, true), g('sehpa', 1, 3), g('yan-sehpa', 2, 2)], 3);
+    expect(r.allowed).toBe(0);
+    expect(r.counts).toEqual([2, 2, 0, 0]);
+    expect(r.removed).toHaveLength(3);
+  });
+
+  it('counts pinned products (extra exempt) in E', () => {
+    expect(capacityGuard([g('sehpa', 1, 3), g('puf', 1, 2)], 3, 2).counts).toEqual([1, 0]);
+  });
+
+  it('rugs, lamps, wall, ceiling, surface and opening slots are never touched and never counted', () => {
+    const slots = [g('hali', 1, 1), g('lambader', 2, 1), g('tablo', 3, 1), g('avize-sarkit', 1, 1), g('masa-lambasi', 2, 1), g('perde', 2, 1), g('parke', 1, 1), g('kapi', 1, 1), g('puf', 1, 1)];
+    const r = capacityGuard(slots, 0);
+    expect(r.counts).toEqual([1, 2, 3, 1, 2, 2, 1, 1, 0]);
+    expect(r.optionalBefore).toBe(1);
+  });
+
+  it('lowest priority first; within a priority a count > 1 slot is trimmed toward 1 before any whole slot goes; ties go to the later slot', () => {
+    // p2: puf x3 (index 1), yan-sehpa x1 (index 2), koltuk x2 (index 3); p4: kitaplik x1.
+    const slots = [g('kitaplik', 1, 4), g('puf', 3, 2), g('yan-sehpa', 1, 2), g('koltuk', 2, 2)];
+    const order = (n: number) => capacityGuard(slots, n).removed;
+    expect(order(6)).toEqual([3]); // the later count > 1 slot first
+    expect(order(5)).toEqual([3, 1]);
+    expect(order(4)).toEqual([3, 1, 1]);
+    expect(order(3)).toEqual([3, 1, 1, 3]); // all at 1: the later whole slot (koltuk) goes first
+    expect(order(2)).toEqual([3, 1, 1, 3, 2]);
+    expect(order(1)).toEqual([3, 1, 1, 3, 2, 1]);
+    expect(order(0)).toEqual([3, 1, 1, 3, 2, 1, 0]);
+  });
+
+  it('seat rule: seats beside a kept table are never trimmed below 2; table and seats go together, at the table priority', () => {
+    // dining table p3 with 6 chairs p2 and a p3 sideboard.
+    const slots = [g('yemek-masasi', 1, 3), g('sandalye', 6, 2), g('vitrin', 1, 3)];
+    expect(capacityGuard(slots, 6).counts).toEqual([1, 4, 1]);
+    expect(capacityGuard(slots, 4).counts).toEqual([1, 2, 1]);
+    // One more must go: p3 table unit (index 0) and the p3 vitrin (index 2) tie; the later slot (vitrin) goes first.
+    expect(capacityGuard(slots, 3).counts).toEqual([1, 2, 0]);
+    // Then the table unit: the table and its two remaining chairs together, never a table with one chair.
+    const r = capacityGuard(slots, 2);
+    expect(r.counts).toEqual([0, 0, 0]);
+    expect(r.removed.filter((i) => i === 1)).toHaveLength(6);
+  });
+
+  it('seat rule with an exempt table: seats stop at 2; with an exempt seat: the table never goes and the seat is never trimmed', () => {
+    expect(capacityGuard([g('yemek-masasi', 1, 5, true), g('sandalye', 4, 2)], 0).counts).toEqual([1, 2]);
+    expect(capacityGuard([g('yemek-masasi', 1, 3), g('sandalye', 4, 4, true), g('puf', 1, 1)], 0).counts).toEqual([1, 4, 0]);
+  });
+
+  it('seats without a table are ordinary slots (trimmed to 1, then dropped)', () => {
+    expect(capacityGuard([g('tabure', 3, 2)], 1).counts).toEqual([1]);
+    expect(capacityGuard([g('tabure', 3, 2)], 0).counts).toEqual([0]);
+  });
+
+  it('a single seat beside a table never goes alone: when one instance must go, the table and its seat go together', () => {
+    expect(capacityGuard([g('calisma-masasi', 1, 4), g('sandalye', 1, 1)], 2).counts).toEqual([1, 1]);
+    expect(capacityGuard([g('calisma-masasi', 1, 4), g('sandalye', 1, 1)], 1).counts).toEqual([0, 0]);
+    expect(capacityGuard([g('calisma-masasi', 1, 4), g('sandalye', 1, 1)], 0).counts).toEqual([0, 0]);
+  });
+
+  it('never mutates its input slots (E10e-a review finding 7)', () => {
+    const slots = [g('kanepe', 1, 5), g('koltuk', 2, 3), g('sehpa', 1, 3), g('puf', 2, 1), g('yemek-masasi', 1, 2), g('sandalye', 4, 2)];
+    const before = JSON.stringify(slots);
+    for (let n = 0; n < 12; n++) capacityGuard(slots, n);
+    expect(JSON.stringify(slots)).toBe(before);
   });
 });
