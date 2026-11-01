@@ -281,6 +281,44 @@ değiştir" between the storeys. The data below was read from the dev database (
   - There is no way back to that review after leaving it, so E3 is retested with a new 3–4 room home. The home page
     is P3-2e.
 
+## 3f. E3 review checked against the walkthrough video (2026-11-01)
+The owner's saved openings in the small test home were compared with the walkthrough video. The frames were extracted,
+read and deleted; no personal detail is recorded here.
+
+**Glazed porch ("Other"): 3 doors, 3 FIXED_GLAZING.**
+- The video shows each glazed side as a timber-look panel up to about 0.9 m, glass above it to door height, and
+  transoms above that. The decorative frosted strip beside the door is also fixed glazing.
+- Two of the owner's fixed glazings are stored with sill 0 and height 2.1 m; the third has sill 0.9 and height 1.2.
+  The faithful entry is sill ≈ 0.9 and height ≈ 1.2–1.3 for the side and front glass. Transoms are optional extra
+  openings.
+- This is exactly where marking on the plan and the sill stepper (P3-2f7) should help. The full-height glass doors
+  stay DOOR.
+
+**Salon (storey 2).**
+- Wall 5 carries two adjacent 0.74–0.75 m DOORs, set to SLIDING_DOOR, plus a 0.90 m PASSAGE (the stair opening).
+- The video shows a built-in glazed display cabinet (vitrine) in the interior wall between the hall and the dining
+  area. It has glazed hinged doors and a mirrored back. The two "doors" are most likely its fronts.
+- The right review action is to hide them. Once the built-in rule (b) and the "Bu ne?" options exist, they become a
+  built-in cabinet (owner idea, sent to M9 2026-11-01).
+
+**WC.**
+- The door is stored as SLIDING_DOOR. The video shows hinged doors in that area, so this is probably a mis-pick;
+  DOOR is the likely correct kind.
+
+**Ground floor.**
+- The video shows:
+  - an arched, half-glazed double door from the stair landing into the large tiled room (Gym);
+  - a plain hinged door with a threshold step into the boiler/laundry room (Storage).
+- The Storage door is real. It was lost at import as NO_WALL (P3-2f7 finding: openings on interior or partition
+  walls are dropped by design).
+
+**Follow-ups.**
+1. Keep doors that sit on interior or partition walls: map them to editor structures (M8-10) instead of dropping
+   them.
+2. Vitrine and niche fronts reported as doors: handled by the M9 built-in rule (b).
+3. Glazed bays: give FIXED_GLAZING a parapet default (already in P3-2f7) and a hint that a glazed side usually sits
+   above a panel.
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
