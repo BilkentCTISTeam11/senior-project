@@ -1,4 +1,4 @@
-import { footprintCorners, structureCorners, raisedAreaCorners, wallsOf } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, structureCorners, raisedAreaCorners, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -32,7 +32,7 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /** P3-2f6a (opt-in): a number badge per wall, and the selected wall drawn thicker (stroke 8 instead of 5). */
   wallNumbers?: boolean;
@@ -64,6 +64,8 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   highlightStructureId?: string;
   highlightCeilingAreaId?: string;
   structures?: RoomDocument['structures'];
+  /** P3-2g §6.3 (opt-in): doors/windows in interior walls, drawn over their host in `structures` (read-only). */
+  structureOpenings?: RoomDocument['structureOpenings'];
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
 }) {
@@ -213,6 +215,28 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
             {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
               points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
               stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 : 0} />)}
+            {/* P3-2g §6.3: interior-wall openings after the filled structures, so they draw on top: the span across the
+                host footprint in the outer openings' colours and strokes; an arc only for a known swing. */}
+            {structureOpenings.map((opening) => {
+              const host = structures.find((structure) => structure.id === opening.structureId);
+              if (!host || host.kind !== 'WALL' || ![opening.width, opening.offset].every(Number.isFinite)) return null;
+              const axis = interiorWallAxis(host);
+              const a = axisPoint(axis, opening.offset), b = axisPoint(axis, opening.offset + opening.width);
+              const right = opening.swing.endsWith('RIGHT');
+              const hinge = right ? b : a;
+              const dir = right ? [-axis.dir[0], -axis.dir[1]] : axis.dir;
+              const sign = opening.swing.startsWith('OUTWARD') ? -1 : 1;
+              const arc = Array.from({ length: 17 }, (_, i) => {
+                const angle = i * Math.PI / 32;
+                return project([hinge[0] + opening.width * (dir[0]! * Math.cos(angle) + sign * axis.normal[0] * Math.sin(angle)), hinge[1] + opening.width * (dir[1]! * Math.cos(angle) + sign * axis.normal[1] * Math.sin(angle))]);
+              });
+              return <G key={`structure-opening-${opening.id}`}>
+                <Line x1={project(a)[0]} y1={project(a)[1]} x2={project(b)[0]} y2={project(b)[1]} stroke={colors.white} strokeWidth={Math.max(8 * k, host.depth * scale + 2)} />
+                <Line testID={`structure-opening-${opening.id}`} x1={project(a)[0]} y1={project(a)[1]} x2={project(b)[0]} y2={project(b)[1]}
+                  stroke={colors.copper[500]} strokeWidth={(opening.type === 'WINDOW' ? 5 : 2) * k} strokeDasharray={opening.type === 'OPENING' ? '6 4' : undefined} />
+                {opening.type === 'DOOR' && opening.swing !== 'NONE' && <Polyline points={[project(hinge), ...arc, project(hinge)].map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.copper[600]} strokeWidth={2 * k} />}
+              </G>;
+            })}
             {ceilingAreas.map((area) => <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
               points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')} fill="none"
               stroke={area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700]} strokeWidth={area.id === highlightCeilingAreaId ? 4 : 2} strokeDasharray="6 4" />)}

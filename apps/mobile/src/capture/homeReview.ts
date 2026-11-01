@@ -1,5 +1,5 @@
 import { pointInPolygon, polygonArea, wallsOf } from '@keyif/scene-engine';
-import { RoomOpeningSchema, spaceToHome, type RoomOpening, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
+import { RoomOpeningSchema, spaceToHome, StructureOpeningSchema, type RoomOpening, type SpaceKind, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
 import { DOOR_MATCH } from './homeDoors';
@@ -9,12 +9,12 @@ import { openingReviewReasons } from './openingReview';
 import type { DroppedOpening } from './types';
 
 /**
- * P3-2f7d: which hint the drop badge shows: a door or passage that found no wall, did not fit or was covered by a
- * window → "a door or passage was not imported"; only slivers (all TOO_SMALL) → the "thin slivers" text; anything else,
+ * P3-2f7d: which hint the drop badge shows: a door or passage that found no wall (P3-2g: or whose interior wall could
+ * not be kept), did not fit or was covered by a window → "a door or passage was not imported"; only slivers (all TOO_SMALL) → the "thin slivers" text; anything else,
  * and an old ledger without items → the generic text.
  */
 export function droppedHintKey(items: readonly DroppedOpening[]): 'openingsDroppedDoor' | 'openingsDropped' | 'openingsDroppedGeneric' {
-  if (items.some((item) => (item.type === 'DOOR' || item.type === 'OPENING') && ['NO_WALL', 'OFF_WALL', 'COVERED'].includes(item.reason))) {
+  if (items.some((item) => (item.type === 'DOOR' || item.type === 'OPENING') && ['NO_WALL', 'INTERIOR_WALL', 'OFF_WALL', 'COVERED'].includes(item.reason))) {
     return 'openingsDroppedDoor';
   }
   return items.length && items.every((item) => item.reason === 'TOO_SMALL') ? 'openingsDropped' : 'openingsDroppedGeneric';
@@ -78,6 +78,14 @@ const SAME_LEVEL = 0.5;
 export function roomOpeningsOf(openings: readonly unknown[]): RoomOpening[] {
   return openings.flatMap((opening) => {
     const parsed = RoomOpeningSchema.safeParse(opening);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** P3-2g: a server room's interior-wall openings (absent from an API without P3-2g); unreadable entries are skipped. */
+export function roomStructureOpeningsOf(openings: readonly unknown[] | undefined): StructureOpening[] {
+  return (openings ?? []).flatMap((opening) => {
+    const parsed = StructureOpeningSchema.safeParse(opening);
     return parsed.success ? [parsed.data] : [];
   });
 }
@@ -283,7 +291,8 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
     };
     const level = space ? levels.find((candidate) => candidate.id === space.levelId) : undefined;
     const openings = space && !space.room.invalid ? roomOpeningsOf(space.room.openings) : [];
-    row.openings = openings.length;
+    // P3-2g §6.3: interior-wall openings count too; `openingsToCheck` stays outer-only until 2g-f.
+    row.openings = openings.length + (space && !space.room.invalid ? roomStructureOpeningsOf(space.room.structureOpenings).length : 0);
     row.openingsToCheck = openingReviewReasons(openings).filter((reasons) => reasons.length).length;
     if (space && home) row.neighbourDoors = neighbourDoorHints(home, space.id, openings, placed).length;
     if (level) level.rooms.push(row);

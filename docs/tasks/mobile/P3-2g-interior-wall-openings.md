@@ -200,6 +200,24 @@ kept-opening area, largest first, then by raw-wall order.
 6. **Per-host sweep**, then the size floor (§4.6)
 7. **Validation and limits** (§4.7)
 
+**As implemented (2g-b review, 2026-11-01).** `capture/interiorWalls.ts` runs the stages in this order:
+span (§4.2) → face-pair merge (§4.4) → host-face near-miss extension (§4.3) → ends, square snap and trim (§4.3) →
+T ends again → short wall (§4.5) → per-host sweep and size floor (§4.6) → validation and limits (§4.7).
+- **Why the merge comes before the ends:** a merged host is clipped again on its mid-line (§4.4), so ends worked out
+  before the merge would be thrown away. The ends, snap and trim run once, on the final host.
+- **T ends again:** the snap and trim move an end by a few mm. After them, an end that was extended to another host's
+  face is put back exactly on that face. A raw end that stops inside another host, or ≤ 0.15 m past its far face, is
+  cut back to the near face.
+- **Snap with both ends attached:** the start end (lower wall index) is tried first. If it is out of tolerance or does
+  not fit, the far end is tried. A host snapped at its far end reads as attached there (`flipped`, §5.0).
+- **Corner trim:** `(t/2)·|cot θ| + 2 mm / sin θ` at every end on the outline, not only below 80°. Between 80° and 87°
+  the corner would otherwise stick out. Over 0.10 m it is `OUTSIDE`.
+- **Junctions across hosts:** a later host that T's into an accepted host's door shifts that door too (≤ 0.10 m). The
+  later host is not kept (`JUNCTION`) if the accepted door cannot be fixed, or if it would cost the accepted host an
+  opening. The accepted hosts' openings, the drops and the merge count are then rolled back.
+- **Save re-check (§6.1):** structure openings are clamped to the current `ceilingHeight − sillHeight` first. Only one
+  under 0.3 m drops (`FIT`).
+
 ### 4.1 Candidates
 An opening that would drop as `NO_WALL` (`:379-386`) is a candidate when all of these hold. Otherwise it stays
 `NO_WALL` with today's diagnostics.

@@ -192,3 +192,31 @@ test('the 20 cap keeps confirmed small parts ahead of larger unconfirmed S3 cand
   expect(result.convertedIds.sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i));
   expect(result.candidates[20]).toMatchObject({ enabled: false, reason: 'confirm' });
 });
+
+describe('P3-2g §6.1: scanned interior walls (hosts) in deriveRoomStructure', () => {
+  // A host along z = 4 from the west wall (x 0–4), with a door at x 1.5–2.4.
+  const host = { id: 'w-0', kind: 'WALL' as const, shape: 'RECT' as const, x: 2.001, z: 4, width: 3.998, depth: 0.1, rotationY: 0 };
+  const door = { id: 'so-0', structureId: 'w-0', type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: 'NONE' as const };
+  const withHost = (objects: ObjectInput[]): CaptureRoomInput => ({ ...room(objects), structures: [host], structureOpenings: [door] });
+  test('a wall object covering a host is a duplicate', () => {
+    const derived = deriveRoomStructure(withHost([column({ category: 'structure.wall', width: 3, depth: 0.12, position: { x: 2, y: 0, z: 4 } })]), null);
+    expect(derived.candidates[0]).toMatchObject({ converted: false, reason: 'duplicate' });
+    expect(derived.structures).toEqual([]);
+  });
+  test('a column in a host door is an opening conflict; one clear of it converts', () => {
+    expect(deriveRoomStructure(withHost([column({ position: { x: 2, y: 0, z: 4 } })]), null).candidates[0]?.reason).toBe('opening');
+    expect(deriveRoomStructure(withHost([column({ position: { x: 3.5, y: 0, z: 4 } })]), null).convertedIds).toEqual([0]);
+  });
+  test('the cap counts the hosts first and never returns them', () => {
+    const hosts = Array.from({ length: 20 }, (_, k) => ({ ...host, id: `w-${k}`, x: 4, z: 0.3 + k * 0.35 }));
+    const derived = derive({ ...room([column({ position: { x: 7, y: 0, z: 7 } })]), structures: hosts }, null, [true]);
+    expect(derived.candidates[0]).toMatchObject({ converted: false, reason: 'limit' });
+    expect(deriveRoomStructure(withHost([column({ position: { x: 6, y: 0, z: 6 } })]), null).structures.map((s) => s.id)).toEqual(['s-0']);
+  });
+  test('issues are filtered by id: an invalid host does not block a valid object', () => {
+    const outside = { ...host, x: 9 };
+    const derived = deriveRoomStructure({ ...room([column({ position: { x: 6, y: 0, z: 6 } })]), structures: [outside] }, null);
+    expect(validateStructures({ floorPolygon: room().floorPolygon, openings: [], structures: [outside] })).not.toEqual([]);
+    expect(derived.convertedIds).toEqual([0]);
+  });
+});

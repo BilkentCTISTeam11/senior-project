@@ -148,8 +148,15 @@ export class CaptureNormalizationError extends Error {
   }
 }
 /** P3-2f7d: why `normalizeCapture` did not import a RoomPlan opening. */
-export const DROP_REASONS = ['TOO_SMALL', 'TOO_LARGE', 'INVALID_SIZE', 'NO_WALL', 'OFF_WALL', 'COVERED', 'LIMIT'] as const;
+export const DROP_REASONS = ['TOO_SMALL', 'TOO_LARGE', 'INVALID_SIZE', 'NO_WALL', 'OFF_WALL', 'COVERED', 'LIMIT', 'INTERIOR_WALL'] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
+/**
+ * P3-2g §4.8: why an opening on an interior (non-outline) RoomPlan wall could not be kept on that wall as an interior
+ * wall (`INTERIOR_WALL` drops only; no UI). `API`: the server refused the interior walls and the room was saved without
+ * them (§6.4).
+ */
+export const HOST_ISSUES = ['OUTSIDE', 'BLOCKS_OPENING', 'DOOR_SWING', 'SIZE', 'JUNCTION', 'FIT', 'OVERLAP', 'CURVED', 'HEIGHT', 'API'] as const;
+export type HostIssue = (typeof HOST_ISSUES)[number];
 export const DROPPED_OPENING_TYPES = ['DOOR', 'WINDOW', 'OPENING'] as const;
 /** A RoomPlan opening that was not imported; `width` is null when RoomPlan's value is not finite. */
 export interface DroppedOpening {
@@ -160,6 +167,8 @@ export interface DroppedOpening {
    * lies on the floor polygon (null when RoomPlan gave no parent wall).
    */
   edgeDistance?: number; angle?: number; onBoundary?: boolean | null;
+  /** P3-2g §4.8: for `INTERIOR_WALL`, which interior-wall rule failed. */
+  hostIssue?: HostIssue;
 }
 /** The most items an `OPENINGS_DROPPED` warning (and a ledger room) keeps; the count stays the full number. */
 export const MAX_DROPPED_ITEMS = 20;
@@ -170,6 +179,8 @@ export type CaptureWarning =
   | { code: 'AREA_CHANGED'; params: { percent: number } }
   | { code: 'OPENINGS_DROPPED'; params: { count: number; items?: DroppedOpening[] } }
   | { code: 'OPENINGS_MERGED'; params: { count: number } }
+  /** P3-2g §4.8: openings kept on interior walls (scanned partitions saved as structures). */
+  | { code: 'INTERIOR_OPENINGS'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'MARKS_DROPPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };

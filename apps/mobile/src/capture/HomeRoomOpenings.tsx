@@ -1,10 +1,10 @@
 import { ApiError } from '@keyif/api-client';
-import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
-import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
+import { MAX_OPENINGS, validateCapturedOpenings, validateOpeningsAgainstStructures } from '../rooms/configurator';
 import { colors, spacing } from '../theme';
 import { AppBar, Button, Spinner } from '../ui';
 import { announce } from '../ui/announce';
@@ -12,12 +12,13 @@ import { announceError } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { fetchReviewRoom, saveRoomOpenings, type HomeDetail, type RoomDetail, type RoomOpeningsBody } from './homeCapture.api';
 import { neighbourDoorHints } from './homeReview';
+import { InteriorOpeningList } from './InteriorOpeningList';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type ReviewOpening } from './OpeningList';
 import { mergeReviewOpenings, substituteEditedOpening, type CapturedOpening } from './openingEdits';
 import { reviewSelectedWall } from './openingReview';
 
 /** API opening errors with a `capture.openings.reasons` text (P3-2f §5.4); others fall back to `common.error`. */
-const API_REASONS: Record<string, string> = { OPENING_WALL: 'WALL', OPENING_TOO_WIDE: 'FIT', OPENING_OVERLAP: 'OVERLAP' };
+const API_REASONS: Record<string, string> = { OPENING_WALL: 'WALL', OPENING_TOO_WIDE: 'FIT', OPENING_OVERLAP: 'OVERLAP', STRUCTURE_INVALID: 'STRUCTURE' };
 
 interface Loaded {
   updatedAt: string;
@@ -26,6 +27,9 @@ interface Loaded {
   openings: ReviewOpening[];
   /** The room's captured objects, drawn on the plan (P3-2f6a) and checked against added openings (2f6g). */
   objects: RoomDocument['capturedObjects'];
+  /** P3-2g §6.3: the room's structures (the hosts) and interior-wall openings, drawn read-only and checked on Save. */
+  structures: RoomStructure[];
+  structureOpenings: StructureOpening[];
 }
 
 function loadedOf(room: RoomDetail): Loaded | null {
@@ -37,6 +41,8 @@ function loadedOf(room: RoomDetail): Loaded | null {
     ceilingHeight: parsed.data.ceilingHeight,
     openings: parsed.data.openings.map((opening) => ({ ...opening })),
     objects: parsed.data.capturedObjects,
+    structures: parsed.data.structures ?? [],
+    structureOpenings: parsed.data.structureOpenings ?? [],
   };
 }
 
@@ -157,7 +163,9 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     </Modal>;
   }
   const input = { floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight };
-  const issues = validateCapturedOpenings(loaded.polygon, draft, loaded.ceilingHeight);
+  // P3-2g §6.3: an opening moved into a structure blocks Save (the PATCH would answer STRUCTURE_INVALID).
+  const issues = [...validateCapturedOpenings(loaded.polygon, draft, loaded.ceilingHeight),
+    ...validateOpeningsAgainstStructures(loaded.polygon, draft, loaded.structures)];
   const blocking = issues.some((issue) => issue.blocking);
   const edited = draft.map((opening) => !opening.id
     || !same(withEffectiveKind(opening), withEffectiveKind(loaded.openings.find((stored) => stored.id === opening.id))));
@@ -233,7 +241,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const document: RoomDocument = {
     schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight,
     openings: draft.map((opening, i) => ({ ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' })),
-    capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: [],
+    capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: loaded.structures, structureOpenings: loaded.structureOpenings,
   } as RoomDocument;
   const highlight = selected !== null && draft[selected] ? document.openings[selected]?.id : undefined;
   const planWall = reviewSelectedWall({ selectedOpening: selected !== null ? draft[selected] : null, adding });
@@ -245,6 +253,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         {/* The plan is decorative for VoiceOver: every plan action has a list path (P3-2f §6). */}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
           <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={planObjects} wallNumbers
+            structures={loaded.structures} structureOpenings={loaded.structureOpenings}
             selectedWall={planWall} wallStart={planWall}
             onWall={adding && !adding.opening && !locked
               ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
@@ -270,6 +279,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         <OpeningList openings={draft} edited={edited} disabled={locked} browsable={!saving} issues={issues} status={status} adding={!!adding}
           addNote={hints.length ? undefined : t('capture.home.review.doorLinksNote')}
           onSelect={select} onAddStart={(mode) => { setStatus(''); setError(''); setSelected(null); setAdding({ mode }); }} />
+        <InteriorOpeningList structures={loaded.structures} structureOpenings={loaded.structureOpenings} />
         {!!error && <Text testID="home-openings-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
         <Button testID="home-openings-save" block loading={saving} disabled={locked || !dirty || blocking || selected !== null || !!adding} onPress={() => { void save(); }}>
           {t('capture.home.review.openingsSave')}

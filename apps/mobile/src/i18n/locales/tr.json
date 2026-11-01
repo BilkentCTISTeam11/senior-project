@@ -1021,7 +1021,8 @@
           "NO_WALL": "bir duvarla eşleşmedi",
           "OFF_WALL": "duvarına sığmadı",
           "COVERED": "yanındaki pencereyle üst üste geldi; kalan parçası çok dar",
-          "LIMIT": "odadaki 20 açıklık sınırını aştı"
+          "LIMIT": "odadaki 20 açıklık sınırını aştı",
+          "INTERIOR_WALL": "iç duvarı alınamadı"
         },
         "neighbourDoors": "Komşu odada eşleşmeyen kapı var",
         "neighbourDoorHint": "{{room}} tarafında bu odanın {{wall}}. duvarına yakın bir kapı var. Bu odada eksik olabilir.",
@@ -1218,6 +1219,10 @@
       "wholeWallBlocked": "Bu duvarda başka açıklıklar var; önce onları kaldır ya da geçişi daralt.",
       "passageHelp": "Geçiş duvarı açar. Arkadaki alan taranmadıysa planda orası boş görünür.",
       "invalidSummary": "Kaydetmeden önce açıklıkları kontrol et. {{reasons}}",
+      "interiorTitle": "İç duvarlardaki açıklıklar",
+      "interiorRow": "{{kind}} · {{width}} · iç duvar {{n}}",
+      "interiorNote": "Bunları editörde düzenleyebilirsin.",
+      "interiorDroppedToast": "{{count}} iç duvar açıklığı kaydedilemedi.",
       "reasons": {
         "WALL": "Var olan bir duvar seç.",
         "RANGE": "Genişlik ve yükseklik 0,3–6 m, parapet yüksekliği 0–3 m, duvarın başından uzaklık en az 0 olmalı. Kapısız geçişte parapet olmaz.",
@@ -1225,7 +1230,8 @@
         "SWING": "Kapının açılma yönünü seç veya Bilinmiyor de. Pencere ve açıklıkta açılma yönü olmaz.",
         "COUNT": "Bir odada en fazla 20 açıklık olabilir.",
         "OVERLAP": "Bu açıklıklar üst üste geliyor. Genişliklerini ve yerlerini kontrol et.",
-        "HEIGHT": "Bu açıklık tavanı aşıyor. Yüksekliğini ve parapet yüksekliğini kontrol et."
+        "HEIGHT": "Bu açıklık tavanı aşıyor. Yüksekliğini ve parapet yüksekliğini kontrol et.",
+        "STRUCTURE": "Bu açıklık bir iç duvara denk geliyor. Konumunu değiştir."
       }
     },
     "detector": {
@@ -1281,6 +1287,7 @@
       "AREA_CHANGED": "Zemin sadeleştirilirken alanı %{{percent}} değişti. Kaydetmeden önce sınırı kontrol et.",
       "OPENINGS_DROPPED": "{{count}} açıklık çok uzakta olduğu, sığmadığı veya desteklenen sınırları aştığı için çıkarıldı.",
       "OPENINGS_MERGED": "{{count}} üst üste gelen açıklık birleştirildi veya kısaltıldı.",
+      "INTERIOR_OPENINGS": "{{count}} açıklık iç duvarlara yerleştirildi.",
       "SILLS_CLAMPED": "{{count}} pencere denizliği desteklenen aralığa ayarlandı.",
       "OBJECTS_DROPPED": "{{count}} mobilya bu odanın dışında olduğu veya desteklenen sınırları aştığı için çıkarıldı.",
       "MARKS_DROPPED": "{{count}} işaretlenen eşya yerleştirilemedi. Tekrar ekle."
@@ -1400,7 +1407,8 @@
         "drop": "Tavan düşümü 0,02–1,0 m olmalı",
         "rotation": "Odanın eksenlerine hizalı değil",
         "limit": "En fazla 20 yapı elemanı kaydedilebilir",
-        "bulkhead": "Yalnızca uygun olan en büyük kutu asma tavana dönüşür"
+        "bulkhead": "Yalnızca uygun olan en büyük kutu asma tavana dönüşür",
+        "duplicate": "Taranmış bir iç duvarla aynı"
       }
     },
     "consentChanges": {

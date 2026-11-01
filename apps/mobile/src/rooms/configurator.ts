@@ -1,5 +1,5 @@
-import { ensureCounterClockwise, openingsOverlap, wallsOf } from '@keyif/scene-engine';
-import type { CapabilityClass, RoomDocument, RoomOpening, Vec2 } from '@keyif/scene-schema';
+import { ensureCounterClockwise, openingsOverlap, validateStructures, wallsOf } from '@keyif/scene-engine';
+import type { CapabilityClass, RoomDocument, RoomOpening, RoomStructure, Vec2 } from '@keyif/scene-schema';
 import type { CaptureRoomInput } from '../capture/types';
 
 export const MAX_OPENINGS = 20;
@@ -61,7 +61,8 @@ export function capturedWalls(polygon: Vec2[]) {
 
 export interface CapturedOpeningIssue {
   index: number;
-  reason: 'WALL' | 'RANGE' | 'FIT' | 'SWING' | 'COUNT' | 'OVERLAP' | 'HEIGHT';
+  /** `STRUCTURE` (P3-2g §6.2): a structure, such as a scanned interior wall, covers the opening or its door arc. */
+  reason: 'WALL' | 'RANGE' | 'FIT' | 'SWING' | 'COUNT' | 'OVERLAP' | 'HEIGHT' | 'STRUCTURE';
   blocking: boolean;
 }
 
@@ -97,6 +98,22 @@ export function validateCapturedOpenings(
     });
   });
   return issues;
+}
+/**
+ * P3-2g §6.2/§6.3: the outer openings a structure blocks (`STRUCTURE_BLOCKS_OPENING`, `STRUCTURE_DOOR_SWING`), each a
+ * blocking `STRUCTURE` issue. Checked one opening at a time, so the issue names the opening that was moved into the
+ * wall; the API would refuse the room (`STRUCTURE_INVALID`).
+ */
+export function validateOpeningsAgainstStructures(
+  polygon: Vec2[], openings: CaptureRoomInput['openings'], structures: readonly RoomStructure[],
+): CapturedOpeningIssue[] {
+  if (!structures.length) return [];
+  return openings.flatMap((opening, index): CapturedOpeningIssue[] => validateStructures({
+    floorPolygon: polygon,
+    openings: [{ ...opening, id: 'check', sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }],
+    structures: [...structures],
+  }).some((issue) => issue.code === 'STRUCTURE_BLOCKS_OPENING' || issue.code === 'STRUCTURE_DOOR_SWING')
+    ? [{ index, reason: 'STRUCTURE', blocking: true }] : []);
 }
 /** Accept untrusted API details as well as scene-engine issues. */
 export function invalidEdges(issues: unknown): number[] {

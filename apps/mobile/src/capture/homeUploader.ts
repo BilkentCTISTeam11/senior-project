@@ -6,7 +6,7 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { refreshRooms } from '../rooms/rooms.api';
-import { buildCapturePayload } from './flow';
+import { buildCapturePayload, isInteriorWallRejection, withoutInteriorWalls } from './flow';
 import { homeUploadGeneration, onHomeCapturesPurged, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
 import {
   deleteHomeCapture,
@@ -33,7 +33,7 @@ import {
 import { captureConnections, type DoorOpening, type DoorSpace } from './homeDoors';
 import { chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement } from './homePlacement';
 import { normalizeCapture } from './normalizeCapture';
-import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
+import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
 
 /**
  * P3-2 §5.5 uploader: one sequential queue per session, driven by the JS-owned ledger `upload.json`. Write order per
@@ -242,15 +242,29 @@ export function droppedItemsOf(room: Pick<LedgerRoom, 'openingsDroppedItems'>): 
   if (!Array.isArray(items)) return [];
   return items.flatMap((item: unknown): DroppedOpening[] => {
     if (!item || typeof item !== 'object') return [];
-    const { type, width, reason, edgeDistance, angle, onBoundary } = item as Record<string, unknown>;
+    const { type, width, reason, edgeDistance, angle, onBoundary, hostIssue } = item as Record<string, unknown>;
     if (!(DROPPED_OPENING_TYPES as readonly unknown[]).includes(type) || !(DROP_REASONS as readonly unknown[]).includes(reason)) return [];
     return [{
       type: type as DroppedOpening['type'], width: inRange(width, 0, 30) ? width : null, reason: reason as DroppedOpening['reason'],
       ...(inRange(edgeDistance, 0, 100) ? { edgeDistance } : {}),
       ...(inRange(angle, 0, 90) ? { angle } : {}),
       ...(onBoundary === null || typeof onBoundary === 'boolean' ? { onBoundary } : {}),
+      // P3-2g §4.8: an unknown host issue drops only the field.
+      ...((HOST_ISSUES as readonly unknown[]).includes(hostIssue) ? { hostIssue: hostIssue as DroppedOpening['hostIssue'] } : {}),
     }];
   }).slice(0, MAX_DROPPED_ITEMS);
+}
+
+/** The ledger's drop count and items (P3-2f6f, 2f7d), or neither when nothing was dropped. */
+function recordDrops(room: LedgerRoom, count: number, items: readonly DroppedOpening[]) {
+  if (count > 0) {
+    room.openingsDropped = count;
+    if (items.length) room.openingsDroppedItems = items.slice(0, MAX_DROPPED_ITEMS);
+    else delete room.openingsDroppedItems;
+  } else {
+    delete room.openingsDropped;
+    delete room.openingsDroppedItems;
+  }
 }
 
 function emptyLedger(session: HomeCaptureSessionFile | null, sessionId: string): HomeCaptureLedger {
@@ -658,19 +672,17 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         continue;
       }
       let body: CaptureHomeRoomBody;
+      let hostIds: string[] = [];
       try {
         const normalized = normalizeCapture(file.scan);
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
-        if (dropped?.code === 'OPENINGS_DROPPED' && dropped.params.count > 0) {
-          room.openingsDropped = dropped.params.count;
-          if (dropped.params.items?.length) room.openingsDroppedItems = dropped.params.items.slice(0, MAX_DROPPED_ITEMS);
-          else delete room.openingsDroppedItems;
-        } else {
-          delete room.openingsDropped;
-          delete room.openingsDroppedItems;
-        }
-        const { payload } = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
+        const built = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
+        const { payload } = built;
+        hostIds = built.hostIds;
+        // P3-2g §6.1: interior-wall openings the save re-check left out join the scan's drops.
+        recordDrops(room, (dropped?.code === 'OPENINGS_DROPPED' ? dropped.params.count : 0) + built.interiorDropped.length,
+          [...(dropped?.code === 'OPENINGS_DROPPED' ? dropped.params.items ?? [] : []), ...built.interiorDropped]);
         room.frame = { rotation: frame.rotation, minX: frame.minX, minZ: frame.minZ };
         room.origin = [
           Math.min(...payload.floorPolygon.map((p) => p[0])),
@@ -705,7 +717,20 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       }
       let result: CaptureHomeRoomResult;
       try {
-        result = await postCaptureHomeRoom(body);
+        try {
+          result = await postCaptureHomeRoom(body);
+        } catch (error) {
+          // P3-2g §6.4: the API refused the interior walls (or does not know them yet): record their openings as
+          // dropped (`API`) before one retry without them; a second failure takes the usual paths below.
+          const fallback = isInteriorWallRejection(error) ? withoutInteriorWalls(body, hostIds) : null;
+          if (!fallback) throw error;
+          check();
+          console.warn('home capture upload: interior walls refused, retrying without them', (error as ApiError).code);
+          recordDrops(room, (room.openingsDropped ?? 0) + fallback.dropped.length, [...droppedItemsOf(room), ...fallback.dropped]);
+          await save();
+          body = fallback.body;
+          result = await postCaptureHomeRoom(body);
+        }
       } catch (error) {
         check();
         if (!(error instanceof ApiError)) {

@@ -1,13 +1,14 @@
 import {
   distancePointToSegment, ensureCounterClockwise, footprintCorners, footprintInsidePolygon,
   MIN_HEADROOM, HEADROOM_EPSILON, MAX_STRUCTURES, floorElevationAt, doorSwingPolygon, openingCollisionVolumes, polygonDistance, structureCorners, pointInPolygon, validateCeilingAreas, validateStructures, wallsOf,
+  clipConvex, polygonArea, validateStructureOpenings,
 } from '@keyif/scene-engine';
-import { type RoomDocument, type RoomStructure, type Vec2, toCaptureKey } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomStructure, type StructureOpening, type Vec2, toCaptureKey } from '@keyif/scene-schema';
 import { axisAlignedFootprint } from './footprints';
 import type { CapturedObjectMeta, CaptureMeta, CaptureRoomInput } from './types';
 
 type CeilingArea = RoomDocument['ceilingAreas'][number];
-export type StructureReason = 'confirm' | 'off' | 'height' | 'size' | 'outside' | 'opening' | 'headroom' | 'drop' | 'rotation' | 'limit' | 'bulkhead';
+export type StructureReason = 'confirm' | 'off' | 'height' | 'size' | 'outside' | 'opening' | 'headroom' | 'drop' | 'rotation' | 'limit' | 'bulkhead' | 'duplicate';
 export interface StructureCandidate {
   index: number;
   enabled: boolean;
@@ -58,11 +59,31 @@ export function isStructureTrusted(object: CaptureRoomInput['capturedObjects'][n
     && meta?.classification?.ruleId === 'S2' && meta.classification.confidence === 'high');
 }
 
-/** Shared by live review and save. No mutations, disk data, raw wall segments or raw scan ids. */
+/** P3-2g §6.1: the share of `a`'s footprint that `b` covers. */
+function coveredShare(a: RoomStructure, b: RoomStructure): number {
+  const area = Math.abs(polygonArea(structureCorners(a)));
+  const shared = clipConvex(structureCorners(a), structureCorners(b));
+  return area > 0 && shared.length >= 3 ? Math.abs(polygonArea(shared)) / area : 0;
+}
+
+/**
+ * Shared by live review and save. No mutations, disk data, raw wall segments or raw scan ids.
+ *
+ * P3-2g §6.1: the scanned interior walls in `input.structures` (hosts, from `normalizeCapture`) count as already
+ * accepted: an object structure is validated against them, may not reach into one of their openings (`'opening'`),
+ * counts after them against the cap, and a wall object that mostly covers one is `'duplicate'`. `structures` in the
+ * result never includes the hosts.
+ */
 export function deriveRoomStructure(
   input: CaptureRoomInput, meta: CaptureMeta | null, typeConfirmed: readonly boolean[] = [], optOut: readonly boolean[] = [], raisedArea?: RoomDocument['raisedAreas'][number],
 ): DerivedRoomStructure {
   const result: DerivedRoomStructure = { structures: [], ceilingAreas: [], convertedIds: [], candidates: [] };
+  const hosts = (input.structures ?? []) as RoomStructure[];
+  const hostOpenings: StructureOpening[] = (input.structureOpenings ?? []).map((opening, i) => ({
+    ...opening, id: `so-check-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE',
+  }));
+  const failingHostOpenings = (structures: RoomStructure[]) => new Set(hostOpenings.length
+    ? validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures, structureOpenings: hostOpenings }).map((issue) => issue.openingId) : []);
   // Match buildDocument before containment, volumes and door arcs are evaluated.
   const roundedInput: CaptureRoomInput = { ...input, floorPolygon: input.floorPolygon.map(([x, z]) => [Math.round(x * 1000) / 1000, Math.round(z * 1000) / 1000]) };
   const openings = input.openings.map((opening, i) => ({ ...opening, id: `o-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }));
@@ -118,12 +139,19 @@ export function deriveRoomStructure(
       if (!reason && !centre) reason = 'outside';
       if (!reason && centre) {
         structure.x = centre[0]; structure.z = centre[1];
-        const issues = validateStructures({ floorPolygon: roundedInput.floorPolygon, openings, structures: [...(candidate.enabled ? result.structures : []), structure] });
-        if (issues.length) reason = issues[0]!.code === 'STRUCTURE_SIZE_RANGE' ? 'size'
+        const others = [...hosts, ...(candidate.enabled ? result.structures : [])];
+        // Issues are filtered to this candidate (P3-2g §6.1); a hosts' own issue is not the object's.
+        const issues = validateStructures({ floorPolygon: roundedInput.floorPolygon, openings, structures: [...others, structure] })
+          .filter((issue) => !issue.structureId || issue.structureId === structure.id);
+        const before = failingHostOpenings(others);
+        if (structure.kind === 'WALL' && hosts.some((host) => coveredShare(structure, host) >= 0.5 - 1e-9)) reason = 'duplicate';
+        else if (issues.length) reason = issues[0]!.code === 'STRUCTURE_SIZE_RANGE' ? 'size'
           : issues[0]!.code === 'TOO_MANY_STRUCTURES' ? 'limit'
           : issues[0]!.code === 'STRUCTURE_OUTSIDE' ? 'outside' : 'opening';
         else if ([...openingFootprints, ...doorArcs].some((volume) => polygonDistance(structureCorners(structure), volume) < 0.002 - 1e-8)) reason = 'opening';
-        else if (candidate.enabled && result.structures.length < MAX_STRUCTURES) {
+        // A column or wall where it would meet a scanned interior wall's door (a junction there).
+        else if ([...failingHostOpenings([...others, structure])].some((id) => !before.has(id))) reason = 'opening';
+        else if (candidate.enabled && hosts.length + result.structures.length < MAX_STRUCTURES) {
           result.structures.push(structure); candidate.converted = true; result.convertedIds.push(index);
         }
       }

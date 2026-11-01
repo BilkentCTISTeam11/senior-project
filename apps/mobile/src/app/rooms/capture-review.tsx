@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
+import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
 import { ApiError } from '@keyif/api-client';
 import { Share, Text, View } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,7 +22,8 @@ import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
 import { ObjectCorrections } from '../../capture/ObjectCorrections';
 import { hintThresholds } from '../../capture/hintThresholds';
-import { validateCapturedOpenings } from '../../rooms/configurator';
+import { validateCapturedOpenings, validateOpeningsAgainstStructures } from '../../rooms/configurator';
+import { InteriorOpeningList } from '../../capture/InteriorOpeningList';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { placementSearch } from '../../rooms/placement';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
@@ -43,7 +44,10 @@ export default function CaptureReview() {
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
   const ownerKey = useSession((state) => state.principal?.id);
-  const openingIssues = input ? validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight) : [];
+  // P3-2g §6.2: an outer opening moved into a scanned interior wall (a host) blocks Save, as the API would refuse it.
+  const hosts: RoomStructure[] = input?.structures ?? [];
+  const openingIssues = input ? [...validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight),
+    ...validateOpeningsAgainstStructures(input.floorPolygon, input.openings, hosts)] : [];
   const blockingOpenings = openingIssues.filter((issue) => issue.blocking);
   const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
   const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
@@ -60,7 +64,8 @@ export default function CaptureReview() {
     source: 'CAPTURE',
     originClass: 'A',
     ...input,
-    structures: derived.structures,
+    // P3-2g §6.3: the scanned interior walls first, then the object-derived structures (as `buildCapturePayload`).
+    structures: [...hosts, ...derived.structures],
     ceilingAreas: derived.ceilingAreas,
     openings: input.openings.map((o, i) => ({
       ...o,
@@ -74,7 +79,7 @@ export default function CaptureReview() {
       userCorrected: o.userCorrected ?? false,
     })),
     raisedAreas: level.savedArea ? [level.savedArea] : [],
-    // P3-2g: the capture body type now carries interior-wall openings (none are produced before 2g-b).
+    // P3-2g: interior-wall openings on the hosts above (read-only in this review).
     structureOpenings: input.structureOpenings?.map((o, i) => ({
       ...o,
       id: o.id ?? `so-${i}`,
@@ -129,7 +134,7 @@ export default function CaptureReview() {
       <View style={{ gap: spacing[4] }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={planObjects}
-          structures={derived.structures} ceilingAreas={derived.ceilingAreas}
+          structures={document.structures} structureOpenings={document.structureOpenings} ceilingAreas={derived.ceilingAreas}
           raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
@@ -146,10 +151,11 @@ export default function CaptureReview() {
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
           selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
+        <InteriorOpeningList structures={hosts} structureOpenings={input.structureOpenings} />
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
-            openings: input.openings.length,
+            openings: input.openings.length + (input.structureOpenings?.length ?? 0),
             objects: input.capturedObjects.length - convertedIds.length,
           })}
         </Text>

@@ -354,3 +354,34 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
     expect(wallHitAtPoint(rectangle(4, 3), [0, 0], 0.2, 3)).toEqual({ index: 3, along: 3 });
   });
 });
+
+test('P3-2g §6.3: structure openings are drawn after the structure footprints, on their host, with an arc only for a known swing', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const host = { id: 'w-0', kind: 'WALL' as const, shape: 'RECT' as const, x: 1.5, z: 1.5, width: 3, depth: 0.1, rotationY: 0 };
+  const structureOpenings = [
+    { id: 'so-0', structureId: 'w-0', type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' as const },
+    { id: 'so-1', structureId: 'w-0', type: 'OPENING' as const, width: 1, height: 2.1, sillHeight: 0, offset: 1.8, swing: 'NONE' as const },
+    { id: 'orphan', structureId: 'w-9', type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 0, swing: 'NONE' as const },
+  ];
+  const screen = await render(<FloorPlanCanvas document={document} structures={[host]} structureOpenings={structureOpenings} />);
+  const ids: string[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== 'object') return;
+    const { props, children } = node as { props?: { testID?: string }; children?: unknown };
+    if (props?.testID) ids.push(props.testID);
+    walk(children);
+  };
+  walk(screen.toJSON());
+  const footprint = ids.indexOf('structure-footprint-w-0');
+  expect(footprint).toBeGreaterThanOrEqual(0);
+  expect(ids.indexOf('structure-opening-so-0')).toBeGreaterThan(footprint);
+  expect(ids.indexOf('structure-opening-so-1')).toBeGreaterThan(footprint);
+  // Without its host an opening is not drawn.
+  expect(screen.queryByTestId('structure-opening-orphan')).toBeNull();
+  expect(screen.getByTestId('structure-opening-so-1').props.strokeDasharray).toEqual(['6', '4']);
+  expect(screen.queryAllByTestId(/^structure-opening-/)).toHaveLength(2);
+  // Opt-in: without the prop nothing is drawn.
+  await screen.rerender(<FloorPlanCanvas document={document} structures={[host]} />);
+  expect(screen.queryAllByTestId(/^structure-opening-/)).toHaveLength(0);
+});

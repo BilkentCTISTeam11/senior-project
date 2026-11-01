@@ -8,8 +8,11 @@ import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
 import { deriveLevel, type LevelState } from './levels';
-import type { CaptureMeta, CaptureRoomInput } from './types';
+import { MAX_DROPPED_ITEMS, type CaptureMeta, type CaptureRoomInput, type CaptureWarning, type DroppedOpening } from './types';
 import { deriveRoomStructure } from './structures';
+import { apiDrops, recheckInteriorWalls, type StructureOpeningInput } from './interiorWalls';
+import i18n from '../i18n';
+import { toast } from '../ui/Toast';
 import { kindAllowed, OpeningCaptureConfidenceSchema, OpeningKindSchema, roomPlanBaseKey } from '@keyif/scene-schema';
 
 export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
@@ -56,19 +59,95 @@ export interface CapturePayloadState {
  * blocked raised-area candidate is dropped (never sent).
  */
 export function buildCapturePayload(state: CapturePayloadState, level = deriveLevel(state.input, state.meta, state.level)) {
-  const derived = deriveRoomStructure(state.input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.savedArea);
+  // P3-2g §6.1 defence re-check: the scanned interior walls against the current outer openings. The review gate
+  // (§6.2) blocks such a save first; anything left out here is returned and recorded, never dropped quietly.
+  const interior = recheckInteriorWalls({
+    floorPolygon: state.input.floorPolygon, ceilingHeight: state.input.ceilingHeight, openings: state.input.openings,
+    structures: state.input.structures ?? [], structureOpenings: state.input.structureOpenings ?? [],
+  });
+  const input: CaptureRoomInput = { ...state.input, structures: interior.structures, structureOpenings: interior.structureOpenings };
+  const derived = deriveRoomStructure(input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.savedArea);
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
   const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
+  const { structures: _hosts, structureOpenings: _hostOpenings, ...rest } = payloadInput;
+  const structures = [...interior.structures, ...derived.structures];
   const payload: CaptureRoomInput = {
-    ...payloadInput,
+    ...rest,
     openings: payloadInput.openings.map(captureOpeningInput),
     capturedObjects: remaining,
-    ...(derived.structures.length ? { structures: derived.structures } : {}),
+    // Sent only when non-empty, so an API without P3-2g never sees the key for a room without interior walls.
+    ...(structures.length ? { structures } : {}),
+    ...(interior.structureOpenings.length ? { structureOpenings: interior.structureOpenings.map(captureStructureOpeningInput) } : {}),
     ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
     ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
   };
-  return { payload, convertedIds };
+  return { payload, convertedIds, interiorDropped: interior.dropped, hostIds: interior.structures.map((host) => host.id) };
+}
+
+/** P3-2g §6.1: as `captureOpeningInput`, for an interior-wall opening (a kind that does not fit is left out). */
+function captureStructureOpeningInput(opening: StructureOpeningInput): StructureOpeningInput {
+  const { kind, captureConfidence, ...rest } = opening;
+  return {
+    ...rest,
+    ...(kind && OpeningKindSchema.safeParse(kind).success && kindAllowed(kind, opening.type) ? { kind } : {}),
+    ...(captureConfidence && OpeningCaptureConfidenceSchema.safeParse(captureConfidence).success ? { captureConfidence } : {}),
+  };
+}
+
+/**
+ * P3-2g §6.4: whether the API refused a capture body because of its interior walls (or an API without P3-2g refused
+ * the `structureOpenings` key), so the room is retried once without them.
+ */
+export function isInteriorWallRejection(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (['STRUCTURE_INVALID', 'STRUCTURE_OPENING_INVALID'].includes(error.code)) return true;
+  const details: unknown[] = Array.isArray(error.details) ? error.details : [];
+  // VALIDATION_FAILED only when it is about the structures: a class-validator message naming them, or a document
+  // schema (zod) issue whose path starts with them. Any other invalid field is not retried.
+  if (error.code === 'VALIDATION_FAILED') {
+    return details.some((detail) => typeof detail === 'string' ? /structure/i.test(detail)
+      : !!detail && typeof detail === 'object' && Array.isArray((detail as { path?: unknown }).path)
+        && ['structures', 'structureOpenings'].includes(String((detail as { path: unknown[] }).path[0])));
+  }
+  // An API without P3-2g that answers in another shape: a 400 naming the non-whitelisted structure keys.
+  return error.statusCode === 400 && [error.message, ...details]
+    .some((text) => typeof text === 'string' && /should not exist/.test(text) && /structure/i.test(text));
+}
+
+/**
+ * P3-2g §6.4: the body without the scanned interior walls (`hostIds`) and without every structure opening; object
+ * structures are kept. `dropped` lists the removed openings as `INTERIOR_WALL` / `API`. Null when there is nothing to
+ * remove (no retry).
+ */
+export function withoutInteriorWalls<T extends Pick<CaptureRoomInput, 'structures' | 'structureOpenings'>>(body: T, hostIds: readonly string[]):
+  { body: T; dropped: DroppedOpening[] } | null {
+  const hosts = new Set(hostIds);
+  const structureOpenings = body.structureOpenings ?? [];
+  if (!structureOpenings.length && !(body.structures ?? []).some((structure) => hosts.has(structure.id))) return null;
+  const { structures, structureOpenings: _removed, ...rest } = body;
+  const kept = (structures ?? []).filter((structure) => !hosts.has(structure.id));
+  return { body: { ...rest, ...(kept.length ? { structures: kept } : {}) } as T, dropped: apiDrops(structureOpenings) };
+}
+
+/**
+ * P3-2g: the stored scan warnings after interior-wall openings were left out at save: added to `OPENINGS_DROPPED`
+ * (count and items, at most 20) and taken off `INTERIOR_OPENINGS`.
+ */
+export function warningsWithInteriorDrops(warnings: readonly CaptureWarning[], dropped: readonly DroppedOpening[]): CaptureWarning[] {
+  if (!dropped.length) return [...warnings];
+  const existing = warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
+  const items = [...(existing?.code === 'OPENINGS_DROPPED' ? existing.params.items ?? [] : []), ...dropped].slice(0, MAX_DROPPED_ITEMS);
+  const count = (existing?.code === 'OPENINGS_DROPPED' ? existing.params.count : 0) + dropped.length;
+  const next: CaptureWarning[] = warnings.flatMap((warning): CaptureWarning[] => {
+    if (warning.code === 'OPENINGS_DROPPED') return [{ code: 'OPENINGS_DROPPED', params: { count, items } }];
+    if (warning.code === 'INTERIOR_OPENINGS') {
+      const left = warning.params.count - dropped.length;
+      return left > 0 ? [{ code: 'INTERIOR_OPENINGS', params: { count: left } }] : [];
+    }
+    return [warning];
+  });
+  return existing ? next : [{ code: 'OPENINGS_DROPPED', params: { count, items } }, ...next];
 }
 /**
  * P3-2f §3.2: the opening's `kind` (the review's choice) and `captureConfidence` (RoomPlan's, set by
@@ -94,18 +173,31 @@ export async function saveCapture(): Promise<string | null> {
   try {
     let roomId = state.roomId;
     if (!roomId) {
-      const { payload, convertedIds } = buildCapturePayload({ ...state, input: state.input }, level);
-      const room = await createCaptureRoom({
+      const { payload, convertedIds, interiorDropped, hostIds } = buildCapturePayload({ ...state, input: state.input }, level);
+      const body = {
         ...payload,
         name: state.name.trim(),
         ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
-      });
+      };
+      const dropped = [...interiorDropped];
+      let room: Awaited<ReturnType<typeof createCaptureRoom>>;
+      try {
+        room = await createCaptureRoom(body);
+      } catch (error) {
+        // P3-2g §6.4: retry once without the scanned interior walls and their openings.
+        const fallback = isInteriorWallRejection(error) ? withoutInteriorWalls(body, hostIds) : null;
+        if (!fallback) throw error;
+        console.warn('capture save: interior walls refused, retrying without them', (error as ApiError).code);
+        dropped.push(...fallback.dropped);
+        room = await createCaptureRoom(fallback.body);
+      }
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;
       useCaptureStore.setState({ roomId });
+      if (dropped.length) toast.show(i18n.t('capture.openings.interiorDroppedToast', { count: dropped.length }));
       if (principalId) {
         void upsertCaptureSummary(principalId, {
-          roomId, savedAt: Date.now(), hints: state.hints, warnings: state.warnings,
+          roomId, savedAt: Date.now(), hints: state.hints, warnings: warningsWithInteriorDrops(state.warnings, dropped),
           objects: state.input.capturedObjects.flatMap((object, index) => {
             if (convertedIds.includes(index)) return [];
             const attrs = state.meta?.objects[index]?.attributes;

@@ -1024,7 +1024,8 @@
           "NO_WALL": "not matched to a wall",
           "OFF_WALL": "did not fit on its wall",
           "COVERED": "overlapped the window next to it; the rest was too narrow",
-          "LIMIT": "over the limit of 20 openings per room"
+          "LIMIT": "over the limit of 20 openings per room",
+          "INTERIOR_WALL": "its interior wall could not be kept"
         },
         "neighbourDoors": "A neighbouring room has an unmatched door",
         "neighbourDoorHint": "{{room}} has a door close to wall {{wall}} of this room. It may be missing here.",
@@ -1221,6 +1222,11 @@
       "wholeWallBlocked": "This wall has other openings; remove them first or make the passage narrower.",
       "passageHelp": "A passage opens the wall. If the space behind it was not scanned, the plan shows a gap there.",
       "invalidSummary": "Check the openings before saving. {{reasons}}",
+      "interiorTitle": "Openings in interior walls",
+      "interiorRow": "{{kind}} · {{width}} · interior wall {{n}}",
+      "interiorNote": "You can edit these in the editor.",
+      "interiorDroppedToast_one": "{{count}} interior-wall opening could not be saved.",
+      "interiorDroppedToast_other": "{{count}} interior-wall openings could not be saved.",
       "reasons": {
         "WALL": "Choose an existing wall.",
         "RANGE": "Width and height must be 0.3–6 m, sill height 0–3 m, and the distance from the wall start at least 0. An open passage has no sill.",
@@ -1228,7 +1234,8 @@
         "SWING": "Choose a door swing or Unknown. Windows and openings have no swing.",
         "COUNT": "A room can have at most 20 openings.",
         "OVERLAP": "These openings overlap. Check their widths and positions.",
-        "HEIGHT": "This opening extends above the ceiling. Check its height and sill height."
+        "HEIGHT": "This opening extends above the ceiling. Check its height and sill height.",
+        "STRUCTURE": "This opening runs into an interior wall. Move it."
       }
     },
     "detector": {
@@ -1284,6 +1291,8 @@
       "AREA_CHANGED": "Simplifying the floor changed its area by {{percent}}%. Check the outline before saving.",
       "OPENINGS_DROPPED": "{{count}} openings were omitted because they were too far away, did not fit, or exceeded the supported limits.",
       "OPENINGS_MERGED": "{{count}} overlapping openings were merged or shortened.",
+      "INTERIOR_OPENINGS_one": "{{count}} opening was placed on an interior wall.",
+      "INTERIOR_OPENINGS_other": "{{count}} openings were placed on interior walls.",
       "SILLS_CLAMPED": "{{count}} window sill heights were adjusted to the supported range.",
       "OBJECTS_DROPPED": "{{count}} furniture items were omitted because they were outside this room or exceeded the supported limits.",
       "MARKS_DROPPED": "{{count}} marked items could not be placed. Add them again."
@@ -1406,7 +1415,8 @@
         "drop": "Ceiling drop must be 0.02–1.0 m",
         "rotation": "Not aligned with the room axes",
         "limit": "Only 20 structures can be saved",
-        "bulkhead": "Only the largest qualifying bulkhead becomes a dropped ceiling"
+        "bulkhead": "Only the largest qualifying bulkhead becomes a dropped ceiling",
+        "duplicate": "Same as a scanned interior wall"
       }
     },
     "consentChanges": {

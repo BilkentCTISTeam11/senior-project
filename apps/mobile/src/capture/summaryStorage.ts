@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
 import { queryClient } from '../api/queryClient';
 import type { RoomDocument } from '@keyif/scene-schema';
-import { DROP_REASONS, DROPPED_OPENING_TYPES, MAX_DROPPED_ITEMS } from './types';
+import { DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS } from './types';
 
 const number = z.number().finite();
 const count = z.object({ count: number });
@@ -23,6 +23,8 @@ const droppedItem = z.object({
   type: z.enum(DROPPED_OPENING_TYPES), width: number.nullable(), reason: z.enum(DROP_REASONS),
   // NO_WALL / OFF_WALL diagnostics (no UI).
   edgeDistance: number.min(0).max(100).optional(), angle: number.min(0).max(90).optional(), onBoundary: z.boolean().nullable().optional(),
+  // P3-2g §4.8: tolerant, so an unknown value drops only this field, never the item.
+  hostIssue: z.enum(HOST_ISSUES).optional().catch(undefined),
 }).strict();
 const warning = z.discriminatedUnion('code', [
   z.object({ code: z.literal('MULTIPLE_FLOORS'), params: count }),
@@ -31,6 +33,7 @@ const warning = z.discriminatedUnion('code', [
   z.object({ code: z.literal('AREA_CHANGED'), params: z.object({ percent: number }) }),
   z.object({ code: z.literal('OPENINGS_DROPPED'), params: z.object({ count: number, items: z.array(droppedItem).max(MAX_DROPPED_ITEMS).optional() }) }),
   z.object({ code: z.literal('OPENINGS_MERGED'), params: count }),
+  z.object({ code: z.literal('INTERIOR_OPENINGS'), params: count }),
   z.object({ code: z.literal('SILLS_CLAMPED'), params: count }),
   z.object({ code: z.literal('OBJECTS_DROPPED'), params: count }),
   z.object({ code: z.literal('MARKS_DROPPED'), params: count }),

@@ -631,6 +631,80 @@ describe('home-review: openings sheet (P3-2f §5.4)', () => {
   });
 });
 
+describe('P3-2g §6.3: interior-wall openings in the home review', () => {
+  // A partition from wall 1 (z = 0) at x = 2 into the room, with a door 0.5 m along it.
+  const host = { id: 'h', kind: 'WALL', shape: 'RECT', x: 2, z: 0.9, width: 1.8, depth: 0.1, rotationY: -Math.PI / 2 };
+  const hostDoor = { id: 'so', structureId: 'h', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE', captureConfidence: 'low' };
+  const outerDoor = (offset: number) => ({ id: 'a', type: 'DOOR', wallIndex: 0, offset, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE', captureConfidence: 'high' });
+  const withHost = (offset: number) => ({ ...home, spaces: home.spaces.map((space) => space.id === 's0'
+    ? { ...space, room: { ...space.room, openings: [outerDoor(offset)], structures: [host], structureOpenings: [hostDoor] } } : space) });
+  const room = (offset: number, structures: unknown[] = [host], structureOpenings: unknown[] = [hostDoor]) => ({
+    id: 'r0', name: 'Salon', updatedAt: '2026-10-31T10:00:00.000Z',
+    document: { schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: square, ceilingHeight: 2.7, openings: [outerDoor(offset)], capturedObjects: [], structures, structureOpenings },
+  });
+  const openSheet = async (offset: number, structures?: unknown[]) => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    jest.mocked(useHome).mockReturnValue({ data: withHost(offset) } as never);
+    jest.mocked(fetchReviewRoom).mockResolvedValue(room(offset, structures) as never);
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-openings-0')); });
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+    return screen;
+  };
+  const changeKind = async (screen: Awaited<ReturnType<typeof wrap>>) => {
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    await fireEvent.press(screen.getByTestId('capture-opening-kind'));
+    await fireEvent.press(screen.getByTestId('capture-opening-kind-option-SLIDING_DOOR'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  };
+  afterEach(() => { jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never); });
+
+  it('counts outer and interior-wall openings; a low-confidence interior-wall door is not flagged to check', () => {
+    const model = buildReviewModel(view(), withHost(0.2) as never, (index) => `Oda ${index + 1}`);
+    expect(model.levels[0]!.rooms[0]).toMatchObject({ openings: 2, openingsToCheck: 0 });
+    // An API without P3-2g has no structureOpenings key.
+    const old = { ...home, spaces: home.spaces.map(({ room: { structureOpenings: _so, ...rest }, ...space }) => ({ ...space, room: rest })) };
+    expect(buildReviewModel(view(), old as never, (index) => `Oda ${index + 1}`).levels[0]!.rooms[0]).toMatchObject({ openings: 0 });
+  });
+  it('INTERIOR_WALL drops show the door hint and their reason text', () => {
+    expect(droppedHintKey([{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL', hostIssue: 'API' }])).toBe('openingsDroppedDoor');
+    expect(i18n.t('capture.home.review.droppedReasons.INTERIOR_WALL')).toBe('iç duvarı alınamadı');
+    expect(i18n.getFixedT('en')('capture.home.review.droppedReasons.INTERIOR_WALL')).toBe('its interior wall could not be kept');
+  });
+  it('the sheet passes the hosts and their openings to the plan and lists them read-only (TR, EN)', async () => {
+    const screen = await openSheet(0.2);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    const props = reviewPlan(canvas)![0];
+    expect(props.structures).toEqual([expect.objectContaining({ id: 'h' })]);
+    expect(props.structureOpenings).toEqual([expect.objectContaining({ id: 'so', structureId: 'h' })]);
+    expect(screen.getByText('İç duvarlardaki açıklıklar')).toBeTruthy();
+    expect(screen.getByTestId('capture-interior-opening-0').props.children).toBe('Kapı · 0,90 m · iç duvar 1');
+    expect(screen.getByText('Bunları editörde düzenleyebilirsin.')).toBeTruthy();
+    const en = i18n.getFixedT('en');
+    expect(en('capture.openings.interiorTitle')).toBe('Openings in interior walls');
+    expect(en('capture.openings.interiorRow', { kind: 'Door', width: '0.79 m', n: 1 })).toBe('Door · 0.79 m · interior wall 1');
+    expect(en('capture.openings.interiorNote')).toBe('You can edit these in the editor.');
+    // Read-only: the rows are plain text, not buttons.
+    expect(screen.getByTestId('capture-interior-opening-0').props.accessibilityRole).toBeUndefined();
+  });
+  it('an outer door at the host\'s foot blocks Save with the STRUCTURE text', async () => {
+    const screen = await openSheet(1.55);
+    await changeKind(screen);
+    expect(screen.getByText(i18n.t('capture.openings.reasons.STRUCTURE'))).toBeTruthy();
+    expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);
+  });
+  it('the same edit without the host saves; a 400 STRUCTURE_INVALID shows the STRUCTURE text', async () => {
+    jest.mocked(saveRoomOpenings).mockRejectedValueOnce(new ApiError(400, 'STRUCTURE_INVALID', 'blocked'));
+    const screen = await openSheet(1.55, []);
+    await changeKind(screen);
+    expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(false);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(screen.getByTestId('home-openings-error').props.children).toBe(i18n.t('capture.openings.reasons.STRUCTURE'));
+    expect(i18n.getFixedT('en')('capture.openings.reasons.STRUCTURE')).toBe('This opening runs into an interior wall. Move it.');
+  });
+});
+
 describe('home-review: "Diğer" room type (P3-2f6d)', () => {
   // Room 2 (s2) is the only room on "1. kat"; the server space values come from `space`.
   const homeWith = (space: { kind: string; roomType: string | null }) => ({

@@ -681,9 +681,10 @@ describe('P3-2f7d: what was not imported', () => {
     wide.doors[0]!.dimensions = dims(5.5);
     // On the south wall itself, parallel, and its parent wall is that edge.
     expect(droppedOf(wide)!.items).toEqual([{ type: 'DOOR', width: 5.5, reason: 'OFF_WALL', edgeDistance: 0, angle: 0, onBoundary: true }]);
-    const turned = sampleScan();
-    // 1 m inside the room, turned 30°, on a wall that is not part of the polygon.
-    turned.walls.push({ ...turned.walls[0]!, identifier: 'interior', transform: captureTransform(2.5, 1.35, 1, Math.PI / 6) });
+    const turned = sampleScanV2();
+    // 1 m inside the room, turned 30°, on a wall that is not part of the polygon. P3-2g: on the scan's story it would
+    // become an interior wall (§4.1); on another story it stays NO_WALL with these diagnostics.
+    turned.walls.push({ ...turned.walls[1]!, identifier: 'interior', story: 1, transform: captureTransform(2.5, 1.35, 1, Math.PI / 6) });
     turned.doors[0] = { ...turned.doors[0]!, parentIdentifier: 'interior', transform: captureTransform(2.5, 1.05, 1, Math.PI / 6) };
     const [item] = droppedOf(turned)!.items!;
     expect(item).toMatchObject({ type: 'DOOR', reason: 'NO_WALL', edgeDistance: 1, angle: 30, onBoundary: false });

@@ -22,6 +22,7 @@ import {
 } from '../capture/homeUploader';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
+import { partitionScan } from '../test-utils/interiorWallScan';
 
 jest.mock('../capture/homeCapture', () => ({
   ...jest.requireActual('../capture/homeCapture'),
@@ -655,5 +656,67 @@ describe('P3-2f7d: dropped-opening items in the ledger', () => {
       { type: 'DOOR', width: 1, reason: 'NO_WALL', onBoundary: null }]);
     expect(droppedItemsOf({})).toEqual([]);
     expect(droppedItemsOf({ openingsDroppedItems: 'bad' as never })).toEqual([]);
+  });
+});
+
+describe('P3-2g §6.4: interior walls refused by the API', () => {
+  const refused = (code: string, message = 'Refused.', details?: unknown) => new ApiError(400, code, message, details);
+  const bodies = () => jest.mocked(postCaptureHomeRoom).mock.calls.map(([body]) => body);
+  it('a 400 STRUCTURE_OPENING_INVALID is recorded as API drops before one retry without hosts and openings', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    seed([room(0, { scan: partitionScan() })]);
+    jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async (body) => {
+      calls.push(`post:${body.captureKey}`);
+      throw refused('STRUCTURE_OPENING_INVALID');
+    });
+    await scheduleHomeUpload(OWNER, SESSION);
+    const [first, second] = bodies();
+    expect(first!.structures!.map((structure) => structure.id)).toEqual(['w-0']);
+    expect(first!.structureOpenings).toHaveLength(1);
+    expect(second).not.toHaveProperty('structures');
+    expect(second).not.toHaveProperty('structureOpenings');
+    // The drops are written to the ledger before the retry.
+    expect(calls.slice(0, 4)).toEqual(['ledger', `post:${KEYS[0]}`, 'ledger', `post:${KEYS[0]}`]);
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDropped: 1,
+      openingsDroppedItems: [{ type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'API' }] });
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 'STRUCTURE_OPENING_INVALID');
+    warn.mockRestore();
+  });
+  it('an API without P3-2g (whitelist message) also retries; a non-structure 400 does not', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    seed([room(0, { scan: partitionScan() }), room(1, { scan: partitionScan() })]);
+    jest.mocked(postCaptureHomeRoom)
+      .mockImplementationOnce(async () => { throw refused('VALIDATION_FAILED', 'Some fields are invalid.', ['property structureOpenings should not exist']); })
+      .mockImplementationOnce(async () => created() as never)
+      .mockImplementationOnce(async () => { throw refused('POLYGON_INVALID'); });
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(bodies()).toHaveLength(3);
+    expect(bodies()[1]).not.toHaveProperty('structureOpenings');
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDroppedItems: [expect.objectContaining({ hostIssue: 'API' })] });
+    expect(ledger().rooms[1]).toMatchObject({ state: 'failed', error: 'POLYGON_INVALID' });
+    expect(ledger().rooms[1]).not.toHaveProperty('openingsDropped');
+  });
+  it('retries at most once: a second refusal fails the room', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    seed([room(0, { scan: partitionScan() })]);
+    jest.mocked(postCaptureHomeRoom).mockImplementation(async () => { throw refused('STRUCTURE_INVALID'); });
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(bodies()).toHaveLength(2);
+    expect(ledger().rooms[0]).toMatchObject({ state: 'failed', error: 'STRUCTURE_INVALID' });
+  });
+  it('a room without interior walls is not retried on a structure error', async () => {
+    seed([room(0)]);
+    jest.mocked(postCaptureHomeRoom).mockImplementation(async () => { throw refused('STRUCTURE_INVALID'); });
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(bodies()).toHaveLength(1);
+  });
+  it('droppedItemsOf keeps INTERIOR_WALL; an unknown hostIssue drops only that field', () => {
+    expect(droppedItemsOf({ openingsDroppedItems: [
+      { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'JUNCTION' },
+      { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'MOON' },
+    ] as never })).toEqual([
+      { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'JUNCTION' },
+      { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL' },
+    ]);
   });
 });

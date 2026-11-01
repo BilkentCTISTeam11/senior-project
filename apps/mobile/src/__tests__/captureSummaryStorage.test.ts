@@ -108,3 +108,22 @@ describe('P3-2f7d: OPENINGS_DROPPED items', () => {
     expect(await readCaptureSummaries('a')).toEqual([]);
   });
 });
+
+describe('P3-2g: interior-wall drops and the INTERIOR_OPENINGS warning', () => {
+  it('INTERIOR_WALL items with a hostIssue and INTERIOR_OPENINGS round-trip', async () => {
+    const warnings: CaptureSummary['warnings'] = [
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL', hostIssue: 'API' }] } },
+      { code: 'INTERIOR_OPENINGS', params: { count: 3 } },
+    ];
+    await upsertCaptureSummary('a', { ...entry('room', 1), warnings });
+    expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual(warnings);
+  });
+  it('an unknown hostIssue drops only that field, never the item or the summary', async () => {
+    await AsyncStorage.setItem(captureSummaryKey('a'), JSON.stringify([{ ...entry('room', 1), warnings: [
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL', hostIssue: 'FUTURE' }] } },
+    ] }]));
+    const [stored] = await readCaptureSummaries('a');
+    expect(stored?.warnings).toEqual([{ code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL' }] } }]);
+    expect(JSON.stringify(stored)).not.toContain('FUTURE');
+  });
+});
