@@ -6,9 +6,28 @@ decisions on it. Input: `AI-07-E10-design-memo.md` and its owner answers. Writin
 commit or paid call. Every file:line reference was re-read in this worktree on 2026-10-31. A symbol marked **new** does not
 exist yet.
 
+**Revision 2026-11-01 (state at `1f5ae6b6`).**
+- Done and committed: E10c (`c674a35d`, P0 $0.010), E10a1 (`f8e49bcd`), E10a2 (`24741b52`) and E10b (`21e251fc`, `9f50ed37`).
+  E10b missed its `e9e-hs` `essentialPlacedShare` gate (flat).
+- E10d was measured and **not shipped**: the CRAMPED proxy moved −3.4% / −3.7%, because cramped hard rooms are crowded by
+  essentials and optional p3/p4 items (4.5).
+- New owner decision 4: a room-capacity lever in the brief, together with the named-items rule, as **one** prompt change in
+  **one** paid fresh-baseline run (4.6).
+- Judge round 3 is now E8 vs E9 vs E10 final on captured proposals (6). The round-4 yield condition is dropped. E10f is decided
+  after E10e. Q13-Q20 were raised for the architect.
+- Re-review 2026-11-01 (approve with changes) is folded in (section 11b):
+  - total-count capacity, with named, mustHave and pinned items subtracted in `planSlots`;
+  - a required `named` field;
+  - raw and emulated simulation arms;
+  - monotone calibration with a single-parameter fallback;
+  - the guard wired only together with the prompt;
+  - per-instance `ROOM_FULL` rows with a seat rule;
+  - P1 skipped.
+
 The rule is unchanged: **Haiku decides, code executes.** Everything E10 adds to `packages/scene-engine/src/layout` is pure and
 deterministic (no DB, clock, randomness or LLM) and **order-independent**: a result never depends on the order of `requests`,
-relation items or the product map (ties break by item id). The only Haiku-facing change is one brief prompt sentence (E10e).
+relation items or the product map (ties break by item id). The only Haiku-facing change is one brief prompt change (E10e:
+named items and room capacity).
 
 ## 1. Problem
 
@@ -22,14 +41,15 @@ carries neither. The no-loss retry therefore stands in with structural rules (ro
 1. Brief `mustHave` is not the eval's `essentials`: core 82% of essentials are `mustHave`, hard suite only 46%. A
    priority-aware solver protects only what the brief marks; c34 (`gardirop` p3-4 `mustHave:false`) needs the brief lever (E10e).
 2. Priority changes which items survive, not how crowded a room is; CRAMPED moves only if optional floor items yield (E10d).
+   Measured on 2026-10-31, the yield was not enough: the rooms are over-planned, so the lever moves into the brief (4.5, 4.6).
 3. c04 (mini bathroom) fails in the relations stage before the solver (`RETRIES_EXHAUSTED`, three runs), separately fixable.
 
 ## 2. Scope
 
 In: the c04 relations fix with value-free issue logging (E10c); an optional importance contract on `LayoutRequest` (E10a1);
 replay tooling and a frozen brief index (E10a2); a keep rule that trades only for essentials, and a displacement retry (E10b);
-an optional-item yield post-pass reported as `ROOM_FULL` (E10d); the brief prompt lever (E10e); three-arm judge tooling (J0);
-judge rounds 3 and (conditionally required) 4.
+an optional-item yield post-pass (E10d; measured, not shipped); the brief lever with room capacity and a code guard (E10e);
+three-arm judge tooling (J0); judge round 3 and an optional round 4.
 
 Out: any A5 relations prompt or schema change (memo 5 fix (4) stays a later lever); the c32 relations failure (needs the E10c
 logs first); a second placement band (memo "E10c if E10b is not enough", renamed **E10f, contingent**, section 8); catalogue
@@ -88,8 +108,10 @@ and is not an existing scene item. SURFACE, WALL and CEILING items never yield o
 
 ## 4. Parts (each one commit after review, replayed first)
 
-Order (orchestrator, 2026-10-31): **E10c + P0 → E10a1 → E10a2 → E10b → E10d → P1 → E10e + P2 → J0 → round 3 → round 4 (if
-required)**. J0 depends only on E10a2 and may be built earlier.
+Order (orchestrator, revised 2026-11-01): **E10c + P0 → E10a1 → E10a2 → E10b → (E10d measured, not shipped) → E10e-a ($0
+checks) → E10e-b + P2 → J0 → round 3 → (round 4, optional) → E10f decision**. P1 is skipped (Q20).
+J0 may be built at any time. Section 8 has
+each part's state.
 
 All $0 measurement uses `apps/api/test/live/eval/layout-replay.ts` after `pnpm --filter @keyif/scene-engine build` (the API reads
 the package `dist`, `layout-replay.ts:17`), with `--out` in the scratchpad. Corpora:
@@ -248,144 +270,327 @@ arm, every input < 2 s; `displaceRetry: skipped` on ≤ 5% of the triggered hs i
 Q12). c34 inputs listed by cell (expected: chairs protected, wardrobe only after E10e). Review: code + architect re-read of the
 keep rule.
 
-### 4.5 E10d — Optional items yield in tight rooms (owner decision 1)
+### 4.5 E10d — Optional items yield in tight rooms: measured, NOT shipped
 
-Changes:
-1. **New** `layout/yield.ts`: `YIELD_OPTIONS = { maxPriority: 2, walkwayM: 0.8, maxYields: 4 }` (frozen) and a pure post-pass
-   `yieldOptional(input, result, budget)`. It runs on **every** return path (finding 1): `solveLayoutWith` returns
-   `hasImportance(input) ? yieldOptional(input, winner, left) : winner` around `solveRetries`, so `COMPLETE` rooms (most CRAMPED
-   rooms) are covered. `left` is what the shared budget still has.
-2. **Trigger** (per input; the registered signal of 4.3.6, by default): the winner's scene fails a `walkwayM` walkway between
-   openings (`walkwayClearance` over `layoutFloorObstacles`, the test behind `walkwayWidthM`, `quality.ts:362-365`), or a
-   yieldable item intrudes into an essential item's use zone (`useZoneShape`/`useZoneOverlap` > `USE_ZONE_LIMITS.pairAreaM2`,
-   minus `useZoneExemptions`, `useZones.ts:60-135`, as `quality.ts:337-360` measures it).
-3. **Candidates and order:** yieldable items (3.3) by priority ascending, then larger footprint, then item id (the `densityDrops`
-   order, `apps/api/src/ai/propose/density.ts:52-101`, without its instance key: Q1, the tie only picks which identical copy
-   yields). An item with a placed dependent (a surface guest, a `beside`/`under`/`above`/`centeredOn` target, a group anchor) is a
-   candidate only together with those dependents, and only when every one of them is non-essential; they then yield with it.
-4. **Accept** a candidate (with its dependents) only when its removal lifts the walkway from failing to passing at `walkwayM` or
-   removes an intrusion pair into an essential's zone (or, under the Q11 fallback, brings `densityRatio` below its threshold), and
-   the revalidated scene (the same `validateScene`/walkway/lights steps as `finish`, `solve.ts:651-677`) has no new BLOCK issue
-   and no new unreachable opening. Greedy, at most `maxYields` accepted, stop when the trigger is gone; each revalidation is
-   charged to `total`/`cost`, and the pass stops when the budget is out (`search.yielded: { count, walkway, useZone, skipped? }`).
-5. **Reported** as `ROOM_FULL` (`issueCodes: []`): add it to the solver `UnplacedReason` (`types.ts:25-39`). It is already in
-   `UNPLACED_CODES` (`propose.types.ts:12-25`), `tr.json`/`en.json` and the AiSheet test, not in `REPAIRABLE`
-   (`pipeline.ts:117`), and the receipt carries solver reasons through unchanged (`pipeline.ts:1039-1042`). Eval: unplaced
-   instances are missed slots (E9 decision 3). The pre-A5 density cap stays as the tail guard.
-6. **T calibration ($0):** replay with `maxPriority` 2 and 3 (`YIELD_OPTIONS` passed through `solveLayoutWith`, a test and replay
-   seam like the E9d switches). Pre-registered choice: T = 2 unless T = 2 misses the proxy gate and T = 3 meets every gate below;
-   the choice and both arms' numbers go into `AI-07-E10-replay.md`. Re-checked on the fresh corpus after E10e (4.6).
+Measured on 2026-10-31 at `9f50ed37` and reverted (orchestrator decision; `AI-07-E10d-validation.md`, `AI-07-E10d-review.md`).
+The full change is kept as `AI-07-E10d-yield.patch` for a later attempt. Result: the mechanism was correct and safe, and every
+other gate passed, but the hard-suite CRAMPED proxy moved only −3.4% (`e9e-hs`) and −3.7% (`e9c0-hs`) against the −30% gate.
+T = 3 broke the `ROOM_FULL` and eval-essential gates. Diagnosis: cramped hard rooms are crowded by essentials and by optional
+p3/p4 items. Only 4 of the 29 flagged `e9e-hs` inputs have any p ≤ 2 candidate other than a simulated headboard, and no single
+optional removal restores 0.8 m. **The CRAMPED lever moves upstream** to the brief (E10e, room capacity). The solver therefore
+has no `ROOM_FULL` reason and no `search.yielded` at HEAD; section 3.3 and owner decision 1 stay on record for the patch. The
+round-4 condition on yield counts is dropped (section 6).
 
-Tests (**new** `yield.test.ts`, `solveTwice` + `reversed`): a p2 armchair blocking a 0.8 m path yields in a `COMPLETE` input
-(finding 1), a p3 does not at T 2; an essential, a rug, a SURFACE lamp, a `lambader` fixture and an existing item never yield; a
-console intruding into an essential wardrobe's front yields; an anchor yields only with its non-essential guests, never leaving an
-orphan; no yield when the removal fixes nothing; `maxYields` and budget stop; without importance the pass never runs and
-`yielded` is absent.
+### 4.6 E10e — Brief lever: named items are mustHave, the room's total floor capacity is respected (owner decisions 2 and 4)
 
-Gate ($0, `e9e-*` with `--importance` vs E10b, and the E9 arm): registered CRAMPED proxy on the hard suite −30% relative vs the E9
-arm (a mechanism check, not quality evidence: finding 14); solver `ROOM_FULL` in ≤ 3% of core inputs; eval essentials lost to
-yields ≤ 1 per 100 inputs (`yieldDrops`, 4.3.5); validator `ok`, reachable, deterministic, `--reversed-check` clean; S2
-elsewhere; solve p95 ≤ 1.5x the E9 arm. Review: code + API + web (receipt reason).
+Owner decision 4 (2026-11-01): one brief prompt change, measured in **one** paid fresh-baseline run (P2). The brief stage gets a
+compact capacity signal of the room and two rules:
+- every item the user names is `mustHave` and kept;
+- floor-standing extras fit a **total** floor capacity, with named items counted first.
 
-### 4.6 E10e — Brief lever: every item the user names is mustHave (owner decision 2), with P2
+A deterministic code guard enforces the same number, and named items are always exempt from it. The design follows
+re-review R1-R9 and Q13-Q20 (section 11b).
 
-Changes:
-1. `stages/brief.ts:123`: add after the `mustHave` sentence: `Every object category the user explicitly names or asks for in the
-   brief is mustHave: true; set mustHave on items you add yourself only when the room cannot do without them.` The schema
-   (snapshot in `stages/__snapshots__`) and `EXAMPLE` are unchanged; the prompt reviewer confirms that the EXAMPLE
-   (`brief.ts:101-111`, `hali` p3 `mustHave:false`, no user text) does not read as contradicting the rule. Objects only (Q8): a
-   named finish made must-have raises `minimumTotal` without helping the solver; owner confirmation of that reading goes through
-   the orchestrator.
-2. `stages.spec.ts`: the prefix contains the rule and stays byte-stable.
+**What the brief already sees.** `roomSummary` (`room-summary.ts:51-76`) already sends `areaM2` and `freeFloorM2` (`:56-57`) in
+block 1 of `briefMessage` (`stages/brief.ts:159-163`; call at `pipeline.ts:344-345`). E10b's flat `essentialPlacedShare` on
+`e9e-hs` and the E10d diagnosis show that the raw area does not stop the model from planning too much for a small room. Cramped
+hard rooms are crowded *by essentials* (`AI-07-E10d-validation.md`: 290 of 540 placed FLOOR items essential). The signal is
+therefore a **total** count, in the same unit the guard enforces (R1).
 
-Side effects to measure (they are why this needs a fresh baseline): `mustHave` also feeds `minimumTotal` → `BUDGET_TOO_LOW`
-(`pipeline.ts:352`, `budget.ts:204-212`), the `OVER_BUDGET` drop order (`budget.ts:190-192`), the slot cap and item quota
-(`slots.ts:134-147`, `:189`) and the density `keep` (`pipeline.ts:752`). The brief cache key hashes the prefix (`replay-ai.ts:60`),
-so every brief is bought again; the new cache files are additions under `out/brief-cache` and never enter the frozen index
-(4.3.1).
+#### 4.6.1 Changes (E10e-a: code, not wired)
 
-Measurement: paid **P2** (section 5) is the fresh baseline `e10e-*` (v2 captures, `importance: captured`). From its new brief
-files, $0: share of eval essentials marked `mustHave` (core 82%, hard 46% before) and whether c34's `gardirop` is now must-have.
-From the cells: proposal success, `BUDGET_TOO_LOW` by brief (expected-low briefs separated, as `expectMetRate`), `OVER_BUDGET`,
-`TOO_MANY_SLOTS`, `ROOM_FULL` (pre-A5 and solver), `evalEssentialCoverage`, scoreAdj, latency p95. $0 re-check of T on `e10e-*`
-(captured arm vs `maxPriority` 3, and `--strip-importance`), with the yield count compared with the E10d replay.
+1. **Floor-object table (new, `apps/api/src/ai/propose/capacity.ts`).** `FLOOR_OBJECT_CATEGORIES` holds the object categories
+   that stand on the floor and take floor area.
+   - Excluded: rugs (`hali`, `kilim`, `paspas`), light fixtures (`lambader`, as 3.3), and wall, ceiling, surface and opening
+     categories.
+   - Every leaf of `CATEGORY_TREE` (`vocabulary.ts`) is a visible decision, as in E9 3.1. A unit test iterates the leaves and the
+     `catalogue.fixture.json` products: each category whose fixture products are mostly `primaryAnchor: FLOOR`, and that is
+     neither rug nor fixture, is in the table; every other category is not.
+2. **Capacity (new, pure).** `roomCapacity(room, existing, dims)` returns `{ band, usableFloorM2, floorItems }`.
+   - `usableFloorM2` = `floorArea(room)` minus the footprint of existing non-rug floor items and captured floor obstacles (the
+     fixed part of `layoutDensityEstimate`), rounded to 0.5 m² (Q16: door swing and the walkway strip are absorbed by the
+     calibration).
+   - `floorItems` = **N**, the most floor-object instances in total for that room, from the frozen `CAPACITY_RULE` (4.6.5.1).
+   - It depends on the room and its existing furniture only, never on the brief: the guide sent to A1 is room-only (R1).
+3. **`planSlots` guard (G1), new optional `PlanInput.floorCapacity`** (absent → no guard, so plans are byte-identical; `metaOf`
+   in `density-sim.ts` never passes it). It runs after the window and accent filters and before the slot cap
+   (`slots.ts:134-142`).
+   - **Exempt** instances: slots with `named || mustHave`, and pinned slots (`pinned.ts:26`). `E` is their floor-object
+     instance count.
+   - **Allowed** optional floor-object instances: `max(0, N − E)` (R1). Exempt slots are never touched, even when `E > N`.
+   - **Trim order (R5):** lowest priority first. Within a priority, a slot with count > 1 is trimmed toward 1 before any whole
+     slot of that priority is dropped. A tie goes to the later slot in the model's order. Deterministic.
+   - **Seat rule (R5):** a seat slot (`sandalye`, `tabure` and the E9e tucking seats, `LAYOUT_KIND_SLUGS`) whose table slot
+     (`yemek-masasi`, `toplanti-masasi`, `calisma-masasi`) is kept is never trimmed below 2 instances. When more must go, the
+     table and its seats are dropped together, or neither: the pair is then ranked as one unit at the table's priority.
+     Exempt seats are never trimmed.
+   - **Reporting (R5):** one `ROOM_FULL` row per removed **instance** (fresh `slotId`, same category, `itemId: null`), so the
+     receipt and the eval count each one as missed. Never a silent trim: unlike the item quota's count trim
+     (`slots.ts:165-168`), which stays as it is.
+   - **Reason (Q15):** `ROOM_FULL` is reused (already in `UNPLACED_CODES`, `tr.json`/`en.json`, the AiSheet test; not
+     repairable). No `UNPLACED_CAUSES` value is added, since the receipt enum is strict (`propose.types.ts:31`, `:92`). Guard rows
+     differ from the E9e pre-A5 rows by `itemId: null`; the eval tags them.
+   - Dropped instances never reach A3, `minimumTotal` or A5. The E9e footprint cap (0.65, pre-A5, `pipeline.ts:783`) stays as
+     the tail guard.
+4. **G2 (alternative, not built unless 4.6.5.2 reverses the choice).** A second, lower cap on the E9e density estimate for
+   non-exempt instances, before A5 (`densityDrops`, `apps/api/src/ai/propose/density.ts`). Strengths: exact footprints and
+   reviewed group-aware ranking. Weaknesses: a different unit from the guide, and selection and budget are already spent on the
+   dropped items.
+5. **Replay `--capacity g1|g2 [raw|emulated]`** (4.6.5.2).
 
-Gate: hard-suite essential `mustHave` share ≥ 66% (+20 points); proposal success not lower than P1 minus 2 points; no new
-`BUDGET_TOO_LOW` on a brief that is not expected low; core scoreAdj non-inferior to P1 at −2σ of the **unpaired** difference
-(briefs are resampled, so the pairing is gone; say so in the result); `evalEssentialCoverage` up on the hard suite. A failed
-side-effect gate is reported to the owner with the numbers; no rule is changed to rescue it without a decision. Review: code +
-prompt reviewer.
+In E10e-a **the pipeline does not pass `floorCapacity`** (R4). No state of the branch runs the guard with the old prompt.
+
+#### 4.6.2 Changes (E10e-b: wiring + prompt + `named`, one commit)
+
+1. **`named` (Q13).** `BriefSlotSchema` (`stages/brief.ts:10-21`) gains a **required** `named: z.boolean()`. Today it has 6
+   required properties and no optional ones; a required boolean adds no optional property and needs no `oneOf` or bounds.
+   - Slot merge ORs `named` (as `mustHave` at `slots.ts:112`).
+   - Pinned slots get `named: true` (`pinned.ts:26`).
+   - Cached briefs without the field read as `named: false`, so the frozen index and `metaOf` are unchanged.
+   - Schema snapshot updated; `EXAMPLE` (`brief.ts:101-111`) gains `named` per slot (R8): `kanepe` named true, the others false.
+2. **Prompt** (`stages/brief.ts:123`), one change:
+   > "named" is true for every object category the user explicitly names or asks for; a named item is always planned and is
+   > mustHave: true. Items you add on your own have named: false. "capacity.floorItems" is the most floor-standing items the
+   > room should hold in total, named ones included (count instances; rugs, lamps and wall, ceiling or surface items do not
+   > count). If the named items already reach it, add no floor-standing extras.
+   - Objects only (Q8). The owner confirms that reading through the orchestrator.
+   - `mustHave` keeps its other meaning ("the room cannot do without it") for the budget path.
+3. **Brief message.** Block 1 gains `capacity: { band, usableFloorM2, floorItems }`. These are server values only; the untrusted
+   block is unchanged.
+4. **Pipeline wiring.** `planSlots({ …, floorCapacity: roomCapacity(room, working.items, dims).floorItems })` (`pipeline.ts:357`),
+   in **FULL_ROOM only** (Q18). `PLACE_ONLY` has no brief and no `planSlots` (`pipeline.ts:338`); `PICK_ONLY` places nothing.
+
+#### 4.6.3 Tests
+
+- `capacity.spec.ts`: the table iterates the leaves and the fixture; `roomCapacity` is deterministic, subtracts existing floor
+  items, and is identical for any brief.
+- `slots.spec.ts`:
+  - `max(0, N − E)` holds, and a room whose named items reach N gets no optional floor items.
+  - Exempt (named, mustHave, pinned), rug, lamp, wall and surface slots are never touched.
+  - Count > 1 slots are trimmed before whole slots within a priority.
+  - Seats are never left at 1 beside a kept table, and the table and its seats go together.
+  - One `ROOM_FULL` row per removed instance, with unique ids.
+  - Without `floorCapacity` the plan is byte-identical; the guard runs before the slot cap, so `TOO_MANY_SLOTS`/`QUOTA_ITEMS`
+    fall or stay the same.
+  - `named` merges by OR; pinned slots are named; a cached brief without `named` parses as false.
+- `stages.spec.ts`: the prefix contains the rule and is byte-stable; the schema snapshot gains `named` (required); block 1 carries
+  `capacity`; no brief text enters block 1.
+- `pipeline.spec.ts`: guard rows neither reach A3 nor count in `minimumTotal`; the guard runs in FULL_ROOM only; a small room with
+  a named sofa and three optional armchairs keeps the sofa.
+- Web `AiSheet.test.tsx`: a slot-level `ROOM_FULL` row renders.
+
+#### 4.6.4 Side effects to measure
+
+`mustHave` and `named` also feed:
+- `minimumTotal`, and through it `BUDGET_TOO_LOW` (`pipeline.ts:387`, `budget.ts:204-212`);
+- the `OVER_BUDGET` drop order (`budget.ts:190-192`);
+- the slot cap and the item quota (`slots.ts:134-147`, `:189`);
+- the density `keep`.
+
+The model may also dodge the cap by marking extras `mustHave` or `named`. Measured (R6):
+- `named` precision and recall against eval essentials;
+- `mustHave` inflation and `named` inflation: the share among object slots that are not eval essentials, before (`mustHave`
+  only) and after.
+
+Guide vs table (R8): per cell, the model's planned optional floor-object count vs `max(0, N − E)`, and how often the guard
+acts. The brief cache key hashes the prefix and the schema (`replay-ai.ts:60`), so every brief is bought again. New cache files
+are additions under `out/brief-cache` and never enter the frozen index (4.3.1).
+
+#### 4.6.5 $0 checks (E10e-a, before E10e-b)
+
+1. **Capacity calibration (R3, Q17).** On `e9e-*` and `e9c0-*` (frozen brief index), per input:
+   - `usableFloorM2`;
+   - the **planned** floor-object instance count (`planSlots` on the frozen brief, the guard's own unit, not placed counts);
+   - the registered CRAMPED proxy (`walkwayWidthM < 0.8 or useZoneIntrusions > 0`, `AI-07-E10-replay.md`).
+
+   Rule (frozen before P2, written into `AI-07-E10-replay.md`):
+   - Band edges are fixed in advance: 0-8, 8-12, 12-18, 18-26 and ≥ 26 m² usable floor.
+   - Per band, the reference rate is the proxy rate of the core inputs of that band at their median planned count. The band's
+     N is the largest planned count whose proxy rate (hard and core pooled) does not exceed the reference.
+   - The number of **distinct rooms** per band is reported. A band with fewer than 5 rooms takes its N by monotone interpolation
+     from its neighbours.
+   - N must be non-decreasing in area (pool-adjacent-violators on the band values).
+   - **Fallback, single parameter:** if two or more bands have fewer than 5 rooms, or the monotone fit changes more than one band,
+     use `N = floor(usableFloorM2 / a)` instead. `a` (m² per floor item) is the smallest value whose emulated arm (item 2) meets
+     the proxy gate; bands are then only for display.
+   - Each band's judge CRAMPED rate (judge history) is reported beside its N. A band where proxy and judge disagree by more than
+     2× is flagged, not refitted.
+2. **Simulated guard, two arms (R2).** **New** `layout-replay --capacity g1 raw|emulated` (and `g2`) applies the guard to the
+   frozen `metaOf` slots. Each arm removes the dropped instances and every reference to them from the solver input, as
+   `simulateDensity` does (`density-sim.ts:208`), and re-solves with `--importance`.
+   - **raw**: exempt = today's `mustHave` + pinned. The worst case, "the model ignores the named rule".
+   - **emulated**: exempt = `mustHave` ∪ eval essentials (a stand-in for `named`). An upper bound of the prompt's effect.
+
+   Both are lower bounds for A3-A5 (which would differ), and neither simulates the prompt's own planning restraint.
+   Reported per arm and split: hard proxy against the E9 and E10b arms, guard rows per cell, eval essentials lost to the guard,
+   `essentialPlacedShare`, `evalEssentialCoverage`, placed counts, S2.
+
+   Pre-registered gate, **on the emulated arm**:
+   - hard-suite proxy −30% against the E9 arm;
+   - guard acts in ≤ 10% of core cells;
+   - every 4.8 replay gate.
+
+   Eval-essential loss is 0 there by construction, so it is no gate. The raw arm is reported (named items at risk if the model
+   ignores the rule).
+   - If G1 misses and G2 meets the gate, G2 replaces G1.
+   - If both miss, the orchestrator reports to the owner before E10e-b; no rule is tuned to rescue it.
+3. **Brief-cache audit.** From the frozen index: the share of eval essentials already `mustHave` (core 82%, hard 46%) and the
+   planned floor-object counts per band (the "before" side of P2).
+
+#### 4.6.6 Paid run (P2 only; P1 skipped, Q20)
+
+P2 runs after E10e-b: wiring, prompt, `named`, every brief bought again, fresh baseline `e10e-*` (v2 captures). It is compared
+with `e9e-*`, unpaired (the briefs are resampled).
+
+The comparison mixes E9g, E10b, E10c, the prompt and the guard, which matches the owner's one combined change; the result says
+that the prompt and the guard cannot be separated (R7). Attribution after the run:
+- the guard's rows per cell;
+- `--strip-importance` on `e10e-*` (the solver's share);
+- the E9g-affected cells listed.
+
+#### 4.6.7 Gates (P2 vs `e9e-*`)
+
+- **Named items:**
+  - hard-suite share of eval essentials marked `named` (and `mustHave`) ≥ 66% (from 46% `mustHave`);
+  - 0 exempt instances removed by the guard (by construction, asserted);
+  - eval essentials removed by the guard ≤ 1 per 100 inputs, each listed (a named item the model did not mark);
+  - `evalEssentialCoverage` up on the hard suite, core not down beyond −2σ.
+- **CRAMPED:** registered proxy on `e10e-hs` −30% relative against `e9e-hs`, core reported; the judge's CRAMPED count in round 3
+  (section 6).
+- **Capacity:**
+  - guard rows in ≤ 10% of core cells;
+  - the model's planned optional floor count is within `max(0, N − E)` in ≥ 80% of cells; the rest is reported as the model
+    ignoring the guide.
+- **Side effects:**
+  - no new `BUDGET_TOO_LOW` on a brief that is not expected low (as `expectMetRate`);
+  - `TOO_MANY_SLOTS` + `QUOTA_ITEMS` not up;
+  - `mustHave` and `named` inflation each ≤ +15 points;
+  - proposal success not lower than `e9e-*` minus 2 points;
+  - latency p95 not worse by more than 1 s;
+  - core scoreAdj non-inferior at −2σ of the unpaired difference, reported with and without guard rows (they count as missed,
+    E9 decision 3).
+- **After P2 ($0):**
+  - `layout-replay e10e-* --gate --reversed-check` is clean;
+  - E10f is decided here and after round 3 (section 8).
+
+A failed side-effect gate is reported to the owner with the numbers; no rule is changed to rescue it without a decision.
+Review: code + API + prompt reviewer + web.
 
 ### 4.7 J0 — Three-arm judge tooling (own small part; finding 16)
 
 Round 1/2 `key.json` has `arms: { baseline, candidate }`; `judge-export`, `judge-merge` and `aggregate` assume two arms and pairs.
-Changes: `layout-replay.ts --render-arms captured,plain,importance` renders up to three arms of each input into one inbox with
-new opaque ids; `key.json` generalised to `arms: Record<armName, …>` and `opaque[id] = { arm, run, cellKey, duplicate }` (the
-two-arm form stays readable); `judge-merge`/`aggregate` compute named pairings (`E10-E8`, `E10-E9`), per-pairing paired Δ, SD, SE,
-sign test, duplicates per arm, calibration anchors, and the null control (pairs whose two renders are byte-identical, counted per
-split). Tests: a synthetic three-arm key and outbox give the expected pair counts, deltas and null-control count; the two-arm
-`judge-history/e9e` reproduces round 2's published deltas. Review: code.
+
+Changes:
+- **Rendering.** `layout-replay.ts --render-arms <run>:<arm>[,...]` renders the **captured** result of up to three runs (round 3:
+  `e9c0-*` as E8, `e9e-*` as E9, `e10e-*` as E10) into one inbox with new opaque ids.
+  - Arms are matched by `briefId|templateKey|repeat`, not by `cellKey` (the config hash differs per run).
+  - An input that lacks any arm is left out and listed.
+  - Each render is rebuilt from its own captured `ProposalCore`, so it shows that run's own plan, unplaced list and
+    `ROOM_FULL` slots.
+- **Key.** `key.json` is generalised to `arms: Record<armName, …>` and `opaque[id] = { arm, run, cellKey, duplicate }`. The
+  two-arm form stays readable.
+- **Merge and aggregate.** `judge-merge`/`aggregate` compute:
+  - named pairings (`E10-E8`, `E10-E9`, `E9-E8`) with per-pairing paired Δ, SD, SE and sign test;
+  - duplicates per arm and the calibration anchors;
+  - a null control: pairs whose two renders are byte-identical, counted per split. Rare across runs, it is reported as such.
+
+Tests:
+- A synthetic three-arm key and outbox give the expected pair counts, deltas and null-control count.
+- Cross-run matching leaves out and lists a missing arm.
+- The two-arm `judge-history/e9e` reproduces round 2's published deltas.
+
+Review: code.
 
 ### 4.8 Standing gate of every part
 
 Without importance fields the solver is byte-identical to E9 and carries no new `search` field: `layout-replay e9e-* --gate
---expect-identical` passes after every part (E10c touches no solver code; run anyway). Every new solver test solves twice and on
-the reversed input. Full `vitest` of `@keyif/scene-engine` and `@keyif/api` (`src/ai`), `tsc` of both, and web `AiSheet.test.tsx`
-after E10d.
+--expect-identical` passes after every part (E10c and E10e touch no solver code; run anyway). Every new solver test solves twice
+and on the reversed input. Every part runs the full `vitest` of `@keyif/scene-engine` and `@keyif/api` (`src/ai`) and `tsc` of
+both. E10e also runs the web `AiSheet.test.tsx` (`ROOM_FULL` on a slot-level row).
 
 ## 5. Paid runs and spend (Haiku, $50 test allowance; hard stop at $45 cumulative)
 
-Allowance (Q10): $50 Haiku test allowance granted by the owner 2026-10-31, no end date. Pre-P0 total charged to it: **$0.00**; the
-orchestrator records the evidence (sum of `costUsd` of every run since the grant) in `AI-07-E10-replay.md` before P0.
+Allowance (Q10): $50 Haiku test allowance granted by the owner 2026-10-31, no end date. **Spent so far: $0.010** (P0
+`e10c-diag`, `AI-07-E10c-validation.md`); the orchestrator keeps the cumulative total in `AI-07-E10-replay.md`.
 
 ### 5.1 Where paid runs write (finding 8, Q6)
 
-The standing rule holds: new run ids and new brief-cache entries are **added** under `apps/api/test/live/eval/out/`; nothing that
-exists there is modified or deleted. Before each paid run the orchestrator checks that `out/<runId>` does **not** exist (a reused
-run id would resume into an existing directory) and aborts otherwise. The frozen brief index (4.3.1) keeps every earlier replay
-reproducible although P2 adds briefs. Replays write `--out` to the scratchpad.
+The standing rule holds:
+- New run ids and new brief-cache entries are **added** under `apps/api/test/live/eval/out/`; nothing that exists there is
+  modified or deleted.
+- Before each paid run the orchestrator checks that `out/<runId>` does **not** exist (a reused run id would resume into an
+  existing directory) and aborts otherwise.
+- The frozen brief index (4.3.1) keeps every earlier replay reproducible although P2 adds briefs.
+- Replays write `--out` to the scratchpad.
 
 ### 5.2 Runs
 
 | run | after | what | est. | per-run `AI_LIVE_MAX_USD` |
 | --- | --- | --- | --- | --- |
-| P0 `e10c-diag` | E10c | hard suite, `AI_EVAL_BRIEFS=c04,c32`, repeat 3, brief reuse | $0.01 | 0.05 |
-| P1 `e10p-{ta,tb,v,hs}` | E10d | four splits, `AI_EVAL_REUSE_BRIEF=1`, capture on (v2, captured); paired vs `e9e-*` | $0.71-0.85 (e9e: 0.15/0.22/0.18/0.17) | 0.25 / 0.30 / 0.25 / 0.25 |
-| P2 `e10e-{ta,tb,v,hs}` | E10e | same four splits; every brief bought again; fresh baseline and corpus | ≈ $1.0-1.2 (E8 briefs ≈ $0.06/split) | 0.35 / 0.40 / 0.35 / 0.30 |
+| P0 `e10c-diag` | E10c | **done**: hard suite c04,c32, repeat 3 | $0.010 spent | — |
+| P1 | — | **skipped** (Q20: on the old briefs it would measure named items that are not exempt; no code-only state ships) | — | — |
+| P2 `e10e-{ta,tb,v,hs}` | E10e-b | the one prompt change + `named` + capacity + G1; every brief bought again; fresh baseline and corpus | ≈ $1.0-1.3 (E8 briefs ≈ $0.06/split; `named` and `capacity` add a few tokens) | 0.35 / 0.40 / 0.35 / 0.30 |
 | contingency | any | one re-run of a split (crash, invalid cells) | ≤ $0.40 | as the run |
 
-Planned ≈ $2.1, ceiling with contingency ≈ $2.6. P1 gate (E9 6.3 form): core Δ scoreAdj ≥ −2σΔ vs `e9e-*`; 0 new failures;
-latency p95 not worse by more than 1 s (E9e 16.5 s); replay metrics move as on the $0 replay; solver plus pre-A5 `ROOM_FULL` in
-≤ 3% of core cells; hard-suite success not lower than `e9e-hs` minus 2 points, c04 OK. E9g confound (finding 13): `e9e-*` predate
-E9g, so the cells whose requests hold a bed and a `yatak-basligi` (143 of 992 captures over `e9c0`/`e9e`,
-`AI-07-E9g-validation.md`) are listed and Δ scoreAdj is reported with and without them.
+Totals: P2 ≈ $1.0-1.3, ceiling with contingency ≈ $1.7, cumulative ≈ $1.7 including P0. That is far inside the $45 stop. P2's
+gates are in 4.6.7, and its attribution is in 4.6.6.
+E9g confound (finding 13): `e9e-*` predate E9g, so the cells whose requests hold a bed and a `yatak-basligi` are listed (the
+`e9e`-only count, not the pooled 143 of 992), and Δ is reported with and without them.
 
-Rules: after every run the cumulative total goes into `AI-07-E10-replay.md`; a run starts only if `cumulative + its cap ≤ $45`;
-Sonnet judging is subscription usage, not this allowance (weekly usage recorded before and after). `eval:db` is never run while
-any eval or replay runs, and only if the fixture DB is missing (the catalogue fixture does not change in E10). Runs are sequential
-(`AI_EVAL_CONCURRENCY=1`).
+Rules:
+- After every run the cumulative total goes into `AI-07-E10-replay.md`.
+- A run starts only if `cumulative + its cap ≤ $45`.
+- Sonnet judging is subscription usage, not this allowance; weekly usage is recorded before and after.
+- `eval:db` is never run while any eval or replay runs, and only if the fixture DB is missing (the catalogue fixture does not
+  change in E10).
+- Runs are sequential (`AI_EVAL_CONCURRENCY=1`).
 
 ## 6. Judge plan (6.4 protocol, Sonnet subagents, J0 tooling)
 
-**Round 3, pre-registered, after E10e/P2**, three arms per input: E8 (captured), E9 (working tree, no `--importance`, `--density`;
-≡ final E9 solver by 4.8), E10 (`--importance --density`, chosen T). Inputs: the 99 `e9c0-hs` inputs (judged twice before)
-**plus a held-out slice of 40 `e9c0-v` inputs never judged** (finding 14; chosen by a fixed seed over cell keys before any render
-is seen, stratified by brief). Rubric.v1, render.v2, blind, arms mixed, new opaque ids and one `key.json` (orchestrator only); 10
-duplicates per arm and two calibration anchors per batch; ≈ 42 batches over 7-10 subagents. No E9g simulation in the arms
-(comparability with round 2; Q7): the 6 hs inputs with a bed and a headboard are listed.
+**Round 3: E8 vs E9 vs E10 final.** Pre-registered, after P2. It uses the three pipelines' own captured results for the same user
+requests (brief × template × repeat), not replays:
+- **E8:** `e9c0-*` captured.
+- **E9 final:** `e9e-*` captured. These predate E9g; the affected cells are listed.
+- **E10 final:** `e10e-*` captured, with E10b, E10c, the prompt change, `named`, the capacity signal and G1.
 
-Pass (on `e9c0-hs`, paired over inputs with all three arms): E10 vs E8 placementSense Δ ≥ +0.30; E10 CRAMPED ≤ 8 and ≤ half the
-E8 arm's count in this round; BLOCKS_DOOR not higher than E8; E10 vs E9 placement Δ ≥ 0. Veto: E10 MISSING_ESSENTIAL > the E9
-arm's + 3, or overall Δ ≤ −0.3 vs either arm. Held-out check: on the `e9c0-v` slice, E10 vs E8 placement Δ > 0 and E10 CRAMPED
-not above E8; a held-out result in the other direction is reported as overfitting and blocks acceptance until the orchestrator
-and owner decide. `ROOM_FULL` items show in the UNPLACED section and count as missed. Reported: SD, SE, win/tie/loss sign test,
-null control (E9 = E10 byte-identical pairs, by count per split), fidelity and price tags only over pairs whose content differs
-(`AI-07-E9-judge.md` measurement fixes), duplicate agreement, E8 test-retest against rounds 1-2, CRAMPED vs the registered proxy.
+Each arm is a real proposal, so A1/A5 sampling differs between arms. The pairing is by user request; Haiku variance is not
+removed (fresh-run paired SD 0.86 in E9 round 1 against about 0.6 on replays; with about 97 pairs, +0.30 is about 3.4 SE).
 
-**Round 4, on `e10e-hs`:** E10 (captured) vs `--strip-importance` (E9 solver on the same new briefs and relations), same protocol.
-**Required** when the E10e re-check (4.6) changes T or the number of yields on `e10e-*` falls by more than half against the E10d
-replay (finding 14: E10d's judge evidence rests on pre-lever essentials); otherwise recommended. The brief lever's own effect is
-not judged at $0 (Q9: no emulation).
+Inputs and protocol:
+- The hard suite (pairs present in all three runs; missing arms listed), **plus a held-out slice of 40 validation-split
+  requests** (`e9c0-v`/`e9e-v`/`e10e-v`; never judged; chosen by a fixed seed over `briefId|templateKey|repeat` before any render
+  is seen, stratified by brief; finding 14).
+- Rubric.v1, render.v2, blind, arms mixed, new opaque ids and one `key.json` (orchestrator only).
+- 10 duplicates per arm and two calibration anchors per batch; about 42 batches over 7-10 subagents.
+
+Sizing (R9): before anything is rendered, the orchestrator counts the hard-suite requests present in all three runs. If fewer
+than 85 remain, the power for +0.30 at SD 0.86 is reported and recorded before the round starts. The cross-run E8 test-retest
+covers E8 scenes only.
+
+Pass (hard suite, paired over requests with all three arms):
+- E10 vs E8 placementSense Δ ≥ +0.30;
+- **E10 CRAMPED ≤ 8 and ≤ half the E8 arm's count** in this round (round 2: E8 15, E9 15);
+- BLOCKS_DOOR not higher than E8;
+- E10 vs E9 placement Δ ≥ 0.
+
+Vetoes:
+- E10 MISSING_ESSENTIAL above the E9 arm's + 3. The guard's `ROOM_FULL` slots show in the UNPLACED section and count as missed;
+  report MISSING_ESSENTIAL tags on renders where the guard dropped something.
+- briefFidelity Δ ≤ −0.3 vs E9 (named items must survive).
+- overall Δ ≤ −0.3 vs either arm.
+
+Held-out check: on the validation slice, E10 vs E8 placement Δ > 0 and E10 CRAMPED not above E8. A result in the other direction
+is reported as overfitting and blocks acceptance until the orchestrator and owner decide.
+
+Reported:
+- SD, SE and the win/tie/loss sign test per pairing;
+- duplicate agreement, and E8 test-retest against rounds 1-2 (the same E8 scenes);
+- the null-control count;
+- the judge's CRAMPED tags against the registered proxy, per arm.
+
+**Round 4 (optional, no yield-count condition), on `e10e-hs`:** E10 (captured) vs `--strip-importance` replay (the E9 solver on
+the same new briefs and relations), with J0's same-run arms. It separates the solver's share from the brief's. Run it when round 3
+passes CRAMPED but E10 vs E9 placement is below +0.10, or when the E10f decision needs it.
 
 ## 7. Standing constraints
 
@@ -396,38 +601,58 @@ Eval briefs are synthetic; logged issues are value-free.
 
 ## 8. Order and review
 
-| # | part | content | depends on | review |
+| # | part | state at `1f5ae6b6` | content | review |
 | --- | --- | --- | --- | --- |
-| 1 | E10c + P0 | `issues` in usage records, `RelationsUnusableError`, small-set rule; P0 diagnostic | — | code + security |
-| 2 | E10a1 | importance fields, schema, translate, API result choice, capture v2 | — | code + API |
-| 3 | E10a2 | frozen brief index, `--importance`/`--strip-importance`/`--reversed-check`, metrics, placed-drop accounting, judge history, CRAMPED cross-tab | E10a1 | code + security |
-| 4 | E10b | essential-aware keep rule, reseat trigger, displacement retry with the winner's variant | E10a2 | code + architect re-read |
-| 5 | E10d | yield post-pass on every return path, solver `ROOM_FULL`, T calibration | E10b, cross-tab | code + API + web |
-| 6 | P1 | paid confirmation of E10a-d | E10d | orchestrator |
-| 7 | E10e + P2 | brief prompt sentence; fresh baseline; T re-check | P1 | code + prompt |
-| 8 | J0 | three-arm judge tooling | E10a2 (any time after) | code |
-| 9 | round 3 | judge `e9c0-hs` + 40 held-out `e9c0-v` | E10e, J0 | orchestrator + independent tally |
-| 10 | round 4 | judge `e10e-hs` | P2, J0; required per section 6 | orchestrator |
-| — | (E10f) | contingent second band: essential roots first in the placement order | only if E10b misses its gate | new spec |
+| 1 | E10c + P0 | **done** (`c674a35d`; P0 $0.010) | `issues` in usage records, `RelationsUnusableError`, small-set rule | code + security |
+| 2 | E10a1 | **done** (`f8e49bcd`) | importance fields, schema, translate, `keepLayoutSolve`, capture v2 | code + API |
+| 3 | E10a2 | **done** (`24741b52`) | frozen brief index, replay flags, metrics, judge history, CRAMPED proxy registered | code + security |
+| 4 | E10b | **done** (`21e251fc`, `9f50ed37`); hs `essentialPlacedShare` gate missed (flat) | essential-aware keep, reseat trigger, displacement retry | code + architect re-read |
+| 5 | E10d | **measured, not shipped** (`1f5ae6b6`, patch kept) | yield post-pass | — |
+| 6 | E10e-a | next | `capacity.ts` (table, `roomCapacity`, `CAPACITY_RULE` from 4.6.5.1), G1 in `planSlots` (not wired), `--capacity g1/g2 raw/emulated`; $0 checks 4.6.5 | code + API |
+| 7 | P1 | **skipped** (Q20) | — | — |
+| 8 | E10e-b + P2 | after E10e-a's emulated gate | `named` (required), prompt, `capacity` in block 1, guard wiring (FULL_ROOM); P2 fresh baseline | code + API + prompt + web |
+| 9 | J0 | any time | three-arm, cross-run judge tooling | code |
+| 10 | round 3 | after P2, J0 | E8 vs E9 vs E10 final, hard suite + 40 held-out validation requests | orchestrator + independent tally |
+| 11 | round 4 | optional (section 6) | `e10e-hs` captured vs stripped | orchestrator |
+| — | (E10f) | **decided after E10e** (P2 + round 3) | contingent second band: essential roots first in the placement order; considered because E10b missed its hs gate | new spec |
+
+E10e is split into two separately committable parts (R4):
+- **E10e-a** ships the guard code and the replay with the pipeline **not** passing the cap, so its behaviour is unchanged.
+- **E10e-b** adds the wiring, the prompt and `named` in one commit, so no state of the branch runs the guard with the old prompt.
+
+P2 then measures the one combined brief change, as the owner decided.
 
 ## 9. Risks
 
 - Decision 3 drops or moves model-pinned optional items for an essential: listed with their reason (`essentialTrades`), counted
   per split.
-- Extra solves (displacement, yield revalidation) cost time: shared budget, p95 gate, `skipped` diagnostics and the 5% rule.
-- More `ROOM_FULL` reads as fewer items; the eval counts it as missed, the judge sees it; gates bound it.
-- Brief lever side effects on the budget path (4.6); the fresh baseline breaks pairing with all earlier runs.
+- Extra solves (displacement) cost time: shared budget, p95 gate, `skipped` diagnostics and the 5% rule.
+- **Capacity guard drops named items the model failed to mark `named`/`mustHave`.** Exempt = named ∪ mustHave ∪ pinned (Q13).
+  Gate: eval essentials removed by the guard ≤ 1 per 100 inputs, each listed; `named` precision/recall reported (R6). The raw
+  simulation arm (4.6.5.2) shows the worst case beforehand.
+- **Count guard ignores size:** a pouf counts like a wardrobe. The E9e footprint cap stays; G2 is the measured alternative.
+- **The model games the guide** by marking extras `mustHave` or `named`: both inflation gates (+15 points).
+- **Thin calibration:** about 36 hard-suite rooms over five bands; the monotone rule and the single-parameter fallback
+  (4.6.5.1) limit overfitting.
+- **Essential-crowded rooms:** a room whose named items exceed N keeps all of them, so the guard cannot uncrowd it. That is
+  intended (named items are kept), and the judge measures it.
+- More `ROOM_FULL` reads as fewer items; the eval counts it as missed (scoreAdj reported with and without), the judge sees it.
+- Brief lever side effects on the budget path (4.6.2); the fresh baseline breaks pairing with all earlier runs; round 3 pairs
+  real proposals, so its SD is higher than replay rounds.
+- Calibrating `CAPACITY_RULE` on proxy flags of the same corpora: band edges fixed in advance; the judge and the held-out slice
+  decide.
 - Partial-presence default (missing = essential p5) makes a buggy caller conservative, never lossy.
-- The proxy gate is close to tautological for E10d (finding 14): acceptance is the judge, with a held-out slice and round 4.
-- The proxy is chosen from tags on the same `e9c0-hs` inputs that round 3 judges again: trigger and T are fixed in advance, and
-  the held-out slice checks the direction.
 
 ## 10. Open technical questions
 
-None open: Q1-Q12 are answered in `AI-07-E10-spec-review.md` and folded in (section 11). Questions found during implementation go
-to the architect, not into owner decisions.
+None open. Q1-Q12 are answered in `AI-07-E10-spec-review.md` (section 11) and Q13-Q20 in its "Re-review 2026-11-01" (section
+11b). New questions found during implementation go to the architect, not into owner decisions.
 
 ## 11. Review resolution (`AI-07-E10-spec-review.md`, approve with changes)
+
+Rows that concern E10d (findings 1, 6, 12, 14) and the round-4 conditions (finding 14, Q9) are superseded by the revision of
+2026-11-01: E10d is not shipped (4.5), and round 4 is optional with no yield-count condition (6). The held-out slice of finding 14
+stays (6).
 
 | item | resolution | section |
 | --- | --- | --- |
@@ -466,9 +691,35 @@ E10a split into E10a1/E10a2; the part order of section 8; round 3 with about 40 
 its own part; round 4 required under finding 14's conditions; floor lamps not yieldable; E9g headboards p0 non-essential under
 `--importance`.
 
-## 12. Owner decisions (2026-10-31, `AI-07-E10-design-memo.md`)
+## 11b. Re-review resolution (`AI-07-E10-spec-review.md`, "Re-review 2026-11-01", approve with changes)
+
+| item | resolution | section |
+| --- | --- | --- |
+| R1 High: a fixed optional cap ignores what the essentials take | N is a **total** count; G1 allows `max(0, N − exempt floor instances)`; the guide to A1 stays room-only | 4.6.1.2-3, 4.6.2.2 |
+| R2 High: the $0 simulation measures the old prompt | raw and emulated (`mustHave` ∪ eval essentials) arms; proxy and guard-share gates pre-registered on emulated; essential loss gated in P2 | 4.6.5.2, 4.6.7 |
+| R3 Medium: calibration rule ill-defined, thin bands | planned counts; reference = core rate at the band's median count; rooms per band reported; < 5 rooms → interpolation; monotone; single-parameter fallback rule stated | 4.6.5.1 |
+| R4 Medium: guard live on the old prompt | E10e-a not wired; wiring, prompt and `named` together in E10e-b | 4.6.1, 4.6.2, 8 |
+| R5 Medium: drop unit and reporting | instances first (count > 1 trimmed toward 1 within a priority); seat rule (≥ 2 beside a kept table, else table and seats together); one `ROOM_FULL` row per instance | 4.6.1.3, 4.6.3 |
+| R6 Low: inflation needs `named` | `named` precision/recall and `named` inflation added; gate +15 points | 4.6.4, 4.6.7 |
+| R7 Low: P2 reference without P1 | P2 vs `e9e-*`, stated as inseparable; attribution by guard rows, `--strip-importance`, E9g cells | 4.6.6 |
+| R8 Low: guide text vs code table | per-cell planned optional count vs `max(0, N − E)` and guard frequency; `EXAMPLE` gains `named` | 4.6.2.1, 4.6.4 |
+| R9 Low: round 3 sizing | three-run pair count checked before rendering; power reported below 85; E8-only test-retest | 6 |
+| Q13 | required `named: z.boolean()`; merge OR; pinned → named; cached briefs → false; exempt = named ∪ mustHave ∪ pinned | 4.6.2.1, 4.6.1.3 |
+| Q14 | instances first, with the seat rule and per-instance rows | 4.6.1.3 |
+| Q15 | reuse `ROOM_FULL`, no new cause; guard rows have `itemId: null`; tagged in the eval | 4.6.1.3 |
+| Q16 | `floorArea` minus existing and captured footprints; bbox short side only if narrow rooms come out as outliers | 4.6.1.2 |
+| Q17 | fit on the proxy; judge CRAMPED per band only as a check (> 2× disagreement flagged) | 4.6.5.1 |
+| Q18 | FULL_ROOM only | 4.6.2.4 |
+| Q19 | round 3 stays three arms of real proposals; no fourth arm | 6 |
+| Q20 | P1 skipped | 4.6.6, 5.2, 8 |
+
+## 12. Owner decisions (2026-10-31, `AI-07-E10-design-memo.md`; 4 added 2026-11-01)
 
 1. E10d: non-essential low-priority non-rug FLOOR items may yield as `ROOM_FULL` in tight rooms. **Yes.**
 2. Brief lever: every item the user names is `mustHave` (invalidates the brief cache; paid ≈ $1.2; fresh baseline). **Yes.**
 3. A non-essential point-relation (`pinPointRelations`) item may be dropped to place one more essential, shown with its reason.
    **Yes.**
+4. (2026-11-01) The brief gets a room-capacity lever, together with the named-items rule, as one prompt change measured in one
+   paid fresh-baseline run (P2). Named items are always `mustHave` and kept; optional extras must fit the capacity guide; a
+   deterministic code guard backs it up, and named items are exempt from it. **Yes** (4.6; G1, re-review accepted by the
+   orchestrator).

@@ -163,3 +163,157 @@ Caps, the sequential rule and the `cumulative + cap ≤ $45` check are sound. Re
 evidence (sum of `costUsd` since 2026-10-31). The judge protocol is unchanged and fine. Add the held-out slice (finding 14) and
 three-arm tooling (16). In the round 3 report, list the E9 = E10 byte-identical pairs used as the null control, by count, per
 split.
+
+## Re-review 2026-11-01 (spec as revised at `1f5ae6b6`)
+
+Scope: the rewritten E10e (4.6), round 3 (6), spend (5) and Q13-Q20. Background read: `AI-07-E10d-validation.md` and
+`AI-07-E10d-review.md`. The code was only read; no paid call was made.
+
+### Verdict
+
+**Approve with changes.** One prompt change plus a code guard, measured in one paid baseline, is the right size, and G1 is the
+right guard. Fold findings R1-R4 into the spec before E10e-a is implemented. R5-R9 can go in during implementation.
+
+### Findings
+
+**R1. High: a fixed cap on optional items ignores what the essentials already take.**
+- The spec (lines 298-303) caps model-added optional floor items per area band, independent of the brief.
+- The E10d diagnosis (`AI-07-E10d-validation.md:144-149`) is that cramped hard rooms are crowded *by essentials*: 290 of 540
+  placed FLOOR items are essential, and the intrusion pairs are essential-essential.
+- So a small room whose user names five floor items is offered the same number of extras as a room whose user names one. The
+  rooms that most need restraint get the most room for extras.
+
+*Resolution (same unit, still deterministic):*
+- `CAPACITY_BANDS` gives the **total** number of floor-object instances per band.
+- The guide says: "at most N floor-standing items in total, named ones included; if the named ones already reach N, add no
+  floor-standing extras".
+- G1 allows `max(0, N − exempt floor instances)` optional instances, where exempt = named, mustHave or pinned.
+- The signal sent to A1 can stay brief-independent (it is still N). The arithmetic is applied in `planSlots`, which already sees
+  the brief.
+
+**R2. High: the $0 simulation cannot test G1 on the old briefs without emulating the prompt.**
+- 4.6.3.2 (lines 380-395) runs G1 over `metaOf` slots from the frozen briefs.
+- In those briefs only 46% of hard-suite eval essentials are `mustHave` (memo 0.1). G1 will therefore drop optional slots that
+  the new rule is meant to turn into exempt named items.
+- The gate "eval essentials lost to the guard ≤ 1/100" then measures the *old prompt*, not the guard. It fails by construction.
+  The same is true of P1 (R7).
+
+*Resolution:* run two simulated arms and gate on the emulated one.
+- **raw**: today's `mustHave`. This is the worst case, "the model ignores the named rule".
+- **emulated**: `mustHave ∪ eval essential` as a stand-in for "named → exempt". It is an upper bound of the prompt's effect,
+  since eval essentials are close to named items.
+- Pre-register: the proxy gate (−30%) and the guard-share gate (≤ 10% of core) apply to the emulated arm. Raw is reported.
+- In the emulated arm, essential loss is 0 by construction, so it is not a gate there. The real essential-loss gate moves to P2,
+  where it already is (line 409).
+
+**R3. Medium: the calibration rule is ill-defined and fits few rooms.**
+- Line 377: "the proxy rate stays at or below the rate of uncramped core rooms of that band". The proxy rate of uncramped rooms
+  is 0 by definition.
+- Line 374 counts *placed* optional instances, but G1 caps *planned* instances. Planned is at least placed, because of
+  NO_MATCH, budget and solver drops.
+- `usableFloorM2` is a function of the room alone. The hard suite has about 36 rooms (`hardsuite-rooms/`) spread over five
+  bands, so each band cap is fitted on about 7 rooms with their repeats.
+
+*Resolution:*
+- Count planned floor instances with `planSlots` on the frozen brief, the guard's own unit.
+- Define the reference rate per band as the proxy rate of core inputs in that band at their median planned count.
+- Report the number of distinct rooms per band. If a band has fewer than 5 rooms, take its cap by monotone interpolation from
+  its neighbours.
+- Require the caps to be non-decreasing in area.
+- Alternative with less risk of overfitting: a single fitted parameter, `N = floor(usableFloorM2 / a)`, with bands only for
+  display. Choose one and freeze it before P2.
+
+**R4. Medium: no live state should run the guard with the old prompt.**
+- Line 578 makes the guard live in E10e-a "on the old prompt". With the old prompt it drops about half of the hard suite's
+  named items (R2). No deploy is planned, but the branch would sit in a state that loses named items.
+
+*Resolution:*
+- E10e-a ships `capacity.ts`, `planSlots(optionalFloorCap)` and `--capacity` with the pipeline **not** passing the cap.
+- E10e-b adds the pipeline wiring, the prompt and the `named` field (Q13) together.
+- This also removes the case for P1 (Q20).
+
+**R5. Medium: the drop unit and its reporting (Q14).**
+- Instances before whole slots is right. Two caveats:
+  1. Never trim a seat slot (`sandalye` with a kept `yemek-masasi`, or the E9e seat group) below 2. The fallback is to drop the
+     table and its chairs together, or neither. Otherwise a dining table can be left with one chair.
+  2. Trims must be reported. Today's quota trim at `slots.ts:165-168` is silent and must not be the model.
+- `DroppedSlot` (`slots.ts:42`) is slot-level and has no count. Emit one `ROOM_FULL` row per trimmed instance (fresh `slotId`,
+  same category), so the receipt and the eval count each one as missed.
+- Order: lowest priority first. Within a priority, trim count > 1 slots down to 1 before dropping a whole slot. Ties go to the
+  later slot in the model's order.
+
+**R6. Low: mustHave inflation needs `named` to be measurable.**
+- Line 366 defines inflation over "object slots that are not eval essentials". With `named` (Q13), add named precision and
+  recall against eval essentials, and inflation of `named` itself (extras the model marks named to dodge the cap).
+- The gate stays at +15 points.
+
+**R7. Low: the reference for P2 if P1 is skipped.**
+- Without P1, P2 is compared with `e9e-*`. That comparison mixes E9g, E10b, E10c, the prompt and the guard, which matches the
+  owner's "one combined change".
+- Attribution is still possible after the run:
+  - the guard's drops per cell (logged);
+  - `--strip-importance` on `e10e-*` (the solver's share);
+  - E9g-affected cells listed (as in 5.2).
+- State in the result that the prompt and the guard cannot be separated.
+
+**R8. Low: guide text vs the code table.**
+- The guide says "rugs, lamps and wall, ceiling or surface items do not count", but the model cannot see
+  `FLOOR_OBJECT_CATEGORIES`. Borderline categories (pouf, side table, plant stand, nightstand) will be counted differently.
+- This is acceptable because the guard is the enforcer. Measure it: report per cell the model's planned optional floor count
+  vs the cap, and how often the guard acts.
+- Also update the `EXAMPLE` (`brief.ts:101-111`) if `named` is added.
+
+**R9. Low: round 3 sizing.**
+- Matching by `briefId|templateKey|repeat` across runs is right. The held-out slice and the `briefFidelity` veto are good
+  additions.
+- A cross-run E8 test-retest is only valid for E8 scenes, which line 548 already limits it to.
+- Pre-register the hard-suite pair count expected after missing arms are left out. If it falls below 85, report the power
+  (+0.30 at SD 0.86) before anything is rendered.
+
+### Answers Q13-Q20
+
+- **Q13: agree, add `named: z.boolean()` as a required slot property.**
+  - `BriefSlotSchema` (`stages/brief.ts:10-21`) has 6 required properties and no optional ones. A required boolean does not
+    count against the measured limit of 10 optional properties, and it needs no `oneOf` or bounds.
+  - `mustHave` alone mixes two meanings: "the user asked for it" and "the room cannot do without it".
+  - The guard exempts `named || mustHave || pinned`.
+  - Wiring:
+    - pinned slots → named true;
+    - slot merge ORs `named` (as `mustHave` at `slots.ts:112`);
+    - cached briefs without the field read as `named: false` (frozen index and `metaOf` unchanged);
+    - snapshot updated.
+  - The rule "named → mustHave" can stay in the prompt for the budget path.
+- **Q14: instances first,** with the seat floor and per-instance rows (R5).
+- **Q15: reuse `ROOM_FULL`.** Do not add a cause: `UNPLACED_CAUSES` (`propose.types.ts:31`, strict receipt enum at `:92`) would
+  need a forward-only receipt change. Guard rows can already be told from the E9e pre-A5 rows, because they have
+  `itemId: null` and the pre-A5 rows carry a request id. Tag them in the eval only.
+- **Q16: `floorArea` minus existing and captured footprints is enough.**
+  - Door swing and the walkway strip are roughly constant per area and are absorbed by the calibration.
+  - Subtracting them would tie the signal to solver geometry.
+  - If narrow rooms come out as outliers in R3's table, add the shorter bbox side (`roomSummary.bboxM`) later, as a second
+    input.
+- **Q17: fit on the proxy; use the judge tags only as a check.**
+  - The judge's 294 tagged renders give about 60 per band, and they are the same inputs round 3 judges again.
+  - Report each band's judge CRAMPED rate next to its cap. If a band shows the proxy and the judge disagreeing by more than
+    2×, flag it; do not refit.
+- **Q18: agree, FULL_ROOM only.**
+  - `PLACE_ONLY` has no brief and no `planSlots` (`pipeline.ts:338`); its items are the user's own choice, which means named.
+  - `PICK_ONLY` places nothing, so CRAMPED does not apply.
+  - In FULL_ROOM, existing furniture is subtracted through `usableFloorM2`. That is the intended effect; moved items do not
+    exist in this mode.
+- **Q19: acceptable as the pre-registered test; no fourth arm.**
+  - Real proposals are what the owner will see.
+  - A replay-paired arm adds about 30% more judge work and mixes calibration across arm types.
+  - The solver/guard share is already covered at $0 (R2 emulated arm) and by optional round 4. Keep round 3 at three arms.
+- **Q20: agree, skip P1.**
+  - On the old briefs it measures R2's artefact: named items not exempt.
+  - With R4's split there is no live code-only state to confirm.
+  - It saves about $0.8. P2 is compared with `e9e-*`, with R7's attribution.
+
+### Spend
+
+- Cumulative $0.010.
+- P2 is estimated at about $1.0-1.3, with caps of 0.35/0.40/0.35/0.30 and $0.40 contingency, for a ceiling of about $1.7. That is
+  far inside the $45 stop.
+- The `named` field adds a few output tokens per slot, which the estimate already absorbs.
+- No other spend applies (judging is subscription).
