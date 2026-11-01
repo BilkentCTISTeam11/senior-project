@@ -368,6 +368,10 @@ It cannot be checked afterwards: the home uploader never reads `normalizeCapture
   - **skip band (F6a):** no hint when any DOOR or OPENING of `roomOpenings` on that wall overlaps
     `[along − w/2 − 0.35, along + w/2 + 0.35]` (0.35 = `DOOR_MATCH.tangential`);
   - result `{ wallIndex, along, width, roomName }`; thresholds as in `DOOR_MATCH` (Q3).
+  - **placed rooms only (review fix):** a space whose ledger room has no layout placement (`unplaced` badge) gives
+    and gets no hints, because its walls sit at an arbitrary origin. `placedSpaceIds(view, home)` passes the set in;
+    spaces of other scans (not in this ledger) count as placed. Limit: an unplaced room with a really missing door
+    shows no hint until it is placed.
 - **Add flow with a width (F6c):** `addStateOnWall(input, openings, mode, wallIndex, along?, width?)` and
   `newReviewOpening(…, along?, width?)` get an optional `width`. It is used when it fits a free span on that wall
   (centred on `along`, nudged as today); otherwise the width falls back to `defaultOpeningSize` (`openingEdits.ts:143`).

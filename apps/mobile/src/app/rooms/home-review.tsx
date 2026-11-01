@@ -6,8 +6,8 @@ import { queryClient } from '../../api/queryClient';
 import { useSession } from '../../auth/session';
 import { HOME_CAPTURE_CHIPS, type HomeCaptureChip } from '../../capture/homeCapture';
 import { homeKey, renameHomeLevel, renameHomeRoom, updateHomeSpace, useHome } from '../../capture/homeCapture.api';
-import { chipSpace } from '../../capture/homePlacement';
-import { buildReviewModel, connectedOpeningIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
+import { chipSpace, sameChipSpace } from '../../capture/homePlacement';
+import { buildReviewModel, connectedOpeningIds, placedSpaceIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
 import { HomeRoomOpenings } from '../../capture/HomeRoomOpenings';
 import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger } from '../../capture/homeUploader';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
@@ -198,10 +198,20 @@ export default function HomeReview() {
                   if (!homeId || !room.spaceId || !room.roomId) return;
                   try {
                     if (patch.name !== undefined) await renameHomeRoom(homeId, room.roomId, patch.name);
-                    if (patch.chip !== undefined || patch.levelId !== undefined) {
+                    // P3-2f6d: storage ↔ other share their space values; only the ledger keeps the choice.
+                    const sendChip = patch.chip !== undefined && !sameChipSpace(patch.chip, room.chip);
+                    if (sendChip || patch.levelId !== undefined) {
                       await updateHomeSpace(homeId, room.spaceId, {
-                        ...(patch.chip !== undefined ? chipSpace(patch.chip) : {}),
+                        ...(sendChip && patch.chip !== undefined ? chipSpace(patch.chip) : {}),
                         ...(patch.levelId !== undefined ? { levelId: patch.levelId } : {}),
+                      });
+                    }
+                    if (patch.chip !== undefined) {
+                      const chip = patch.chip;
+                      // Not `ledgerChange`: a failed write must reach the catch (no "saved", the editor stays open).
+                      await updateHomeLedger(sessionView.ownerKey, sessionView.sessionId, (ledger) => {
+                        const entry = ledger.rooms[room.index];
+                        if (entry) entry.chip = chip;
                       });
                     }
                     setEditing(null);
@@ -246,6 +256,9 @@ export default function HomeReview() {
         <Text testID="home-review-doors" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
           {t('capture.home.review.doorLinks', { count: model.doorLinks })}
         </Text>
+        <Text testID="home-review-doors-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+          {t('capture.home.review.doorLinksNote')}
+        </Text>
         <Button testID="home-review-done" loading={finishing} onPress={finish}>
           {t('capture.home.review.done')}
         </Button>
@@ -258,7 +271,7 @@ export default function HomeReview() {
       {openingsRoom?.roomId && homeId && (() => {
         // Linked openings are known only with the home loaded and the room's space: until then the sheet is read-only.
         const linksKnown = !!home.data && !!openingsRoom.spaceId;
-        return <HomeRoomOpenings homeId={homeId} roomId={openingsRoom.roomId} roomName={openingsRoom.name}
+        return <HomeRoomOpenings homeId={homeId} roomId={openingsRoom.roomId} roomName={openingsRoom.name} home={home.data} spaceId={openingsRoom.spaceId} placedSpaceIds={placedSpaceIds(sessionView, home.data)}
           connectedIds={connectedOpeningIds(home.data, openingsRoom.spaceId)} disabled={!model.unlocked || !linksKnown}
           lockedNote={t(!linksKnown ? 'capture.home.review.openingsReadOnly' : 'capture.home.review.locked')}
           onClose={() => setOpeningsRoom(null)} />;
@@ -406,14 +419,15 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
   const [saving, setSaving] = useState(false);
   const chipLabel = room.chip ? t(`capture.home.chips.${room.chip}`) : null;
   const stateLabel = t(`capture.home.review.state.${room.state}`);
-  const badgeLabels = room.badges.map((badge) => t(`capture.home.review.badges.${badge}`));
+  const badgeLabels = room.badges.map((badge) => t(`capture.home.review.badges.${badge}`, badge === 'openingsDropped' ? { count: room.openingsDropped } : undefined));
   const badgeHints = room.badges.map((badge) => t(`capture.home.review.badgeHints.${badge}`));
   const area = room.area !== null ? t('capture.home.review.area', { area: room.area.toLocaleString() }) : null;
   const failedHint = room.state === 'failed'
     ? room.error === 'TOO_COMPLEX' || room.error === 'PAYLOAD_TOO_LARGE' ? t('capture.home.review.failedHint')
       : room.error === 'CAPTURE_KEY_CONFLICT' ? t('capture.home.review.conflictHint') : null
     : null;
-  const summary = [room.name, chipLabel, area, stateLabel, ...badgeLabels, ...badgeHints, failedHint].filter(Boolean).join(', ');
+  const neighbourDoors = room.neighbourDoors > 0 ? t('capture.home.review.neighbourDoors') : null;
+  const summary = [room.name, chipLabel, area, stateLabel, ...badgeLabels, ...badgeHints, neighbourDoors, failedHint].filter(Boolean).join(', ');
   function open() {
     setName(room.name);
     setChip(room.chip);
@@ -442,6 +456,7 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
             </Text>
           </View>
         ))}
+        {neighbourDoors && <Text testID={`home-review-neighbour-doors-${room.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{neighbourDoors}</Text>}
         {failedHint && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{failedHint}</Text>}
       </View>
       {room.state === 'failed' && (onRetry || onDismiss) && (

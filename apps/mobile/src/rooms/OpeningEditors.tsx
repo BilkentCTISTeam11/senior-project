@@ -1,6 +1,6 @@
 import { wallsOf } from '@keyif/scene-engine';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
@@ -8,9 +8,19 @@ import { Button, Card, Field } from '../ui';
 import { formatLength, parseLength, SWINGS } from './configurator';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 
-export function LengthField({ label, value, onChange, testID }: { label: string; value: number; onChange: (value: number) => void; testID?: string }) {
+export function LengthField({ label, value, onChange, testID, syncKey }: {
+  label: string; value: number; onChange: (value: number) => void; testID?: string;
+  /** A change shows `value` again without remounting the field (it keeps focus), e.g. after a ±5 cm step. */
+  syncKey?: number;
+}) {
   const { t, i18n } = useTranslation();
   const [text, setText] = useState(() => formatLength(value, i18n.language));
+  const synced = useRef(syncKey);
+  useEffect(() => {
+    if (synced.current === syncKey) return;
+    synced.current = syncKey;
+    setText(formatLength(value, i18n.language));
+  }, [syncKey, value, i18n.language]);
   return <Field maxFontSizeMultiplier={MAX_FONT_SCALE} label={label} testID={testID} keyboardType="decimal-pad" value={text} hint={t('configurator.metres', { value: formatLength(value, i18n.language) })}
     onChangeText={(next) => { setText(next); onChange(parseLength(next, i18n.language)); }}
     onBlur={() => { if (Number.isFinite(value)) setText(formatLength(value, i18n.language)); }} />;

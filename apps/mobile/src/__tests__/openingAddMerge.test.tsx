@@ -1,13 +1,14 @@
-import { fireEvent, render } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Keyboard, Platform, processColor, ScrollView, StyleSheet } from 'react-native';
 import { entranceOpeningIndex as entranceIndex, isEntranceOpening as entranceCandidate, type Vec2 } from '@keyif/scene-schema';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type ReviewOpening } from '../capture/OpeningList';
 import {
-  breaksConnection, mergeReviewOpenings, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
+  breaksConnection, mergeReviewOpenings, objectsAgainstOpening, substituteEditedOpening, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
 } from '../capture/openingEdits';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { rectangle, roomDocument, wallAtPoint, wallHitAtPoint } from '../rooms/configurator';
 import i18n from '../i18n';
+import { colors } from '../theme';
 
 const tapHandlers: { onEnd?: (event: { x: number; y: number }, success: boolean) => void } = {};
 jest.mock('react-native-gesture-handler', () => {
@@ -91,13 +92,15 @@ describe('resizeAnchored (P3-2f §5.3)', () => {
     const { screen } = await renderEditor({ openings: [window] });
     expect(screen.getByTestId('capture-opening-anchor').props.accessibilityLabel).toBe('Centre, Keep fixed when resizing');
     await fireEvent.press(screen.getByTestId('capture-opening-anchor'));
-    expect(screen.getAllByRole('radio').map((radio) => [radio.props.testID, radio.props.accessibilityState.selected])).toEqual([
+    // The wall chips are radios too (P3-2f6b): only the anchor options here.
+    expect(screen.getAllByRole('radio').filter((radio) => radio.props.testID.startsWith('capture-opening-anchor-'))
+      .map((radio) => [radio.props.testID, radio.props.accessibilityState.selected])).toEqual([
       ['capture-opening-anchor-option-start', false], ['capture-opening-anchor-option-centre', true], ['capture-opening-anchor-option-end', false],
     ]);
   });
   test('change the wall, then the width: centred on the new wall, not from the old offset', async () => {
     const { screen, onApply } = await renderEditor({ openings: [window] });
-    await pick(screen, 'capture-opening-wall', '1');
+    await fireEvent.press(screen.getByTestId('capture-opening-wall-chip-1'));
     await typeWidth(screen, '2');
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
     // Wall 2 is 4 m: centred at 1.5 for 1 m, then 2 m around the same centre.
@@ -294,7 +297,7 @@ describe('passage (P3-2f §5.3)', () => {
     expect(screen.getByTestId('capture-opening-whole-wall').props.accessibilityState).toEqual({ checked: false, disabled: true });
     expect(screen.getByTestId('capture-opening-whole-wall-blocked').props.children).toBe(i18n.t('capture.openings.wholeWallBlocked'));
     expect(screen.getByTestId('capture-opening-whole-wall').props.accessibilityHint).toBe(i18n.t('capture.openings.wholeWallBlocked'));
-    await pick(screen, 'capture-opening-wall', '2');
+    await fireEvent.press(screen.getByTestId('capture-opening-wall-chip-2'));
     expect(screen.getByTestId('capture-opening-whole-wall').props.accessibilityState.disabled).toBe(false);
     expect(screen.getByTestId('capture-opening-whole-wall').props.accessibilityHint).toBeUndefined();
     expect(screen.queryByTestId('capture-opening-whole-wall-blocked')).toBeNull();
@@ -368,28 +371,26 @@ describe('merge (P3-2f §5.3)', () => {
     const button = screen.getByTestId('capture-opening-merge-1');
     expect(screen.getByText('Merge with the one next to it (Door, 1.40 m)')).toBeTruthy();
     await fireEvent.press(button);
-    expect(onMerge).toHaveBeenCalledWith(0, 1);
+    // P3-2f6c: the draft goes with the merge.
+    expect(onMerge).toHaveBeenCalledWith(0, 1, expect.objectContaining({ id: 'a', kind: 'WINDOW', width: 1 }), expect.objectContaining({ id: 'a' }));
     expect(onAnnounce).toHaveBeenCalledWith('Openings merged: 2.50 m');
     expect(onClose).toHaveBeenCalled();
   });
-  test('merge waits for the draft\'s own changes and is hidden while splitting', async () => {
+  test('P3-2f6c: a draft change keeps the merge and goes with it; the merge is not offered while splitting', async () => {
     const { screen, onMerge } = await renderEditor({ openings: [{ ...a, kind: 'WINDOW' }, b] });
-    expect(screen.queryByTestId('capture-opening-merge-save-first')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('capture-opening-height'), '1.3');
     const button = screen.getByTestId('capture-opening-merge-1');
-    expect(button.props.accessibilityState.disabled).toBe(true);
-    expect(button.props.accessibilityHint).toBe(i18n.t('capture.openings.mergeSaveFirst'));
-    expect(screen.getByTestId('capture-opening-merge-save-first').props.children).toBe('Save your changes first.');
+    expect(button.props.accessibilityState.disabled).toBe(false);
     await fireEvent.press(button);
-    expect(onMerge).not.toHaveBeenCalled();
-    await fireEvent.changeText(screen.getByTestId('capture-opening-height'), '1.2');
-    expect(screen.getByTestId('capture-opening-merge-1').props.accessibilityState.disabled).toBe(false);
-    await fireEvent.press(screen.getByTestId('capture-opening-split'));
-    expect(screen.queryByTestId('capture-opening-merge-1')).toBeNull();
-    // A changed kind is a draft change too.
+    // The original is the opening as the editor opened on it, not the draft.
+    expect(onMerge).toHaveBeenCalledWith(0, 1, expect.objectContaining({ height: 1.3 }), expect.objectContaining({ id: 'a', height: 1.2 }));
+    const split = await renderEditor({ openings: [{ ...a, kind: 'WINDOW' }, b] });
+    await fireEvent.press(split.screen.getByTestId('capture-opening-split'));
+    expect(split.screen.queryByTestId('capture-opening-merge-1')).toBeNull();
+    // A changed kind is a draft change too: still enabled.
     const kindChanged = await renderEditor({ openings: [{ ...a, kind: 'WINDOW' }, b] });
     await pick(kindChanged.screen, 'capture-opening-kind', 'FIXED_GLAZING');
-    expect(kindChanged.screen.getByTestId('capture-opening-merge-1').props.accessibilityState.disabled).toBe(true);
+    expect(kindChanged.screen.getByTestId('capture-opening-merge-1').props.accessibilityState.disabled).toBe(false);
   });
   test('a merge is still offered at 20 openings', async () => {
     const rest = Array.from({ length: 18 }, (_, i): ReviewOpening => ({ ...window, wallIndex: 1 + (i % 3), offset: Math.floor(i / 3) * 0.6, width: 0.3, kind: 'WINDOW' }));
@@ -397,7 +398,7 @@ describe('merge (P3-2f §5.3)', () => {
     expect(mergeReviewOpenings(input, list, 0, 1).ok).toBe(true);
     const { screen, onMerge } = await renderEditor({ openings: list });
     await fireEvent.press(screen.getByTestId('capture-opening-merge-1'));
-    expect(onMerge).toHaveBeenCalledWith(0, 1);
+    expect(onMerge).toHaveBeenCalledWith(0, 1, expect.objectContaining({ id: 'a' }), expect.objectContaining({ id: 'a' }));
   });
   test('a blocked merge is disabled with its reason as text and hint', async () => {
     const { screen, onMerge } = await renderEditor({ openings: [a, b], connectedIds: ['a', 'b'] });
@@ -419,7 +420,7 @@ describe('merge (P3-2f §5.3)', () => {
 
 test.each(['tr', 'en'] as const)('2f3 strings exist in %s', (language) => {
   const t = i18n.getFixedT(language);
-  for (const key of ['anchor', 'anchors.start', 'anchors.centre', 'anchors.end', 'merge', 'mergeSaveFirst', 'mergeConnected', 'mergeInvalid', 'merged', 'add',
+  for (const key of ['anchor', 'anchors.start', 'anchors.centre', 'anchors.end', 'merge', 'mergeResult', 'mergeConnected', 'mergeInvalid', 'merged', 'add',
     'addPassage', 'chooseWall', 'chooseWallHelp', 'wallRow', 'noRoom', 'added', 'wholeWall', 'wholeWallBlocked', 'passageHelp']) {
     expect(i18n.exists(`capture.openings.${key}`, { lng: language })).toBe(true);
     expect(t(`capture.openings.${key}`)).not.toBe(`capture.openings.${key}`);
@@ -526,7 +527,7 @@ describe('P3-2f4 review fixes: linked openings', () => {
       await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '0.6');
       expect(screen.getByTestId('capture-opening-connected-moved')).toBeTruthy();
       const wall = await renderEditor({ openings: [linked], connectedIds: ['d1'] });
-      await pick(wall.screen, 'capture-opening-wall', '1');
+      await fireEvent.press(wall.screen.getByTestId('capture-opening-wall-chip-1'));
       expect(wall.screen.getByTestId('capture-opening-connected-moved')).toBeTruthy();
       // Not linked: no warning.
       const free = await renderEditor({ openings: [linked] });
@@ -570,4 +571,394 @@ test.each(['tr', 'en'] as const)('2f4 strings exist in %s', (language) => {
     expect(i18n.exists(key, { lng: language })).toBe(true);
   }
   expect(i18n.getFixedT(language)('capture.openings.connected')).toBe(language === 'tr' ? 'Bu kapı başka bir odaya bağlı.' : 'This door is linked to another room.');
+});
+
+describe('P3-2f6c: texts, merge with the draft, the hide button', () => {
+  const a: ReviewOpening = { ...window, id: 'a', captureConfidence: 'medium' };
+  const b: ReviewOpening = { ...door, id: 'b', captureConfidence: 'low' };
+  const testIds = (screen: Screen) => {
+    const ids: string[] = [];
+    const walk = (node: { props?: { testID?: string }; children?: unknown[] } | string) => {
+      if (typeof node === 'string') return;
+      if (node.props?.testID) ids.push(node.props.testID);
+      (node.children ?? []).forEach((child) => walk(child as never));
+    };
+    walk(screen.root as never);
+    return ids;
+  };
+  const merge = (screen: Screen, n: number) => screen.getByTestId(`capture-opening-merge-${n}`);
+  test('the frame text sits right under the width field', async () => {
+    const { screen } = await renderEditor({ openings: [a] });
+    const ids = testIds(screen);
+    const frame = ids.indexOf('capture-opening-frame-help');
+    expect(frame).toBeGreaterThan(ids.indexOf('capture-opening-width'));
+    expect(ids.slice(ids.indexOf('capture-opening-width') + 1, frame).every((id) => id.startsWith('capture-opening-width'))).toBe(true);
+    expect(frame).toBeLessThan(ids.indexOf('capture-opening-anchor'));
+    expect(screen.getByTestId('capture-opening-frame-help').props.children).toBe(
+      'RoomPlan measures doors and windows between the inner edges of the frame. If you measured with a tape including the frame, subtract the frame on both sides.');
+  });
+  test('widen into the neighbour, then merge: enabled despite the OVERLAP, one onMerge with the draft, spans both', async () => {
+    const { screen, onMerge } = await renderEditor({ openings: [a, b] });
+    await pick(screen, 'capture-opening-anchor', 'start');
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '2.7');
+    expect(screen.getByTestId('capture-opening-error').props.children).toContain(i18n.t('capture.openings.reasons.OVERLAP'));
+    expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
+    expect(merge(screen, 1).props.accessibilityState.disabled).toBe(false);
+    expect(screen.getByTestId('capture-opening-merge-1-result', { includeHiddenElements: true }).props.children).toBe('After merging: Window · 2.70 m');
+    expect(merge(screen, 1).props.accessibilityHint).toBe('After merging: Window · 2.70 m');
+    await fireEvent.press(merge(screen, 1));
+    expect(onMerge).toHaveBeenCalledTimes(1);
+    const edited = (onMerge.mock.calls[0] as unknown as [number, number, ReviewOpening])[2];
+    expect(edited).toMatchObject({ id: 'a', offset: 0.5, width: 2.7 });
+    // The bindings' substitution, then the merge: the edited width decides the span.
+    const substituted = substituteEditedOpening(input, [a, b], 0, 1, edited)!;
+    const result = mergeReviewOpenings(input, substituted.openings, substituted.index, 1);
+    expect(result.ok && [result.opening.offset, result.opening.width]).toEqual([0.5, 2.7]);
+  });
+  test('merge is disabled for a half-typed width and a blocking RANGE or FIT; an OVERLAP with a third opening disables it', async () => {
+    const half = await renderEditor({ openings: [a, b] });
+    await fireEvent.changeText(half.screen.getByTestId('capture-opening-width'), '');
+    expect(merge(half.screen, 1).props.accessibilityState.disabled).toBe(true);
+    const range = await renderEditor({ openings: [a, b] });
+    await fireEvent.changeText(range.screen.getByTestId('capture-opening-height'), '7');
+    expect(merge(range.screen, 1).props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(merge(range.screen, 1));
+    expect(range.onMerge).not.toHaveBeenCalled();
+    const atEnd = await renderEditor({ openings: [{ ...a, offset: 2.4 }, { ...b, offset: 3.5 }] });
+    await fireEvent.changeText(atEnd.screen.getByTestId('capture-opening-offset'), '4.2');
+    expect(merge(atEnd.screen, 1).props.accessibilityState.disabled).toBe(true);
+    const third: ReviewOpening = { ...window, id: 'c', offset: 3.1, width: 0.5 };
+    const both = await renderEditor({ openings: [a, b, third] });
+    await pick(both.screen, 'capture-opening-anchor', 'start');
+    await fireEvent.changeText(both.screen.getByTestId('capture-opening-width'), '2.75');
+    expect(merge(both.screen, 1).props.accessibilityState.disabled).toBe(true);
+    expect(merge(both.screen, 2).props.accessibilityState.disabled).toBe(true);
+  });
+  test('the neighbour list follows the draft\'s offset and wall', async () => {
+    const far: ReviewOpening = { ...b, offset: 3 };
+    const { screen } = await renderEditor({ openings: [a, far] });
+    expect(screen.queryByTestId('capture-opening-merge-1')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '1.8');
+    expect(merge(screen, 1)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '0.2');
+    expect(screen.queryByTestId('capture-opening-merge-1')).toBeNull();
+    // On another wall, the neighbours of that wall.
+    const other = await renderEditor({ openings: [a, { ...b, wallIndex: 1, offset: 0.2 }] });
+    expect(other.screen.queryByTestId('capture-opening-merge-1')).toBeNull();
+    await fireEvent.press(other.screen.getByTestId('capture-opening-wall-chip-1'));
+    expect(merge(other.screen, 1)).toBeTruthy();
+  });
+  test('substitution by id; the index fallback is refused when the opening at that index changed', () => {
+    const [x, y] = [{ ...a, id: undefined }, { ...b, id: undefined }];
+    expect(substituteEditedOpening(input, [b, a], 1, 0, { ...a, width: 0.8 })).toMatchObject({ index: 1, openings: [b, { id: 'a', width: 0.8 }] });
+    expect(substituteEditedOpening(input, [x, y], 0, 1, { ...x, width: 0.8 }, x)).toMatchObject({ index: 0 });
+    expect(substituteEditedOpening(input, [{ ...x, offset: 0.4 }, y], 0, 1, { ...x, width: 0.8 }, x)).toBeNull();
+    // A blocking issue other than the overlap with `b` refuses it.
+    expect(substituteEditedOpening(input, [a, b], 0, 1, { ...a, height: 7 })).toBeNull();
+    expect(substituteEditedOpening(input, [a, b], 0, 1, { ...a, width: 2.7 })).not.toBeNull();
+  });
+  test('the merge\'s link warning compares with the stored linked opening, not the draft', async () => {
+    const linked: ReviewOpening = { ...a, id: 'a' };
+    const narrow: ReviewOpening = { ...door, id: 'n', offset: 1.6, width: 0.3, swing: 'NONE' };
+    const { screen } = await renderEditor({ openings: [linked, narrow], connectedIds: ['a'] });
+    expect(screen.queryByTestId('capture-opening-merge-1-moved', { includeHiddenElements: true })).toBeNull();
+    // Draft 1.0–2.0: the merged centre (1.5) is the draft's, but 0.5 m from the stored one (1.0).
+    await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '1');
+    expect(screen.getByTestId('capture-opening-merge-1-moved', { includeHiddenElements: true }).props.children).toBe(i18n.t('capture.openings.connectedMoved'));
+  });
+  test('the merge result names the wider one\'s kind, even after a kind change on the narrower one', async () => {
+    const { screen } = await renderEditor({ openings: [{ ...a, kind: 'WINDOW' }, b] });
+    await pick(screen, 'capture-opening-kind', 'FIXED_GLAZING');
+    expect(screen.getByTestId('capture-opening-merge-1-result', { includeHiddenElements: true }).props.children).toBe('After merging: Door · 2.50 m');
+  });
+  test('hide is a dangerOutline button with its help line; mergeSaveFirst is gone', async () => {
+    const { screen } = await renderEditor({ openings: [a] });
+    const style = StyleSheet.flatten(screen.getByTestId('capture-opening-hide').props.style);
+    expect(style).toMatchObject({ borderColor: colors.danger, borderWidth: 1, backgroundColor: colors.white, alignSelf: 'stretch' });
+    expect(screen.getByTestId('capture-opening-hide-help').props.children).toBe(i18n.t('capture.openings.hideHelp'));
+    for (const language of ['tr', 'en']) {
+      expect(i18n.exists('capture.openings.mergeSaveFirst', { lng: language })).toBe(false);
+      for (const key of ['mergeResult', 'hideHelp', 'frameHelp', 'planHelp']) expect(i18n.exists(`capture.openings.${key}`, { lng: language })).toBe(true);
+    }
+    expect(i18n.getFixedT('tr')('capture.openings.mergeResult', { kind: 'Kapı', width: '1,20' })).toBe('Birleşince: Kapı · 1,20 m');
+  });
+});
+
+describe('P3-2f6b: live preview, wall chips and steppers in the editor', () => {
+  const a: ReviewOpening = { ...window, id: 'a' };
+  // The preview is hidden from VoiceOver, and the sheet plan below may render the same test ids: scope every query.
+  const hidden = { includeHiddenElements: true };
+  const inPreview = (screen: Screen, id: string) => within(screen.getByTestId('capture-opening-preview', hidden)).getByTestId(id, hidden);
+  const strokeX = (screen: Screen, id: string) => {
+    const { x1, x2 } = inPreview(screen, `opening-stroke-${id}`).props;
+    return [x1, x2] as number[];
+  };
+  /** SVG units per metre on wall 0 of the 5 × 4 room, from the preview's own corners. */
+  const metres = (screen: Screen) => {
+    const c0 = inPreview(screen, 'plan-corner-0').props, c1 = inPreview(screen, 'plan-corner-1').props;
+    return { x0: c0.cx as number, z0: c0.cy as number, scale: (c1.cx - c0.cx) / 5 };
+  };
+  test('typing a width redraws the edited stroke at the new span; nothing is applied before "Done"', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [a, { ...door, id: 'b' }] });
+    const { x0, scale } = metres(screen);
+    expect(strokeX(screen, 'a')[0]).toBeCloseTo(x0 + 0.5 * scale, 6);
+    expect(strokeX(screen, 'a')[1]).toBeCloseTo(x0 + 1.5 * scale, 6);
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '0.6');
+    // Centre anchor: 0.7–1.3.
+    expect(strokeX(screen, 'a')[0]).toBeCloseTo(x0 + 0.7 * scale, 6);
+    expect(strokeX(screen, 'a')[1]).toBeCloseTo(x0 + 1.3 * scale, 6);
+    expect(inPreview(screen, 'opening-stroke-a').props.strokeWidth).toBe(8);
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.70 m from the start · 0.60 m wide');
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.getByTestId('capture-opening-preview', hidden).props.accessibilityElementsHidden).toBe(true);
+  });
+  test('a wall chip moves the opening in the preview and selects that wall; chips are radios in a radio group', async () => {
+    const { screen } = await renderEditor({ openings: [a] });
+    const group = screen.getByTestId('capture-opening-wall');
+    expect(group.props).toMatchObject({ accessibilityRole: 'radiogroup', accessibilityLabel: 'Wall' });
+    const chip = screen.getByTestId('capture-opening-wall-chip-1');
+    expect(chip.props).toMatchObject({ accessibilityRole: 'radio', accessibilityLabel: 'Wall 2, 4.00 m', accessibilityState: { selected: false, disabled: false } });
+    expect(screen.getByTestId('capture-opening-wall-chip-0').props.accessibilityState.selected).toBe(true);
+    const copper = { type: 0, payload: (processColor(colors.copper[600]) as number) >>> 0 };
+    expect(inPreview(screen, 'wall-number-badge-0').props.fill).toEqual(copper);
+    await fireEvent.press(chip);
+    expect(screen.getByTestId('capture-opening-wall-chip-1').props.accessibilityState.selected).toBe(true);
+    expect(inPreview(screen, 'wall-number-badge-1').props.fill).toEqual(copper);
+    expect(inPreview(screen, 'wall-number-badge-0').props.fill).not.toEqual(copper);
+    // Wall 2 runs along x = 5: the stroke is vertical there now.
+    const stroke = inPreview(screen, 'opening-stroke-a').props;
+    expect(stroke.x1).toBeCloseTo(stroke.x2, 6);
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toMatch(/^Wall 2 · /);
+    const readOnly = await renderEditor({ openings: [a], disabled: true });
+    expect(readOnly.screen.getByTestId('capture-opening-wall-chip-1').props.accessibilityState).toEqual({ selected: false, disabled: true });
+  });
+  test('a 0.4 m wall has no badge in the preview but keeps its wall chip', async () => {
+    const lShape: Vec2[] = [[0, 0], [6, 0], [6, 4], [3, 4], [3, 3.6], [0, 3.6]];
+    const { screen } = await renderEditor({ openings: [a], polygon: lShape });
+    expect(within(screen.getByTestId('capture-opening-preview', hidden)).queryByTestId('wall-number-3', hidden)).toBeNull();
+    expect(within(screen.getByTestId('capture-opening-preview', hidden)).getByTestId('wall-number-0', hidden)).toBeTruthy();
+    expect(screen.getByTestId('capture-opening-wall-chip-3').props.accessibilityLabel).toBe('Wall 4, 0.40 m');
+  });
+  test('the selected chip is scrolled into view on layout and on change', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      const { screen } = await renderEditor({ openings: [{ ...a, wallIndex: 3 }] });
+      const chips = [0, 1, 2, 3].map((i) => screen.getByTestId(`capture-opening-wall-chip-${i}`));
+      await fireEvent(chips[1]!, 'layout', { nativeEvent: { layout: { x: 100, y: 0, width: 80, height: 44 } } });
+      expect(scrollTo).not.toHaveBeenCalled();
+      await fireEvent(chips[3]!, 'layout', { nativeEvent: { layout: { x: 300, y: 0, width: 80, height: 44 } } });
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: 284, animated: true });
+      await fireEvent.press(chips[1]!);
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: 84, animated: true });
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+});
+
+describe('P3-2f6b: steppers, keyboard and half-typed values', () => {
+  const a: ReviewOpening = { ...window, id: 'a', offset: 1.2 };
+  const hidden = { includeHiddenElements: true };
+  const inPreview = (screen: Screen, id: string) => within(screen.getByTestId('capture-opening-preview', hidden)).queryByTestId(id, hidden);
+  let speak: jest.SpyInstance;
+  // An earlier spy on the same method may still be installed: start each test from no calls.
+  beforeEach(() => { speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {}); speak.mockClear(); });
+  afterEach(() => speak.mockRestore());
+  test('+5 cm on the offset: rounded to mm, shown in the field and the dimension, announced once; disabled at the wall end', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [a] });
+    const plus = screen.getByTestId('capture-opening-offset-plus');
+    expect(plus.props).toMatchObject({ accessibilityLabel: 'Increase the distance by 5 cm' });
+    expect(screen.getByTestId('capture-opening-offset-minus').props.accessibilityLabel).toBe('Decrease the distance by 5 cm');
+    const before = inPreview(screen, 'plan-offset-dimension')!.props.x2;
+    await fireEvent.press(plus);
+    expect(screen.getByTestId('capture-opening-offset').props.value).toBe('1.25');
+    expect(inPreview(screen, 'plan-offset-dimension')!.props.x2).toBeGreaterThan(before);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledWith('Distance: 1.25 m', { queue: true });
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect((onApply.mock.calls[0] as unknown as [number, CapturedOpening[]])[1][0]!.offset).toBe(1.25);
+    // 1 m wide on a 5 m wall: the last step stops at 4.00.
+    const end = await renderEditor({ openings: [{ ...a, offset: 3.97 }] });
+    expect(end.screen.getByTestId('capture-opening-offset-plus').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(end.screen.getByTestId('capture-opening-offset-plus'));
+    expect(end.screen.getByTestId('capture-opening-offset').props.value).toBe('4.00');
+    expect(end.screen.getByTestId('capture-opening-offset-plus').props.accessibilityState.disabled).toBe(true);
+    expect(end.screen.getByTestId('capture-opening-offset-minus').props.accessibilityState.disabled).toBe(false);
+    const start = await renderEditor({ openings: [{ ...a, offset: 0 }] });
+    expect(start.screen.getByTestId('capture-opening-offset-minus').props.accessibilityState.disabled).toBe(true);
+  });
+  test('+5 cm on the width with the centre anchor grows both sides by 2.5 cm', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [a] });
+    expect(screen.getByTestId('capture-opening-width-plus').props.accessibilityLabel).toBe('Increase the width by 5 cm');
+    await fireEvent.press(screen.getByTestId('capture-opening-width-plus'));
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('1.05');
+    expect(speak).toHaveBeenCalledWith('Width: 1.05 m', { queue: true });
+    await fireEvent.press(screen.getByTestId('capture-opening-width-plus'));
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    const applied = (onApply.mock.calls[0] as unknown as [number, CapturedOpening[]])[1][0]!;
+    expect(applied.width).toBe(1.1);
+    expect(applied.offset).toBeCloseTo(1.15, 9);
+    // A half-typed width disables both width steppers.
+    const half = await renderEditor({ openings: [a] });
+    await fireEvent.changeText(half.screen.getByTestId('capture-opening-width'), '');
+    expect(half.screen.getByTestId('capture-opening-width-plus').props.accessibilityState.disabled).toBe(true);
+    expect(half.screen.getByTestId('capture-opening-width-minus').props.accessibilityState.disabled).toBe(true);
+  });
+  test('the preview shrinks while the keyboard is shown and grows back; listeners are removed on unmount', async () => {
+    const handlers: Record<string, () => void> = {};
+    const removes: jest.Mock[] = [];
+    const listen = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, handler: () => void) => {
+      handlers[event] = handler;
+      const remove = jest.fn();
+      removes.push(remove);
+      return { remove } as never;
+    }) as never);
+    try {
+      const { screen } = await renderEditor({ openings: [a] });
+      const height = () => StyleSheet.flatten(screen.getByTestId('capture-opening-preview', hidden).props.style).height;
+      expect(height()).toBe(210);
+      const [show, hide] = Platform.OS === 'ios' ? ['keyboardWillShow', 'keyboardWillHide'] : ['keyboardDidShow', 'keyboardDidHide'];
+      await act(() => handlers[show]!());
+      expect(height()).toBe(130);
+      await act(() => handlers[hide]!());
+      expect(height()).toBe(210);
+      await screen.unmount();
+      expect(removes.length).toBeGreaterThanOrEqual(2);
+      removes.forEach((remove) => expect(remove).toHaveBeenCalled());
+    } finally {
+      listen.mockRestore();
+    }
+  });
+  test('a half-typed width draws no stroke for the opening, without a crash', async () => {
+    const { screen } = await renderEditor({ openings: [a, { ...door, id: 'b' }] });
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '');
+    expect(inPreview(screen, 'opening-stroke-a')).toBeNull();
+    expect(inPreview(screen, 'opening-stroke-b')).toBeTruthy();
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 1.20 m from the start · – m wide');
+  });
+  test('2f6b strings exist in TR and EN', () => {
+    for (const language of ['tr', 'en'] as const) {
+      for (const key of ['previewSummary', 'offsetLabel', 'offsetHelp', 'wallChip', 'stepMinus', 'stepPlus', 'offsetMinus', 'offsetPlus',
+        'widthMinus', 'widthPlus', 'stepDistance', 'stepWidth', 'stepAnnounce']) expect(i18n.exists(`capture.openings.${key}`, { lng: language })).toBe(true);
+    }
+    expect(i18n.getFixedT('tr')('capture.openings.previewSummary', { wall: 2, offset: '1,20', width: '0,90' })).toBe('Duvar 2 · başından 1,20 m · genişlik 0,90 m');
+    expect(i18n.getFixedT('tr')('capture.openings.stepAnnounce', { label: 'Uzaklık', value: '1,25' })).toBe('Uzaklık: 1,25 m');
+  });
+});
+
+describe('P3-2f6g: an added or moved opening against a captured object', () => {
+  // Wall 2 (index 1) of the 5 × 4 room runs from (5, 0) to (5, 4): u = z, v = 5 − x.
+  const object = (id: string, x: number, z: number, extra: Partial<{ width: number; depth: number; height: number; y: number; rotationY: number; visible: boolean; category: string }> = {}) => ({
+    id, category: extra.category ?? 'storage', rawCategory: extra.category ?? 'storage', width: extra.width ?? 0.6, depth: extra.depth ?? 1.2, height: extra.height ?? 2,
+    position: { x, y: extra.y ?? 0, z }, rotationY: extra.rotationY ?? 0, visible: extra.visible ?? true, userCorrected: false,
+  });
+  const wardrobe = object('wardrobe', 4.7, 1.95);
+  const onSpan: CapturedOpening = { type: 'DOOR', wallIndex: 1, offset: 1.5, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };
+  const ids = (list: { id: string }[]) => list.map((entry) => entry.id);
+  test('a wardrobe 0.6 m deep against the wall: a door on its span warns, one beside it does not', () => {
+    expect(ids(objectsAgainstOpening(polygon, onSpan, [wardrobe]))).toEqual(['wardrobe']);
+    expect(objectsAgainstOpening(polygon, { ...onSpan, offset: 2.7 }, [wardrobe])).toEqual([]);
+  });
+  test('an object 0.5 m from the wall: none for a NONE door, a warning for a 0.9 m inward door', () => {
+    const away = object('away', 4.2, 1.95);
+    expect(objectsAgainstOpening(polygon, onSpan, [away])).toEqual([]);
+    expect(objectsAgainstOpening(polygon, { ...onSpan, swing: 'OUTWARD_LEFT' }, [away])).toEqual([]);
+    expect(ids(objectsAgainstOpening(polygon, { ...onSpan, swing: 'INWARD_LEFT' }, [away]))).toEqual(['away']);
+  });
+  test('a window on a 0.9 m sill over a 0.8 m cabinet does not warn; a taller one does', () => {
+    const windowOver: CapturedOpening = { ...onSpan, type: 'WINDOW', sillHeight: 0.9, height: 1.2 };
+    expect(objectsAgainstOpening(polygon, windowOver, [object('cabinet', 4.7, 1.95, { height: 0.8 })])).toEqual([]);
+    expect(ids(objectsAgainstOpening(polygon, windowOver, [object('tall', 4.7, 1.95, { height: 1.2 })]))).toEqual(['tall']);
+  });
+  test('a 45° object: a bounding box that reaches the span does not warn; a corner deeper than 0.01 m² in the band does', () => {
+    const diamond = (id: string, x: number, z: number) => object(id, x, z, { width: 0.6, depth: 0.6, height: 1, rotationY: Math.PI / 4 });
+    expect(objectsAgainstOpening(polygon, onSpan, [diamond('box-only', 4.7, 2.75)])).toEqual([]);
+    expect(ids(objectsAgainstOpening(polygon, onSpan, [diamond('corner', 5 - 0.3 * Math.SQRT2, 1.95)]))).toEqual(['corner']);
+  });
+  test('a hidden object never warns', () => {
+    expect(objectsAgainstOpening(polygon, onSpan, [{ ...wardrobe, visible: false }])).toEqual([]);
+  });
+  test('the editor warns for an added door over the wardrobe, highlights it in the preview, announces once; "Done" stays enabled', async () => {
+    const speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    speak.mockClear();
+    try {
+      const { screen, onAdd } = await renderEditor({ openings: [], index: 0, adding: onSpan, objects: [wardrobe, object('hidden', 4.7, 1.95, { visible: false })] });
+      const text = "This opening may overlap the Storage in front of the wall. If that's right, you can leave it.";
+      expect(screen.getByTestId('capture-opening-object-warning').props.children).toBe(text);
+      expect(speak.mock.calls.filter(([message]) => message === text)).toHaveLength(1);
+      const hidden = { includeHiddenElements: true };
+      expect(within(screen.getByTestId('capture-opening-preview', hidden)).getByTestId('captured-footprint-wardrobe', hidden).props.strokeWidth).toBe(4);
+      // A keystroke that keeps the same overlap is not spoken again.
+      await fireEvent.changeText(screen.getByTestId('capture-opening-height'), '2');
+      expect(speak.mock.calls.filter(([message]) => message === text)).toHaveLength(1);
+      expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(false);
+      await fireEvent.press(screen.getByTestId('capture-opening-done'));
+      expect(onAdd).toHaveBeenCalled();
+    } finally {
+      speak.mockRestore();
+    }
+  });
+  test('an untouched scanned door over the wardrobe does not warn; moving it onto the wardrobe does', async () => {
+    const { screen } = await renderEditor({ openings: [onSpan], objects: [wardrobe] });
+    expect(screen.queryByTestId('capture-opening-object-warning')).toBeNull();
+    const elsewhere = await renderEditor({ openings: [{ ...onSpan, offset: 2.7 }], objects: [wardrobe] });
+    expect(elsewhere.screen.queryByTestId('capture-opening-object-warning')).toBeNull();
+    await fireEvent.changeText(elsewhere.screen.getByTestId('capture-opening-offset'), '1.5');
+    expect(elsewhere.screen.getByTestId('capture-opening-object-warning')).toBeTruthy();
+    expect(i18n.getFixedT('tr')('capture.openings.objectOverlap', { objects: 'dolap' })).toBe('Bu açıklık duvar önündeki dolap ile çakışıyor olabilir. Doğruysa böyle bırakabilirsin.');
+    expect(i18n.getFixedT('tr')('capture.openings.objectFallback')).toBe('eşya');
+  });
+});
+
+describe('P3-2f6 review fixes', () => {
+  const a: ReviewOpening = { ...window, id: 'a' };
+  test('a disabled selected wall chip still looks selected (emerald border, bold ink 700)', async () => {
+    const { screen } = await renderEditor({ openings: [a], disabled: true });
+    const chip = screen.getByTestId('capture-opening-wall-chip-0');
+    expect(chip.props.accessibilityState).toEqual({ selected: true, disabled: true });
+    expect(StyleSheet.flatten(chip.props.style)).toMatchObject({ borderColor: colors.emerald[500], borderWidth: 2, backgroundColor: colors.ink[100] });
+    const text = within(chip).getByText('Wall 1');
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ color: colors.ink[700], fontWeight: '700' });
+    const other = screen.getByTestId('capture-opening-wall-chip-1');
+    expect(StyleSheet.flatten(other.props.style)).toMatchObject({ borderColor: colors.ink[100], borderWidth: 1 });
+    expect(StyleSheet.flatten(within(other).getByText('Wall 2').props.style)).toMatchObject({ color: colors.ink[500], fontWeight: '500' });
+  });
+  test('steppers on a FIT draft only move in their own direction', async () => {
+    // 1 m wide at 4.5 m on a 5 m wall: past the end.
+    const { screen } = await renderEditor({ openings: [{ ...a, offset: 4.5 }] });
+    expect(screen.getByTestId('capture-opening-offset-plus').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('capture-opening-offset-minus').props.accessibilityState.disabled).toBe(false);
+    // 5.5 m wide on the 5 m wall: "+" would not widen it, "−" narrows it.
+    const wide = await renderEditor({ openings: [{ ...a, offset: 0, width: 5.5 }] });
+    expect(wide.screen.getByTestId('capture-opening-width-plus').props.accessibilityState.disabled).toBe(true);
+    expect(wide.screen.getByTestId('capture-opening-width-minus').props.accessibilityState.disabled).toBe(false);
+  });
+  test('a step updates the field in place (no remount, so it keeps focus)', async () => {
+    const { screen } = await renderEditor({ openings: [{ ...a, offset: 1.2 }] });
+    const offset = screen.getByTestId('capture-opening-offset');
+    const width = screen.getByTestId('capture-opening-width');
+    await fireEvent.press(screen.getByTestId('capture-opening-offset-plus'));
+    expect(screen.getByTestId('capture-opening-offset')).toBe(offset);
+    expect(offset.props.value).toBe('1.25');
+    await fireEvent.press(screen.getByTestId('capture-opening-width-minus'));
+    expect(screen.getByTestId('capture-opening-width')).toBe(width);
+    expect(width.props.value).toBe('0.95');
+  });
+  test('a typed width keeps the offset in millimetres', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [{ ...a, offset: 1, width: 1.67 }] });
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '2.14');
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect((onApply.mock.calls[0] as unknown as [number, CapturedOpening[]])[1][0]!.offset).toBe(0.765);
+  });
+  test('while a measure is half-typed, a merge shows no stale reason', async () => {
+    const b: ReviewOpening = { ...door, id: 'b' };
+    const { screen } = await renderEditor({ openings: [a, b], connectedIds: ['a', 'b'] });
+    expect(screen.getByTestId('capture-opening-merge-1-blocked', { includeHiddenElements: true })).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '');
+    const button = screen.getByTestId('capture-opening-merge-1');
+    expect(button.props.accessibilityState.disabled).toBe(true);
+    expect(button.props.accessibilityHint).toBeUndefined();
+    expect(screen.queryByTestId('capture-opening-merge-1-blocked', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId('capture-opening-merge-1-moved', { includeHiddenElements: true })).toBeNull();
+  });
 });

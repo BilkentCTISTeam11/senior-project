@@ -58,6 +58,11 @@ export interface LedgerRoom {
   origin?: Vec2;
   /** A failed room the user dismissed (terminal). */
   dismissed?: boolean;
+  /**
+   * P3-2f6f: RoomPlan openings `normalizeCapture` could not import (its `OPENINGS_DROPPED` warning), kept for the
+   * review badge because the scan is gone after upload. Lost when the ledger is rebuilt from the room files.
+   */
+  openingsDropped?: number;
   /** "Son odayı sil" after an upload: failed DELETE attempts (non-404 4xx), and the code once given up. */
   deleteAttempts?: number;
   removeFailed?: string;
@@ -630,6 +635,9 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       try {
         const normalized = normalizeCapture(file.scan);
         const frame = normalized.meta.frame!;
+        const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
+        if (dropped?.code === 'OPENINGS_DROPPED' && dropped.params.count > 0) room.openingsDropped = dropped.params.count;
+        else delete room.openingsDropped;
         const { payload } = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
         room.frame = { rotation: frame.rotation, minX: frame.minX, minZ: frame.minZ };
         room.origin = [

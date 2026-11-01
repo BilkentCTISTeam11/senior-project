@@ -14,7 +14,8 @@ import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
-import { addStateOnWall, type AddState } from '../../capture/OpeningList';
+import { addStateOnWall, OpeningWallPicker, type AddState } from '../../capture/OpeningList';
+import { reviewSelectedWall } from '../../capture/openingReview';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
 import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
@@ -74,6 +75,9 @@ export default function CaptureReview() {
     })),
     raisedAreas: level.savedArea ? [level.savedArea] : [],
   };
+  const planObjects = document.capturedObjects.filter((_, index) => !convertedIds.includes(index));
+  const openingWall = reviewSelectedWall({ selectedOpening: selectedOpening !== null ? input.openings[selectedOpening] : null, adding: addingOpening });
+  const planWall = openingWall ?? reviewSelectedWall({ levelWall: level.level?.wallIndex });
   async function save() {
     if (updateRequired) return;
     try {
@@ -117,9 +121,9 @@ export default function CaptureReview() {
       <AppBar title={t('capture.review')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={planObjects}
           structures={derived.structures} ceilingAreas={derived.ceilingAreas}
-          raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={level.level?.wallIndex}
+          raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
@@ -127,9 +131,14 @@ export default function CaptureReview() {
           // P3-2f §5.3: while the add flow asks for a wall, a tap on a wall picks it, centred on the tap.
           onWall={addingOpening && !addingOpening.opening && !roomId && !saving
             ? (wallIndex, along) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, along)) : undefined} /></View>
+        <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>
+        {/* P3-2f6a: the wall picker sits right under the plan (the openings card passes 'none'). */}
+        {addingOpening && !addingOpening.opening && <OpeningWallPicker polygon={input.floorPolygon} mode={addingOpening.mode} noRoomWall={addingOpening.noRoomWall}
+          disabled={!!roomId || saving} onPick={(wallIndex) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex))}
+          onCancel={() => setAddingOpening(null)} />}
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
-          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} />
+          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,

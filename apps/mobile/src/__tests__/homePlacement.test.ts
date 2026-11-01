@@ -4,7 +4,7 @@ import { captureTransform, sampleScanV2 } from '../capture/sample';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import type { CaptureResultV2, CaptureTransform } from '../capture/types';
 import type { HomeCaptureLayoutFile } from '../capture/homeCapture';
-import { chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomHeights, roomName, spacePlacement, spaceChip } from '../capture/homePlacement';
+import { chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomHeights, roomName, sameChipSpace, spacePlacement, spaceChip } from '../capture/homePlacement';
 
 /** Column-major 4x4 product a·b (RoomPlan transforms). */
 function compose(a: CaptureTransform, b: CaptureTransform): CaptureTransform {
@@ -121,6 +121,17 @@ describe('names and chips (D2, D3)', () => {
     expect(chipSpace('garden' as never)).toEqual({ kind: 'ROOM', roomType: null });
     expect(spaceChip('ROOM', 'BEDROOM')).toBe('bedroom');
     expect(spaceChip('ROOM', null)).toBeNull();
+  });
+  it('P3-2f6d: OTHER + null shows the generic "other" unless the ledger chip says storage', () => {
+    expect(spaceChip('OTHER', null)).toBe('other');
+    expect(spaceChip('OTHER', null, 'storage')).toBe('storage');
+    expect(spaceChip('OTHER', null, 'other')).toBe('other');
+    // A preferred chip that does not map to the space values is ignored.
+    expect(spaceChip('OTHER', null, 'bedroom')).toBe('other');
+    expect(spaceChip('ROOM', 'BEDROOM', 'storage')).toBe('bedroom');
+    expect(sameChipSpace('storage', 'other')).toBe(true);
+    expect(sameChipSpace('storage', 'bedroom')).toBe(false);
+    expect(sameChipSpace(null, 'other')).toBe(false);
   });
   it('numbers repeated chips and unnamed rooms', () => {
     const rooms = [{ index: 0, chip: 'bedroom' as const }, { index: 1, chip: null }, { index: 3, chip: 'bedroom' as const }];

@@ -4,7 +4,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { buildCapturePayload } from '../capture/flow';
 import { OpeningEditor, OpeningList, type ReviewOpening } from '../capture/OpeningList';
 import { foldingPositionOf, openingWithKind, OPENING_KINDS, showsSwing, splitCapturedOpening, type CapturedOpening } from '../capture/openingEdits';
-import { isChecked, openingReviewReasons, openingsToCheck } from '../capture/openingReview';
+import { isChecked, openingReviewReasons, openingsToCheck, reviewSelectedWall } from '../capture/openingReview';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import { getCaptureKeyDef, OPENING_KIND_REGISTRY_KEY, OpeningKindSchema } from '@keyif/scene-schema';
@@ -14,6 +14,18 @@ import i18n from '../i18n';
 
 
 jest.mock('../api/client', () => ({ useMe: jest.fn(), client: { POST: jest.fn() } }));
+// The opening editor draws a live plan preview (P3-2f6b).
+jest.mock('react-native-gesture-handler', () => {
+  const gesture: object = new Proxy({}, { get: () => () => gesture });
+  return { Gesture: { Tap: () => gesture, Pinch: () => gesture, Pan: () => gesture, Simultaneous: () => gesture },
+    GestureDetector: jest.requireActual('react-native').View };
+});
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { createAnimatedComponent: (component: unknown) => component },
+  useAnimatedProps: (callback: () => unknown) => callback(),
+  useSharedValue: (value: number | boolean) => ({ value, get() { return this.value; }, set(next: number | boolean) { this.value = next; } }),
+}));
 jest.mock('../rooms/rooms.api', () => ({ createDesign: jest.fn() }));
 
 const polygon = rectangle(5, 4);
@@ -183,7 +195,8 @@ describe('OpeningList / OpeningEditor without the store', () => {
   test('the six kinds are radios in order; the shown kind is selected', async () => {
     const { screen } = await renderEditor(0);
     await fireEvent.press(screen.getByTestId('capture-opening-kind'));
-    const radios = screen.getAllByRole('radio');
+    // The wall chips are radios too (P3-2f6b): only the kind options here.
+    const radios = screen.getAllByRole('radio').filter((radio) => radio.props.testID.startsWith('capture-opening-kind-option-'));
     expect(radios.map((radio) => radio.props.accessibilityLabel ?? radio.props.testID)).toEqual(
       ['DOOR', 'SLIDING_DOOR', 'WINDOW', 'FIXED_GLAZING', 'FOLDING_GLAZING', 'PASSAGE'].map((kind) => `capture-opening-kind-option-${kind}`));
     expect(radios.map((radio) => radio.props.accessibilityState.selected)).toEqual([false, false, true, false, false, false]);
@@ -316,5 +329,17 @@ describe('2f2 review fixes', () => {
       const def = getCaptureKeyDef(key)!;
       expect(t(`capture.openings.kinds.${kind}`)).toBe(language === 'tr' ? def.nameTr : def.nameEn);
     }
+  });
+});
+
+describe('P3-2f6a: the review plan\'s selected wall', () => {
+  test('selected opening > add-flow wall > level wall', () => {
+    expect(reviewSelectedWall({ selectedOpening: { wallIndex: 2 }, levelWall: 0 })).toBe(2);
+    expect(reviewSelectedWall({ selectedOpening: { wallIndex: 2 }, adding: { opening: { wallIndex: 3 } }, levelWall: 0 })).toBe(2);
+    expect(reviewSelectedWall({ adding: { opening: { wallIndex: 3 } }, levelWall: 0 })).toBe(3);
+    expect(reviewSelectedWall({ adding: { noRoomWall: 1 }, levelWall: 0 })).toBe(1);
+    expect(reviewSelectedWall({ adding: {}, levelWall: 0 })).toBe(0);
+    expect(reviewSelectedWall({ levelWall: 0 })).toBe(0);
+    expect(reviewSelectedWall({})).toBeUndefined();
   });
 });

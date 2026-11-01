@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
 import { Button } from '../ui';
 import { formatLength, wallHitAtPoint } from './configurator';
-import { canvasMatrix, panOffset, pinchScale, screenToPlan, wallLabelLayout } from './canvasTransform';
+import { arrowHead, canvasMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallLabelLayout, wallStartArrow } from './canvasTransform';
 
 const W = 600;
 const H = 480;
@@ -28,8 +28,16 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [] }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
+  /** P3-2f6a (opt-in): a number badge per wall, and the selected wall drawn thicker (stroke 8 instead of 5). */
+  wallNumbers?: boolean;
+  /** P3-2f6a: a dot on this wall's start vertex and an arrowhead along the wall (where it starts, which way it runs). */
+  wallStart?: number;
+  /** P3-2f6a: a dimension line from the wall start to `offset` along the wall, with its length. */
+  offsetDimension?: { wallIndex: number; offset: number };
+  /** P3-2f6g: more objects drawn with the highlight stroke. */
+  highlightObjectIds?: readonly string[];
   onPoint?: (point: Vec2) => void;
   /** `along`: the tap projected onto the wall, metres from its start, clamped to the wall (P3-2f §5.3). */
   onWall?: (index: number, along: number) => void;
@@ -84,6 +92,22 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     return web ? { transform: `matrix(${matrix.join(' ')})` } : { matrix };
   });
   const walls = points.length >= 2 ? wallsOf(points).filter((wall) => closed || wall.index < points.length - 1) : [];
+  const svgPerPoint = W / width;
+  const highlighted = (id: string) => id === highlightObjectId || !!highlightObjectIds?.includes(id);
+  const polygonPoints = (corners: Vec2[]) => corners.map((p) => project(p).join(',')).join(' ');
+  const badgeRadius = wallBadgeRadius(svgPerPoint);
+  const startWall = closed && wallStart !== undefined ? walls[wallStart] : undefined;
+  const startDot = 9 * svgPerPoint;
+  // The arrow tip clears the start dot, so the head stays visible (at least 0.25 m along the wall).
+  const startArrow = startWall?.length ? wallStartArrow(startWall, Math.min(startWall.length / 2, Math.max(0.25, (startDot + 10 * svgPerPoint) / scale))) : null;
+  const dimensionWall = closed && offsetDimension ? walls[offsetDimension.wallIndex] : undefined;
+  const dimension = dimensionWall?.length && offsetDimension ? offsetDimensionPoints(dimensionWall, offsetDimension.offset) : null;
+  // The length text sits 16 pt further into the room than the line's midpoint.
+  const dimensionLabel = dimension && dimensionWall ? project([
+    (dimension.from[0] + dimension.to[0]) / 2 + dimensionWall.inwardNormal[0] * 16 * svgPerPoint / scale,
+    (dimension.from[1] + dimension.to[1]) / 2 + dimensionWall.inwardNormal[1] * 16 * svgPerPoint / scale,
+  ]) : null;
+  const headLength = 8 * svgPerPoint / scale, headHalf = 4.5 * svgPerPoint / scale;
   return <View style={{ gap: 8 }}>
     <GestureDetector gesture={Gesture.Simultaneous(tap, pinch, pan)}>
       <View testID={freeform ? 'freeform-grid' : 'quick-preview'} accessibilityLabel={t('configurator.gridLabel')} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: W / H, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
@@ -99,10 +123,10 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
               </SvgText>
             </G>)}
-            {objects.filter((o) => o.visible || o.id === highlightObjectId).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
+            {objects.filter((o) => o.visible || highlighted(o.id)).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
               fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
-              stroke={o.id === highlightObjectId ? colors.copper[600] : colors.ink[700]}
-              strokeWidth={o.id === highlightObjectId ? 4 : 1} strokeDasharray={!o.visible ? '6 4' : undefined} />)}
+              stroke={highlighted(o.id) ? colors.copper[600] : colors.ink[700]}
+              strokeWidth={highlighted(o.id) ? 4 : 1} strokeDasharray={!o.visible ? '6 4' : undefined} />)}
             {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
               points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
               stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 : 0} />)}
@@ -114,7 +138,8 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               const [x2, y2] = project(wall.end);
               const danger = invalidEdges.includes(wall.index);
               return <G key={wall.index}>
-                <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={danger ? colors.danger : selectedWall === wall.index ? colors.copper[600] : colors.ink[950]} strokeWidth={5} />
+                <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={danger ? colors.danger : selectedWall === wall.index ? colors.copper[600] : colors.ink[950]}
+                  strokeWidth={wallNumbers && selectedWall === wall.index ? 8 : 5} />
                 <WallLengthLabel index={wall.index} start={[x1, y1]} end={[x2, y2]} inwardNormal={wall.inwardNormal} corners={points.map(project)} scale={scale} width={width} zoom={zoom} tx={tx} ty={ty} danger={danger} text={t('configurator.metres', { value: formatLength(wall.length, i18n.language) })} />
               </G>;
             })}
@@ -141,7 +166,34 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 {opening.type === 'DOOR' && opening.swing !== 'NONE' && <Polyline points={[project(hinge), ...arc, project(hinge)].map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.copper[600]} strokeWidth={2} />}
               </G>;
             })}
+            {dimension && <G>
+              <Line testID="plan-offset-dimension" x1={project(dimension.from)[0]} y1={project(dimension.from)[1]} x2={project(dimension.to)[0]} y2={project(dimension.to)[1]}
+                stroke={colors.copper[600]} strokeWidth={2 * svgPerPoint} />
+              <Polygon points={polygonPoints(arrowHead(dimension.to, dimensionWall!.dir, headLength, headHalf))} fill={colors.copper[600]} />
+              <Polygon points={polygonPoints(arrowHead(dimension.from, [-dimensionWall!.dir[0], -dimensionWall!.dir[1]], headLength, headHalf))} fill={colors.copper[600]} />
+              <SvgText testID="plan-offset-dimension-text" x={dimensionLabel![0]} y={dimensionLabel![1]} textAnchor="middle" alignmentBaseline="middle" fill={colors.copper[600]} fontSize={12 * svgPerPoint}>
+                {t('configurator.metres', { value: formatLength(offsetDimension!.offset, i18n.language) })}
+              </SvgText>
+            </G>}
             {points.map((point, i) => <Circle key={i} testID={`plan-corner-${i}`} cx={project(point)[0]} cy={project(point)[1]} r={highlightCorner === i ? 12 : i === 0 && !closed ? 10 : 6} fill={highlightCorner === i ? colors.copper[600] : invalidEdges.includes(i) || invalidEdges.includes((i + points.length - 1) % points.length) ? colors.danger : colors.emerald[600]} stroke={colors.white} strokeWidth={2} />)}
+            {wallNumbers && closed && walls.filter((wall) => wall.length && wallBadgeVisible(wall, scale, svgPerPoint)).map((wall) => {
+              const [cx, cy] = project(wallBadgePoint(wall, points, badgeRadius / scale));
+              const selected = selectedWall === wall.index;
+              return <G key={`badge-${wall.index}`}>
+                <Circle testID={`wall-number-badge-${wall.index}`} cx={cx} cy={cy} r={badgeRadius} fill={selected ? colors.copper[600] : colors.white}
+                  stroke={selected ? colors.copper[600] : colors.ink[950]} strokeWidth={1.5 * svgPerPoint} />
+                <SvgText testID={`wall-number-${wall.index}`} x={cx} y={cy} textAnchor="middle" alignmentBaseline="central"
+                  fill={selected ? colors.white : colors.ink[950]} fontSize={13 * svgPerPoint} fontWeight="600">{String(wall.index + 1)}</SvgText>
+              </G>;
+            })}
+            {startWall && startArrow && <G>
+              <Circle testID="plan-wall-start" cx={project(startWall.start)[0]} cy={project(startWall.start)[1]} r={startDot} fill={colors.copper[600]}
+                stroke={colors.white} strokeWidth={2} />
+              <Line x1={project(startArrow.start)[0]} y1={project(startArrow.start)[1]} x2={project(startArrow.tip)[0]} y2={project(startArrow.tip)[1]}
+                stroke={colors.ink[950]} strokeWidth={2.5 * svgPerPoint} />
+              <Polygon testID="plan-wall-start-arrow" points={polygonPoints(arrowHead(startArrow.tip, startWall.dir, headLength, headHalf))}
+                fill={colors.ink[950]} stroke={colors.white} strokeWidth={1} />
+            </G>}
             {!points.length && <SvgText x={W / 2} y={H / 2} textAnchor="middle" fill={colors.ink[700]} fontSize={20}>{t('configurator.tapCorners')}</SvgText>}
           </AnimatedGroup></Svg>
       </View>

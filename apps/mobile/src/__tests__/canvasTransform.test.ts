@@ -1,6 +1,10 @@
 import type { Vec2 } from '@keyif/scene-schema';
-import { canvasMatrix, panOffset, pinchScale, screenToPlan, wallLabelLayout } from '../rooms/canvasTransform';
-import { snapPoint, wallAtPoint } from '../rooms/configurator';
+import { pointInPolygon, wallsOf } from '@keyif/scene-engine';
+import {
+  arrowHead, canvasMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallLabelLayout,
+  wallStartArrow,
+} from '../rooms/canvasTransform';
+import { rectangle, snapPoint, wallAtPoint } from '../rooms/configurator';
 
 const viewport = { width: 360, height: 288, viewBoxWidth: 600, viewBoxHeight: 480 };
 const grid = { origin: [0, 0] as Vec2, pixelsPerMetre: 40 };
@@ -119,4 +123,56 @@ test('labels clamp inside the viewport if neither side fits', () => {
   const label = wallLabelLayout([50, 40], [50, 60], [1, 0], [], 6, 40, 1, 1, bounds);
   expect(label.x - 6 * label.fontSize * 0.65 / 2).toBeGreaterThanOrEqual(4);
   expect(label.x + 6 * label.fontSize * 0.65 / 2).toBeLessThanOrEqual(96);
+});
+
+describe('P3-2f6a plan helpers', () => {
+  const rotate = (polygon: Vec2[], angle: number): Vec2[] => polygon.map(([x, z]) => [
+    x * Math.cos(angle) - z * Math.sin(angle) + 3, x * Math.sin(angle) + z * Math.cos(angle) + 1,
+  ]);
+  // A rotated pentagon (positive signed area): no axis-aligned shortcut can pass these tests.
+  const pentagon = rotate([[0, 0], [4, 0], [4, 3], [2, 4.2], [0, 3]], 0.65);
+  const segmentDistance = (p: Vec2, a: Vec2, b: Vec2) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+  };
+  test('the badge point lies inside a 1.0 m × 4 m room for every wall, and 0.3 m in where there is room', () => {
+    const narrow = rectangle(1, 4);
+    for (const wall of wallsOf(narrow)) expect(pointInPolygon(wallBadgePoint(wall, narrow), narrow)).toBe(true);
+    const wide = wallsOf(rectangle(4, 3))[0]!;
+    expect(wallBadgePoint(wide, rectangle(4, 3))).toEqual([2, 0.3]);
+    // A 0.4 m deep alcove: half its depth.
+    const shallow = wallsOf(rectangle(3, 0.4))[0]!;
+    expect(wallBadgePoint(shallow, rectangle(3, 0.4))[1]).toBeCloseTo(0.2, 9);
+    // A badge radius above 0.3 m moves it further in.
+    expect(wallBadgePoint(wide, rectangle(4, 3), 0.5)[1]).toBeCloseTo(0.5, 9);
+  });
+  test('badges are hidden on walls shorter than 2.5 badge diameters on screen', () => {
+    const svgPerPoint = 600 / 360;
+    // 24 pt diameter × 2.5 = 60 pt = 100 SVG units.
+    expect(wallBadgeVisible({ length: 2 }, 50, svgPerPoint)).toBe(true);
+    expect(wallBadgeVisible({ length: 0.4 }, 50, svgPerPoint)).toBe(false);
+    expect(wallBadgeRadius(600 / 300)).toBe(24);
+  });
+  test('the wall-start arrow tip lies on the wall, 0.25 m from its start (rotated, non-rectangular)', () => {
+    for (const wall of wallsOf(pentagon)) {
+      const { start, tip } = wallStartArrow(wall);
+      expect(start).toEqual(wall.start);
+      expect(segmentDistance(tip, wall.start, wall.end)).toBeLessThan(1e-6);
+      expect(Math.hypot(tip[0] - start[0], tip[1] - start[1])).toBeCloseTo(0.25, 9);
+    }
+    const head = arrowHead([1, 1], [1, 0], 0.1, 0.05);
+    expect(head).toEqual([[1, 1], [0.9, 1.05], [0.9, 0.95]]);
+  });
+  test('the offset dimension ends at start + dir · offset + inwardNormal · 0.2; none below 0.02 m or for NaN', () => {
+    const wall = wallsOf(pentagon)[3]!;
+    const line = offsetDimensionPoints(wall, 1.2)!;
+    const expected: Vec2 = [wall.start[0] + wall.dir[0] * 1.2 + wall.inwardNormal[0] * 0.2, wall.start[1] + wall.dir[1] * 1.2 + wall.inwardNormal[1] * 0.2];
+    expect(line.to[0]).toBeCloseTo(expected[0], 9);
+    expect(line.to[1]).toBeCloseTo(expected[1], 9);
+    expect(line.from[0]).toBeCloseTo(wall.start[0] + wall.inwardNormal[0] * 0.2, 9);
+    expect(pointInPolygon(line.to, pentagon)).toBe(true);
+    expect(offsetDimensionPoints(wall, 0.01)).toBeNull();
+    expect(offsetDimensionPoints(wall, Number.NaN)).toBeNull();
+  });
 });

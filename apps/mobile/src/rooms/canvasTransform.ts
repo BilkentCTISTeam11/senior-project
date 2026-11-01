@@ -74,3 +74,67 @@ export function screenToPlan(point: Vec2, camera: CanvasCamera, viewport: Canvas
   const z = (point[1] * viewport.viewBoxHeight / viewport.height - ty) / sy;
   return [(x - projection.origin[0]) / projection.pixelsPerMetre, (z - projection.origin[1]) / projection.pixelsPerMetre];
 }
+
+/** A wall as `wallsOf` gives it (plan metres). */
+export type PlanWall = { index: number; start: Vec2; end: Vec2; length: number; dir: Vec2; inwardNormal: Vec2 };
+
+const add = (a: Vec2, b: Vec2, k = 1): Vec2 => [a[0] + b[0] * k, a[1] + b[1] * k];
+
+/** Distance along the ray `origin + t·dir` (t > 0) to the nearest polygon edge other than `skip`, or Infinity. */
+function rayToEdge(origin: Vec2, dir: Vec2, polygon: readonly Vec2[], skip: number): number {
+  let best = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    if (i === skip) continue;
+    const a = polygon[i]!, b = polygon[(i + 1) % polygon.length]!;
+    const ex = b[0] - a[0], ez = b[1] - a[1];
+    const denom = dir[0] * ez - dir[1] * ex;
+    if (Math.abs(denom) < 1e-12) continue;
+    const wx = a[0] - origin[0], wz = a[1] - origin[1];
+    const t = (wx * ez - wz * ex) / denom;
+    const u = (wx * dir[1] - wz * dir[0]) / denom;
+    if (t > 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.min(best, t);
+  }
+  return best;
+}
+
+/**
+ * P3-2f6a: where a wall's number badge sits (plan metres): the wall midpoint moved inward by `inset` (0.3 m, or the
+ * badge radius when larger), and never past half the room's depth there, so it stays inside a narrow room.
+ */
+export function wallBadgePoint(wall: PlanWall, polygon: readonly Vec2[], radiusMetres = 0): Vec2 {
+  const mid: Vec2 = [(wall.start[0] + wall.end[0]) / 2, (wall.start[1] + wall.end[1]) / 2];
+  const depth = rayToEdge(mid, wall.inwardNormal, polygon, wall.index);
+  const inset = Math.min(Math.max(0.3, radiusMetres), Number.isFinite(depth) ? depth / 2 : 0.3);
+  return add(mid, wall.inwardNormal, inset);
+}
+
+/** The badge radius in SVG units: 12 screen points. */
+export const wallBadgeRadius = (svgPerPoint: number) => 12 * svgPerPoint;
+
+/** A badge is drawn only when the wall's drawn length (SVG units) is at least 2.5 badge diameters. */
+export function wallBadgeVisible(wall: Pick<PlanWall, 'length'>, scale: number, svgPerPoint: number): boolean {
+  return wall.length * scale >= 2.5 * 2 * wallBadgeRadius(svgPerPoint);
+}
+
+/** An arrowhead (plan metres) with its tip at `tip`, pointing along unit `dir`. */
+export function arrowHead(tip: Vec2, dir: Vec2, length: number, halfWidth: number): [Vec2, Vec2, Vec2] {
+  const base = add(tip, dir, -length);
+  const normal: Vec2 = [-dir[1], dir[0]];
+  return [tip, add(base, normal, halfWidth), add(base, normal, -halfWidth)];
+}
+
+/** P3-2f6a: the wall-start arrow, from the start vertex to a tip `along` metres (0.25 m) along the wall. */
+export function wallStartArrow(wall: Pick<PlanWall, 'start' | 'dir' | 'length'>, along = 0.25): { start: Vec2; tip: Vec2 } {
+  const distance = Math.min(along, wall.length);
+  return { start: wall.start, tip: add(wall.start, wall.dir, distance) };
+}
+
+/**
+ * P3-2f6a: the offset dimension line, parallel to the wall at `+inwardNormal · gap`, from the wall start to `offset`
+ * along it; null for a non-finite offset or one below 0.02 m.
+ */
+export function offsetDimensionPoints(wall: Pick<PlanWall, 'start' | 'dir' | 'inwardNormal'>, offset: number, gap = 0.2): { from: Vec2; to: Vec2 } | null {
+  if (!Number.isFinite(offset) || offset < 0.02) return null;
+  const from = add(wall.start, wall.inwardNormal, gap);
+  return { from, to: add(from, wall.dir, offset) };
+}

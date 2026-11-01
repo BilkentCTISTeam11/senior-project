@@ -49,6 +49,9 @@ jest.mock('../rooms/rooms.api', () => ({
   refreshRooms: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
+
+/** The last render of the review plan; the opening editor's live preview (P3-2f6b) is the canvas with `offsetDimension`. */
+const reviewPlan = (mock: jest.Mock) => mock.mock.calls.filter((call) => !('offsetDimension' in (call[0] ?? {}))).at(-1);
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../ui', () => {
   const ui = jest.requireActual('../ui');
@@ -429,7 +432,7 @@ it.each([1, 2])(
     });
     expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2.8);
     const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-    expect(canvas.mock.calls.at(-1)![0].objects[0].visible).toBe(false);
+    expect(reviewPlan(canvas)![0].objects[0].visible).toBe(false);
     await fireEvent.press(screen.getByTestId('capture-save'));
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith(
@@ -892,28 +895,28 @@ it('object and opening sheets clear each other, gate Save, and highlight saved v
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
   expect(screen.getByText(i18n.t('capture.hints.original'))).toBeTruthy();
   await fireEvent.press(screen.getByTestId('capture-object-0'));
-  expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBe('object-0');
+  expect(reviewPlan(canvas)![0].highlightObjectId).toBe('object-0');
   expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
   await fireEvent.press(screen.getByTestId('capture-object-visible'));
-  expect(canvas.mock.calls.at(-1)![0].objects[0].visible).toBe(true);
+  expect(reviewPlan(canvas)![0].objects[0].visible).toBe(true);
   await fireEvent.press(screen.getByTestId('capture-opening-0'));
   expect(screen.queryByTestId('capture-object-modal')).toBeNull();
-  expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBeUndefined();
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-0');
+  expect(reviewPlan(canvas)![0].highlightObjectId).toBeUndefined();
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBe('opening-0');
   await fireEvent.press(screen.getByTestId('capture-object-0'));
   expect(screen.queryByTestId('capture-opening-modal')).toBeNull();
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBeUndefined();
   await fireEvent.press(screen.getByTestId('capture-object-option-structure-structure.bulkhead'));
   await fireEvent.press(screen.getByTestId('capture-object-visible'));
   await fireEvent.press(screen.getByTestId('capture-object-done'));
   expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
   expect(useCaptureStore.getState().hints).toBe(hints);
   await fireEvent.press(screen.getByTestId('capture-object-0'));
-  expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBe('object-0');
-  expect(canvas.mock.calls.at(-1)![0].objects[0].visible).toBe(false);
+  expect(reviewPlan(canvas)![0].highlightObjectId).toBe('object-0');
+  expect(reviewPlan(canvas)![0].objects[0].visible).toBe(false);
   expect(screen.getByTestId('capture-object-visible').props.accessibilityState.checked).toBe(false);
   await fireEvent.press(screen.getByTestId('capture-object-cancel'));
-  expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBeUndefined();
+  expect(reviewPlan(canvas)![0].highlightObjectId).toBeUndefined();
 });
 
 it.each(['disk write', 'upsert rejection'] as const)('storage %s failure never fails save or leaks an unhandled rejection', async (failure) => {
@@ -1015,12 +1018,12 @@ it('edits a draft only on Done, preserves Cancel, exposes modal/header/labels an
   expect(screen.getByTestId('capture-opening-modal').props.accessibilityViewIsModal).toBe(true);
   expect(screen.getByRole('header', { name: i18n.t('capture.openings.editTitle') })).toBeTruthy();
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-0');
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBe('opening-0');
   await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1,1');
   expect(useCaptureStore.getState().input!.openings[0]).toEqual(original);
   await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
   expect(useCaptureStore.getState().input!.openings[0]).toEqual(original);
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBeUndefined();
   await fireEvent.press(screen.getByTestId('capture-opening-0'));
   await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.1');
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
@@ -1045,7 +1048,7 @@ it('P3-2f2: "Openings to check" lists flagged openings; confirming the type mark
   expect(check.props.accessibilityLabel).toContain(i18n.t('capture.openings.lowConfidence'));
   await fireEvent.press(check);
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe(`opening-${index}`);
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBe(`opening-${index}`);
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
   expect(useCaptureStore.getState().input!.openings[index]!.kind).toBe('DOOR');
   // Confirming the shown kind checks it without counting as an edit.
@@ -1073,7 +1076,7 @@ it('Hide closes the sheet, clears the highlight and removes the opening from the
   expect(screen.queryByTestId('capture-opening-modal')).toBeNull();
   expect(useCaptureStore.getState().input!.openings).toEqual(original.slice(1));
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBeUndefined();
   await fireEvent.press(screen.getByTestId('capture-save'));
   await waitFor(() => expect(client.POST).toHaveBeenCalled());
   expect((client.POST as jest.Mock).mock.calls[0]![1].body.openings).toEqual(original.slice(1));
@@ -1085,7 +1088,7 @@ it('targets the current widest window from the hint and removes the action after
   const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'WINDOW');
   await fireEvent.press(screen.getByTestId('capture-opening-split-hint'));
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe(`opening-${index}`);
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBe(`opening-${index}`);
   await fireEvent.press(screen.getByTestId('capture-opening-split'));
   await fireEvent.changeText(screen.getByTestId('capture-split-width'), '1.5');
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
@@ -1150,8 +1153,7 @@ it('the opening editor shows an overlap with another opening and disables "Bitti
   const other = openings.findIndex((opening, i) => i !== index && opening.wallIndex !== openings[index]!.wallIndex);
   const screen = await renderScreen(CaptureReview);
   await fireEvent.press(screen.getByTestId(`capture-opening-${other}`));
-  await fireEvent.press(screen.getByTestId('capture-opening-wall'));
-  await fireEvent.press(screen.getByText(i18n.t('configurator.wallNumber', { number: openings[index]!.wallIndex + 1 })));
+  await fireEvent.press(screen.getByTestId(`capture-opening-wall-chip-${openings[index]!.wallIndex}`));
   await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), String(openings[index]!.offset));
   expect(screen.getByTestId('capture-opening-error').props.children).toContain(i18n.t('capture.openings.reasons.OVERLAP'));
   expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
@@ -1275,11 +1277,11 @@ it('uses the current widest retained window for the hint even when another windo
   const screen = await renderScreen(CaptureReview);
   await fireEvent.press(screen.getByTestId('capture-opening-split-hint'));
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-1');
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBe('opening-1');
   await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
   await act(() => updateOpening(1, { width: 1 }));
   await fireEvent.press(screen.getByTestId('capture-opening-split-hint'));
-  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-0');
+  expect(reviewPlan(canvas)![0].highlightOpeningId).toBe('opening-0');
 });
 it('disables splitting under 0.6 m and uses the smaller default near the minimum', async () => {
   reviewCapture(sampleScanV2(), true, 'Small');
@@ -1301,8 +1303,8 @@ it('wall and swing choices commit a centered opening with an explicit offset', a
   const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'DOOR');
   const screen = await renderScreen(CaptureReview);
   await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
-  await fireEvent.press(screen.getByTestId('capture-opening-wall'));
-  await fireEvent.press(screen.getByRole('radio', { name: i18n.t('configurator.wallNumber', { number: 2 }) }));
+  // P3-2f6b: the wall is a chip ("Wall 2, … m").
+  await fireEvent.press(screen.getByRole('radio', { name: new RegExp(`^${i18n.t('configurator.wallNumber', { number: 2 })}, `) }));
   await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '0.2');
   await fireEvent.press(screen.getByTestId('capture-opening-swing'));
   await fireEvent.press(screen.getByRole('radio', { name: i18n.t('configurator.swings.INWARD_LEFT') }));
@@ -1328,14 +1330,14 @@ describe('P3-2f3 add and merge in the single-room review', () => {
     try {
       const { long, other } = withOpenings([]);
       const screen = await renderScreen(CaptureReview);
-      expect(canvas().mock.calls.at(-1)![0].onWall).toBeUndefined();
+      expect(reviewPlan(canvas())![0].onWall).toBeUndefined();
       await fireEvent.press(screen.getByTestId('capture-opening-add'));
       expect(screen.getByTestId('capture-opening-add-step')).toBeTruthy();
       expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
-      expect(typeof canvas().mock.calls.at(-1)![0].onWall).toBe('function');
+      expect(typeof reviewPlan(canvas())![0].onWall).toBe('function');
       await fireEvent.press(screen.getByTestId(`capture-opening-add-wall-${long.index}`));
       expect(screen.getByTestId('capture-opening-modal')).toBeTruthy();
-      expect(canvas().mock.calls.at(-1)![0].onWall).toBeUndefined();
+      expect(reviewPlan(canvas())![0].onWall).toBeUndefined();
       expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
       await fireEvent.press(screen.getByTestId('capture-opening-done'));
       let state = useCaptureStore.getState();
@@ -1351,7 +1353,7 @@ describe('P3-2f3 add and merge in the single-room review', () => {
 
       await fireEvent.press(screen.getByTestId('capture-opening-add-passage'));
       expect(screen.queryByTestId('capture-openings-status')).toBeNull();
-      await act(() => canvas().mock.calls.at(-1)![0].onWall(other.index, 0.2));
+      await act(() => reviewPlan(canvas())![0].onWall(other.index, 0.2));
       await fireEvent.press(screen.getByTestId('capture-opening-done'));
       state = useCaptureStore.getState();
       expect(state.input!.openings[1]).toMatchObject({ wallIndex: other.index, type: 'OPENING', kind: 'PASSAGE', offset: 0, width: 0.9,
@@ -1366,6 +1368,30 @@ describe('P3-2f3 add and merge in the single-room review', () => {
     } finally {
       speak.mockRestore();
     }
+  });
+  it('P3-2f6a: numbered plan, selected-wall precedence, picker under the plan, no add note', async () => {
+    const { long } = withOpenings([{ type: 'WINDOW', wallIndex: 1, offset: 0.2, width: 0.8, height: 1, sillHeight: 1, swing: 'NONE' }]);
+    const screen = await renderScreen(CaptureReview);
+    expect(reviewPlan(canvas())![0]).toMatchObject({ wallNumbers: true, wallStart: undefined });
+    expect(screen.getByTestId('capture-openings-plan-help').props.children).toBe(i18n.t('capture.openings.planHelp'));
+    await fireEvent.press(screen.getByTestId('capture-opening-add'));
+    // One picker, rendered by the screen between the plan help and the openings card.
+    expect(screen.getAllByTestId('capture-opening-add-step')).toHaveLength(1);
+    const ids: string[] = [];
+    const walk = (node: { props?: { testID?: string }; children?: unknown[] } | string) => {
+      if (typeof node === 'string') return;
+      if (node.props?.testID) ids.push(node.props.testID);
+      (node.children ?? []).forEach((child) => walk(child as never));
+    };
+    walk(screen.root as never);
+    expect(ids.indexOf('capture-openings-plan-help')).toBeLessThan(ids.indexOf('capture-opening-add-step'));
+    expect(ids.indexOf('capture-opening-add-step')).toBeLessThan(ids.indexOf('capture-openings'));
+    expect(screen.queryByTestId('capture-opening-add-note')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`capture-opening-add-wall-${long.index}`));
+    expect(reviewPlan(canvas())![0]).toMatchObject({ selectedWall: long.index, wallStart: long.index });
+    await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    expect(reviewPlan(canvas())![0]).toMatchObject({ selectedWall: 1, wallStart: 1 });
   });
   it('the add step says when a wall has no room and can be cancelled', async () => {
     const { long } = withOpenings([]);
@@ -1385,11 +1411,11 @@ describe('P3-2f3 add and merge in the single-room review', () => {
     useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, openings: [full] }, meta: { ...useCaptureStore.getState().meta!, openings: [{}] }, openingEdited: [false] });
     const screen = await renderScreen(CaptureReview);
     await fireEvent.press(screen.getByTestId('capture-opening-add'));
-    await act(() => canvas().mock.calls.at(-1)![0].onWall(long.index, 1));
+    await act(() => reviewPlan(canvas())![0].onWall(long.index, 1));
     expect(screen.getByTestId('capture-opening-add-error')).toBeTruthy();
-    await act(() => canvas().mock.calls.at(-1)![0].onWall(other.index, other.length / 2));
+    await act(() => reviewPlan(canvas())![0].onWall(other.index, other.length / 2));
     expect(screen.queryByTestId('capture-opening-add-step')).toBeNull();
-    expect(screen.getByTestId('capture-opening-wall').props.accessibilityLabel).toContain(`Wall ${other.index + 1}`);
+    expect(screen.getByTestId(`capture-opening-wall-chip-${other.index}`).props.accessibilityState.selected).toBe(true);
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
     expect(useCaptureStore.getState().input!.openings[1]).toMatchObject({ wallIndex: other.index, offset: expect.closeTo((other.length - 0.9) / 2, 9) });
   });
@@ -1417,7 +1443,7 @@ describe('P3-2f3 add and merge in the single-room review', () => {
       expect(state.openingEdited).toEqual([true, true]);
       expect(screen.getByTestId('capture-openings-status').props.children).toBe('Openings merged: 2.50 m');
       expect(speak).toHaveBeenCalledWith('Openings merged: 2.50 m', { queue: true });
-      expect(canvas().mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+      expect(reviewPlan(canvas())![0].highlightOpeningId).toBeUndefined();
       await fireEvent.press(screen.getByTestId('capture-save'));
       await waitFor(() => expect(client.POST).toHaveBeenCalled());
       const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
@@ -1441,6 +1467,45 @@ describe('P3-2f3 add and merge in the single-room review', () => {
     state = useCaptureStore.getState();
     expect(state.meta!.openings).toEqual([{}]);
     expect(state.openingEdited).toEqual([true]);
+  });
+  it('P3-2f6c: a store merge with the edited draft applies it first in the same update; edited flag and meta stay consistent', async () => {
+    const { long } = withOpenings([]);
+    const x: CaptureRoomInputOpening = { type: 'WINDOW', wallIndex: (long.index + 1) % 4, offset: 0, width: 0.6, height: 1, sillHeight: 1, swing: 'NONE' };
+    const a: CaptureRoomInputOpening = { type: 'WINDOW', wallIndex: long.index, offset: 0.5, width: 1, height: 1.2, sillHeight: 1, swing: 'NONE', captureConfidence: 'medium' };
+    const b: CaptureRoomInputOpening = { type: 'DOOR', wallIndex: long.index, offset: 1.6, width: 1.4, height: 2.1, sillHeight: 0, swing: 'NONE', captureConfidence: 'low' };
+    withOpenings([x, a, b], [{ confidence: 'high' }, { confidence: 'medium' }, { confidence: 'low' }]);
+    const setState = jest.spyOn(useCaptureStore, 'setState');
+    try {
+      // The draft widened into its neighbour (an OVERLAP with b only): applied, then merged.
+      expect(mergeOpenings(1, 2, { ...a, width: 2.7, id: 'ignored' } as never)).toBe(true);
+      expect(setState).toHaveBeenCalledTimes(1);
+    } finally {
+      setState.mockRestore();
+    }
+    const state = useCaptureStore.getState();
+    expect(state.input!.openings[1]).toMatchObject({ offset: 0.5, width: 2.7, type: 'WINDOW' });
+    expect(state.input!.openings[1]).not.toHaveProperty('captureConfidence');
+    expect(state.input!.openings[1]).not.toHaveProperty('id');
+    expect(state.openingEdited).toEqual([false, true]);
+    expect(state.meta!.openings).toEqual([{ confidence: 'high' }, {}]);
+    // With the editor's original: refused once the opening at that index is no longer the one the editor opened on.
+    withOpenings([x, a, b], [{ confidence: 'high' }, { confidence: 'medium' }, { confidence: 'low' }]);
+    expect(mergeOpenings(1, 2, { ...a, width: 2.7 }, { ...a, offset: 0.4 })).toBe(false);
+    expect(useCaptureStore.getState().input!.openings).toEqual([x, a, b]);
+    expect(mergeOpenings(1, 2, { ...a, width: 2.7 }, a)).toBe(true);
+    // A draft with another blocking issue is refused, and nothing changes.
+    withOpenings([x, a, b], [{ confidence: 'high' }, { confidence: 'medium' }, { confidence: 'low' }]);
+    expect(mergeOpenings(1, 2, { ...a, height: 7 })).toBe(false);
+    expect(useCaptureStore.getState().input!.openings).toEqual([x, a, b]);
+    // In the review: widen into the door and merge without "Bitti".
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByTestId('capture-opening-1'));
+    await fireEvent.press(screen.getByTestId('capture-opening-anchor'));
+    await fireEvent.press(screen.getByTestId('capture-opening-anchor-option-start'));
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '2.7');
+    await fireEvent.press(screen.getByTestId('capture-opening-merge-2'));
+    expect(screen.queryByTestId('capture-opening-modal')).toBeNull();
+    expect(useCaptureStore.getState().input!.openings[1]).toMatchObject({ offset: 0.5, width: 2.7 });
   });
   it('a store merge is refused while saving, after the room is saved and when the result is invalid; allowed at 20 openings', () => {
     const { long, other } = withOpenings([]);
@@ -1881,10 +1946,10 @@ it('building part switches, live ceiling edits, geometry-only payload and summar
   expect(useCaptureStore.getState().typeConfirmed[0]).toBe(true);
   await fireEvent.press(screen.getByTestId('capture-object-0'));
   const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].highlightStructureId).toBe('s-0');
+  expect(reviewPlan(canvas)![0].highlightStructureId).toBe('s-0');
   await fireEvent.press(screen.getByTestId('capture-object-cancel'));
   await fireEvent.press(screen.getByTestId('capture-object-1'));
-  expect(canvas.mock.calls.at(-1)![0].highlightCeilingAreaId).toBe('c-0');
+  expect(reviewPlan(canvas)![0].highlightCeilingAreaId).toBe('c-0');
   await fireEvent.press(screen.getByTestId('capture-object-cancel'));
   expect(screen.getByTestId('capture-building-parts-count').props.children).toBe('2 building parts');
   await fireEvent.press(screen.getByRole('button', { name: 'Raise ceiling' }));
@@ -1958,11 +2023,11 @@ it.each(['en', 'tr'])('level card and plan update live, validate headroom and lo
   expect(screen.getByTestId('capture-level-enabled').props.value).toBe(true);
   expect(screen.getByText(i18n.t('capture.level.title'))).toBeTruthy();
   expect(screen.getByLabelText(i18n.t('capture.level.along'))).toBeTruthy();
-  expect(FloorPlanCanvas.mock.calls.at(-1)[0].raisedAreas).toHaveLength(1);
+  expect(reviewPlan(FloorPlanCanvas)[0].raisedAreas).toHaveLength(1);
   await fireEvent.press(screen.getByTestId('capture-level-elevation-plus'));
-  expect(FloorPlanCanvas.mock.calls.at(-1)[0].raisedAreas[0].elevation).toBe(0.41);
+  expect(reviewPlan(FloorPlanCanvas)[0].raisedAreas[0].elevation).toBe(0.41);
   await fireEvent.press(screen.getByTestId('capture-level-wall-2'));
-  expect(FloorPlanCanvas.mock.calls.at(-1)[0].selectedWall).toBe(2);
+  expect(reviewPlan(FloorPlanCanvas)[0].selectedWall).toBe(2);
   await fireEvent.changeText(screen.getByTestId('capture-level-elevation'), '90');
   await fireEvent.press(screen.getByLabelText(i18n.t('capture.lowerCeiling')));
   expect(screen.getByTestId('capture-level-reason')).toHaveTextContent(i18n.t('capture.level.reasons.headroom'));
@@ -1971,8 +2036,8 @@ it.each(['en', 'tr'])('level card and plan update live, validate headroom and lo
   expect(client.POST).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByTestId('capture-level-elevation'), '40');
   await fireEvent(screen.getByTestId('capture-level-enabled'), 'valueChange', false);
-  expect(FloorPlanCanvas.mock.calls.at(-1)[0].raisedAreas).toEqual([]);
-  expect(FloorPlanCanvas.mock.calls.at(-1)[0].objects).toHaveLength(2);
+  expect(reviewPlan(FloorPlanCanvas)[0].raisedAreas).toEqual([]);
+  expect(reviewPlan(FloorPlanCanvas)[0].objects).toHaveLength(2);
   await act(() => useCaptureStore.setState({ roomId: 'saved' }));
   expect(screen.getByTestId('capture-level-enabled')).toBeDisabled();
   expect(screen.getByTestId('capture-level-length').props.editable).toBe(false);

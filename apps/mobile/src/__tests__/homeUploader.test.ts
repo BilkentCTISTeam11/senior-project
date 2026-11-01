@@ -606,3 +606,14 @@ it('P3-2f2: a home-capture room carries RoomPlan confidence on each opening, nev
   expect(body.openings.filter((opening) => opening.type === 'WINDOW').map((opening) => opening.captureConfidence)).toEqual(['high', 'high']);
   body.openings.forEach((opening) => expect(opening).not.toHaveProperty('kind'));
 });
+
+it('P3-2f6f: openings normalizeCapture dropped reach the ledger (a door wider than its wall); none leaves no count', async () => {
+  const scan = sampleScanV2();
+  // The east wall (x = 5) is 4 m long: a 4.5 m door cannot be placed on it.
+  scan.doors.push({ ...scan.doors[0]!, identifier: 'too-wide', parentIdentifier: undefined, transform: captureTransform(5, 1.05, 2, Math.PI / 2), dimensions: { x: 4.5, y: 2.1, z: 0.1 } });
+  seed([room(0, { scan }), room(1)]);
+  await scheduleHomeUpload(OWNER, SESSION);
+  expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDropped: 1 });
+  expect(ledger().rooms[1]).toMatchObject({ state: 'saved' });
+  expect(ledger().rooms[1]).not.toHaveProperty('openingsDropped');
+});

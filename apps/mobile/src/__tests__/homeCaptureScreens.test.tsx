@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -9,9 +9,11 @@ import { useMe } from '../api/client';
 import { useSession } from '../auth/session';
 import * as homeCapture from '../capture/homeCapture';
 import { ApiError } from '@keyif/api-client';
-import { fetchReviewRoom, renameHomeLevel, saveRoomOpenings, updateHomeSpace, useHome } from '../capture/homeCapture.api';
+import { fetchReviewRoom, renameHomeLevel, renameHomeRoom, saveRoomOpenings, updateHomeSpace, useHome } from '../capture/homeCapture.api';
 import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger, type HomeSessionView } from '../capture/homeUploader';
-import { buildReviewModel, connectedOpeningIds } from '../capture/homeReview';
+import { buildReviewModel, connectedOpeningIds, neighbourDoorHints, placedSpaceIds } from '../capture/homeReview';
+import { addStateOnWall } from '../capture/OpeningList';
+import { rotateY } from '@keyif/scene-schema';
 import { deleteRoom } from '../rooms/rooms.api';
 import i18n, { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import * as announcer from '../ui/announce';
@@ -45,6 +47,9 @@ jest.mock('../capture/homeCapture.api', () => ({
   saveRoomOpenings: jest.fn(),
 }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
+
+/** The last render of the review plan; the opening editor's live preview (P3-2f6b) is the canvas with `offsetDimension`. */
+const reviewPlan = (mock: jest.Mock) => mock.mock.calls.filter((call) => !('offsetDimension' in (call[0] ?? {}))).at(-1);
 jest.mock('../capture/homeUploader', () => ({
   ...jest.requireActual('../capture/homeUploader'),
   scheduleHomeUpload: jest.fn().mockResolvedValue(undefined),
@@ -193,7 +198,8 @@ describe('home-review (§2.4)', () => {
     expect(screen.getByTestId('home-review-badge-3-unplaced').props.children).toBe('Yerleşim bulunamadı');
     expect(screen.getByTestId('home-review-state-3').props.children).toBe('Kaydedilemedi');
     expect(screen.getByLabelText('Salon, Salon, 12 m², Kaydedildi, Olası tekrar, Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.')).toBeTruthy();
-    expect(screen.getByText('1 kapı bağlantısı bulundu')).toBeTruthy();
+    expect(screen.getByText('1 kapı bağlantısı (taramadan)')).toBeTruthy();
+    expect(screen.getByTestId('home-review-doors-note').props.children).toBe('Burada eklediğin kapılar henüz bağlantı oluşturmaz.');
     expect(screen.getByText(i18n.t('capture.home.review.failedHint'))).toBeTruthy();
     expect(screen.queryByTestId('home-review-interrupted')).toBeNull();
   });
@@ -324,8 +330,9 @@ describe('home-review: review fixes', () => {
   });
   it('uses English plurals', async () => {
     await i18n.changeLanguage('en');
-    expect(i18n.t('capture.home.review.doorLinks', { count: 1 })).toBe('1 door link found');
-    expect(i18n.t('capture.home.review.doorLinks', { count: 2 })).toBe('2 door links found');
+    expect(i18n.t('capture.home.review.doorLinks', { count: 1 })).toBe('1 door link (from the scan)');
+    expect(i18n.t('capture.home.review.doorLinks', { count: 2 })).toBe('2 door links (from the scan)');
+    expect(i18n.t('capture.home.review.doorLinksNote')).toBe("Doors you add here don't create links yet.");
     expect(i18n.t('capture.home.review.summaryRooms', { count: 1 })).toBe('1 room');
     expect(i18n.t('capture.home.review.interrupted', { count: 1 })).toContain('1 room was saved');
     await i18n.changeLanguage('tr');
@@ -504,6 +511,37 @@ describe('home-review: openings sheet (P3-2f §5.4)', () => {
     expect(jest.mocked(saveRoomOpenings).mock.calls[0]![2].map((opening) => opening.id)).toEqual(['a', 'w']);
     expect(jest.mocked(saveRoomOpenings).mock.calls[0]![2][0]).toMatchObject({ type: 'DOOR', offset: 0.5, width: 1.6 });
   });
+  it('P3-2f6c: widen a door into its neighbour and merge without "Bitir": substituted by id, saved as one', async () => {
+    const neighbour = { id: 'n', type: 'WINDOW', wallIndex: 0, offset: 1.6, width: 0.8, height: 1.2, sillHeight: 0.9, swing: 'NONE' };
+    jest.mocked(fetchReviewRoom).mockResolvedValue(room([door, neighbour, glazing]) as never);
+    jest.mocked(saveRoomOpenings).mockResolvedValue(room([door, glazing], '2026-10-31T10:05:00.000Z') as never);
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    await fireEvent.press(screen.getByTestId('capture-opening-anchor'));
+    await fireEvent.press(screen.getByTestId('capture-opening-anchor-option-start'));
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '2,2');
+    expect(screen.getByTestId('capture-opening-merge-1').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(screen.getByTestId('capture-opening-merge-1'));
+    expect(screen.queryByTestId('capture-opening-modal')).toBeNull();
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    const body = jest.mocked(saveRoomOpenings).mock.calls[0]![2];
+    expect(body.map((opening) => opening.id)).toEqual(['a', 'w']);
+    expect(body[0]).toMatchObject({ type: 'DOOR', offset: 0.5, width: 2.2 });
+  });
+  it('P3-2f6b: the editor preview follows the draft; the sheet list changes only on "Bitir"', async () => {
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    const screen = await openSheet();
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1,2');
+    const previewCall = canvas.mock.calls.filter((call) => 'offsetDimension' in call[0]).at(-1)![0];
+    expect(previewCall.document.openings.find((opening: { id: string }) => opening.id === 'a')).toMatchObject({ width: 1.2 });
+    expect(previewCall).toMatchObject({ wallNumbers: true, selectedWall: 0, wallStart: 0, highlightOpeningId: 'a' });
+    // The list row (and the sheet plan) still show the stored 0,90 m.
+    expect(screen.getByTestId('capture-opening-0').props.accessibilityLabel).toContain('0,90');
+    expect(reviewPlan(canvas)![0].document.openings[0]).toMatchObject({ width: 0.9 });
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(screen.getByTestId('capture-opening-0').props.accessibilityLabel).toContain('1,20');
+  });
   it('falls back to the generic error for an unmapped 400', async () => {
     jest.mocked(saveRoomOpenings).mockRejectedValueOnce(new ApiError(400, 'OPENING_KIND_INVALID', 'kind'));
     const screen = await openSheet();
@@ -548,6 +586,32 @@ describe('home-review: openings sheet (P3-2f §5.4)', () => {
     const screen = await wrap(<HomeReview />);
     expect(screen.getByTestId('home-review-openings-check-0', { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
   });
+  it('P3-2f6a: the plan is numbered, shows visible objects and the selected wall; the picker sits under the plan', async () => {
+    const wardrobe = { id: 'o1', category: 'storage', width: 1.2, depth: 0.6, height: 2, position: { x: 2, y: 0, z: 0.3 }, rotationY: 0, visible: true, userCorrected: false };
+    jest.mocked(fetchReviewRoom).mockResolvedValue({ ...room(), document: { ...room().document, capturedObjects: [wardrobe, { ...wardrobe, id: 'o2', visible: false }] } } as never);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    const screen = await openSheet();
+    expect(reviewPlan(canvas)![0]).toMatchObject({ wallNumbers: true, selectedWall: undefined, objects: [expect.objectContaining({ id: 'o1' })] });
+    expect(reviewPlan(canvas)![0].objects).toHaveLength(1);
+    expect(screen.getByTestId('capture-openings-plan-help')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-opening-1'));
+    expect(reviewPlan(canvas)![0]).toMatchObject({ selectedWall: 1, wallStart: 1 });
+    // The editor preview gets the same visible objects (P3-2f6b/g).
+    expect(canvas.mock.calls.filter((call) => 'offsetDimension' in call[0]).at(-1)![0].objects.map((o: { id: string }) => o.id)).toEqual(['o1']);
+    await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+    await fireEvent.press(screen.getByTestId('capture-opening-add'));
+    const ids: string[] = [];
+    const walk = (node: { props?: { testID?: string }; children?: unknown[] } | string) => {
+      if (typeof node === 'string') return;
+      if (node.props?.testID) ids.push(node.props.testID);
+      (node.children ?? []).forEach((child) => walk(child as never));
+    };
+    walk(screen.root as never);
+    expect(ids.indexOf('capture-opening-add-step')).toBeGreaterThan(-1);
+    expect(ids.indexOf('capture-opening-add-step')).toBeLessThan(ids.indexOf('capture-openings'));
+    await fireEvent.press(screen.getByTestId('capture-opening-add-wall-2'));
+    expect(reviewPlan(canvas)![0]).toMatchObject({ selectedWall: 2 });
+  });
   it('closes at once without changes, and shows a retry when the room cannot be read', async () => {
     const screen = await openSheet();
     await fireEvent.press(screen.getByTestId('home-openings-close'));
@@ -557,5 +621,266 @@ describe('home-review: openings sheet (P3-2f §5.4)', () => {
     expect(screen.getByTestId('home-openings-load-error')).toBeTruthy();
     await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-reload')); });
     await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+  });
+});
+
+describe('home-review: "Diğer" room type (P3-2f6d)', () => {
+  // Room 2 (s2) is the only room on "1. kat"; the server space values come from `space`.
+  const homeWith = (space: { kind: string; roomType: string | null }) => ({
+    ...home, spaces: home.spaces.map((entry) => entry.id === 's2' ? { ...entry, ...space } : entry),
+  });
+  /** The mocked ledger write applies the change to the store, as the real uploader does. */
+  const applyLedgerWrites = () => jest.mocked(updateHomeLedger).mockImplementation(async (_owner, sessionId, change) => {
+    const current = useHomeCaptureStore.getState().sessions[sessionId]!;
+    const ledger = structuredClone(current.ledger);
+    change(ledger);
+    useHomeCaptureStore.setState({ sessions: { [sessionId]: { ...current, ledger } } });
+  });
+  const card = (screen: Awaited<ReturnType<typeof wrap>>) => within(screen.getByTestId('home-review-room-2'));
+  beforeEach(() => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+  });
+  afterEach(() => {
+    jest.mocked(updateHomeLedger).mockReset().mockResolvedValue(undefined);
+    jest.mocked(updateHomeSpace).mockReset().mockResolvedValue(undefined as never);
+    jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
+  });
+
+  it('builds the chip from the ledger: other / storage / none for OTHER + null', () => {
+    const otherHome = homeWith({ kind: 'OTHER', roomType: null }) as never;
+    const chipOf = (chip: 'other' | 'storage' | null) =>
+      buildReviewModel(view({}, { rooms: { ...view().ledger.rooms, 2: { ...view().ledger.rooms[2]!, chip } } }), otherHome, String).levels[1]!.rooms[0]!.chip;
+    expect(chipOf('other')).toBe('other');
+    expect(chipOf('storage')).toBe('storage');
+    expect(chipOf(null)).toBe('other');
+  });
+  it('a Storage room set to Diğer writes the ledger only; the card shows Diğer and Düzenle preselects it', async () => {
+    jest.mocked(useHome).mockReturnValue({ data: homeWith({ kind: 'OTHER', roomType: null }) } as never);
+    applyLedgerWrites();
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({}, { rooms: { ...view().ledger.rooms, 2: { ...view().ledger.rooms[2]!, chip: 'storage' } } }) } });
+    const screen = await wrap(<HomeReview />);
+    expect(card(screen).getByText('Depo · 12 m²')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('home-review-edit-2'));
+    expect(screen.getByTestId('home-review-chip-2-storage').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByTestId('home-review-chip-2-other'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-save-2')); });
+    expect(updateHomeSpace).not.toHaveBeenCalled();
+    expect(useHomeCaptureStore.getState().sessions[SESSION]!.ledger.rooms[2]!.chip).toBe('other');
+    expect(card(screen).getByText('Diğer · 12 m²')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('home-review-edit-2'));
+    expect(screen.getByTestId('home-review-chip-2-other').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('home-review-chip-2-storage').props.accessibilityState.selected).toBe(false);
+  });
+  it('a Bedroom set to Diğer sends OTHER/null and writes the ledger chip', async () => {
+    let data = homeWith({ kind: 'ROOM', roomType: 'BEDROOM' });
+    jest.mocked(useHome).mockImplementation(() => ({ data }) as never);
+    jest.mocked(updateHomeSpace).mockImplementationOnce(async () => { data = homeWith({ kind: 'OTHER', roomType: null }); return undefined as never; });
+    applyLedgerWrites();
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    await fireEvent.press(screen.getByTestId('home-review-edit-2'));
+    await fireEvent.press(screen.getByTestId('home-review-chip-2-other'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-save-2')); });
+    expect(updateHomeSpace).toHaveBeenCalledWith('home-1', 's2', { kind: 'OTHER', roomType: null });
+    expect(useHomeCaptureStore.getState().sessions[SESSION]!.ledger.rooms[2]!.chip).toBe('other');
+    expect(card(screen).getByText('Diğer · 12 m²')).toBeTruthy();
+  });
+  it('a name and Storage → Diğer together: rename, no PATCH, ledger chip written', async () => {
+    jest.mocked(useHome).mockReturnValue({ data: homeWith({ kind: 'OTHER', roomType: null }) } as never);
+    applyLedgerWrites();
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({}, { rooms: { ...view().ledger.rooms, 2: { ...view().ledger.rooms[2]!, chip: 'storage' } } }) } });
+    const screen = await wrap(<HomeReview />);
+    await fireEvent.press(screen.getByTestId('home-review-edit-2'));
+    await fireEvent.changeText(screen.getByTestId('home-review-name-2'), 'Kiler');
+    await fireEvent.press(screen.getByTestId('home-review-chip-2-other'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-save-2')); });
+    expect(renameHomeRoom).toHaveBeenCalledWith('home-1', 'r2', 'Kiler');
+    expect(updateHomeSpace).not.toHaveBeenCalled();
+    expect(useHomeCaptureStore.getState().sessions[SESSION]!.ledger.rooms[2]!.chip).toBe('other');
+    expect(card(screen).getByText('Diğer · 12 m²')).toBeTruthy();
+    expect(announceSpy).toHaveBeenCalledWith('Kiler kaydedildi');
+  });
+  it('a failed ledger write shows the error; the card falls back to the generic Diğer', async () => {
+    let data = homeWith({ kind: 'ROOM', roomType: 'BEDROOM' });
+    jest.mocked(useHome).mockImplementation(() => ({ data }) as never);
+    jest.mocked(updateHomeSpace).mockImplementationOnce(async () => { data = homeWith({ kind: 'OTHER', roomType: null }); return undefined as never; });
+    jest.mocked(updateHomeLedger).mockRejectedValueOnce(new Error('disk'));
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    await fireEvent.press(screen.getByTestId('home-review-edit-2'));
+    await fireEvent.press(screen.getByTestId('home-review-chip-2-other'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-save-2')); });
+    expect(announceSpy).toHaveBeenCalledWith(i18n.t('common.error'));
+    // No "saved" and the editor stays open, so the user can try again.
+    expect(announceSpy).not.toHaveBeenCalledWith('Yatak odası kaydedildi');
+    expect(screen.getByTestId('home-review-editor-2')).toBeTruthy();
+    expect(screen.getByTestId('home-review-save-2').props.accessibilityState.busy).toBe(false);
+    // The ledger still says "bedroom", which does not map to OTHER/null: the generic chip is shown (after the refetch).
+    expect(useHomeCaptureStore.getState().sessions[SESSION]!.ledger.rooms[2]!.chip).toBe('bedroom');
+    await fireEvent.press(screen.getByTestId('home-review-cancel-2'));
+    expect(card(screen).getByText('Diğer · 12 m²')).toBeTruthy();
+  });
+});
+
+describe('home-review: door-link text (P3-2f6e)', () => {
+  beforeEach(() => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+  });
+  afterEach(() => { jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never); });
+  const live = home.connections[0]!;
+  it('counts live DOOR / OPENING links only (no stale, no STAIR)', () => {
+    const withConnections = (connections: unknown[]) => ({ ...home, connections }) as never;
+    expect(buildReviewModel(view(), withConnections([live, { ...live, id: 'c2', stale: true }]), String).doorLinks).toBe(1);
+    expect(buildReviewModel(view(), withConnections([live, { ...live, id: 'c3', kind: 'STAIR' }]), String).doorLinks).toBe(1);
+    expect(buildReviewModel(view(), withConnections([live, { ...live, id: 'c4', kind: 'OPENING' }]), String).doorLinks).toBe(2);
+  });
+  it('shows the count "(taramadan)" in TR plurals and the note', async () => {
+    jest.mocked(useHome).mockReturnValue({ data: { ...home, connections: [live, { ...live, id: 'c2', kind: 'OPENING' }] } } as never);
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-doors').props.children).toBe('2 kapı bağlantısı (taramadan)');
+    expect(screen.getByTestId('home-review-doors-note')).toBeTruthy();
+    expect(i18n.t('capture.home.review.doorLinks', { count: 1 })).toBe('1 kapı bağlantısı (taramadan)');
+  });
+  it('the add note is shown in the home sheet only', async () => {
+    jest.mocked(useHome).mockReturnValue({ data: home } as never);
+    jest.mocked(fetchReviewRoom).mockResolvedValue({ id: 'r0', name: 'Salon', updatedAt: '2026-10-31T10:00:00.000Z',
+      document: { schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: square, ceilingHeight: 2.7, openings: [], capturedObjects: [] } } as never);
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+    const screen = await wrap(<HomeReview />);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-openings-0')); });
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+    expect(screen.getByTestId('capture-opening-add-note').props.children).toBe(i18n.t('capture.home.review.doorLinksNote'));
+  });
+});
+
+describe('P3-2f6f: dropped openings and neighbour doors', () => {
+  type Space = (typeof home)['spaces'][number];
+  const rect = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d]];
+  const space = (id: string, x: number, openings: unknown[] = [], extra: Partial<Space> = {}): Space => ({
+    id, kind: 'ROOM', roomType: 'BEDROOM', levelId: 'ground', x, z: 0, rotationY: 0, elevation: 0,
+    room: { id: `r-${id}`, name: id.toUpperCase(), ceilingHeight: 2.7, floorPolygon: rect(id === 'a' ? 4 : 3, 3), openings: openings as never[], structureOpenings: [], invalid: false },
+    ...extra,
+  });
+  const doorA = { id: 'da', type: 'DOOR', wallIndex: 1, offset: 1, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };
+  // A (4 × 3) and B (3 × 3) share a wall: A's wall 2 (x = 4) and B's wall 4 (x = 4.15, running back to its start).
+  const pair = (bOpenings: unknown[] = [], connections: unknown[] = []) => ({
+    ...home, levels: [{ id: 'ground', name: 'Zemin kat', elevation: 0, sortOrder: 0 }],
+    spaces: [space('a', 0, [doorA]), space('b', 4.15, bOpenings)], connections,
+  });
+  /** The whole home turned by `angle` about the origin: every room keeps its place relative to the others. */
+  const rotated = <T extends { spaces: Space[] }>(detail: T, angle: number): T => ({
+    ...detail, spaces: detail.spaces.map((entry) => {
+      const [x, z] = rotateY([entry.x, entry.z], angle);
+      return { ...entry, x, z, rotationY: entry.rotationY + angle };
+    }),
+  });
+  it('a door only in A gives B a hint on the shared wall, with along and width; the same at 90° and 37°', () => {
+    const expected = { wallIndex: 3, along: 1.55, width: 0.9, roomName: 'A' };
+    for (const angle of [0, Math.PI / 2, 37 * Math.PI / 180]) {
+      const hints = neighbourDoorHints(rotated(pair(), angle) as never, 'b', []);
+      expect(hints).toHaveLength(1);
+      expect(hints[0]!.wallIndex).toBe(expected.wallIndex);
+      expect(Math.abs(hints[0]!.along - expected.along)).toBeLessThan(0.001);
+      expect(hints[0]).toMatchObject({ width: 0.9, roomName: 'A' });
+    }
+    // A has no hint: B has no door.
+    expect(neighbourDoorHints(pair() as never, 'a', [doorA as never])).toEqual([]);
+  });
+  it('a door of B inside the ±0.35 m band clears the hint; one 0.5 m outside does not', () => {
+    // The band on B's wall 4 is 1.55 ± (0.45 + 0.35) = 0.75 … 2.35.
+    expect(neighbourDoorHints(pair() as never, 'b', [{ type: 'DOOR', wallIndex: 3, offset: 2.3, width: 0.6 }])).toEqual([]);
+    expect(neighbourDoorHints(pair() as never, 'b', [{ type: 'OPENING', wallIndex: 3, offset: 0.4, width: 0.4 }])).toEqual([]);
+    expect(neighbourDoorHints(pair() as never, 'b', [{ type: 'DOOR', wallIndex: 3, offset: 0, width: 0.25 }])).toHaveLength(1);
+    // A window there is no door.
+    expect(neighbourDoorHints(pair() as never, 'b', [{ type: 'WINDOW', wallIndex: 3, offset: 1, width: 1 }])).toHaveLength(1);
+  });
+  it('no hint for a linked door, a door on another level, or a door on a perpendicular wall', () => {
+    const link = { id: 'c', kind: 'DOOR', source: 'CAPTURE', spaceAId: 'a', spaceBId: 'x', openingAId: 'da', openingBId: 'dx', params: null, stale: false };
+    expect(neighbourDoorHints(pair([], [link]) as never, 'b', [])).toEqual([]);
+    expect(neighbourDoorHints(pair([], [{ ...link, stale: true }]) as never, 'b', [])).toHaveLength(1);
+    const upstairs = { ...pair(), levels: [...pair().levels, { id: 'up', name: '1. kat', elevation: 3, sortOrder: 1 }] };
+    upstairs.spaces = [{ ...upstairs.spaces[0]!, levelId: 'up' }, upstairs.spaces[1]!];
+    expect(neighbourDoorHints(upstairs as never, 'b', [])).toEqual([]);
+    const perpendicular = { ...pair(), spaces: [space('a', 0, [{ ...doorA, wallIndex: 0, offset: 3 }]), space('b', 4.15)] };
+    expect(neighbourDoorHints(perpendicular as never, 'b', [])).toEqual([]);
+  });
+  it('unplaced rooms give and get no hints (placedSpaceIds)', () => {
+    expect(neighbourDoorHints(pair() as never, 'b', [], new Set(['a', 'b']))).toHaveLength(1);
+    expect(neighbourDoorHints(pair() as never, 'b', [], new Set(['b']))).toEqual([]);
+    expect(neighbourDoorHints(pair() as never, 'b', [], new Set(['a']))).toEqual([]);
+    // From the scan: a ledger room without a layout placement is not placed; spaces of other scans are.
+    const rooms = { 0: { captureKey: KEYS[0]!, state: 'saved' as const, roomId: 'r-a', spaceId: 'a' },
+      1: { captureKey: KEYS[1]!, state: 'saved' as const, roomId: 'r-b', spaceId: 'b' } };
+    const layout = { ...view().layout!, rooms: [view().layout!.rooms[0]!, { ...view().layout!.rooms[1]!, placement: null }] };
+    const unplacedB = view({ layout }, { rooms });
+    expect([...placedSpaceIds(unplacedB, { spaces: [...pair().spaces, space('z', 9)] } as never)]).toEqual(['a', 'z']);
+    const model = buildReviewModel(unplacedB, pair() as never, String);
+    expect(model.levels[0]!.rooms.find((entry) => entry.spaceId === 'b')).toMatchObject({ neighbourDoors: 0 });
+  });
+  it('A | B | C in a row: B gets A\'s door only, not a door of C more than 0.6 m from B\'s far wall', () => {
+    const doorC = { id: 'dc', type: 'DOOR', wallIndex: 3, offset: 1, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };
+    const row = { ...pair(), spaces: [space('a', 0, [doorA]), space('b', 4.15), space('c', 4.15 + 3 + 0.7, [doorC])] };
+    const hints = neighbourDoorHints(row as never, 'b', []);
+    expect(hints.map((hint) => hint.roomName)).toEqual(['A']);
+  });
+  it('addStateOnWall uses a width that fits, else the default width', () => {
+    const input = { floorPolygon: rect(3, 3) as never, ceilingHeight: 2.7 };
+    expect(addStateOnWall(input, [], 'opening', 3, 1.55, 0.8).opening).toMatchObject({ width: 0.8, offset: expect.closeTo(1.15, 9) });
+    const blocked = [{ type: 'WINDOW' as const, wallIndex: 3, offset: 0, width: 2.2, height: 1, sillHeight: 1, swing: 'NONE' as const }];
+    // Only 0.8 m is free next to the window: 1.2 m does not fit, the 0.9 m default does not either; 0.8 does.
+    expect(addStateOnWall(input, blocked, 'opening', 3, 2.6, 1.2)).toEqual({ mode: 'opening', noRoomWall: 3 });
+    const wide = addStateOnWall(input, [], 'opening', 3, 1.5, 3.5).opening;
+    expect(wide).toMatchObject({ width: 0.9 });
+  });
+  it('the review model counts dropped openings and neighbour doors; the card shows the badge and the line', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    const detail = pair();
+    jest.mocked(useHome).mockReturnValue({ data: detail } as never);
+    const rooms = { 0: { captureKey: KEYS[0]!, state: 'saved' as const, roomId: 'r-a', spaceId: 'a', chip: 'bedroom' as const },
+      1: { captureKey: KEYS[1]!, state: 'saved' as const, roomId: 'r-b', spaceId: 'b', chip: 'bedroom' as const, openingsDropped: 1 } };
+    const sessionView = view({ layout: { ...view().layout!, rooms: view().layout!.rooms.slice(0, 2) } }, { rooms });
+    const model = buildReviewModel(sessionView, detail as never, String);
+    const b = model.levels[0]!.rooms.find((entry) => entry.spaceId === 'b')!;
+    expect(b).toMatchObject({ openingsDropped: 1, neighbourDoors: 1 });
+    expect(b.badges).toContain('openingsDropped');
+    expect(model.levels[0]!.rooms.find((entry) => entry.spaceId === 'a')).toMatchObject({ openingsDropped: 0, neighbourDoors: 0 });
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: sessionView } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-badge-1-openingsDropped').props.children).toBe('1 açıklık alınamadı');
+    expect(screen.getByTestId('home-review-badge-hint-1-openingsDropped').props.children).toBe(i18n.t('capture.home.review.badgeHints.openingsDropped'));
+    expect(screen.getByTestId('home-review-neighbour-doors-1').props.children).toBe('Komşu odada eşleşmeyen kapı var');
+    expect(screen.queryByTestId('home-review-neighbour-doors-0')).toBeNull();
+    expect(i18n.getFixedT('en')('capture.home.review.badges.openingsDropped', { count: 2 })).toBe('2 openings could not be imported');
+    expect(i18n.getFixedT('en')('capture.home.review.badges.openingsDropped', { count: 1 })).toBe('1 opening could not be imported');
+    jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
+  });
+  it('the sheet shows the hint; "Buraya kapı ekle" adds a door with the neighbour\'s width and the hint goes away', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    const detail = pair();
+    jest.mocked(useHome).mockReturnValue({ data: detail } as never);
+    jest.mocked(fetchReviewRoom).mockResolvedValue({ id: 'r-b', name: 'B', updatedAt: '2026-10-31T10:00:00.000Z',
+      document: { schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: rect(3, 3), ceilingHeight: 2.7, openings: [], capturedObjects: [] } } as never);
+    const rooms = { 0: { captureKey: KEYS[0]!, state: 'saved' as const, roomId: 'r-a', spaceId: 'a', chip: 'bedroom' as const },
+      1: { captureKey: KEYS[1]!, state: 'saved' as const, roomId: 'r-b', spaceId: 'b', chip: 'bedroom' as const } };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({ layout: { ...view().layout!, rooms: view().layout!.rooms.slice(0, 2) } }, { rooms }) } });
+    const screen = await wrap(<HomeReview />);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-openings-1')); });
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+    expect(screen.getByTestId('home-openings-neighbour-door-0').props.children).toBe('A tarafında bu odanın 4. duvarına yakın bir kapı var. Bu odada eksik olabilir.');
+    expect(screen.getByTestId('home-openings-neighbour-doors-note').props.children).toBe(i18n.t('capture.home.review.doorLinksNote'));
+    // One note only, and the button does not repeat the hint line.
+    expect(screen.queryByTestId('capture-opening-add-note')).toBeNull();
+    expect(screen.getByTestId('home-openings-neighbour-door-add-0').props.accessibilityHint).toBeUndefined();
+    expect(announceSpy.mock.calls.filter(([text]) => text === 'A tarafında bu odanın 4. duvarına yakın bir kapı var. Bu odada eksik olabilir.')).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId('home-openings-neighbour-door-add-0'));
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('0,90');
+    expect(screen.getByTestId('capture-opening-wall-chip-3').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(screen.queryByTestId('home-openings-neighbour-door-0')).toBeNull();
+    expect(screen.getByTestId('capture-opening-add-note')).toBeTruthy();
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
+    expect(jest.mocked(saveRoomOpenings).mock.calls.at(-1)![2][0]).toMatchObject({ type: 'DOOR', wallIndex: 3, width: 0.9, offset: 1.1 });
+    jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
   });
 });

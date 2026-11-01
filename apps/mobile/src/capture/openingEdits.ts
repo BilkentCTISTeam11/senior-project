@@ -1,4 +1,5 @@
-import { effectiveOpeningKind, type OpeningKind } from '@keyif/scene-schema';
+import { footprintCorners, wallsOf } from '@keyif/scene-engine';
+import { effectiveOpeningKind, type OpeningKind, type Vec2 } from '@keyif/scene-schema';
 import { capturedWalls, validateCapturedOpenings } from '../rooms/configurator';
 import { adjacentOpenings } from './openingReview';
 import type { CaptureRoomInput } from './types';
@@ -180,18 +181,54 @@ export function placeOnWall(
 /**
  * P3-2f §5.3: the opening the add flow starts with on wall `wallIndex`: a door (kind Kapı) or, for `passage`, an open
  * passage of ceiling − 0.05 m, placed by `placeOnWall`. `null`: "Bu duvarda yeni açıklığa yer yok."
+ * P3-2f6f: an optional `width` (a neighbour's door) is used when it fits a free span there (centred on `along`), else
+ * the default width.
  */
 export function newReviewOpening(
   input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly Pick<CapturedOpening, 'wallIndex' | 'offset' | 'width'>[],
-  wallIndex: number, mode: AddMode, along?: number,
+  wallIndex: number, mode: AddMode, along?: number, width?: number,
 ): CapturedOpening | null {
   const wall = capturedWalls(input.floorPolygon)[wallIndex];
   if (!wall) return null;
   const type: CapturedOpening['type'] = mode === 'passage' ? 'OPENING' : 'DOOR';
-  const size = defaultOpeningSize(type, wall.length, input.ceilingHeight);
-  const offset = placeOnWall(input.floorPolygon, openings, wallIndex, size.width, along);
+  let size = defaultOpeningSize(type, wall.length, input.ceilingHeight);
+  let offset: number | null = null;
+  if (width !== undefined && Number.isFinite(width)) {
+    const wanted = floorMm(width);
+    offset = placeOnWall(input.floorPolygon, openings, wallIndex, wanted, along);
+    if (offset !== null) size = { ...size, width: wanted };
+  }
+  offset ??= placeOnWall(input.floorPolygon, openings, wallIndex, size.width, along);
   if (offset === null) return null;
   return { wallIndex, type, kind: mode === 'passage' ? 'PASSAGE' : 'DOOR', ...size, offset, swing: 'NONE' };
+}
+
+/**
+ * P3-2f6c: whether opening `index` has a blocking issue in `openings` other than an `OVERLAP` with `neighbour` (that
+ * overlap is what merging the two resolves). Checked on the list without the neighbour.
+ */
+export function blockedExceptOverlapWith(
+  input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly CapturedOpening[], index: number, neighbour: number,
+): boolean {
+  if (!openings[index] || !openings[neighbour] || index === neighbour) return true;
+  const without = openings.filter((_, i) => i !== neighbour);
+  const at = neighbour < index ? index - 1 : index;
+  return validateCapturedOpenings(input.floorPolygon, without, input.ceilingHeight).some((issue) => issue.blocking && issue.index === at);
+}
+
+/**
+ * P3-2f6c: the list a merge with the editor's draft starts from: `edited` in place of its opening, found by id, else
+ * at index `a` (with `original`, only while `openings[a]` is still that opening). Null when it cannot be placed, or
+ * when the draft has a blocking issue other than its overlap with `b`.
+ */
+export function substituteEditedOpening<T extends CapturedOpening & { id?: string }>(
+  input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly T[], a: number, b: number, edited: T, original?: T,
+): { openings: T[]; index: number } | null {
+  const at = edited.id ? openings.findIndex((opening) => opening.id === edited.id)
+    : original === undefined || JSON.stringify(openings[a]) === JSON.stringify(original) ? a : -1;
+  if (at < 0 || at === b || !openings[at] || !openings[b]) return null;
+  const list = openings.map((opening, i) => i === at ? { ...edited } : opening);
+  return blockedExceptOverlapWith(input, list, at, b) ? null : { openings: list, index: at };
 }
 
 export type MergeResult<T extends CapturedOpening> =
@@ -237,4 +274,75 @@ export function mergeReviewOpenings<T extends CapturedOpening & { id?: string }>
   if (validateCapturedOpenings(input.floorPolygon, merged, input.ceilingHeight)
     .some((issue) => issue.blocking && issue.index === lo)) return { ok: false, reason: 'INVALID' };
   return { ok: true, openings: merged, index: lo, removed: hi, opening };
+}
+
+/** The object fields the P3-2f6g overlap check reads (a captured object, before or after save). */
+export interface OverlapObject {
+  id?: string;
+  category: string;
+  rawCategory?: string;
+  width: number;
+  depth: number;
+  height: number;
+  position: { x: number; y: number; z: number };
+  rotationY: number;
+  visible?: boolean;
+}
+/** How far in front of the wall a non-swinging opening is checked (m). */
+const FRONT_BAND = 0.15;
+const OVERLAP_AREA = 0.01;
+const OVERLAP_HEIGHT = 0.05;
+
+/** Sutherland–Hodgman: `polygon` clipped to the rectangle [u0, u1] × [v0, v1]. */
+function clipToRect(polygon: Vec2[], u0: number, u1: number, v0: number, v1: number): Vec2[] {
+  const edges: [(p: Vec2) => number][] = [[(p) => p[0] - u0], [(p) => u1 - p[0]], [(p) => p[1] - v0], [(p) => v1 - p[1]]];
+  let out = polygon;
+  for (const [inside] of edges) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const current = input[i]!, previous = input[(i + input.length - 1) % input.length]!;
+      const dc = inside(current), dp = inside(previous);
+      if (dc >= 0) {
+        if (dp < 0) out.push(lerp(previous, current, dp / (dp - dc)));
+        out.push(current);
+      } else if (dp >= 0) out.push(lerp(previous, current, dp / (dp - dc)));
+    }
+    if (!out.length) break;
+  }
+  return out;
+}
+const lerp = (a: Vec2, b: Vec2, t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const shoelace = (polygon: readonly Vec2[]) => Math.abs(polygon.reduce((sum, p, i) => {
+  const q = polygon[(i + 1) % polygon.length]!;
+  return sum + p[0] * q[1] - q[0] * p[1];
+}, 0)) / 2;
+
+/**
+ * P3-2f6g: the visible objects an opening may hit, in wall coordinates (u along the wall from its start, v into the
+ * room). Each footprint is clipped to the opening's span × [−0.15 m, D], with D = 0.15 m, or the door width for an
+ * inward-swinging door (the leaf sweeps that depth). An object counts when the clipped area exceeds 0.01 m² and its
+ * height range overlaps the opening's [sill, sill + height] by more than 0.05 m. A warning only, never blocking.
+ */
+export function objectsAgainstOpening<T extends OverlapObject>(
+  polygon: readonly Vec2[], opening: Pick<CapturedOpening, 'type' | 'wallIndex' | 'offset' | 'width' | 'height' | 'sillHeight' | 'swing'>,
+  objects: readonly T[],
+): T[] {
+  const wall = polygon.length >= 3 ? wallsOf(polygon)[opening.wallIndex] : undefined;
+  const sill = opening.sillHeight ?? 0;
+  if (!wall || !wall.length || ![opening.offset, opening.width, opening.height, sill].every(Number.isFinite)) return [];
+  const inward = opening.type === 'DOOR' && (opening.swing ?? 'NONE').startsWith('INWARD');
+  const depth = inward ? opening.width : FRONT_BAND;
+  const toWall = ([x, z]: Vec2): Vec2 => {
+    const dx = x - wall.start[0], dz = z - wall.start[1];
+    return [dx * wall.dir[0] + dz * wall.dir[1], dx * wall.inwardNormal[0] + dz * wall.inwardNormal[1]];
+  };
+  return objects.filter((object) => {
+    if (object.visible === false) return false;
+    const bottom = object.position.y, top = object.position.y + object.height;
+    if (Math.min(top, sill + opening.height) - Math.max(bottom, sill) <= OVERLAP_HEIGHT) return false;
+    const quad = footprintCorners({ cx: object.position.x, cz: object.position.z, width: object.width, depth: object.depth, rotationY: object.rotationY }).map(toWall);
+    const clipped = clipToRect(quad, opening.offset, opening.offset + opening.width, -FRONT_BAND, depth);
+    return clipped.length >= 3 && shoelace(clipped) > OVERLAP_AREA;
+  });
 }

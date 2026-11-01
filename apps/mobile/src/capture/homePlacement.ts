@@ -39,12 +39,24 @@ export const CHIP_SPACE: Record<HomeCaptureChip, { kind: SpaceKind; roomType: Ro
 export function chipSpace(chip: HomeCaptureChip | null | undefined): { kind: SpaceKind; roomType: RoomType | null } {
   return chip && chip in CHIP_SPACE ? CHIP_SPACE[chip] : { kind: 'ROOM', roomType: null };
 }
-/** The chip a space shows in review (the first chip with the same kind and roomType), or null. */
-export function spaceChip(kind: SpaceKind, roomType: RoomType | null): HomeCaptureChip | null {
+/** Chips that share their space values with another chip; the generic one is shown when nothing else decides. */
+const GENERIC_CHIP: Partial<Record<HomeCaptureChip, HomeCaptureChip>> = { storage: 'other' };
+/** True when two chips map to the same space values (`storage` ↔ `other`, P3-2f6d). */
+export function sameChipSpace(a: HomeCaptureChip | null | undefined, b: HomeCaptureChip | null | undefined): boolean {
+  if (!a || !b) return false;
+  const left = chipSpace(a), right = chipSpace(b);
+  return left.kind === right.kind && left.roomType === right.roomType;
+}
+/**
+ * The chip a space shows in review, or null. `preferred` (the ledger's chip) wins when it maps to the same space
+ * values; otherwise an ambiguous pair gives the generic chip (`OTHER` + null → `other`, P3-2f6d).
+ */
+export function spaceChip(kind: SpaceKind, roomType: RoomType | null, preferred?: HomeCaptureChip | null): HomeCaptureChip | null {
+  if (preferred && preferred in CHIP_SPACE && CHIP_SPACE[preferred].kind === kind && CHIP_SPACE[preferred].roomType === roomType) return preferred;
   const match = (Object.keys(CHIP_SPACE) as HomeCaptureChip[]).find(
     (chip) => CHIP_SPACE[chip].kind === kind && CHIP_SPACE[chip].roomType === roomType,
   );
-  return match ?? null;
+  return match ? GENERIC_CHIP[match] ?? match : null;
 }
 
 /**

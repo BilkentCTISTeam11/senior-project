@@ -1,9 +1,12 @@
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
+import { wallsOf } from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
 import { processColor } from 'react-native';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
-import { roomDocument, rectangle } from '../rooms/configurator';
+import { formatLength, roomDocument, rectangle } from '../rooms/configurator';
 import { colors } from '../theme';
-import '../i18n';
+import { captureCheckHighlight } from '../rooms/captureCheckText';
+import i18n from '../i18n';
 
 jest.mock('react-native-gesture-handler', () => {
   const gesture: object = new Proxy({}, { get: () => () => gesture });
@@ -98,4 +101,106 @@ test('corner selection highlights the vertex at the start of the selected wall w
   expect(screen.getByTestId('plan-corner-1').props.r).toBe(6);
   await screen.rerender(<FloorPlanCanvas document={document} />);
   expect(screen.getByTestId('plan-corner-0').props.r).toBe(6);
+});
+
+/** The drawn SVG shapes with their plain geometry and paint props (the gesture mocks cannot be serialised). */
+function shapes(screen: Awaited<ReturnType<typeof render>>) {
+  const keys = ['testID', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'points', 'stroke', 'strokeWidth', 'fill', 'strokeDasharray'];
+  type Node = { type: string; props: Record<string, unknown>; children: (Node | string)[] };
+  const out: Record<string, unknown>[] = [];
+  const walk = (node: Node | string) => {
+    if (typeof node === 'string') return;
+    if (/^RNSVG(Line|Circle|Polygon|Polyline|Path)$/.test(node.type)) {
+      out.push({ type: node.type, ...Object.fromEntries(keys.filter((key) => node.props[key] !== undefined).map((key) => [key, node.props[key]])) });
+    }
+    node.children.forEach(walk);
+  };
+  walk(screen.root as unknown as Node);
+  return out;
+}
+
+describe('P3-2f6a: callers without wallNumbers render as before', () => {
+  // These snapshots were recorded before 2f6a changed FloorPlanCanvas: the selected wall stays stroke 5.
+  test('configurator plan with a selected wall (configurator.tsx)', async () => {
+    const document = roomDocument(rectangle(4, 3), 2.7, [
+      { id: 'door', type: 'DOOR', wallIndex: 0, width: 0.9, height: 2, offset: 1, sillHeight: 0, swing: 'INWARD_LEFT' },
+    ]);
+    const screen = await render(<FloorPlanCanvas document={document} closed invalidEdges={[]} selectedWall={1} />);
+    expect(shapes(screen)).toMatchSnapshot();
+  });
+  test('capture-check wall highlight (captureCheckText.ts → selectedWall)', async () => {
+    const highlight = captureCheckHighlight({ code: 'WALL_SHORT', target: { kind: 'wall', index: 2 } } as never);
+    expect(highlight).toEqual({ selectedWall: 2 });
+    const screen = await render(<FloorPlanCanvas document={roomDocument(rectangle(5, 3.5), 2.6, [])} {...highlight} />);
+    expect(shapes(screen)).toMatchSnapshot();
+  });
+});
+
+describe('P3-2f6a: wall numbers, wall start and the offset dimension', () => {
+  const copper = { type: 0, payload: (processColor(colors.copper[600]) as number) >>> 0 };
+  const textOf = (node: { props: Record<string, unknown> }) => (node.props.children as { props: { children: unknown } }).props.children;
+  test('wallNumbers draws one badge per wall with its number; nothing without the prop', async () => {
+    const document = roomDocument(rectangle(4, 3), 2.7, []);
+    const screen = await render(<FloorPlanCanvas document={document} wallNumbers selectedWall={2} />);
+    expect([0, 1, 2, 3].map((i) => textOf(screen.getByTestId(`wall-number-${i}`)))).toEqual(['1', '2', '3', '4']);
+    // The selected wall's badge is copper with white text.
+    expect(screen.getByTestId('wall-number-badge-2').props.fill).toEqual(copper);
+    expect(screen.getByTestId('wall-number-badge-1').props.fill).not.toEqual(copper);
+    await screen.rerender(<FloorPlanCanvas document={document} selectedWall={2} />);
+    expect(screen.queryByTestId('wall-number-0')).toBeNull();
+  });
+  test('a 0.4 m wall in a 6 m room gets no badge; the radius is 12 pt in SVG units', async () => {
+    const document = roomDocument([[0, 0], [6, 0], [6, 4], [3, 4], [3, 3.6], [0, 3.6]], 2.7, []);
+    const screen = await render(<FloorPlanCanvas document={document} wallNumbers />);
+    expect(screen.queryByTestId('wall-number-3')).toBeNull();
+    expect(screen.getByTestId('wall-number-0')).toBeTruthy();
+    expect(screen.getByTestId('wall-number-badge-0').props.r).toBeCloseTo(12 * 600 / 360, 9);
+    await fireEvent(screen.getByTestId('quick-preview'), 'layout', { nativeEvent: { layout: { width: 300, height: 240 } } });
+    expect(screen.getByTestId('wall-number-badge-0').props.r).toBeCloseTo(24, 9);
+  });
+  test('the selected wall is stroke 8 only with wallNumbers', async () => {
+    const document = roomDocument(rectangle(4, 3), 2.7, []);
+    const wallWidths = (screen: Awaited<ReturnType<typeof render>>) =>
+      shapes(screen).filter((shape) => shape.type === 'RNSVGLine' && !shape.testID).slice(0, 4).map((shape) => shape.strokeWidth);
+    const screen = await render(<FloorPlanCanvas document={document} wallNumbers selectedWall={1} />);
+    expect(wallWidths(screen)).toEqual([5, 8, 5, 5]);
+    await screen.rerender(<FloorPlanCanvas document={document} selectedWall={1} />);
+    expect(wallWidths(screen)).toEqual([5, 5, 5, 5]);
+  });
+  test('the wall-start dot and arrow are drawn after the corners, on the wall start', async () => {
+    const polygon: Vec2[] = [[0, 0], [4, 0.5], [4.2, 3], [1, 3.4]];
+    const screen = await render(<FloorPlanCanvas document={roomDocument(polygon, 2.7, [])} wallStart={1} />);
+    const order = shapes(screen).map((shape) => shape.testID);
+    const lastCorner = Math.max(...[0, 1, 2, 3].map((i) => order.indexOf(`plan-corner-${i}`)));
+    expect(order.indexOf('plan-wall-start')).toBeGreaterThan(lastCorner);
+    expect(order.indexOf('plan-wall-start-arrow')).toBeGreaterThan(lastCorner);
+    const dot = screen.getByTestId('plan-wall-start').props, corner = screen.getByTestId('plan-corner-1').props;
+    expect([dot.cx, dot.cy]).toEqual([corner.cx, corner.cy]);
+    await screen.rerender(<FloorPlanCanvas document={roomDocument(polygon, 2.7, [])} />);
+    expect(screen.queryByTestId('plan-wall-start')).toBeNull();
+  });
+  test('the offset dimension ends at start + dir · offset + inwardNormal · 0.2 on a rotated plan; none for 0.01 m', async () => {
+    const polygon: Vec2[] = [[0.4, 0], [4, 1.1], [3.3, 4], [0, 3.2]];
+    const document = roomDocument(polygon, 2.7, []);
+    const screen = await render(<FloorPlanCanvas document={document} offsetDimension={{ wallIndex: 1, offset: 1.2 }} />);
+    // Project plan metres with the corners' own projection (scale and origin).
+    const c0 = screen.getByTestId('plan-corner-0').props, c1 = screen.getByTestId('plan-corner-1').props;
+    const scale = Math.hypot(c1.cx - c0.cx, c1.cy - c0.cy) / Math.hypot(polygon[1]![0] - polygon[0]![0], polygon[1]![1] - polygon[0]![1]);
+    const project = ([x, z]: Vec2) => [c0.cx + (x - polygon[0]![0]) * scale, c0.cy + (z - polygon[0]![1]) * scale];
+    const wall = wallsOf(polygon)[1]!;
+    const end = project([wall.start[0] + wall.dir[0] * 1.2 + wall.inwardNormal[0] * 0.2, wall.start[1] + wall.dir[1] * 1.2 + wall.inwardNormal[1] * 0.2]);
+    const line = screen.getByTestId('plan-offset-dimension').props;
+    expect(line.x2).toBeCloseTo(end[0]!, 6);
+    expect(line.y2).toBeCloseTo(end[1]!, 6);
+    expect(textOf(screen.getByTestId('plan-offset-dimension-text'))).toBe(i18n.t('configurator.metres', { value: formatLength(1.2, i18n.language) }));
+    await screen.rerender(<FloorPlanCanvas document={document} offsetDimension={{ wallIndex: 1, offset: 0.01 }} />);
+    expect(screen.queryByTestId('plan-offset-dimension')).toBeNull();
+  });
+  test('highlightObjectIds give each listed object the copper stroke', async () => {
+    const box = { id: 'a', category: 'storage', rawCategory: 'storage', width: 1, depth: 0.6, height: 1,
+      position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+    const objects = [box, { ...box, id: 'b' }, { ...box, id: 'c' }];
+    const screen = await render(<FloorPlanCanvas document={roomDocument(rectangle(4, 3), 2.7, [])} objects={objects} highlightObjectIds={['a', 'c']} />);
+    expect(['a', 'b', 'c'].map((id) => screen.getByTestId(`captured-footprint-${id}`).props.strokeWidth)).toEqual([4, 1, 4]);
+  });
 });

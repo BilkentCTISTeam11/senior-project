@@ -55,3 +55,18 @@ export function openingsToCheck(openings: readonly Pick<CapturedOpening, 'width'
   return reasons.flatMap((list, index) => list.length ? [index] : [])
     .sort((a, b) => Number(low(b)) - Number(low(a)) || openings[b]!.width - openings[a]!.width || a - b);
 }
+
+/**
+ * P3-2f6a: the wall the review plan draws selected: the selected opening's wall, else the add flow's wall (its new
+ * opening, or the picked wall without room), else the level wall (single-room review only).
+ */
+export function reviewSelectedWall({ selectedOpening, adding, levelWall }: {
+  selectedOpening?: Pick<CapturedOpening, 'wallIndex'> | null;
+  adding?: { opening?: Pick<CapturedOpening, 'wallIndex'>; noRoomWall?: number } | null;
+  levelWall?: number | null;
+}): number | undefined {
+  if (selectedOpening) return selectedOpening.wallIndex;
+  const addWall = adding?.opening?.wallIndex ?? adding?.noRoomWall;
+  if (addWall !== undefined) return addWall;
+  return levelWall ?? undefined;
+}

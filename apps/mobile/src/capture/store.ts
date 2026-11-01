@@ -4,7 +4,7 @@ import { normalizeCapture } from './normalizeCapture';
 import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
-import { editedOpening, mergeReviewOpenings, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
+import { editedOpening, mergeReviewOpenings, splitCapturedOpening, substituteEditedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
@@ -257,10 +257,19 @@ export function addOpening(opening: CapturedOpening): boolean {
  * `meta.openings` and `openingEdited` are rebuilt in the same update (R7). The merged opening has no RoomPlan confidence
  * (§3.2); it keeps the manual mark meta when either part is a manual opening, as the 2f0 merge does.
  */
-export function mergeOpenings(a: number, b: number): boolean {
+export function mergeOpenings(a: number, b: number, edited?: CapturedOpening & { id?: string }, original?: CapturedOpening & { id?: string }): boolean {
   const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(a) || !Number.isInteger(b)) return false;
-  const result = mergeReviewOpenings(input, input.openings, a, b);
+  let openings = input.openings;
+  if (edited) {
+    // P3-2f6c: the editor's draft replaces opening `a` first, in this same update. Only an overlap with `b` (which the
+    // merge resolves) may block it. With `original` (the opening the editor opened on), only while it is still at `a`.
+    const { id: _id, ...opening } = edited;
+    const substituted = substituteEditedOpening(input, openings, a, b, opening, original);
+    if (!substituted) return false;
+    openings = substituted.openings;
+  }
+  const result = mergeReviewOpenings(input, openings, a, b);
   if (!result.ok) return false;
   const lower = meta?.openings[result.index], higher = meta?.openings[result.removed];
   const kept = { ...(!lower?.manual && higher?.manual ? higher : lower) };
