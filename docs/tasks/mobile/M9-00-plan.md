@@ -343,3 +343,27 @@ and `source`. Frames and crops stay in memory and are discarded.
   - Its thresholds and cooldown are set from the M9-1a phone-run data. Precision is about 0.36, so untuned prompts
     would fire too often.
 
+### Owner-approved additions (2026-11-01, relayed by roomplan)
+- **Built-in niches and cabinets (extends rule (b)).** A recessed shelf in an interior wall with two hinged doors
+  (the owner's kitchen) comes back as part of the wall, as a `storage` box, or as a wide door. Rule (b) also covers
+  recessed niches and cabinets in interior walls. Storage flush with the wall, or a 2-leaf door that leads into no
+  captured space, gets the suggestion "Gömme dolap / niş". The "Bu ne?" chip ((b) above) can offer
+  "Gömme dolap / Raf / Kapı". In review the user can hide the false door and mark the item as built-in. The opening
+  reclassification interface is still agreed with roomplan.
+- **"Ölç" tool during the scan (proposed for M9-1a+, next to tap-first (a)).** The user aims the crosshair at two
+  ends of an item or an opening. ARKit raycasts give the distance, and the value is written to the size of the
+  selected box or opening. Only numbers are stored (CON-12). Use cases: a folded curtain marked at its default
+  size, a designer or custom item, complex glazing. The opening side touches RoomDocument openings, so roomplan is
+  pinged before the spec.
+- **Custom or designer items with no catalogue match.** A "custom item" box sized by the user, or the fal SAM 3D /
+  TRELLIS fallback (M9-1c). This is already the pipeline direction.
+
+**Proposed order after the M9-1a phone run:**
+1. M9-1a+ (a) tap-first, with a live AR marker, a detector-hinted size and the "Ölç" tool for objects.
+2. M9-1a+ (b) "Bu ne?" prompt.
+3. Built-in rule (b) for wardrobes, niches and cabinets, together with roomplan.
+4. "Ölç" for openings, with roomplan.
+
+M9-1b (catalogue match) and M9-1c (generation) run as their own track after the CON-12 carve-out and KVKK review.
+Every step needs its own spec and the owner's go.
+
