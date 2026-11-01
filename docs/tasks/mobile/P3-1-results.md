@@ -319,6 +319,33 @@ read and deleted; no personal detail is recorded here.
 3. Glazed bays: give FIXED_GLAZING a parapet default (already in P3-2f7) and a hint that a glazed side usually sits
    above a panel.
 
+## 3g. Ground floor and salon with P3-2g/P3-2h (2026-11-01)
+**Ground floor ("yeşiltepe zemin", 5 rooms, 1 level).**
+- 4 CAPTURE door connections, all live. The door centres agree within 5–10 cm.
+- The storage door (0.80 m, high confidence) was kept and linked to the big room. It sits on the big room's outline,
+  so the interior-wall case did not arise.
+- The big room ↔ corridor 2 door was measured 0.87 m from the corridor and 1.37 m from the big room, where the glazed
+  side panels were included. This mismatch led to P3-2h.
+- The big room's glazed door was missing because the curtain was closed.
+
+**Salon + American kitchen ("Yeşiltepe salon", one room, "Evi tara").** Owner score **9.6 / 10**.
+- Size 973 × 572 cm. Tape: 980 cm balcony door → kitchen window, so −7 cm. Ceiling 270 cm against 275 cm, −5 cm.
+- Kitchen window 1.25 m (tape 1.30 m). The balcony door 1.19 m and window 1.45 m were found.
+- 36 objects, including `structure.stairs`, `structure.step` (the 30 cm kitchen platform) and `structure.bulkhead` (the
+  20 cm soffit).
+- P3-2g kept two RoomPlan walls as interior structures:
+  - S1, 2.73 m, with doors of 0.68 m and 0.72 m and a 1.00 m opening;
+  - S2, 1.03 m, with a 0.98 m opening.
+
+  The owner says both are passages to the stairs, not walls. The doors are the down-stair sliding door and the
+  sliding cover of a glass shelf.
+- The real interior wall, in front of the fridge with built-in shelves on both sides, was reported as
+  `kitchen.tall_cabinet`.
+- The side opening next to the WC toward the stairs should be closeable by a user-drawn wall.
+- This led to P3-2g-f (show, remove, add, convert an object).
+- The capture check flags (corners at 95.5° and 99°) are real geometry, according to the owner. The fridge
+  "crosses a wall" flag is a false positive: the fridge stands next to the wall.
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
