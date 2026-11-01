@@ -43,7 +43,7 @@ furniture; scanned openings must not be resized with the room.
 The room-type and door-link findings are fixed or explained.
 
 **Non-goals:**
-- drag handles on the plan (ClickUp z8tj1htfkb); only steppers here (§4.2); no slider (Q5);
+- drag handles on the plan (ClickUp z8tj1htfka); only steppers here (§4.2); no slider (Q5);
 - connection matching for doors added in review (P3-2f Q5, P3-3); only the text changes (§7);
 - a server `STORAGE` room type (Q1: no migration; later ClickUp task);
 - new geometry rules for scanned openings (§10).
