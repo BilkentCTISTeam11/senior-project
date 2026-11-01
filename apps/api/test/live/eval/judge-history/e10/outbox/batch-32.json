@@ -1,0 +1,14 @@
+{"batch":"batch-32","scores":[
+{"id":"j9f13466b","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa-koltuk-lamba-raf düzgün kurulu; monitör ve yazıcı kataloğ yok diye eksik, dürüstçe listeli."},
+{"id":"j221a66d3","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["WRONG_STYLE","BLOCKS_DOOR","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/koyu tavan, açık ton istendi; kanepe kapıyı kapatıyor, TV ünitesi ve sehpa yok."},
+{"id":"ja9c5fdbb","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE","CRAMPED"],"comment":"Her şey var ama toplam premium bandın çok altında; misafir sandalyeleri masa yanında sıkışık."},
+{"id":"j4c749598","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":1,"issues":["MISSING_ESSENTIAL"],"comment":"Hiçbir ürün yerleşmemiş, oda boş; nedenler çoğunlukla katalog dışı (INVALID_RELATION)."},
+{"id":"j230a5e30","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["UNLIT"],"comment":"Sade ve ferah, ama aydınlatma bütçe yüzünden yok; koltuk masaya değil doğuya bakıyor."},
+{"id":"je61d9dfc","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Çekirdek oturma var ama sandalyeler, avize, halı, lambader vb. görünmüyor; kanepe ve TV aynı yöne bakıyor."},
+{"id":"jda506098","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masa sığmadı, lamba yok; masasız koltuk anlamsız kalıyor, sadece raf ve koltuk var."},
+{"id":"j2ab39935","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Yatak, iki komodin, gardırop, şifonyer, perde eksiksiz; komodinler yatağı çevreliyor, şifonyer kapıya yakın."},
+{"id":"ja5b742d2","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa ve halı doğru ilişkide; halı grubun altında, odak noktası yok ama yaşanabilir."},
+{"id":"j8c5a1791","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenenlerin hepsi var, TV karşısında kanepe-halı-sehpa düzgün; lambader pek işlevsel değil."},
+{"id":"je62f347b","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Mutfak hattı, gardırop, kanepe yok; dar odada masa-TV-sandalye sıkışık, çalışma masasının koltuğu yok."},
+{"id":"jd0720944","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Ayna eksik; 1.1 m koridorda konsol geçişi ~70 cm'ye düşürüyor, istenen 80 cm sağlanmıyor."}
+]}

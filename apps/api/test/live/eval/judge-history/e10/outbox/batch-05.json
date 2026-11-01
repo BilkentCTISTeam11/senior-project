@@ -1,0 +1,15 @@
+{"batch":"batch-05","scores":[
+{"id":"j95da1e8c","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo/antrasit loş oda 'açık tonlar'a ters; dev kanepe kapıyı kapatıyor, lambaderler pencere önünde."},
+{"id":"jb7c556ea","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["UNLIT"],"comment":"Sade kanepe ve çalışma köşesi düzenli; istenen aydınlatma bütçe gerekçesiyle yerleşmemiş."},
+{"id":"j8c126ca9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayılmış; yatak, iki yanda komodin, gardırop, şifonyer, perde var; şifonyer kapıya yakın."},
+{"id":"jb3581588","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Küçük masaya 10 sandalye eğik açılarla sıkıştırılmış; masa 8 kişilik değil, sandalye/avize masadan pahalı."},
+{"id":"jd5f86a87","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Tüm parçalar var; koltuk masanın ucunda, sehpa kanepeden ayrı, oturma ve çalışma alanı ayrışmamış."},
+{"id":"j8c5f32e7","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayılmış; masa, koltuk, kitaplık, lamba bütçe içinde ve düzenli."},
+{"id":"jaf8aa1a1","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, tüm parçalar var, kanepe TV'ye bakıyor; kanepe pencere önünde."},
+{"id":"j7f23cb95","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Düzenli masa ızgarası görünüyor; çıktı kesik, sahne, DJ masası ve sandalye sayısı doğrulanamıyor."},
+{"id":"jd3e44efe","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Altı parça dürüstçe NO_MATCH ama banyoda sadece plafonyer var; kullanılamaz, bütçenin çok altında."},
+{"id":"j7a5c852c","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Altı parça dürüstçe NO_MATCH ama banyoda sadece plafonyer var; kullanılamaz, bütçenin çok altında."},
+{"id":"jfc1d357b","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Başlık yatağın yanına dönmüş, ikinci komodin yatak ayağında; ayna dürüstçe NO_MATCH. Sıcak, romantik."},
+{"id":"jba74bd70","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Düzenli masa ızgarası görünüyor; çıktı kesik, sahne, DJ masası ve sandalye sayısı doğrulanamıyor."},
+{"id":"j491e4e4e","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Kanepe yemek masasına bakıyor, TV'ye değil; halı grubun altında değil. Piyano görünmüyor."}
+]}
