@@ -212,6 +212,10 @@ coexist until then, and the editor shows both.
 - **A1.** Client structure ids are stored verbatim on update (`rooms.service.ts:284-289,705`). No reload is needed.
   The client generates fresh UUIDs. The API gains a 400 `STRUCTURE_ID_DUPLICATE` for duplicate ids (cheap, and it
   protects `structureFinishes` keys).
+  - Note (part C): the check runs on an update only when it sends `structures` (a stored room with legacy duplicates
+    can still be renamed or edited), and on capture create. A capture with duplicate capture-local structure ids
+    now returns 400 `STRUCTURE_ID_DUPLICATE` instead of dropping the openings that name them; mobile never sends
+    duplicates.
 - **A2.** Object visibility is a field on the room PATCH, not a separate endpoint:
   - `capturedObjectVisibility?: { id: string; visible: boolean }[]`, max 50; the ids must exist, else 400
     `CAPTURED_OBJECT_NOT_FOUND`;

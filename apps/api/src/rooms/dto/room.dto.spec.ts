@@ -1,7 +1,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { CaptureHomeRoomDto } from '../../homes/capture/dto/home-capture.dto';
-import { CaptureRoomDto } from './room.dto';
+import { CaptureRoomDto, UpdateRoomDto } from './room.dto';
 
 /** The global pipe of `main.ts`. */
 const pipe = new ValidationPipe({
@@ -58,5 +58,29 @@ describe('CaptureRoomDto.structureOpenings (P3-2g §5.1)', () => {
     const home = (value: unknown) => pipe.transform(value, { type: 'body', metatype: CaptureHomeRoomDto });
     const errors = await messages(() => home(body({ structureOpenings: null })));
     expect(errors.some((m) => m.includes('structureOpenings'))).toBe(true);
+  });
+});
+
+describe('UpdateRoomDto.capturedObjectVisibility (P3-2g-f §12 A2)', () => {
+  const update = (value: unknown) => pipe.transform(value, { type: 'body', metatype: UpdateRoomDto });
+  it('accepts up to 50 { id, visible } entries', async () => {
+    const dto = await update({ capturedObjectVisibility: [{ id: 'cab', visible: false }] });
+    expect(dto.capturedObjectVisibility).toEqual([{ id: 'cab', visible: false }]);
+    expect((await update({})).capturedObjectVisibility).toBeUndefined();
+    const fifty = Array.from({ length: 50 }, (_, i) => ({ id: `o${i}`, visible: true }));
+    expect((await update({ capturedObjectVisibility: fifty })).capturedObjectVisibility).toHaveLength(50);
+  });
+  it.each([
+    ['51 entries', Array.from({ length: 51 }, (_, i) => ({ id: `o${i}`, visible: true }))],
+    ['a missing visible', [{ id: 'cab' }]],
+    ['a non-boolean visible', [{ id: 'cab', visible: 'no' }]],
+    ['the string "false"', [{ id: 'cab', visible: 'false' }]],
+    ['an empty id', [{ id: '', visible: true }]],
+    ['an extra field', [{ id: 'cab', visible: true, deleted: true }]],
+    ['not an array', { id: 'cab', visible: true }],
+  ])('rejects %s with a 400', async (_label, capturedObjectVisibility) => {
+    const errors = await messages(() => update({ capturedObjectVisibility }));
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every((m) => m.includes('capturedObjectVisibility')), JSON.stringify(errors)).toBe(true);
   });
 });

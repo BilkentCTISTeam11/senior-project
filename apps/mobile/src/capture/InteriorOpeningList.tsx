@@ -144,3 +144,58 @@ export function InteriorWallList({
     {!!status && <Text testID="capture-interior-status" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{status}</Text>}
   </Card>;
 }
+
+/** One row of "Duvar olabilecek eşyalar": a captured object that may really be a wall. */
+export interface WallCandidateRow {
+  id: string;
+  name: string;
+  width: number;
+  depth: number;
+  height: number;
+  /** Hidden in the draft (already turned into a wall, or hidden before). */
+  hidden: boolean;
+}
+
+/**
+ * P3-2g-f part C (§6, §12 A2): "Duvar olabilecek eşyalar". A tapped row is selected (the plan highlights its object)
+ * and offers "İç duvar yap", or for a hidden object "Eşyayı geri getir" (which shows it again and keeps any wall).
+ * `reasons` are the texts of the last refused "İç duvar yap" for that row.
+ */
+export function WallCandidateList({ candidates, selectedId, disabled, browsable = false, reasons, onSelect, onConvert, onShow }: {
+  candidates: readonly WallCandidateRow[];
+  selectedId: string | null;
+  disabled: boolean;
+  browsable?: boolean;
+  reasons?: { id: string; texts: readonly string[] } | null;
+  onSelect: (id: string | null) => void;
+  onConvert: (id: string) => void;
+  onShow: (id: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  if (!candidates.length) return null;
+  const metres = (value: number) => formatLength(value, i18n.language);
+  return <Card testID="capture-wall-objects" style={{ gap: spacing[3] }}>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.wallObjects.title')}</Text>
+    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.wallObjects.help')}</Text>
+    {candidates.map((candidate) => {
+      const selected = selectedId === candidate.id;
+      const label = t('capture.openings.wallObjects.row', {
+        name: candidate.name, width: metres(candidate.width), depth: metres(candidate.depth), height: metres(candidate.height),
+      });
+      const spoken = candidate.hidden ? `${label} · ${t('capture.openings.wallObjects.hidden')}` : label;
+      return <View key={candidate.id} testID={`capture-wall-object-${candidate.id}`} style={{ gap: spacing[2] }}>
+        <Button testID={`capture-wall-object-row-${candidate.id}`} block variant="secondary" disabled={disabled && !browsable}
+          style={selected ? SELECTED_ROW : undefined} accessibilityState={{ selected }} accessibilityLabel={spoken}
+          onPress={() => onSelect(selected ? null : candidate.id)}>{label}</Button>
+        {candidate.hidden && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.wallObjects.hidden')}</Text>}
+        {selected && (candidate.hidden
+          ? <Button testID={`capture-wall-object-show-${candidate.id}`} block variant="secondary" disabled={disabled}
+            onPress={() => onShow(candidate.id)}>{t('capture.openings.wallObjects.show')}</Button>
+          : <Button testID={`capture-wall-object-convert-${candidate.id}`} block disabled={disabled}
+            onPress={() => onConvert(candidate.id)}>{t('capture.openings.wallObjects.convert')}</Button>)}
+        {reasons?.id === candidate.id && reasons.texts.map((text, i) => <Text key={`${i}-${text}`} testID={`capture-wall-object-reason-${i}`}
+          maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{text}</Text>)}
+      </View>;
+    })}
+  </Card>;
+}

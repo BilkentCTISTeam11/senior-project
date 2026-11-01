@@ -160,5 +160,20 @@
       "structureId": "6bc44260-8858-448a-b551-2016c3b1427a",
       "captureConfidence": "high"
     }
+  ],
+  "capturedObjects": [
+    {
+      "id": "0635f027-584b-4ed9-8ad5-21b22b2842dc",
+      "category": "kitchen.tall_cabinet",
+      "width": 0.7959682941436768,
+      "depth": 0.23433449864387512,
+      "height": 2.1494140625,
+      "position": {
+        "x": 1.8377041847300633,
+        "y": 0.35044220089912415,
+        "z": 2.573183484898011
+      },
+      "rotationY": 0.044166573525209474
+    }
   ]
 }

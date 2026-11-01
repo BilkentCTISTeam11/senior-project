@@ -222,6 +222,8 @@ export class RoomsService {
       throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
     }
     // create checks quota before geometry. A failure rolls back both room and consent.
+    // P3-2g-f §12 A1: capture-local structure ids must be unique too (which wall would an opening name?).
+    assertUniqueStructureIds(dto.structures);
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, dto.capturedObjects,
@@ -281,6 +283,9 @@ export class RoomsService {
     const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
+    // P3-2g-f §12 A1: ids are stored verbatim on update, so two sent structures may not share one (finishes key by
+    // it). Only what the client sends is checked: a stored room with legacy duplicates can still be renamed or edited.
+    if (dto.structures !== undefined) assertUniqueStructureIds(dto.structures);
     const structuresInput =
       dto.structures !== undefined
         ? dto.structures
@@ -303,7 +308,8 @@ export class RoomsService {
       polygon,
       ceilingHeight,
       openings,
-      current.capturedObjects,
+      // P3-2g-f §12 A2: object visibility rides on the same PATCH (one transaction, 409 guard, fingerprint, enqueue).
+      withCapturedObjectVisibility(current.capturedObjects, dto.capturedObjectVisibility),
       raisedAreasInput,
       ceilingAreasInput,
       ceilingFrameInput,
@@ -937,6 +943,8 @@ export function withoutOpeningKinds(document: RoomDocument): RoomDocument {
  * is mapped old → new. An unknown local id, or any local structure id that is used twice (which wall would it be?),
  * maps to a fresh id no structure has, so `validateStructureOpenings` answers `STRUCTURE_OPENING_HOST` instead of
  * attaching an opening to the wrong wall. Malformed structure values pass through for the schema errors.
+ * P3-2g-f: `createCaptureInTx` now refuses duplicate local ids first (400 STRUCTURE_ID_DUPLICATE), so the duplicate
+ * fallback here is unreachable from the API; it stays as a guard for direct callers.
  */
 export function captureStructureIds(
   structures: unknown,
@@ -971,4 +979,44 @@ function captureIds(value: unknown): unknown {
   return Array.isArray(value) ? value.map((item: unknown) =>
     item !== null && typeof item === 'object' && !Array.isArray(item)
       ? { ...item, id: randomUUID() } : item) : value;
+}
+
+/** P3-2g-f §12 A1: 400 `STRUCTURE_ID_DUPLICATE` when two structures share an id; malformed input is left to the schema. */
+export function assertUniqueStructureIds(structures: unknown): void {
+  if (!Array.isArray(structures)) return;
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const item of structures as unknown[]) {
+    const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    if (typeof id !== 'string') continue;
+    if (seen.has(id)) duplicates.add(id);
+    seen.add(id);
+  }
+  if (duplicates.size)
+    throw new BadRequestException({
+      code: 'STRUCTURE_ID_DUPLICATE',
+      message: 'Two columns or interior walls share an id.',
+      details: { ids: [...duplicates] },
+    });
+}
+
+/**
+ * P3-2g-f §12 A2: shows or hides captured objects by id (a later entry for the same id wins). An id the room does not
+ * have is a 400 `CAPTURED_OBJECT_NOT_FOUND`. Objects are never deleted here.
+ */
+export function withCapturedObjectVisibility(
+  objects: RoomDocument['capturedObjects'],
+  visibility: readonly { id: string; visible: boolean }[] | undefined,
+): RoomDocument['capturedObjects'] {
+  if (!visibility?.length) return objects;
+  const ids = new Set(objects.map((object) => object.id));
+  const missing = [...new Set(visibility.filter((entry) => !ids.has(entry.id)).map((entry) => entry.id))];
+  if (missing.length)
+    throw new BadRequestException({
+      code: 'CAPTURED_OBJECT_NOT_FOUND',
+      message: 'Captured object not found.',
+      details: { ids: missing },
+    });
+  const next = new Map(visibility.map((entry) => [entry.id, entry.visible]));
+  return objects.map((object) => (next.has(object.id) ? { ...object, visible: next.get(object.id)! } : object));
 }

@@ -57,11 +57,14 @@ export type RoomOpeningsBody = NonNullable<JsonBody<ApiPaths['/api/v1/rooms/{id}
 export function fetchReviewRoom(roomId: string): Promise<RoomDetail> {
   return unwrap<RoomDetail>(client.GET('/api/v1/rooms/{id}', { params: { path: { id: roomId } } }));
 }
-/** P3-2g-f §12 item 7: the interior walls and their openings, sent together (ids kept) whenever either changed. */
-export type RoomInteriorBody = Required<Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings'>>;
+/**
+ * P3-2g-f §12 item 7: the interior walls and their openings, sent together (ids kept) whenever either changed; §12 A2:
+ * `capturedObjectVisibility` (objects turned into walls, or shown again), only when a visibility changed.
+ */
+export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings' | 'capturedObjectVisibility'>;
 /**
  * Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after.
- * `interior` (P3-2g-f) replaces the structures and their openings too; omitted, the server keeps them.
+ * `interior` (P3-2g-f) replaces the structures and their openings, and sets object visibility; omitted, the server keeps them.
  */
 export async function saveRoomOpenings(
   homeId: string, roomId: string, openings: RoomOpeningsBody, baseUpdatedAt: string, interior?: RoomInteriorBody,

@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertOpeningKinds, captureStructureIds, RoomsService, withoutOpeningKinds } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -492,4 +492,70 @@ it('P3-2g-f: an interior kind chip that changes the swing (swinging door → SLI
   expect(data).toMatchObject({ captureStatus: 'PENDING' });
   expect(data.document.structureOpenings[0]).toMatchObject({ id: 'so', kind: 'SLIDING_DOOR', swing: 'NONE' });
   expect(queue.add).toHaveBeenCalledTimes(1);
+});
+
+describe('P3-2g-f part C: capturedObjectVisibility and structure ids', () => {
+  const cabinet = { id: 'cab', category: 'kitchen.tall_cabinet', width: 1.2, depth: 0.6, height: 2.2, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  const shelf = { ...cabinet, id: 'shelf', category: 'storage.shelf', position: { x: 3, y: 0, z: 2 }, visible: false };
+  const withObjects = () => tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, capturedObjects: [cabinet, shelf] }) });
+  const written = (call = 0) => tx.room.updateMany.mock.calls[call]?.[0].data;
+
+  it('hides and shows objects in the one update: same 409 guard, PENDING and one enqueue', async () => {
+    withObjects();
+    await service.update('owner', 'room', {
+      capturedObjectVisibility: [{ id: 'cab', visible: false }, { id: 'shelf', visible: true }], baseUpdatedAt: record.updatedAt.toISOString(),
+    });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.room.updateMany.mock.calls[0]?.[0].where).toMatchObject({ id: 'room', updatedAt: record.updatedAt });
+    const objects = written().document.capturedObjects;
+    expect(objects.map((o: { id: string; visible: boolean }) => [o.id, o.visible])).toEqual([['cab', false], ['shelf', true]]);
+    // Never deleted, nothing else changes.
+    expect(objects[0]).toMatchObject({ category: 'kitchen.tall_cabinet', width: 1.2 });
+    expect(written()).toMatchObject({ captureStatus: 'PENDING' });
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+  it('the same visibility as stored changes no fingerprint and queues nothing', async () => {
+    withObjects();
+    await service.update('owner', 'room', { capturedObjectVisibility: [{ id: 'cab', visible: true }] });
+    expect(written()).not.toHaveProperty('captureStatus');
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+  it('an unknown object id is a 400 CAPTURED_OBJECT_NOT_FOUND before any write', async () => {
+    withObjects();
+    await expect(service.update('owner', 'room', { capturedObjectVisibility: [{ id: 'cab', visible: false }, { id: 'ghost', visible: false }] }))
+      .rejects.toMatchObject({ status: 400, response: { code: 'CAPTURED_OBJECT_NOT_FOUND', details: { ids: ['ghost'] } } });
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+  });
+  it('a wall plus hiding its object is one PATCH: structures and visibility written together, enqueued once', async () => {
+    withObjects();
+    const wall = { id: 'new-wall', kind: 'WALL', shape: 'RECT', x: 1, z: 1, width: 1.2, depth: 0.5, rotationY: 0 };
+    await service.update('owner', 'room', { structures: [wall], structureOpenings: [], openings: [], capturedObjectVisibility: [{ id: 'cab', visible: false }] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+    expect(written().document.structures).toEqual([expect.objectContaining({ id: 'new-wall', width: 1.2, depth: 0.5 })]);
+    expect(written().document.capturedObjects[0]).toMatchObject({ id: 'cab', visible: false });
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+  it('duplicate structure ids are a 400 STRUCTURE_ID_DUPLICATE on update and on capture', async () => {
+    const wall = { ...hostWall, id: 'w', x: 2, z: 2, width: 2 };
+    await expect(service.update('owner', 'room', { structures: [wall, { ...wall, x: 1 }] }))
+      .rejects.toMatchObject({ status: 400, response: { code: 'STRUCTURE_ID_DUPLICATE', details: { ids: ['w'] } } });
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+    tx.userConsent.findMany.mockResolvedValue([]);
+    await expect(service.createCaptureInTx(tx as never, 'owner', {
+      name: 'scan', ceilingHeight: 3, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [], consent: true, consentVersion: 3,
+      structures: [{ ...hostWall, id: 'w-0' }, { ...hostWall, id: 'w-0', x: 1 }],
+    })).rejects.toMatchObject({ response: { code: 'STRUCTURE_ID_DUPLICATE' } });
+    expect(tx.room.create).not.toHaveBeenCalled();
+  });
+  it('a stored room with legacy duplicate structure ids can still be renamed and get an openings-only PATCH', async () => {
+    const wall = { ...hostWall, id: 'w', x: 2, z: 2, width: 2 };
+    const legacy = { ...document, structures: [wall, { ...wall, x: 1 }] };
+    tx.room.findFirst.mockResolvedValue({ ...record, document: legacy });
+    await service.update('owner', 'room', { name: 'renamed' });
+    await service.update('owner', 'room', { openings: [{ wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, offset: 0.2 }] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(2);
+    expect(written(1).document.structures.map((s: { id: string }) => s.id)).toEqual(['w', 'w']);
+    // Re-sending them is refused.
+    await expect(service.update('owner', 'room', { structures: legacy.structures })).rejects.toMatchObject({ response: { code: 'STRUCTURE_ID_DUPLICATE' } });
+  });
 });

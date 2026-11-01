@@ -106,7 +106,7 @@ describe('P3-2g-f part B: "İç duvar ekle" in the openings sheet', () => {
     const [, , openings, , interior] = jest.mocked(saveRoomOpenings).mock.calls[0]!;
     expect(interior!.structureOpenings).toEqual([]);
     expect(interior!.structures).toHaveLength(1);
-    const wall = interior!.structures[0]!;
+    const wall = interior!.structures![0]!;
     expect(wall.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(wall).toMatchObject({ kind: 'WALL', shape: 'RECT', depth: 0.1 });
     const document = RoomDocumentSchema.parse({ ...detail.document, openings, ...interior });

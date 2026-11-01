@@ -4848,6 +4848,11 @@ export interface components {
             visible: boolean;
             width: number;
         };
+        CapturedObjectVisibilityDto: {
+            /** @description id of a captured object of the room */
+            id: string;
+            visible: boolean;
+        };
         CatalogCreditsResponse: {
             /** @description Licence summary over the whole public catalogue. */
             groups: components["schemas"]["CreditGroupResponse"][];
@@ -6820,6 +6825,8 @@ export interface components {
         UpdateRoomDto: {
             /** Format: date-time */
             baseUpdatedAt?: string;
+            /** @description P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND. */
+            capturedObjectVisibility?: components["schemas"]["CapturedObjectVisibilityDto"][];
             /** @description Replaces the dropped ceiling rectangle (empty array removes it) */
             ceilingAreas?: {
                 depth: number;

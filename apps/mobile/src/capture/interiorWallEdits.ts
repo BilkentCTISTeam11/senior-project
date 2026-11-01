@@ -3,7 +3,7 @@ import {
   structureCorners, validateStructureOpenings, validateStructures, wallsOf, type StructureIssue, type StructureOpeningIssue, type WallSegment,
 } from '@keyif/scene-engine';
 import {
-  effectiveOpeningKind, kindAllowed, type OpeningCaptureConfidence, type OpeningKind, type RoomStructure, type StructureOpening, type Vec2,
+  effectiveOpeningKind, kindAllowed, type CapturedObject, type OpeningCaptureConfidence, type OpeningKind, type RoomStructure, type StructureOpening, type Vec2,
 } from '@keyif/scene-schema';
 import { foldingPositionOf, kindType, type CapturedOpening, type FoldingPosition } from './openingEdits';
 import { structureOf, trimOf } from './interiorWalls';
@@ -374,4 +374,82 @@ export function newInteriorWallReasons(
   }
   const order: NewWallReason[] = ['COUNT', 'LENGTH', 'OUTSIDE', 'CROSSING', 'ON_WALL', 'COLUMN', 'BLOCKS_OPENING', 'DOOR_SWING', 'SIZE', 'JUNCTION', 'OPENING'];
   return order.filter((reason) => reasons.has(reason));
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * P3-2g-f part C (f4): turn a captured object that is really a wall into an interior wall (§6 with §12 item 1).
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/** §6 / §12 "Also": categories that are often built into a wall (verified in the capture registry). */
+export const WALL_CANDIDATE_CATEGORIES: readonly string[] = [
+  'kitchen.tall_cabinet', 'storage.cabinet', 'storage.wardrobe', 'storage.shelf', 'storage.bookcase', 'storage.built_in_wardrobe', 'storage.wall_unit',
+];
+type ObjectFootprint = Pick<CapturedObject, 'category' | 'width' | 'depth' | 'height' | 'position' | 'rotationY'>;
+
+/**
+ * §6: a candidate category at least 1.5 m tall (base cabinets, islands and TV units stay out), or any footprint ≥ 0.6 m
+ * long, ≤ 0.8 m deep and ≥ 1.8 m tall.
+ */
+export function isWallCandidate(object: ObjectFootprint): boolean {
+  if (WALL_CANDIDATE_CATEGORIES.includes(object.category) && object.height >= 1.5 - 1e-9) return true;
+  return Math.max(object.width, object.depth) >= 0.6 - 1e-9 && Math.min(object.width, object.depth) <= 0.8 + 1e-9 && object.height >= 1.8 - 1e-9;
+}
+
+const WALL_DEPTH = { min: 0.1, max: 0.5 } as const;
+const MAX_OBJECT_SHIFT = 0.05;
+const SHIFT_STEP = 0.01;
+/** Issues a 5 cm shift may cure (§12 item 1). */
+const SHIFTABLE: readonly NewWallReason[] = ['OUTSIDE', 'BLOCKS_OPENING', 'DOOR_SWING'];
+
+/**
+ * §12 item 1: the WALL on an object's footprint, before the shift: centre at the object's centre, the longer side as
+ * the length (local X; a deeper-than-wide object turns by +π/2), the shorter one clamped to [0.10, 0.50] m, the yaw
+ * snapped parallel or square to a room wall within 3°.
+ */
+export function wallOnObject(polygon: readonly Vec2[], object: ObjectFootprint, id: string): RoomStructure {
+  const turned = object.depth > object.width;
+  const width = turned ? object.depth : object.width;
+  const depth = clamp(turned ? object.width : object.depth, WALL_DEPTH.min, WALL_DEPTH.max);
+  let rotationY = object.rotationY + (turned ? Math.PI / 2 : 0);
+  // Local X in world is (cos r, −sin r); its angle is −r.
+  const angle = -rotationY;
+  let best: number | null = null;
+  for (const wall of wallsOf(ensureCounterClockwise(polygon))) {
+    if (!(wall.length > EPS)) continue;
+    const relative = angle - Math.atan2(wall.dir[1], wall.dir[0]);
+    const delta = relative - Math.round(relative / (Math.PI / 2)) * (Math.PI / 2);
+    if (Math.abs(delta) <= DIRECTION_SNAP + EPS && (best === null || Math.abs(delta) < Math.abs(best))) best = delta;
+  }
+  if (best !== null) rotationY += best;
+  return { id, kind: 'WALL', shape: 'RECT', x: object.position.x, z: object.position.z, width, depth, rotationY };
+}
+
+export type ObjectWallResult = { ok: true; structure: RoomStructure; shifted: number } | { ok: false; reasons: NewWallReason[] };
+
+/**
+ * §6 / §12 item 1: the wall for "İç duvar yap". When it pokes outside the room, covers an outer opening or blocks a
+ * door swing, it is moved by up to 5 cm (1 cm steps, along and across itself, the smallest move first); when that is
+ * not enough it is refused with the reasons. Then the part B checks (`newInteriorWallReasons`) decide.
+ */
+export function wallFromObject(
+  room: { floorPolygon: Vec2[]; ceilingHeight: number }, openings: readonly OuterOpening[],
+  structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[], object: ObjectFootprint, id: string,
+): ObjectWallResult {
+  const base = wallOnObject(room.floorPolygon, object, id);
+  const reasonsOf = (wall: RoomStructure) => newInteriorWallReasons(room, openings, structures, structureOpenings, wall);
+  const first = reasonsOf(base);
+  if (!first.some((reason) => SHIFTABLE.includes(reason))) return first.length ? { ok: false, reasons: first } : { ok: true, structure: base, shifted: 0 };
+  const axis = interiorWallAxis(base);
+  const directions: Vec2[] = [axis.normal, [-axis.normal[0], -axis.normal[1]], axis.dir, [-axis.dir[0], -axis.dir[1]]];
+  const diagonal = Math.SQRT1_2;
+  directions.push(...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]): Vec2 => [
+    (axis.normal[0] * a! + axis.dir[0] * b!) * diagonal, (axis.normal[1] * a! + axis.dir[1] * b!) * diagonal]));
+  for (let step = 1; step * SHIFT_STEP <= MAX_OBJECT_SHIFT + EPS; step++) {
+    for (const direction of directions) {
+      const by = step * SHIFT_STEP;
+      const moved = { ...base, x: base.x + direction[0] * by, z: base.z + direction[1] * by };
+      if (!reasonsOf(moved).length) return { ok: true, structure: moved, shifted: by };
+    }
+  }
+  return { ok: false, reasons: first };
 }

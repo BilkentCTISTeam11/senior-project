@@ -1251,6 +1251,19 @@
       "interiorWallRemovedWithOpenings_other": "İç duvar {{n}} ve {{count}} açıklığı kaldırıldı",
       "interiorOpeningRemoved": "İç duvar {{n}} üzerindeki açıklık kaldırıldı",
       "interiorWallsNote": "Geçiş olan bir iç duvarı kaldırabilir, açıklıklarının türünü seçebilirsin. Yeni açıklıkları editörde ekle.",
+      "wallObjects": {
+        "title": "Duvar olabilecek eşyalar",
+        "help": "Duvarın içine gömülü dolap ya da raf, taramada eşya olarak çıkabilir. Gerçekte duvarsa iç duvara çevir; eşya gizlenir, silinmez.",
+        "row": "{{name}} · {{width}} × {{depth}} m, {{height}} m yüksek",
+        "hidden": "Gizli",
+        "convert": "İç duvar yap",
+        "show": "Eşyayı geri getir",
+        "converted": "{{name}} iç duvar {{n}} yapıldı ve gizlendi. Kaydetmeyi unutma.",
+        "convertedShifted": "{{name}} iç duvar {{n}} yapıldı ve gizlendi; duvar {{cm}} cm kaydırıldı. Kaydetmeyi unutma.",
+        "unconverted": "İç duvar {{n}} kaldırıldı; {{name}} yeniden gösteriliyor.",
+        "shown": "{{name}} yeniden gösteriliyor. Ondan yapılan duvar kalır.",
+        "unnamed": "Eşya"
+      },
       "addWall": {
         "title": "İç duvar ekle",
         "help": "Duvarın iki ucuna dokun",

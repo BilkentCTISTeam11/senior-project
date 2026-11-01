@@ -252,6 +252,13 @@ export class CreateFromTemplateDto {
   @IsOptional() @IsEnum(CapabilityClass) originClass?: CapabilityClass;
 }
 
+/** P3-2g-f §12 A2: show or hide one captured object (never deleted). */
+export class CapturedObjectVisibilityDto {
+  @ApiProperty({ description: 'id of a captured object of the room' }) @IsString() @Length(1, 100) id!: string;
+  // The raw value: implicit conversion would turn the string "false" into true.
+  @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;
+}
+
 export class UpdateRoomDto {
   @ApiPropertyOptional({ format: 'date-time' }) @IsOptional() @IsISO8601() baseUpdatedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
@@ -340,6 +347,18 @@ export class UpdateRoomDto {
   @ValidateNested({ each: true })
   @Type(() => StructureOpeningInputDto)
   structureOpenings?: StructureOpeningInputDto[];
+  @ApiPropertyOptional({
+    type: [CapturedObjectVisibilityDto],
+    description:
+      'P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); ' +
+      'omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => CapturedObjectVisibilityDto)
+  capturedObjectVisibility?: CapturedObjectVisibilityDto[];
 }
 
 

@@ -1489,6 +1489,22 @@
         ],
         "type": "object"
       },
+      "CapturedObjectVisibilityDto": {
+        "properties": {
+          "id": {
+            "description": "id of a captured object of the room",
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "visible"
+        ],
+        "type": "object"
+      },
       "CatalogCreditsResponse": {
         "properties": {
           "groups": {
@@ -8712,6 +8728,13 @@
           "baseUpdatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "capturedObjectVisibility": {
+            "description": "P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND.",
+            "items": {
+              "$ref": "#/components/schemas/CapturedObjectVisibilityDto"
+            },
+            "type": "array"
           },
           "ceilingAreas": {
             "description": "Replaces the dropped ceiling rectangle (empty array removes it)",

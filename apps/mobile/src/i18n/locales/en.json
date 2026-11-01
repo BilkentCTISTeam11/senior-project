@@ -1254,6 +1254,19 @@
       "interiorWallRemovedWithOpenings_other": "Interior wall {{n}} and its {{count}} openings removed",
       "interiorOpeningRemoved": "Opening removed from interior wall {{n}}",
       "interiorWallsNote": "You can remove an interior wall that is really a passage and choose the kinds of its openings. Add new openings in the editor.",
+      "wallObjects": {
+        "title": "Objects that may be walls",
+        "help": "A cabinet or shelf built into a wall can show up as an object in the scan. If it is really a wall, turn it into an interior wall; the object is hidden, not deleted.",
+        "row": "{{name}} · {{width}} × {{depth}} m, {{height}} m tall",
+        "hidden": "Hidden",
+        "convert": "Make it an interior wall",
+        "show": "Show the object again",
+        "converted": "{{name}} became interior wall {{n}} and is hidden. Remember to save.",
+        "convertedShifted": "{{name}} became interior wall {{n}} and is hidden; the wall moved {{cm}} cm. Remember to save.",
+        "unconverted": "Interior wall {{n}} removed; {{name}} is shown again.",
+        "shown": "{{name}} is shown again. The wall made from it stays.",
+        "unnamed": "Object"
+      },
       "addWall": {
         "title": "Add interior wall",
         "help": "Tap both ends of the wall",

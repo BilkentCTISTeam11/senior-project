@@ -195,11 +195,11 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
     await save(screen);
     const interior = jest.mocked(saveRoomOpenings).mock.calls[0]![4]!;
     expect(interior.structures).toEqual(fixture.structures.map((s) => ({ ...s })));
-    expect(interior.structureOpenings.map((o) => o.id)).toEqual([first.id, fixture.structureOpenings[2]!.id, fourth.id]);
-    expect(interior.structureOpenings[0]).toEqual({
+    expect(interior.structureOpenings!.map((o) => o.id)).toEqual([first.id, fixture.structureOpenings[2]!.id, fourth.id]);
+    expect(interior.structureOpenings![0]).toEqual({
       id: first.id, structureId: S1.id, type: 'DOOR', kind: 'SLIDING_DOOR', width: first.width, height: first.height, sillHeight: 0, offset: first.offset, swing: 'NONE',
     });
-    expect(interior.structureOpenings.every((o) => !('captureConfidence' in o))).toBe(true);
+    expect(interior.structureOpenings!.every((o) => !('captureConfidence' in o))).toBe(true);
   });
   it('an outer-only edit sends no structures (the body stays as before)', async () => {
     const screen = await open();
@@ -227,7 +227,7 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
     await fireEvent.press(screen.getByTestId('capture-interior-opening-remove'));
     expect(screen.queryByTestId('capture-interior-opening-issue-overlap-STRUCTURE_OPENING_OVERLAP')).toBeNull();
     await save(screen);
-    expect(jest.mocked(saveRoomOpenings).mock.calls[0]![4]!.structureOpenings.map((o) => o.id)).toEqual(fixture.structureOpenings.map((o) => o.id));
+    expect(jest.mocked(saveRoomOpenings).mock.calls[0]![4]!.structureOpenings!.map((o) => o.id)).toEqual(fixture.structureOpenings.map((o) => o.id));
   });
   it('a 400 STRUCTURE_OPENING_INVALID shows its text (TR, EN)', async () => {
     const screen = await open();
@@ -273,8 +273,8 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
     await fireEvent.press(screen.getByTestId('capture-interior-opening-kind-PASSAGE'));
     await save(screen);
     const interior = jest.mocked(saveRoomOpenings).mock.calls[1]![4]!;
-    expect(interior.structures.map((s) => s.id)).toEqual([S1.id, S2.id]);
-    expect(interior.structureOpenings.map((o) => o.id)).toEqual(fixture.structureOpenings.map((o) => o.id));
+    expect(interior.structures!.map((s) => s.id)).toEqual([S1.id, S2.id]);
+    expect(interior.structureOpenings!.map((o) => o.id)).toEqual(fixture.structureOpenings.map((o) => o.id));
   });
   it('a remove or a kind edit makes the sheet dirty: closing asks to discard', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
