@@ -682,6 +682,8 @@ Pass (hard suite, paired over requests with all three arms; revised by decision 
 - **E10 CRAMPED not worse than E9 (R2-3, pre-registered):** E10's count ≤ the E9 arm's count + 3 **and** an exact paired
   McNemar test over requests (CRAMPED tag present or absent in each arm) does not show E10 worse at p < 0.1. The "≤ 8 / halved"
   target is dropped; CRAMPED is otherwise report-only;
+  the McNemar test is **one-sided** (pre-registered 2026-11-01, J0 review F2): E10 is worse when `pAWorse` < 0.1 in the
+  `E10-E9` pairing (exact binomial over discordant pairs);
 - BLOCKS_DOOR not higher than E8;
 - E10 vs E9 placement Δ ≥ 0.
 
