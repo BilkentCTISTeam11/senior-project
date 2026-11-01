@@ -4,8 +4,12 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { processColor } from 'react-native';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { formatLength, roomDocument, rectangle, wallHitAtPoint } from '../rooms/configurator';
-import { animationLog, lastGesture, resetAnimationLog, resetGestures, resetSharedValues, setReducedMotion, sharedValues } from '../test-utils/gestureMocks';
-import { wallFocusCamera } from '../rooms/canvasTransform';
+import {
+  animatedPropsOf, animationLog, fakeStateManager, resetAnimatedProps, flushScheduledOnRN, lastGesture, lastGestureWith, resetAnimationLog, resetGestures, resetSharedValues,
+  setDeferScheduleOnRN, setReducedMotion, sharedValues,
+} from '../test-utils/gestureMocks';
+import * as canvasTransform from '../rooms/canvasTransform';
+import { canvasMatrix, labelMatrix, wallFocusCamera, wallLabelLayout } from '../rooms/canvasTransform';
 import { colors } from '../theme';
 import { captureCheckHighlight } from '../rooms/captureCheckText';
 import i18n from '../i18n';
@@ -217,11 +221,11 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
   test('zoomable enables pinch and pan; without it they stay off (freeform on)', async () => {
     await render(<FloorPlanCanvas document={document} zoomable />);
     expect(lastGesture('Pinch')!.enabled).toEqual([true]);
-    expect(lastGesture('Pan')!.enabled).toEqual([true]);
+    expect(lastGestureWith('Pan', 'minPointers')!.enabled).toEqual([true]);
     resetGestures();
     await render(<FloorPlanCanvas document={document} />);
     expect(lastGesture('Pinch')!.enabled).toEqual([false]);
-    expect(lastGesture('Pan')!.enabled).toEqual([false]);
+    expect(lastGestureWith('Pan', 'minPointers')!.enabled).toEqual([false]);
   });
   test('the reset overlay appears after a camera change and resets it; the freeform button is unchanged', async () => {
     const screen = await render(<FloorPlanCanvas document={document} zoomable />);
@@ -384,4 +388,378 @@ test('P3-2g §6.3: structure openings are drawn after the structure footprints, 
   // Opt-in: without the prop nothing is drawn.
   await screen.rerender(<FloorPlanCanvas document={document} structures={[host]} />);
   expect(screen.queryAllByTestId(/^structure-opening-/)).toHaveLength(0);
+});
+
+describe('P3-2f8a: the selected wall keeps its openings readable', () => {
+  const paint = (color: string) => ({ type: 0, payload: (processColor(color) as number) >>> 0 });
+  type Screen = Awaited<ReturnType<typeof render>>;
+  /** The wall bodies: the lines without a testID in a plan without openings. */
+  const wallLines = (screen: Screen) => shapes(screen).filter((shape) => shape.type === 'RNSVGLine' && !shape.testID);
+  const plain = roomDocument(rectangle(4, 3), 2.7, []);
+
+  test('the halo comes before every wall body; the selected body is dark ink 8 over a copper[100] halo 14', async () => {
+    const screen = await render(<FloorPlanCanvas document={plain} wallNumbers selectedWall={1} />);
+    const order = shapes(screen);
+    const halo = order.findIndex((shape) => shape.testID === 'plan-selected-wall-halo');
+    const firstWall = order.findIndex((shape) => shape.type === 'RNSVGLine' && !shape.testID);
+    expect(halo).toBeGreaterThanOrEqual(0);
+    expect(halo).toBeLessThan(firstWall);
+    expect(screen.getAllByTestId('plan-selected-wall-halo')).toHaveLength(1);
+    const haloProps = screen.getByTestId('plan-selected-wall-halo').props;
+    expect(haloProps.stroke).toEqual(paint(colors.copper[100]));
+    expect(haloProps.strokeWidth).toBe(14);
+    expect(haloProps.strokeLinecap).toBe(1);
+    // On wall 2's line.
+    const wall = wallLines(screen)[1]!;
+    expect([haloProps.x1, haloProps.y1, haloProps.x2, haloProps.y2]).toEqual([wall.x1, wall.y1, wall.x2, wall.y2]);
+    expect(wallLines(screen).map((line) => [line.stroke, line.strokeWidth])).toEqual([
+      [paint(colors.ink[950]), 5], [paint(colors.ink[950]), 8], [paint(colors.ink[950]), 5], [paint(colors.ink[950]), 5],
+    ]);
+  });
+  test('a danger selected wall stays red with no halo; no halo without wallNumbers', async () => {
+    const screen = await render(<FloorPlanCanvas document={plain} wallNumbers selectedWall={1} invalidEdges={[1]} />);
+    expect(screen.queryByTestId('plan-selected-wall-halo')).toBeNull();
+    expect(wallLines(screen)[1]!.stroke).toEqual(paint(colors.danger));
+    await screen.rerender(<FloorPlanCanvas document={plain} selectedWall={1} />);
+    expect(screen.queryByTestId('plan-selected-wall-halo')).toBeNull();
+    // Without wallNumbers the selected wall stays copper 5 (the callers of P3-2f6a's snapshots).
+    expect([wallLines(screen)[1]!.stroke, wallLines(screen)[1]!.strokeWidth]).toEqual([paint(colors.copper[600]), 5]);
+  });
+  test('the highlighted window, door and passage keep their type, 2 wider in copper[600]; the others stay 5/2/2', async () => {
+    const document = roomDocument(rectangle(6, 3), 2.7, [
+      { id: 'window', type: 'WINDOW', wallIndex: 0, width: 1, height: 1.2, offset: 0.2, sillHeight: 0.9, swing: 'NONE' },
+      { id: 'door', type: 'DOOR', wallIndex: 0, width: 0.9, height: 2, offset: 2, sillHeight: 0, swing: 'INWARD_LEFT' },
+      { id: 'passage', type: 'OPENING', wallIndex: 0, width: 1, height: 2, offset: 4, sillHeight: 0, swing: 'NONE' },
+    ]);
+    const stroke = (screen: Screen, id: string) => {
+      const props = screen.getByTestId(`opening-stroke-${id}`).props;
+      return [props.stroke, props.strokeWidth, props.strokeDasharray];
+    };
+    const screen = await render(<FloorPlanCanvas document={document} wallNumbers selectedWall={0} />);
+    expect(['window', 'door', 'passage'].map((id) => stroke(screen, id))).toEqual([
+      [paint(colors.copper[500]), 5, undefined], [paint(colors.copper[500]), 2, undefined], [paint(colors.copper[500]), 2, ['6', '4']],
+    ]);
+    const widths: Record<string, number> = { window: 7, door: 4, passage: 4 };
+    for (const id of ['window', 'door', 'passage']) {
+      await screen.rerender(<FloorPlanCanvas document={document} wallNumbers selectedWall={0} highlightOpeningId={id} />);
+      expect(stroke(screen, id)).toEqual([paint(colors.copper[600]), widths[id], id === 'passage' ? ['6', '4'] : undefined]);
+    }
+  });
+  test('zoomable at a committed zoom of 2: halo 7, body 4', async () => {
+    resetGestures();
+    const screen = await render(<FloorPlanCanvas document={plain} wallNumbers selectedWall={0} zoomable />);
+    const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
+    await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale: 2 }); pinch.onEnd!(); });
+    expect(screen.getByTestId('plan-selected-wall-halo').props.strokeWidth).toBe(7);
+    expect(wallLines(screen)[0]!.strokeWidth).toBe(4);
+  });
+});
+
+describe('P3-2f8b: labels and screen-sized drawings at any zoom and width', () => {
+  type Screen = Awaited<ReturnType<typeof render>>;
+  const W = 600, H = 480;
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const layout = (screen: Screen, width: number) =>
+    fireEvent(screen.getByTestId('quick-preview'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height: width * 0.8 } } });
+  const pinchTo = async (scale: number) => {
+    const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
+    await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale }); pinch.onEnd!(); });
+  };
+  const fontSizeOf = (screen: Screen, id: string) => (screen.getByTestId(id).props.font as { fontSize: number }).fontSize;
+  beforeEach(() => { resetGestures(); resetSharedValues(); resetAnimatedProps(); });
+
+  test('the label font size is a plain prop, 14 pt in SVG units, and follows a new layout width', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} zoomable />);
+    expect(fontSizeOf(screen, 'wall-label-0')).toBeCloseTo(14 * W / 360, 9);
+    await layout(screen, 262);
+    expect(fontSizeOf(screen, 'wall-label-0')).toBeCloseTo(14 * W / 262, 9);
+    // The font size is not animated: the label group carries only the matrix.
+    expect(Object.keys(animatedPropsOf('wall-label-group-0')!)).toEqual(['matrix']);
+  });
+  test('after a pinch to 4 the label group is scaled by 1/4 about the label anchor; after reset by 1', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} zoomable />);
+    const expected = (zoom: number) => {
+      const corners = [0, 1, 2, 3].map((i) => { const c = screen.getByTestId(`plan-corner-${i}`).props; return [c.cx, c.cy] as Vec2; });
+      const viewport = { width: 360, height: 288, viewBoxWidth: W, viewBoxHeight: H };
+      const matrix = canvasMatrix({ scale: zoom, offset: [0, 0] }, viewport);
+      const bounds = { left: -matrix[4] / zoom, top: -matrix[5] / zoom, right: (W - matrix[4]) / zoom, bottom: (H - matrix[5]) / zoom };
+      const scale = (corners[1]![0] - corners[0]![0]) / 4;
+      const text = i18n.t('configurator.metres', { value: formatLength(4, i18n.language) });
+      return labelMatrix(wallLabelLayout(corners[0]!, corners[1]!, wallsOf(rectangle(4, 3))[0]!.inwardNormal, corners, text.length, scale, W / 360, zoom, bounds), zoom);
+    };
+    expect(animatedPropsOf<{ matrix: number[] }>('wall-label-group-0')!.matrix).toEqual(expected(1));
+    await pinchTo(4);
+    // The mock runs animated props on render only, and the memoised label re-renders on new geometry.
+    await screen.rerender(<FloorPlanCanvas document={{ ...document, floorPolygon: [...document.floorPolygon] }} zoomable />);
+    const zoomed = animatedPropsOf<{ matrix: number[] }>('wall-label-group-0')!.matrix;
+    expect(zoomed.slice(0, 4)).toEqual([0.25, 0, 0, 0.25]);
+    expect(zoomed).toEqual(expected(4));
+    await fireEvent.press(screen.getByTestId('plan-reset-view'));
+    await screen.rerender(<FloorPlanCanvas document={{ ...document, floorPolygon: [...document.floorPolygon] }} zoomable />);
+    const reset = animatedPropsOf<{ matrix: number[] }>('wall-label-group-0')!.matrix;
+    expect(reset.slice(0, 4)).toEqual([1, 0, 0, 1]);
+    expect(reset).toEqual(expected(1));
+  });
+  test('re-rendering with the same document and width does not re-render the length labels (memo)', async () => {
+    const layoutSpy = jest.spyOn(canvasTransform, 'wallLabelLayout');
+    try {
+      const screen = await render(<FloorPlanCanvas document={document} zoomable wallNumbers selectedWall={0} />);
+      const calls = layoutSpy.mock.calls.length;
+      expect(calls).toBeGreaterThanOrEqual(4);
+      await screen.rerender(<FloorPlanCanvas document={document} zoomable wallNumbers selectedWall={1} />);
+      expect(layoutSpy.mock.calls.length).toBe(calls);
+      await layout(screen, 300);
+      expect(layoutSpy.mock.calls.length).toBeGreaterThan(calls);
+    } finally {
+      layoutSpy.mockRestore();
+    }
+  });
+  test('after a pinch to 2: raised, object, structure, ceiling and interior-opening strokes, dashes and the raised label are halved', async () => {
+    const box = { id: 'hidden', category: 'storage', rawCategory: 'storage', width: 1, depth: 0.6, height: 1,
+      position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: false, userCorrected: false };
+    const structure = { id: 's-0', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 };
+    const passage = { id: 'so-0', structureId: 's-0', type: 'OPENING' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE' as const };
+    const props = {
+      document: roomDocument(rectangle(4, 3), 2.7, [{ id: 'p', type: 'OPENING', wallIndex: 0, width: 1, height: 2, offset: 1, sillHeight: 0, swing: 'NONE' }]),
+      objects: [box], highlightObjectId: 'hidden', structures: [structure], highlightStructureId: 's-0', structureOpenings: [passage],
+      ceilingAreas: [{ id: 'c-0', x: 1, z: 1, width: 1, depth: 1, elevation: 0.3 }],
+      raisedAreas: [{ id: 'r-0', x: 2.5, z: 2, width: 1, depth: 0.8, elevation: 0.4 }],
+    };
+    const ids = ['raised-footprint-r-0', 'captured-footprint-hidden', 'structure-footprint-s-0', 'ceiling-footprint-c-0', 'structure-opening-so-0', 'opening-stroke-p'];
+    const read = (screen: Screen) => ({
+      strokes: ids.map((id) => screen.getByTestId(id).props.strokeWidth as number),
+      dashes: ids.map((id) => (screen.getByTestId(id).props.strokeDasharray as string[] | undefined)?.map(Number)),
+      label: fontSizeOf(screen, 'raised-label-r-0'),
+    });
+    const screen = await render(<FloorPlanCanvas {...props} zoomable />);
+    const atOne = read(screen);
+    expect(atOne.dashes.filter(Boolean)).toEqual([[6, 4], [6, 4], [6, 4], [6, 4]]);
+    await pinchTo(2);
+    const atTwo = read(screen);
+    atTwo.strokes.forEach((stroke, i) => expect(stroke).toBeCloseTo(atOne.strokes[i]! / 2, 9));
+    expect(atTwo.dashes).toEqual(atOne.dashes.map((dash) => dash?.map((value) => value / 2)));
+    expect(atTwo.label).toBeCloseTo(atOne.label / 2, 9);
+  });
+});
+
+describe('P3-2f8c: span handles on the zoomable plan', () => {
+  type Screen = Awaited<ReturnType<typeof render>>;
+  type Touch = { id: number; x: number; y: number };
+  type Handlers = Record<string, (...args: unknown[]) => void>;
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const handlePan = () => lastGestureWith('Pan', 'manualActivation')!;
+  const on = () => handlePan().handlers as unknown as Handlers;
+  const touches = (all: Touch[], changed: Touch[] = all.slice(-1)) => ({ numberOfTouches: all.length, allTouches: all, changedTouches: changed });
+  /** Wall 1 (0,0)–(4,0) at zoom 1 on the 360 pt placeholder canvas: screen points of `along` metres, `inward` pt into the room. */
+  const geometry = (screen: Screen) => {
+    const c0 = screen.getByTestId('plan-corner-0').props, c1 = screen.getByTestId('plan-corner-1').props;
+    const scale = (c1.cx - c0.cx) / 4;
+    const pointsPerMetre = scale * 360 / 600;
+    return { pointsPerMetre, at: (along: number, inward = 0): Touch => ({ id: 1, x: (c0.cx + along * scale) * 0.6, y: c0.cy * 0.6 + inward }) };
+  };
+  const renderHandles = async (props: Partial<Parameters<typeof FloorPlanCanvas>[0]> = {}) => {
+    const onDrag = jest.fn();
+    const screen = await render(<FloorPlanCanvas document={document} zoomable spanHandles={{ wallIndex: 0, offset: 1, width: 1, onDrag }} {...props} />);
+    return { screen, onDrag, ...geometry(screen) };
+  };
+  /** Touch down at `from`, move it to `to` (activating past 6 pt) and run onStart. */
+  const startDrag = async (from: Touch, to: Touch) => {
+    const manager = fakeStateManager();
+    await act(() => {
+      on().onTouchesDown!(touches([from]), manager);
+      on().onTouchesMove!(touches([to]), manager);
+      on().onStart!();
+    });
+    return manager;
+  };
+  const moveTo = (touch: Touch, manager = fakeStateManager()) => act(() => { on().onTouchesMove!(touches([touch]), manager); on().onUpdate!({}); });
+  beforeEach(() => { resetGestures(); resetSharedValues(); });
+  afterEach(() => { setDeferScheduleOnRN(false); });
+
+  test('both bars render across the wall at offset and offset + width', async () => {
+    const { screen, at } = await renderHandles();
+    for (const [id, along] of [['plan-span-handle-start', 1], ['plan-span-handle-end', 2]] as const) {
+      const bar = screen.getByTestId(id).props;
+      const point = at(along);
+      expect(((bar.x1 + bar.x2) / 2) * 0.6).toBeCloseTo(point.x, 9);
+      expect(((bar.y1 + bar.y2) / 2) * 0.6).toBeCloseTo(point.y, 9);
+      // Across the wall (wall 1 runs along x): 28 pt long, 4 pt wide.
+      expect(bar.x1).toBeCloseTo(bar.x2, 9);
+      expect(Math.abs(bar.y2 - bar.y1) * 0.6).toBeCloseTo(28, 9);
+      expect(bar.strokeWidth * 0.6).toBeCloseTo(4, 9);
+    }
+    expect(handlePan().enabled).toEqual([true]);
+  });
+  test('a touch near a bar activates after a 6 pt move; a far touch fails; a second touch before activation fails', async () => {
+    const { at } = await renderHandles();
+    const near = fakeStateManager();
+    on().onTouchesDown!(touches([at(2, 10)]), near);
+    expect(near.fail).not.toHaveBeenCalled();
+    on().onTouchesMove!(touches([at(2, 15)]), near);
+    expect(near.activate).not.toHaveBeenCalled();
+    on().onTouchesMove!(touches([at(2, 16)]), near);
+    expect(near.activate).toHaveBeenCalledTimes(1);
+    await act(() => on().onFinalize!());
+    const far = fakeStateManager();
+    on().onTouchesDown!(touches([at(3.2, 40)]), far);
+    expect(far.fail).toHaveBeenCalled();
+    // Two fingers at once, or a second one before the 6 pt move: the plan keeps pinch and pan.
+    const both = fakeStateManager();
+    on().onTouchesDown!(touches([at(1), { ...at(2), id: 2 }]), both);
+    expect(both.fail).toHaveBeenCalled();
+    const second = fakeStateManager();
+    on().onTouchesDown!(touches([at(1)]), second);
+    on().onTouchesDown!(touches([at(1), { ...at(3), id: 2 }]), second);
+    expect(second.fail).toHaveBeenCalled();
+    const secondMove = fakeStateManager();
+    on().onTouchesDown!(touches([at(1)]), secondMove);
+    on().onTouchesMove!(touches([at(1), { ...at(3), id: 2 }]), secondMove);
+    expect(secondMove.fail).toHaveBeenCalled();
+    expect(secondMove.activate).not.toHaveBeenCalled();
+  });
+  test('a second touch after activation is ignored and the drag follows the first pointer', async () => {
+    const { at, pointsPerMetre, onDrag } = await renderHandles();
+    const manager = await startDrag(at(2), at(2.1));
+    await act(() => on().onTouchesDown!(touches([at(2.1), { ...at(0.5), id: 2 }]), manager));
+    expect(manager.fail).not.toHaveBeenCalled();
+    // The second finger moves far; the first moves to 2.5 m.
+    await act(() => { on().onTouchesMove!(touches([at(2.5), { ...at(0.5, 50), id: 2 }]), manager); on().onUpdate!({}); });
+    expect(onDrag).toHaveBeenLastCalledWith('end', expect.closeTo(2.5, 6), expect.closeTo(1 / pointsPerMetre, 9));
+  });
+  test('the plan composes Race(handle pan, Simultaneous(tap, pinch, two-finger pan))', async () => {
+    await renderHandles();
+    const race = lastGesture('Race')!;
+    expect(race.children!.map((child) => child.kind)).toEqual(['Pan', 'Simultaneous']);
+    expect(race.children![0]).toBe(handlePan());
+    const simultaneous = race.children![1]!;
+    expect(simultaneous.children!.map((child) => child.kind)).toEqual(['Tap', 'Pinch', 'Pan']);
+    expect(simultaneous.children![2]).toBe(lastGestureWith('Pan', 'minPointers'));
+  });
+  test('activate then finalize without onStart (cancelled before it started) emits nothing', async () => {
+    const { screen, at, onDrag } = await renderHandles();
+    const manager = fakeStateManager();
+    await act(() => {
+      on().onTouchesDown!(touches([at(2)]), manager);
+      on().onTouchesMove!(touches([at(2.5)]), manager);
+    });
+    expect(manager.activate).toHaveBeenCalled();
+    // Activation alone is not a drag yet: an update does nothing either.
+    await act(() => { on().onUpdate!({}); on().onFinalize!(); });
+    expect(onDrag).not.toHaveBeenCalled();
+    expect(screen.getByTestId('plan-span-handle-end').props.strokeWidth * 0.6).toBeCloseTo(4, 9);
+  });
+  test('the tracked pointer lifting ends the drag; another pointer lifting does not', async () => {
+    const { at } = await renderHandles();
+    const manager = await startDrag(at(2), at(2.3));
+    await act(() => on().onTouchesUp!(touches([at(2.3)], [{ ...at(0.5), id: 2 }]), manager));
+    expect(manager.end).not.toHaveBeenCalled();
+    await act(() => on().onTouchesUp!({ numberOfTouches: 0, allTouches: [], changedTouches: [at(2.3)] }, manager));
+    expect(manager.end).toHaveBeenCalledTimes(1);
+    // RNGH then finalizes the ended gesture.
+    await act(() => on().onFinalize!());
+    // Lifting before the drag started fails the handle pan instead.
+    const early = fakeStateManager();
+    on().onTouchesDown!(touches([at(2)]), early);
+    on().onTouchesUp!({ numberOfTouches: 0, allTouches: [], changedTouches: [at(2)] }, early);
+    expect(early.fail).toHaveBeenCalled();
+    expect(early.end).not.toHaveBeenCalled();
+  });
+  test('two updates inside the same centimetre give one onDrag', async () => {
+    const { at, onDrag } = await renderHandles();
+    await startDrag(at(2), at(2.3));
+    await moveTo(at(2.301));
+    await moveTo(at(2.303));
+    expect(onDrag).toHaveBeenCalledTimes(1);
+    await moveTo(at(2.32));
+    expect(onDrag).toHaveBeenCalledTimes(2);
+  });
+  test('three updates while one call is pending deliver only the latest', async () => {
+    const { at, onDrag } = await renderHandles();
+    setDeferScheduleOnRN(true);
+    await startDrag(at(2), at(2.3));
+    await moveTo(at(2.4));
+    await moveTo(at(2.5));
+    await moveTo(at(2.6));
+    expect(onDrag).not.toHaveBeenCalled();
+    await act(() => flushScheduledOnRN());
+    expect(onDrag).toHaveBeenCalledTimes(1);
+    expect(onDrag).toHaveBeenLastCalledWith('end', expect.closeTo(2.6, 6), expect.any(Number));
+    // The next update schedules again.
+    await moveTo(at(2.7));
+    await act(() => flushScheduledOnRN());
+    expect(onDrag).toHaveBeenCalledTimes(2);
+  });
+  test('onFinalize after a cancel emits the last value once', async () => {
+    const { at, onDrag } = await renderHandles();
+    await startDrag(at(1), at(0.6));
+    await moveTo(at(0.4));
+    onDrag.mockClear();
+    await act(() => on().onFinalize!());
+    expect(onDrag).toHaveBeenCalledTimes(1);
+    expect(onDrag).toHaveBeenCalledWith('start', expect.closeTo(0.4, 6), expect.any(Number));
+    // Finalized: a later update does nothing.
+    await act(() => on().onUpdate!({}));
+    expect(onDrag).toHaveBeenCalledTimes(1);
+  });
+  test('grab offset: a touch 15 pt beside the end bar does not move it until the finger moves', async () => {
+    const { at, pointsPerMetre, onDrag } = await renderHandles();
+    const beside = at(2 + 15 / pointsPerMetre);
+    const manager = fakeStateManager();
+    await act(() => { on().onTouchesDown!(touches([beside]), manager); on().onStart!(); on().onUpdate!({}); });
+    expect(onDrag.mock.calls.every(([, along]) => Math.abs((along as number) - 2) < 1e-9)).toBe(true);
+    // 0.5 m further: the end moves by 0.5 m, not to the finger.
+    await moveTo({ ...beside, x: beside.x + 0.5 * pointsPerMetre }, manager);
+    expect(onDrag).toHaveBeenLastCalledWith('end', expect.closeTo(2.5, 6), expect.any(Number));
+  });
+  test('the body drag moves the start edge by the finger, clamped to wall length − width', async () => {
+    const onDrag = jest.fn();
+    const { at } = await renderHandles({ spanHandles: { wallIndex: 0, offset: 0.5, width: 3, onDrag } });
+    await startDrag(at(2), at(2.2));
+    expect(onDrag).not.toHaveBeenCalled();
+    await moveTo(at(2.3));
+    expect(onDrag).toHaveBeenLastCalledWith('body', expect.closeTo(0.8, 6), expect.any(Number));
+    // 4 m − 3 m: the body stops at offset 1.
+    await moveTo(at(3.5));
+    expect(onDrag).toHaveBeenLastCalledWith('body', expect.closeTo(1, 6), expect.any(Number));
+  });
+  test('the dragged bar is 6 pt after onStart and 4 pt after onFinalize', async () => {
+    const { screen, at } = await renderHandles();
+    const width = () => screen.getByTestId('plan-span-handle-end').props.strokeWidth * 0.6;
+    await startDrag(at(2), at(2.1));
+    expect(width()).toBeCloseTo(6, 9);
+    expect(screen.getByTestId('plan-span-handle-start').props.strokeWidth * 0.6).toBeCloseTo(4, 9);
+    await act(() => on().onFinalize!());
+    expect(width()).toBeCloseTo(4, 9);
+  });
+  test('without zoomable the handle pan is off and no bars are drawn', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} spanHandles={{ wallIndex: 0, offset: 1, width: 1, onDrag: jest.fn() }} />);
+    expect(handlePan().enabled).toEqual([false]);
+    expect(screen.queryByTestId('plan-span-handle-start')).toBeNull();
+    expect(screen.queryByTestId('plan-span-handle-end')).toBeNull();
+  });
+  test('no handles on a wall shorter than 0.30 m, or for a half-typed span', async () => {
+    // Wall 4 runs from (0.25, 3) to (0, 3): 0.25 m.
+    const short = roomDocument([[0, 0], [4, 0], [4, 3], [0.25, 3], [0, 3]], 2.7, []);
+    const screen = await render(<FloorPlanCanvas document={short} zoomable spanHandles={{ wallIndex: 3, offset: 0, width: 0.25, onDrag: jest.fn() }} />);
+    expect(screen.queryByTestId('plan-span-handle-start')).toBeNull();
+    expect(handlePan().enabled).toEqual([false]);
+    await screen.rerender(<FloorPlanCanvas document={document} zoomable spanHandles={{ wallIndex: 0, offset: 1, width: Number.NaN, onDrag: jest.fn() }} />);
+    expect(screen.queryByTestId('plan-span-handle-start')).toBeNull();
+  });
+  test('the hit test excludes the reset corner only while the overlay shows', async () => {
+    const hit = jest.spyOn(canvasTransform, 'spanHandleHit');
+    try {
+      const { at } = await renderHandles();
+      on().onTouchesDown!(touches([at(2)]), fakeStateManager());
+      expect(hit.mock.calls.at(-1)![5]).toBe(0);
+      await act(() => on().onFinalize!());
+      const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
+      await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale: 2 }); pinch.onEnd!(); });
+      expect(handlePan().enabled).toEqual([true]);
+      on().onTouchesDown!(touches([{ id: 1, x: 340, y: 20 }]), fakeStateManager());
+      expect(hit.mock.calls.at(-1)![5]).toBe(48);
+    } finally {
+      hit.mockRestore();
+    }
+  });
 });

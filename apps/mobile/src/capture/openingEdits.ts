@@ -137,7 +137,8 @@ const floorMm = (value: number) => Math.floor(value * 1000 + 1e-6) / 1000;
 
 /** The two add buttons of P3-2f §5.3: a door, or part of the wall turned into a passage. */
 export type AddMode = 'opening' | 'passage';
-const MIN_WIDTH = 0.3;
+/** An opening's minimum width (0.30 m): marks, drags, steppers and the plan's span handles. */
+export const MIN_WIDTH = 0.3;
 const SPAN_EPSILON = 1e-9;
 
 /** P3-2f §5.3 defaults by type: door 0.90 × min(2.10, ceiling − 0.05); window 1.20 × 1.20 on a 0.90 m sill; passage 0.90 × (ceiling − 0.05). */
@@ -381,4 +382,43 @@ export function markedSpan(
   const width = roundMm(Math.abs(b - a));
   if (width < MIN_WIDTH - SPAN_EPSILON) return { ok: false, reason: 'TOO_NARROW' };
   return { ok: true, offset: roundMm(Math.min(a, b)), width };
+}
+
+/**
+ * P3-2f8c: a span dragged on the plan by its start bar, end bar or body. `along` is metres from the wall start with the
+ * grab offset already removed (the dragged edge, or for the body the new start edge). `targets` are the other openings'
+ * edges on that wall (never the span's own edges); the wall ends are always targets. Each value is rounded to
+ * millimetres, then clamped; a span already narrower than 0.30 m keeps its own width as the minimum.
+ */
+export function dragSpan(
+  span: { offset: number; width: number }, target: 'start' | 'end' | 'body', along: number, wallLength: number,
+  targets: readonly number[], snapDistance: number,
+): { offset: number; width: number } {
+  const minWidth = Math.min(MIN_WIDTH, span.width);
+  const end = span.offset + span.width;
+  if (target === 'start') {
+    const max = roundMm(end - minWidth);
+    if (max < 0) return { offset: span.offset, width: span.width };
+    const start = Math.max(0, Math.min(max, roundMm(markSnap(along, wallLength, targets, snapDistance))));
+    return { offset: start, width: roundMm(end - start) };
+  }
+  if (target === 'end') {
+    const min = roundMm(span.offset + minWidth);
+    if (min > wallLength) return { offset: span.offset, width: span.width };
+    const edge = Math.max(min, Math.min(wallLength, roundMm(markSnap(along, wallLength, targets, snapDistance))));
+    return { offset: span.offset, width: roundMm(edge - span.offset) };
+  }
+  // The body: each edge may snap onto a real target (not the grid); the smaller move wins, a tie goes to the start.
+  const nearest = (edge: number): number | null => {
+    let best: number | null = null;
+    for (const t of [0, wallLength, ...targets]) {
+      const delta = t - edge;
+      if (Number.isFinite(t) && Math.abs(delta) <= snapDistance + SPAN_EPSILON && (best === null || Math.abs(delta) < Math.abs(best))) best = delta;
+    }
+    return best;
+  };
+  const startDelta = nearest(along), endDelta = nearest(along + span.width);
+  const delta = startDelta !== null && (endDelta === null || Math.abs(startDelta) <= Math.abs(endDelta)) ? startDelta : endDelta;
+  const offset = delta !== null ? along + delta : Math.round(along * 100) / 100;
+  return { offset: Math.max(0, Math.min(Math.max(0, wallLength - span.width), roundMm(offset))), width: span.width };
 }

@@ -6,7 +6,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
+import { FloorPlanCanvas, type SpanHandleTarget } from '../rooms/FloorPlanCanvas';
 import { Choice, LengthField } from '../rooms/OpeningEditors';
 import { capturedWalls, formatLength, MAX_OPENINGS, SWINGS, validateCapturedOpenings, type CapturedOpeningIssue } from '../rooms/configurator';
 import { colors, spacing } from '../theme';
@@ -16,7 +16,7 @@ import { announceError } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { useScreenReaderEnabled } from '../ui/useScreenReaderEnabled';
 import {
-  blockedExceptOverlapWith, breaksConnection, defaultOpeningSize, editedOpening, kindType, markedSpan, markSnap, markSnapDistance, mergeReviewOpenings, newReviewOpening,
+  blockedExceptOverlapWith, breaksConnection, defaultOpeningSize, dragSpan, editedOpening, MIN_WIDTH, kindType, markedSpan, markSnap, markSnapDistance, mergeReviewOpenings, newReviewOpening,
   objectsAgainstOpening, OPENING_KINDS, openingWithKind, placeOnWall, RESIZE_ANCHORS, resizeAnchored, showsSwing, splitCapturedOpening,
   type AddMode, type CapturedOpening, type FoldingPosition, type OpeningPatch, type OpeningSplit, type ResizeAnchor,
 } from './openingEdits';
@@ -234,7 +234,6 @@ function useKeyboardShown(): boolean {
 /** 5 cm steps, rounded to millimetres (1.2 + 0.05 is 1.25, not 1.2500000000000002). */
 const STEP = 0.05;
 const round1mm = (value: number) => Math.round(value * 1000) / 1000;
-const MIN_STEP_WIDTH = 0.3;
 /** P3-2f7b: the stepper floor of Katlanır cam on a parapet (mirrors `PARAPET_MIN_SILL`; a stepper rule only). */
 const MIN_PARAPET_SILL = 0.3;
 const MIN_HEIGHT = 0.3;
@@ -388,7 +387,7 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
   };
   const widthStep = (sign: 1 | -1): number | null => {
     if (![draft.width, base.width, base.offset, wallSpan].every(Number.isFinite)) return null;
-    const width = Math.max(MIN_STEP_WIDTH, Math.min(round1mm(draft.width + sign * STEP), wallSpan));
+    const width = Math.max(MIN_WIDTH, Math.min(round1mm(draft.width + sign * STEP), wallSpan));
     return sign * (width - draft.width) > 1e-9 ? width : null;
   };
   // P3-2f7b: height up to ceiling − sill (a height already above it goes there with one "−"); sill only for windows.
@@ -481,6 +480,21 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
     setWholeWall(null);
     endMark();
     announce(t('capture.openings.markDone', { offset: formatLength(span.offset, i18n.language), width: formatLength(span.width, i18n.language) }));
+  };
+  // P3-2f8c: on the enlarged plan the kept part's ends (and its middle) can be dragged along the wall, whenever marking
+  // is possible and no mark is in progress (Q1: also for an opening opened without marking). Hidden with the keyboard,
+  // on a wall shorter than 0.30 m and for a half-typed measure. Fields and steppers stay the VoiceOver path.
+  const showHandles = expanded && !keyboardShown && canMark && !mark && [keptPart.offset, keptPart.width].every(Number.isFinite)
+    && wallLength(keptPart.wallIndex) >= MIN_WIDTH - 1e-9;
+  const onSpanDrag = (target: SpanHandleTarget, along: number, metresPerPoint: number) => {
+    // The other openings' edges and the wall ends; never the draft's own edges, which would pin the handle.
+    const targets = others.filter((opening) => opening.wallIndex === draft.wallIndex)
+      .flatMap((opening) => [opening.offset, opening.offset + opening.width]).filter(Number.isFinite);
+    rebase({ ...draft, ...dragSpan(draft, target, along, wallLength(draft.wallIndex), targets, markSnapDistance(metresPerPoint)) });
+    // The width field re-shows through its sync key; the offset field remounts with the width (accepted, §5.4).
+    setStepSync((current) => ({ ...current, width: current.width + 1, offset: current.offset + 1 }));
+    setUntouched(false);
+    setWholeWall(null);
   };
   const chipRow = useRef<ScrollView>(null);
   const chipX = useRef<Record<number, number>>({});
@@ -598,7 +612,8 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
               offsetDimension={{ wallIndex: keptPart.wallIndex, offset: keptPart.offset }} zoomable focusWall={focusRequest}
               // Taps reach the plan only while marking (a stray tap does nothing).
               {...(mark ? { onWall: onMarkWall, preferWall: draft.wallIndex, onMiss: () => showMarkError(t('capture.openings.markMiss')) } : {})}
-              markAlong={mark?.step === 'end' ? { wallIndex: draft.wallIndex, along: mark.along1 } : undefined} />
+              markAlong={mark?.step === 'end' ? { wallIndex: draft.wallIndex, along: mark.along1 } : undefined}
+              spanHandles={showHandles ? { wallIndex: keptPart.wallIndex, offset: keptPart.offset, width: keptPart.width, onDrag: onSpanDrag } : undefined} />
           </View>
           <View style={{ gap: spacing[1] }} onLayout={(event) => setHeaderRest(20 + spacing[2] + event.nativeEvent.layout.height)}>
             <Text testID="capture-opening-preview-summary" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], textAlign: 'center' }}>
@@ -617,8 +632,9 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
             {mark ? <Text testID="capture-opening-mark-prompt" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
               style={{ color: colors.ink[950], textAlign: 'center', fontWeight: '600' }}>
               {t(mark.step === 'start' ? 'capture.openings.markStart' : 'capture.openings.markEnd')}
-            </Text> : expanded && <Text testID="capture-opening-zoom-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], textAlign: 'center' }}>
-              {t('capture.openings.zoomHelp')}
+            </Text> : expanded && <Text testID={showHandles ? 'capture-opening-drag-help' : 'capture-opening-zoom-help'} maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={{ color: colors.ink[700], textAlign: 'center' }}>
+              {t(showHandles ? 'capture.openings.dragHelp' : 'capture.openings.zoomHelp')}
             </Text>}
             {mark && !!markError && <Text testID="capture-opening-mark-error" maxFontSizeMultiplier={MAX_FONT_SCALE}
               style={{ color: colors.danger, textAlign: 'center' }}>{markError}</Text>}

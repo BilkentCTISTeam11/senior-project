@@ -11,7 +11,7 @@ export function useScreenReaderEnabled(): boolean | undefined {
     let active = true;
     AccessibilityInfo.isScreenReaderEnabled().then((value) => { if (active) setEnabled(value); }, () => {});
     const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', (value: boolean) => { if (active) setEnabled(value); });
-    return () => { active = false; subscription.remove(); };
+    return () => { active = false; subscription?.remove(); };
   }, []);
   return enabled;
 }

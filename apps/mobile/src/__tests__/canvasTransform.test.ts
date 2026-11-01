@@ -1,8 +1,8 @@
 import type { Vec2 } from '@keyif/scene-schema';
 import { pointInPolygon, wallsOf } from '@keyif/scene-engine';
 import {
-  arrowHead, canvasMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallFocusCamera, wallLabelLayout,
-  wallStartArrow,
+  arrowHead, canvasMatrix, labelMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, spanHandleHit, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius,
+  wallBadgeVisible, wallFocusCamera, wallLabelLayout, wallStartArrow, type SpanGeometry,
 } from '../rooms/canvasTransform';
 import { rectangle, snapPoint, wallAtPoint } from '../rooms/configurator';
 
@@ -202,5 +202,83 @@ describe('P3-2f7e: wallFocusCamera', () => {
     const room = { origin: [75, 60] as Vec2, pixelsPerMetre: 75 };
     expect(wallFocusCamera({ start: [0, 0], end: [6, 0] }, room, viewport).scale).toBe(1);
     expect(wallFocusCamera({ start: [3, 4], end: [3.4, 4] }, room, viewport).scale).toBe(4);
+  });
+});
+
+describe('P3-2f8b: labelMatrix', () => {
+  type M = [number, number, number, number, number, number];
+  const apply = (m: M, p: Vec2): Vec2 => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
+  /** `outer` after `inner`, as nested SVG groups compose. */
+  const compose = (outer: M, inner: M): M => [
+    outer[0] * inner[0] + outer[2] * inner[1], outer[1] * inner[0] + outer[3] * inner[1],
+    outer[0] * inner[2] + outer[2] * inner[3], outer[1] * inner[2] + outer[3] * inner[3],
+    outer[0] * inner[4] + outer[2] * inner[5] + outer[4], outer[1] * inner[4] + outer[3] * inner[5] + outer[5],
+  ];
+  test('maps the label origin onto its layout anchor', () => {
+    expect(apply(labelMatrix({ x: 120, y: -30 }, 3), [0, 0])).toEqual([120, -30]);
+    expect(labelMatrix({ x: 5, y: 6 }, 4)).toEqual([0.25, 0, 0, 0.25, 5, 6]);
+  });
+  test.each([[0.5, 262], [1, 262], [4, 262], [0.5, 390], [1, 390], [4, 390]])('at zoom %s on a %s pt canvas the text is 14 pt on screen, at its anchor', (zoom, width) => {
+    const view = { width, height: width * 0.8, viewBoxWidth: 600, viewBoxHeight: 480 };
+    const camera = { scale: zoom, offset: [12, -7] as Vec2 };
+    const fontSize = 14 * 600 / width;
+    const anchor = { x: 210, y: 140 };
+    const total = compose(canvasMatrix(camera, view), labelMatrix(anchor, zoom));
+    // SVG units → screen points: × width / viewBoxWidth.
+    expect(total[0] * fontSize * width / 600).toBeCloseTo(14, 9);
+    expect(total[3] * fontSize * width / 600).toBeCloseTo(14, 9);
+    const screen = apply(total, [0, 0]).map((v, i) => v * (i ? view.height / 480 : width / 600));
+    const direct = apply(canvasMatrix(camera, view), [anchor.x, anchor.y]).map((v, i) => v * (i ? view.height / 480 : width / 600));
+    expect(screen[0]).toBeCloseTo(direct[0]!, 9);
+    expect(screen[1]).toBeCloseTo(direct[1]!, 9);
+  });
+});
+
+describe('P3-2f8c: spanHandleHit and wallAlongAtScreen', () => {
+  // 40 SVG units per metre on a 360 pt canvas: 1 m is 24 pt at zoom 1.
+  const geometry = (offset: number, width: number, start: Vec2 = [1, 5]): SpanGeometry => ({
+    start, dir: [1, 0], length: 8, offset, width, origin: [0, 0], pixelsPerMetre: 40,
+  });
+  const toScreen = (g: SpanGeometry, along: number, camera: { scale: number; offset: Vec2 }): Vec2 => {
+    const [s, , , , e, f] = canvasMatrix(camera, viewport);
+    const x = (g.start[0] + g.dir[0] * along) * 40, z = (g.start[1] + g.dir[1] * along) * 40;
+    return [(s * x + e) * 360 / 600, (s * z + f) * 288 / 480];
+  };
+  test.each([1, 3])('at zoom %s: 20 pt from the start bar is the start, 30 pt is nothing, mid-span is the body', (zoom) => {
+    const camera = { scale: zoom, offset: [-40, 30] as Vec2 };
+    const g = geometry(2, 4);
+    const start = toScreen(g, 2, camera), mid = toScreen(g, 4, camera);
+    expect(spanHandleHit([start[0], start[1] + 20], g, camera, viewport, 24)).toBe('start');
+    expect(spanHandleHit([start[0] - 20, start[1]], g, camera, viewport, 24)).toBe('start');
+    expect(spanHandleHit([start[0], start[1] + 30], g, camera, viewport, 24)).toBeNull();
+    expect(spanHandleHit([start[0] - 30, start[1]], g, camera, viewport, 24)).toBeNull();
+    expect(spanHandleHit([mid[0], mid[1] - 10], g, camera, viewport, 24)).toBe('body');
+    const end = toScreen(g, 6, camera);
+    expect(spanHandleHit([end[0] + 5, end[1] - 5], g, camera, viewport, 24)).toBe('end');
+  });
+  test('two bars closer than 48 pt: the nearer one wins; a touch between them is the nearer bar, not the body', () => {
+    const camera = { scale: 1, offset: [0, 0] as Vec2 };
+    // 0.5 m = 12 pt apart.
+    const g = geometry(2, 0.5);
+    const start = toScreen(g, 2, camera), end = toScreen(g, 2.5, camera);
+    expect(spanHandleHit([end[0] + 3, end[1]], g, camera, viewport, 24)).toBe('end');
+    expect(spanHandleHit([start[0] + 4, start[1]], g, camera, viewport, 24)).toBe('start');
+    expect(spanHandleHit([start[0] + 6, start[1] + 10], g, camera, viewport, 24)).toBe('start');
+  });
+  test('a touch in the reset corner is no handle while the overlay shows', () => {
+    const camera = { scale: 1, offset: [0, 0] as Vec2 };
+    // The start bar at (14.5, 0.25) m: 348, 6 pt, inside the top-right 48 pt corner.
+    const g = geometry(0, 1, [14.5, 0.25]);
+    expect(toScreen(g, 0, camera)).toEqual([348, 6]);
+    expect(spanHandleHit([348, 6], g, camera, viewport, 24)).toBe('start');
+    expect(spanHandleHit([348, 6], g, camera, viewport, 24, 48)).toBeNull();
+  });
+  test('wallAlongAtScreen projects a screen point onto the wall at any zoom, unclamped', () => {
+    const g = geometry(2, 4);
+    for (const camera of [{ scale: 1, offset: [0, 0] as Vec2 }, { scale: 3, offset: [-40, 30] as Vec2 }]) {
+      const at = toScreen(g, 3.25, camera);
+      expect(wallAlongAtScreen([at[0], at[1] + 17], g, camera, viewport)).toBeCloseTo(3.25, 9);
+      expect(wallAlongAtScreen(toScreen(g, -0.5, camera), g, camera, viewport)).toBeCloseTo(-0.5, 9);
+    }
   });
 });

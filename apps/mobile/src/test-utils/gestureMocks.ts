@@ -12,7 +12,8 @@
  * - No gesture recognition: tests call the recorded `on*` handlers by hand, so activation offsets, `failOffsetX`,
  *   `hitSlop`, simultaneous/competing gestures and the order the native side calls handlers in are never exercised.
  * - Worklets run on the JS thread at once: no UI-thread timing, no closure serialisation, and `scheduleOnRN` is
- *   synchronous (a real one runs later, after the gesture callback returns).
+ *   synchronous (a real one runs later, after the gesture callback returns) unless a test turns on
+ *   `setDeferScheduleOnRN(true)` and flushes the queue itself.
  * - Animations finish instantly: `withSpring` / `withTiming` return their target (calls are logged in
  *   `animationLog`), so an interrupted or in-flight animation is never seen.
  * - `useAnimatedStyle` / `useAnimatedProps` run only on render: a shared value changed without a re-render is not
@@ -26,13 +27,15 @@ import type * as ReactModule from 'react';
 import type { ReactNode } from 'react';
 import type * as ReactNative from 'react-native';
 
-export type GestureKind = 'Tap' | 'Pinch' | 'Pan' | 'Simultaneous';
+export type GestureKind = 'Tap' | 'Pinch' | 'Pan' | 'Simultaneous' | 'Race' | 'Exclusive';
 /** What a mocked gesture was built with: `enabled(...)` values, `on*` callbacks and any other builder call's args. */
 export interface GestureRecord {
   kind: GestureKind;
   enabled: unknown[];
   handlers: Record<string, (...args: never[]) => unknown>;
   config: Record<string, unknown[]>;
+  /** P3-2f8c: for a composed gesture (Simultaneous, Race, Exclusive), the records of the gestures it was built from. */
+  children?: GestureRecord[];
 }
 
 /** Every gesture built since the last `resetGestures()`, oldest first. */
@@ -45,9 +48,25 @@ export function lastGesture(kind: GestureKind): GestureRecord | undefined {
   for (let i = gestureRecords.length - 1; i >= 0; i--) if (gestureRecords[i]!.kind === kind) return gestureRecords[i];
   return undefined;
 }
+/**
+ * P3-2f8c: the most recent gesture of a kind whose builder recorded `configKey` (e.g. `lastGestureWith('Pan',
+ * 'minPointers')` for the canvas pan, `'manualActivation'` for the span-handle pan, `'activeOffsetY'` for the sheet).
+ */
+export function lastGestureWith(kind: GestureKind, configKey: string): GestureRecord | undefined {
+  for (let i = gestureRecords.length - 1; i >= 0; i--) {
+    const record = gestureRecords[i]!;
+    if (record.kind === kind && Object.prototype.hasOwnProperty.call(record.config, configKey)) return record;
+  }
+  return undefined;
+}
+/** P3-2f8c: a fake RNGH state manager for `onTouches*` handlers, passed by hand. */
+export function fakeStateManager() {
+  return { activate: jest.fn(), fail: jest.fn(), end: jest.fn(), begin: jest.fn() };
+}
 
-function gesture(kind: GestureKind): object {
-  const record: GestureRecord = { kind, enabled: [], handlers: {}, config: {} };
+function gesture(kind: GestureKind, children?: unknown[]): object {
+  const record: GestureRecord = { kind, enabled: [], handlers: {}, config: {},
+    ...(children ? { children: children.map((child) => (child as { __record: GestureRecord }).__record) } : {}) };
   gestureRecords.push(record);
   const proxy: object = new Proxy({}, {
     get: (_target, prop) => {
@@ -71,7 +90,9 @@ export function gestureHandlerMock() {
     GestureDetector: View,
     Gesture: {
       Tap: () => gesture('Tap'), Pinch: () => gesture('Pinch'), Pan: () => gesture('Pan'),
-      Simultaneous: (..._gestures: unknown[]) => gesture('Simultaneous'),
+      Simultaneous: (...gestures: unknown[]) => gesture('Simultaneous', gestures),
+      Race: (...gestures: unknown[]) => gesture('Race', gestures),
+      Exclusive: (...gestures: unknown[]) => gesture('Exclusive', gestures),
     },
   };
 }
@@ -99,10 +120,26 @@ export function setReducedMotion(value: boolean): void {
   reducedMotion = value;
 }
 
+const animatedPropsLog = new Map<string, unknown>();
+/** P3-2f8b: the `animatedProps` an animated component with this `testID` rendered with last (undefined if none). */
+/** P3-2f8b: forget the recorded `animatedProps` (call it in `beforeEach`). */
+export function resetAnimatedProps(): void {
+  animatedPropsLog.clear();
+}
+export function animatedPropsOf<T = Record<string, unknown>>(testID: string): T | undefined {
+  return animatedPropsLog.get(testID) as T | undefined;
+}
+
 export function reanimatedMock() {
   const { View } = jest.requireActual<typeof ReactNative>('react-native');
   const React = jest.requireActual<typeof ReactModule>('react');
-  const Animated = { createAnimatedComponent: <C,>(component: C) => component, View };
+  // P3-2f8b: an animated component records its last `animatedProps` by `testID` (see `animatedPropsOf`); react-native-svg
+  // drops props such as `matrix` that the real Reanimated sends to the native view directly.
+  const createAnimatedComponent = <C,>(component: C) => React.forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+    if (typeof props.testID === 'string') animatedPropsLog.set(props.testID, props.animatedProps);
+    return React.createElement(component as never, { ...props, ref });
+  });
+  const Animated = { createAnimatedComponent, View };
   return {
     __esModule: true,
     default: Animated,
@@ -130,10 +167,28 @@ export function reanimatedMock() {
   };
 }
 
+let deferScheduled = false;
+const scheduled: (() => void)[] = [];
+/**
+ * P3-2f8c: while on, `scheduleOnRN` queues its calls until `flushScheduledOnRN()` (as the real one runs them later, on
+ * the JS thread); off (the default) it calls at once. Turning it off drops anything still queued.
+ */
+export function setDeferScheduleOnRN(value: boolean): void {
+  deferScheduled = value;
+  if (!value) scheduled.length = 0;
+}
+/** Runs the queued `scheduleOnRN` calls in order (including any they queue). */
+export function flushScheduledOnRN(): void {
+  while (scheduled.length) scheduled.shift()!();
+}
+
 export function workletsMock() {
   return {
     __esModule: true,
-    scheduleOnRN: <A extends unknown[]>(fn: (...args: A) => unknown, ...args: A) => { fn(...args); },
+    scheduleOnRN: <A extends unknown[]>(fn: (...args: A) => unknown, ...args: A) => {
+      if (deferScheduled) scheduled.push(() => { fn(...args); });
+      else fn(...args);
+    },
     runOnJS: <A extends unknown[], R>(fn: (...args: A) => R) => fn,
   };
 }

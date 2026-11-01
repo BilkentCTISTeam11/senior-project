@@ -156,3 +156,57 @@ export function offsetDimensionPoints(wall: Pick<PlanWall, 'start' | 'dir' | 'in
   const from = add(wall.start, wall.inwardNormal, gap);
   return { from, to: add(from, wall.dir, offset) };
 }
+
+/**
+ * P3-2f8b: the matrix of a wall-length label's group: the label's anchor at `layout` (SVG units), scaled by 1/zoom
+ * about it, so text drawn at 14 · svgPerPoint inside it is 14 pt on screen at any zoom (the canvas group scales by zoom).
+ */
+export function labelMatrix(layout: { x: number; y: number }, zoom: number): [number, number, number, number, number, number] {
+  'worklet';
+  return [1 / zoom, 0, 0, 1 / zoom, layout.x, layout.y];
+}
+
+/**
+ * P3-2f8c: a span on a wall as plain numbers, so the handle gesture can use it on the UI thread: the wall (plan
+ * metres), the span along it (metres from the wall start) and the plan projection (SVG units).
+ */
+export type SpanGeometry = {
+  start: Vec2; dir: Vec2; length: number; offset: number; width: number; origin: Vec2; pixelsPerMetre: number;
+};
+
+/** P3-2f8c: plan metres on the span's wall at `along` → screen points under `camera`. */
+function spanScreenPoint(geometry: SpanGeometry, along: number, camera: CanvasCamera, viewport: CanvasViewport): Vec2 {
+  'worklet';
+  const [s, , , , e, f] = canvasMatrix(camera, viewport);
+  const x = geometry.origin[0] + (geometry.start[0] + geometry.dir[0] * along) * geometry.pixelsPerMetre;
+  const z = geometry.origin[1] + (geometry.start[1] + geometry.dir[1] * along) * geometry.pixelsPerMetre;
+  return [(s * x + e) * viewport.width / viewport.viewBoxWidth, (s * z + f) * viewport.height / viewport.viewBoxHeight];
+}
+
+/** P3-2f8c: a screen point projected onto the span's wall line: metres from the wall start (not clamped). */
+export function wallAlongAtScreen(point: Vec2, geometry: SpanGeometry, camera: CanvasCamera, viewport: CanvasViewport): number {
+  'worklet';
+  const plan = screenToPlan(point, camera, viewport, { origin: geometry.origin, pixelsPerMetre: geometry.pixelsPerMetre });
+  return (plan[0] - geometry.start[0]) * geometry.dir[0] + (plan[1] - geometry.start[1]) * geometry.dir[1];
+}
+
+/**
+ * P3-2f8c: what a touch (screen points) grabs on a span: the start or end bar within `slop` points of the bar point
+ * (the nearer wins, a tie goes to the start), else the span body within `slop` of the segment, else null. A touch in
+ * the reset overlay's corner (`resetCorner` > 0 while it shows; top-right square of that size) is never a handle.
+ */
+export function spanHandleHit(
+  touch: Vec2, geometry: SpanGeometry, camera: CanvasCamera, viewport: CanvasViewport, slop: number, resetCorner = 0,
+): 'start' | 'end' | 'body' | null {
+  'worklet';
+  if (resetCorner > 0 && touch[0] >= viewport.width - resetCorner && touch[1] <= resetCorner) return null;
+  const a = spanScreenPoint(geometry, geometry.offset, camera, viewport);
+  const b = spanScreenPoint(geometry, geometry.offset + geometry.width, camera, viewport);
+  const toA = Math.hypot(touch[0] - a[0], touch[1] - a[1]);
+  const toB = Math.hypot(touch[0] - b[0], touch[1] - b[1]);
+  if (Math.min(toA, toB) <= slop) return toA <= toB ? 'start' : 'end';
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared > 0 ? Math.max(0, Math.min(1, ((touch[0] - a[0]) * dx + (touch[1] - a[1]) * dy) / lengthSquared)) : 0;
+  return Math.hypot(touch[0] - (a[0] + dx * t), touch[1] - (a[1] + dy * t)) <= slop ? 'body' : null;
+}

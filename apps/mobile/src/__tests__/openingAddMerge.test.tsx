@@ -3,7 +3,7 @@ import { AccessibilityInfo, Keyboard, Platform, processColor, ScrollView, StyleS
 import { entranceOpeningIndex as entranceIndex, isEntranceOpening as entranceCandidate, type Vec2 } from '@keyif/scene-schema';
 import { addStateOnWall, expandedPreviewHeight, OpeningEditor, OpeningList, OpeningWallPicker, type ReviewOpening } from '../capture/OpeningList';
 import {
-  breaksConnection, markedSpan, markSnap, markSnapDistance, mergeReviewOpenings, objectsAgainstOpening, substituteEditedOpening, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
+  breaksConnection, dragSpan, markedSpan, markSnap, markSnapDistance, mergeReviewOpenings, objectsAgainstOpening, substituteEditedOpening, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
 } from '../capture/openingEdits';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { canvasMatrix, wallFocusCamera } from '../rooms/canvasTransform';
@@ -11,7 +11,7 @@ import { wallsOf } from '@keyif/scene-engine';
 import { rectangle, roomDocument, validateCapturedOpenings, wallAtPoint, wallHitAtPoint } from '../rooms/configurator';
 import i18n from '../i18n';
 import { colors } from '../theme';
-import { gestureRecords, lastGesture, resetGestures } from '../test-utils/gestureMocks';
+import { fakeStateManager, gestureRecords, lastGesture, lastGestureWith, resetGestures } from '../test-utils/gestureMocks';
 
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
@@ -701,7 +701,8 @@ describe('P3-2f6b: live preview, wall chips and steppers in the editor', () => {
     // Centre anchor: 0.7–1.3.
     expect(strokeX(screen, 'a')[0]).toBeCloseTo(x0 + 0.7 * scale, 6);
     expect(strokeX(screen, 'a')[1]).toBeCloseTo(x0 + 1.3 * scale, 6);
-    expect(inPreview(screen, 'opening-stroke-a').props.strokeWidth).toBe(8);
+    // P3-2f8a: the edited window keeps its type's stroke, 2 wider (5 + 2).
+    expect(inPreview(screen, 'opening-stroke-a').props.strokeWidth).toBe(7);
     expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.70 m from the start · 0.60 m wide · sill 1.00 m');
     expect(onApply).not.toHaveBeenCalled();
     expect(screen.getByTestId('capture-opening-preview', hidden).props.accessibilityElementsHidden).toBe(true);
@@ -1104,9 +1105,17 @@ describe('P3-2f7e: the enlarged, zoomable preview', () => {
     const [height, width] = size(screen);
     expect(height).toBeGreaterThan(210);
     expect(width).toBeCloseTo(height! * 600 / 480, 6);
-    expect(screen.getByTestId('capture-opening-zoom-help').props.children).toBe('Pinch to zoom, drag with two fingers to move.');
+    // P3-2f8c: with the span handles shown, the drag help takes the zoom help's place.
+    expect(screen.queryByTestId('capture-opening-zoom-help')).toBeNull();
+    expect(screen.getByTestId('capture-opening-drag-help').props.children)
+      .toBe('Drag an end bar to change the width, or the middle to move it. Pinch to zoom; drag with two fingers to move.');
     await fireEvent.press(screen.getByTestId('capture-opening-preview-expand'));
     expect(size(screen)).toEqual([210, 262.5]);
+    // Read-only: no handles, so the zoom help shows.
+    const readOnly = await renderEditor({ openings: [a], disabled: true });
+    await fireEvent.press(readOnly.screen.getByTestId('capture-opening-preview-expand'));
+    expect(readOnly.screen.queryByTestId('capture-opening-drag-help')).toBeNull();
+    expect(readOnly.screen.getByTestId('capture-opening-zoom-help').props.children).toBe('Pinch to zoom, drag with two fingers to move.');
   });
   test('with the keyboard shown an expanded preview stays at 130 pt', async () => {
     const handlers: Record<string, () => void> = {};
@@ -1329,6 +1338,8 @@ describe('P3-2f7f: mark the span on the plan', () => {
   });
   test('review fixes: a screen reader turning on mid-mark ends mark mode and hides Mark and Enlarge', async () => {
     let changed: (value: boolean) => void = () => {};
+    // The jest setup's mock returns a subscription; `finally` puts it back (mockRestore would leave none).
+    const previous = jest.mocked(AccessibilityInfo.addEventListener).getMockImplementation();
     const listen = jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(((event: string, handler: (value: boolean) => void) => {
       if (event === 'screenReaderChanged') changed = handler;
       return { remove: jest.fn() } as never;
@@ -1346,7 +1357,8 @@ describe('P3-2f7f: mark the span on the plan', () => {
       expect(screen.getByTestId('capture-opening-preview-expand')).toBeTruthy();
       expect(prompt(screen)).toBeUndefined();
     } finally {
-      listen.mockRestore();
+      if (previous) listen.mockImplementation(previous);
+      else listen.mockRestore();
     }
   });
   test('mark strings exist in TR and EN', () => {
@@ -1354,5 +1366,131 @@ describe('P3-2f7f: mark the span on the plan', () => {
       for (const language of ['tr', 'en']) expect(i18n.exists(`capture.openings.${key}`, { lng: language })).toBe(true);
     }
     expect(i18n.getFixedT('tr')('capture.openings.markDone', { offset: '0,50', width: '1,20' })).toBe('İşaretlendi: başından 0,50 m, genişlik 1,20 m');
+  });
+
+  // P3-2f8c: draggable span handles on the enlarged plan.
+  const handleBar = (screen: Screen, end: 'start' | 'end') => inPreview(screen, `plan-span-handle-${end}`);
+  test('P3-2f8c: after a mark the handles show at the span; an opening opened with the plan enlarged shows them too (Q1)', async () => {
+    const { screen } = await renderMarkable({ openings: [onWall2] });
+    expect(handleBar(screen, 'start')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-opening-mark'));
+    // Mark mode: no handles while marking.
+    expect(handleBar(screen, 'start')).toBeNull();
+    await planTap(screen, [5, 0.5], 1);
+    expect(handleBar(screen, 'start')).toBeNull();
+    await planTap(screen, [5, 1.7], 1);
+    // Wall 2 runs along z from (5, 0): the bars sit at 0.50 m and 1.70 m.
+    const c1 = inPreview(screen, 'plan-corner-1')!.props, c2 = inPreview(screen, 'plan-corner-2')!.props;
+    const pixelsPerMetre = (c2.cy - c1.cy) / 4;
+    const middle = (bar: { props: Record<string, number> }) => (bar.props.y1! + bar.props.y2!) / 2;
+    expect(middle(handleBar(screen, 'start')!)).toBeCloseTo(c1.cy + 0.5 * pixelsPerMetre, 6);
+    expect(middle(handleBar(screen, 'end')!)).toBeCloseTo(c1.cy + 1.7 * pixelsPerMetre, 6);
+    expect(screen.getByTestId('capture-opening-drag-help')).toBeTruthy();
+    const opened = await renderMarkable({ openings: [onWall2] });
+    expect(handleBar(opened.screen, 'end')).toBeNull();
+    await fireEvent.press(opened.screen.getByTestId('capture-opening-preview-expand'));
+    expect(handleBar(opened.screen, 'start')).toBeTruthy();
+    expect(handleBar(opened.screen, 'end')).toBeTruthy();
+  });
+  test('P3-2f8c: a mocked end drag updates the width field and the summary live; steppers still work afterwards', async () => {
+    const onWall1: ReviewOpening = { ...window, id: 'w', wallIndex: 0, offset: 0.5, width: 1 };
+    const { screen, onApply } = await renderMarkable({ openings: [onWall1] });
+    await fireEvent.press(screen.getByTestId('capture-opening-preview-expand'));
+    // Identity camera on the 360 pt placeholder canvas: screen = SVG × 0.6.
+    const c0 = inPreview(screen, 'plan-corner-0')!.props, c1 = inPreview(screen, 'plan-corner-1')!.props;
+    const pixelsPerMetre = (c1.cx - c0.cx) / 5;
+    const at = (along: number) => ({ id: 1, x: (c0.cx + along * pixelsPerMetre) * 0.6, y: c0.cy * 0.6 + 8 });
+    const event = (touch: { id: number; x: number; y: number }) => ({ numberOfTouches: 1, allTouches: [touch], changedTouches: [touch] });
+    const pan = () => lastGestureWith('Pan', 'manualActivation')!.handlers as unknown as Record<string, (...args: unknown[]) => void>;
+    const manager = fakeStateManager();
+    await act(() => { pan().onTouchesDown!(event(at(1.5)), manager); pan().onTouchesMove!(event(at(1.8)), manager); });
+    expect(manager.activate).toHaveBeenCalled();
+    await act(() => { pan().onStart!(); pan().onUpdate!({}); });
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('1.30');
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.50 m from the start · 1.30 m wide · sill 1.00 m');
+    await act(() => { pan().onTouchesMove!(event(at(2)), manager); pan().onUpdate!({}); pan().onFinalize!(); });
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('1.50');
+    expect(screen.getByTestId('capture-opening-offset').props.value).toBe('0.50');
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.50 m from the start · 1.50 m wide · sill 1.00 m');
+    // The width stepper starts from the dragged span (centre anchor: 1.55 wide at 0.475).
+    await fireEvent.press(screen.getByTestId('capture-opening-width-plus'));
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('1.55');
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ wallIndex: 0, width: 1.55, offset: 0.475 })], 'w');
+  });
+  test('P3-2f8c: no handles with a screen reader, in split mode or read-only', async () => {
+    const wide: ReviewOpening = { ...onWall2, width: 2 };
+    const { screen } = await renderMarkable({ openings: [wide] });
+    await fireEvent.press(screen.getByTestId('capture-opening-preview-expand'));
+    expect(handleBar(screen, 'start')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-opening-split'));
+    expect(handleBar(screen, 'start')).toBeNull();
+    expect(screen.queryByTestId('capture-opening-drag-help')).toBeNull();
+    const readOnly = await renderMarkable({ openings: [wide], disabled: true });
+    await fireEvent.press(readOnly.screen.getByTestId('capture-opening-preview-expand'));
+    expect(handleBar(readOnly.screen, 'start')).toBeNull();
+    jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => Promise.resolve(true));
+    const voiceOver = await renderMarkable({ openings: [wide] });
+    expect(voiceOver.screen.queryByTestId('capture-opening-preview-expand')).toBeNull();
+    expect(handleBar(voiceOver.screen, 'start')).toBeNull();
+    expect(lastGestureWith('Pan', 'manualActivation')!.enabled.at(-1)).toBe(false);
+  });
+  test('P3-2f8c: drag help in TR and EN', () => {
+    expect(i18n.getFixedT('en')('capture.openings.dragHelp')).toBe('Drag an end bar to change the width, or the middle to move it. Pinch to zoom; drag with two fingers to move.');
+    expect(i18n.getFixedT('tr')('capture.openings.dragHelp')).toBe('Uçlardaki çubukları sürükleyerek genişliği, ortasından sürükleyerek yerini değiştir. İki parmakla yakınlaştırıp kaydırabilirsin.');
+    expect(i18n.getFixedT('en')('capture.openings.planHelp')).toContain('thicker with an orange outline');
+    expect(i18n.getFixedT('tr')('capture.openings.planHelp')).toContain('kalın ve turuncu kenarlı');
+  });
+});
+
+describe('P3-2f8c: dragSpan', () => {
+  const span = { offset: 1, width: 1 };
+  test('start and end snap onto a neighbour\'s edge within the snap distance; the other edge stays', () => {
+    expect(dragSpan(span, 'start', 0.66, 5, [0.7], 0.05)).toEqual({ offset: 0.7, width: 1.3 });
+    expect(dragSpan(span, 'end', 2.46, 5, [2.5], 0.05)).toEqual({ offset: 1, width: 1.5 });
+    // Beyond the snap distance: the 1 cm grid.
+    expect(dragSpan(span, 'end', 2.434, 5, [2.5], 0.05)).toEqual({ offset: 1, width: 1.43 });
+  });
+  test('the start cannot pass end − 0.30; the end clamps at the wall length', () => {
+    expect(dragSpan(span, 'start', 1.9, 5, [], 0.05)).toEqual({ offset: 1.7, width: 0.3 });
+    expect(dragSpan(span, 'start', -0.4, 5, [], 0.05)).toEqual({ offset: 0, width: 2 });
+    expect(dragSpan(span, 'end', 1.1, 5, [], 0.05)).toEqual({ offset: 1, width: 0.3 });
+    expect(dragSpan(span, 'end', 7, 5, [], 0.05)).toEqual({ offset: 1, width: 4 });
+  });
+  test('a span already 0.25 m wide stays draggable with a minimum of 0.25', () => {
+    const narrow = { offset: 1, width: 0.25 };
+    expect(dragSpan(narrow, 'end', 1.1, 5, [], 0.05)).toEqual({ offset: 1, width: 0.25 });
+    expect(dragSpan(narrow, 'start', 1.2, 5, [], 0.05)).toEqual({ offset: 1, width: 0.25 });
+    expect(dragSpan(narrow, 'end', 1.6, 5, [], 0.05)).toEqual({ offset: 1, width: 0.6 });
+  });
+  test('the body keeps its width and clamps at both wall ends; on a wall shorter than the span it clamps to 0', () => {
+    expect(dragSpan(span, 'body', 2.234, 5, [], 0.05)).toEqual({ offset: 2.23, width: 1 });
+    expect(dragSpan(span, 'body', -1, 5, [], 0.05)).toEqual({ offset: 0, width: 1 });
+    expect(dragSpan(span, 'body', 4.5, 5, [], 0.05)).toEqual({ offset: 4, width: 1 });
+    expect(dragSpan({ offset: 0, width: 1.2 }, 'body', 0.3, 1, [], 0.05)).toEqual({ offset: 0, width: 1.2 });
+  });
+  test('the body snaps only on a real target hit; with two hits the smaller delta wins, a tie goes to the start', () => {
+    // Start 3 cm from a neighbour at 2.0, end (3.03) not near anything: snaps the start.
+    expect(dragSpan(span, 'body', 2.03, 5, [2], 0.05)).toEqual({ offset: 2, width: 1 });
+    // End (3.04) 2 cm from 3.06, start 4 cm from 2.0: the end wins.
+    expect(dragSpan(span, 'body', 2.04, 5, [2, 3.06], 0.05)).toEqual({ offset: 2.06, width: 1 });
+    // Both 3 cm away: the start wins.
+    expect(dragSpan(span, 'body', 2.03, 5, [2, 3.06], 0.05)).toEqual({ offset: 2, width: 1 });
+    // No hit: the 1 cm grid, not a snap.
+    expect(dragSpan(span, 'body', 2.437, 5, [2.3, 3.6], 0.05)).toEqual({ offset: 2.44, width: 1 });
+    // The wall end is a real target too.
+    expect(dragSpan(span, 'body', 3.97, 5, [], 0.05)).toEqual({ offset: 4, width: 1 });
+  });
+  test('2.9996 on a 3.000 m wall is rounded, then clamped: never past the wall', () => {
+    const end = dragSpan({ offset: 1, width: 1 }, 'end', 2.9996, 3, [], 0.05);
+    expect(end.offset + end.width).toBeLessThanOrEqual(3);
+    expect(end).toEqual({ offset: 1, width: 2 });
+    const body = dragSpan({ offset: 1, width: 1.0004 }, 'body', 1.9996, 3, [], 0.01);
+    expect(body.offset + body.width).toBeLessThanOrEqual(3 + 1e-12);
+  });
+  test('the draft\'s own old edges are no targets: an end 4 cm past its old edge is not pulled back', () => {
+    // The editor passes only the other openings' edges; with the old end (2.0) as a target it would snap back.
+    expect(dragSpan(span, 'end', 2.04, 5, [], 0.05)).toEqual({ offset: 1, width: 1.04 });
+    expect(dragSpan(span, 'end', 2.04, 5, [2], 0.05)).toEqual({ offset: 1, width: 1 });
   });
 });
