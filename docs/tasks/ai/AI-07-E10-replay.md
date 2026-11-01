@@ -101,3 +101,48 @@ judge set is 196 E8 renders (both rounds' captured baseline, duplicates excluded
   - The 196 E8 renders count the 98 scenes of both judge rounds twice; cross-round repeats were not deduplicated by `cellKey`.
   - The fit inputs are the hard-suite inputs round 3 judges again. **Pre-registered:** round-3 warning precision is reported
     as in-sample, and separately for inputs outside the fit set where they exist.
+
+## P2 CRAMPED noise margin M (spec 4.6.6, R2-3), recorded before P2, 2026-11-01
+
+Registered proxy (`walkwayWidthM < 0.8 or useZoneIntrusions > 0`) on the **captured** result of each existing hard run:
+
+| run | inputs | flagged | rate |
+| --- | --- | --- | --- |
+| e9b-hs | 96 | 42 | .4375 |
+| e9d-hs | 98 | 31 | .3163 |
+| e9e-hs | 97 | 29 | .2990 |
+| e9c0-hs | 99 | 41 | .4141 |
+
+- max − min = .1385.
+- 2σ (2 × the sample sd of the four rates) = .1384.
+- **M = .1385 (rate)**, the larger of the two. For P2, the CRAMPED no-regression guard reads: the proxy rate on `e10e-hs` ≤
+  `e9e-hs` .2990 + .1385 = **.4375** (about 42 of 97 inputs). Core is reported.
+- Caveat: the four runs span three solver states (E8, E9b/E9d, E9e), so M includes real solver differences, not only sampling
+  noise. It is loose by construction.
+
+## P2 (paid), 2026-11-01
+
+Runs `e10e-ta`, `e10e-tb`, `e10e-v` and `e10e-hs`:
+- HEAD `86716247`;
+- fresh briefs (no reuse) on the new prompt;
+- layout capture on;
+- sequential shards;
+- caps 0.35 / 0.40 / 0.35 / 0.30.
+
+**Spend from `cells.jsonl`: $0.9973.**
+
+| shard | spend |
+| --- | --- |
+| ta | $0.2151 |
+| tb | $0.2874 |
+| v | $0.2449 |
+| hs | $0.2498 |
+
+**Cumulative allowance spend: $0.010 + $0.997 = $1.007** of $50 (hard stop at $45).
+
+Other facts:
+- 533 brief-cache files were added; the frozen index is untouched.
+- 0 excluded cells.
+- No key appears in any log or output (grep-checked).
+
+Gate report: `AI-07-E10e-P2.md`.
