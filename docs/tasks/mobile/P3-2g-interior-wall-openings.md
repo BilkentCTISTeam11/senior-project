@@ -668,7 +668,11 @@ Results go in `docs/tasks/mobile/P3-2g-validation.md`. Android: Jest only.
 - **Q4** No provenance field on scanned hosts (default kept).
 - **Q5** `HomeSpaceRoomResponse.structures` carries all kinds, required (default kept).
 - **Q6** No warning for height clamps (default kept).
-- **Q7 (decided):** synthetic fixtures until the owner consents to committing the run-3 scan (asked).
+- **Q7 (decided):** the owner consented on 2026-11-01 to committing a scan of his home as a field fixture. It may
+  contain only geometry: walls, openings and object boxes, with no images. The run-3 home scan's raw RoomPlan data
+  is no longer available, because home captures delete the raw scan after upload and the server document lacks the
+  dropped door. So the fixture comes from a new single-room raw scan of the storage/laundry room: Ayarlar → Ham
+  taramalar → Paylaş. Until it exists, tests use synthetic scans.
 - **Q8** No backfill of saved rooms (default kept).
 - **Q9** Keep full-width passages as walls with a lintel (default kept).
 - **Q10** A host that loses all its openings is removed (default kept).
