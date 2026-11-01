@@ -1,7 +1,7 @@
 import type { Vec2 } from '@keyif/scene-schema';
 import { pointInPolygon, wallsOf } from '@keyif/scene-engine';
 import {
-  arrowHead, canvasMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallLabelLayout,
+  arrowHead, canvasMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallFocusCamera, wallLabelLayout,
   wallStartArrow,
 } from '../rooms/canvasTransform';
 import { rectangle, snapPoint, wallAtPoint } from '../rooms/configurator';
@@ -174,5 +174,33 @@ describe('P3-2f6a plan helpers', () => {
     expect(pointInPolygon(line.to, pentagon)).toBe(true);
     expect(offsetDimensionPoints(wall, 0.01)).toBeNull();
     expect(offsetDimensionPoints(wall, Number.NaN)).toBeNull();
+  });
+});
+
+describe('P3-2f7e: wallFocusCamera', () => {
+  const projection = { origin: [40, 30] as Vec2, pixelsPerMetre: 70 };
+  const toScreenViewBox = (camera: { scale: number; offset: Vec2 }, p: Vec2): Vec2 => {
+    const [sx, , , sy, tx, ty] = canvasMatrix(camera, viewport);
+    const svg: Vec2 = [projection.origin[0] + p[0] * projection.pixelsPerMetre, projection.origin[1] + p[1] * projection.pixelsPerMetre];
+    return [sx * svg[0] + tx, sy * svg[1] + ty];
+  };
+  test('the wall midpoint lands on the viewport centre, for a rotated, non-rectangular room', () => {
+    const angle = 0.4;
+    const rotate = ([x, z]: Vec2): Vec2 => [x * Math.cos(angle) - z * Math.sin(angle) + 2, x * Math.sin(angle) + z * Math.cos(angle) + 0.5];
+    const polygon = ([[0, 0], [5, 0], [5, 2], [3, 2], [3, 4], [0, 4]] as Vec2[]).map(rotate);
+    for (const wall of wallsOf(polygon)) {
+      const camera = wallFocusCamera(wall, projection, viewport);
+      const centre = toScreenViewBox(camera, [(wall.start[0] + wall.end[0]) / 2, (wall.start[1] + wall.end[1]) / 2]);
+      expect(centre[0]).toBeCloseTo(300, 6);
+      expect(centre[1]).toBeCloseTo(240, 6);
+      expect(camera.scale).toBeGreaterThanOrEqual(1);
+      expect(camera.scale).toBeLessThanOrEqual(4);
+    }
+  });
+  test('zoom 1 for a wall that already fills the view, 4 for a 0.4 m wall in a 6 m room', () => {
+    // 6 m at 75 SVG units per metre is 450 + 45 margin: more than 80 % of 600.
+    const room = { origin: [75, 60] as Vec2, pixelsPerMetre: 75 };
+    expect(wallFocusCamera({ start: [0, 0], end: [6, 0] }, room, viewport).scale).toBe(1);
+    expect(wallFocusCamera({ start: [3, 4], end: [3.4, 4] }, room, viewport).scale).toBe(4);
   });
 });

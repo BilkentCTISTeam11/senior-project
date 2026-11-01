@@ -11,8 +11,17 @@ export interface ResolvedOpenings<P extends OpeningPair> {
   pairs: P[];
   /** Distinct kept openings merged or shortened, plus those absorbed by a merge (`OPENINGS_MERGED`). */
   merged: number;
-  /** Pairs removed because their kept part was under the minimum width. */
-  dropped: P[];
+  /** Pairs removed because their kept part was under the minimum width, with the type of the opening that covered them. */
+  dropped: { pair: P; byType: OpeningType }[];
+}
+type OpeningType = CaptureRoomInput['openings'][number]['type'];
+
+/**
+ * P3-2f7d: whether a scanned opening covered by `byType` loses nothing when it is dropped. Only a walkable opening
+ * (DOOR or OPENING) under a WINDOW is a real loss (the door becomes window); any other cover is counted as merged.
+ */
+export function isHarmlessCover(loserType: OpeningType, byType: OpeningType): boolean {
+  return !((loserType === 'DOOR' || loserType === 'OPENING') && byType === 'WINDOW');
 }
 
 const MIN_WIDTH = 0.3;
@@ -38,7 +47,7 @@ export function resolveOpeningOverlaps<P extends OpeningPair>(
 ): ResolvedOpenings<P> {
   const kept = pairs.map((pair) => ({ ...pair, opening: { ...pair.opening }, meta: { ...pair.meta } }));
   const removed = new Set<P>();
-  const dropped: P[] = [];
+  const dropped: { pair: P; byType: OpeningType }[] = [];
   const affected = new Set<P>();
   for (const wall of walls) {
     for (let changed = true; changed;) {
@@ -71,7 +80,7 @@ export function resolveOpeningOverlaps<P extends OpeningPair>(
         const after = loser.opening.offset + loser.opening.width - winnerEnd;
         if (Math.max(before, after) < MIN_WIDTH) {
           removed.add(loser);
-          dropped.push(loser);
+          dropped.push({ pair: loser, byType: winner.opening.type });
         } else {
           // Edges are set exactly equal to the winner's (touching), never left within the tolerance.
           loser.opening = before >= after ? { ...loser.opening, width: before } : { ...loser.opening, offset: winnerEnd, width: after };
@@ -80,7 +89,10 @@ export function resolveOpeningOverlaps<P extends OpeningPair>(
       }
     }
   }
-  // A loser trimmed by two winners counts once; one trimmed and then dropped counts only as dropped.
-  const merged = [...affected].filter((pair) => !dropped.includes(pair)).length;
+  // A loser trimmed by two winners counts once; one trimmed and then dropped counts only as dropped. A scanned loser
+  // covered harmlessly (P3-2f7d) counts as merged ("merged or shortened"), never as not imported.
+  const droppedPairs = new Set(dropped.map((entry) => entry.pair));
+  const harmless = dropped.filter((entry) => !entry.pair.meta.manual && isHarmlessCover(entry.pair.opening.type, entry.byType)).length;
+  const merged = [...affected].filter((pair) => !droppedPairs.has(pair)).length + harmless;
   return { pairs: kept.filter((pair) => !removed.has(pair)), merged, dropped };
 }

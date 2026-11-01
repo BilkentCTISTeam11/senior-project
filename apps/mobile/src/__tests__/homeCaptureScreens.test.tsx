@@ -11,7 +11,8 @@ import * as homeCapture from '../capture/homeCapture';
 import { ApiError } from '@keyif/api-client';
 import { fetchReviewRoom, renameHomeLevel, renameHomeRoom, saveRoomOpenings, updateHomeSpace, useHome } from '../capture/homeCapture.api';
 import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger, type HomeSessionView } from '../capture/homeUploader';
-import { buildReviewModel, connectedOpeningIds, neighbourDoorHints, placedSpaceIds } from '../capture/homeReview';
+import { buildReviewModel, connectedOpeningIds, droppedHintKey, neighbourDoorHints, placedSpaceIds } from '../capture/homeReview';
+import type { DroppedOpening } from '../capture/types';
 import { addStateOnWall } from '../capture/OpeningList';
 import { rotateY } from '@keyif/scene-schema';
 import { deleteRoom } from '../rooms/rooms.api';
@@ -47,6 +48,10 @@ jest.mock('../capture/homeCapture.api', () => ({
   saveRoomOpenings: jest.fn(),
 }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
+// P3-2f7c: the editor's sheet has a GestureHandlerRootView and an animated view inside its Modal.
+jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
+jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
+jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 
 /** The last render of the review plan; the opening editor's live preview (P3-2f6b) is the canvas with `offsetDimension`. */
 const reviewPlan = (mock: jest.Mock) => mock.mock.calls.filter((call) => !('offsetDimension' in (call[0] ?? {}))).at(-1);
@@ -491,6 +496,8 @@ describe('home-review: openings sheet (P3-2f §5.4)', () => {
     const screen = await openSheet();
     await fireEvent.press(screen.getByTestId('capture-opening-add'));
     await fireEvent.press(screen.getByTestId('capture-opening-add-wall-2'));
+    // P3-2f7f: a wall picked from the list starts mark mode once the screen reader is known to be off.
+    expect((await screen.findByTestId('capture-opening-mark-prompt')).props.children).toBe('Açıklığın başladığı noktaya dokun.');
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
     expect(screen.getByText('Düzenlendi')).toBeTruthy();
     await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
@@ -847,12 +854,88 @@ describe('P3-2f6f: dropped openings and neighbour doors', () => {
     expect(model.levels[0]!.rooms.find((entry) => entry.spaceId === 'a')).toMatchObject({ openingsDropped: 0, neighbourDoors: 0 });
     useHomeCaptureStore.setState({ sessions: { [SESSION]: sessionView } });
     const screen = await wrap(<HomeReview />);
-    expect(screen.getByTestId('home-review-badge-1-openingsDropped').props.children).toBe('1 açıklık alınamadı');
-    expect(screen.getByTestId('home-review-badge-hint-1-openingsDropped').props.children).toBe(i18n.t('capture.home.review.badgeHints.openingsDropped'));
+    expect(screen.getByTestId('home-review-badge-1-openingsDropped').props.children).toBe('1 parça alınmadı');
+    // An old ledger (count only): the generic hint.
+    expect(screen.getByTestId('home-review-badge-hint-1-openingsDropped').props.children).toBe(i18n.t('capture.home.review.badgeHints.openingsDroppedGeneric'));
     expect(screen.getByTestId('home-review-neighbour-doors-1').props.children).toBe('Komşu odada eşleşmeyen kapı var');
     expect(screen.queryByTestId('home-review-neighbour-doors-0')).toBeNull();
-    expect(i18n.getFixedT('en')('capture.home.review.badges.openingsDropped', { count: 2 })).toBe('2 openings could not be imported');
-    expect(i18n.getFixedT('en')('capture.home.review.badges.openingsDropped', { count: 1 })).toBe('1 opening could not be imported');
+    expect(i18n.getFixedT('en')('capture.home.review.badges.openingsDropped', { count: 2 })).toBe('2 scan parts not imported');
+    expect(i18n.getFixedT('en')('capture.home.review.badges.openingsDropped', { count: 1 })).toBe('1 scan part not imported');
+    jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
+  });
+  it('P3-2f7d: the drop hint follows the items; INVALID_SIZE never shows a width', async () => {
+    const item = (type: 'DOOR' | 'WINDOW' | 'OPENING', reason: DroppedOpening['reason'], width: number | null = 0.9): DroppedOpening => ({ type, width, reason });
+    expect(droppedHintKey([item('OPENING', 'NO_WALL')])).toBe('openingsDroppedDoor');
+    expect(droppedHintKey([item('WINDOW', 'TOO_SMALL'), item('DOOR', 'OFF_WALL')])).toBe('openingsDroppedDoor');
+    expect(droppedHintKey([item('WINDOW', 'TOO_SMALL'), item('DOOR', 'COVERED')])).toBe('openingsDroppedDoor');
+    expect(droppedHintKey([item('WINDOW', 'TOO_SMALL'), item('DOOR', 'TOO_SMALL', 0.2)])).toBe('openingsDropped');
+    expect(droppedHintKey([item('WINDOW', 'NO_WALL'), item('DOOR', 'LIMIT')])).toBe('openingsDroppedGeneric');
+    expect(droppedHintKey([item('DOOR', 'TOO_SMALL'), item('WINDOW', 'TOO_LARGE')])).toBe('openingsDroppedGeneric');
+    expect(droppedHintKey([])).toBe('openingsDroppedGeneric');
+    const en = i18n.getFixedT('en');
+    expect(en('capture.home.review.badgeHints.openingsDroppedDoor')).toBe('A door or passage was not imported; add it under Openings if needed.');
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    jest.mocked(useHome).mockReturnValue({ data: pair() } as never);
+    const rooms = { 0: { captureKey: KEYS[0]!, state: 'saved' as const, roomId: 'r-a', spaceId: 'a', chip: 'bedroom' as const, openingsDropped: 2,
+      openingsDroppedItems: [item('WINDOW', 'TOO_SMALL', 0.2), item('WINDOW', 'INVALID_SIZE', 1.1)] },
+    1: { captureKey: KEYS[1]!, state: 'saved' as const, roomId: 'r-b', spaceId: 'b', chip: 'bedroom' as const, openingsDropped: 1,
+      openingsDroppedItems: [item('DOOR', 'TOO_SMALL', 0.2)] } };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({ layout: { ...view().layout!, rooms: view().layout!.rooms.slice(0, 2) } }, { rooms }) } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-badge-hint-1-openingsDropped').props.children).toBe(i18n.t('capture.home.review.badgeHints.openingsDropped'));
+    expect(screen.getByTestId('home-review-badge-hint-0-openingsDropped').props.children).toBe(i18n.t('capture.home.review.badgeHints.openingsDroppedGeneric'));
+    await fireEvent.press(screen.getByTestId('home-review-dropped-toggle-0'));
+    expect(screen.getByTestId('home-review-dropped-0-0').props.children).toBe('Pencere · 0,20 m · çok küçük (30 cm’den dar ya da alçak)');
+    expect(screen.getByTestId('home-review-dropped-0-1').props.children).toBe('Pencere · ölçüsü okunamadı');
+    jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
+  });
+  it('P3-2f7d: new badge texts; "Ayrıntıları göster" lists type, width and reason outside the grouped summary', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    jest.mocked(useHome).mockReturnValue({ data: pair() } as never);
+    const items = [
+      { type: 'DOOR' as const, width: 0.9, reason: 'COVERED' as const },
+      { type: 'OPENING' as const, width: null, reason: 'INVALID_SIZE' as const },
+    ];
+    const rooms = { 0: { captureKey: KEYS[0]!, state: 'saved' as const, roomId: 'r-a', spaceId: 'a', chip: 'bedroom' as const, openingsDropped: 3 },
+      1: { captureKey: KEYS[1]!, state: 'saved' as const, roomId: 'r-b', spaceId: 'b', chip: 'bedroom' as const, openingsDropped: 2, openingsDroppedItems: items } };
+    const sessionView = view({ layout: { ...view().layout!, rooms: view().layout!.rooms.slice(0, 2) } }, { rooms });
+    expect(buildReviewModel(sessionView, pair() as never, String).levels[0]!.rooms.find((entry) => entry.spaceId === 'b')!.openingsDroppedItems).toEqual(items);
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: sessionView } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-badge-1-openingsDropped').props.children).toBe('2 parça alınmadı');
+    expect(screen.getByTestId('home-review-badge-hint-1-openingsDropped').props.children).toBe(
+      // A door covered by a window: the door-or-passage hint.
+      'Bir kapı ya da geçiş alınamadı; gerekiyorsa Açıklıklar’dan ekle.');
+    const toggle = screen.getByTestId('home-review-dropped-toggle-1');
+    expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(screen.queryByTestId('home-review-dropped-1-0')).toBeNull();
+    await fireEvent.press(toggle);
+    expect(screen.getByTestId('home-review-dropped-toggle-1').props.accessibilityState).toMatchObject({ expanded: true });
+    expect(screen.getByText('Ayrıntıları gizle')).toBeTruthy();
+    expect(screen.getByTestId('home-review-dropped-1-0').props.children).toBe('Kapı · 0,90 m · yanındaki pencereyle üst üste geldi; kalan parçası çok dar');
+    // OPENING is "Kapısız geçiş"; a null width shows no "m".
+    expect(screen.getByTestId('home-review-dropped-1-1').props.children).toBe('Kapısız geçiş · ölçüsü okunamadı');
+    // Not descendants of the grouped (accessible) summary view, so VoiceOver reaches them.
+    const card = screen.getByTestId('home-review-room-1');
+    const groupedAncestors = (testID: string) => {
+      const found: unknown[] = [];
+      for (let node = screen.getByTestId(testID).parent; node && node !== card; node = node.parent) if (node.props.accessible) found.push(node);
+      return found;
+    };
+    expect(groupedAncestors('home-review-dropped-toggle-1')).toEqual([]);
+    expect(groupedAncestors('home-review-dropped-1-0')).toEqual([]);
+    // The badge itself is inside the grouped summary (the check above would see it).
+    expect(groupedAncestors('home-review-badge-1-openingsDropped')).toHaveLength(1);
+    // An old ledger has only the count.
+    await fireEvent.press(screen.getByTestId('home-review-dropped-toggle-0'));
+    expect(screen.getByTestId('home-review-dropped-none-0').props.children).toBe('Bu tarama için ayrıntı yok.');
+    expect(screen.queryByTestId('home-review-dropped-0-0')).toBeNull();
+    const en = i18n.getFixedT('en');
+    expect(en('capture.home.review.badgeHints.openingsDropped')).toBe(
+      'These are usually thin slivers at a wall edge. If the room looks right, there is nothing to do; if a door or window is missing, add it under Openings.');
+    expect(en('capture.home.review.droppedNoDetails')).toBe('No details for this scan.');
+    expect(en('capture.home.review.droppedShow')).toBe('Show details');
+    expect(i18n.getFixedT('tr')('capture.home.review.badges.openingsDropped', { count: 1 })).toBe('1 parça alınmadı');
     jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
   });
   it('the sheet shows the hint; "Buraya kapı ekle" adds a door with the neighbour\'s width and the hint goes away', async () => {
@@ -875,6 +958,9 @@ describe('P3-2f6f: dropped openings and neighbour doors', () => {
     expect(announceSpy.mock.calls.filter(([text]) => text === 'A tarafında bu odanın 4. duvarına yakın bir kapı var. Bu odada eksik olabilir.')).toHaveLength(1);
     await fireEvent.press(screen.getByTestId('home-openings-neighbour-door-add-0'));
     expect(screen.getByTestId('capture-opening-width').props.value).toBe('0,90');
+    // P3-2f7f (F6): the neighbour-door add opens without mark mode.
+    expect(await screen.findByTestId('capture-opening-mark')).toBeTruthy();
+    expect(screen.queryByTestId('capture-opening-mark-prompt')).toBeNull();
     expect(screen.getByTestId('capture-opening-wall-chip-3').props.accessibilityState.selected).toBe(true);
     await fireEvent.press(screen.getByTestId('capture-opening-done'));
     expect(screen.queryByTestId('home-openings-neighbour-door-0')).toBeNull();

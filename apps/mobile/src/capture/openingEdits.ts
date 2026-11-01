@@ -346,3 +346,39 @@ export function objectsAgainstOpening<T extends OverlapObject>(
     return clipped.length >= 3 && shoelace(clipped) > OVERLAP_AREA;
   });
 }
+
+/**
+ * P3-2f7f: the edge-snap distance of mark mode: about 8 screen points at the current zoom, at least 5 cm and at most
+ * 10 cm (an unzoomed plan would otherwise pull a tap 15 cm or more).
+ */
+export function markSnapDistance(metresPerPoint?: number): number {
+  return Math.min(0.1, Math.max(0.05, 8 * (Number.isFinite(metresPerPoint) ? metresPerPoint! : 0)));
+}
+
+/**
+ * P3-2f7f: a marked point on a wall: the 1 cm grid, clamped to the wall, then onto the nearest target (both wall
+ * ends and `targets`: other openings' edges, the draft's own edges) within `snapDistance`.
+ */
+export function markSnap(along: number, wallLength: number, targets: readonly number[], snapDistance: number): number {
+  const value = Math.max(0, Math.min(wallLength, Math.round(along * 100) / 100));
+  let snapped = value, best = snapDistance + SPAN_EPSILON;
+  for (const target of [0, wallLength, ...targets]) {
+    const distance = Math.abs(target - value);
+    if (Number.isFinite(target) && distance <= best) { best = distance; snapped = target; }
+  }
+  // A target past the wall (an edge of an opening that does not fit) never moves the mark off it.
+  return Math.max(0, Math.min(wallLength, snapped));
+}
+
+/**
+ * P3-2f7f: the span two marks give (taps may come end-first), snapped by `markSnap`; under 0.30 m it is too narrow.
+ * Validated after snapping; the result then goes through the editor's normal checks.
+ */
+export function markedSpan(
+  along1: number, along2: number, wallLength: number, targets: readonly number[], snapDistance: number,
+): { ok: true; offset: number; width: number } | { ok: false; reason: 'TOO_NARROW' } {
+  const a = markSnap(along1, wallLength, targets, snapDistance), b = markSnap(along2, wallLength, targets, snapDistance);
+  const width = roundMm(Math.abs(b - a));
+  if (width < MIN_WIDTH - SPAN_EPSILON) return { ok: false, reason: 'TOO_NARROW' };
+  return { ok: true, offset: roundMm(Math.min(a, b)), width };
+}

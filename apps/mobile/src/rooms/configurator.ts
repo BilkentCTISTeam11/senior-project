@@ -132,14 +132,17 @@ export function wallAtPoint(polygon: Vec2[], point: Vec2, tolerance: number): nu
  * The nearest wall within `tolerance` and the tap projected onto it: `along` is the distance from the wall's start,
  * clamped to [0, length] (P3-2f §5.3, the add flow centres a new opening there).
  */
-export function wallHitAtPoint(polygon: Vec2[], point: Vec2, tolerance: number): { index: number; along: number } | undefined {
+export function wallHitAtPoint(polygon: Vec2[], point: Vec2, tolerance: number, preferWall?: number): { index: number; along: number } | undefined {
   let result: { index: number; along: number } | undefined;
+  let preferred: { index: number; along: number } | undefined;
   let nearest = tolerance;
   for (const wall of wallsOf(polygon)) {
     if (!wall.length) continue;
     const along = Math.max(0, Math.min(wall.length, (point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1]));
     const distance = Math.hypot(point[0] - wall.start[0] - along * wall.dir[0], point[1] - wall.start[1] - along * wall.dir[1]);
+    // P3-2f7e: a preferred wall within the tolerance wins over a nearer neighbour (a tap at a shared corner).
+    if (wall.index === preferWall && distance <= tolerance) preferred = { index: wall.index, along };
     if (distance <= nearest) { nearest = distance; result = { index: wall.index, along }; }
   }
-  return result;
+  return preferred ?? result;
 }

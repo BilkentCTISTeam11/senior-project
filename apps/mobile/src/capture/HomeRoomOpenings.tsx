@@ -247,19 +247,19 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={planObjects} wallNumbers
             selectedWall={planWall} wallStart={planWall}
             onWall={adding && !adding.opening && !locked
-              ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along)) : undefined} />
+              ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
         </View>
         <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>
         {/* P3-2f6a: the wall picker sits right under the plan, so its numbers and the rows are on one screen. */}
         {adding && !adding.opening && <OpeningWallPicker polygon={loaded.polygon} mode={adding.mode} noRoomWall={adding.noRoomWall} disabled={locked}
-          onPick={(wallIndex) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex))} onCancel={() => setAdding(null)} />}
+          onPick={(wallIndex) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, undefined, undefined, 'list'))} onCancel={() => setAdding(null)} />}
         {hints.length > 0 && <View testID="home-openings-neighbour-doors" style={{ gap: spacing[2] }}>
           {hints.map((hint, n) => <View key={`${hint.wallIndex}-${n}`} style={{ gap: spacing[1] }}>
             <Text testID={`home-openings-neighbour-door-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{hintTexts[n]}</Text>
             <Button testID={`home-openings-neighbour-door-add-${n}`} size="sm" variant="secondary" disabled={locked || !!adding || selected !== null}
               onPress={() => {
                 setStatus(''); setError(''); setSelected(null);
-                setAdding(addStateOnWall(input, draft, 'opening', hint.wallIndex, hint.along, hint.width));
+                setAdding(addStateOnWall(input, draft, 'opening', hint.wallIndex, hint.along, hint.width, 'neighbour'));
               }}>{t('capture.home.review.neighbourDoorAdd')}</Button>
           </View>)}
           <Text testID="home-openings-neighbour-doors-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
@@ -280,7 +280,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         ceilingHeight={loaded.ceilingHeight} openings={draft} index={selected} connectedIds={connectedIds} disabled={locked} objects={planObjects}
         onApply={onApply} onRemove={onRemove} onMerge={onMerge} onAnnounce={setStatus} onClose={() => setSelected(null)} />}
       {adding?.opening && <OpeningEditor key="add" polygon={loaded.polygon} ceilingHeight={loaded.ceilingHeight} openings={draft}
-        index={draft.length} adding={adding.opening} connectedIds={connectedIds} disabled={locked} objects={planObjects}
+        index={draft.length} adding={adding.opening} autoMark={adding.source === 'list'} connectedIds={connectedIds} disabled={locked} objects={planObjects}
         onApply={onApply} onRemove={onRemove} onAdd={onAdd} onAnnounce={setStatus} onClose={() => setAdding(null)} />}
     </View>
   </Modal>;

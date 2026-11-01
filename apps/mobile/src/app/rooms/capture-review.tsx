@@ -130,11 +130,11 @@ export default function CaptureReview() {
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined}
           // P3-2f §5.3: while the add flow asks for a wall, a tap on a wall picks it, centred on the tap.
           onWall={addingOpening && !addingOpening.opening && !roomId && !saving
-            ? (wallIndex, along) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, along)) : undefined} /></View>
+            ? (wallIndex, along) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, along, undefined, 'plan')) : undefined} /></View>
         <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>
         {/* P3-2f6a: the wall picker sits right under the plan (the openings card passes 'none'). */}
         {addingOpening && !addingOpening.opening && <OpeningWallPicker polygon={input.floorPolygon} mode={addingOpening.mode} noRoomWall={addingOpening.noRoomWall}
-          disabled={!!roomId || saving} onPick={(wallIndex) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex))}
+          disabled={!!roomId || saving} onPick={(wallIndex) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, undefined, undefined, 'list'))}
           onCancel={() => setAddingOpening(null)} />}
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}

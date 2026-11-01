@@ -147,12 +147,28 @@ export class CaptureNormalizationError extends Error {
     this.name = 'CaptureNormalizationError';
   }
 }
+/** P3-2f7d: why `normalizeCapture` did not import a RoomPlan opening. */
+export const DROP_REASONS = ['TOO_SMALL', 'TOO_LARGE', 'INVALID_SIZE', 'NO_WALL', 'OFF_WALL', 'COVERED', 'LIMIT'] as const;
+export type DropReason = (typeof DROP_REASONS)[number];
+export const DROPPED_OPENING_TYPES = ['DOOR', 'WINDOW', 'OPENING'] as const;
+/** A RoomPlan opening that was not imported; `width` is null when RoomPlan's value is not finite. */
+export interface DroppedOpening {
+  type: (typeof DROPPED_OPENING_TYPES)[number]; width: number | null; reason: DropReason;
+  /**
+   * P3-2f7d diagnostics for NO_WALL / OFF_WALL (no UI): the opening centre's distance to the nearest floor edge (m, to
+   * the cm), its angle to that edge (degrees, 0–90, rounded; absent without a direction), and whether its parent wall
+   * lies on the floor polygon (null when RoomPlan gave no parent wall).
+   */
+  edgeDistance?: number; angle?: number; onBoundary?: boolean | null;
+}
+/** The most items an `OPENINGS_DROPPED` warning (and a ledger room) keeps; the count stays the full number. */
+export const MAX_DROPPED_ITEMS = 20;
 export type CaptureWarning =
   | { code: 'MULTIPLE_FLOORS'; params: { count: number } }
   | { code: 'UNEVEN_FLOOR'; params: { differenceCm: number } }
   | { code: 'CEILING_CLAMPED'; params: { min: number; max: number } }
   | { code: 'AREA_CHANGED'; params: { percent: number } }
-  | { code: 'OPENINGS_DROPPED'; params: { count: number } }
+  | { code: 'OPENINGS_DROPPED'; params: { count: number; items?: DroppedOpening[] } }
   | { code: 'OPENINGS_MERGED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'MARKS_DROPPED'; params: { count: number } }

@@ -85,3 +85,26 @@ it('P3-2f0: a summary with OPENINGS_MERGED round-trips (write, read, parse)', as
   expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)).toEqual([merged]);
   expect(await readCaptureSummaries('a')).toEqual([merged]);
 });
+describe('P3-2f7d: OPENINGS_DROPPED items', () => {
+  it('a stored OPENINGS_DROPPED without items still parses', async () => {
+    const old = { ...entry('old', 1), warnings: [{ code: 'OPENINGS_DROPPED', params: { count: 3 } }] };
+    await AsyncStorage.setItem(captureSummaryKey('a'), JSON.stringify([old]));
+    expect(await readCaptureSummaries('a')).toEqual([old]);
+  });
+  it('items round-trip', async () => {
+    const withItems: CaptureSummary = { ...entry('items', 1), warnings: [{ code: 'OPENINGS_DROPPED', params: { count: 2, items: [
+      { type: 'DOOR', width: 0.9, reason: 'COVERED' }, { type: 'OPENING', width: null, reason: 'INVALID_SIZE' },
+    ] } }] };
+    await upsertCaptureSummary('a', withItems);
+    expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)).toEqual([withItems]);
+    expect(await readCaptureSummaries('a')).toEqual([withItems]);
+  });
+  it('an item with an unknown reason, an extra key or more than 20 items is rejected', async () => {
+    const bad = (items: unknown[]) => ({ ...entry('bad', 1), warnings: [{ code: 'OPENINGS_DROPPED', params: { count: 1, items } }] }) as unknown as CaptureSummary;
+    await expect(upsertCaptureSummary('a', bad([{ type: 'DOOR', width: 0.9, reason: 'LOST' }]))).rejects.toBeTruthy();
+    await expect(upsertCaptureSummary('a', bad([{ type: 'DOOR', width: 0.9, reason: 'COVERED', sourceId: 'raw' }]))).rejects.toBeTruthy();
+    await expect(upsertCaptureSummary('a', bad(Array.from({ length: 21 }, () => ({ type: 'DOOR', width: 0.9, reason: 'LIMIT' }))))).rejects.toBeTruthy();
+    await AsyncStorage.setItem(captureSummaryKey('a'), JSON.stringify([bad([{ type: 'DOOR', width: 0.9, reason: 'LOST' }])]));
+    expect(await readCaptureSummaries('a')).toEqual([]);
+  });
+});

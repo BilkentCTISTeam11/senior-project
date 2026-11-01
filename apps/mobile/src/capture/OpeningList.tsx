@@ -1,6 +1,9 @@
 import { effectiveOpeningKind, entranceOpeningIndex, isEntranceOpening, type OpeningCaptureConfidence, type OpeningKind, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
@@ -11,13 +14,14 @@ import { Button, Card, Checkbox, Chip, ChipRow } from '../ui';
 import { announce, useAnnouncement } from '../ui/announce';
 import { announceError } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { useScreenReaderEnabled } from '../ui/useScreenReaderEnabled';
 import {
-  blockedExceptOverlapWith, breaksConnection, defaultOpeningSize, editedOpening, kindType, mergeReviewOpenings, newReviewOpening, objectsAgainstOpening, OPENING_KINDS,
-  openingWithKind, placeOnWall, RESIZE_ANCHORS, resizeAnchored, showsSwing, splitCapturedOpening,
+  blockedExceptOverlapWith, breaksConnection, defaultOpeningSize, editedOpening, kindType, markedSpan, markSnap, markSnapDistance, mergeReviewOpenings, newReviewOpening,
+  objectsAgainstOpening, OPENING_KINDS, openingWithKind, placeOnWall, RESIZE_ANCHORS, resizeAnchored, showsSwing, splitCapturedOpening,
   type AddMode, type CapturedOpening, type FoldingPosition, type OpeningPatch, type OpeningSplit, type ResizeAnchor,
 } from './openingEdits';
 import { captureCategoryName } from './captureCategoryName';
-import { adjacentOpenings, isChecked, openingReviewReasons, openingsToCheck, type OpeningReviewReason } from './openingReview';
+import { adjacentOpenings, isChecked, openingEditorDirty, openingReviewReasons, openingsToCheck, sheetDragOutcome, type OpeningReviewReason } from './openingReview';
 import type { CaptureRoomInput } from './types';
 
 /** A review opening; the home review (P3-2f4) passes the saved opening's `id`. */
@@ -60,6 +64,11 @@ export interface AddState {
   opening?: CapturedOpening;
   /** The index of the chosen wall that has no room for a new opening. */
   noRoomWall?: number;
+  /**
+   * P3-2f7f: how the wall was picked. Only a pick from the list starts mark mode by itself; a plan tap already gave the
+   * spot, and the neighbour-door add already has the neighbour's width and position.
+   */
+  source?: 'list' | 'plan' | 'neighbour';
 }
 
 /**
@@ -68,10 +77,10 @@ export interface AddState {
  */
 export function addStateOnWall(
   input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly CapturedOpening[], mode: AddMode,
-  wallIndex: number, along?: number, width?: number,
+  wallIndex: number, along?: number, width?: number, source?: AddState['source'],
 ): AddState {
   const opening = newReviewOpening(input, openings, wallIndex, mode, along, width);
-  return opening ? { mode, opening } : { mode, noRoomWall: wallIndex };
+  return { ...(opening ? { mode, opening } : { mode, noRoomWall: wallIndex }), ...(source ? { source } : {}) };
 }
 
 export function reviewReasonText(t: TFunction, reason: OpeningReviewReason, opening: ReviewOpening, language: string): string {
@@ -203,6 +212,15 @@ function linkMoved(from: Pick<CapturedOpening, 'wallIndex' | 'offset' | 'width'>
 /** The editor preview's height: about 210 pt, about 130 pt while the keyboard is shown (P3-2f6b). */
 export const PREVIEW_HEIGHT = { normal: 210, keyboard: 130 } as const;
 const PLAN_RATIO = 600 / 480;
+/**
+ * P3-2f7e (F5): the enlarged preview: 55 % of the window, but leaving the title and the first field (160 pt) visible
+ * in the 90 % sheet under `headerRest` (handle, summary, control row and the line under it); never narrower than the
+ * sheet's inner width allows, never smaller than the normal preview.
+ */
+export function expandedPreviewHeight(windowHeight: number, innerWidth: number, headerRest: number): number {
+  const height = Math.min(0.55 * windowHeight, 0.9 * windowHeight - headerRest - 160);
+  return Math.max(PREVIEW_HEIGHT.normal, Math.min(height, innerWidth / PLAN_RATIO));
+}
 function useKeyboardShown(): boolean {
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -217,6 +235,15 @@ function useKeyboardShown(): boolean {
 const STEP = 0.05;
 const round1mm = (value: number) => Math.round(value * 1000) / 1000;
 const MIN_STEP_WIDTH = 0.3;
+/** P3-2f7b: the stepper floor of Katlanır cam on a parapet (mirrors `PARAPET_MIN_SILL`; a stepper rule only). */
+const MIN_PARAPET_SILL = 0.3;
+const MIN_HEIGHT = 0.3;
+const MAX_HEIGHT = 6;
+const MAX_SILL = 3;
+export type StepField = 'width' | 'offset' | 'height' | 'sill';
+const STEP_LABEL: Record<StepField, string> = {
+  width: 'capture.openings.stepWidth', offset: 'capture.openings.stepDistance', height: 'capture.openings.stepHeight', sill: 'capture.openings.stepSill',
+};
 
 /** "Bitti" always writes the shown kind (P3-2f §4); a hidden swing is NONE from the start (sliding door, folding glazing). */
 function initialDraft(original: ReviewOpening): ReviewOpening {
@@ -228,13 +255,15 @@ function initialDraft(original: ReviewOpening): ReviewOpening {
  * Edits opening `index`, or with `adding` the new opening of the add flow (P3-2f §5.3; it is appended through `onAdd`).
  * The width keeps the chosen edge (`resizeAnchored`) from `base`, which is reset after a wall, offset or anchor change.
  */
-export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding, connectedIds, entranceNotes = false, disabled, objects = [], onApply, onRemove, onMerge, onAdd, onAnnounce, onClose }:
+export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding, autoMark = false, connectedIds, entranceNotes = false, disabled, objects = [], onApply, onRemove, onMerge, onAdd, onAnnounce, onClose }:
   Pick<OpeningReviewProps, 'polygon' | 'ceilingHeight' | 'openings' | 'connectedIds' | 'disabled' | 'onApply' | 'onRemove' | 'onMerge' | 'onAdd'> & {
     /** The room's visible captured objects, drawn in the preview (P3-2f6b) and checked against the opening (2f6g). */
     objects?: RoomDocument['capturedObjects'];
     index: number;
     /** The add flow's new opening; `index` is then ignored. */
     adding?: CapturedOpening;
+    /** P3-2f7f (F6): the add flow from the list starts mark mode once a screen reader is known to be off. */
+    autoMark?: boolean;
     /**
      * The "first DOOR = entrance" notes (single-room review only, opt-in): the home review has no single-room entrance.
      * Folding glazing is no entrance (`isEntranceOpening`).
@@ -252,11 +281,14 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
   const editIndex = isAdd ? openings.length : index;
   const others = isAdd ? openings : openings.filter((_, i) => i !== index);
   const [draft, setDraft] = useState<ReviewOpening>(() => initialDraft(original));
+  // P3-2f7c (F13): what "dirty" is judged against; taken once, never recomputed from props.
+  const [initial] = useState<ReviewOpening>(() => initialDraft(original));
   const [base, setBase] = useState<ReviewOpening>(() => initialDraft(original));
   const [anchor, setAnchor] = useState<ResizeAnchor>('centre');
   // Remounts the length fields after a programmatic change (whole wall, add defaults), so they show the new value.
   const [revision, setRevision] = useState(0);
-  const [stepSync, setStepSync] = useState(0);
+  // Per-field sync after a step (P3-2f7b): a step re-shows only its own field, so a half-typed value elsewhere stays.
+  const [stepSync, setStepSync] = useState<Record<StepField, number>>({ width: 0, offset: 0, height: 0, sill: 0 });
   // The add flow re-applies the kind's default size until a measure is edited by hand.
   const [untouched, setUntouched] = useState(true);
   const [wholeWall, setWholeWall] = useState<{ offset: number; width: number } | null>(null);
@@ -315,6 +347,16 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
       programmatic(offset !== null ? { ...opening, ...size, offset } : { ...opening, height: size.height, sillHeight: size.sillHeight });
       return;
     }
+    // P3-2f7b (F3, F15): a manual or added opening switched from a door or passage into Pencere or Sabit cam with sill 0
+    // gets the window sill; the height is clamped under the ceiling. A scanned opening keeps its sill (Q3).
+    if ((next === 'WINDOW' || next === 'FIXED_GLAZING') && draft.type !== 'WINDOW' && opening.type === 'WINDOW'
+      && (opening.sillHeight ?? 0) === 0 && (isAdd || !original.captureConfidence)) {
+      const sillHeight = defaultOpeningSize('WINDOW', wallLength(opening.wallIndex), ceilingHeight).sillHeight;
+      const height = Number.isFinite(opening.height) && Number.isFinite(ceilingHeight)
+        ? Math.max(MIN_HEIGHT, Math.min(opening.height, round1mm(ceilingHeight - sillHeight))) : opening.height;
+      programmatic({ ...opening, sillHeight, height });
+      return;
+    }
     setDraft(opening);
   };
   const setWall = (wallIndex: number) => {
@@ -349,17 +391,97 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
     const width = Math.max(MIN_STEP_WIDTH, Math.min(round1mm(draft.width + sign * STEP), wallSpan));
     return sign * (width - draft.width) > 1e-9 ? width : null;
   };
-  const step = (field: 'offset' | 'width', sign: 1 | -1) => {
-    const value = field === 'offset' ? offsetStep(sign) : widthStep(sign);
-    if (value === null) return;
-    if (field === 'offset') setOffset(value); else setWidth(value);
-    // The stepped field shows the new value without a remount, so it keeps focus and the keyboard.
-    setStepSync((current) => current + 1);
-    announce(t('capture.openings.stepAnnounce', {
-      label: t(field === 'offset' ? 'capture.openings.stepDistance' : 'capture.openings.stepWidth'), value: formatLength(value, i18n.language),
-    }));
+  // P3-2f7b: height up to ceiling − sill (a height already above it goes there with one "−"); sill only for windows.
+  const sill = draft.sillHeight ?? 0;
+  const heightStep = (sign: 1 | -1): number | null => {
+    if (![draft.height, sill, ceilingHeight].every(Number.isFinite)) return null;
+    const max = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, round1mm(ceilingHeight - sill)));
+    if (draft.height > max + 1e-9) return sign < 0 ? max : null;
+    const next = Math.max(MIN_HEIGHT, Math.min(round1mm(draft.height + sign * STEP), max));
+    return sign * (next - draft.height) > 1e-9 ? next : null;
   };
+  const sillStep = (sign: 1 | -1): number | null => {
+    if (draft.type !== 'WINDOW' || ![draft.height, sill, ceilingHeight].every(Number.isFinite)) return null;
+    const min = kind === 'FOLDING_GLAZING' ? MIN_PARAPET_SILL : 0;
+    const max = Math.max(min, Math.min(MAX_SILL, round1mm(ceilingHeight - draft.height)));
+    const next = Math.max(min, Math.min(round1mm(sill + sign * STEP), max));
+    return sign * (next - sill) > 1e-9 ? next : null;
+  };
+  const stepValue = (field: StepField, sign: 1 | -1) => field === 'offset' ? offsetStep(sign) : field === 'width' ? widthStep(sign)
+    : field === 'height' ? heightStep(sign) : sillStep(sign);
+  const step = (field: StepField, sign: 1 | -1) => {
+    const value = stepValue(field, sign);
+    if (value === null) return;
+    if (field === 'offset') setOffset(value);
+    else if (field === 'width') setWidth(value);
+    else if (field === 'height') patch({ height: value });
+    else patch({ sillHeight: value });
+    // The stepped field shows the new value without a remount, so it keeps focus and the keyboard.
+    setStepSync((current) => ({ ...current, [field]: current[field] + 1 }));
+    announce(t('capture.openings.stepAnnounce', { label: t(STEP_LABEL[field]), value: formatLength(value, i18n.language) }));
+  };
+  const stepRow = (field: StepField) => <StepRow field={field} disabled={disabled} canMinus={stepValue(field, -1) !== null}
+    canPlus={stepValue(field, 1) !== null} onStep={step} />;
   const keyboardShown = useKeyboardShown();
+  // P3-2f7e: the enlarged, zoomable preview.
+  const [expanded, setExpanded] = useState(false);
+  const [headerRest, setHeaderRest] = useState(120);
+  const windowSize = useWindowDimensions();
+  const toggleExpanded = () => {
+    if (!expanded) Keyboard.dismiss();
+    setExpanded(!expanded);
+  };
+  // P3-2f7f: mark the span with two taps on the enlarged plan. The plan is decorative for VoiceOver, so marking is
+  // offered only while a screen reader is known to be off (Q5); fields and steppers are the VoiceOver path.
+  const screenReader = useScreenReaderEnabled();
+  const canMark = screenReader === false && !splitMode && !disabled;
+  const [mark, setMark] = useState<{ step: 'start' } | { step: 'end'; along1: number } | null>(null);
+  const [markError, setMarkError] = useState('');
+  const [focusRequest, setFocusRequest] = useState<{ wall: number; nonce: number } | undefined>(undefined);
+  const focusOn = (wall: number) => setFocusRequest((previous) => ({ wall, nonce: (previous?.nonce ?? 0) + 1 }));
+  const startMark = () => {
+    Keyboard.dismiss();
+    setExpanded(true);
+    focusOn(draft.wallIndex);
+    setMark({ step: 'start' });
+    setMarkError('');
+  };
+  const endMark = () => { setMark(null); setMarkError(''); };
+  const autoMarked = useRef(false);
+  useEffect(() => {
+    if (!autoMark || !isAdd || autoMarked.current || screenReader !== false || disabled) return;
+    autoMarked.current = true;
+    startMark();
+  }, [screenReader]); // eslint-disable-line react-hooks/exhaustive-deps
+  const showMarkError = (text: string) => { setMarkError(text); announceError(text); };
+  // A screen reader turning on mid-mark ends mark mode (the plan is hidden from it).
+  useEffect(() => { if (screenReader === true) endMark(); }, [screenReader]); // eslint-disable-line react-hooks/set-state-in-effect
+  // Snap targets: the other openings' edges on that wall and the draft's own edges (F10). An untouched new opening's
+  // edges are only the default placeholder, so they are left out.
+  const ownEdges = !(isAdd && untouched);
+  const markTargets = (wallIndex: number) => [
+    ...others.filter((opening) => opening.wallIndex === wallIndex).flatMap((opening) => [opening.offset, opening.offset + opening.width]),
+    ...(ownEdges && draft.wallIndex === wallIndex ? [draft.offset, draft.offset + draft.width] : []),
+  ].filter(Number.isFinite);
+  const onMarkWall = (wallIndex: number, along: number, metresPerPoint?: number) => {
+    if (!mark) return;
+    const snapDistance = markSnapDistance(metresPerPoint);
+    if (mark.step === 'start') {
+      // The canvas prefers the draft's wall, so only a tap clearly on another wall moves the opening there (F1).
+      if (wallIndex !== draft.wallIndex) { setWall(wallIndex); focusOn(wallIndex); }
+      setMark({ step: 'end', along1: markSnap(along, wallLength(wallIndex), markTargets(wallIndex), snapDistance) });
+      setMarkError('');
+      return;
+    }
+    if (wallIndex !== draft.wallIndex) { showMarkError(t('capture.openings.markSameWall', { number: draft.wallIndex + 1 })); return; }
+    const span = markedSpan(mark.along1, along, wallLength(wallIndex), markTargets(wallIndex), snapDistance);
+    if (!span.ok) { showMarkError(t('capture.openings.markTooNarrow')); return; }
+    programmatic({ ...draft, offset: span.offset, width: span.width });
+    setUntouched(false);
+    setWholeWall(null);
+    endMark();
+    announce(t('capture.openings.markDone', { offset: formatLength(span.offset, i18n.language), width: formatLength(span.width, i18n.language) }));
+  };
   const chipRow = useRef<ScrollView>(null);
   const chipX = useRef<Record<number, number>>({});
   const scrollToWall = (wallIndex: number) => {
@@ -416,28 +538,91 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
     schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: polygon, ceilingHeight, openings: previewOpenings,
     capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: [],
   } as RoomDocument;
-  const previewHeight = keyboardShown ? PREVIEW_HEIGHT.keyboard : PREVIEW_HEIGHT.normal;
+  const previewHeight = keyboardShown ? PREVIEW_HEIGHT.keyboard
+    : expanded ? expandedPreviewHeight(windowSize.height, windowSize.width - 2 * spacing[4], headerRest) : PREVIEW_HEIGHT.normal;
   const shownLength = (value: number) => formatLength(value, i18n.language) || '–';
-  const previewSummary = t('capture.openings.previewSummary', {
-    wall: keptPart.wallIndex + 1, offset: shownLength(keptPart.offset), width: shownLength(keptPart.width),
+  const previewSummary = t(keptPart.type === 'WINDOW' ? 'capture.openings.previewSummarySill' : 'capture.openings.previewSummary', {
+    wall: keptPart.wallIndex + 1, offset: shownLength(keptPart.offset), width: shownLength(keptPart.width), sill: shownLength(keptPart.sillHeight ?? 0),
   });
   const title = !isAdd ? t('capture.openings.editTitle')
     : t(original.type === 'OPENING' ? 'capture.openings.addPassage' : 'capture.openings.add');
-  return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+  // P3-2f7c: swipe down on the handle to close; Android back and the VoiceOver escape take the same path. A dirty
+  // draft asks first ("Vazgeç" stays immediate).
+  const dirty = !disabled && openingEditorDirty(draft, initial, splitMode);
+  const reducedMotion = useReducedMotion();
+  const translateY = useSharedValue(0);
+  const sheetHeight = useSharedValue(0);
+  const closing = useSharedValue(false);
+  const requestClose = () => {
+    Keyboard.dismiss();
+    if (!dirty) { onClose(); return; }
+    // `closing` stays set until the next drag starts, so this drag's finalize does not spring a second time.
+    translateY.set(reducedMotion ? 0 : withSpring(0));
+    Alert.alert(t('capture.openings.discardTitle'), t('capture.openings.discardMessage'), [
+      { text: t('capture.openings.keepEditing'), style: 'cancel' },
+      { text: t('capture.openings.discardChanges'), style: 'destructive', onPress: onClose },
+    ]);
+  };
+  // Rebuilt each render with `requestClose`, so the drag always closes with the current draft's dirty state. (A ref and
+  // a memoised gesture would read the ref during render, which the React compiler rules reject.)
+  const sheetPan = Gesture.Pan().activeOffsetY([-Infinity, 8]).failOffsetX([-24, 24]).hitSlop({ top: 12, bottom: 12 })
+    .onStart(() => { closing.value = false; })
+    .onUpdate((event) => { translateY.value = Math.max(0, event.translationY); })
+    .onEnd((event) => {
+      if (sheetDragOutcome({ translationY: event.translationY, velocityY: event.velocityY, sheetHeight: sheetHeight.value }) !== 'close') return;
+      closing.value = true;
+      scheduleOnRN(requestClose);
+    })
+    // A cancelled or failed drag never leaves the sheet half down.
+    .onFinalize(() => { if (!closing.value) translateY.value = reducedMotion ? 0 : withSpring(0); });
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: translateY.value }] }));
+  return <Modal visible transparent animationType="slide" onRequestClose={requestClose}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
-      <View testID="capture-opening-modal" accessibilityViewIsModal
-        style={{ maxHeight: '90%', backgroundColor: colors.white, padding: spacing[4], paddingBottom: spacing[8] }}>
+      <Animated.View testID="capture-opening-modal" accessibilityViewIsModal onAccessibilityEscape={requestClose}
+        onLayout={(event) => { sheetHeight.set(event.nativeEvent.layout.height); }}
+        style={[{ maxHeight: '90%', backgroundColor: colors.white, padding: spacing[4], paddingBottom: spacing[8] }, sheetStyle]}>
+        {/* The grabber is decorative: "Vazgeç" and the escape gesture are the accessible paths. */}
+        <GestureDetector gesture={sheetPan}>
+          <View testID="capture-opening-handle" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
+            style={{ height: 20, marginTop: -spacing[1], alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: colors.ink[300] }} />
+          </View>
+        </GestureDetector>
         {/* P3-2f6b: a fixed preview above the fields; decorative for VoiceOver (the summary line and the chips speak it). */}
         <View style={{ gap: spacing[1], marginBottom: spacing[2] }}>
           <View testID="capture-opening-preview" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
             style={{ height: previewHeight, width: previewHeight * PLAN_RATIO, alignSelf: 'center' }}>
             <FloorPlanCanvas document={previewDocument} objects={visibleObjects} highlightObjectIds={hitObjects.map((object) => object.id)}
               highlightOpeningId={previewIds[editIndex]} wallNumbers selectedWall={keptPart.wallIndex} wallStart={keptPart.wallIndex}
-              offsetDimension={{ wallIndex: keptPart.wallIndex, offset: keptPart.offset }} />
+              offsetDimension={{ wallIndex: keptPart.wallIndex, offset: keptPart.offset }} zoomable focusWall={focusRequest}
+              // Taps reach the plan only while marking (a stray tap does nothing).
+              {...(mark ? { onWall: onMarkWall, preferWall: draft.wallIndex, onMiss: () => showMarkError(t('capture.openings.markMiss')) } : {})}
+              markAlong={mark?.step === 'end' ? { wallIndex: draft.wallIndex, along: mark.along1 } : undefined} />
           </View>
-          <Text testID="capture-opening-preview-summary" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], textAlign: 'center' }}>
-            {previewSummary}
-          </Text>
+          <View style={{ gap: spacing[1] }} onLayout={(event) => setHeaderRest(20 + spacing[2] + event.nativeEvent.layout.height)}>
+            <Text testID="capture-opening-preview-summary" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], textAlign: 'center' }}>
+              {previewSummary}
+            </Text>
+            {/* P3-2f7e (F5): one control row under the preview. */}
+            <View testID="capture-opening-preview-controls" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing[2] }}>
+              {/* The plan is hidden from screen readers, so enlarging it is offered only without one. */}
+              {screenReader !== true && <Button testID="capture-opening-preview-expand" size="sm" variant="secondary" accessibilityState={{ expanded }} onPress={toggleExpanded}>
+                {t(expanded ? 'capture.openings.collapsePlan' : 'capture.openings.expandPlan')}
+              </Button>}
+              {canMark && <Button testID="capture-opening-mark" size="sm" variant="secondary" onPress={startMark}>{t('capture.openings.mark')}</Button>}
+              {canMark && mark && <Button testID="capture-opening-mark-cancel" size="sm" variant="ghost" onPress={endMark}>{t('capture.openings.markCancel')}</Button>}
+            </View>
+            {/* While marking, the prompt takes the zoom help's place, so the header does not jump. */}
+            {mark ? <Text testID="capture-opening-mark-prompt" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={{ color: colors.ink[950], textAlign: 'center', fontWeight: '600' }}>
+              {t(mark.step === 'start' ? 'capture.openings.markStart' : 'capture.openings.markEnd')}
+            </Text> : expanded && <Text testID="capture-opening-zoom-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], textAlign: 'center' }}>
+              {t('capture.openings.zoomHelp')}
+            </Text>}
+            {mark && !!markError && <Text testID="capture-opening-mark-error" maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={{ color: colors.danger, textAlign: 'center' }}>{markError}</Text>}
+          </View>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{title}</Text>
@@ -481,31 +666,41 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
               style={{ color: colors.ink[700] }}>{t('capture.openings.wholeWallBlocked')}</Text>}
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.passageHelp')}</Text>
           </>}
-          <LengthField key={`width-${revision}`} testID="capture-opening-width" label={t('configurator.openingWidth')} value={draft.width} onChange={setWidth} syncKey={stepSync} />
-          <StepRow field="width" disabled={disabled} canMinus={widthStep(-1) !== null} canPlus={widthStep(1) !== null} onStep={step} />
+          <LengthField key={`width-${revision}`} testID="capture-opening-width" label={t('configurator.openingWidth')} value={draft.width} onChange={setWidth} syncKey={stepSync.width} onFocus={endMark} />
+          {stepRow('width')}
           <Text testID="capture-opening-frame-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.frameHelp')}</Text>
           <Choice testID="capture-opening-anchor" label={t('capture.openings.anchor')} value={t(`capture.openings.anchors.${anchor}`)}
             selected={anchor} disabled={disabled}
             options={RESIZE_ANCHORS.map((value) => ({ value, label: t(`capture.openings.anchors.${value}`) }))}
             onSelect={(value) => { setAnchor(value as ResizeAnchor); setBase(draft); }} />
           <LengthField key={`height-${revision}`} testID="capture-opening-height" label={t('configurator.openingHeight')} value={draft.height}
-            onChange={(height) => patch({ height })} />
+            onChange={(height) => patch({ height })} syncKey={stepSync.height} onFocus={endMark} />
+          {stepRow('height')}
           <LengthField key={`offset-${draft.wallIndex}-${draft.width}-${revision}`} testID="capture-opening-offset" label={t('capture.openings.offsetLabel')}
-            value={draft.offset} onChange={setOffset} syncKey={stepSync} />
-          <StepRow field="offset" disabled={disabled} canMinus={offsetStep(-1) !== null} canPlus={offsetStep(1) !== null} onStep={step} />
+            value={draft.offset} onChange={setOffset} syncKey={stepSync.offset} onFocus={endMark} />
+          {stepRow('offset')}
           <Text testID="capture-opening-offset-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.offsetHelp')}</Text>
-          {draft.type === 'WINDOW' && <LengthField key={`sill-${kind}-${revision}`} testID="capture-opening-sill" label={t('configurator.sill')}
-            value={draft.sillHeight ?? 0} onChange={(sillHeight) => patch({ sillHeight })} />}
-          {showsSwing(draft) && <Choice testID="capture-opening-swing" label={t('configurator.swing')} value={t(`configurator.swings.${draft.swing ?? 'NONE'}`)}
-            selected={draft.swing ?? 'NONE'}
-            options={(['NONE', ...SWINGS] as const).map((swing) => ({ value: swing, label: t(`configurator.swings.${swing}`) }))}
-            onSelect={(swing) => patch({ swing: swing as CapturedOpening['swing'] })} />}
+          {draft.type === 'WINDOW' && <>
+            <LengthField key={`sill-${kind}-${revision}`} testID="capture-opening-sill" label={t('capture.openings.sillLabel')}
+              value={draft.sillHeight ?? 0} onChange={(sillHeight) => patch({ sillHeight })} syncKey={stepSync.sill} onFocus={endMark} />
+            {stepRow('sill')}
+            <Text testID="capture-opening-sill-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.sillHelp')}</Text>
+          </>}
+          {showsSwing(draft) && <>
+            <Choice testID="capture-opening-swing" label={t('capture.openings.swingLabel')} value={t(`configurator.swings.${draft.swing ?? 'NONE'}`)}
+              selected={draft.swing ?? 'NONE'}
+              options={(['NONE', ...SWINGS] as const).map((swing) => ({ value: swing, label: t(`configurator.swings.${swing}`) }))}
+              onSelect={(swing) => patch({ swing: swing as CapturedOpening['swing'] })} />
+            <Text testID="capture-opening-swing-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.swingHelp')}</Text>
+          </>}
           {!isAdd && draft.type !== 'DOOR' && <>
             <Button testID="capture-opening-split" variant="secondary" disabled={disabled || (!splitMode && (draft.width < 0.6 || !Number.isFinite(draft.width)))}
               accessibilityState={{ expanded: splitMode }} onPress={() => {
                 setSplitMode(!splitMode);
+                endMark();
                 setSplit({ doorWidth: Math.min(0.9, draft.width - 0.3), doorSide: 'end' });
               }}>{t('capture.openings.split')}</Button>
+            <Text testID="capture-opening-split-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.splitHelp')}</Text>
             {splitMode && <>
               <LengthField testID="capture-split-width" label={t('capture.openings.doorWidth')}
                 value={split.doorWidth} onChange={(doorWidth) => setSplit((previous) => ({ ...previous, doorWidth }))} />
@@ -578,14 +773,15 @@ export function OpeningEditor({ polygon, ceilingHeight, openings, index, adding,
           }}>{t('capture.native.done')}</Button>
           <Button testID="capture-opening-cancel" block variant="secondary" onPress={onClose}>{t('common.cancel')}</Button>
         </ScrollView>
-      </View>
+      </Animated.View>
     </KeyboardAvoidingView>
+    </GestureHandlerRootView>
   </Modal>;
 }
 
 /** P3-2f6b: "−5 cm" / "+5 cm" under a measure, on their own line (≥ 44 pt, disabled at a limit). */
 function StepRow({ field, disabled, canMinus, canPlus, onStep }: {
-  field: 'offset' | 'width'; disabled: boolean; canMinus: boolean; canPlus: boolean; onStep: (field: 'offset' | 'width', sign: 1 | -1) => void;
+  field: StepField; disabled: boolean; canMinus: boolean; canPlus: boolean; onStep: (field: StepField, sign: 1 | -1) => void;
 }) {
   const { t } = useTranslation();
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>

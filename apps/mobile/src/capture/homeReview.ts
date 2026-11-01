@@ -4,8 +4,21 @@ import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
 import { DOOR_MATCH } from './homeDoors';
 import { spaceChip, type RoomType } from './homePlacement';
-import { finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
+import { droppedItemsOf, finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
 import { openingReviewReasons } from './openingReview';
+import type { DroppedOpening } from './types';
+
+/**
+ * P3-2f7d: which hint the drop badge shows: a door or passage that found no wall, did not fit or was covered by a
+ * window → "a door or passage was not imported"; only slivers (all TOO_SMALL) → the "thin slivers" text; anything else,
+ * and an old ledger without items → the generic text.
+ */
+export function droppedHintKey(items: readonly DroppedOpening[]): 'openingsDroppedDoor' | 'openingsDropped' | 'openingsDroppedGeneric' {
+  if (items.some((item) => (item.type === 'DOOR' || item.type === 'OPENING') && ['NO_WALL', 'OFF_WALL', 'COVERED'].includes(item.reason))) {
+    return 'openingsDroppedDoor';
+  }
+  return items.length && items.every((item) => item.reason === 'TOO_SMALL') ? 'openingsDropped' : 'openingsDroppedGeneric';
+}
 
 /** P3-2 §2.4 review model: rooms grouped by level (lowest first), upload states and badges. Pure. */
 
@@ -31,6 +44,8 @@ export interface ReviewRoom {
   openingsToCheck: number;
   /** P3-2f6f: RoomPlan openings the import dropped (the `openingsDropped` badge's count). */
   openingsDropped: number;
+  /** P3-2f7d: what was dropped and why (sanitised); empty for an old ledger that only has the count. */
+  openingsDroppedItems: DroppedOpening[];
   /** P3-2f6f: unlinked doors of neighbouring rooms close to one of this room's walls with no opening there. */
   neighbourDoors: number;
 }
@@ -260,6 +275,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       openings: 0,
       openingsToCheck: 0,
       openingsDropped: room.openingsDropped ?? 0,
+      openingsDroppedItems: droppedItemsOf(room),
       neighbourDoors: 0,
       ...(room.roomId ? { roomId: room.roomId } : {}),
       ...(room.spaceId ? { spaceId: room.spaceId } : {}),

@@ -19,7 +19,9 @@ import {
 } from '@keyif/scene-schema';
 import {
   CaptureNormalizationError,
+  MAX_DROPPED_ITEMS,
   type CaptureWarning,
+  type DroppedOpening,
   type CaptureElement,
   type CaptureResult,
   type CaptureRoomInput,
@@ -29,7 +31,7 @@ import {
 } from './types';
 import { normalizedColor, wallEdgeColors } from './colors';
 import { markSize, pickableCaptureKey } from './markDefaults';
-import { resolveOpeningOverlaps } from './openingOverlaps';
+import { isHarmlessCover, resolveOpeningOverlaps } from './openingOverlaps';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -206,6 +208,12 @@ export function normalizeCapture(raw: CaptureResult): {
   let openingsDropped = 0,
     objectsDropped = 0,
     sillsClamped = 0;
+  // P3-2f7d: what each counted opening drop was and why (the count stays the source of truth).
+  const droppedOpenings: DroppedOpening[] = [];
+  const dropOpening = (type: DroppedOpening['type'], width: number, reason: DroppedOpening['reason'], diagnostics: Partial<DroppedOpening> = {}) => {
+    openingsDropped++;
+    droppedOpenings.push({ type, width: finite(width) ? width : null, reason, ...diagnostics });
+  };
   const floors = raw.floors.map((f) => f.polygonCorners.map((p) => world(f.transform, p)));
   const corners = floors.reduce((largest, f) =>
     polygonArea(f.map((p) => [p.x, p.z])) > polygonArea(largest.map((p) => [p.x, p.z]))
@@ -294,6 +302,31 @@ export function normalizeCapture(raw: CaptureResult): {
       params: { min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX },
     });
   const walls = wallsOf(floorPolygon);
+  // P3-2f7d: why a scanned opening found no wall, for the next scan's diagnosis (stored, not shown).
+  const nearestEdge = (point: Vec2) => walls.filter((wall) => wall.length)
+    .reduce<{ wall: (typeof walls)[number]; distance: number } | null>((best, wall) => {
+      const distance = segmentDistance(point, wall.start, wall.end);
+      return !best || distance < best.distance ? { wall, distance } : best;
+    }, null);
+  const angleTo = (wall: (typeof walls)[number], direction: Vec2) => {
+    const magnitude = Math.hypot(direction[0], direction[1]);
+    if (!(magnitude > 0)) return undefined;
+    const cos = Math.min(1, Math.abs(wall.dir[0] * direction[0] + wall.dir[1] * direction[1]) / magnitude);
+    return Math.round(Math.acos(cos) * 180 / Math.PI);
+  };
+  const dropDiagnostics = (point: Vec2, direction: Vec2, parent: CaptureElement | undefined): Partial<DroppedOpening> => {
+    const edge = nearestEdge(point);
+    if (!edge) return {};
+    const angle = angleTo(edge.wall, direction);
+    let onBoundary: boolean | null = null;
+    if (parent) {
+      const parentPoint = project(centre(parent));
+      const parentEdge = nearestEdge(parentPoint);
+      const parentAngle = parentEdge ? angleTo(parentEdge.wall, rotate({ x: parent.transform[0], y: 0, z: parent.transform[2] })) : undefined;
+      onBoundary = !!parentEdge && parentEdge.distance <= 0.3 + 1e-6 && parentAngle !== undefined && parentAngle <= 10;
+    }
+    return { edgeDistance: Math.round(edge.distance * 100) / 100, ...(angle !== undefined ? { angle } : {}), onBoundary };
+  };
   const openingPairs: { opening: CaptureRoomInput['openings'][number]; meta: CaptureMeta['openings'][number] }[] = [];
   for (const [type, entries] of [
     ['DOOR', raw.doors],
@@ -304,7 +337,8 @@ export function normalizeCapture(raw: CaptureResult): {
       const width = entry.dimensions.x,
         height = entry.dimensions.y;
       if (![width, height].every((n) => finite(n) && n >= 0.3 && n <= 6)) {
-        openingsDropped++;
+        dropOpening(type, width, ![width, height].every(finite) ? 'INVALID_SIZE'
+          : Math.min(width, height) < 0.3 ? 'TOO_SMALL' : 'TOO_LARGE');
         continue;
       }
       const point = centre(entry),
@@ -348,7 +382,7 @@ export function normalizeCapture(raw: CaptureResult): {
         match.along + width / 2 < 0 ||
         match.along - width / 2 > match.wall.length
       ) {
-        openingsDropped++;
+        dropOpening(type, width, match ? 'OFF_WALL' : 'NO_WALL', dropDiagnostics([x, z], direction, parent));
         continue;
       }
       const sillHeight = type === 'WINDOW' ? clamp(point.y - height / 2 - floorY, 0, 3) : 0;
@@ -450,12 +484,15 @@ export function normalizeCapture(raw: CaptureResult): {
   }
   // P3-2f0: after the marks (which can add glass doors) and before the cut, so no overlap reaches the API.
   const resolved = resolveOpeningOverlaps(openingPairs, walls);
-  marksDropped += resolved.dropped.filter((pair) => pair.meta.manual).length;
-  openingsDropped += resolved.dropped.filter((pair) => !pair.meta.manual).length;
+  marksDropped += resolved.dropped.filter(({ pair }) => pair.meta.manual).length;
+  // P3-2f7d: only a door or passage under a window is a loss; other covered openings count as merged (in `resolved`).
+  for (const { pair, byType } of resolved.dropped) {
+    if (!pair.meta.manual && !isHarmlessCover(pair.opening.type, byType)) dropOpening(pair.opening.type, pair.opening.width, 'COVERED');
+  }
   const orderedOpenings = resolved.pairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
     || b.opening.width * b.opening.height - a.opening.width * a.opening.height);
   marksDropped += orderedOpenings.slice(20).filter((pair) => pair.meta.manual).length;
-  openingsDropped += orderedOpenings.slice(20).filter((pair) => !pair.meta.manual).length;
+  for (const pair of orderedOpenings.slice(20)) if (!pair.meta.manual) dropOpening(pair.opening.type, pair.opening.width, 'LIMIT');
   const keptOpenings = orderedOpenings.slice(0, 20);
   const meta: CaptureMeta = { objects: objectMeta, openings: keptOpenings.map((pair) => pair.meta) };
   for (const [index, object] of raw.objects.entries()) {
@@ -508,7 +545,7 @@ export function normalizeCapture(raw: CaptureResult): {
   objectsDropped += meta.objects.slice(150).filter((entry) => !entry.manual).length;
   if (marksDropped) warnings.push({ code: 'MARKS_DROPPED', params: { count: marksDropped } });
   if (openingsDropped)
-    warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped } });
+    warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped, items: droppedOpenings.slice(0, MAX_DROPPED_ITEMS) } });
   if (resolved.merged)
     warnings.push({ code: 'OPENINGS_MERGED', params: { count: resolved.merged } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });

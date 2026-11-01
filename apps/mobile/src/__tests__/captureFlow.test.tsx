@@ -49,6 +49,10 @@ jest.mock('../rooms/rooms.api', () => ({
   refreshRooms: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
+// P3-2f7c: the editor's sheet has a GestureHandlerRootView and an animated view inside its Modal.
+jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
+jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
+jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 
 /** The last render of the review plan; the opening editor's live preview (P3-2f6b) is the canvas with `offsetDimension`. */
 const reviewPlan = (mock: jest.Mock) => mock.mock.calls.filter((call) => !('offsetDimension' in (call[0] ?? {}))).at(-1);
@@ -1182,8 +1186,8 @@ it('marks retained low confidence and notes an entrance change without blocking'
 });
 
 it.each([
-  ['en', /^Open passage · Wall/, 'Open passage, Type', 'Unknown, Door swing'],
-  ['tr', /^Kapısız geçiş · Duvar/, 'Kapısız geçiş, Tür', 'Bilinmiyor, Kapı açılış yönü'],
+  ['en', /^Open passage · Wall/, 'Open passage, Type', 'Unknown, Hinge side and opening direction'],
+  ['tr', /^Kapısız geçiş · Duvar/, 'Kapısız geçiş, Tür', 'Bilinmiyor, Menteşe tarafı ve açılış yönü'],
 ] as const)('renders literal opening and unknown swing labels in %s', async (language, rowName, typeLabel, swingLabel) => {
   await act(() => i18n.changeLanguage(language));
   try {
@@ -1237,7 +1241,7 @@ it('splits a passage into a passage and door and warns when the door becomes the
   await fireEvent.press(screen.getByTestId('capture-opening-0'));
   expect(screen.queryByTestId('capture-opening-entrance-note')).toBeNull();
   expect(screen.queryByTestId('capture-opening-hide-entrance-note')).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Split into door + rest' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Split into a door and the part beside it' }));
   expect(screen.getByText('This changes which door is the entrance.')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
   expect(useCaptureStore.getState().input!.openings.map((opening) => opening.type)).toEqual(['OPENING', 'DOOR', 'DOOR']);
@@ -1337,6 +1341,8 @@ describe('P3-2f3 add and merge in the single-room review', () => {
       expect(typeof reviewPlan(canvas())![0].onWall).toBe('function');
       await fireEvent.press(screen.getByTestId(`capture-opening-add-wall-${long.index}`));
       expect(screen.getByTestId('capture-opening-modal')).toBeTruthy();
+      // P3-2f7f: a wall picked from the list starts mark mode.
+      expect(await screen.findByTestId('capture-opening-mark-prompt')).toBeTruthy();
       expect(reviewPlan(canvas())![0].onWall).toBeUndefined();
       expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
       await fireEvent.press(screen.getByTestId('capture-opening-done'));

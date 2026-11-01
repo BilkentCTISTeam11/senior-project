@@ -7,15 +7,41 @@ import { useSession } from '../../auth/session';
 import { HOME_CAPTURE_CHIPS, type HomeCaptureChip } from '../../capture/homeCapture';
 import { homeKey, renameHomeLevel, renameHomeRoom, updateHomeSpace, useHome } from '../../capture/homeCapture.api';
 import { chipSpace, sameChipSpace } from '../../capture/homePlacement';
-import { buildReviewModel, connectedOpeningIds, placedSpaceIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
+import { buildReviewModel, connectedOpeningIds, droppedHintKey, placedSpaceIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
 import { HomeRoomOpenings } from '../../capture/HomeRoomOpenings';
 import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger } from '../../capture/homeUploader';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
+import { formatLength } from '../../rooms/configurator';
 import { deleteRoom } from '../../rooms/rooms.api';
 import { colors, spacing, typography } from '../../theme';
 import { announce } from '../../ui/announce';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { AppBar, Button, Card, Checkbox, Chip, ChipRow, Field, Screen, Spinner, toast } from '../../ui';
+
+/** P3-2f7d: "Ayrıntıları göster" under the drop badge: each dropped opening's type, width and reason. */
+function DroppedDetails({ room }: { room: ReviewRoom }) {
+  const { t, i18n } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const typeLabel = (type: ReviewRoom['openingsDroppedItems'][number]['type']) =>
+    t(`capture.openings.kinds.${type === 'OPENING' ? 'PASSAGE' : type}`);
+  return <View style={{ gap: spacing[1] }}>
+    <Button testID={`home-review-dropped-toggle-${room.index}`} size="sm" variant="secondary" accessibilityState={{ expanded }}
+      onPress={() => setExpanded((value) => !value)}>
+      {t(expanded ? 'capture.home.review.droppedHide' : 'capture.home.review.droppedShow')}
+    </Button>
+    {expanded && (room.openingsDroppedItems.length ? room.openingsDroppedItems.map((item, n) => (
+      <Text key={n} testID={`home-review-dropped-${room.index}-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+        {/* An unreadable size never shows a width. */}
+        {item.width === null || item.reason === 'INVALID_SIZE'
+          ? t('capture.home.review.droppedItemNoWidth', { type: typeLabel(item.type), reason: t(`capture.home.review.droppedReasons.${item.reason}`) })
+          : t('capture.home.review.droppedItem', { type: typeLabel(item.type), width: formatLength(item.width, i18n.language),
+            reason: t(`capture.home.review.droppedReasons.${item.reason}`) })}
+      </Text>
+    )) : <Text testID={`home-review-dropped-none-${room.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+      {t('capture.home.review.droppedNoDetails')}
+    </Text>)}
+  </View>;
+}
 
 /** P3-2 §2.4: the review of a multi-room home scan (rooms by level, upload states, badges, per-room edits). */
 export default function HomeReview() {
@@ -420,7 +446,7 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
   const chipLabel = room.chip ? t(`capture.home.chips.${room.chip}`) : null;
   const stateLabel = t(`capture.home.review.state.${room.state}`);
   const badgeLabels = room.badges.map((badge) => t(`capture.home.review.badges.${badge}`, badge === 'openingsDropped' ? { count: room.openingsDropped } : undefined));
-  const badgeHints = room.badges.map((badge) => t(`capture.home.review.badgeHints.${badge}`));
+  const badgeHints = room.badges.map((badge) => t(`capture.home.review.badgeHints.${badge === 'openingsDropped' ? droppedHintKey(room.openingsDroppedItems) : badge}`));
   const area = room.area !== null ? t('capture.home.review.area', { area: room.area.toLocaleString() }) : null;
   const failedHint = room.state === 'failed'
     ? room.error === 'TOO_COMPLEX' || room.error === 'PAYLOAD_TOO_LARGE' ? t('capture.home.review.failedHint')
@@ -459,6 +485,8 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
         {neighbourDoors && <Text testID={`home-review-neighbour-doors-${room.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{neighbourDoors}</Text>}
         {failedHint && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{failedHint}</Text>}
       </View>
+      {/* P3-2f7d (F14): outside the grouped summary, so VoiceOver reaches the toggle and the rows. */}
+      {room.badges.includes('openingsDropped') && <DroppedDetails room={room} />}
       {room.state === 'failed' && (onRetry || onDismiss) && (
         <View style={{ flexDirection: 'row', gap: spacing[2], flexWrap: 'wrap' }}>
           {onRetry && (

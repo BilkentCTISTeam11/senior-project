@@ -75,6 +75,24 @@ export function screenToPlan(point: Vec2, camera: CanvasCamera, viewport: Canvas
   return [(x - projection.origin[0]) / projection.pixelsPerMetre, (z - projection.origin[1]) / projection.pixelsPerMetre];
 }
 
+/**
+ * P3-2f7e: the camera that brings a wall into view: zoom from the wall's projected extent (SVG units, plus a 0.6 m
+ * margin) so it fills 80 % of the view, clamped to 1–4; the offset puts the wall midpoint at the viewport centre under
+ * `canvasMatrix`.
+ */
+export function wallFocusCamera(wall: { start: Vec2; end: Vec2 }, projection: PlanProjection, viewport: CanvasViewport): CanvasCamera {
+  const project = (p: Vec2): Vec2 => [projection.origin[0] + p[0] * projection.pixelsPerMetre, projection.origin[1] + p[1] * projection.pixelsPerMetre];
+  const a = project(wall.start), b = project(wall.end);
+  const margin = 0.6 * projection.pixelsPerMetre;
+  const dx = Math.abs(b[0] - a[0]) + margin, dy = Math.abs(b[1] - a[1]) + margin;
+  const zoom = Math.min(4, Math.max(1, Math.min(0.8 * viewport.viewBoxWidth / dx, 0.8 * viewport.viewBoxHeight / dy)));
+  const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return { scale: zoom, offset: [
+    zoom * (viewport.viewBoxWidth / 2 - mid[0]) * viewport.width / viewport.viewBoxWidth,
+    zoom * (viewport.viewBoxHeight / 2 - mid[1]) * viewport.height / viewport.viewBoxHeight,
+  ] };
+}
+
 /** A wall as `wallsOf` gives it (plan metres). */
 export type PlanWall = { index: number; start: Vec2; end: Vec2; length: number; dir: Vec2; inwardNormal: Vec2 };
 

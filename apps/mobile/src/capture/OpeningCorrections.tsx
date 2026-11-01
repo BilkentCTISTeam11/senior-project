@@ -32,12 +32,12 @@ export function OpeningCorrections({ input, meta, edited, disabled, selected, on
       onSelect={(index) => { setStatus(''); onSelect(index); }}
       onAddStart={(mode) => { setStatus(''); onSelect(null); onAdding({ mode }); }} />
     {renderPicker === 'inline' && adding && !adding.opening && <OpeningWallPicker polygon={input.floorPolygon} mode={adding.mode} noRoomWall={adding.noRoomWall} disabled={disabled}
-      onPick={(wallIndex) => onAdding(addStateOnWall(input, input.openings, adding.mode, wallIndex))} onCancel={() => onAdding(null)} />}
+      onPick={(wallIndex) => onAdding(addStateOnWall(input, input.openings, adding.mode, wallIndex, undefined, undefined, 'list'))} onCancel={() => onAdding(null)} />}
     {selected !== null && input.openings[selected] && <OpeningEditor key={selected} polygon={input.floorPolygon}
       ceilingHeight={input.ceilingHeight} openings={input.openings} index={selected} disabled={disabled} entranceNotes objects={objects}
       onApply={applyOpeningParts} onRemove={removeOpening} onMerge={mergeOpenings} onAnnounce={setStatus} onClose={() => onSelect(null)} />}
     {adding?.opening && <OpeningEditor key="add" polygon={input.floorPolygon} ceilingHeight={input.ceilingHeight} openings={input.openings}
-      index={input.openings.length} adding={adding.opening} disabled={disabled} entranceNotes objects={objects}
+      index={input.openings.length} adding={adding.opening} autoMark={adding.source === 'list'} disabled={disabled} entranceNotes objects={objects}
       onApply={applyOpeningParts} onRemove={removeOpening} onAdd={addOpening} onAnnounce={setStatus} onClose={() => onAdding(null)} />}
   </>;
 }

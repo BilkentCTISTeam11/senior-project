@@ -7,6 +7,7 @@ import * as native from '../capture/homeCapture';
 import type { HomeCaptureLayoutFile, HomeCaptureRoomFile, HomeCaptureSessionEntry } from '../capture/homeCapture';
 import { fetchHome, postCaptureHomeRoom, putCaptureLayout } from '../capture/homeCapture.api';
 import {
+  droppedItemsOf,
   roomTerminal,
   updateHomeLedger,
   consentAllows,
@@ -616,4 +617,43 @@ it('P3-2f6f: openings normalizeCapture dropped reach the ledger (a door wider th
   expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDropped: 1 });
   expect(ledger().rooms[1]).toMatchObject({ state: 'saved' });
   expect(ledger().rooms[1]).not.toHaveProperty('openingsDropped');
+});
+
+describe('P3-2f7d: dropped-opening items in the ledger', () => {
+  it('items are stored with the count and removed with it', async () => {
+    const scan = sampleScanV2();
+    scan.doors.push({ ...scan.doors[0]!, identifier: 'too-wide', parentIdentifier: undefined, transform: captureTransform(5, 1.05, 2, Math.PI / 2), dimensions: { x: 4.5, y: 2.1, z: 0.1 } });
+    // Room 1 still has a count and items from an earlier attempt; its scan drops nothing now.
+    const stale = { captureKey: KEYS[1], state: 'pending', openingsDropped: 2, openingsDroppedItems: [{ type: 'DOOR', width: 0.9, reason: 'COVERED' }] };
+    seed([room(0, { scan }), room(1)], { ledger: { version: 1, sessionId: SESSION, homeId: null, homeName: 'Evim', rooms: { 1: stale }, layout: { sentRevision: null } } });
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDropped: 1, openingsDroppedItems: [{ type: 'DOOR', width: 4.5, reason: 'OFF_WALL' }] });
+    expect(ledger().rooms[1]).toMatchObject({ state: 'saved' });
+    expect(ledger().rooms[1]).not.toHaveProperty('openingsDropped');
+    expect(ledger().rooms[1]).not.toHaveProperty('openingsDroppedItems');
+  });
+  it('droppedItemsOf drops only an unknown type or reason; a bad width becomes null, bad diagnostics are left out; max 20', () => {
+    const valid = { type: 'WINDOW', width: 1.2, reason: 'NO_WALL' };
+    const items = [
+      { type: 'STAIRS', width: 1, reason: 'NO_WALL' }, { type: 'DOOR', width: 1, reason: 'GONE' }, null, 'x',
+      { type: 'DOOR', width: '1', reason: 'LIMIT' }, { type: 'DOOR', width: 99, reason: 'LIMIT' },
+      { type: 'OPENING', width: null, reason: 'INVALID_SIZE' },
+      { type: 'DOOR', width: 0.8, reason: 'NO_WALL', edgeDistance: 1.25, angle: 12, onBoundary: false },
+      { type: 'DOOR', width: 0.8, reason: 'OFF_WALL', edgeDistance: -1, angle: 120, onBoundary: 'yes' },
+      ...Array.from({ length: 25 }, () => valid),
+    ];
+    const kept = droppedItemsOf({ openingsDroppedItems: items as never });
+    expect(kept).toHaveLength(20);
+    expect(kept.slice(0, 5)).toEqual([
+      { type: 'DOOR', width: null, reason: 'LIMIT' }, { type: 'DOOR', width: null, reason: 'LIMIT' },
+      { type: 'OPENING', width: null, reason: 'INVALID_SIZE' },
+      { type: 'DOOR', width: 0.8, reason: 'NO_WALL', edgeDistance: 1.25, angle: 12, onBoundary: false },
+      { type: 'DOOR', width: 0.8, reason: 'OFF_WALL' },
+    ]);
+    expect(kept.slice(5).every((item) => item.type === 'WINDOW')).toBe(true);
+    expect(droppedItemsOf({ openingsDroppedItems: [{ type: 'DOOR', width: 1, reason: 'NO_WALL', onBoundary: null }] })).toEqual([
+      { type: 'DOOR', width: 1, reason: 'NO_WALL', onBoundary: null }]);
+    expect(droppedItemsOf({})).toEqual([]);
+    expect(droppedItemsOf({ openingsDroppedItems: 'bad' as never })).toEqual([]);
+  });
 });

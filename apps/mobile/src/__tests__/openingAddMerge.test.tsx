@@ -1,31 +1,25 @@
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Keyboard, Platform, processColor, ScrollView, StyleSheet } from 'react-native';
 import { entranceOpeningIndex as entranceIndex, isEntranceOpening as entranceCandidate, type Vec2 } from '@keyif/scene-schema';
-import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type ReviewOpening } from '../capture/OpeningList';
+import { addStateOnWall, expandedPreviewHeight, OpeningEditor, OpeningList, OpeningWallPicker, type ReviewOpening } from '../capture/OpeningList';
 import {
-  breaksConnection, mergeReviewOpenings, objectsAgainstOpening, substituteEditedOpening, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
+  breaksConnection, markedSpan, markSnap, markSnapDistance, mergeReviewOpenings, objectsAgainstOpening, substituteEditedOpening, newReviewOpening, placeOnWall, RESIZE_ANCHORS, resizeAnchored, type CapturedOpening, type ResizeAnchor,
 } from '../capture/openingEdits';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
-import { rectangle, roomDocument, wallAtPoint, wallHitAtPoint } from '../rooms/configurator';
+import { canvasMatrix, wallFocusCamera } from '../rooms/canvasTransform';
+import { wallsOf } from '@keyif/scene-engine';
+import { rectangle, roomDocument, validateCapturedOpenings, wallAtPoint, wallHitAtPoint } from '../rooms/configurator';
 import i18n from '../i18n';
 import { colors } from '../theme';
+import { gestureRecords, lastGesture, resetGestures } from '../test-utils/gestureMocks';
 
-const tapHandlers: { onEnd?: (event: { x: number; y: number }, success: boolean) => void } = {};
-jest.mock('react-native-gesture-handler', () => {
-  const gesture: object = new Proxy({}, {
-    get: (_target, prop) => prop === 'onEnd'
-      ? (callback: typeof tapHandlers.onEnd) => { tapHandlers.onEnd = callback; return gesture; }
-      : () => gesture,
-  });
-  return { Gesture: { Tap: () => gesture, Pinch: () => gesture, Pan: () => gesture, Simultaneous: () => gesture },
-    GestureDetector: jest.requireActual('react-native').View };
-});
-jest.mock('react-native-reanimated', () => ({
-  __esModule: true,
-  default: { createAnimatedComponent: (component: unknown) => component },
-  useAnimatedProps: (callback: () => unknown) => callback(),
-  useSharedValue: (value: number | boolean) => ({ value, get() { return this.value; }, set(next: number | boolean) { this.value = next; } }),
-}));
+jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
+jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
+jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
+
+/** The last plan tap's `onEnd` (shared gesture mock, P3-2f7c). */
+const tapEnd = (event: { x: number; y: number }, success: boolean) =>
+  (lastGesture('Tap')!.handlers.onEnd as unknown as (event: { x: number; y: number }, success: boolean) => void)(event, success);
 
 const polygon = rectangle(5, 4);
 const input = { floorPolygon: polygon, ceilingHeight: 2.6 };
@@ -90,7 +84,7 @@ describe('resizeAnchored (P3-2f §5.3)', () => {
   });
   test('the anchor choice defaults to Centre and its options are radios', async () => {
     const { screen } = await renderEditor({ openings: [window] });
-    expect(screen.getByTestId('capture-opening-anchor').props.accessibilityLabel).toBe('Centre, Keep fixed when resizing');
+    expect(screen.getByTestId('capture-opening-anchor').props.accessibilityLabel).toBe('Centre (equally on both sides), Edge that stays put when the width changes');
     await fireEvent.press(screen.getByTestId('capture-opening-anchor'));
     // The wall chips are radios too (P3-2f6b): only the anchor options here.
     expect(screen.getAllByRole('radio').filter((radio) => radio.props.testID.startsWith('capture-opening-anchor-'))
@@ -142,9 +136,9 @@ describe('FloorPlanCanvas onWall(index, along) (P3-2f §5.3)', () => {
     const onWall = jest.fn();
     await render(<FloorPlanCanvas document={roomDocument(rectangle(4, 3), 2.7, [])} onWall={onWall} />);
     // 360 pt wide canvas: plan (1, -0.05) and (3.5, 3) in screen points.
-    tapHandlers.onEnd!({ x: 134.766, y: 73.887 }, true);
-    tapHandlers.onEnd!({ x: 247.851, y: 211.851 }, true);
-    tapHandlers.onEnd!({ x: 190, y: 140 }, true);
+    tapEnd({ x: 134.766, y: 73.887 }, true);
+    tapEnd({ x: 247.851, y: 211.851 }, true);
+    tapEnd({ x: 190, y: 140 }, true);
     expect(onWall).toHaveBeenCalledTimes(2);
     expect(onWall.mock.calls[0][0]).toBe(0);
     expect(onWall.mock.calls[0][1]).toBeCloseTo(1, 3);
@@ -595,7 +589,7 @@ describe('P3-2f6c: texts, merge with the draft, the hide button', () => {
     expect(ids.slice(ids.indexOf('capture-opening-width') + 1, frame).every((id) => id.startsWith('capture-opening-width'))).toBe(true);
     expect(frame).toBeLessThan(ids.indexOf('capture-opening-anchor'));
     expect(screen.getByTestId('capture-opening-frame-help').props.children).toBe(
-      'RoomPlan measures doors and windows between the inner edges of the frame. If you measured with a tape including the frame, subtract the frame on both sides.');
+      'The scan measures doors and windows between the inner edges of the frame. If you measured with a tape including the frame, subtract the frame on both sides.');
   });
   test('widen into the neighbour, then merge: enabled despite the OVERLAP, one onMerge with the draft, spans both', async () => {
     const { screen, onMerge } = await renderEditor({ openings: [a, b] });
@@ -708,7 +702,7 @@ describe('P3-2f6b: live preview, wall chips and steppers in the editor', () => {
     expect(strokeX(screen, 'a')[0]).toBeCloseTo(x0 + 0.7 * scale, 6);
     expect(strokeX(screen, 'a')[1]).toBeCloseTo(x0 + 1.3 * scale, 6);
     expect(inPreview(screen, 'opening-stroke-a').props.strokeWidth).toBe(8);
-    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.70 m from the start · 0.60 m wide');
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.70 m from the start · 0.60 m wide · sill 1.00 m');
     expect(onApply).not.toHaveBeenCalled();
     expect(screen.getByTestId('capture-opening-preview', hidden).props.accessibilityElementsHidden).toBe(true);
   });
@@ -834,7 +828,7 @@ describe('P3-2f6b: steppers, keyboard and half-typed values', () => {
     await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '');
     expect(inPreview(screen, 'opening-stroke-a')).toBeNull();
     expect(inPreview(screen, 'opening-stroke-b')).toBeTruthy();
-    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 1.20 m from the start · – m wide');
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 1.20 m from the start · – m wide · sill 1.00 m');
   });
   test('2f6b strings exist in TR and EN', () => {
     for (const language of ['tr', 'en'] as const) {
@@ -960,5 +954,405 @@ describe('P3-2f6 review fixes', () => {
     expect(button.props.accessibilityHint).toBeUndefined();
     expect(screen.queryByTestId('capture-opening-merge-1-blocked', { includeHiddenElements: true })).toBeNull();
     expect(screen.queryByTestId('capture-opening-merge-1-moved', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
+describe('P3-2f7b: height and sill steppers, the window sill default', () => {
+  let speak: jest.SpyInstance;
+  beforeEach(() => { speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {}); speak.mockClear(); });
+  afterEach(() => speak.mockRestore());
+  const value = (screen: Screen, id: string) => screen.getByTestId(`capture-opening-${id}`).props.value;
+  const off = (screen: Screen, id: string) => screen.getByTestId(`capture-opening-${id}`).props.accessibilityState.disabled;
+  test('height 2.10 + 5 cm → 2.15, announced once; labelled ±5 cm buttons', async () => {
+    const { screen } = await renderEditor({ openings: [{ ...door, offset: 1 }] });
+    expect(screen.getByTestId('capture-opening-height-plus').props.accessibilityLabel).toBe('Increase the height by 5 cm');
+    expect(screen.getByTestId('capture-opening-height-minus').props.accessibilityLabel).toBe('Decrease the height by 5 cm');
+    await fireEvent.press(screen.getByTestId('capture-opening-height-plus'));
+    expect(value(screen, 'height')).toBe('2.15');
+    expect(speak.mock.calls).toEqual([['Height: 2.15 m', { queue: true }]]);
+  });
+  test('on a 2.50 m ceiling with a 0.40 m sill the height "+" is disabled at 2.10', async () => {
+    const { screen } = await renderEditor({ openings: [{ ...window, height: 2.1, sillHeight: 0.4 }], ceilingHeight: 2.5 });
+    expect(off(screen, 'height-plus')).toBe(true);
+    expect(off(screen, 'height-minus')).toBe(false);
+  });
+  test('a height above the ceiling: "+" disabled, "−" goes to ceiling − sill in one press (TR: 2,60)', async () => {
+    await act(() => i18n.changeLanguage('tr'));
+    try {
+      const { screen } = await renderEditor({ openings: [{ ...door, offset: 1, height: 2.7 }] });
+      expect(off(screen, 'height-plus')).toBe(true);
+      await fireEvent.press(screen.getByTestId('capture-opening-height-minus'));
+      expect(value(screen, 'height')).toBe('2,60');
+      expect(speak.mock.calls).toEqual([['Yükseklik: 2,60 m', { queue: true }]]);
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
+  });
+  test('sill on Sabit cam at 0: "−" disabled, "+" → 0.05; labels and announcement', async () => {
+    const { screen } = await renderEditor({ openings: [{ ...window, kind: 'FIXED_GLAZING', sillHeight: 0 }] });
+    expect(screen.getByTestId('capture-opening-sill-plus').props.accessibilityLabel).toBe('Increase the sill height by 5 cm');
+    expect(screen.getByTestId('capture-opening-sill-minus').props.accessibilityLabel).toBe('Decrease the sill height by 5 cm');
+    expect(off(screen, 'sill-minus')).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-opening-sill-plus'));
+    expect(value(screen, 'sill')).toBe('0.05');
+    expect(speak.mock.calls).toEqual([['Sill height: 0.05 m', { queue: true }]]);
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 1 · 0.50 m from the start · 1.00 m wide · sill 0.05 m');
+  });
+  test('Katlanır cam on a parapet at 0.30: "−" disabled; a typed 0,10 keeps the parapet and blocks nothing', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [{ ...window, kind: 'FOLDING_GLAZING', sillHeight: 0.3 }] });
+    expect(off(screen, 'sill-minus')).toBe(true);
+    await fireEvent.changeText(screen.getByTestId('capture-opening-sill'), '0.10');
+    expect(screen.getByTestId('capture-opening-folding-position').props.accessibilityLabel).toBe('On a parapet, Where the glass starts');
+    expect(screen.queryByTestId('capture-opening-error')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'WINDOW', kind: 'FOLDING_GLAZING', sillHeight: 0.1 })], undefined);
+  });
+  test.each([
+    ['DOOR', { ...door, kind: 'DOOR' }], ['SLIDING_DOOR', { ...door, kind: 'SLIDING_DOOR' }],
+    ['FOLDING_GLAZING at floor level', { ...door, kind: 'FOLDING_GLAZING' }],
+    ['PASSAGE', { ...door, type: 'OPENING', kind: 'PASSAGE', swing: 'NONE' }],
+  ] as const)('no sill field and no sill steppers for %s', async (_name, opening) => {
+    const { screen } = await renderEditor({ openings: [opening as CapturedOpening] });
+    expect(screen.queryByTestId('capture-opening-sill')).toBeNull();
+    expect(screen.queryByTestId('capture-opening-sill-plus')).toBeNull();
+    expect(screen.queryByTestId('capture-opening-sill-minus')).toBeNull();
+    expect(screen.getByTestId('capture-opening-height-plus')).toBeTruthy();
+  });
+  test('a half-typed height survives a width step; a height step keeps its own field (no remount)', async () => {
+    const { screen } = await renderEditor({ openings: [{ ...door, offset: 1 }] });
+    await fireEvent.changeText(screen.getByTestId('capture-opening-height'), '1,');
+    await fireEvent.press(screen.getByTestId('capture-opening-width-plus'));
+    expect(value(screen, 'height')).toBe('1,');
+    const fresh = await renderEditor({ openings: [{ ...door, offset: 1 }] });
+    const height = fresh.screen.getByTestId('capture-opening-height');
+    await fireEvent.press(fresh.screen.getByTestId('capture-opening-height-minus'));
+    expect(fresh.screen.getByTestId('capture-opening-height')).toBe(height);
+    expect(height.props.value).toBe('2.05');
+  });
+  const added: CapturedOpening = { type: 'DOOR', kind: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, wallIndex: 0, offset: 1, swing: 'NONE' };
+  test('F3: add a door, type the width 1.40, make it Sabit cam: sill 0.90, width kept, the fields show the new sill and clamped height', async () => {
+    const { screen, onAdd } = await renderEditor({ openings: [], adding: added });
+    await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.40');
+    await pick(screen, 'capture-opening-kind', 'FIXED_GLAZING');
+    expect(value(screen, 'sill')).toBe('0.90');
+    expect(value(screen, 'height')).toBe('1.70');
+    expect(value(screen, 'width')).toBe('1.40');
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ type: 'WINDOW', kind: 'FIXED_GLAZING', width: 1.4, sillHeight: 0.9, height: 1.7 }));
+  });
+  test('F3: an untouched add made Sabit cam still takes the window default size', async () => {
+    const { screen } = await renderEditor({ openings: [], adding: added });
+    await pick(screen, 'capture-opening-kind', 'FIXED_GLAZING');
+    expect(value(screen, 'sill')).toBe('0.90');
+    expect(value(screen, 'width')).toBe('1.20');
+  });
+  test('F15: an added door reopened (no captureConfidence) made Pencere gets 0.90; a set sill of 0.40 is kept', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [added] });
+    await pick(screen, 'capture-opening-kind', 'WINDOW');
+    expect(value(screen, 'sill')).toBe('0.90');
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'WINDOW', sillHeight: 0.9, width: 0.9, offset: 1 })], undefined);
+    const raised = await renderEditor({ openings: [{ ...added, sillHeight: 0.4 }] });
+    await pick(raised.screen, 'capture-opening-kind', 'WINDOW');
+    expect(value(raised.screen, 'sill')).toBe('0.40');
+  });
+  test('F15: a scanned door made Sabit cam keeps sill 0, shows the sill field and blocks nothing', async () => {
+    const { screen, onApply } = await renderEditor({ openings: [{ ...added, captureConfidence: 'high' }] });
+    await pick(screen, 'capture-opening-kind', 'FIXED_GLAZING');
+    expect(value(screen, 'sill')).toBe('0.00');
+    expect(screen.queryByTestId('capture-opening-error')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ type: 'WINDOW', sillHeight: 0 })], undefined);
+    expect(validateCapturedOpenings(polygon, [{ ...window, sillHeight: 0 }], 2.6).map((issue) => issue.reason)).not.toContain('RANGE');
+  });
+});
+
+describe('P3-2f7e: the enlarged, zoomable preview', () => {
+  const hidden = { includeHiddenElements: true };
+  const a: ReviewOpening = { ...window, id: 'a' };
+  const size = (screen: Screen) => {
+    const style = StyleSheet.flatten(screen.getByTestId('capture-opening-preview', hidden).props.style);
+    return [style.height, style.width] as number[];
+  };
+  test.each([
+    // iPhone SE (667 × 375): 0.55 × 667 = 366.9 and 600.3 − 120 − 160 = 320.3, but 343 pt wide allows 274.4.
+    [667, 343, 120, 274.4],
+    // A tall window with room to spare: 0.55 × 932 = 512.6 versus 838.8 − 120 − 160 = 558.8.
+    [932, 1000, 120, 512.6],
+    // A large header: 838.8 − 400 − 160 = 278.8.
+    [932, 1000, 400, 278.8],
+    // Never below the normal 210 pt.
+    [500, 1000, 120, 210],
+  ])('expandedPreviewHeight(window %s, inner width %s, header %s) = %s', (windowHeight, innerWidth, headerRest, expected) => {
+    expect(expandedPreviewHeight(windowHeight, innerWidth, headerRest)).toBeCloseTo(expected, 6);
+  });
+  test('"Enlarge plan" grows the preview and flips its expanded state; the zoom help shows; the plan is zoomable', async () => {
+    resetGestures();
+    const { screen } = await renderEditor({ openings: [a] });
+    const expand = screen.getByTestId('capture-opening-preview-expand');
+    expect(expand.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(screen.getByText('Enlarge plan')).toBeTruthy();
+    expect(size(screen)).toEqual([210, 262.5]);
+    expect(screen.queryByTestId('capture-opening-zoom-help')).toBeNull();
+    expect(gestureRecords.filter((record) => record.kind === 'Pinch').at(-1)!.enabled).toEqual([true]);
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    await fireEvent.press(expand);
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
+    expect(screen.getByTestId('capture-opening-preview-expand').props.accessibilityState).toMatchObject({ expanded: true });
+    expect(screen.getByText('Make the plan smaller')).toBeTruthy();
+    const [height, width] = size(screen);
+    expect(height).toBeGreaterThan(210);
+    expect(width).toBeCloseTo(height! * 600 / 480, 6);
+    expect(screen.getByTestId('capture-opening-zoom-help').props.children).toBe('Pinch to zoom, drag with two fingers to move.');
+    await fireEvent.press(screen.getByTestId('capture-opening-preview-expand'));
+    expect(size(screen)).toEqual([210, 262.5]);
+  });
+  test('with the keyboard shown an expanded preview stays at 130 pt', async () => {
+    const handlers: Record<string, () => void> = {};
+    const listen = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, handler: () => void) => {
+      handlers[event] = handler;
+      return { remove: jest.fn() } as never;
+    }) as never);
+    try {
+      const { screen } = await renderEditor({ openings: [a] });
+      await fireEvent.press(screen.getByTestId('capture-opening-preview-expand'));
+      const [show] = Platform.OS === 'ios' ? ['keyboardWillShow'] : ['keyboardDidShow'];
+      await act(() => handlers[show!]!());
+      expect(size(screen)[0]).toBe(130);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+  test('plan help and start label strings in TR and EN', () => {
+    expect(i18n.getFixedT('en')('capture.openings.planHelp')).toContain('● Start and the arrow');
+    expect(i18n.getFixedT('tr')('capture.openings.planHelp')).toContain('● Başlangıç ve ok');
+    expect(i18n.getFixedT('tr')('capture.openings.zoomHelp')).toBe('İki parmakla yakınlaştırıp kaydırabilirsin.');
+  });
+});
+
+describe('P3-2f7f: mark the span on the plan', () => {
+  test('markedSpan: 1 cm grid, either order, edge snaps, the snap distance, too narrow', () => {
+    expect(markedSpan(1.234, 2.006, 5, [], 0.05)).toEqual({ ok: true, offset: 1.23, width: 0.78 });
+    expect(markedSpan(2.006, 1.234, 5, [], 0.05)).toEqual({ ok: true, offset: 1.23, width: 0.78 });
+    // 3 cm from the wall end.
+    expect(markedSpan(1, 4.97, 5, [], 0.05)).toEqual({ ok: true, offset: 1, width: 4 });
+    // 4 cm from a neighbour's edge at 2.5 m: touches it.
+    expect(markedSpan(1, 2.46, 5, [2.5, 3.4], 0.05)).toEqual({ ok: true, offset: 1, width: 1.5 });
+    // 4 cm from the draft's own edge (an extension keeps it).
+    expect(markedSpan(0.84, 3, 5, [0.8, 1.8], 0.05)).toEqual({ ok: true, offset: 0.8, width: 2.2 });
+    // At 0.01 m per point the snap distance is 8 cm: 7 cm away snaps, 5 cm would at 5 cm too.
+    expect(markSnapDistance(0.01)).toBeCloseTo(0.08, 9);
+    expect(markSnapDistance(undefined)).toBe(0.05);
+    expect(markedSpan(1, 2.43, 5, [2.5], markSnapDistance(0.01))).toEqual({ ok: true, offset: 1, width: 1.5 });
+    expect(markedSpan(1, 2.43, 5, [2.5], 0.05)).toEqual({ ok: true, offset: 1, width: 1.43 });
+    // 1.33 snaps onto 1.28: 0.28 m is too narrow.
+    expect(markedSpan(1, 1.33, 5, [1.28], 0.05)).toEqual({ ok: false, reason: 'TOO_NARROW' });
+    expect(markedSpan(1, 1.29, 5, [], 0.05)).toEqual({ ok: false, reason: 'TOO_NARROW' });
+  });
+
+  const hidden = { includeHiddenElements: true };
+  const inPreview = (screen: Screen, id: string) => within(screen.getByTestId('capture-opening-preview', hidden)).queryByTestId(id, hidden);
+  const viewport = { width: 360, height: 288, viewBoxWidth: 600, viewBoxHeight: 480 };
+  /** Taps plan point `at` on the preview, under the camera that focused `focusedWall` (the canvas is 360 pt before layout). */
+  const planTap = async (screen: Screen, at: Vec2, focusedWall: number) => {
+    const c0 = inPreview(screen, 'plan-corner-0')!.props, c1 = inPreview(screen, 'plan-corner-1')!.props;
+    const projection = { origin: [c0.cx, c0.cy] as Vec2, pixelsPerMetre: (c1.cx - c0.cx) / 5 };
+    const camera = wallFocusCamera(wallsOf(polygon)[focusedWall]!, projection, viewport);
+    const [s, , , , e, f] = canvasMatrix(camera, viewport);
+    const svg = [projection.origin[0] + at[0] * projection.pixelsPerMetre, projection.origin[1] + at[1] * projection.pixelsPerMetre];
+    await act(() => tapEnd({ x: (s * svg[0]! + e) * 360 / 600, y: (s * svg[1]! + f) * 360 / 600 }, true));
+  };
+  const prompt = (screen: Screen) => screen.queryByTestId('capture-opening-mark-prompt')?.props.children;
+  // Wall 2 (index 1) runs from (5, 0) to (5, 4).
+  const onWall2: ReviewOpening = { ...window, id: 'w', wallIndex: 1, offset: 1, width: 1 };
+  let speak: jest.SpyInstance;
+  beforeEach(() => { speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {}); speak.mockClear(); });
+  afterEach(() => { speak.mockRestore(); jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => Promise.resolve(false)); });
+  const renderMarkable = async (props: Partial<Parameters<typeof OpeningEditor>[0]> & { openings: ReviewOpening[] }) => {
+    const result = await renderEditor(props);
+    // isScreenReaderEnabled() answers (false) after the first render.
+    await act(async () => {});
+    return result;
+  };
+
+  test('edit flow: start 0.5, end 1.7 on wall 2; tap 1 changes nothing but the tick, tap 2 sets the span, announced once', async () => {
+    const { screen, onApply } = await renderMarkable({ openings: [onWall2] });
+    expect(lastGesture('Tap')!.enabled.at(-1)).toBe(false);
+    const summary = screen.getByTestId('capture-opening-preview-summary').props.children;
+    await fireEvent.press(screen.getByTestId('capture-opening-mark'));
+    expect(prompt(screen)).toBe('Tap where the opening starts.');
+    expect(screen.getByTestId('capture-opening-mark-prompt').props.accessibilityLiveRegion).toBe('polite');
+    expect(screen.getByTestId('capture-opening-preview-expand').props.accessibilityState).toMatchObject({ expanded: true });
+    expect(screen.queryByTestId('capture-opening-zoom-help')).toBeNull();
+    expect(lastGesture('Tap')!.enabled.at(-1)).toBe(true);
+    await planTap(screen, [5, 0.5], 1);
+    expect(prompt(screen)).toBe('Now tap where it ends.');
+    expect(inPreview(screen, 'plan-mark-start')).toBeTruthy();
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('1.00');
+    expect(screen.getByTestId('capture-opening-offset').props.value).toBe('1.00');
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe(summary);
+    await planTap(screen, [5, 1.7], 1);
+    expect(prompt(screen)).toBeUndefined();
+    expect(inPreview(screen, 'plan-mark-start')).toBeNull();
+    expect(screen.getByTestId('capture-opening-width').props.value).toBe('1.20');
+    expect(screen.getByTestId('capture-opening-offset').props.value).toBe('0.50');
+    expect(screen.getByTestId('capture-opening-preview-summary').props.children).toBe('Wall 2 · 0.50 m from the start · 1.20 m wide · sill 1.00 m');
+    expect(speak.mock.calls.filter(([text]) => String(text).startsWith('Marked'))).toEqual([['Marked: 0.50 m from the start, 1.20 m wide', { queue: true }]]);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ wallIndex: 1, offset: 0.5, width: 1.2 })], 'w');
+  });
+  test('tap 1 at a shared corner stays on the current wall; clearly on another wall it moves the draft', async () => {
+    // On wall 1: (5, 0) is its end and wall 2's start; without the preference the tie goes to wall 2.
+    const { screen } = await renderMarkable({ openings: [{ ...onWall2, wallIndex: 0 }] });
+    await fireEvent.press(screen.getByTestId('capture-opening-mark'));
+    await planTap(screen, [5, 0], 0);
+    expect(screen.getByTestId('capture-opening-wall-chip-0').props.accessibilityState.selected).toBe(true);
+    expect(prompt(screen)).toBe('Now tap where it ends.');
+    // The start snapped onto the wall end (5 m): the tick sits at the corner.
+    const tick = inPreview(screen, 'plan-mark-start')!.props, corner = inPreview(screen, 'plan-corner-1')!.props;
+    expect((tick.x1 + tick.x2) / 2).toBeCloseTo(corner.cx, 6);
+    expect((tick.y1 + tick.y2) / 2).toBeCloseTo(corner.cy, 6);
+    const moved = await renderMarkable({ openings: [onWall2] });
+    await fireEvent.press(moved.screen.getByTestId('capture-opening-mark'));
+    await planTap(moved.screen, [2.5, 0], 1);
+    expect(moved.screen.getByTestId('capture-opening-wall-chip-0').props.accessibilityState.selected).toBe(true);
+    expect(prompt(moved.screen)).toBe('Now tap where it ends.');
+  });
+  test('tap 2 on another wall asks for the same wall; a tap on no wall says "Tap on a wall."; the step stays', async () => {
+    const announceError = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    try {
+      const { screen } = await renderMarkable({ openings: [onWall2] });
+      await fireEvent.press(screen.getByTestId('capture-opening-mark'));
+      await planTap(screen, [2.5, 2], 1);
+      expect(screen.getByTestId('capture-opening-mark-error').props.children).toBe('Tap on a wall.');
+      expect(prompt(screen)).toBe('Tap where the opening starts.');
+      await planTap(screen, [5, 0.5], 1);
+      await planTap(screen, [2.5, 4], 1);
+      expect(screen.getByTestId('capture-opening-mark-error').props.children).toBe('The end point must be on Wall 2 too.');
+      expect(prompt(screen)).toBe('Now tap where it ends.');
+      expect(announceError).toHaveBeenCalledWith('The end point must be on Wall 2 too.');
+      // Too narrow after snapping.
+      await planTap(screen, [5, 0.7], 1);
+      expect(screen.getByTestId('capture-opening-mark-error').props.children).toBe('An opening must be at least 30 cm wide. Tap the end point again.');
+      expect(prompt(screen)).toBe('Now tap where it ends.');
+    } finally {
+      announceError.mockRestore();
+    }
+  });
+  test('focusing a field ends mark mode; the draft is unchanged', async () => {
+    const { screen, onApply } = await renderMarkable({ openings: [onWall2] });
+    await fireEvent.press(screen.getByTestId('capture-opening-mark'));
+    await planTap(screen, [5, 0.5], 1);
+    await fireEvent(screen.getByTestId('capture-opening-width'), 'focus');
+    expect(prompt(screen)).toBeUndefined();
+    expect(inPreview(screen, 'plan-mark-start')).toBeNull();
+    expect(lastGesture('Tap')!.enabled.at(-1)).toBe(false);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onApply).toHaveBeenCalledWith(0, [expect.objectContaining({ wallIndex: 1, offset: 1, width: 1 })], 'w');
+  });
+  const newDoor = newReviewOpening(input, [], 0, 'opening')!;
+  test('the list add starts mark mode only once isScreenReaderEnabled answers false', async () => {
+    let answer: (value: boolean) => void = () => {};
+    jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const { screen } = await renderEditor({ openings: [], adding: newDoor, autoMark: true });
+    expect(prompt(screen)).toBeUndefined();
+    expect(screen.queryByTestId('capture-opening-mark')).toBeNull();
+    await act(async () => answer(false));
+    expect(prompt(screen)).toBe('Tap where the opening starts.');
+    expect(screen.getByTestId('capture-opening-preview-expand').props.accessibilityState).toMatchObject({ expanded: true });
+    jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => Promise.resolve(true));
+    const voiceOver = await renderMarkable({ openings: [], adding: newDoor, autoMark: true });
+    expect(prompt(voiceOver.screen)).toBeUndefined();
+    expect(voiceOver.screen.queryByTestId('capture-opening-mark')).toBeNull();
+  });
+  test('no auto-start without autoMark (neighbour-door add, plan tap); addStateOnWall carries the source', async () => {
+    const { screen } = await renderMarkable({ openings: [], adding: newDoor });
+    expect(prompt(screen)).toBeUndefined();
+    expect(screen.getByTestId('capture-opening-mark')).toBeTruthy();
+    expect(addStateOnWall(input, [], 'opening', 0, undefined, undefined, 'list')).toMatchObject({ source: 'list' });
+    expect(addStateOnWall(input, [], 'opening', 0, 2, 0.8, 'neighbour')).toMatchObject({ source: 'neighbour', opening: { width: 0.8 } });
+    expect(addStateOnWall(input, [], 'opening', 0, 2)).not.toHaveProperty('source');
+  });
+  test('"Stop marking" keeps the default opening', async () => {
+    const { screen, onAdd } = await renderMarkable({ openings: [], adding: newDoor, autoMark: true });
+    expect(prompt(screen)).toBe('Tap where the opening starts.');
+    await fireEvent.press(screen.getByTestId('capture-opening-mark-cancel'));
+    expect(prompt(screen)).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onAdd).toHaveBeenCalledWith(newDoor);
+  });
+  test('a passage add marked by two taps is an OPENING with that span', async () => {
+    const passage = newReviewOpening(input, [], 0, 'passage')!;
+    const { screen, onAdd } = await renderMarkable({ openings: [], adding: passage, autoMark: true });
+    await planTap(screen, [1.4, 0], 0);
+    await planTap(screen, [3.6, 0], 0);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ type: 'OPENING', kind: 'PASSAGE', wallIndex: 0, offset: 1.4, width: 2.2 }));
+  });
+  test('no mark button in split mode, read-only, or with a screen reader', async () => {
+    const wide: ReviewOpening = { ...onWall2, width: 2 };
+    const { screen } = await renderMarkable({ openings: [wide] });
+    expect(screen.getByTestId('capture-opening-mark')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-opening-split'));
+    expect(screen.queryByTestId('capture-opening-mark')).toBeNull();
+    const readOnly = await renderMarkable({ openings: [wide], disabled: true });
+    expect(readOnly.screen.queryByTestId('capture-opening-mark')).toBeNull();
+    jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => Promise.resolve(true));
+    const voiceOver = await renderMarkable({ openings: [wide] });
+    expect(voiceOver.screen.queryByTestId('capture-opening-mark')).toBeNull();
+  });
+  test('review fixes: the snap distance is capped at 10 cm; a snapped mark stays on the wall', () => {
+    expect(markSnapDistance(0.02)).toBe(0.1);
+    expect(markSnapDistance(1)).toBe(0.1);
+    expect(markSnapDistance(0.001)).toBe(0.05);
+    expect(markSnap(4.99, 5, [5.03], 0.1)).toBe(5);
+    expect(markSnap(0.02, 5, [-0.02], 0.1)).toBe(0);
+    // 9 cm from an edge snaps at the cap, 11 cm does not.
+    expect(markSnap(2.41, 5, [2.5], markSnapDistance(1))).toBe(2.5);
+    expect(markSnap(2.39, 5, [2.5], markSnapDistance(1))).toBe(2.39);
+  });
+  test('review fixes: an untouched new opening\'s own edges are no snap targets', async () => {
+    // The default door is centred on wall 1: 2.05–2.95 m. A start 5 cm before its edge stays at 2.00.
+    const { screen, onAdd } = await renderMarkable({ openings: [], adding: newDoor, autoMark: true });
+    expect(newDoor.offset).toBeCloseTo(2.05, 9);
+    await planTap(screen, [2, 0], 0);
+    await planTap(screen, [3.2, 0], 0);
+    await fireEvent.press(screen.getByTestId('capture-opening-done'));
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ offset: 2, width: 1.2 }));
+    // An edited opening keeps its own edges as targets: 4 cm from its start edge (1.00) snaps onto it.
+    const edited = await renderMarkable({ openings: [{ ...onWall2, wallIndex: 0 }] });
+    await fireEvent.press(edited.screen.getByTestId('capture-opening-mark'));
+    await planTap(edited.screen, [1.04, 0], 0);
+    await planTap(edited.screen, [3, 0], 0);
+    expect(edited.screen.getByTestId('capture-opening-offset').props.value).toBe('1.00');
+  });
+  test('review fixes: a screen reader turning on mid-mark ends mark mode and hides Mark and Enlarge', async () => {
+    let changed: (value: boolean) => void = () => {};
+    const listen = jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(((event: string, handler: (value: boolean) => void) => {
+      if (event === 'screenReaderChanged') changed = handler;
+      return { remove: jest.fn() } as never;
+    }) as never);
+    try {
+      const { screen } = await renderMarkable({ openings: [onWall2] });
+      await fireEvent.press(screen.getByTestId('capture-opening-mark'));
+      expect(prompt(screen)).toBe('Tap where the opening starts.');
+      await act(() => changed(true));
+      expect(prompt(screen)).toBeUndefined();
+      expect(screen.queryByTestId('capture-opening-mark')).toBeNull();
+      expect(screen.queryByTestId('capture-opening-preview-expand')).toBeNull();
+      expect(lastGesture('Tap')!.enabled.at(-1)).toBe(false);
+      await act(() => changed(false));
+      expect(screen.getByTestId('capture-opening-preview-expand')).toBeTruthy();
+      expect(prompt(screen)).toBeUndefined();
+    } finally {
+      listen.mockRestore();
+    }
+  });
+  test('mark strings exist in TR and EN', () => {
+    for (const key of ['mark', 'markCancel', 'markStart', 'markEnd', 'markSameWall', 'markMiss', 'markTooNarrow', 'markDone']) {
+      for (const language of ['tr', 'en']) expect(i18n.exists(`capture.openings.${key}`, { lng: language })).toBe(true);
+    }
+    expect(i18n.getFixedT('tr')('capture.openings.markDone', { offset: '0,50', width: '1,20' })).toBe('İşaretlendi: başından 0,50 m, genişlik 1,20 m');
   });
 });

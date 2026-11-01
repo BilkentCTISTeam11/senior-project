@@ -70,3 +70,29 @@ export function reviewSelectedWall({ selectedOpening, adding, levelWall }: {
   if (addWall !== undefined) return addWall;
   return levelWall ?? undefined;
 }
+
+/**
+ * P3-2f7c: what a released drag on the editor's handle does: `close` past min(140 pt, 30 % of the sheet), or a fast
+ * flick (> 900 pt/s) past 30 pt; else the sheet springs `back`. Runs on the UI thread.
+ */
+export function sheetDragOutcome({ translationY, velocityY, sheetHeight }: { translationY: number; velocityY: number; sheetHeight: number }): 'close' | 'back' {
+  'worklet';
+  // Before the sheet's first layout (height 0) the 140 pt distance applies.
+  const threshold = sheetHeight > 0 ? Math.min(140, 0.3 * sheetHeight) : 140;
+  return translationY > threshold || (velocityY > 900 && translationY > 30) ? 'close' : 'back';
+}
+
+/**
+ * P3-2f7c (F13): whether the editor's draft differs from `initial`, the snapshot taken once when the editor opened.
+ * Split mode always counts as a change.
+ */
+export function openingEditorDirty(
+  draft: Pick<CapturedOpening, 'wallIndex' | 'type' | 'kind' | 'width' | 'offset' | 'height' | 'sillHeight' | 'swing'>,
+  initial: Pick<CapturedOpening, 'wallIndex' | 'type' | 'kind' | 'width' | 'offset' | 'height' | 'sillHeight' | 'swing'>,
+  splitMode: boolean,
+): boolean {
+  if (splitMode) return true;
+  return !(Object.is(draft.wallIndex, initial.wallIndex) && draft.type === initial.type && draft.kind === initial.kind
+    && Object.is(draft.width, initial.width) && Object.is(draft.offset, initial.offset) && Object.is(draft.height, initial.height)
+    && Object.is(draft.sillHeight ?? 0, initial.sillHeight ?? 0) && (draft.swing ?? 'NONE') === (initial.swing ?? 'NONE'));
+}

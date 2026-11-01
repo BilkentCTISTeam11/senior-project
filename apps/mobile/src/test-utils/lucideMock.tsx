@@ -24,3 +24,4 @@ export const Paperclip = Icon;
 
 export const Plus = Icon;
 export const MoreHorizontal = Icon;
+export const RotateCcw = Icon;

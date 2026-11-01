@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
 import { queryClient } from '../api/queryClient';
 import type { RoomDocument } from '@keyif/scene-schema';
+import { DROP_REASONS, DROPPED_OPENING_TYPES, MAX_DROPPED_ITEMS } from './types';
 
 const number = z.number().finite();
 const count = z.object({ count: number });
@@ -17,12 +18,18 @@ const hint = z.discriminatedUnion('code', [
   z.object({ code: z.literal('LOW_TEXTURE') }),
   z.object({ code: z.literal('MOVED_TOO_FAST') }),
 ]);
+// P3-2f7d: what a dropped opening was and why; an unknown type or reason is rejected.
+const droppedItem = z.object({
+  type: z.enum(DROPPED_OPENING_TYPES), width: number.nullable(), reason: z.enum(DROP_REASONS),
+  // NO_WALL / OFF_WALL diagnostics (no UI).
+  edgeDistance: number.min(0).max(100).optional(), angle: number.min(0).max(90).optional(), onBoundary: z.boolean().nullable().optional(),
+}).strict();
 const warning = z.discriminatedUnion('code', [
   z.object({ code: z.literal('MULTIPLE_FLOORS'), params: count }),
   z.object({ code: z.literal('UNEVEN_FLOOR'), params: z.object({ differenceCm: number }) }),
   z.object({ code: z.literal('CEILING_CLAMPED'), params: z.object({ min: number, max: number }) }),
   z.object({ code: z.literal('AREA_CHANGED'), params: z.object({ percent: number }) }),
-  z.object({ code: z.literal('OPENINGS_DROPPED'), params: count }),
+  z.object({ code: z.literal('OPENINGS_DROPPED'), params: z.object({ count: number, items: z.array(droppedItem).max(MAX_DROPPED_ITEMS).optional() }) }),
   z.object({ code: z.literal('OPENINGS_MERGED'), params: count }),
   z.object({ code: z.literal('SILLS_CLAMPED'), params: count }),
   z.object({ code: z.literal('OBJECTS_DROPPED'), params: count }),

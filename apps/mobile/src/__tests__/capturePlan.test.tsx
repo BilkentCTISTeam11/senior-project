@@ -1,24 +1,18 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { wallsOf } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { processColor } from 'react-native';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
-import { formatLength, roomDocument, rectangle } from '../rooms/configurator';
+import { formatLength, roomDocument, rectangle, wallHitAtPoint } from '../rooms/configurator';
+import { animationLog, lastGesture, resetAnimationLog, resetGestures, resetSharedValues, setReducedMotion, sharedValues } from '../test-utils/gestureMocks';
+import { wallFocusCamera } from '../rooms/canvasTransform';
 import { colors } from '../theme';
 import { captureCheckHighlight } from '../rooms/captureCheckText';
 import i18n from '../i18n';
 
-jest.mock('react-native-gesture-handler', () => {
-  const gesture: object = new Proxy({}, { get: () => () => gesture });
-  return { Gesture: { Tap: () => gesture, Pinch: () => gesture, Pan: () => gesture, Simultaneous: () => gesture },
-    GestureDetector: jest.requireActual('react-native').View };
-});
-jest.mock('react-native-reanimated', () => ({
-  __esModule: true,
-  default: { createAnimatedComponent: (component: unknown) => component },
-  useAnimatedProps: (callback: () => unknown) => callback(),
-  useSharedValue: (value: number | boolean) => ({ value, get() { return this.value; }, set(next: number | boolean) { this.value = next; } }),
-}));
+jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
+jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
+jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 
 test('passages are dashed, unknown doors solid, and only the selected stroke is highlighted', async () => {
   const document = roomDocument(rectangle(4, 3), 2.7, [
@@ -202,5 +196,161 @@ describe('P3-2f6a: wall numbers, wall start and the offset dimension', () => {
     const objects = [box, { ...box, id: 'b' }, { ...box, id: 'c' }];
     const screen = await render(<FloorPlanCanvas document={roomDocument(rectangle(4, 3), 2.7, [])} objects={objects} highlightObjectIds={['a', 'c']} />);
     expect(['a', 'b', 'c'].map((id) => screen.getByTestId(`captured-footprint-${id}`).props.strokeWidth)).toEqual([4, 1, 4]);
+  });
+});
+
+describe('P3-2f7e: zoomable preview, focus and the start label', () => {
+  type Screen = Awaited<ReturnType<typeof render>>;
+  const document = roomDocument(rectangle(4, 3), 2.7, [
+    { id: 'door', type: 'DOOR', wallIndex: 0, width: 0.9, height: 2, offset: 1, sillHeight: 0, swing: 'INWARD_LEFT' },
+  ]);
+  const layout = (screen: Screen, width: number) =>
+    fireEvent(screen.getByTestId('quick-preview'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height: width * 0.8 } } });
+  const pinchTo = async (scale: number) => {
+    const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
+    await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale }); pinch.onEnd!(); });
+  };
+  /** zoom, tx, ty: the canvas's 2nd, 4th and 5th shared values (hook order), from a fresh registry. */
+  const camera = () => ({ zoom: sharedValues[1]!.value as number, tx: sharedValues[3]!.value as number, ty: sharedValues[4]!.value as number });
+  beforeEach(() => { resetGestures(); resetSharedValues(); });
+
+  test('zoomable enables pinch and pan; without it they stay off (freeform on)', async () => {
+    await render(<FloorPlanCanvas document={document} zoomable />);
+    expect(lastGesture('Pinch')!.enabled).toEqual([true]);
+    expect(lastGesture('Pan')!.enabled).toEqual([true]);
+    resetGestures();
+    await render(<FloorPlanCanvas document={document} />);
+    expect(lastGesture('Pinch')!.enabled).toEqual([false]);
+    expect(lastGesture('Pan')!.enabled).toEqual([false]);
+  });
+  test('the reset overlay appears after a camera change and resets it; the freeform button is unchanged', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} zoomable />);
+    expect(screen.queryByTestId('plan-reset-view')).toBeNull();
+    expect(screen.queryByText(i18n.t('configurator.resetView'))).toBeNull();
+    await pinchTo(2);
+    const reset = screen.getByTestId('plan-reset-view');
+    expect(reset.props.accessibilityLabel).toBe(i18n.t('configurator.resetView'));
+    await fireEvent.press(reset);
+    expect(camera()).toEqual({ zoom: 1, tx: 0, ty: 0 });
+    expect(screen.queryByTestId('plan-reset-view')).toBeNull();
+    const freeform = await render(<FloorPlanCanvas document={document} freeform />);
+    expect(freeform.getByText(i18n.t('configurator.resetView'))).toBeTruthy();
+    expect(freeform.queryByTestId('plan-reset-view')).toBeNull();
+  });
+  test('with zoomable, strokes and radii at a committed zoom of 2 are half those at 1; the plan without zoomable ignores zoom', async () => {
+    const props = { document, wallNumbers: true, selectedWall: 0, wallStart: 0, highlightOpeningId: 'door', offsetDimension: { wallIndex: 0, offset: 1 } };
+    const sized = (screen: Screen) => shapes(screen).map((shape) => [shape.strokeWidth, shape.r]);
+    const screen = await render(<FloorPlanCanvas {...props} zoomable />);
+    const atOne = sized(screen);
+    await pinchTo(2);
+    const atTwo = sized(screen);
+    expect(atTwo).toHaveLength(atOne.length);
+    atTwo.forEach(([stroke, r], i) => {
+      if (typeof atOne[i]![0] === 'number') expect(stroke).toBeCloseTo((atOne[i]![0] as number) / 2, 9);
+      if (typeof atOne[i]![1] === 'number') expect(r).toBeCloseTo((atOne[i]![1] as number) / 2, 9);
+    });
+    resetGestures();
+    const plain = await render(<FloorPlanCanvas {...props} />);
+    const before = shapes(plain);
+    await pinchTo(2);
+    expect(shapes(plain)).toEqual(before);
+  });
+  test('a focus token zooms onto its wall; a new nonce on the same wall refocuses; onLayout re-applies it', async () => {
+    const onWall = jest.fn();
+    const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} onWall={onWall} />);
+    expect(camera().zoom).toBeGreaterThan(1);
+    // The real width arrives: the focus is computed again, so a tap at the centre hits wall 2's midpoint.
+    await layout(screen, 300);
+    await act(() => (lastGesture('Tap')!.handlers.onEnd as (event: object, success: boolean) => void)({ x: 150, y: 120 }, true));
+    expect(onWall).toHaveBeenLastCalledWith(1, expect.closeTo(1.5, 3), expect.any(Number));
+    // The user moves away, the same token stays: nothing; a new nonce on the same wall: back on it.
+    sharedValues[3]!.value = 0;
+    await screen.rerender(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} onWall={onWall} />);
+    expect(camera().tx).toBe(0);
+    await screen.rerender(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 2 }} onWall={onWall} />);
+    expect(camera().tx).not.toBe(0);
+  });
+  test('a width change from 300 to 360 scales the pan offset by 1.2 once the user has moved', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
+    await layout(screen, 300);
+    // A pinch ends following the focus.
+    await pinchTo(1);
+    const { tx, ty } = camera();
+    expect(tx).not.toBe(0);
+    await layout(screen, 360);
+    expect(camera().tx).toBeCloseTo(tx * 1.2, 9);
+    expect(camera().ty).toBeCloseTo(ty * 1.2, 9);
+  });
+  test('followFocus: a width change re-applies the focus until the user pinches; then it only rescales', async () => {
+    const focusTx = (screen: Screen, width: number) => {
+      const c0 = screen.getByTestId('plan-corner-0').props, c1 = screen.getByTestId('plan-corner-1').props;
+      const projection = { origin: [c0.cx, c0.cy] as Vec2, pixelsPerMetre: (c1.cx - c0.cx) / 4 };
+      return wallFocusCamera(wallsOf(rectangle(4, 3))[1]!, projection, { width, height: width * 0.8, viewBoxWidth: 600, viewBoxHeight: 480 }).offset[0];
+    };
+    const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
+    await layout(screen, 300);
+    expect(camera().tx).toBeCloseTo(focusTx(screen, 300), 9);
+    // Still following the focus: the new width focuses again with the new projection.
+    await layout(screen, 360);
+    expect(camera().tx).toBeCloseTo(focusTx(screen, 360), 9);
+    // A pinch ends it: the next width change rescales the offset instead.
+    await pinchTo(1.5);
+    const { tx, zoom } = camera();
+    await layout(screen, 300);
+    expect(camera().tx).toBeCloseTo(tx * 300 / 360, 9);
+    // A re-focus would have reset the zoom to the focus zoom; the user's pinch zoom stays.
+    expect(camera().zoom).toBe(zoom);
+  });
+  test('the focus animates with timing; with reduced motion it jumps (no animation)', async () => {
+    resetAnimationLog();
+    await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
+    expect(animationLog.filter((entry) => entry.kind === 'timing')).toHaveLength(3);
+    setReducedMotion(true);
+    try {
+      resetAnimationLog();
+      resetSharedValues();
+      await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
+      expect(animationLog).toEqual([]);
+      expect(camera().zoom).toBeGreaterThan(1);
+    } finally {
+      setReducedMotion(false);
+    }
+  });
+  test('a tap in the reset overlay corner is not a plan tap while the overlay shows', async () => {
+    const onWall = jest.fn(), onMiss = jest.fn();
+    await render(<FloorPlanCanvas document={document} zoomable onWall={onWall} onMiss={onMiss} />);
+    const tap = () => act(() => (lastGesture('Tap')!.handlers.onEnd as (event: object, success: boolean) => void)({ x: 340, y: 20 }, true));
+    // No overlay yet: the corner tap reaches the plan (it misses every wall there).
+    await tap();
+    expect(onWall.mock.calls.length + onMiss.mock.calls.length).toBe(1);
+    await pinchTo(2);
+    await tap();
+    expect(onWall.mock.calls.length + onMiss.mock.calls.length).toBe(1);
+  });
+  test('"Başlangıç"/"Start" next to the start dot with wallNumbers and wallStart; none without wallNumbers', async () => {
+    const textOf = (node: { props: Record<string, unknown> }) => (node.props.children as { props: { children: unknown } }).props.children;
+    const big = roomDocument(rectangle(5, 4), 2.7, []);
+    const screen = await render(<FloorPlanCanvas document={big} wallNumbers wallStart={0} />);
+    expect(textOf(screen.getByTestId('plan-wall-start-label'))).toBe('Start');
+    await act(() => i18n.changeLanguage('tr'));
+    try {
+      await screen.rerender(<FloorPlanCanvas document={big} wallNumbers wallStart={1} />);
+      expect(textOf(screen.getByTestId('plan-wall-start-label'))).toBe('Başlangıç');
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
+    await screen.rerender(<FloorPlanCanvas document={big} wallStart={0} />);
+    expect(screen.queryByTestId('plan-wall-start-label')).toBeNull();
+  });
+  test('preferWall: a tap at a shared corner returns the preferred wall', async () => {
+    const onWall = jest.fn();
+    const screen = await render(<FloorPlanCanvas document={roomDocument(rectangle(4, 3), 2.7, [])} onWall={onWall} preferWall={3} />);
+    // The corner (0, 0): wall 1 starts there and wall 4 ends there. Same screen mapping as the P3-2f §5.3 tap test.
+    const c0 = screen.getByTestId('plan-corner-0').props;
+    const tap = lastGesture('Tap')!.handlers.onEnd as (event: object, success: boolean) => void;
+    await act(() => tap({ x: c0.cx * 360 / 600, y: c0.cy * 360 / 600 }, true));
+    expect(onWall).toHaveBeenLastCalledWith(3, expect.closeTo(3, 6), expect.any(Number));
+    expect(wallHitAtPoint(rectangle(4, 3), [0, 0], 0.2, 0)!.index).toBe(0);
+    expect(wallHitAtPoint(rectangle(4, 3), [0, 0], 0.2, 3)).toEqual({ index: 3, along: 3 });
   });
 });

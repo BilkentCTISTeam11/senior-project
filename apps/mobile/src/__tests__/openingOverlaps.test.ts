@@ -1,5 +1,5 @@
 import { openingsOverlap } from '@keyif/scene-engine';
-import { resolveOpeningOverlaps, type OpeningPair } from '../capture/openingOverlaps';
+import { isHarmlessCover, resolveOpeningOverlaps, type OpeningPair } from '../capture/openingOverlaps';
 
 const walls = [{ index: 0 }, { index: 1 }];
 const pair = (type: OpeningPair['opening']['type'], offset: number, width: number,
@@ -49,7 +49,7 @@ it('drops a trimmed sliver under 0.30 m', () => {
   const result = resolveOpeningOverlaps([pair('WINDOW', 1, 1.5), pair('DOOR', 2.2, 0.5)], walls);
   expect(spans(result.pairs)).toEqual([['WINDOW', 1, 1.5]]);
   expect(result.merged).toBe(0);
-  expect(result.dropped.map(({ opening }) => opening.type)).toEqual(['DOOR']);
+  expect(result.dropped.map(({ pair: { opening }, byType }) => [opening.type, byType])).toEqual([['DOOR', 'WINDOW']]);
 });
 it('a narrower opening sticking out on both sides keeps its longer outside part, or is dropped under 0.30 m', () => {
   // The loser can only reach past both sides of the winner when the winner is the manual one (narrower).
@@ -129,10 +129,15 @@ it('counts each affected opening once: a loser trimmed by two winners is 1', () 
   expect(door.offset).toBe(1.2);
   expect(door.offset + door.width).toBeCloseTo(2);
   expect(result.merged).toBe(1);
-  // Trimmed by one to 1.2–1.6 m, then dropped by the other (0.2 m left): only OPENINGS_DROPPED counts it.
+  // Trimmed by one to 1.2–1.6 m, then dropped by the other (0.2 m left): counted once. A door under a passage loses
+  // nothing (P3-2f7d), so it counts as merged.
   const gone = resolveOpeningOverlaps([pair('OPENING', 0, 1.2), pair('DOOR', 1, 0.6), pair('OPENING', 1.4, 1.2)], walls);
   expect(gone.dropped).toHaveLength(1);
-  expect(gone.merged).toBe(0);
+  expect(gone.merged).toBe(1);
+  // Under a window the door is a real loss: dropped, not merged.
+  const lost = resolveOpeningOverlaps([pair('WINDOW', 0, 1.2), pair('DOOR', 1, 0.6), pair('WINDOW', 1.4, 1.2)], walls);
+  expect(lost.dropped).toHaveLength(1);
+  expect(lost.merged).toBe(0);
 });
 it('two overlapping manual openings are merged and keep the manual meta', () => {
   const manual = { manual: true as const, method: 'capturedRoom' as const, reseated: false };
@@ -142,4 +147,32 @@ it('two overlapping manual openings are merged and keep the manual meta', () => 
   expect(result.pairs[0]!.opening.width).toBeCloseTo(1.4);
   expect(result.pairs[0]!.meta).toEqual(manual);
   expect(result.merged).toBe(1);
+});
+
+describe('P3-2f7d: covered openings', () => {
+  it('a dropped entry carries its winner\'s type; a same-type merge has no dropped entry', () => {
+    const covered = resolveOpeningOverlaps([pair('OPENING', 0.5, 2), pair('DOOR', 1, 0.9)], walls);
+    expect(covered.dropped.map(({ byType }) => byType)).toEqual(['OPENING']);
+    expect(resolveOpeningOverlaps([pair('DOOR', 0.5, 1), pair('DOOR', 1, 1)], walls).dropped).toEqual([]);
+  });
+  it('merged counts a harmless covered loser once and a door under a window not at all', () => {
+    const windowUnderDoor = resolveOpeningOverlaps([pair('DOOR', 0.5, 2), pair('WINDOW', 1, 0.9)], walls);
+    expect(windowUnderDoor.dropped).toHaveLength(1);
+    expect(windowUnderDoor.merged).toBe(1);
+    const doorUnderWindow = resolveOpeningOverlaps([pair('WINDOW', 0.5, 2), pair('DOOR', 1, 0.9)], walls);
+    expect(doorUnderWindow.dropped).toHaveLength(1);
+    expect(doorUnderWindow.merged).toBe(0);
+    // A manual loser is never counted as merged (it stays in MARKS_DROPPED).
+    const manual = resolveOpeningOverlaps([pair('DOOR', 0.5, 2, {}, { manual: true, method: 'capturedRoom', reseated: false }),
+      pair('WINDOW', 1, 0.9, {}, { manual: true, method: 'capturedRoom', reseated: false })], walls);
+    expect(manual.dropped).toHaveLength(1);
+    expect(manual.merged).toBe(0);
+  });
+  it.each([
+    ['DOOR', 'DOOR', true], ['DOOR', 'WINDOW', false], ['DOOR', 'OPENING', true],
+    ['WINDOW', 'DOOR', true], ['WINDOW', 'WINDOW', true], ['WINDOW', 'OPENING', true],
+    ['OPENING', 'DOOR', true], ['OPENING', 'WINDOW', false], ['OPENING', 'OPENING', true],
+  ] as const)('isHarmlessCover(%s under %s) is %s', (loser, by, harmless) => {
+    expect(isHarmlessCover(loser, by)).toBe(harmless);
+  });
 });

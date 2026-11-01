@@ -33,7 +33,7 @@ import {
 import { captureConnections, type DoorOpening, type DoorSpace } from './homeDoors';
 import { chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement } from './homePlacement';
 import { normalizeCapture } from './normalizeCapture';
-import { CaptureNormalizationError } from './types';
+import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
 
 /**
  * P3-2 §5.5 uploader: one sequential queue per session, driven by the JS-owned ledger `upload.json`. Write order per
@@ -63,6 +63,8 @@ export interface LedgerRoom {
    * review badge because the scan is gone after upload. Lost when the ledger is rebuilt from the room files.
    */
   openingsDropped?: number;
+  /** P3-2f7d: what was dropped and why (at most 20); written and deleted with `openingsDropped`. Read via `droppedItemsOf`. */
+  openingsDroppedItems?: DroppedOpening[];
   /** "Son odayı sil" after an upload: failed DELETE attempts (non-404 4xx), and the code once given up. */
   deleteAttempts?: number;
   removeFailed?: string;
@@ -226,6 +228,29 @@ function pauseFor(error: ApiError): HomeUploadPause | null {
     case 'FEATURE_NOT_IN_PLAN': return 'capture';
     default: return null;
   }
+}
+
+const inRange = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+/**
+ * P3-2f7d: a ledger room's dropped-opening items, sanitised on read (`validLedger` checks only the ledger's shape): at
+ * most 20 entries. Only an unknown type or reason drops an entry; a width that is not a number in 0–30 m becomes null,
+ * and diagnostics outside their range are left out.
+ */
+export function droppedItemsOf(room: Pick<LedgerRoom, 'openingsDroppedItems'>): DroppedOpening[] {
+  const items: unknown = room.openingsDroppedItems;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((item: unknown): DroppedOpening[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { type, width, reason, edgeDistance, angle, onBoundary } = item as Record<string, unknown>;
+    if (!(DROPPED_OPENING_TYPES as readonly unknown[]).includes(type) || !(DROP_REASONS as readonly unknown[]).includes(reason)) return [];
+    return [{
+      type: type as DroppedOpening['type'], width: inRange(width, 0, 30) ? width : null, reason: reason as DroppedOpening['reason'],
+      ...(inRange(edgeDistance, 0, 100) ? { edgeDistance } : {}),
+      ...(inRange(angle, 0, 90) ? { angle } : {}),
+      ...(onBoundary === null || typeof onBoundary === 'boolean' ? { onBoundary } : {}),
+    }];
+  }).slice(0, MAX_DROPPED_ITEMS);
 }
 
 function emptyLedger(session: HomeCaptureSessionFile | null, sessionId: string): HomeCaptureLedger {
@@ -636,8 +661,14 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         const normalized = normalizeCapture(file.scan);
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
-        if (dropped?.code === 'OPENINGS_DROPPED' && dropped.params.count > 0) room.openingsDropped = dropped.params.count;
-        else delete room.openingsDropped;
+        if (dropped?.code === 'OPENINGS_DROPPED' && dropped.params.count > 0) {
+          room.openingsDropped = dropped.params.count;
+          if (dropped.params.items?.length) room.openingsDroppedItems = dropped.params.items.slice(0, MAX_DROPPED_ITEMS);
+          else delete room.openingsDroppedItems;
+        } else {
+          delete room.openingsDropped;
+          delete room.openingsDroppedItems;
+        }
         const { payload } = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
         room.frame = { rotation: frame.rotation, minX: frame.minX, minZ: frame.minZ };
         room.origin = [
