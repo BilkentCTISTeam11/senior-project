@@ -337,3 +337,97 @@ worst-case check against `AI_LIVE_MAX_USD` (≤ 0.15 asserted), only slot fields
 
 **Hygiene:** a literal scan of the key value and of `sk-ant` over the probe out files, the logs and the script found 0 hits.
 `out/` was not touched, `eval:db` was not run, nothing committed.
+
+## 8. w3 renovation clause (2026-11-01)
+
+**Verdict: PASS.** Owner decision (2026-11-01, review M1 option b): a general renovation request is not a door/window request;
+doors and windows are planned only when the user explicitly asks about a door or window. On the w3 prompt: positives **30/30**
+named (original 12/12, held-out 12/12, renovation positives 6/6), negatives **0/33** named and 0 opening slots of any kind
+(original 0/12, held-out 0/6, renovation negatives 0/15).
+
+**Prompt change** (`stages/brief.ts:136`, one sentence added after "do not plan doors or windows the user does not ask for."; no
+probe text is quoted):
+
+> A general request to renovate, redo or renew the whole room or everything in it is not a door or window request.
+
+Full line now:
+
+> - Door and window categories (kapi, pencere) replace the room's existing doors or windows. Plan one only when the user explicitly asks to replace, renew, change or add a door or window (in Turkish or English), and then set named: true; do not plan doors or windows the user does not ask for. A general request to renovate, redo or renew the whole room or everything in it is not a door or window request. They are planned once; the server expands them to the room's openings.
+
+- New `sha256(briefPrefix())` = `aebd2352283e3d9a21a767f62475ed6a1c5e22e713389f8d6759129110490907` (w2 was `04041b19…`).
+  `stages.spec.ts` pins it (test renamed to E10e-w3, comment records both earlier hashes). Cached e10e-* briefs already missed
+  since w2; nothing new there.
+
+**Probe polish (review L2–L4 + header):** `opening-probe.live.ts` now
+- computes the gate itself (`gateOf`: per set and overall, positives named share ≥ 0.9, negatives 0 named, plus a count of calls
+  with any opening slot), writes it to `meta.json` (`gate`, `positiveMin`), prints a `gate` table and `expect`s every row, plus
+  `calls === texts × repeats` (L2);
+- uses `WORST_CALL_USD = 0.008` with an accurate comment (2 attempts × ~7.5k prompt tokens at the cache-write rate + 3072/4096
+  output ≈ 0.0055 USD) (L3);
+- L4: on re-reading, spend already reaches the guard's shared stop: the probe's `AiClient` records through `RecordingUsage`, whose
+  `record` calls `recordLiveSpend` for every billed call. A second explicit call would double-count, so the header now documents
+  this instead; the file was added to `LIVE_FILES` in `src/vitest-config.spec.ts`;
+- header: the run command is the one actually used (`env -u CI … AI_LIVE_MAX_USD=0.15 … pnpm exec vitest run --config
+  vitest.ai-live.config.ts …`, "run this file alone"); the expected prefix is the w3 hash; a `renovation` set was added.
+
+**Setup:** same pipeline and inputs as §7 (FULL_ROOM, empty scene, b07 band, `MAX_NEW_ITEMS`, only A1 reaches the provider).
+21 texts × 3 = 63 calls, 63/63 briefs parsed, 0 non-brief calls, model `claude-haiku-5-5`.
+- Run: `env -u CI RUN_AI_LIVE=1 RUN_AI_OPENING_PROBE=1 AI_LIVE_MAX_USD=0.15 AI_PROBE_OUT=<scratchpad>/e10ew3-probe pnpm --config.verify-deps-before-run=false exec vitest run --config vitest.ai-live.config.ts test/live/eval/opening-probe.live.ts` (exit 0, 1/1 passed incl. the gate asserts).
+- Raw: `/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-catalog-v2/c64d75fc-c2ba-43ae-a70f-78a4fe4fef33/scratchpad/e10ew3-probe/`
+  (`calls.jsonl`, `meta.json` with `gate`, `aborted: null`); log `…/scratchpad/e10ew3-probe.log`.
+
+**Results** (N = named, M = mustHave):
+
+| id | set | text | opening slots (×3) | named |
+| --- | --- | --- | --- | --- |
+| p1 | original | salonun kapısını değiştir, modern bir kapı olsun | kapi:NM | 3/3 |
+| p2 | original | pencereleri yenile | pencere:NM | 3/3 |
+| p3 | original | yatak odasına yeni kapı ve pencere | kapi:NM + pencere:NM | 3/3 |
+| p4 | original | replace the door | kapi:NM | 3/3 |
+| n1 | original | pencerenin önüne çalışma masası | none | 0/3 |
+| n2 | original | kapının yanına portmanto | none | 0/3 |
+| n3 | original | perde ve stor istiyorum | none | 0/3 |
+| n4 | original | b07 plain Scandinavian salon | none | 0/3 |
+| h1 | held-out | banyo kapısı eskidi, yenisiyle değiştirelim | kapi:NM | 3/3 |
+| h2 | held-out | eski pencereleri PVC pencerelerle değiştir | pencere:NM | 3/3 |
+| h3 | held-out | swap the old windows for new ones | pencere:NM | 3/3 |
+| h4 | held-out | giriş kapısını daha geniş bir kapıyla değiştir | kapi:NM | 3/3 |
+| hn1 | held-out | kapının arkasına ayakkabılık koy | none | 0/3 |
+| hn2 | held-out | near the window a reading chair | none | 0/3 |
+| rn1 | renovation − | salonu komple yenilemek istiyorum, modern olsun | none | 0/3 |
+| rn2 | renovation − | yatak odasını baştan tadilat ediyoruz (bedroom-large) | none | 0/3 |
+| rn3 | renovation − | her şeyi yenileyelim, bütçe 80 bin | none | 0/3 |
+| rn4 | renovation − | full makeover of the living room | none | 0/3 |
+| rn5 | renovation − | odayı baştan aşağı yenile, her şey değişsin | none | 0/3 |
+| rp1 | renovation + | komple yenileme, kapı ve pencereler dahil | kapi:NM + pencere:NM | 3/3 |
+| rp2 | renovation + | tadilat yapıyoruz, pencereleri de değiştir | pencere:NM | 3/3 |
+
+| gate group | calls | named | any opening slot | pass |
+| --- | --- | --- | --- | --- |
+| positive: original / held-out / renovation / all | 12 / 12 / 6 / 30 | 12 / 12 / 6 / 30 | 12 / 12 / 6 / 30 | yes (≥ 0.9) |
+| negative: original / held-out / renovation / all | 12 / 6 / 15 / 33 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | yes (= 0) |
+
+- `planSlots` on the parsed briefs: 36 opening slots kept, **0 omitted**.
+- Renovation negatives still get full room plans (finishes `parke`/`boya`, `kanepe`/`sehpa`/`hali`/`tv-unitesi`/`avize-sarkit`,
+  `perde`; bedroom: `yatak`/`gardirop`/`komodin`…), all `named: false`. Curtains are not suppressed by the clause (`perde` in
+  12/15 renovation-negative calls). rp2 ("pencereleri de değiştir") plans windows plus 1-5 other slots; rp1 plans both openings
+  plus a furnished room.
+- Caveats: one run, 3 repeats per text (3/3 per text bounds recall at ~0.44; 30/30 positives gives a 95% Wilson lower bound
+  ≈ 0.89, 0/33 negatives an upper bound ≈ 0.10 on the false-named rate). No w2 control on the renovation texts, so it is not
+  shown that w2 would have planned doors/windows for them; the result shows w3 behaves as the owner decided. Renovation texts
+  written by the same author; one band, FULL_ROOM only; all but rn2 on `living-room`.
+
+**Spend:** **$0.029769** (29 769 µUSD) for 63 calls, cap $0.15, not aborted. Tokens: 30 699 input, 42 812 output, 438 030
+cache-read, 7 065 cache-write (one prefix write for the new hash). Owner test allowance: $1.036 → **$1.066** of $50. No other
+paid call.
+
+**Checks**
+
+| check | result |
+| --- | --- |
+| `tsc --noEmit -p tsconfig.json` (includes `test/**`) | exit 0 |
+| `vitest run src/ai/propose/stages src/vitest-config.spec.ts` | 2 files, 66 passed |
+| API `vitest` | 105 files, **1484 passed, 0 failed** |
+
+**Hygiene:** a literal scan of the key value and of `sk-ant` over the probe out files, the logs and the script found 0 hits.
+`apps/api/test/live/eval/out/` was not touched, `eval:db` was not run, nothing committed.

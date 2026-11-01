@@ -45,9 +45,10 @@ describe('provider schemas', () => {
     expect(briefPrefix()).toContain('kanepe');
     expect(briefPrefix()).not.toContain('kornis —');
   });
-  it('AI-07 E10e-w2: the brief prefix is pinned byte for byte (opening sentence added; e10e-* brief cache f02aa39e… no longer matches)', () => {
-    // w2 changed the prefix from the e10e-* hash f02aa39e… on purpose: cached briefs miss until the next paid re-buy. Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('04041b197ac1404da77cb519e6a3bb1372492775d6c8d9feb47dc9d30beea685');
+  it('AI-07 E10e-w3: the brief prefix is pinned byte for byte (opening sentence + renovation clause; e10e-* brief cache f02aa39e… no longer matches)', () => {
+    // w2 changed the prefix from the e10e-* hash f02aa39e… on purpose (cached briefs miss until the next paid re-buy); w3 added the
+    // "general renovation is not a door/window request" clause (w2 hash 04041b19…). Update deliberately.
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('aebd2352283e3d9a21a767f62475ed6a1c5e22e713389f8d6759129110490907');
   });
 });
 
