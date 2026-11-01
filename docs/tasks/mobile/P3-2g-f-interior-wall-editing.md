@@ -1,6 +1,6 @@
 # P3-2g-f — Interior walls in review: show, remove, add, convert an object
 
-Status: spec **rev 1**, 2026-11-01, waiting for the architect review. The owner approved the extended scope on
+Status: spec **rev 2**, 2026-11-01. The architect approved rev 1 with changes; §12 applies them and overrides §3–§8 where they differ. The owner approved the extended scope on
 2026-11-01 ("genişlet"). Branch: `feature/p3-0-home-model` (HEAD `dd76053d`). It extends the "2g-f (later)" row of
 [P3-2g-interior-wall-openings.md](P3-2g-interior-wall-openings.md) §11. All paths are under `apps/mobile/src/` unless
 stated otherwise.
@@ -206,3 +206,70 @@ coexist until then, and the editor shows both.
 - **A1.** Client-supplied structure ids on update: kept or replaced?
 - **A2.** Visibility as a separate endpoint or a field on the room PATCH (one request, atomic)?
 - **A3.** Structure count limit, and whether `validateStructures` covers crossing interior walls.
+
+## 12. Rev 2 (architect review of rev 1)
+**§11 answers.**
+- **A1.** Client structure ids are stored verbatim on update (`rooms.service.ts:284-289,705`). No reload is needed.
+  The client generates fresh UUIDs. The API gains a 400 `STRUCTURE_ID_DUPLICATE` for duplicate ids (cheap, and it
+  protects `structureFinishes` keys).
+- **A2.** Object visibility is a field on the room PATCH, not a separate endpoint:
+  - `capturedObjectVisibility?: { id: string; visible: boolean }[]`, max 50; the ids must exist, else 400
+    `CAPTURED_OBJECT_NOT_FOUND`;
+  - applied in the update path next to `buildDocument`;
+  - one transaction, one 409 guard, one fingerprint, one enqueue.
+
+  This drops the second request, the retry UI and the partial state. Because it can set `visible: true`, the f4 list
+  also offers "Eşyayı geri getir" / "Show the object again" for hidden candidates.
+- **A3.** `MAX_STRUCTURES = 20` is enforced only in `validateStructures`. Crossing interior walls are allowed by the
+  server (L/T junctions), so the crossing rule in §5 is client-only and is relaxed to: no crossing *through* another
+  wall's interior; ends may touch.
+
+**Required changes.**
+1. **f4 geometry.**
+   - Depth is clamped to [0.10, 0.50] (WALL `maxDepth` 0.50).
+   - When the object's depth > width, the wall uses width = depth and `rotationY + π/2` (local X is the length axis).
+   - If the footprint pokes outside the polygon, covers an outer opening or blocks a door swing, it is shifted inward
+     by up to 5 cm. If that is not enough, the action is refused with the reason.
+2. **f3 geometry reuses `capture/interiorWalls.ts`:**
+   - `structureOf` (`rotationY = atan2(−dz, dx)`) and `trimOf` / `END_INSET` are exported, not re-derived. This
+     replaces the "≤ 2 cm slack" rule; the server shrinks by 1 mm only.
+   - An end attached to a square outer wall is built with `interiorWallFromAttachment`, so `wallAttachmentOf` and
+     `reanchorStructures` keep it attached when the polygon is reshaped.
+3. **f3 checks** run `validateStructures` *and* `validateStructureOpenings` on the draft.
+   - Example: a new wall meeting S1 where S1 has an opening fails with `STRUCTURE_OPENING_JUNCTION`. This is the field
+     case: the user must first remove that opening or S1.
+   - `API_REASONS` gains `STRUCTURE_OPENING_INVALID`.
+4. **Canvas (f3a).**
+   - `FloorPlanCanvas` gains a closed-mode free-point callback `onFreePoint(point)` with no 15×12 m clamp.
+   - **v1 has no drag handles**: two taps, snapping, and two steppers:
+     - length, extending from the start end;
+     - a perpendicular nudge, which moves the whole wall across its direction.
+   - A third tap replaces the nearer end.
+5. **Kind on interior openings.** A new `structureOpeningWithKind(opening, kind)` reuses `kindType` plus the swing
+   rule (sliding and folding kinds → swing NONE) and the sill rule. No `wallIndex` path.
+6. **"To check" scope.**
+   - Interior rows are keyed by opening id.
+   - They appear in the sheet's "Kontrol edilecek açıklıklar" (`OpeningList`: a separate interior group, not the
+     outer index list).
+   - The home-review card counter (`homeReview.ts:374-376`) now counts them too.
+7. **Save body.**
+   - `structures` and `structureOpenings` are sent **together** whenever either changed. Interior openings re-send
+     their `id`, so finishes stay attached.
+   - `validateStructures` and `validateStructureOpenings` run on the client before Save, together with
+     `validateOpeningsAgainstStructures`.
+8. **Capture check re-queue.**
+   - Structure and visibility edits change the fingerprint and re-queue the check (PENDING). This is expected: the
+     geometry changed.
+   - Kind-only edits on interior openings must not re-queue. If `withoutOpeningKinds` does not strip
+     structure-opening kinds, part A extends it (API change, with a test).
+9. **Parts:**
+   - **A** = f1 + f2 (mobile; plus the API fingerprint fix if needed);
+   - **B** = f3a canvas free point + f3b geometry helpers and the add flow (mobile);
+   - **C** = f4 (API field + duplicate-id 400 + mobile).
+
+**Also.**
+- Numbering ("İn") is recomputed from `structures` order on each load. Within an open sheet it stays stable. After
+  Save, the numbers may shift.
+- Removing a wall that has finishes in designs is safe: stale `structureFinishes` are ignored. A note says "Bu duvarın
+  {{n}} tasarımda boyası var" only if that count is cheap to get; otherwise it is skipped.
+- Candidate categories add `storage.built_in_wardrobe` and `storage.wall_unit`.
