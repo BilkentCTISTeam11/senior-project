@@ -83,7 +83,8 @@ export interface InteriorWallsResult {
 const BAND = 0.15;
 const NEAR_MISS = 0.15;
 const EDGE_CLEARANCE = 0.05;
-const END_INSET = 0.002;
+/** §4.3: an end attached to the outline is pulled 2 mm into the room (the API shrinks the footprint by 1 mm). */
+export const END_INSET = 0.002;
 const SNAP_COS = Math.cos((3 * Math.PI) / 180);
 const PARALLEL_COS = Math.cos(Math.PI / 18);
 const PAIR_COS = Math.cos((5 * Math.PI) / 180);
@@ -109,7 +110,7 @@ const unit = (v: Vec2): Vec2 | null => {
 };
 
 /** How a span end was found (§4.2–4.3). `edge`: on the outline (clipped or extended); `host`: on another host's face. */
-type EndKind = 'raw' | 'band' | 'edge' | 'host';
+export type EndKind = 'raw' | 'band' | 'edge' | 'host';
 interface SpanEnd { kind: EndKind; wall?: WallSegment }
 interface Member { candidate: InteriorCandidate; point: Vec2 }
 interface Span {
@@ -203,9 +204,26 @@ const withDefaults = (opening: StructureOpeningInput, id: string): StructureOpen
 });
 const insideRoom = (structure: RoomStructure, polygon: Vec2[]) => footprintInsidePolygon(structureCorners(structure, 0.001), polygon);
 
-function structureOf(start: Vec2, dir: Vec2, length: number, depth: number, id: string): RoomStructure {
+/**
+ * An interior wall from its local −X end `start`, running along unit `dir` for `length`: `rotationY = atan2(−dz, dx)`,
+ * the convention `footprintCorners` / `interiorWallAxis` read back (P3-2g-f f3 reuses it).
+ */
+export function structureOf(start: Vec2, dir: Vec2, length: number, depth: number, id: string): RoomStructure {
   const centre = along(start, dir, length / 2);
   return { id, kind: 'WALL', shape: 'RECT', x: centre[0], z: centre[1], width: length, depth, rotationY: Math.atan2(-dir[1], dir[0]) };
+}
+
+/** How an end of an interior wall meets the outline, for `trimOf`: only an `edge` end (on a room wall) is trimmed. */
+export interface TrimEnd { kind: EndKind; wall?: WallSegment }
+/**
+ * §4.3 corner trim: an end on room wall `end.wall`, met at an angle, is pulled back by `extra` so the wall's corner
+ * does not poke through it, plus the 2 mm inset (`total`). Other ends are not trimmed.
+ */
+export function trimOf(dir: Vec2, end: TrimEnd, depth: number): { extra: number; total: number } {
+  if (end.kind !== 'edge' || !end.wall) return { extra: 0, total: 0 };
+  const sin = Math.max(Math.abs(cross(dir, end.wall.dir)), 1e-6);
+  const extra = (depth / 2) * Math.abs(dot(dir, end.wall.dir)) / sin;
+  return { extra, total: extra + END_INSET / sin };
 }
 
 interface PlacedOpening {
@@ -321,12 +339,6 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
 
   // §4.3 ends: orientation from the attached end, the square snap, the corner trim and the 2 mm pull-in.
   const hosts: Host[] = [];
-  const trimOf = (dir: Vec2, end: SpanEnd, depth: number) => {
-    if (end.kind !== 'edge' || !end.wall) return { extra: 0, total: 0 };
-    const sin = Math.max(Math.abs(cross(dir, end.wall.dir)), 1e-6);
-    const extra = (depth / 2) * Math.abs(dot(dir, end.wall.dir)) / sin;
-    return { extra, total: extra + END_INSET / sin };
-  };
   for (const span of spans) {
     const loEdge = span.loEnd.kind === 'edge' ? span.loEnd.wall! : undefined;
     const hiEdge = span.hiEnd.kind === 'edge' ? span.hiEnd.wall! : undefined;

@@ -1,8 +1,12 @@
-import { validateStructureOpenings, validateStructures, type StructureIssue, type StructureOpeningIssue } from '@keyif/scene-engine';
+import {
+  convexPolygonsOverlap, DEFAULT_INTERIOR_WALL_THICKNESS, ensureCounterClockwise, interiorWallAxis, interiorWallFromAttachment, MAX_STRUCTURES,
+  structureCorners, validateStructureOpenings, validateStructures, wallsOf, type StructureIssue, type StructureOpeningIssue, type WallSegment,
+} from '@keyif/scene-engine';
 import {
   effectiveOpeningKind, kindAllowed, type OpeningCaptureConfidence, type OpeningKind, type RoomStructure, type StructureOpening, type Vec2,
 } from '@keyif/scene-schema';
 import { foldingPositionOf, kindType, type CapturedOpening, type FoldingPosition } from './openingEdits';
+import { structureOf, trimOf } from './interiorWalls';
 import { isChecked } from './openingReview';
 
 /**
@@ -81,6 +85,10 @@ export function interiorOpeningsToCheck(
 
 type OuterOpening = Pick<CapturedOpening, 'type' | 'wallIndex' | 'width' | 'height' | 'offset' | 'sillHeight' | 'swing' | 'kind'> & { id?: string };
 
+const engineOpenings = (openings: readonly OuterOpening[]) => openings.map((opening, i) => ({
+  ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE',
+})) as Parameters<typeof validateStructures>[0]['openings'];
+
 /**
  * §12 item 7: the scene-engine checks the API runs on a PATCH that sends `structures` and `structureOpenings`, against
  * the sheet's draft (outer openings included, for the doors and windows a wall may cover).
@@ -90,13 +98,7 @@ export function interiorDraftIssues(
   structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[],
 ): { structures: StructureIssue[]; openings: StructureOpeningIssue[] } {
   return {
-    structures: validateStructures({
-      floorPolygon: room.floorPolygon,
-      openings: openings.map((opening, i) => ({
-        ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE',
-      })) as Parameters<typeof validateStructures>[0]['openings'],
-      structures: [...structures],
-    }),
+    structures: validateStructures({ floorPolygon: room.floorPolygon, openings: engineOpenings(openings), structures: [...structures] }),
     openings: validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: [...structures], structureOpenings: [...structureOpenings] }),
   };
 }
@@ -113,4 +115,263 @@ export function structureOpeningsPatchBody(structureOpenings: readonly Structure
 /** The PATCH `structures`: the schema fields only, ids kept (stored verbatim, §12 A1). */
 export function structuresPatchBody(structures: readonly RoomStructure[]) {
   return structures.map(({ id, kind, shape, x, z, width, depth, rotationY }) => ({ id, kind, shape, x, z, width, depth, rotationY }));
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * P3-2g-f part B (f3): add an interior wall from two taps (§5 with §12 items 2–4).
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/** §5: a new wall is 0.10 m thick (as in 2g) and at least 0.30 m long. */
+export const NEW_WALL_THICKNESS = DEFAULT_INTERIOR_WALL_THICKNESS;
+export const MIN_NEW_WALL = 0.3;
+/** An end within 2 mm of a room wall's line counts as on it (`wallAttachmentOf` reads 3 mm). */
+const ON_LINE = 0.002;
+/** Square to a room wall: as `wallAttachmentOf` reads it. */
+const SQUARE_COS = 1 - 1e-4;
+const DIRECTION_SNAP = (3 * Math.PI) / 180;
+const EPS = 1e-9;
+
+type P = Vec2;
+const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
+const add = (a: P, b: P, t = 1): P => [a[0] + b[0] * t, a[1] + b[1] * t];
+const dot = (a: P, b: P) => a[0] * b[0] + a[1] * b[1];
+const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0];
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** §5 snap distance: `min(0.15, max(0.05, 8·mpp))` metres, `mpp` the plan's metres per screen point. */
+export function snapTolerance(metresPerPoint: number): number {
+  return Math.min(0.15, Math.max(0.05, 8 * (Number.isFinite(metresPerPoint) ? metresPerPoint : 0)));
+}
+
+/** A segment an end snaps onto: a room wall or an interior wall's centre line. */
+export interface SnapLine { a: Vec2; b: Vec2 }
+/** A marked end: the point, and the line it was snapped onto (the direction snap keeps it there). */
+export interface MarkedEnd { point: Vec2; snap: 'wall' | 'corner' | null; line?: SnapLine }
+
+/** The room walls (zero-length ones left out) and the interior walls' centre lines, apart. */
+function snapLines(polygon: readonly Vec2[], structures: readonly RoomStructure[]): { outer: SnapLine[]; inner: SnapLine[] } {
+  const outer = wallsOf(ensureCounterClockwise(polygon)).filter((wall) => wall.length > EPS).map((wall) => ({ a: wall.start, b: wall.end }));
+  const inner = structures.filter((structure) => structure.kind === 'WALL').map((structure) => {
+    const axis = interiorWallAxis(structure);
+    return { a: axis.start, b: add(axis.start, axis.dir, axis.length) };
+  });
+  return { outer, inner };
+}
+function footOn(line: SnapLine, point: Vec2): Vec2 {
+  const d = sub(line.b, line.a);
+  const length2 = dot(d, d);
+  const t = length2 > EPS ? clamp(dot(sub(point, line.a), d) / length2, 0, 1) : 0;
+  return add(line.a, d, t);
+}
+const distance = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/**
+ * §5 snapping, steps 1–2: an end within the snap distance of a room wall or an interior wall's line goes onto it (the
+ * perpendicular foot); within the same distance of a corner (a room corner, or an interior wall's end) it goes there.
+ */
+export function snapInteriorPoint(polygon: readonly Vec2[], structures: readonly RoomStructure[], raw: Vec2, metresPerPoint: number): MarkedEnd {
+  const tolerance = snapTolerance(metresPerPoint);
+  const { outer, inner } = snapLines(polygon, structures);
+  const lines = [...outer, ...inner];
+  const corners = [...polygon.map((corner): Vec2 => [corner[0], corner[1]]), ...inner.flatMap((line) => [line.a, line.b])];
+  const corner = corners.map((point) => ({ point, gap: distance(point, raw) })).filter(({ gap }) => gap <= tolerance + EPS)
+    .sort((a, b) => a.gap - b.gap)[0];
+  if (corner) return { point: corner.point, snap: 'corner' };
+  const line = lines.map((candidate) => ({ line: candidate, foot: footOn(candidate, raw) }))
+    .map((entry) => ({ ...entry, gap: distance(entry.foot, raw) })).filter(({ gap }) => gap <= tolerance + EPS)
+    .sort((a, b) => a.gap - b.gap)[0];
+  return line ? { point: line.foot, snap: 'wall', line: line.line } : { point: raw, snap: null };
+}
+
+/**
+ * §5 snapping, step 3: the direction from `pivot` to `moving` turns to the nearest multiple of 90° relative to the
+ * longest room wall when within 3°. The moving end keeps its distance, or stays on the line it was snapped onto; a
+ * corner end is kept (it is already exact).
+ */
+export function snapDirection(polygon: readonly Vec2[], pivot: Vec2, moving: MarkedEnd): MarkedEnd {
+  if (moving.snap === 'corner') return moving;
+  const walls = wallsOf(ensureCounterClockwise(polygon));
+  const longest = walls.reduce<WallSegment | undefined>((best, wall) => (!best || wall.length > best.length ? wall : best), undefined);
+  const v = sub(moving.point, pivot);
+  const length = Math.hypot(v[0], v[1]);
+  if (!longest || length < EPS) return moving;
+  const reference = Math.atan2(longest.dir[1], longest.dir[0]);
+  const relative = Math.atan2(v[1], v[0]) - reference;
+  const quarter = Math.round(relative / (Math.PI / 2));
+  const delta = relative - quarter * (Math.PI / 2);
+  if (Math.abs(delta) > DIRECTION_SNAP + EPS || Math.abs(delta) < 1e-12) return moving;
+  const angle = reference + quarter * (Math.PI / 2);
+  const dir: Vec2 = [Math.cos(angle), Math.sin(angle)];
+  if (moving.line) {
+    const edge = sub(moving.line.b, moving.line.a);
+    const denom = cross(dir, edge);
+    if (Math.abs(denom) > 1e-9) {
+      const w = sub(moving.line.a, pivot);
+      const t = cross(w, edge) / denom, u = cross(w, dir) / denom;
+      if (t > 0 && u >= -EPS && u <= 1 + EPS) return { ...moving, point: add(pivot, dir, t) };
+    }
+    return moving;
+  }
+  return { ...moving, point: add(pivot, dir, length) };
+}
+
+/** The room walls an end lies on (within 2 mm of the line, inside the segment). */
+function wallsAt(walls: readonly WallSegment[], point: Vec2): WallSegment[] {
+  return walls.filter((wall) => wall.length > EPS && Math.abs(dot(sub(point, wall.start), wall.inwardNormal)) <= ON_LINE
+    && dot(sub(point, wall.start), wall.dir) >= -ON_LINE && dot(sub(point, wall.start), wall.dir) <= wall.length + ON_LINE);
+}
+
+/**
+ * §5 result, §12 item 2: the WALL structure between the marked ends, 0.10 m thick. An end on a room wall it meets
+ * square is built with `interiorWallFromAttachment` (kept clear of the corner by half the thickness), so
+ * `wallAttachmentOf` / `reanchorStructures` keep it attached when the room is reshaped; the start end first, else the
+ * far end as a `flipped` attachment, so the local −X end is always the first mark. An end that meets a room wall at an
+ * angle gets the capture's corner trim (`trimOf`, with the 2 mm inset); any other end is used as marked
+ * (`structureOf`). Null for coincident ends or nothing left after the trims.
+ */
+export function newInteriorWall(polygon: readonly Vec2[], start: Vec2, end: Vec2, id: string, thickness = NEW_WALL_THICKNESS): RoomStructure | null {
+  const walls = wallsOf(ensureCounterClockwise(polygon));
+  const v = sub(end, start);
+  const marked = Math.hypot(v[0], v[1]);
+  if (!(marked > 1e-6)) return null;
+  const dir: Vec2 = [v[0] / marked, v[1] / marked];
+  const back: Vec2 = [-dir[0], -dir[1]];
+  // A room wall the new wall runs along (an end in a corner lies on both) is not met by that end.
+  const met = (on: WallSegment[]) => on.filter((wall) => Math.abs(cross(dir, wall.dir)) > 1e-3);
+  const startWalls = met(wallsAt(walls, start)), endWalls = met(wallsAt(walls, end));
+  const squareStart = startWalls.find((wall) => dot(dir, wall.inwardNormal) >= SQUARE_COS);
+  const squareEnd = endWalls.find((wall) => dot(back, wall.inwardNormal) >= SQUARE_COS);
+  // In a corner the end touches two walls: the larger trim keeps the wall's corners inside both.
+  const trim = (on: readonly WallSegment[], along: Vec2) => Math.max(0, ...on.map((wall) => trimOf(along, { kind: 'edge', wall }, thickness).total));
+  /**
+   * An end square to its room wall is rebuilt along that wall's normal `n` (up to 0.8° off the marks): the length is
+   * measured along `n` to the far mark, less the far end's trim in that direction, so it neither overshoots the far
+   * wall nor drifts sideways.
+   */
+  const anchored = (wall: WallSegment, at: Vec2, other: Vec2, otherWalls: readonly WallSegment[], flipped: boolean) => {
+    const n = wall.inwardNormal;
+    const length = dot(sub(other, at), n) - trim(otherWalls.filter((candidate) => dot(n, candidate.inwardNormal) < SQUARE_COS
+      && dot([-n[0], -n[1]], candidate.inwardNormal) < SQUARE_COS), n);
+    if (!(length > 1e-6)) return null;
+    return interiorWallFromAttachment(polygon, {
+      wallIndex: wall.index,
+      offset: clamp(dot(sub(at, wall.start), wall.dir), thickness / 2, Math.max(thickness / 2, wall.length - thickness / 2)),
+      ...(flipped ? { flipped: true as const } : {}),
+    }, { length, thickness }, id);
+  };
+  if (squareStart) return anchored(squareStart, start, end, endWalls, false);
+  if (squareEnd) return anchored(squareEnd, end, start, startWalls, true);
+  const t0 = trim(startWalls, dir), t1 = trim(endWalls, dir);
+  const length = marked - t0 - t1;
+  if (!(length > 1e-6)) return null;
+  return structureOf(add(start, dir, t0), dir, length, thickness, id);
+}
+
+/** §5 length stepper: the end moves along the wall's direction so the marked length becomes `length`. */
+export function withMarkedLength(start: Vec2, end: Vec2, length: number): Vec2 {
+  const v = sub(end, start);
+  const marked = Math.hypot(v[0], v[1]);
+  if (!(marked > EPS) || !(length > 0)) return end;
+  return add(start, v, length / marked);
+}
+
+/** §12 item 4 perpendicular nudge: both ends move `by` metres across the wall's direction (left of start → end). */
+export function nudgedMarks(start: Vec2, end: Vec2, by: number): [Vec2, Vec2] {
+  const v = sub(end, start);
+  const marked = Math.hypot(v[0], v[1]);
+  if (!(marked > EPS)) return [start, end];
+  const normal: Vec2 = [-v[1] / marked, v[0] / marked];
+  return [add(start, normal, by), add(end, normal, by)];
+}
+
+/**
+ * §12 item 4 side shift, keeping attachments: both ends move `by` metres across the wall; an end that was on a room
+ * wall or an interior wall's line (snapped there, or lying on one) is put back on that line along the wall's own
+ * direction, so an angled end stays attached and the direction does not change.
+ */
+export function nudgedEnds(
+  polygon: readonly Vec2[], structures: readonly RoomStructure[], ends: readonly [MarkedEnd, MarkedEnd], by: number,
+): [MarkedEnd, MarkedEnd] {
+  const [a, b] = ends;
+  const v = sub(b.point, a.point);
+  const marked = Math.hypot(v[0], v[1]);
+  if (!(marked > EPS)) return [a, b];
+  const dir: Vec2 = [v[0] / marked, v[1] / marked];
+  const { outer, inner } = snapLines(polygon, structures);
+  const across = (line: SnapLine) => {
+    const edge = sub(line.b, line.a);
+    const length = Math.hypot(edge[0], edge[1]);
+    return length > EPS ? Math.abs(cross(dir, edge)) / length : 0;
+  };
+  const move = (end: MarkedEnd): MarkedEnd => {
+    const shifted = add(end.point, [-dir[1], dir[0]], by);
+    const on = end.line ? [end.line] : [...outer, ...inner].filter((line) => distance(footOn(line, end.point), end.point) <= ON_LINE);
+    const line = on.filter((candidate) => across(candidate) > 1e-3).sort((p, q) => across(q) - across(p))[0];
+    if (!line) return { point: shifted, snap: null };
+    const edge = sub(line.b, line.a);
+    const t = cross(sub(line.a, shifted), edge) / cross(dir, edge);
+    return { point: add(shifted, dir, t), snap: 'wall', line };
+  };
+  return [move(a), move(b)];
+}
+
+export type NewWallReason =
+  | 'COUNT' | 'LENGTH' | 'OUTSIDE' | 'CROSSING' | 'ON_WALL' | 'COLUMN' | 'BLOCKS_OPENING' | 'DOOR_SWING' | 'SIZE' | 'JUNCTION' | 'OPENING';
+const CROSS_MARGIN = 0.01;
+const ON_WALL_SIN = Math.sin((3 * Math.PI) / 180);
+const ON_WALL_OVERLAP = 0.02;
+
+/** True when the new wall lies along another wall, on top of it (within 3°, footprints touching, > 2 cm in common). */
+function lyingOn(a: RoomStructure, b: RoomStructure): boolean {
+  const p = interiorWallAxis(a), q = interiorWallAxis(b);
+  if (Math.abs(cross(p.dir, q.dir)) > ON_WALL_SIN) return false;
+  const mid = add(q.start, q.dir, q.length / 2);
+  if (Math.abs(cross(p.dir, sub(mid, p.start))) >= (p.thickness + q.thickness) / 2) return false;
+  const u0 = dot(sub(q.start, p.start), p.dir), u1 = dot(sub(add(q.start, q.dir, q.length), p.start), p.dir);
+  return Math.min(p.length, Math.max(u0, u1)) - Math.max(0, Math.min(u0, u1)) > ON_WALL_OVERLAP;
+}
+
+/** True when the two walls' centre lines cross through each other's interior (an L or T meeting at an end is fine). */
+function crossesThrough(a: RoomStructure, b: RoomStructure): boolean {
+  const p = interiorWallAxis(a), q = interiorWallAxis(b);
+  const denom = cross(p.dir, q.dir);
+  if (Math.abs(denom) < 1e-9) return false;
+  const w = sub(q.start, p.start);
+  const s = cross(w, q.dir) / denom, u = cross(w, p.dir) / denom;
+  const sMargin = q.thickness / 2 + CROSS_MARGIN, uMargin = p.thickness / 2 + CROSS_MARGIN;
+  return s > sMargin && s < p.length - sMargin && u > uMargin && u < q.length - uMargin;
+}
+
+/**
+ * §5 checks (§12 items 3 and A3): why the new wall cannot be applied, in a stable order; empty when it can. The
+ * crossing rule is client-only (the API allows L/T junctions); the rest are the scene-engine checks the API runs, on
+ * the draft with the new wall, counting only the structure-opening issues the new wall causes.
+ */
+export function newInteriorWallReasons(
+  room: { floorPolygon: Vec2[]; ceilingHeight: number }, openings: readonly OuterOpening[],
+  structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[], wall: RoomStructure,
+): NewWallReason[] {
+  const reasons = new Set<NewWallReason>();
+  if (structures.length + 1 > MAX_STRUCTURES) reasons.add('COUNT');
+  if (wall.width < MIN_NEW_WALL - 1e-9) reasons.add('LENGTH');
+  const next = [...structures, wall];
+  for (const issue of validateStructures({ floorPolygon: room.floorPolygon, openings: engineOpenings(openings), structures: next })) {
+    if (issue.code === 'TOO_MANY_STRUCTURES') reasons.add('COUNT');
+    else if (issue.structureId !== wall.id) continue;
+    else if (issue.code === 'STRUCTURE_OUTSIDE') reasons.add('OUTSIDE');
+    else if (issue.code === 'STRUCTURE_BLOCKS_OPENING') reasons.add('BLOCKS_OPENING');
+    else if (issue.code === 'STRUCTURE_DOOR_SWING') reasons.add('DOOR_SWING');
+    else reasons.add('SIZE');
+  }
+  if (structures.some((other) => other.kind === 'WALL' && crossesThrough(wall, other))) reasons.add('CROSSING');
+  if (structures.some((other) => other.kind === 'WALL' && lyingOn(wall, other))) reasons.add('ON_WALL');
+  const corners = structureCorners(wall);
+  if (structures.some((other) => other.kind === 'COLUMN' && convexPolygonsOverlap(corners, structureCorners(other)))) reasons.add('COLUMN');
+  const key = (issue: StructureOpeningIssue) => `${issue.openingId}:${issue.code}`;
+  const before = new Set(validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: [...structures], structureOpenings: [...structureOpenings] }).map(key));
+  for (const issue of validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: next, structureOpenings: [...structureOpenings] })) {
+    if (!before.has(key(issue))) reasons.add(issue.code === 'STRUCTURE_OPENING_JUNCTION' ? 'JUNCTION' : 'OPENING');
+  }
+  const order: NewWallReason[] = ['COUNT', 'LENGTH', 'OUTSIDE', 'CROSSING', 'ON_WALL', 'COLUMN', 'BLOCKS_OPENING', 'DOOR_SWING', 'SIZE', 'JUNCTION', 'OPENING'];
+  return order.filter((reason) => reasons.has(reason));
 }

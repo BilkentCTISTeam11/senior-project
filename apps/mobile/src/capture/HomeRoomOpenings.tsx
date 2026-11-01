@@ -1,4 +1,5 @@
 import { ApiError } from '@keyif/api-client';
+import { MAX_STRUCTURES } from '@keyif/scene-engine';
 import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, View } from 'react-native';
@@ -13,6 +14,7 @@ import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { fetchReviewRoom, saveRoomOpenings, type HomeDetail, type RoomDetail, type RoomOpeningsBody } from './homeCapture.api';
 import { neighbourDoorHints, widthMismatches, type WidthMismatch } from './homeReview';
 import { InteriorWallList } from './InteriorOpeningList';
+import { InteriorWallAdder } from './InteriorWallAdder';
 import {
   interiorDraftIssues, interiorOpeningsToCheck, interiorWallNumbers, removeInteriorWall, removeStructureOpening, structureOpeningsPatchBody,
   structureOpeningWithKind, structuresPatchBody,
@@ -112,6 +114,10 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
   const [selectedInteriorId, setSelectedInteriorId] = useState<string | null>(null);
   const [interiorStatus, setInteriorStatus] = useState('');
+  /** P3-2g-f f3: the "İç duvar ekle" sheet is open. */
+  const [addingWall, setAddingWall] = useState(false);
+  /** "İn" of each wall added while the sheet is open, given once in `addWall` (§12: numbers stay while open). */
+  const [addedNumbers, setAddedNumbers] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [adding, setAdding] = useState<AddState | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -132,6 +138,8 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setSelectedWallId(null);
     setSelectedInteriorId(null);
     setInteriorStatus('');
+    setAddingWall(false);
+    setAddedNumbers(new Map());
     setAdding(null);
     setLoadFailed(false);
     return true;
@@ -215,7 +223,19 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setStatus(''); setError(''); setInteriorStatus(''); setAdding(null); setSelected(null);
     setSelectedWallId(wallId); setSelectedInteriorId(openingId);
   };
-  const wallNumber = (id: string) => loaded.wallNumbers.get(id) ?? 0;
+  // "İn" numbers: fixed at load; an added wall keeps the number it got when added (removed walls keep theirs while open).
+  const numbers = new Map([...loaded.wallNumbers, ...addedNumbers]);
+  const wallNumber = (id: string) => numbers.get(id) ?? 0;
+  /** P3-2g-f f3: the new wall joins the draft (Save sends it with a client id, stored verbatim). */
+  const addWall = (structure: RoomStructure) => {
+    if (locked || interior.structures.length >= MAX_STRUCTURES) return false;
+    const n = loaded.wallNumbers.size + addedNumbers.size + 1;
+    setAddedNumbers(new Map(addedNumbers).set(structure.id, n));
+    setInterior({ ...interior, structures: [...interior.structures, structure] });
+    setSelectedWallId(structure.id); setSelectedInteriorId(null);
+    setInteriorStatus(t('capture.openings.addWall.added', { n }));
+    return true;
+  };
   const removeWall = (id: string) => {
     if (locked) return;
     const result = removeInteriorWall(interior.structures, interior.structureOpenings, id);
@@ -327,7 +347,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
       if (!mounted.current) return;
       if (next) {
         setLoaded(next); setDraft(next.openings); setInterior(interiorOf(next));
-        setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus('');
+        setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus(''); setAddedNumbers(new Map());
       } else await load();
       setStatus(t('capture.home.review.openingsSaved'));
     } catch (reason) {
@@ -355,7 +375,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // P3-2g-f §3: the selected wall row, else the host of the selected opening row, is highlighted on the plan.
   const highlightWall = selectedWallId
     ?? interior.structureOpenings.find((opening) => opening.id === selectedInteriorId)?.structureId;
-  const structureLabels = Object.fromEntries([...loaded.wallNumbers].map(([id, n]) => [id, t('capture.openings.interiorWallLabel', { n })]));
+  const structureLabels = Object.fromEntries([...numbers].map(([id, n]) => [id, t('capture.openings.interiorWallLabel', { n })]));
   // §12 item 6: interior-wall openings to check, a separate group keyed by id.
   const interiorToCheck: InteriorCheckRow[] = interiorOpeningsToCheck(interior.structureOpenings).map(({ id, level }) => {
     const opening = interior.structureOpenings.find((candidate) => candidate.id === id)!;
@@ -420,11 +440,15 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           addNote={hints.length ? undefined : t('capture.home.review.doorLinksNote')} interiorToCheck={interiorToCheck}
           onSelectInterior={(id) => selectInterior(null, id)}
           onSelect={select} onAddStart={(mode) => { selectInterior(null, null); setAdding({ mode }); }} />
-        <InteriorWallList structures={interior.structures} structureOpenings={interior.structureOpenings} numbers={loaded.wallNumbers}
+        <InteriorWallList structures={interior.structures} structureOpenings={interior.structureOpenings} numbers={numbers}
           selectedWallId={selectedWallId} selectedOpeningId={selectedInteriorId} disabled={locked} browsable={!saving} status={interiorStatus}
           wallIssues={interiorIssues.structures} openingIssues={interiorIssues.openings}
           onSelectWall={(id) => selectInterior(id, null)} onSelectOpening={(id) => selectInterior(null, id)}
           onRemoveWall={removeWall} onRemoveOpening={removeInteriorOpening} onKind={setInteriorKind} />
+        <Button testID="home-openings-add-interior-wall" block variant="secondary" disabled={locked || interior.structures.length >= MAX_STRUCTURES}
+          onPress={() => { selectInterior(null, null); setAddingWall(true); }}>{t('capture.openings.addWall.title')}</Button>
+        {interior.structures.length >= MAX_STRUCTURES && <Text testID="home-openings-add-interior-wall-full" maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{ color: colors.ink[700] }}>{t('capture.openings.addWall.reasons.COUNT')}</Text>}
         {!!error && <Text testID="home-openings-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
         <Button testID="home-openings-save" block loading={saving} disabled={locked || !dirty || blocking || selected !== null || !!adding} onPress={() => { void save(); }}>
           {t('capture.home.review.openingsSave')}
@@ -434,6 +458,9 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
       {selected !== null && draft[selected] && <OpeningEditor key={draft[selected]!.id ?? `index-${selected}`} polygon={loaded.polygon}
         ceilingHeight={loaded.ceilingHeight} openings={draft} index={selected} connectedIds={connectedIds} disabled={locked} objects={planObjects}
         onApply={onApply} onRemove={onRemove} onMerge={onMerge} onAnnounce={setStatus} onClose={() => setSelected(null)} />}
+      {addingWall && <InteriorWallAdder document={document} polygon={loaded.polygon} ceilingHeight={loaded.ceilingHeight} openings={draft}
+        structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels} objects={planObjects}
+        disabled={locked} onApply={addWall} onClose={() => setAddingWall(false)} />}
       {adding?.opening && <OpeningEditor key="add" polygon={loaded.polygon} ceilingHeight={loaded.ceilingHeight} openings={draft}
         index={draft.length} adding={adding.opening} autoMark={adding.source === 'list'} connectedIds={connectedIds} disabled={locked} objects={planObjects}
         onApply={onApply} onRemove={onRemove} onAdd={onAdd} onAnnounce={setStatus} onClose={() => setAdding(null)} />}

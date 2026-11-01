@@ -45,7 +45,7 @@ const WallLengthLabel = memo(function WallLengthLabel({ start, end, inwardNormal
       fill={danger ? colors.danger : colors.ink[700]}>{text}</SvgText>
   </AnimatedGroup>;
 });
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
@@ -93,6 +93,13 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
    * `fontSize` prop (fixed, never animated: the 2f8 rule).
    */
   structureLabels?: Readonly<Record<string, string>>;
+  /**
+   * P3-2g-f f3a (closed mode): every tap reports its plan point in metres, with no 15 × 12 m clamp and no wall hit, and
+   * the plan's metres per screen point at the current zoom (for snap distances). Takes over from `onWall` / `onMiss`.
+   */
+  onFreePoint?: (point: Vec2, metresPerPoint: number) => void;
+  /** P3-2g-f f3a: the marked ends of a wall being added, drawn as copper dots. */
+  freeMarks?: readonly Vec2[];
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
 }) {
@@ -135,13 +142,15 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   const wallEnds = useMemo(() => walls.map((wall): [Vec2, Vec2] => [
     [ox + wall.start[0] * scale, oz + wall.start[1] * scale], [ox + wall.end[0] * scale, oz + wall.end[1] * scale],
   ]), [walls, ox, oz, scale]);
-  const tap = Gesture.Tap().enabled(!!onPoint || !!onWall).maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); }).onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); }).onEnd((event, success) => {
+  const tap = Gesture.Tap().enabled(!!onPoint || !!onWall || (closed && !!onFreePoint)).maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); }).onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); }).onEnd((event, success) => {
     if (!success || multiTouch.get()) return;
     // P3-2f7e: a tap on the reset overlay (top-right 44 pt button, 4 pt inset) is not a plan tap.
     if (zoomable && cameraChanged && event.x >= width - RESET_CORNER && event.y <= RESET_CORNER) return;
     const point = screenToPlan([event.x, event.y], { scale: zoom.value, offset: [tx.value, ty.value] }, viewport, { origin: [ox, oz], pixelsPerMetre: scale });
     if (!closed) {
       if (point[0] >= 0 && point[0] <= 15 && point[1] >= 0 && point[1] <= 12) onPoint?.(point);
+    } else if (onFreePoint) {
+      onFreePoint(point, W / width / scale / zoom.value);
     } else {
       const hit = wallHitAtPoint(points, point, 22 * W / width / scale / zoom.value, preferWall);
       if (hit) onWall?.(hit.index, hit.along, W / width / scale / zoom.value);
@@ -500,6 +509,8 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 <Line testID={`plan-span-handle-${target}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.copper[600]} strokeWidth={bar * pt} strokeLinecap="round" />
               </G>;
             })}
+            {freeMarks.map((mark, i) => <Circle key={`free-mark-${i}`} testID={`plan-free-mark-${i}`} cx={project(mark)[0]} cy={project(mark)[1]}
+              r={7 * pt} fill={colors.copper[600]} stroke={colors.white} strokeWidth={2 * pt} />)}
             {!points.length && <SvgText x={W / 2} y={H / 2} textAnchor="middle" fill={colors.ink[700]} fontSize={20}>{t('configurator.tapCorners')}</SvgText>}
           </AnimatedGroup></Svg>
         {zoomable && cameraChanged && <View testID="plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>
