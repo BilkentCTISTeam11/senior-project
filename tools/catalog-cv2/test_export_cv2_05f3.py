@@ -201,6 +201,16 @@ class ExportTests(unittest.TestCase):
         self.assert_refused('input_pin_mismatch:anchors.json', anchors_sha256='0' * 64)
         self.assert_refused('required_sha256_pin', anchors_sha256='short')
 
+    def test_json_cap_holds_the_run2_manifests_and_stays_under_the_worker_cap(self):
+        self.assertGreaterEqual(e.JSON_CAP, 256 * 1024 * 1024)  # run-2 manifests.json is ~106 MB
+        worker = (HERE.parents[1] / 'apps/worker/src/catalog-import/bulk-set.ts').read_text()
+        self.assertIn('export const BULK_INPUT_CAP = 1024 * 1024 * 1024;', worker)
+        self.assertLessEqual(e.JSON_CAP, 1024 * 1024 * 1024)
+
+    def test_json_over_the_cap_is_refused(self):
+        with patch.object(e, 'JSON_CAP', 64):
+            self.assert_refused('file_size')
+
     def test_report_must_be_a_bulk_report_with_admitted_anchors(self):
         report = json.loads(self.report_raw)
         del report['adapter']['bulk']
