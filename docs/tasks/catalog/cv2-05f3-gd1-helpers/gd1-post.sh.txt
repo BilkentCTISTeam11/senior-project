@@ -2,7 +2,7 @@
 # CV2-05f3 G-D1 step 3.6 (docs/tasks/catalog/CV2-05f3-gd1-deploy-plan.md): read-only checks after `infra/deploy.sh origin/main`.
 # Compares with the evidence directory of gd1-pre.sh and writes only into a fresh subdirectory of it. Run in the owner's pane:
 #   bash ~/cv2-05f3-gd1-scripts/gd1-post.sh ~/cv2-05f3-gd1-<UTC>
-# The last line is `G-D1 POST: OK ...` or `G-D1 POST: FAIL ...`. Rev 3 after the security review.
+# The last line is `G-D1 POST: OK ...` or `G-D1 POST: FAIL ...`. Rev 4: m.renoda.app expects 200 (rev 3 bug found in the 2026-11-01 run).
 set -uo pipefail
 set -o noclobber
 
@@ -51,9 +51,11 @@ precheck() {
   [[ "$health" == healthy ]] || { echo "FAIL: api health $health"; exit 1; }
   c exec -T api node -e 'fetch("http://localhost:3000/api/v1/health").then(r=>{console.log("in-container health "+r.status);process.exit(r.ok?0:1)}).catch(()=>process.exit(1))' \
     || { echo "FAIL: in-container health"; exit 1; }
-  for u in https://renoda.app/ https://m.renoda.app/; do
+  # renoda.app is behind Cloudflare Access (302); m.renoda.app is not (200). Rev 4: rev 3 wrongly expected 302 for both.
+  for uc in https://renoda.app/=302 https://m.renoda.app/=200; do
+    u=${uc%=*}; want=${uc##*=}
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u") || code=000
-    echo "$u $code"; [[ "$code" == 302 ]] || { echo "FAIL: $u answered $code (302 expected, Cloudflare Access)"; exit 1; }
+    echo "$u $code"; [[ "$code" == "$want" ]] || { echo "FAIL: $u answered $code ($want expected)"; exit 1; }
   done
   ms=$(docker ps -a --filter 'name=^/?keyif-prod-migrate-1$' --format '{{.Status}}'); echo "migrate status=$ms"
   [[ "$ms" == "Exited (0)"* ]] || { echo "FAIL: migrate did not exit 0"; exit 1; }

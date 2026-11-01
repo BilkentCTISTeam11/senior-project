@@ -1,7 +1,7 @@
 # CV2-05f3 G-D1: deploy the bulk importer image to live
 
 Gate 2 of `CV2-05f3-bulk-importer.md` section 8 and step 1 of runbook `CV2-05h-ops-runbook.md` section 9.1. This document is the plan for that one gate. A
-go for G-D1 is not a go for anything after it (export, G-P plan, G-R1 upload, G-B1, G-A1, G-A2). Rev 2 after the architect review (section 8).
+go for G-D1 is not a go for anything after it (export, G-P plan, G-R1 upload, G-B1, G-A1, G-A2). Rev 2 after the architect review (section 8); expectations corrected after the run (3.6.1, 3.6.2).
 
 ## 1. What is deployed
 
@@ -91,9 +91,11 @@ exit 0 and the API reported healthy.
 ### 3.6 After the deploy (runbook 3.1, 3.2; read-only)
 
 1. The running `api` and `worker` images carry revision `8323225227c2`; the `web` container runs `renoda/web:8323225227c2`; `keyif-prod-api-1` health is
-   `healthy` and the in-container `/api/v1/health` answers ok; `https://renoda.app` and the public API answer **302** (Cloudflare Access, as the 3aee643d
-   baseline in `CV2-05f3a-validation.md`).
+   `healthy` and the in-container `/api/v1/health` answers ok; `https://renoda.app` answers **302** (Cloudflare Access, as the 3aee643d
+   baseline in `CV2-05f3a-validation.md`); `https://m.renoda.app` answers **200** (not behind Access; rev 2 of this plan wrongly expected 302).
 2. `c ps` again: postgres, valkey, backup and cloudflared kept their container ids (only api, worker, web were recreated, migrate ran once).
+   **Observed in the run:** postgres and backup were recreated, because `deploy.sh`'s `compose build` rebuilt `postgres.Dockerfile` (PostGIS from apt,
+   unpinned) to a new image id. Data persisted in the volume (all 3.6.3/3.6.4 checks equal); see `CV2-05f3-gd1-validation.md` section 4.
 3. `precheck keyif` ok; no unfinished migration; `FP` equals the 3.1.6 value (nothing migrated).
 4. The 3.1.7 counts are unchanged.
 5. `infra/catalog-import.sh self-check`: `"ok":true`, `gitSha` = `8323225227c2`, `records` 267, `objects` 1068, `bytes` 711783057,
@@ -132,4 +134,4 @@ exit 0 and the API reported healthy.
 
 CHANGES NEEDED, all applied: web image check by tag and HTTP 302 expected (3.6.1); a no-pending-migration proof in the 1.5 variant (3.4); checkout restore
 on a STOP (4); container-id proof that only api/worker/web were recreated, active-job and heavy-job checks (3.1.4, 3.1.8, 3.6.2); rollback re-check (4);
-order against later gates (5); explicit smoke count and fingerprint query (3.1.6, 3.6.5).
+order against later gates (5); explicit smoke count and fingerprint query (3.1.6, 3.6.5). The HTTP and container-id expectations were corrected after the run (3.6.1, 3.6.2).
