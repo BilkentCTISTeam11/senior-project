@@ -192,7 +192,8 @@ Mirrors attach (`attach.ts`), not the seed's single transaction:
    `counts.canary = true` and the same wave identity (B2: `selection_sha256` = r4 bulk sha and `report_sha256` = run-2 report sha) (`canary_required`,
    `canary_unacknowledged`).
 3. Per chunk: skip if all its records are NOOP; HEAD every object of the chunk's CREATE records through the public URL (length; sha256 metadata via the
-   store) before BEGIN (`public_object_preflight_failed`); an early halt-latch read may stop here; then one `transaction()` (advisory lock,
+   store) before BEGIN (`public_object_preflight_failed`; transient HEAD failures (timeout, dropped connection, 429, 5xx) are retried up to 3 attempts
+   with 1 s then 3 s backoff, a definitive non-200 or length mismatch still fails at once, one pathological object can add up to ~64 s to `preflightMs`); an early halt-latch read may stop here; then one `transaction()` (advisory lock,
    `lock_timeout 10s`, `statement_timeout 300s`, database re-asserted) in which, **after the advisory lock**, the halt latch is checked (`bulk_halted`, B2), the
    chunk's slice is re-planned with `FOR SHARE` and compared with the approved slice (`plan_stale`: the chunk writes nothing; earlier chunks stay committed),
    one `catalog_import_batches` row `kind = 'BULK_ABO'` is written (`plan_sha256`, `upload_plan_sha256`, the run-2 shas, `selection_sha256` = r4 bulk sha,
@@ -257,7 +258,7 @@ the chunk holds `FOR SHARE` on category/rule/vendor rows for its duration.
   | `target.ts:59` S3 endpoint https | yes | yes (isLiveClass) |
   | `rollback.ts:285` `purge_local_only` | refused | refused (isLiveClass) |
   | `report.ts:111`, `attach-report.ts:226` HTTP policy | R2 | R2 (isLiveClass) |
-  | `public-http.ts:105` `publicVerifier` | R2 HEAD | R2 HEAD (union widened) |
+  | `public-http.ts:105` `publicVerifier` | R2 HEAD | R2 HEAD (union widened); both retry transient failures (timeout, dropped connection, 429, 5xx) up to 3 attempts, 1 s then 3 s backoff (CV2-05f3) |
 
 - **Mode and flag allowlist** for `live-rehearsal` (checked in `cli.ts` before any input is read): `plan`, `report`, `apply`, `rollback` (without
   `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk` or `--kind attach`. Refused (`unexpected_target`): `upload`, `probe`,

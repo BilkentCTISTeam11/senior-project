@@ -104,6 +104,7 @@ export function httpRequest(
 /** Backoff before the 2nd and 3rd HEAD attempt (CV2-05f3). */
 export const PUBLIC_HEAD_BACKOFF_MS = [1_000, 3_000] as const;
 const TRANSIENT_ERRORS = new Set(['http_timeout', 'http_request_failed']);
+// Status 0 is defensive: `httpRequest` reports a missing statusCode as 0, which node:http should never produce.
 const transientStatus = (status: number) => status === 0 || status === 429 || status >= 500;
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

@@ -28,7 +28,16 @@ import {
   type BulkPlanRecord,
   type BulkSnapshot,
 } from '@keyif/catalog-manifest/bulk-import';
-import { insert, SQL_NOW, transaction, type HeadVerifier } from './apply.js';
+import {
+  insert,
+  preflightCheckReason,
+  preflightErrorReason,
+  publicPreflightFailed,
+  SQL_NOW,
+  transaction,
+  type HeadVerifier,
+  type PreflightFailure,
+} from './apply.js';
 import { openBulkBundle, readBulkMember, verifyBulkBundle } from './bulk-bundle.js';
 import { assertBulkNotHalted, clearBulkHalt, haltBulk, type WaveIdentity } from './bulk-latch.js';
 import { assertStageFormatsMatchIndex } from './bulk-stage.js';
@@ -235,28 +244,31 @@ export async function preflightBulkChunk(
   for (const r of bulkChunkWork(plan, chunk))
     for (const key of [r.objectKeys.primary, r.objectKeys.mobile, ...r.objectKeys.images]) {
       const object = byKey.get(key);
-      if (!object) throw new Error('public_object_preflight_failed');
+      if (!object) throw publicPreflightFailed({ key, reason: 'not_in_upload_plan' });
       wanted.push(object);
     }
   const base = publicUrl.replace(/\/$/, '');
-  let failed = false;
+  let failed: PreflightFailure | undefined;
   const queue = [...wanted];
   const worker = async () => {
     for (let object = queue.shift(); object && !failed; object = queue.shift()) {
+      let reason: string | undefined;
       try {
         const check = await verify({
           url: `${base}/${object.key}`,
           key: object.key,
           bytes: object.bytes,
         });
-        if (check.status !== 200 || check.bytes !== object.bytes) failed = true;
-      } catch {
-        failed = true;
+        if (check.status !== 200 || check.bytes !== object.bytes)
+          reason = preflightCheckReason(check, object.bytes);
+      } catch (error) {
+        reason = preflightErrorReason(error);
       }
+      if (reason && !failed) failed = { key: object.key, reason };
     }
   };
   await Promise.all(Array.from({ length: HEAD_CONCURRENCY }, worker));
-  if (failed) throw new Error('public_object_preflight_failed');
+  if (failed) throw publicPreflightFailed(failed);
   return wanted.length;
 }
 

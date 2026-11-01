@@ -64,6 +64,29 @@ describe('publicVerifier retry (CV2-05f3)', () => {
     expect(waits).toEqual([1000, 3000]);
   });
 
+  it('stops at a definitive answer after a transient one ([503, 404] -> 404)', async () => {
+    script = [
+      { status: 503, length: 0 },
+      { status: 404, length: 0 },
+    ];
+    expect(await verify()(head())).toEqual({ status: 404, bytes: 0 });
+    expect(hits).toBe(2);
+    expect(waits).toEqual([1000]);
+  });
+
+  it('rethrows a non-transient error at once after a transient one', async () => {
+    const errors = ['http_timeout', 'http_host_not_allowed'];
+    let calls = 0;
+    const request: typeof httpRequest = async () => {
+      throw new Error(errors[calls++]);
+    };
+    await expect(publicVerifier('e2e', false, { sleep, request })(head())).rejects.toThrow(
+      'http_host_not_allowed',
+    );
+    expect(calls).toBe(2);
+    expect(waits).toEqual([1000]);
+  });
+
   it('retries a timeout and then succeeds', async () => {
     let calls = 0;
     const request: typeof httpRequest = async () => {
@@ -93,9 +116,9 @@ describe('publicVerifier retry (CV2-05f3)', () => {
   });
 
   it('retries a real dropped connection (http_request_failed)', async () => {
-    let drops = 0;
+    let flakyHits = 0;
     const flaky = createServer((request, response) => {
-      if (drops++ === 0) return request.socket.destroy();
+      if (flakyHits++ === 0) return request.socket.destroy();
       response.writeHead(200, { 'content-length': '10' });
       response.end();
     });
@@ -103,7 +126,7 @@ describe('publicVerifier retry (CV2-05f3)', () => {
     const url = `http://127.0.0.1:${(flaky.address() as { port: number }).port}/k`;
     try {
       expect(await verify()({ url, key: 'k', bytes: 10 })).toEqual({ status: 200, bytes: 10 });
-      expect(drops).toBe(2);
+      expect(flakyHits).toBe(2);
       expect(waits).toEqual([1000]);
     } finally {
       await new Promise<void>((resolve) => flaky.close(() => resolve()));
