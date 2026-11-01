@@ -46,3 +46,8 @@ E10 improves on E8 significantly on placement, fidelity and overall, with no reg
 essentials, and the held-out slice agrees. It misses the pre-registered +0.30 placement target vs E8; most of the gain over
 E8 is E9's. E10 vs E9 placement is +0.078 (< +0.10), which meets the spec's condition for the optional round 4 (solver vs
 brief share on `e10e-hs`). The E10f decision (essential roots first) and acceptance of E10 despite P1 are owner decisions.
+
+## Owner decision (2026-11-01)
+
+E10 accepted as is despite P1 (+0.22 of +0.30): no veto, held-out pass. E10f (second band) is not built; round 4 is not run.
+E10 closes with E10e-w (openings only when named). Next: manual and phone tests.
