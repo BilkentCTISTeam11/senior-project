@@ -4,17 +4,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
-import { MAX_OPENINGS, validateCapturedOpenings, validateOpeningsAgainstStructures } from '../rooms/configurator';
+import { formatLength, MAX_OPENINGS, validateCapturedOpenings, validateOpeningsAgainstStructures } from '../rooms/configurator';
 import { colors, spacing } from '../theme';
 import { AppBar, Button, Spinner } from '../ui';
 import { announce } from '../ui/announce';
 import { announceError } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { fetchReviewRoom, saveRoomOpenings, type HomeDetail, type RoomDetail, type RoomOpeningsBody } from './homeCapture.api';
-import { neighbourDoorHints } from './homeReview';
+import { neighbourDoorHints, widthMismatches, type WidthMismatch } from './homeReview';
 import { InteriorOpeningList } from './InteriorOpeningList';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type ReviewOpening } from './OpeningList';
-import { mergeReviewOpenings, substituteEditedOpening, type CapturedOpening } from './openingEdits';
+import { mergeReviewOpenings, reconcileToSpan, substituteEditedOpening, type CapturedOpening, type ReconcileSides } from './openingEdits';
 import { reviewSelectedWall } from './openingReview';
 
 /** API opening errors with a `capture.openings.reasons` text (P3-2f §5.4); others fall back to `common.error`. */
@@ -89,7 +89,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   lockedNote?: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<ReviewOpening[]>([]);
@@ -135,7 +135,13 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // its hint at once). Spoken once per change.
   const hints = loaded && !loadFailed ? neighbourDoorHints(home, spaceId, draft, placedSpaceIds) : [];
   const hintTexts = hints.map((hint) => t('capture.home.review.neighbourDoorHint', { room: hint.roomName, wall: hint.wallIndex + 1 }));
-  const hintSpeech = hintTexts.join(' ');
+  // P3-2h §4: linked doors measured at two widths, against the live draft too (an applied action clears its card).
+  const mismatches = loaded && !loadFailed ? widthMismatches(home, spaceId, draft, placedSpaceIds) : [];
+  const metres = (value: number) => formatLength(value, i18n.language);
+  const mismatchTexts = mismatches.map((mismatch) => t('capture.home.review.widthMismatch', {
+    room: mismatch.otherRoomName, other: metres(mismatch.otherWidth), mine: metres(mismatch.mineWidth),
+  }));
+  const hintSpeech = [...mismatchTexts, ...hintTexts].join(' ');
   useEffect(() => (hintSpeech ? announce(hintSpeech) : undefined), [hintSpeech]);
   const dirty = !!loaded && (draft.length !== loaded.openings.length || draft.some((opening, i) => !same(opening, loaded.openings[i])));
   function requestClose() {
@@ -184,6 +190,29 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     if (partsBlocked(candidate, at, parts.length)) return false;
     setDraft(candidate);
     return true;
+  };
+  /**
+   * P3-2h §4 (§10 R5): one click makes this room's side match the other: refused with the reason when its parts are
+   * blocking; the status names what changed, the wall pieces, a shifted door and a count fallback.
+   */
+  const reconcile = (mismatch: WidthMismatch, sides?: ReconcileSides) => {
+    if (locked || adding || selected !== null) return;
+    const at = draft.findIndex((opening) => opening.id === mismatch.openingId);
+    if (at < 0) return;
+    setError('');
+    const result = reconcileToSpan(input, draft, at, { span: mismatch.otherSpan, ...mismatch.other }, sides);
+    if (!result.ok) {
+      setStatus(t('capture.home.review.widthMismatchRefused', { reason: t(`capture.openings.reasons.${result.reason}`) }));
+      return;
+    }
+    setDraft(result.openings);
+    setStatus([
+      [t('capture.home.review.widthMismatchDone', { width: metres(result.opening.width) }),
+        ...(result.glazing ? [t('capture.home.review.widthMismatchGlazing', { count: result.glazing })] : [])].join(', '),
+      ...result.wallPieces.map((piece) => t('capture.home.review.widthMismatchWallPiece', { cm: Math.round(piece * 100) })),
+      ...(result.countFallback ? [t('capture.home.review.widthMismatchCountFallback')] : []),
+      ...(result.moved ? [t('capture.home.review.widthMismatchMoved')] : []),
+    ].join('. ') + '.');
   };
   const onRemove = (index: number) => {
     if (locked || !draft[index]) return false;
@@ -262,6 +291,24 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         {/* P3-2f6a: the wall picker sits right under the plan, so its numbers and the rows are on one screen. */}
         {adding && !adding.opening && <OpeningWallPicker polygon={loaded.polygon} mode={adding.mode} noRoomWall={adding.noRoomWall} disabled={locked}
           onPick={(wallIndex) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, undefined, undefined, 'list'))} onCancel={() => setAdding(null)} />}
+        {mismatches.length > 0 && <View testID="home-openings-width-mismatches" style={{ gap: spacing[2] }}>
+          {mismatches.map((mismatch, n) => {
+            const busy = locked || !!adding || selected !== null;
+            return <View key={mismatch.connectionId} testID={`home-openings-width-mismatch-${n}`} style={{ gap: spacing[1] }}>
+              <Text testID={`home-openings-width-mismatch-text-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{mismatchTexts[n]}</Text>
+              {mismatch.side === 'wide' ? <>
+                <Button testID={`home-openings-width-mismatch-glazing-${n}`} size="sm" variant="secondary" disabled={busy}
+                  onPress={() => reconcile(mismatch, 'glazing')}>{t('capture.home.review.widthMismatchNarrowGlazing')}</Button>
+                <Button testID={`home-openings-width-mismatch-wall-${n}`} size="sm" variant="secondary" disabled={busy}
+                  onPress={() => reconcile(mismatch, 'wall')}>{t('capture.home.review.widthMismatchNarrowWall')}</Button>
+              </> : <Button testID={`home-openings-width-mismatch-wide-${n}`} size="sm" variant="secondary" disabled={busy}
+                onPress={() => reconcile(mismatch)}>{t('capture.home.review.widthMismatchWide')}</Button>}
+              <Text testID={`home-openings-width-mismatch-note-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+                {t(mismatch.side === 'wide' ? 'capture.home.review.widthMismatchWideThere' : 'capture.home.review.widthMismatchNarrowThere', { room: mismatch.otherRoomName })}
+              </Text>
+            </View>;
+          })}
+        </View>}
         {hints.length > 0 && <View testID="home-openings-neighbour-doors" style={{ gap: spacing[2] }}>
           {hints.map((hint, n) => <View key={`${hint.wallIndex}-${n}`} style={{ gap: spacing[1] }}>
             <Text testID={`home-openings-neighbour-door-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{hintTexts[n]}</Text>

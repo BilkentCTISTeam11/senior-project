@@ -453,7 +453,9 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
       : room.error === 'CAPTURE_KEY_CONFLICT' ? t('capture.home.review.conflictHint') : null
     : null;
   const neighbourDoors = room.neighbourDoors > 0 ? t('capture.home.review.neighbourDoors') : null;
-  const summary = [room.name, chipLabel, area, stateLabel, ...badgeLabels, ...badgeHints, neighbourDoors, failedHint].filter(Boolean).join(', ');
+  // P3-2h §3: linked doors measured at two widths (a hint; never blocks).
+  const widthMismatches = room.widthMismatches > 0 ? t('capture.home.review.widthMismatches', { count: room.widthMismatches }) : null;
+  const summary = [room.name, chipLabel, area, stateLabel, ...badgeLabels, ...badgeHints, neighbourDoors, widthMismatches, failedHint].filter(Boolean).join(', ');
   function open() {
     setName(room.name);
     setChip(room.chip);
@@ -483,6 +485,7 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
           </View>
         ))}
         {neighbourDoors && <Text testID={`home-review-neighbour-doors-${room.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{neighbourDoors}</Text>}
+        {widthMismatches && <Text testID={`home-review-width-mismatches-${room.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{widthMismatches}</Text>}
         {failedHint && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{failedHint}</Text>}
       </View>
       {/* P3-2f7d (F14): outside the grouped summary, so VoiceOver reaches the toggle and the rows. */}

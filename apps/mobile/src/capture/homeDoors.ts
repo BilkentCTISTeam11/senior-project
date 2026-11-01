@@ -16,6 +16,8 @@ export const DOOR_MATCH = {
   /** Stair → upper space fallback: nearest polygon edge within this, metres. */
   stairNearest: 1,
 } as const;
+/** P3-2h §2: a linked pair whose widths differ by more than this (metres) is one door measured at two widths. */
+export const WIDTH_MISMATCH = 0.15;
 
 export interface DoorOpening {
   id: string;

@@ -1,6 +1,6 @@
 import { footprintCorners, wallsOf } from '@keyif/scene-engine';
-import { effectiveOpeningKind, type OpeningKind, type Vec2 } from '@keyif/scene-schema';
-import { capturedWalls, validateCapturedOpenings } from '../rooms/configurator';
+import { effectiveOpeningKind, kindAllowed, type OpeningKind, type Vec2 } from '@keyif/scene-schema';
+import { capturedWalls, MAX_OPENINGS, validateCapturedOpenings, type CapturedOpeningIssue } from '../rooms/configurator';
 import { adjacentOpenings } from './openingReview';
 import type { CaptureRoomInput } from './types';
 
@@ -134,6 +134,8 @@ export function resizeAnchored<T extends Pick<CapturedOpening, 'offset' | 'width
 const roundMm = (value: number) => Math.round(value * 1000) / 1000;
 /** Down to millimetres (with float slack), so a merged span never grows past a neighbour, the wall or the ceiling. */
 const floorMm = (value: number) => Math.floor(value * 1000 + 1e-6) / 1000;
+/** Up to millimetres (with float slack): P3-2h's old start edge, rounded inwards. */
+const ceilMm = (value: number) => Math.ceil(value * 1000 - 1e-6) / 1000;
 
 /** The two add buttons of P3-2f §5.3: a door, or part of the wall turned into a passage. */
 export type AddMode = 'opening' | 'passage';
@@ -421,4 +423,80 @@ export function dragSpan(
   const delta = startDelta !== null && (endDelta === null || Math.abs(startDelta) <= Math.abs(endDelta)) ? startDelta : endDelta;
   const offset = delta !== null ? along + delta : Math.round(along * 100) / 100;
   return { offset: Math.max(0, Math.min(Math.max(0, wallLength - span.width), roundMm(offset))), width: span.width };
+}
+
+/** P3-2h §10 R6: the sill of the glazing beside a reconciled door (floor-standing; one constant pending Q1). */
+export const GLAZING_SIDE_SILL = 0;
+/** P3-2h §4: on the wide side, what the rest of the old span becomes: fixed glazing, or wall. */
+export type ReconcileSides = 'glazing' | 'wall';
+/** P3-2h §3: the other side of the link, as `widthMismatches` gives it. */
+export interface ReconcileTarget {
+  span: { offset: number; width: number };
+  type: CapturedOpening['type'];
+  kind?: OpeningKind | null;
+  height: number;
+}
+export type ReconcileResult<T extends CapturedOpening> =
+  | {
+    ok: true; openings: T[];
+    /** The changed range `[from, from + count)`: glazing before the door, the door, glazing after it. */
+    from: number; count: number; opening: T;
+    glazing: number;
+    /** Widths (m) of remainders under 0.30 m, left as wall (also with `sides: 'wall'`). */
+    wallPieces: number[];
+    /** R3: the projected span was shifted into the old span. */
+    moved: boolean;
+    /** R5: glazing would pass `MAX_OPENINGS`, so the sides became wall. */
+    countFallback: boolean;
+  }
+  | { ok: false; reason: CapturedOpeningIssue['reason'] };
+
+/**
+ * P3-2h §5 (§10 R1–R6): opening `index` takes the other side's span. It keeps its id (the link stays live) and is built
+ * through `editedOpening`: type DOOR when the other side is a DOOR, else unchanged (R1); height from the other side,
+ * sill 0 for a DOOR (R6). Kind (R2, owner decision on review): the other side's effective kind when the other side is
+ * a DOOR, else this side's own effective kind, each only when it fits the type (else the type's default); it is set
+ * through `openingWithKind`, so a sliding door or folding glazing gets swing NONE.
+ * With `sides` (this room is the wide side) the span is first shifted inside the old span (R3). All edges are rounded
+ * to millimetres (R4; the old outer edges inwards, so no part grows past the old span), and each remainder ≥ 0.30 m
+ * becomes FIXED_GLAZING (`sides: 'glazing'`, sill `GLAZING_SIDE_SILL`, the old height, no id), else wall; the parts
+ * store the rounded offsets and widths, so they tile exactly. A result whose parts are blocking is refused (R5), except
+ * that glazing past `MAX_OPENINGS` falls back to wall on the sides. Pure.
+ */
+export function reconcileToSpan<T extends CapturedOpening & { id?: string }>(
+  input: Pick<CaptureRoomInput, 'floorPolygon' | 'ceilingHeight'>, openings: readonly T[], index: number,
+  target: ReconcileTarget, sides?: ReconcileSides,
+): ReconcileResult<T> {
+  const old = openings[index];
+  if (!old || ![target.span.offset, target.span.width, target.height].every(Number.isFinite)) return { ok: false, reason: 'RANGE' };
+  const outerStart = ceilMm(old.offset), outerEnd = floorMm(old.offset + old.width);
+  const { width } = target.span;
+  let offset = target.span.offset, moved = false;
+  if (sides && width <= outerEnd - outerStart + SPAN_EPSILON) {
+    const clamped = Math.max(outerStart, Math.min(offset, outerEnd - width));
+    moved = Math.abs(clamped - offset) > 0.0005;
+    offset = clamped;
+  }
+  const start = roundMm(offset), end = roundMm(offset + width);
+  const type = target.type === 'DOOR' ? 'DOOR' : old.type;
+  const wanted = target.type === 'DOOR' ? effectiveOpeningKind({ type: target.type, kind: target.kind ?? null }) : effectiveOpeningKind(old);
+  const kind = kindAllowed(wanted, type) ? wanted : effectiveOpeningKind({ type });
+  const resized = editedOpening(input.floorPolygon, old, { type, offset: start, width: roundMm(end - start), height: roundMm(target.height) });
+  const opening = openingWithKind(input.floorPolygon, resized, kind, type === 'WINDOW' ? 'parapet' : 'floor') as T;
+  const remainders: [number, number][] = sides ? [[outerStart, start], [end, outerEnd]] : [];
+  const wide = remainders.filter(([a, b]) => roundMm(b - a) >= MIN_WIDTH - SPAN_EPSILON);
+  const countFallback = sides === 'glazing' && openings.length + wide.length > MAX_OPENINGS;
+  const glass = sides === 'glazing' && !countFallback ? wide : [];
+  // Pieces under 0.30 m are named in the status (from half a centimetre, so rounding slack is never one).
+  const wallPieces = remainders.filter((piece) => !wide.includes(piece) && piece[1] - piece[0] >= 0.005).map(([a, b]) => roundMm(b - a));
+  const glazing = glass.map(([a, b]) => ({
+    wallIndex: old.wallIndex, type: 'WINDOW', kind: 'FIXED_GLAZING', offset: a, width: roundMm(b - a),
+    height: old.height, sillHeight: GLAZING_SIDE_SILL, swing: 'NONE',
+  }) as T);
+  const parts = [...glazing.filter((part) => part.offset < start), opening, ...glazing.filter((part) => part.offset >= end)];
+  const list = openings.flatMap((value, i) => i === index ? parts : [value]);
+  const issue = validateCapturedOpenings(input.floorPolygon, list, input.ceilingHeight)
+    .find((candidate) => candidate.blocking && candidate.index >= index && candidate.index < index + parts.length);
+  if (issue) return { ok: false, reason: issue.reason };
+  return { ok: true, openings: list, from: index, count: parts.length, opening, glazing: glazing.length, wallPieces, moved, countFallback };
 }

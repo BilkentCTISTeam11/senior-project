@@ -2,7 +2,7 @@ import { pointInPolygon, polygonArea, wallsOf } from '@keyif/scene-engine';
 import { RoomOpeningSchema, spaceToHome, StructureOpeningSchema, type RoomOpening, type SpaceKind, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
-import { DOOR_MATCH } from './homeDoors';
+import { DOOR_MATCH, WIDTH_MISMATCH } from './homeDoors';
 import { spaceChip, type RoomType } from './homePlacement';
 import { droppedItemsOf, finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
 import { openingReviewReasons } from './openingReview';
@@ -48,6 +48,8 @@ export interface ReviewRoom {
   openingsDroppedItems: DroppedOpening[];
   /** P3-2f6f: unlinked doors of neighbouring rooms close to one of this room's walls with no opening there. */
   neighbourDoors: number;
+  /** P3-2h §3: linked doors measured at different widths from the two rooms. */
+  widthMismatches: number;
 }
 export interface ReviewLevel {
   id: string;
@@ -194,6 +196,83 @@ export function neighbourDoorHints(
   return hints;
 }
 
+/** P3-2h §3: one door of a live link measured at two widths, from this room's side. */
+export interface WidthMismatch {
+  connectionId: string;
+  /** This room's opening (looked up by id in the draft). */
+  openingId: string;
+  otherRoomName: string;
+  mineWidth: number;
+  otherWidth: number;
+  /** Which side this room is on. */
+  side: 'wide' | 'narrow';
+  /** The other opening's span projected onto this opening's wall (offset from this wall's start, millimetres, clamped). */
+  otherSpan: { offset: number; width: number };
+  /** P3-2h §10 R1, R2, R6: what the reconcile takes from the other side. */
+  other: Pick<RoomOpening, 'type' | 'kind' | 'height'>;
+}
+const roundMm = (value: number) => Math.round(value * 1000) / 1000;
+
+/**
+ * P3-2h §3 (§10 R4): live DOOR / OPENING connections of `spaceId` whose two openings differ in width by more than
+ * `WIDTH_MISMATCH`. This room's opening comes from `draft` (by id, so an applied action clears the mismatch at once),
+ * the other from `home`. Both ends of the other opening are taken to the home frame (`spaceToHome`) and projected onto
+ * this opening's wall line (min/max: the walls run anti-parallel). None when the walls are not parallel or their lines
+ * are more than `DOOR_MATCH.centre` apart (the draft opening moved to another wall). `placed` as in `neighbourDoorHints`.
+ */
+export function widthMismatches(
+  home: Pick<HomeDetail, 'spaces' | 'levels' | 'connections'> | undefined, spaceId: string | undefined,
+  draft: readonly (Pick<RoomOpening, 'type' | 'wallIndex' | 'offset' | 'width'> & { id?: string })[],
+  placed?: ReadonlySet<string>,
+): WidthMismatch[] {
+  if (!home || !spaceId || (placed && !placed.has(spaceId))) return [];
+  const frame = (id: string) => {
+    const space = home.spaces.find((candidate) => candidate.id === id);
+    const level = space ? home.levels.find((candidate) => candidate.id === space.levelId) : undefined;
+    if (!space || !level || space.room.invalid || space.room.floorPolygon.length < 3 || (placed && !placed.has(id))) return null;
+    const walls = wallsOf(space.room.floorPolygon.map(([x, z]) => [x!, z!] as Point));
+    /** A wall in the home frame: start, unit direction, length. */
+    const wall = (index: number) => {
+      const local = walls[index];
+      if (!local) return null;
+      const start = homePoint(space, level.elevation, local.start), end = homePoint(space, level.elevation, local.end);
+      const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+      return length > 0 ? { start, length, dir: [(end[0] - start[0]) / length, (end[1] - start[1]) / length] as Point } : null;
+    };
+    return { space, wall };
+  };
+  const mine = frame(spaceId);
+  if (!mine) return [];
+  const result: WidthMismatch[] = [];
+  for (const connection of home.connections) {
+    if (connection.stale || (connection.kind !== 'DOOR' && connection.kind !== 'OPENING')
+      || !connection.openingAId || !connection.openingBId) continue;
+    const isA = connection.spaceAId === spaceId;
+    if (!isA && connection.spaceBId !== spaceId) continue;
+    const [myId, otherSpaceId, otherId] = isA ? [connection.openingAId, connection.spaceBId, connection.openingBId]
+      : [connection.openingBId, connection.spaceAId, connection.openingAId];
+    const opening = draft.find((candidate) => candidate.id === myId);
+    const other = otherSpaceId ? frame(otherSpaceId) : null;
+    const theirs = other ? roomOpeningsOf(other.space.room.openings).find((candidate) => candidate.id === otherId) : undefined;
+    if (!opening || !other || !theirs || Math.abs(opening.width - theirs.width) <= WIDTH_MISMATCH) continue;
+    const wall = mine.wall(opening.wallIndex), otherWall = other.wall(theirs.wallIndex);
+    if (!wall || !otherWall || Math.abs(dot(wall.dir, otherWall.dir)) <= DOOR_MATCH.parallel) continue;
+    const at = (distance: number): Point => [otherWall.start[0] + otherWall.dir[0] * distance, otherWall.start[1] + otherWall.dir[1] * distance];
+    const ends = [at(theirs.offset), at(theirs.offset + theirs.width)].map((point) => sub(point, wall.start));
+    const centre: Point = [(ends[0]![0] + ends[1]![0]) / 2, (ends[0]![1] + ends[1]![1]) / 2];
+    if (Math.abs(centre[0] * wall.dir[1] - centre[1] * wall.dir[0]) > DOOR_MATCH.centre) continue;
+    const along = ends.map((point) => Math.max(0, Math.min(wall.length, dot(point, wall.dir))));
+    const lo = roundMm(Math.min(...along)), hi = roundMm(Math.max(...along));
+    result.push({
+      connectionId: connection.id, openingId: myId, otherRoomName: other.space.room.name,
+      mineWidth: opening.width, otherWidth: theirs.width, side: opening.width > theirs.width ? 'wide' : 'narrow',
+      otherSpan: { offset: lo, width: roundMm(hi - lo) },
+      other: { type: theirs.type, ...(theirs.kind ? { kind: theirs.kind } : {}), height: theirs.height },
+    });
+  }
+  return result;
+}
+
 interface HomePolygon { polygon: Vec2[]; floorY: number; area: number }
 
 /** Share of the smaller polygon covered by the other (grid sampling, ~1600 samples), 0 when they do not touch. */
@@ -285,6 +364,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       openingsDropped: room.openingsDropped ?? 0,
       openingsDroppedItems: droppedItemsOf(room),
       neighbourDoors: 0,
+      widthMismatches: 0,
       ...(room.roomId ? { roomId: room.roomId } : {}),
       ...(room.spaceId ? { spaceId: room.spaceId } : {}),
       ...(space ? { levelId: space.levelId } : {}),
@@ -295,6 +375,8 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
     row.openings = openings.length + (space && !space.room.invalid ? roomStructureOpeningsOf(space.room.structureOpenings).length : 0);
     row.openingsToCheck = openingReviewReasons(openings).filter((reasons) => reasons.length).length;
     if (space && home) row.neighbourDoors = neighbourDoorHints(home, space.id, openings, placed).length;
+    // P3-2h §3: the saved room on the server (no draft here).
+    if (space && home) row.widthMismatches = widthMismatches(home, space.id, openings, placed).length;
     if (level) level.rooms.push(row);
     else waiting.push(row);
   });
