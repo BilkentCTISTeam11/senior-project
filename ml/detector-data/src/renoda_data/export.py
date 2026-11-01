@@ -33,6 +33,9 @@ CLASS_ERAS = [
     # Set served_from only after the coordinated all-home era5 snapshot and rollout.
     dict(classes_sha256='51a2bc5c9450b79413b65654e06d4545de5163e7e4d40761357e6f643dfde82d', served_from=None,
          class_count=62, prior_count=61, prefix_sha256='0f537053e4394efab74bc6ff88cfbe6f0165403e51bf5bcd40ede14aa6d4c2fa'),
+    # Era6 is independently gated; isolated 62-class reviews are not a global rollout.
+    dict(classes_sha256='d31849000f0faa831a968c178f6ff6ae6bfa84c2fcf024d71dc6162f3ce47930', served_from=None,
+         class_count=65, prior_count=62, prefix_sha256='cdea9a1cd33c55d5007ae5c4f34ed57308c4603048b4e619c47a6290048d739f'),
 ]
 
 
@@ -215,13 +218,16 @@ def snapshot_class_era(private, config, tag, codes):
     Files are staged at mode 600 then atomically linked into place (no replacement).
     On failure only this transaction's files are removed, so a retry is safe.
     """
-    if tag not in ('era3', 'era4', 'era5'):
+    if tag not in ('era3', 'era4', 'era5', 'era6'):
         raise ValueError('UnknownClassEra')
     with offline(), pipeline_lock(private):
         all_classes, digest = latest_classes(require_served=False)
-        era_index = {'era4': 2, 'era5': 3}.get(tag)
+        era_index = {'era4': 2, 'era5': 3, 'era6': 4}.get(tag)
         if era_index is not None and (era_index >= len(CLASS_ERAS) or
                 digest != CLASS_ERAS[era_index]['classes_sha256']):
+            raise ValueError('UnknownClassEra')
+        if tag == 'era6' and CLASS_ERAS[3]['served_from'] is None:
+            # Also enforce the predecessor gate for an empty home registry.
             raise ValueError('UnknownClassEra')
         homes = {meta['code']: data.home(private, meta['code']) for meta in data.all_meta(private)}
         if len(codes) != len(set(codes)) or set(codes) != set(homes):
@@ -229,7 +235,7 @@ def snapshot_class_era(private, config, tag, codes):
         registry_path = private.path('class-eras', tag + '-homes.json')
         if registry_path.exists():
             raise ValueError('EraSnapshotExists')
-        source_tag = {'era4': 'era3', 'era5': 'era4'}.get(tag)
+        source_tag = {'era4': 'era3', 'era5': 'era4', 'era6': 'era5'}.get(tag)
         source_hash = read_era_registry(private, source_tag)[1] if source_tag else None
         planned, reviewed_count = [], 0
         timestamp = data.now()
@@ -244,16 +250,18 @@ def snapshot_class_era(private, config, tag, codes):
             frames = record['labels']['frames'] if record is not None else {}
             reviewed = sorted(key for key, frame in frames.items() if frame.get('reviewed') is True)
             reviewed_count += len(reviewed)
-            if tag in ('era4', 'era5'):
+            if tag in ('era4', 'era5', 'era6'):
                 # Planning resolves every home, including homes without a label record.
                 # The same single read supplies frame IDs and reviewed flags.
-                resolver = era3_decision if tag == 'era4' else era4_decision
+                resolver = {'era4': era3_decision, 'era5': era4_decision,
+                            'era6': era5_decision}[tag]
                 decision, prior = resolver(private, root, code, config, all_classes,
                                            label_frame_ids=frames)
                 if decision['registry_sha256'] != source_hash:
                     raise ValueError('EraSnapshotHashMismatch')
                 frozen = {}
-                prior_sizes = (40, 48, 58) if tag == 'era4' else (40, 48, 58, 61)
+                prior_sizes = {'era4': (40, 48, 58), 'era5': (40, 48, 58, 61),
+                               'era6': (40, 48, 58, 61, 62)}[tag]
                 for frame_id, frame in frames.items():
                     size = len(prior(frame_id))
                     if size not in prior_sizes:
@@ -404,11 +412,8 @@ def era4_decision(private, root, code, config, all_classes, *, label_frame_ids=N
     return dict(decision, rule='frozen_era3_sizes_plus_era4'), exhaustive
 
 
-def era_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
-    """Latest scope; an added class never widens an already reviewed frame."""
-    if len(CLASS_ERAS) == 3:
-        return era4_decision(private, root, code, config, all_classes,
-                             label_frame_ids=label_frame_ids)
+def era5_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
+    """Pinned historical input for era6; independent of the era6 rollout."""
     era = CLASS_ERAS[3]
     if era['served_from'] is None:
         raise ValueError('UnknownClassEra')
@@ -432,6 +437,41 @@ def era_decision(private, root, code, config, all_classes, *, label_frame_ids=No
     def exhaustive(frame_id):
         return set(all_classes[:frozen.get(frame_id, era['class_count'])])
     return dict(decision, rule='frozen_era4_sizes_plus_era5'), exhaustive
+
+
+def era6_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
+    """Latest scope; lighting additions never widen an already reviewed frame."""
+    era = CLASS_ERAS[4]
+    if era['served_from'] is None:
+        raise ValueError('UnknownClassEra')
+    registry, registry_hash = read_era_registry(private, 'era6')
+    source_hash = registry.get('source_registry_sha256')
+    if not isinstance(source_hash, str) or not re.fullmatch(r'[0-9a-f]{64}', source_hash):
+        raise ValueError('InvalidEraSnapshot')
+    decision = dict(era_tag='era6', registry_sha256=registry_hash,
+                    source_registry_sha256=source_hash)
+    if code not in registry['homes']:
+        created_in_era(private, code, era)
+        return dict(decision, rule='created_in_era6'), lambda _: set(all_classes[:era['class_count']])
+    snapshot = read_era_snapshot(private, root, code, 'era6', registry)
+    frozen = snapshot.get('frozen')
+    if (not isinstance(frozen, dict) or any(
+            not isinstance(key, str) or type(size) is not int or size not in (40, 48, 58, 61, 62)
+            for key, size in frozen.items()) or snapshot.get('source_registry_sha256') != source_hash):
+        raise ValueError('InvalidEraSnapshot')
+    if not set(frozen) <= allowed_snapshot_frames(private, root, label_frame_ids):
+        raise ValueError('EraSnapshotFrameMismatch')
+    def exhaustive(frame_id):
+        return set(all_classes[:frozen.get(frame_id, era['class_count'])])
+    return dict(decision, rule='frozen_era5_sizes_plus_era6'), exhaustive
+
+
+def era_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
+    """Resolve only the installed latest era, retaining pinned historical resolvers."""
+    resolver = {3: era4_decision, 4: era5_decision, 5: era6_decision}.get(len(CLASS_ERAS))
+    if resolver is None:
+        raise ValueError('UnknownClassEra')
+    return resolver(private, root, code, config, all_classes, label_frame_ids=label_frame_ids)
 
 
 def clamp(bounds, width, height):

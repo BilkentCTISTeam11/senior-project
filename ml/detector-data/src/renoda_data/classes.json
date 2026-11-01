@@ -61,7 +61,10 @@
     "freezer",
     "heater",
     "coat_rack",
-    "wall_sconce"
+    "wall_sconce",
+    "linear_light",
+    "troffer_light",
+    "ceiling_light"
   ],
   "prompts": [
     "refrigerator",
@@ -125,7 +128,10 @@
     "chest freezer or upright freezer",
     "portable electric space heater",
     "standing coat rack or clothes rack",
-    "wall sconce wall mounted light"
+    "wall sconce wall mounted light",
+    "linear batten light fixture",
+    "louvred troffer light fixture",
+    "flush mount ceiling light"
   ],
   "singleton_min_score": 0.4,
   "teacher_thresholds": {

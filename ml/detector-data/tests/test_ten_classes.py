@@ -21,9 +21,9 @@ def test_original_48_names_and_prompts_are_exact_prefix():
     prefix = {key: config[key][:48] for key in ('classes', 'prompts')}
     encoded = json.dumps(prefix, separators=(',', ':')).encode()
     assert hashlib.sha256(encoded).hexdigest() == PREFIX_SHA256
-    assert len(config['classes']) == len(config['prompts']) == 62
+    assert len(config['classes']) == len(config['prompts']) == 65
     assert config['classes'][48:58] == NEW_CLASSES
-    assert len(set(config['classes'])) == 62
+    assert len(set(config['classes'])) == 65
 
 
 def test_original_58_names_and_prompts_are_exact_prefix():
@@ -99,6 +99,21 @@ def test_wall_sconce_appended_without_changing_61_class_ids_or_prompts():
     prefix = {key: config[key][:61] for key in ('classes', 'prompts')}
     assert hashlib.sha256(json.dumps(prefix, separators=(',', ':')).encode()).hexdigest() == (
         '0f537053e4394efab74bc6ff88cfbe6f0165403e51bf5bcd40ede14aa6d4c2fa')
-    assert config['classes'][61:] == ['wall_sconce']
-    assert config['prompts'][61:] == ['wall sconce wall mounted light']
+    assert config['classes'][61:62] == ['wall_sconce']
+    assert config['prompts'][61:62] == ['wall sconce wall mounted light']
     assert "wall_sconce:'aplik duvar lambası'" in (SOURCE / 'review.html').read_text()
+
+
+def test_lighting_appended_without_changing_62_class_ids_or_prompts():
+    config = json.loads((SOURCE / 'classes.json').read_text())
+    prefix = {key: config[key][:62] for key in ('classes', 'prompts')}
+    assert hashlib.sha256(json.dumps(prefix, separators=(',', ':')).encode()).hexdigest() == (
+        'cdea9a1cd33c55d5007ae5c4f34ed57308c4603048b4e619c47a6290048d739f')
+    assert config['classes'][62:] == ['linear_light', 'troffer_light', 'ceiling_light']
+    assert config['prompts'][62:] == ['linear batten light fixture',
+                                    'louvred troffer light fixture', 'flush mount ceiling light']
+    source = (SOURCE / 'review.html').read_text()
+    for key, alias in [('linear_light', 'lineer armatür floresan çubuk etanj'),
+                       ('troffer_light', 'petekli armatür floresan armatür troffer'),
+                       ('ceiling_light', 'plafonyer tavan lambası')]:
+        assert f"{key}:'{alias}'" in source

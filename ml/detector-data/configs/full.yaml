@@ -61,6 +61,9 @@ classes:
   - heater
   - coat_rack
   - wall_sconce
+  - linear_light
+  - troffer_light
+  - ceiling_light
 owner:
   codes: all-finished
   val_codes: []

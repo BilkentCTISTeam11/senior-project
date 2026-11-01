@@ -50,11 +50,11 @@ revisions in `~/renoda/models`. Private commands enforce HF offline mode and blo
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
 
-The committed `classes.json` contains 62 target keys: the original 48 followed by
+The committed `classes.json` contains 65 target keys: the original 48 followed by
 trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
-small_appliance, smoke_detector, freezer, heater, coat_rack and wall_sconce.
+small_appliance, smoke_detector, freezer, heater, coat_rack, wall_sconce, linear_light, troffer_light and ceiling_light.
 `wall_sconce` (aplik / duvar lambası) is appended at zero-based index 61; all earlier
-class IDs and prompts remain unchanged. `configs/full.yaml` uses all 62;
+class IDs and prompts remain unchanged. `configs/full.yaml` uses all 65;
 `configs/pilot-2026-10.yaml` retains the historical 48-class pilot export. `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
@@ -89,10 +89,47 @@ the deployed source. Missing/invalid source revisions fail closed. Module checks
 identify the exact implementation, including local changes. No server execution or training
 is performed by the synthetic development tests.
 
+### Lighting extension (era6)
+
+The append-only lighting classes are `linear_light` (index 62), `troffer_light`
+(index 63) and `ceiling_light` (index 64). All prior names, prompts and IDs remain
+unchanged. These are fixture categories, independent of fluorescent/LED technology,
+illumination state or room use:
+
+| Class | Visible fixture boundary |
+| --- | --- |
+| `linear_light` | Complete elongated batten / linear housing, including visible mounts. Excludes track rails and exposed architectural LED strips. |
+| `troffer_light` | Broad square/rectangular fitting with tube banks, louvres or deep reflector cells. Label its whole housing, not each tube. |
+| `ceiling_light` | Substantial surface-mounted enclosed diffuse ceiling fitting / plafonnier, round or square. Excludes thin panels and directional spots. |
+| `led_panel` (existing) | Broad thin flat diffuse panel, square/rectangular, recessed or surface-mounted. |
+
+A square bathroom light may be a panel, plafonnier or recessed spotlight; shape and
+location alone do not select a class. Etanj describes sealing and is only a search
+alias for visually recognizable enclosed linear fixtures, not a separate category.
+Each physical fixture receives one class and one tight visible box, regardless of
+whether switched on. Do not infer waterproof rating or hidden lamp technology.
+
+Era6 has its own unset `served_from` and the 65-class package refuses exports until
+coordinated rollout. The preceding era5 hash/count stay intact; isolated 62-class
+review services do not establish a global era5 serving timestamp. Do not fabricate
+that timestamp to enable an era6 snapshot. First complete the era5 transition using
+its reproducible 62-class file, verified era4 source and all-home snapshot. Then use
+the 65-class file and `class-era snapshot --tag era6` with every existing code across
+all roles, while all review services are saved/closed/stopped. Missing prior era5
+serving evidence, source registry/snapshots, partial coverage or any review lock
+aborts without label mutation. Restart/verify services before recording era6's
+actual global serving timestamp.
+
+Era6 freezes prior 40/48/58/61/62 scopes for reviewed frames and retains smaller
+historical scopes even when review flags later change. New lighting positives may
+be exported explicitly without turning older reviewed frames into negative evidence
+for absent new categories. No public-source class mapping or model metadata is
+silently expanded. No training or shared-service rollout is performed by this code.
+
 ### Wall-sconce rollout (era5)
 
 Era5 adds `wall_sconce` as class 62. Its `served_from` is intentionally unset: the
-committed 62-class exporter refuses exports until the coordinated rollout is verified.
+historical 62-class exporter refuses exports until the coordinated rollout is verified.
 A private M07-only `RENODA_CLASSES_CONFIG` may expose 62 classes without changing
 shared review services or their source. That service's timestamp is **not** the global
 rollout timestamp. The historical era4 exporter cannot export a wall-sconce positive;
@@ -116,7 +153,7 @@ scope. Export ledgers distinguish all five class counts. Public wall-sconce mapp
 require review; no Open Images or LVIS mapping is guessed by this change.
 
 The prior era4 rollout below remains historical evidence; do not rerun it with the
-62-class file. Its original 61-class bytes and digest remain reproducible by slicing
+62- or 65-class file. Its original 61-class bytes and digest remain reproducible by slicing
 `classes` and `prompts` to 61 and retaining the original JSON formatting.
 
 ### Class-era snapshots (M8-18g)

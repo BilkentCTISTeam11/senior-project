@@ -21,7 +21,7 @@ for package, module in (
 
 
 # These modules certify the deployed era4 implementation against its historical
-# 61-class bytes. Era5 transition tests use the current file and full era chain.
+# 61-class bytes. Era5 tests use historical 62-class bytes and era6 uses the full chain.
 @pytest.fixture(autouse=True)
 def historical_era4(request, monkeypatch, tmp_path):
     if request.module.__name__ not in {
@@ -35,3 +35,17 @@ def historical_era4(request, monkeypatch, tmp_path):
     path.write_text(json.dumps(config, indent=2) + '\n')
     monkeypatch.setattr(export, 'CLASSES_PATH', path)
     monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:3]))
+
+
+@pytest.fixture(autouse=True)
+def historical_era5(request, monkeypatch, tmp_path):
+    if request.module.__name__ != 'test_class_era5':
+        return
+    from renoda_data import export
+    config = json.loads(export.CLASSES_PATH.read_text())
+    for key in ('classes', 'prompts'):
+        config[key] = config[key][:62]
+    path = tmp_path / 'era5-classes.json'
+    path.write_text(json.dumps(config, indent=2) + '\n')
+    monkeypatch.setattr(export, 'CLASSES_PATH', path)
+    monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:4]))
