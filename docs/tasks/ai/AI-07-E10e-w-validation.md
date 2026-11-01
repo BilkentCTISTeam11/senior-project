@@ -274,3 +274,66 @@ Not touched: `stages/brief.ts` and `opening-probe.live.ts`.
 | eslint on the changed `.ts` files | exit 0 |
 | `layout-replay e9e-* --gate --expect-identical` | exit 0, 495/495 byte for byte and deterministic |
 | `layout-replay e10e-* --gate --expect-identical` | exit 0, 486/486 byte for byte and deterministic |
+
+## 7. w2 probe (2026-11-01)
+
+**Verdict: PASS.** Original positives **12/12**, held-out positives **12/12**, negatives **0/18** named opening slots (and 0
+opening slots planned at all). w2 meets the review-F2 gate, so w1 + w2 can be pushed together (push still needs the owner).
+
+**Prompt change** (`stages/brief.ts`, the door/window line; the spec §1.3 wording without the quoted examples, so the probe
+texts are not in the prompt):
+
+> - Door and window categories (kapi, pencere) replace the room's existing doors or windows. Plan one only when the user explicitly asks to replace, renew, change or add a door or window (in Turkish or English), and then set named: true; do not plan doors or windows the user does not ask for. They are planned once; the server expands them to the room's openings.
+
+- New `sha256(briefPrefix())` = `04041b197ac1404da77cb519e6a3bb1372492775d6c8d9feb47dc9d30beea685` (was `f02aa39e…c8be`).
+  `stages.spec.ts` pins it; the test name and comment say the change was deliberate.
+- **Consequence (accepted):** every cached e10e-* brief misses from now on; the next paid re-buy re-pays the brief stage.
+  Layout replays read captures, not the brief cache, so they are unaffected.
+
+**Setup:** same script as §6 (`opening-probe.live.ts`), now the w2 arm. Changes to it: the expected prefix is the w2 hash, each
+text carries `set` (`original` / `heldout`), and a held-out set was added. The held-out texts were written after the sentence
+and do not reuse its wording. Re-read before the run: key only via `guard.ts` `liveAi()`, own out dir must not exist, per-call
+worst-case check against `AI_LIVE_MAX_USD` (≤ 0.15 asserted), only slot fields and the error `reason`/`code`/`name` recorded
+(no message text). The `reason` edit works: outcomes are now `NO_CANDIDATES` (§6 recorded the class name).
+- Run: `env -u CI RUN_AI_LIVE=1 RUN_AI_OPENING_PROBE=1 AI_LIVE_MAX_USD=0.15 AI_PROBE_OUT=<scratchpad>/e10ew2-probe vitest run --config vitest.ai-live.config.ts test/live/eval/opening-probe.live.ts`
+- 42 calls (14 texts × 3), 42/42 briefs parsed, 0 non-brief calls, model `claude-haiku-5-5`.
+- Raw: `/private/tmp/claude-501/-Users-ulasctmac-projects-keyif-catalog-v2/c64d75fc-c2ba-43ae-a70f-78a4fe4fef33/scratchpad/e10ew2-probe/`
+  (`calls.jsonl`, `meta.json`); log `…/scratchpad/e10ew2-probe.log`.
+
+**Results** (N = named, M = mustHave):
+
+| id | set | text | opening slots (×3) | named |
+| --- | --- | --- | --- | --- |
+| p1 | original | salonun kapısını değiştir, modern bir kapı olsun | kapi:NM | 3/3 |
+| p2 | original | pencereleri yenile | pencere:NM | 3/3 (§6: 1/3) |
+| p3 | original | yatak odasına yeni kapı ve pencere | kapi:NM + pencere:NM | 3/3 |
+| p4 | original | replace the door | kapi:NM | 3/3 (§6: 0/3) |
+| n1 | original | pencerenin önüne çalışma masası | none | 0/3 |
+| n2 | original | kapının yanına portmanto | none | 0/3 |
+| n3 | original | perde ve stor istiyorum | none | 0/3 |
+| n4 | original | b07 plain Scandinavian salon | none | 0/3 |
+| h1 | held-out | banyo kapısı eskidi, yenisiyle değiştirelim | kapi:NM | 3/3 |
+| h2 | held-out | eski pencereleri PVC pencerelerle değiştir | pencere:NM | 3/3 |
+| h3 | held-out | swap the old windows for new ones | pencere:NM | 3/3 |
+| h4 | held-out | giriş kapısını daha geniş bir kapıyla değiştir | kapi:NM | 3/3 |
+| hn1 | held-out | kapının arkasına ayakkabılık koy | none | 0/3 |
+| hn2 | held-out | near the window a reading chair | none | 0/3 |
+
+- `planSlots` on the parsed briefs: 27 opening slots kept, **0 omitted** (§6 had silent omissions on p2/p4).
+- The negatives' named slots are the requested objects only (`calisma-masasi`, `ayakkabilik-portmanto`, `perde`+`stor`, the
+  five b07 items, `berjer`).
+- Caveat: one run, 3 repeats per text; h1 says "banyo" but ran on the `living-room` template (the brief stage only).
+
+**Spend:** **$0.018405** (18 405 µUSD) for 42 calls, cap $0.15. Tokens: 20 409 input, 25 157 output, 288 435 cache-read,
+7 035 cache-write (one prefix write for the new hash). Owner test allowance: $1.018 → **$1.036** of $50. No other paid call.
+
+**Checks**
+
+| check | result |
+| --- | --- |
+| `tsc --noEmit -p tsconfig.json` (includes `test/**`) | exit 0 |
+| API `vitest` | 105 files, **1484 passed, 0 failed** |
+| `layout-replay e10e-ta e10e-tb e10e-v e10e-hs --gate --expect-identical` | exit 0, 486/486 byte for byte and deterministic (unchanged) |
+
+**Hygiene:** a literal scan of the key value and of `sk-ant` over the probe out files, the logs and the script found 0 hits.
+`out/` was not touched, `eval:db` was not run, nothing committed.

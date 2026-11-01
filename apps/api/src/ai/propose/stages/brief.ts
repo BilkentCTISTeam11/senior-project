@@ -133,7 +133,7 @@ export function briefPrefix(): string {
     '- "count" is the number of identical items (1 to 8). "priority" is 1 to 5, 5 = essential. "mustHave" marks what the room cannot do without.',
     '- "named" is true for every object category the user explicitly asks to add (not one they already have in "existing" or "pinned", and not one they reject); a named item is always planned and is mustHave: true. Items you add on your own have named: false. "capacity.floorItems" is about how many floor-standing items the room holds comfortably; when the named and pinned items already reach it, add no floor-standing extras of your own.',
     '- Use surfaceTarget "NONE" for everything that is not a surface (floor, wall, ceiling finish). Surface categories are marked "surface:" with the targets they can serve; ACCENT_WALL paints or papers one wall.',
-    '- Door and window categories (kapi, pencere) are planned once; the server expands them to the room\'s openings.',
+    '- Door and window categories (kapi, pencere) replace the room\'s existing doors or windows. Plan one only when the user explicitly asks to replace, renew, change or add a door or window (in Turkish or English), and then set named: true; do not plan doors or windows the user does not ask for. They are planned once; the server expands them to the room\'s openings.',
     '- Keep "slots" to what the price band can fund; fewer, better choices beat a long list. Never exceed maxNewItems object items in total.',
     '- Set "baseboard" true unless the style is rustic or industrial-bare. "lighting" must fit the mood.',
     '- budgetShare gives the fraction of the price band for each layer; the fractions should sum to about 1.',

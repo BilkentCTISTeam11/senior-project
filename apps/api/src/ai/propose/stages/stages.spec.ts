@@ -45,9 +45,9 @@ describe('provider schemas', () => {
     expect(briefPrefix()).toContain('kanepe');
     expect(briefPrefix()).not.toContain('kornis —');
   });
-  it('AI-07 E10e-w (review F4): the brief prefix is byte-identical to the one the e10e-* eval runs hashed (brief cache stays valid)', () => {
-    // `promptHashes().brief` of `e10e-*` (results.json config). Any prefix change misses every cached brief: update deliberately (w2).
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('f02aa39ed897206be7862ed17a69204e246eb67515a747d8ef344f618e05c8be');
+  it('AI-07 E10e-w2: the brief prefix is pinned byte for byte (opening sentence added; e10e-* brief cache f02aa39e… no longer matches)', () => {
+    // w2 changed the prefix from the e10e-* hash f02aa39e… on purpose: cached briefs miss until the next paid re-buy. Update deliberately.
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('04041b197ac1404da77cb519e6a3bb1372492775d6c8d9feb47dc9d30beea685');
   });
 });
 
