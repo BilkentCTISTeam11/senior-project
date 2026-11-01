@@ -195,3 +195,71 @@ essentialPlacedShare, evalEssentialCoverage, placed counts, trades and the four 
 .974 → .975; e9c0 hard .946 → .949, all .970 → .972); `displaceRetry` e9e duplicate 10 / rejected 20 (was rejected 30), e9c0
 duplicate 9 / kept 1 / rejected 22 (was kept 1 / rejected 31), skipped 0; solve p95 E9 → E10b 182 → 202 ms (e9e, 1.11x) and
 186 → 194 ms (e9c0, 1.04x), max 986 ms (timing noise between runs of a few ms).
+
+## E10b2 review
+
+Reviewer: the same independent sub-agent, 2026-11-01. Scope: the uncommitted E10b2 diff on HEAD `69a04c92`:
+- `solve.ts`, `layout/index.ts`, `noLoss.test.ts`
+- `layout-replay.ts` `tradesOf`, `eval-layout.spec.ts`
+- the new fixture `e9-e10b2-c31.json` and `AI-07-E10b2-validation.md`
+
+I checked it against spec 4.4b and re-review 2 R2-1. Read-only apart from this section.
+
+**Verdict: approve.** I found no blocker. Two small test additions are recommended (E2-3).
+
+Evidence I re-ran:
+- **Tests:** `vitest run src/layout` 227/227; `eval-layout.spec.ts` 33/33.
+- **4.8 byte-identical gate:** 495/495 identical and deterministic, exit 0, dist not stale (sha256 `809ffb36ade83ea2`).
+- **Emulated e9c0 gate:** `e9c0-* --capacity g1 emulated --capacity-a 0.1 --density --reversed-check --gate` exits **0**.
+  - essentials lost: 0
+  - residuals: the 3 b10 wardrobes
+  - essential trades: b16 gardirop, c19|1 yatak-basligi
+  - no `(e)` row: against the captured E8 arm, c31|1 shows no curtain loss, because E8 did not place it either
+
+Findings:
+- **E2-1 Correctness: OK.**
+  - `essentialTradeOk` matches 4.4b's formula: roots are absolute, and `essentialPlaced(c) − essentialPlaced(f) ≥ 2 × lost`, as
+    a net difference.
+  - The net reading matches E9's `gain >= 2 * dropped`. The tests pin it down: net 0 and net +1 rejected, net +2 kept.
+    Spec 4.4b's test bullet "2-for-1 is kept" means net; one word in the spec would help ("net").
+  - Whenever an essential is lost and the rule passes, `essentialPlaced(candidate) > essentialPlaced(first)`. So
+    `keepWithImportance` always takes the essential branch, with its side-on cap and drift veto. A traded essential never
+    reaches the E9 branch.
+  - In `keepReseatFallback`, the equal-count clause is at least as strict as the essential branch on both side-on (≤ 1) and drift
+    (every item, not only essentials). So it cannot accept a trade that branch rejects.
+- **E2-2 Root identity: as specified.** `rootsOf` (`solve.ts:485-506`) is a FLOOR request with no dependency on another
+  *requested* item that is not another request's group member. That is the spec's "standalone FLOOR or group anchor". Its
+  edges:
+  - A FLOOR item with an item dependency (a wardrobe `beside` the bed) counts as a non-root, so the tier could trade it. But
+    `beside`, `under` and `centeredOn` have a measurable point distance, so the unchanged essential drift veto
+    (`pinnedDrift(…, dropped = true, essential)`) blocks dropping it.
+  - When the relations do not parse, every FLOOR item is a root: conservative.
+  - `rootsOf` uses the default `GROUP_OPTIONS`, not the winner's variant. That is harmless: the reseat-off chairs keep their
+    model `beside` dependency, so they are non-roots either way.
+- **Orchestrator position, drift veto over the 2-for-1 tier: agree.** In practice the tier then trades only essentials without a
+  measurable point relation: curtains on a window, wall, ceiling and wall-relative items. That is exactly the c31|1 class.
+  - An essential lamp `onSurface` a desk, or a nightstand `beside` a bed, is never dropped. That is the right conservative default
+    before the judge sees P2.
+  - The implementer measured the alternative and it made no difference on c31|1, so nothing pushes toward relaxing the veto now.
+- **E2-3 Tests (Low): two cases worth adding.**
+  - (a) The veto overriding the tier: an essential `beside` or `onSurface` item given up for net +2 essentials is rejected by
+    `keepWithImportance`. This pins the orchestrator's decision, which today only a doc comment states.
+  - (b) A mixed loss: a root plus a non-root essential given up for a large net gain is rejected. In `tradesOf` both must then
+    stay in `essentialLost`, not `(e)`. The current spec covers only a member TV unit.
+  - The c31 fixture test is good: `solveTwice` plus `reversed`, validator ok, reachable.
+- **E2-4 Replay classification: does not hide real losses (Low note).**
+  - `tradesOf` relabels a lost essential as `category(e)` only when `essentialTradeOk(ref, baseline, candidate)` holds across
+    the arms. It is still listed per cell, and a root loss or a net shortfall leaves every lost essential in `essentialLost`.
+  - `essentialTradeOk` counts items in `excluded` (the density drop) that the baseline placed. It does not exclude them, so
+    that can only make the result more conservative (more losses), never fewer.
+  - The relabel does not apply the drift veto or the side-on cap: it is a cross-arm accounting rule, not the solver decision. Say
+    so in the `tradesOf` doc, and keep `(e)` rows in the report so the judge can see them.
+  - On today's corpora the path fires 0 times (a curtain or wall essential traded in core rooms: 0, per the validation and my
+    run).
+- **E2-5 Determinism, reversed, byte identity: OK.**
+  - The functions are pure and sort-free, with set and count arithmetic only.
+  - Reversed 497/497 on the emulated gate.
+  - Without importance `essentialTradeOk` is never called: `keepWithImportance` returns first, the reseat guard is behind
+    `hasImportance`, and `tradesOf` runs only for `important` inputs. 4.8 holds at 495/495.
+  - Exporting it from the package index is justified by the replay. The API does not call it directly, only through
+    `keepWithImportance` and `keepLayoutSolve`, which is intended (4.4b).

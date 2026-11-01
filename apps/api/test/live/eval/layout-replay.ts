@@ -1,5 +1,5 @@
 import {
-  counts, CURTAIN_CATEGORIES, hasImportance, importanceOf, layoutQuality, solveLayout, type LayoutInput, type LayoutQuality, type LayoutResult,
+  counts, CURTAIN_CATEGORIES, essentialTradeOk, hasImportance, importanceOf, layoutQuality, solveLayout, type LayoutInput, type LayoutQuality, type LayoutResult,
 } from '@keyif/scene-engine';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -351,9 +351,12 @@ export function lostCategories(
 /**
  * AI-07 E10a2 (4.3.4, 4.3.5): the trades of `candidate` against `baseline` on an input with importance (`ref`), and the lost
  * items the placed-drop gate leaves out: non-essential solver `ROOM_FULL` items (`yieldDrops`) and, when the candidate places
- * more essentials, the non-essential items it gave up (`essentialTrades`). A lost essential is never left out: it is listed in
- * `essentialLost` (review finding 1; the replay compares arms, so it cannot assume the solver's own `keepsEssentials`). Items in
- * `excluded` (the E9e drop) are none of these.
+ * more essentials, the non-essential items it gave up (`essentialTrades`). A lost essential is listed in `essentialLost` (review
+ * finding 1; the replay compares arms, so it cannot assume the solver's own keep rule), except (E10b2, spec 4.4b) non-root
+ * essentials given up in a trade the solver's `essentialTradeOk` allows (at least two more essentials each, no essential root
+ * lost): those are `essentialTrades` too, labelled `category(e)`. That relabel is cross-arm accounting only: it applies neither
+ * the drift veto nor the side-on cap (the solver's decision does), and `(e)` rows stay listed by cell in the report (E10b2
+ * review E2-4). Items in `excluded` (the E9e drop) are none of these.
  */
 export function tradesOf(
   ref: LayoutInput, baseline: LayoutResult, candidate: LayoutResult, excluded: ReadonlySet<string> = new Set(),
@@ -372,11 +375,17 @@ export function tradesOf(
   const yields = lost.filter((id) => roomFull.has(id) && optional(id));
   const cb = counts(ref, baseline), cc = counts(ref, candidate);
   const essentialTrades = cc[0]! > cb[0]! ? lost.filter((id) => !roomFull.has(id) && optional(id)) : [];
+  const lostEssentials = lost.filter((id) => !optional(id));
+  // E10b2: essentials given up in a trade the solver's own rule allows (vs the baseline arm's result).
+  const traded = lostEssentials.length && essentialTradeOk(ref, baseline, candidate) ? lostEssentials : [];
   return {
     trades: [...lost.map((id) => `-${label(id)}`), ...gained.map((id) => `+${label(id)}`)].sort(),
     yieldDrops: yields.map((id) => category.get(id) ?? '?').sort(),
-    essentialTrades: essentialTrades.map((id) => category.get(id) ?? '?').sort(),
-    essentialLost: lost.filter((id) => !optional(id)).map((id) => category.get(id) ?? '?').sort(),
+    essentialTrades: [
+      ...essentialTrades.map((id) => category.get(id) ?? '?'),
+      ...traded.map((id) => `${category.get(id) ?? '?'}(e)`),
+    ].sort(),
+    essentialLost: lostEssentials.filter((id) => !traded.includes(id)).map((id) => category.get(id) ?? '?').sort(),
     counts: { baseline: cb, candidate: cc },
   };
 }

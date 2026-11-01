@@ -10,6 +10,7 @@ import { better, counts } from './importance';
 import { GROUP_OPTIONS } from './effective';
 import {
   deferredFor,
+  essentialTradeOk,
   keepNoLossRetry,
   keepReseatFallback,
   keepWithImportance,
@@ -453,6 +454,64 @@ describe('AI-07 E10b essential-aware retries (spec 4.4)', () => {
       expect(keepWithImportance(input, first, many)).toBe(false);
       expect(keepReseatFallback(input, first, many)).toBe(false);
     });
+
+    it('E10b2: an essential root is never traded, whatever the essential gain', () => {
+      // Box a is an essential root (a standalone FLOOR item); the candidate gives it up for four essential mirrors.
+      const input = inputOf({ a: { priority: 5, essential: true }, m1: { priority: 3, essential: true }, m2: { priority: 3, essential: true }, m3: { priority: 3, essential: true }, m4: { priority: 3, essential: true } });
+      expect(keepWithImportance(input, resultOf('a'), resultOf('m1', 'm2', 'm3', 'm4'))).toBe(false);
+      expect(keepReseatFallback(input, resultOf('a'), resultOf('m1', 'm2', 'm3', 'm4'))).toBe(false);
+    });
+
+    it('E10b2: a non-root essential is traded only for at least two more essentials each (net), never 1-for-1', () => {
+      // m1 is an essential WALL item (no root); boxes b, c, d essential.
+      const e = { priority: 4, essential: true };
+      const input = inputOf({ a: { priority: 5, essential: true }, b: e, c: e, d: e, m1: e });
+      const first = resultOf('a', 'm1');
+      // 1-for-1 (net 0) and 2-for-1 gross (net +1): rejected.
+      expect(keepWithImportance(input, first, resultOf('a', 'b'))).toBe(false);
+      expect(keepWithImportance(input, first, resultOf('a', 'b', 'c'))).toBe(false);
+      // 3 for 1 (net +2 = two more essentials for the one given up, c31|1): kept, by the reseat keep too.
+      expect(keepWithImportance(input, first, resultOf('a', 'b', 'c', 'd'))).toBe(true);
+      expect(keepReseatFallback(input, first, resultOf('a', 'b', 'c', 'd'))).toBe(true);
+      // Without m1 essential the same trades are judged by the E10b rule (an essential gain, nothing essential lost): kept.
+      const optional = inputOf({ a: { priority: 5, essential: true }, b: e, c: e, d: e });
+      expect(keepWithImportance(optional, first, resultOf('a', 'b'))).toBe(true);
+    });
+
+    it('E10b2: the drift veto overrides the tier: an essential `beside` item is not given up even for net +2 essentials', () => {
+      // c (essential, `beside` b, so no root) is given up for d, m1 and m2 (net +2): the tier allows it, the veto does not.
+      const e = { priority: 4, essential: true };
+      const input = besideOf({ a: e, b: e, c: e, d: e, m1: e, m2: e });
+      const first = resultOf('a', 'b', 'c');
+      const candidate = resultOf('a', 'b', 'd', 'm1', 'm2');
+      expect(essentialTradeOk(input, first, candidate)).toBe(true);
+      expect(pinnedDrift(input, candidate, first, true, () => true)).toBe(true);
+      expect(keepWithImportance(input, first, candidate)).toBe(false);
+      expect(keepReseatFallback(input, first, candidate)).toBe(false);
+    });
+
+    it('E10b2: a root and a non-root essential given up together are rejected, whatever the gain', () => {
+      const e = { priority: 4, essential: true };
+      const input = inputOf({ a: e, b: e, c: e, d: e, m1: e, m2: e, m3: e, m4: e, m5: e });
+      // a (root) and m1 (no root) for b, c, d, m2-m5: net +5, but a root is lost.
+      const candidate = resultOf('b', 'c', 'd', 'm2', 'm3', 'm4', 'm5');
+      expect(essentialTradeOk(input, resultOf('a', 'm1'), candidate)).toBe(false);
+      expect(keepWithImportance(input, resultOf('a', 'm1'), candidate)).toBe(false);
+    });
+  });
+
+  it('E10b2 c31|1 (e9c0, emulated importance): the desk, bookcase and lamp are placed again for the named curtain', { timeout: 30_000 }, () => {
+    // The c31|1 judge case under named -> essential (every requested category essential): the relaxed retry places desk,
+    // bookcase and lamp without the curtain (three essentials for one non-root essential), as E8 and E9 do; E10b rejected it.
+    const input = load('e10b2-c31');
+    const result = solveTwice(input);
+    expect(result.placed).toHaveLength(6);
+    for (const slug of ['calisma-masasi', 'kitaplik', 'masa-lambasi', 'gardirop']) expect(placedOf(input, result, slug)).toHaveLength(1);
+    expect(placedOf(input, result, 'perde')).toHaveLength(0);
+    expect(result.search.noLossRetry?.kept).toBe('relaxed');
+    expect(result.validation.ok).toBe(true);
+    expect(result.unreachableOpeningIds).toEqual([]);
+    expect(byId(solveLayout(reversed(input)))).toBe(byId(result));
   });
 
   it('decision 3 / Q2 (b10|home-office|2, e9c0): non-essential `beside` nightstands may drift to place an essential wardrobe; essential ones veto', () => {

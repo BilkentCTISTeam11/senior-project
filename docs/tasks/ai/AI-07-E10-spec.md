@@ -313,7 +313,7 @@ the API's `keepLayoutSolve` through `keepWithImportance`):
 **Tests** (`noLoss.test.ts`, `solveTwice` + `reversed`):
 - a c31|1 fixture (an anonymised corpus input under emulated importance) places 6;
 - an essential root is never traded, whatever the gain;
-- a 1-for-1 trade between essentials is rejected; 2-for-1 is kept;
+- a 1-for-1 trade between essentials is rejected; 2-for-1 (net) is kept;
 - without importance every existing test is unchanged.
 
 **Gate ($0):**

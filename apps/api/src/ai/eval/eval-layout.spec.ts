@@ -561,6 +561,21 @@ describe('AI-07 E10a2 replay tooling (frozen brief index, importance, reversed c
     const netGain = tradesOf(allEssential, onlyTv, twoSofas);
     expect(netGain.counts.candidate[0]).toBe(netGain.counts.baseline[0]! + 1);
     expect(netGain).toMatchObject({ essentialTrades: [], yieldDrops: [], essentialLost: ['tv-unitesi'] });
+    // E10b2: the TV unit is a member of the sofa's group (no root); net +2 essentials for it is a trade the solver allows, so it
+    // is listed as an essential trade `(e)`, not a loss (net +1 above stays a loss).
+    const threeSofas = { ...twoSofas, placed: [...twoSofas.placed, { ...sofaItem, id: 'extra-sofa-2' }] };
+    const threeInput = { ...allEssential, requests: [...allEssential.requests, { ...allEssential.requests.at(-1)!, itemId: 'extra-sofa-2' }] };
+    expect(tradesOf(threeInput, onlyTv, threeSofas)).toMatchObject({ essentialTrades: ['tv-unitesi(e)'], essentialLost: [] });
+    // E10b2 review E2-3b: the sofa (a root) and the TV unit (a member) given up together, for six more essentials: the root loss
+    // fails the trade rule, so both stay essential losses, neither is an `(e)` trade.
+    const sofaReq = captured.requests.find((r) => r.itemId === idOf('kanepe'))!;
+    const extras = ['x1', 'x2', 'x3', 'x4', 'x5', 'x6'];
+    const manyInput = { ...captured, requests: [...captured.requests, ...extras.map((id) => ({ ...sofaReq, itemId: id }))] };
+    const manySofas = {
+      ...base,
+      placed: [...base.placed.filter((i) => i.id !== idOf('kanepe') && i.id !== idOf('tv-unitesi')), ...extras.map((id) => ({ ...sofaItem, id }))],
+    };
+    expect(tradesOf(manyInput, base, manySofas)).toMatchObject({ essentialTrades: [], essentialLost: ['kanepe', 'tv-unitesi'] });
     const essentialYield = tradesOf(captured, base, without(base, idOf('tv-unitesi'), 'ROOM_FULL'));
     expect(essentialYield).toMatchObject({ yieldDrops: [], essentialTrades: [], essentialLost: ['tv-unitesi'] });
 

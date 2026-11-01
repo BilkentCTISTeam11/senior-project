@@ -504,12 +504,13 @@ export function deferredFor(
  * Keep rule of the reseat fallback: `keepNoLossRetry`, or, at an equal item count, a fallback that places every root `first`
  * places plus at least one more (the wardrobe the seated group crowded out, traded for a member such as a chair), with no
  * pinned drift and at most one more item side-on to its named wall. A root is never traded. AI-07 E10b (spec 4.4.2): with
- * importance the first clause is `keepWithImportance`, and the equal-count clause applies only when no essential is lost.
+ * importance the first clause is `keepWithImportance`, and the equal-count clause applies only when the essential trade rule
+ * holds (`essentialTradeOk`, E10b2).
  * Exported for tests only.
  */
 export function keepReseatFallback(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
   if (keepWithImportance(input, first, candidate)) return true;
-  if (hasImportance(input) && !keepsEssentials(input, first, candidate)) return false;
+  if (hasImportance(input) && !essentialTradeOk(input, first, candidate)) return false;
   if (candidate.placed.length < first.placed.length || !keepsRoots(input, candidate, first)) return false;
   const roots = rootsOf(input);
   const count = (r: LayoutResult) => r.placed.filter((i) => roots.has(i.id)).length;
@@ -562,11 +563,14 @@ export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candida
 }
 
 /**
- * AI-07 E10 keep rule with importance (spec 3.2, review finding 2): `candidate` replaces `first` only when it places every essential
- * `first` places (`keepsEssentials`) and then
- * - places more essentials: no essential model point-relation item drifts more than `pinnedDriftM` (a non-essential one may be
- *   dropped or drift, owner decision 3 and Q2), and at most one more item stands side-on to its named wall than `candidate` adds
- *   (`added`: items it places that `first` does not, Q3); roots may be traded for the essential;
+ * AI-07 E10 keep rule with importance (spec 3.2, review finding 2; E10b2, spec 4.4b): `candidate` replaces `first` only when its
+ * essential trade is allowed (`essentialTradeOk`: an essential root is never given up, another essential only for at least two
+ * more essentials each) and then
+ * - places more essentials: no essential model point-relation item drifts more than `pinnedDriftM` (a
+ *   non-essential one may be dropped or drift, owner decision 3 and Q2; the veto is unchanged by E10b2, so an essential given
+ *   up whose point relation has a measurable distance still vetoes), and at most one more item stands side-on to its named wall
+ *   than `candidate` adds (`added`: items it places that `first` does not, Q3); non-essential roots may be traded for the
+ *   essential;
  * - otherwise: exactly `keepNoLossRetry` (2-for-1, roots kept, every point-relation item vetoes), so non-essential items are
  *   traded only by the E9 rule.
  * Without importance it is `keepNoLossRetry`. Pure. The keep rule of every E10b retry (spec 4.4) and of the API's repair and
@@ -574,7 +578,7 @@ export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candida
  */
 export function keepWithImportance(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
   if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate);
-  if (!keepsEssentials(input, first, candidate)) return false;
+  if (!essentialTradeOk(input, first, candidate)) return false;
   const importance = importanceOf(input);
   const essential = (id: string) => importance.get(id)?.essential === true;
   const essentialPlaced = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
@@ -587,11 +591,27 @@ export function keepWithImportance(input: LayoutInput, first: LayoutResult, cand
   );
 }
 
-/** AI-07 E10 (spec 3.2): whether `candidate` places every essential request `first` places (any anchor). Needs importance. */
-function keepsEssentials(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
+/** AI-07 E10b2 (spec 4.4b): essentials one non-root essential may be traded for, at least (E9's 2-for-1, one tier up). */
+const ESSENTIALS_PER_TRADED_ESSENTIAL = 2;
+
+/**
+ * AI-07 E10b2 (spec 4.4b, re-review 2 R2-1): whether `candidate` may give up the essentials `first` places and it does not. An
+ * essential root (`rootsOf`: a standalone FLOOR item or a group anchor) is never given up; any other essential (a WALL, CEILING
+ * or SURFACE item, or a FLOOR group member or dependent) only when `candidate` places at least
+ * `ESSENTIALS_PER_TRADED_ESSENTIAL` more essentials for each one it gives up (c31|1 with a named curtain: desk, bookcase and lamp
+ * for the curtain). With nothing given up it holds. Needs importance. Exported (package index) so the replay counts the same
+ * trades as `essentialTrades` instead of losses.
+ */
+export function essentialTradeOk(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
   const importance = importanceOf(input);
+  const essential = (id: string) => importance.get(id)?.essential === true;
   const ids = new Set(candidate.placed.map((i) => i.id));
-  return first.placed.every((i) => importance.get(i.id)?.essential !== true || ids.has(i.id));
+  const lost = first.placed.filter((i) => essential(i.id) && !ids.has(i.id));
+  if (!lost.length) return true;
+  const roots = rootsOf(input);
+  if (lost.some((i) => roots.has(i.id))) return false;
+  const essentialPlaced = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
+  return essentialPlaced(candidate) - essentialPlaced(first) >= ESSENTIALS_PER_TRADED_ESSENTIAL * lost.length;
 }
 
 /**
