@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService, FeatureNotInPlanException, QuotaExceededException } from './entitlements.service';
 
@@ -286,6 +286,10 @@ describe('AI proposal allowance', () => {
 });
 
 describe('AI room draft entitlement (AI-05)', () => {
+  // The fixture's allowance period starts 2026-10-01; pin the clock inside it so the period has not reset.
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-29T12:00:00Z')); });
+  afterEach(() => vi.useRealTimers());
+
   it('needs only an AI-enabled plan: no allowance check and no allowance write', async () => {
     const f = fixture({ remaining: 0 });
     await expect(f.service.assertUser('u1', 'ai.propose')).rejects.toBeInstanceOf(QuotaExceededException);
