@@ -1,0 +1,455 @@
+#!/usr/bin/env bash
+# CV2-05f3 wave-1 gate G-R1: the R2 upload (spec CV2-05f3-bulk-importer.md 4.8 and section 8 step 5; runbook CV2-05h-ops-runbook.md 1.6, 4, 9.4;
+# plan gr1-upload.md rev 2). The FIRST LIVE WRITE of wave 1: objects into the public bucket renoda-demo. Never a database write, never a delete.
+# One mode per invocation, in this order (each refuses to run out of order; the state markers are promoted only after an OK verdict):
+#   preflight     read-only: facts, binding to G-P, pre-upload `report --kind bulk` (DB read-only, R2 HEAD only: every plan key must be missing),
+#                 the R2 inventory BEFORE (runbook 1.6 listing)
+#   probe         writes the single fixed key `_probe/if-none-match` twice (runbook 4.1); `enforced` must be true
+#   upload K[-L]  `upload --kind bulk --chunk K` for each chunk K..L in order, one phase line per chunk; touch ~/cv2-05f3-gr1.stop to stop between chunks
+#   check         read-only `report --kind bulk`: objects equal = the uploaded chunks' objects, missing = the rest, different 0; public HEAD of ~4 canary URLs
+#   verify        after all 10 chunks: `report --kind bulk --sample 25` and the R2 inventory AFTER against BEFORE and the out/upload-KKK.json keys
+# Start from the OWNER'S PANE with setsid (not the old server tmux: it lacks the renoda-team group that reads infra/.env.production):
+#   setsid nohup nice -n 10 bash ~/cv2-05f3-s2-tools/gr1-upload.sh <mode> > ~/cv2-05f3-gr1-<mode>-$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
+# Verdict: the last line is `G-R1 <MODE>: OK ...` (exit 0) or `G-R1 <MODE>: FAIL ...` (exit 1). Only that line counts.
+# Abort, in this order (gr1-upload.md section 5): 1 `touch ~/cv2-05f3-gr1.stop`; 2 `docker ps --filter name=^keyif-prod-importer-run- -q` (and
+# `^keyif-prod-backup-run-`) -> `docker stop <id>`, and `docker rm <id>` if it is still in `docker ps -a`; 3 `kill -TERM -- -<PGID>` with the PGID printed at
+# start (setsid: its own session); 4 `docker ps -a` shows no one-off. Never compose stop/down/kill/rm, never a pattern rm.
+# Resume: the same `upload K` again (equal objects are skipped). A leftover `out/.upload-KKK.json.<pid>.tmp` is removed by the owner (that exact file) first.
+# Secrets: no key is ever printed; every wrapper output, listing and chunk record is checked against the secret values of infra/.env.production and
+# infra/.env.backup (read through a pipe, never stored); a hit truncates the file and leaves REDACTED-<tag>.
+set -uo pipefail
+unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_PROJECT_NAME
+export GIT_OPTIONAL_LOCKS=0
+umask 002
+
+readonly TARGET=8323225227c2
+readonly APP=/srv/renoda/app
+readonly OPERATOR=ulas
+readonly OHOME=/home/ulas
+readonly LOCK=$OHOME/.cv2-05f3-gr1.lock
+readonly OTHER_LOCKS="$OHOME/.cv2-05f3-s2.lock $OHOME/.cv2-05f3-gp.lock"
+readonly STATE=$OHOME/cv2-05f3-gr1-state
+readonly STOPFILE=$OHOME/cv2-05f3-gr1.stop
+readonly SCRATCH=$OHOME/catalog-scratch/cv2-05f3
+readonly WRAPPER=$APP/infra/catalog-import.sh
+readonly ENVFILE=$APP/infra/.env.production
+readonly BACKUPENV=$APP/infra/.env.backup
+readonly PGC=keyif-prod-postgres-1
+readonly PUBLIC=https://assets.renoda.app
+readonly MIN_MEMAVAIL=$((6 * 1073741824))
+readonly PROBE_MAX_AGE=86400
+# G-P (gp-plan.md section 10, run 2, evidence ~/cv2-05f3-gp-20261101T132609Z/).
+readonly GP_EV=$OHOME/cv2-05f3-gp-20261101T132609Z
+readonly U=d2907f16b7113c6f594c3d34d7bca7cba7df06bac84ca4a3dc371a3954f819e6
+readonly ACK=d2907f16b711
+readonly OBJECTS=25676
+readonly BYTES=13681087529
+readonly PLANNED=4306
+readonly S2_INDEX=9d32d5555b898bcc9a555fc8d121db0c5980189822385633f4e18858304d03f6
+readonly S2_STAGE=08daa9a7ccc3094e095b39a81ae21c2669c2f3ae3ce4a5baef505c152821004b
+# The G-P chunk table: index:products:objects:bytes.
+readonly CHUNKS="0:95:565:230842259 1:500:2990:1618589224 2:500:2979:1565551052 3:500:2974:1620602955 4:500:2978:1566395239
+5:500:2985:1556764765 6:500:2984:1667921210 7:500:2985:1551081783 8:500:2976:1585466442 9:211:1260:717872600"
+readonly NCHUNKS=10
+readonly TARGET_LINE='{"target":{"database":"keyif","schema":"public","port":5432,"bucket":"renoda-demo"}}'
+readonly FP='SELECT count(*) || chr(58) || coalesce(max(finished_at)::text, chr(32)) FROM _prisma_migrations'
+# HARD: the importer's own tables and the migration history (must not move; upload opens no database). INFO: vendor-writable tables, printed only.
+readonly HARD="SELECT 'batches=' || (SELECT count(*) FROM catalog_import_batches) || ' families=' || (SELECT count(*) FROM product_families)
+ || ' placement_rules=' || (SELECT count(*) FROM category_placement_rules) || ' source_products=' || (SELECT count(*) FROM catalog_source_products)
+ || ' source_models=' || (SELECT count(*) FROM catalog_source_models)"
+readonly INFO="SELECT 'products=' || (SELECT count(*) FROM products) || ' assets=' || (SELECT count(*) FROM assets_3d) || ' images=' || (SELECT count(*) FROM product_images)"
+# Resumable upload errors (rerun the same chunk after showing the owner) versus hard STOPs (gr1-upload.md section 6).
+readonly RESUMABLE='object_put_failed|object_head_failed'
+readonly HARDSTOP='object_exists_different|upload_source_mismatch|upload_plan_mismatch|stage_bundle_mismatch|conditional_put_unsupported|object_verify_failed'
+
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+sha() { sha256sum -- "$1" | cut -d' ' -f1; }
+c() { docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production "$@"; }
+q() { docker exec -i -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=15s -c lock_timeout=2s' "$PGC" \
+  psql -U keyif -d keyif -v ON_ERROR_STOP=1 -qAt -c "$1"; }
+num() { [[ "$2" =~ ^[0-9]+$ ]] || { echo "STOP: $1 is '$2', not a number"; return 1; }; }
+memavail() { awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo; }
+heads() {
+  local h s
+  h=$(git rev-parse --short=12 HEAD 2>/dev/null) || h=ERR
+  s=$(git status --porcelain --untracked-files=no 2>/dev/null) || s=ERR
+  echo "head=$h dirty=$(if [[ "$s" == ERR ]]; then echo ERR; else printf '%s' "$s" | grep -c . ; fi)"
+}
+prod() { docker ps --filter 'name=^keyif-prod-' --format '{{.Names}} {{.ID}} {{.Image}} {{.CreatedAt}}' | awk '$1 !~ /-run-/' | LC_ALL=C sort; }
+oneoffs() { { docker ps -aq --filter 'name=^keyif-prod-importer-run-' && docker ps -aq --filter 'name=^keyif-prod-backup-run-'; } 2>/dev/null || echo ERR; }
+hardstate() { { q "$FP" && q "$HARD"; } 2>/dev/null || echo ERR; }
+infostate() { q "$INFO" 2>/dev/null || echo ERR; }
+# fullfp: the whole scratch tree; uploadfp (upload mode only): without out/ itself and the upload records, the only things upload writes.
+fullfp() { find "$SCRATCH" -printf '%P %y %s %T@ %m\n' 2>&1 | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
+uploadfp() { find "$SCRATCH" -printf '%P %y %s %T@ %m\n' 2>&1 | grep -vE '^out d |^out/upload-[0-9]{3}\.json |^out/\.upload-' | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
+scratchfp() { if [[ "$MODE" == upload ]]; then uploadfp; else fullfp; fi; }
+# secretvals: the secret values of the env files, one per line, for grep -F through a pipe only (never stored, never printed). Inline ` #...` comments and
+# one pair of surrounding quotes are stripped; the password part of every URL value is added; values shorter than 8 characters are ignored.
+secretvals() {
+  local f
+  for f in "$ENVFILE" "$BACKUPENV"; do
+    [[ -e "$f" ]] || continue
+    [[ -r "$f" ]] || { echo "__UNREADABLE__"; continue; }
+    sed -n -E 's/^(S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY|POSTGRES_PASSWORD|CLOUDFLARE_TUNNEL_TOKEN|BACKUP_S3_ACCESS_KEY_ID|BACKUP_S3_SECRET_ACCESS_KEY|JWT_[A-Z0-9_]*|DATABASE_URL)=//p' "$f"
+  done | sed -E "s/[[:space:]]+#.*\$//; s/^[[:space:]]+//; s/[[:space:]]+\$//; s/^\"(.*)\"\$/\\1/; s/^'(.*)'\$/\\1/" \
+    | awk '{ print } /^[a-z]+:\/\/[^:\/@]+:[^@]+@/ { s = $0; sub(/^[a-z]+:\/\/[^:\/@]+:/, "", s); sub(/@.*/, "", s); print s }' | awk 'length($0) >= 8'
+}
+# nokeys TAG FILE...: no secret value and no credential-like text in the files. A hit truncates every offending file, leaves $EV/REDACTED-TAG and STOPs.
+nokeys() {
+  local tag=$1 f hit=0; shift
+  [[ "$(secretvals | grep -c '^__UNREADABLE__$')" == 0 ]] || { echo "STOP: an env file exists but is unreadable; outputs cannot be checked"; return 1; }
+  [[ "$(secretvals | grep -vc '^__UNREADABLE__$')" -ge 3 ]] || { echo "STOP: cannot read the secret values to check outputs against"; return 1; }
+  for f in "$@"; do
+    [[ -e "$f" ]] || continue
+    if grep -qF -f <(secretvals) -- "$f" || grep -qiE 'secret_access_key|aws_secret|postgres(ql)?://[^ ]*:[^ ]*@|password=' -- "$f"; then
+      : >| "$f"; echo "$(basename "$f")" >> "$EV/REDACTED-$tag"; hit=1
+    fi
+  done
+  [[ $hit == 0 ]] || { echo "STOP: key material in $tag output; the files were truncated, see $EV/REDACTED-$tag (nothing printed)"; return 1; }
+}
+chunkrow() { local r; for r in $CHUNKS; do [[ "${r%%:*}" == "$1" ]] && { echo "$r"; return 0; }; done; return 1; }
+# marker NAME: a state marker written by an earlier OK run of this script with the same upload sha and script sha; prints its evidence dir.
+marker() {
+  local f="$STATE/$1"
+  [[ -f "$f" && ! -L "$f" ]] || { echo "STOP: no $1 in $STATE (run the earlier mode first)" >&2; return 1; }
+  grep -qx "U=$U" "$f" && grep -qx "script=$SCRIPT_SHA" "$f" || { echo "STOP: $1 was written for another upload sha or script sha (rerun the earlier modes)" >&2; return 1; }
+  sed -n 's/^ev=//p' "$f"
+}
+# mark NAME [EXTRA...]: a marker in $EV, promoted into $STATE only after an OK verdict.
+mark() { local n=$1; shift; { echo "U=$U"; echo "script=$SCRIPT_SHA"; echo "ev=$EV"; echo "epoch=$(date +%s)"; printf '%s\n' "$@"; } > "$EV/marker-$n"; }
+
+FINISHED=0; CL=0
+finish() {
+  [[ $FINISHED == 1 ]] && return; FINISHED=1
+  local ref hard
+  [[ "$(heads)" == "head=$TARGET dirty=0" ]] && echo "checkout_end=$TARGET clean" || { echo "finish: checkout is $(heads), not head=$TARGET dirty=0"; CL=1; }
+  [[ "$(prod)" == "$(cat "$EV/prod0.txt")" ]] && echo "keyif-prod containers unchanged" || { echo "finish: keyif-prod containers changed"; prod; CL=1; }
+  [[ -z "$(oneoffs)" ]] && echo "no importer/backup one-off left" || { echo "finish: one-off container left: $(oneoffs | tr '\n' ' ')"; CL=1; }
+  if [[ -s "$EV/db1-hard.txt" ]]; then ref="$EV/db1-hard.txt"; else ref="$EV/db0-hard.txt"; fi
+  hard=$(hardstate)
+  [[ "$hard" == "$(cat "$ref")" && "$hard" != *ERR* ]] && echo "live hard set unchanged: $(echo "$hard" | tr '\n' ' ')" \
+    || { echo "finish: live hard set differs from $(basename "$ref") or unreadable: $(echo "$hard" | tr '\n' ' ')"; CL=1; }
+  echo "info: start $(cat "$EV/db0-info.txt") / end $(infostate) (vendor-writable, information only)"
+  [[ "$(scratchfp)" == "$(cat "$EV/scratch0.txt")" ]] && echo "scratch unchanged ($MODE fingerprint)" || { echo "finish: $SCRATCH changed ($MODE fingerprint)"; CL=1; }
+  ls -la "$SCRATCH/out" | cat
+}
+# promote: after an OK verdict only, every $EV/marker-NAME (and the BEFORE inventory) goes into $STATE by copy + rename (atomic per file).
+promote() {
+  local f n
+  [[ -d "$STATE" ]] || mkdir -m 700 "$STATE" || return 1
+  for f in "$EV"/marker-* "$EV/r2-before.txt"; do
+    [[ -f "$f" ]] || continue
+    n=$(basename "$f"); n=${n#marker-}
+    cp -- "$f" "$STATE/.$n.$$.tmp" && mv -f -- "$STATE/.$n.$$.tmp" "$STATE/$n" || return 1
+    echo "promoted $STATE/$n"
+  done
+}
+
+main() {
+  MODE="${1:-}"; local range="${2:-}"
+  case "$MODE" in
+    preflight|probe|check|verify) [[ $# -eq 1 ]] || { echo "G-R1: FAIL ($MODE takes no argument)"; return 1; } ;;
+    upload) [[ $# -eq 2 && "$range" =~ ^[0-9](-[0-9])?$ ]] || { echo "G-R1: FAIL (upload needs K or K-L, 0..9)"; return 1; } ;;
+    *) echo "G-R1: FAIL (mode must be preflight, probe, upload K[-L], check or verify)"; return 1 ;;
+  esac
+  readonly MODE
+  LABEL="G-R1 ${MODE^^}"; readonly LABEL
+  [[ "$(id -un)" == "$OPERATOR" && "$(id -u)" != 0 && "$HOME" == "$OHOME" ]] || { echo "$LABEL: FAIL (not $OPERATOR with HOME=$OHOME, or root)"; return 1; }
+  exec 9>> "$LOCK" || { echo "$LABEL: FAIL (cannot open $LOCK)"; return 1; }
+  flock -n 9 || { echo "$LABEL: FAIL (another gr1-upload.sh holds $LOCK)"; return 1; }
+  local fd=7 l
+  for l in $OTHER_LOCKS; do
+    eval "exec $fd>> \"\$l\"" || { echo "$LABEL: FAIL (cannot open $l)"; return 1; }
+    flock -n "$fd" || { echo "$LABEL: FAIL ($l is held by another run)"; return 1; }
+    fd=$((fd - 1))
+  done
+  set -o noclobber
+  cd "$APP" || { echo "$LABEL: FAIL (no deployment checkout)"; return 1; }
+  UTC=$(stamp); EV="$OHOME/cv2-05f3-gr1-$MODE-$UTC"
+  mkdir -m 700 "$EV" || { echo "$LABEL: FAIL (evidence dir exists)"; return 1; }
+  echo "evidence $EV"
+  echo "pid=$$ pgid=$(ps -o pgid= -p $$ | tr -d ' ') sid=$(ps -o sid= -p $$ | tr -d ' ')" | tee "$EV/pid.txt"
+  SCRIPT_SHA=$(sha "${BASH_SOURCE[0]}"); readonly SCRIPT_SHA
+  echo "script sha256 $SCRIPT_SHA" | tee "$EV/script.sha256"
+  IMGID=$(docker image inspect --format '{{.Id}}' "renoda/api:$TARGET" 2>/dev/null) || IMGID=ERR
+  heads > "$EV/head0.txt"; prod > "$EV/prod0.txt" 2>&1; hardstate > "$EV/db0-hard.txt"; infostate > "$EV/db0-info.txt"; scratchfp > "$EV/scratch0.txt"
+  cat "$EV/head0.txt" "$EV/db0-hard.txt" "$EV/db0-info.txt"
+  trap 'trap - EXIT; finish 2>&1 | tee -a "$EV/finish.txt"; echo "$LABEL: FAIL (interrupted). Read $EV/gr1.txt; nothing is promoted; a chunk is resumed by running it again."; exit 130' INT TERM HUP
+  trap 'finish 2>&1 | tee -a "$EV/finish.txt"' EXIT
+
+  (
+    set -e
+    PH=""; PT=$SECONDS
+    phase() {
+      [[ -z "$PH" ]] || echo "$PH $((SECONDS - PT))" >> "$EV/phases.txt"
+      PH=$1; PT=$SECONDS
+      [[ "$1" == end ]] || echo "== [$(stamp)] phase $1"
+    }
+    # wrap TAG ARGS...: one wrapper call; stdout exactly 2 lines (target, result), the image id line, no key material. Exit code in $EV/TAG.rc.
+    wrap() {
+      local tag=$1 rc=0; shift
+      local m; m=$(memavail); num MemAvailable "$m"; [[ "$m" -ge "$MIN_MEMAVAIL" ]] || { echo "STOP: MemAvailable $m below 6 GiB"; return 1; }
+      [[ -s "$EV/db1-hard.txt" ]] || { hardstate > "$EV/db1-hard.txt"; [[ "$(cat "$EV/db1-hard.txt")" != *ERR* ]] || { echo "STOP: hard set unreadable"; return 1; }; }
+      local t0=$SECONDS
+      "$WRAPPER" "$@" > "$EV/$tag.out" 2> "$EV/$tag.err" || rc=$?
+      echo "$rc" > "$EV/$tag.rc"
+      nokeys "$tag" "$EV/$tag.out" "$EV/$tag.err"
+      echo "$tag exit=$rc seconds=$((SECONDS - t0))"; cat "$EV/$tag.err"; head -c 3000 "$EV/$tag.out"; echo
+      grep -qF "catalog-import: mode=$1 image=renoda/api:$TARGET id=$IMGID revision=$TARGET" "$EV/$tag.err" \
+        || { echo "STOP: $tag did not run on renoda/api:$TARGET $IMGID"; return 1; }
+      if [[ "$(wc -l < "$EV/$tag.out")" == 2 ]]; then
+        sed -n 1p "$EV/$tag.out" > "$EV/$tag-target.json"; sed -n 2p "$EV/$tag.out" > "$EV/$tag.json"
+        [[ "$(cat "$EV/$tag-target.json")" == "$TARGET_LINE" ]] || { echo "STOP: $tag unexpected target line"; return 1; }
+      elif [[ $rc != 0 ]]; then
+        local code; code=$(grep -oE '[a-z][a-z0-9_]{3,79}' "$EV/$tag.err" | grep -E "^($RESUMABLE|$HARDSTOP)$" | tail -n 1 || true)
+        if [[ -n "$code" && "$code" =~ ^($RESUMABLE)$ ]]; then echo "STOP: $tag exit $rc $code: RESUMABLE (show the owner, then rerun the same chunk)"
+        elif [[ -n "$code" ]]; then echo "STOP: $tag exit $rc $code: HARD STOP (do not rerun; owner decides)"
+        else echo "STOP: $tag exit $rc, no result line (see the error line)"; fi
+        return 1
+      else
+        echo "STOP: $tag printed $(wc -l < "$EV/$tag.out") stdout lines, expected 2"; return 1
+      fi
+    }
+    # r2list NAME: the runbook 1.6 inventory of the WHOLE bucket (backup image + Debian awscli; aws runs with every env variable unset except the AWS_*
+    # pair, PATH and HOME; values never reach a command line), then a summary. Fails on an empty listing, no products/ objects (the seed's are there) or unparsable lines.
+    r2list() {
+      local rc=0
+      # shellcheck disable=SC2016  # expanded inside the container, not here
+      c run --rm --no-deps -T --entrypoint sh backup -c '
+        apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq --no-install-recommends ca-certificates awscli >/dev/null 2>&1 || { echo "awscli install failed" >&2; exit 1; }
+        export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION="${S3_REGION:-auto}"
+        ep="$S3_ENDPOINT"; bk="$S3_BUCKET"
+        for v in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do
+          case "$v" in AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION|PATH|HOME) ;; *) unset "$v" 2>/dev/null ;; esac
+        done
+        exec /usr/bin/aws --endpoint-url "$ep" s3 ls "s3://$bk/" --recursive
+      ' > "$EV/$1.txt" 2> "$EV/$1.err" || rc=$?
+      nokeys "$1" "$EV/$1.txt" "$EV/$1.err"
+      [[ $rc == 0 ]] || { echo "STOP: R2 listing exit $rc"; cat "$EV/$1.err"; return 1; }
+      python3 -I -B - "$EV/$1.txt" <<'PY' || { echo "STOP: R2 listing implausible (empty, no products/ objects, or unparsable lines)"; return 1; }
+import sys
+n = b = pn = pb = lines = 0
+for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
+    lines += 1
+    parts = line.rstrip('\n').split(None, 3)
+    if len(parts) != 4 or not parts[2].isdigit(): continue
+    n += 1; b += int(parts[2])
+    if parts[3].startswith('products/'): pn += 1; pb += int(parts[2])
+print('inventory objects=%d bytes=%d products_objects=%d products_bytes=%d lines=%d' % (n, b, pn, pb, lines))
+sys.exit(0 if n > 0 and pn > 0 and lines == n else 1)
+PY
+    }
+    # report TAG SAMPLE EQUAL: `report --kind bulk`; before the apply it is ok:false (exit 2, products missing): the object counts are what is asserted.
+    report() {
+      wrap "$1" report --kind bulk --scratch "$SCRATCH" --sample "$2"
+      local rc; rc=$(cat "$EV/$1.rc")
+      [[ $rc == 0 || $rc == 2 ]] || { echo "STOP: report exit $rc"; return 1; }
+      python3 -I -B - "$EV/$1.json" "$3" "$OBJECTS" "$PLANNED" "$2" <<'PY' || { echo "STOP: report object counts"; return 1; }
+import json, sys
+r = json.load(open(sys.argv[1])); equal, total, planned, sample = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+o = r.get('objects') or {}; p = r.get('products') or {}; s = r.get('publicSample') or {}
+print('report objects=%s products=%s publicSample=%s ok=%s problems[:3]=%s' % (json.dumps(o, sort_keys=True), json.dumps(p, sort_keys=True),
+      json.dumps(s, sort_keys=True), r.get('ok'), (r.get('problems') or [])[:3]))
+good = (o == {'checked': total, 'equal': equal, 'missing': total - equal, 'different': 0} and r.get('planned') == planned
+        and p.get('present') == 0 and r.get('blockedOrConflict') == 0
+        and (sample == 0 or (s.get('ok') == sample and s.get('failed') == 0)))
+sys.exit(0 if good else 1)
+PY
+    }
+
+    phase facts
+    [[ "$(cat "$EV/head0.txt")" == "head=$TARGET dirty=0" ]] || { echo "STOP: checkout $(cat "$EV/head0.txt"), need head=$TARGET dirty=0"; exit 1; }
+    git merge-base --is-ancestor HEAD origin/main || { echo "STOP: HEAD is not contained in origin/main (the wrapper refuses live writes)"; exit 1; }
+    [[ "$IMGID" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "STOP: no image renoda/api:$TARGET"; exit 1; }
+    grep -q '^keyif-prod-api-1 ' "$EV/prod0.txt" || { echo "STOP: the container list is empty or lacks keyif-prod-api-1"; exit 1; }
+    for s in api worker postgres; do
+      st=$(docker inspect -f '{{.State.Running}} {{.Image}}' "keyif-prod-$s-1")
+      [[ "${st%% *}" == true ]] || { echo "STOP: keyif-prod-$s-1 is not running"; exit 1; }
+      [[ $s == postgres || "${st#* }" == "$IMGID" ]] || { echo "STOP: $s does not run renoda/api:$TARGET (the wrapper refuses a write from another image)"; exit 1; }
+    done
+    [[ -r "$ENVFILE" ]] || { echo "STOP: $ENVFILE not readable (start from the owner's pane with the renoda-team group, not the old tmux)"; exit 1; }
+    [[ ! -e "$BACKUPENV" || -r "$BACKUPENV" ]] || { echo "STOP: $BACKUPENV exists but is not readable (needed for the secret check)"; exit 1; }
+    [[ -z "$(oneoffs)" ]] || { echo "STOP: a one-off container exists already: $(oneoffs | tr '\n' ' ')"; exit 1; }
+    [[ "$(cat "$EV/db0-hard.txt")" != *ERR* ]] || { echo "STOP: the live hard set is unreadable"; exit 1; }
+    wl=$(q "SELECT count(*) FROM pg_locks WHERE NOT granted"); [[ "$wl" == 0 ]] || { echo "STOP: $wl ungranted locks"; exit 1; }
+    [[ ! -e "$STOPFILE" ]] || { echo "STOP: $STOPFILE exists (remove it to continue)"; exit 1; }
+    tmps=$(find "$SCRATCH/out" -maxdepth 1 -name '.upload-*' -print)
+    [[ -z "$tmps" ]] || { echo "STOP: leftover upload temp file(s) from an interrupted chunk: $tmps (the owner removes exactly that file, then reruns the chunk)"; exit 1; }
+    [[ "$(sha "$SCRATCH/bundle/bulk-export-index.json")" == "$S2_INDEX" && "$(sha "$SCRATCH/out/stage.json")" == "$S2_STAGE" ]] || { echo "STOP: index/stage sha"; exit 1; }
+    [[ -z "$(find "$SCRATCH/in" "$SCRATCH/bundle" "$SCRATCH/run" -perm /222 -print -quit)" ]] || { echo "STOP: in/, bundle/ or run/ is writable"; exit 1; }
+    ups=$(find "$SCRATCH/out" -maxdepth 1 -name 'upload-[0-9][0-9][0-9].json' | wc -l)
+    for f in "$SCRATCH"/out/upload-[0-9][0-9][0-9].json; do if [[ -e "$f" ]]; then nokeys "record-$(basename "$f" .json)" "$f"; fi; done
+    echo "out/upload-KKK.json present: $ups"; df -h "$SCRATCH" | cat; uptime
+
+    case "$MODE" in
+    preflight)
+      phase binding
+      [[ "$ups" == 0 ]] || { echo "STOP: an upload has already started (out/upload-*.json); preflight is only for before the upload"; exit 1; }
+      [[ -s "$GP_EV/scratch0.txt" && "$(fullfp)" == "$(cat "$GP_EV/scratch0.txt")" ]] || { echo "STOP: the scratch fingerprint differs from G-P's ($GP_EV/scratch0.txt)"; exit 1; }
+      echo "scratch fingerprint = G-P scratch0"
+      grep -q "^GP_OK .*uploadPlanSha256=$U ack=$ACK" "$GP_EV/gp.txt" || { echo "STOP: G-P evidence does not name uploadPlanSha256 $U"; exit 1; }
+      phase report-before
+      report report-before 0 0
+      phase inventory-before
+      r2list r2-before | tee "$EV/r2-before.summary"
+      mark preflight.ok "before_sha=$(sha "$EV/r2-before.txt")"
+      phase end
+      echo "GR1_OK every plan key missing in R2 ($OBJECTS), $(cat "$EV/r2-before.summary")"
+      ;;
+    probe)
+      phase probe
+      marker preflight.ok > /dev/null
+      wrap probe probe --plan-sha256 "$U" --ack "$ACK" --yes
+      [[ "$(cat "$EV/probe.rc")" == 0 ]] || { echo "STOP: probe exit $(cat "$EV/probe.rc")"; exit 1; }
+      grep -q 'LIVE WRITE (probe)' "$EV/probe.err" || { echo "STOP: the wrapper did not announce the probe write"; exit 1; }
+      python3 -I -B -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r.get("enforced") is True and r.get("secondStatus")==412 and r.get("firstStatus") in (200,412) else 1)' "$EV/probe.json" \
+        || { echo "STOP: R2 does not enforce If-None-Match ($(cat "$EV/probe.json")); the owner decides on --conditional head-then-put (script change)"; exit 1; }
+      mark probe.ok
+      phase end
+      echo "GR1_OK If-None-Match enforced: $(cat "$EV/probe.json")"
+      ;;
+    upload)
+      marker preflight.ok > /dev/null
+      pev=$(marker probe.ok)
+      [[ -f "$pev/finish.txt" ]] && ! grep -q '^finish:' "$pev/finish.txt" || { echo "STOP: the probe run's invariants were not clean ($pev/finish.txt)"; exit 1; }
+      age=$(( $(date +%s) - $(sed -n 's/^epoch=//p' "$STATE/probe.ok") )); echo "probe.ok age ${age}s ($pev)"
+      [[ $age -le $PROBE_MAX_AGE ]] || { echo "STOP: the probe is older than 24 h; run probe again"; exit 1; }
+      first=${range%%-*}; last=${range##*-}; (( first <= last && last < NCHUNKS )) || { echo "STOP: bad range $range"; exit 1; }
+      for ((k = first; k <= last; k++)); do
+        [[ ! -e "$STOPFILE" ]] || { echo "STOP: $STOPFILE found before chunk $k (stopped between chunks as asked)"; exit 1; }
+        if (( k > 0 )); then
+          [[ -s "$SCRATCH/out/upload-$(printf %03d $((k - 1))).json" ]] || { echo "STOP: chunk $((k - 1)) is not uploaded; chunks go in order"; exit 1; }
+          marker check-000.ok > /dev/null
+        fi
+        row=$(chunkrow "$k"); IFS=: read -r _ cp co cb <<< "$row"
+        phase "upload-chunk-$k (products $cp, objects $co, bytes $cb)"
+        kf="$SCRATCH/out/upload-$(printf %03d "$k").json"
+        resumed=0; [[ ! -e "$kf" ]] || { resumed=1; echo "chunk $k was uploaded before (resume): $(sha "$kf")"; }
+        wrap "upload-$k" upload --kind bulk --scratch "$SCRATCH" --upload-plan-sha256 "$U" --ack "$ACK" --yes --chunk "$k"
+        [[ "$(cat "$EV/upload-$k.rc")" == 0 ]] || { echo "STOP: upload chunk $k exit $(cat "$EV/upload-$k.rc")"; exit 1; }
+        grep -q 'LIVE WRITE (upload)' "$EV/upload-$k.err" || { echo "STOP: the wrapper did not announce the upload write"; exit 1; }
+        [[ -n "$(find "$kf" -newer "$EV/pid.txt" -print)" ]] || { echo "STOP: $kf was not written by this run"; exit 1; }
+        nokeys "record-$k" "$kf"
+        python3 -I -B - "$EV/upload-$k.json" "$kf" "$k" "$co" "$cb" <<'PY' || { echo "STOP: chunk $k result does not match the G-P chunk table or its record"; exit 1; }
+import json, re, sys
+r = json.load(open(sys.argv[1])); rec = json.load(open(sys.argv[2])); k, co, cb = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+row = (r.get('chunks') or [{}])[0]
+keys = rec.get('keys') or []
+ok = (len(r.get('chunks') or []) == 1 and row.get('chunk') == k and row.get('objects') == co and row.get('bytes') == cb
+      and row.get('uploaded', -1) + row.get('equal', -1) == co and r.get('objects') == co and r.get('bytes') == cb
+      and rec.get('chunk') == k and rec.get('objects') == co and rec.get('bytes') == cb and len(keys) == co and len({x['key'] for x in keys}) == co
+      and sum(x['bytes'] for x in keys) == cb and sum(1 for x in keys if x['state'] == 'uploaded') == row.get('uploaded')
+      and all(re.fullmatch(r'products/[0-9a-f-]{36}/(assets/[0-9a-f-]{36}(\.mobile)?\.glb|images/[0-9a-f-]{36}\.(jpg|png|webp))', x['key']) for x in keys))
+print('chunk %d uploaded=%s equal=%s objects=%s bytes=%s durationMs=%s' % (k, row.get('uploaded'), row.get('equal'), row.get('objects'), row.get('bytes'), rec.get('durationMs')))
+sys.exit(0 if ok else 1)
+PY
+        eq=$(python3 -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["chunks"][0]["equal"])' "$EV/upload-$k.json")
+        if [[ $resumed == 0 && "$eq" != 0 ]]; then
+          echo "INFO: chunk $k found $eq objects already equal in R2 on its FIRST run (preflight saw all $OBJECTS missing: an earlier interrupted run of this chunk, or another writer); show the owner"
+        fi
+        echo "chunk $k record $(sha "$kf")"
+      done
+      phase end
+      echo "GR1_OK chunks $range uploaded; next: $(if (( last == 0 )); then echo 'check (canary), owner look, then upload 1-9'; elif (( last == NCHUNKS - 1 )); then echo verify; else echo "upload $((last + 1))-9"; fi)"
+      ;;
+    check)
+      phase check
+      marker preflight.ok > /dev/null
+      [[ "$ups" -ge 1 ]] || { echo "STOP: nothing uploaded yet"; exit 1; }
+      done_objects=0; n=0
+      for r in $CHUNKS; do
+        k=${r%%:*}; f="$SCRATCH/out/upload-$(printf %03d "$k").json"
+        if [[ -s "$f" ]]; then (( k == n )) || { echo "STOP: upload records are not contiguous from 0"; exit 1; }; n=$((n + 1)); IFS=: read -r _ _ co _ <<< "$r"; done_objects=$((done_objects + co)); fi
+      done
+      echo "chunks uploaded: 0..$((n - 1)), objects $done_objects (an interrupted chunk has no record and makes this check fail by design: finish that chunk first)"
+      report check-report 0 "$done_objects"
+      phase public-head
+      # ~4 public URLs of the canary: the primary GLB, the mobile GLB, one image per extension; HEAD only, nothing downloaded.
+      python3 -I -B - "$SCRATCH/out/upload-000.json" > "$EV/public-urls.txt" <<'PY'
+import json, sys
+keys = json.load(open(sys.argv[1]))['keys']
+pick = []
+for test in (lambda k: k.endswith('.glb') and not k.endswith('.mobile.glb'), lambda k: k.endswith('.mobile.glb')):
+    hit = next((x for x in keys if test(x['key'])), None)
+    if hit: pick.append(hit)
+for ext in ('.jpg', '.png', '.webp'):
+    hit = next((x for x in keys if x['key'].endswith(ext)), None)
+    if hit: pick.append(hit)
+for x in pick: print('%s %d' % (x['key'], x['bytes']))
+PY
+      while read -r key bytes; do
+        hdr="$EV/head-$(echo "$key" | tr '/' '_').txt"
+        curl -q -sS -I --max-time 20 -H 'Origin: https://renoda.app' "$PUBLIC/$key" > "$hdr" || { echo "STOP: HEAD $PUBLIC/$key failed"; exit 1; }
+        st=$(head -n 1 "$hdr" | awk '{print $2}')
+        hv() { grep -i "^$1:" "$hdr" | head -n 1 | cut -d: -f2- | tr -d '\r' | sed 's/^ //'; }
+        echo "public $PUBLIC/$key status=$st content-type=$(hv content-type) content-length=$(hv content-length) cache-control=$(hv cache-control) access-control-allow-origin=$(hv access-control-allow-origin)"
+        [[ "$st" == 200 && "$(hv content-length)" == "$bytes" ]] || { echo "STOP: $key is not served with status 200 and length $bytes"; exit 1; }
+      done < "$EV/public-urls.txt"
+      [[ $n -ne 1 ]] || mark check-000.ok
+      phase end
+      echo "GR1_OK R2 holds exactly the $done_objects objects of chunks 0..$((n - 1)) (equal), $((OBJECTS - done_objects)) missing, 0 different; $(wc -l < "$EV/public-urls.txt") public URLs 200"
+      ;;
+    verify)
+      [[ "$ups" == "$NCHUNKS" ]] || { echo "STOP: $ups of $NCHUNKS chunks uploaded"; exit 1; }
+      bsha=$(marker preflight.ok > /dev/null && sed -n 's/^before_sha=//p' "$STATE/preflight.ok")
+      [[ -s "$STATE/r2-before.txt" && "$(sha "$STATE/r2-before.txt")" == "$bsha" ]] || { echo "STOP: the BEFORE inventory in $STATE is missing or not the one preflight recorded"; exit 1; }
+      phase report-after
+      report report-after 25 "$OBJECTS"
+      phase inventory-after
+      r2list r2-after | tee "$EV/r2-after.summary"
+      phase diff
+      python3 -I -B - "$STATE/r2-before.txt" "$EV/r2-after.txt" "$SCRATCH/out" "$OBJECTS" "$BYTES" <<'PY' || { echo "STOP: the inventory does not hold the plan exactly"; exit 1; }
+import glob, json, os, sys
+def inv(path):
+    d = {}
+    for line in open(path, encoding='utf-8', errors='replace'):
+        p = line.rstrip('\n').split(None, 3)
+        if len(p) == 4 and p[2].isdigit(): d[p[3]] = int(p[2])
+    return d
+before, after = inv(sys.argv[1]), inv(sys.argv[2]); total, nbytes = int(sys.argv[4]), int(sys.argv[5])
+plan = {}
+for f in sorted(glob.glob(os.path.join(sys.argv[3], 'upload-[0-9][0-9][0-9].json'))):
+    for x in json.load(open(f))['keys']: plan[x['key']] = x['bytes']
+prefixes = {'/'.join(k.split('/')[:2]) + '/' for k in plan}
+missing = [k for k in plan if k not in after]; wrong = [k for k in plan if k in after and after[k] != plan[k]]
+pre = [k for k in plan if k in before]
+foreign_after = [k for k in after if '/'.join(k.split('/')[:2]) + '/' in prefixes and k not in plan]
+foreign_before = [k for k in before if '/'.join(k.split('/')[:2]) + '/' in prefixes and k not in plan]
+others_new = [k for k in after if k not in before and k not in plan]; gone = [k for k in before if k not in after]
+print('plan keys=%d bytes=%d products=%d; after: missing=%d wrong_size=%d; present before=%d' % (len(plan), sum(plan.values()), len(prefixes), len(missing), len(wrong), len(pre)))
+print('foreign keys under the plan product prefixes: before=%d after=%d' % (len(foreign_before), len(foreign_after)))
+print('ours outside the plan: _probe/if-none-match %s' % ('present' if '_probe/if-none-match' in after else 'absent'))
+print('info: inventory before=%d after=%d delta=%d (plan %d + other new %d - gone %d); bytes delta=%d' % (len(before), len(after), len(after) - len(before),
+      len(plan) - len(pre), len(others_new), len(gone), sum(after.values()) - sum(before.values())))
+for k in others_new[:20]: print('info: other new (not ours): ' + k)
+for k in gone[:20]: print('info: gone since before (not ours; the importer never deletes): ' + k)
+for k in (foreign_before + foreign_after)[:20]: print('foreign under a plan product prefix: ' + k)
+ok = (len(plan) == total and sum(plan.values()) == nbytes and len(prefixes) == 4306 and not missing and not wrong and not pre
+      and not foreign_after and not foreign_before)
+sys.exit(0 if ok else 1)
+PY
+      phase end
+      echo "GR1_OK all $OBJECTS objects ($BYTES bytes) in R2 with their sizes, none before, no foreign key under the 4306 product prefixes; report equal $OBJECTS/0 missing/0 different, public sample 25/25"
+      ;;
+    esac
+  ) 2>&1 | tee "$EV/gr1.txt"
+  rc=${PIPESTATUS[0]}
+
+  trap - EXIT
+  finish 2>&1 | tee -a "$EV/finish.txt"
+  grep -q '^finish:' "$EV/finish.txt" && CL=1
+  echo "== phase durations (seconds)"; cat "$EV/phases.txt" 2>/dev/null || true
+  why=$(grep -hE '^(STOP|finish):' "$EV/gr1.txt" "$EV/finish.txt" 2>/dev/null | head -n 1 || true)
+  if [[ $rc == 0 && $CL == 0 ]] && grep -q '^GR1_OK ' "$EV/gr1.txt"; then
+    if ! promote 2>&1 | tee -a "$EV/promote.txt" || grep -q 'cannot\|No such' "$EV/promote.txt"; then
+      echo "$LABEL: FAIL (the run was OK but its state markers could not be promoted into $STATE). Evidence $EV"
+      return 1
+    fi
+    echo "$LABEL: OK $(grep '^GR1_OK ' "$EV/gr1.txt" | tail -n 1 | cut -d' ' -f2-). Evidence $EV"
+    return 0
+  fi
+  echo "$LABEL: FAIL (exit $rc, invariants $CL${why:+; $why}). Read $EV/gr1.txt and $EV/finish.txt; nothing is deleted or promoted; a chunk is resumed by running it again."
+  return 1
+}
+
+main "$@"; exit $?
