@@ -94,6 +94,15 @@ export interface CellResult {
   briefTrim?: { slots: number; style: number; accents: number };
   /** AI-07 E9e: the pipeline's density check (`observe.density`); `dropped` > 0 is a ROOM_FULL cell. Absent before E9e. */
   density?: { before: number; after: number; cap: number; dropped: number };
+  /**
+   * AI-07 E10e-c (spec 4.6.4.2): the tight-room decision of the cell (`applied`: compact-first A3 was on) and, per compact-eligible
+   * floor-object slot of a tight room, the OBJECT candidates A3 offered: count, median and minimum footprint (m²), and the offered
+   * catalogue ids in order (fixture ids, for `layout-replay --compact-sim`). Numbers and fixture ids only.
+   */
+  candidateFootprints?: {
+    tight: boolean; applied: boolean; usableFloorM2: number; floorItems: number; plannedFloorItems: number;
+    slots: { slotId: string; category: string; count: number; medianM2: number | null; minM2: number | null; offered: { id: string; dimsM: [number, number, number]; price: number }[] }[];
+  };
   /** AI-07 E9a: absent on cells written before it and on cells whose pipeline never solved. */
   layout?: CellLayout;
   finishedAt: string;

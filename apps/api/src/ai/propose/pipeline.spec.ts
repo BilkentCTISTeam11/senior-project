@@ -1865,3 +1865,135 @@ describe('AI-07 E10a1: importance in the solver input', () => {
     });
   });
 });
+
+describe('AI-07 E10e-c compact-first A3 (tight FULL_ROOM only)', () => {
+  /** Many floor-standing items: the living room is over its capacity, so it is tight. */
+  const crowded = () => briefOut({
+    slots: [
+      { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },
+      { category: 'tv-unitesi', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: true },
+      { category: 'sehpa', surfaceTarget: 'NONE', count: 8, priority: 3, mustHave: false },
+      { category: 'hali', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false },
+      { category: 'perde', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
+      { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
+    ],
+  });
+  const crowdedRig = (options: Partial<PipelineOptions> = {}) => {
+    const seen: { tight: boolean; applied: boolean; slotIds: string[]; plannedFloorItems: number; floorItems: number }[] = [];
+    const rows: Record<string, string[]> = {};
+    const r = rig({
+      brief: () => crowded(), relations: relationsResponder,
+      selection: selectionResponder((slotId, list) => { rows[slotId] = list.map((x) => x.c); return { choice: list[0]!.c }; }),
+    }, options);
+    (r.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (s: { tight: boolean; applied: boolean; plannedFloorItems: number; floorItems: number; slots: { slotId: string }[] }) =>
+      seen.push({ ...s, slotIds: s.slots.map((x) => x.slotId) });
+    return { r, seen, rows };
+  };
+  const limits = (r: Rig) => Object.fromEntries(r.world.candidateCalls.map((c) => [`${c.slot.category}:${c.slot.priceMin === 0 && c.slot.kind === 'OBJECT' ? 'relaxed' : 'strict'}`, c.ctx.limit]));
+
+  it('a tight room: floor-object slots read the 20-row pool, other slots keep 8; the A3 call count is unchanged', async () => {
+    const on = crowdedRig();
+    await on.r.pipeline.run(on.r.input());
+    expect(on.seen).toHaveLength(1);
+    expect(on.seen[0]).toMatchObject({ tight: true, applied: true, plannedFloorItems: 10 });
+    expect(on.seen[0]!.slotIds).toHaveLength(3); // kanepe, tv-unitesi, sehpa
+    const l = limits(on.r);
+    expect(l['kanepe:strict']).toBe(20);
+    expect(l['sehpa:strict']).toBe(20);
+    expect(l['hali:strict']).toBe(8);
+    expect(l['parke:strict']).toBe(8);
+    const off = crowdedRig({ compactSelection: false });
+    await off.r.pipeline.run(off.r.input());
+    expect(off.seen).toEqual([{ ...on.seen[0], applied: false, slots: expect.anything(), slotIds: on.seen[0]!.slotIds }]);
+    expect(Object.values(limits(off.r)).filter((n) => n === 20).length).toBeLessThan(Object.values(l).filter((n) => n === 20).length);
+    expect(on.r.world.candidateCalls.length).toBe(off.r.world.candidateCalls.length);
+  });
+
+  it('the compact slot offers the same candidates, the smaller footprint first; the off arm keeps today\'s price order', async () => {
+    const offered: Record<string, { category: string; offered: { id: string; dimsM: number[]; price: number }[] }[]> = { on: [], off: [] };
+    for (const arm of ['on', 'off'] as const) {
+      const x = crowdedRig(arm === 'off' ? { compactSelection: false } : {});
+      (x.r.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (st: { slots: (typeof offered)['on'] }) => { offered[arm] = st.slots; };
+      await x.r.pipeline.run(x.r.input({ priceBand: { min: 30_000, max: 400_000 } }));
+    }
+    const sofa = (arm: string) => offered[arm]!.find((sl) => sl.category === 'kanepe')!.offered;
+    expect(sofa('on').length).toBe(2);
+    expect(new Set(sofa('on').map((c) => c.id))).toEqual(new Set(sofa('off').map((c) => c.id)));
+    const area = (c: { dimsM: number[] }) => c.dimsM[0]! * c.dimsM[1]!;
+    expect(area(sofa('on')[0]!)).toBeLessThanOrEqual(area(sofa('on')[1]!));
+    expect(sofa('off')[0]!.price).toBeLessThanOrEqual(sofa('off')[1]!.price);
+  });
+
+  it('a room that is not tight, PICK_ONLY and the off option keep today\'s A3 byte for byte', async () => {
+    const plain = rig(happy());
+    const plainSeen: { tight: boolean; applied: boolean }[] = [];
+    (plain.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (st: { tight: boolean; applied: boolean }) => plainSeen.push(st);
+    const a = await plain.pipeline.run(plain.input());
+    expect(plainSeen).toMatchObject([{ tight: false, applied: true }]); // review F4: the room really is not tight
+    const offRig = rig(happy(), { compactSelection: false });
+    const b = await offRig.pipeline.run(offRig.input());
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    expect(plain.world.candidateCalls.map((c) => c.ctx.limit)).toEqual(offRig.world.candidateCalls.map((c) => c.ctx.limit));
+    const pick = crowdedRig();
+    await pick.r.pipeline.run(pick.r.input({ mode: 'PICK_ONLY', priceBand: { min: 30_000, max: 400_000 } }));
+    expect(pick.seen).toHaveLength(0);
+    expect(pick.r.world.candidateCalls.every((c) => c.ctx.limit !== 20 || c.slot.priceMin === 0)).toBe(true);
+  });
+  it('review F4: the smaller sofa comes first even when it is the more expensive one', async () => {
+    const world = new World();
+    const [cheap, dear] = world.products.filter((p) => p.category === 'kanepe').sort((x, y) => x.price - y.price);
+    cheap!.dims = [2.6, 1.05, 0.85]; // the cheaper sofa is now the larger one
+    const offered: { category: string; offered: { id: string; price: number }[] }[] = [];
+    const r = rig({ brief: () => crowded(), selection: selectionResponder((_s, list) => ({ choice: list[0]!.c })), relations: relationsResponder }, {}, undefined, world);
+    (r.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (st: { slots: typeof offered }) => offered.push(...st.slots);
+    await r.pipeline.run(r.input({ priceBand: { min: 30_000, max: 400_000 } }));
+    expect(offered.find((sl) => sl.category === 'kanepe')!.offered.map((c) => c.id)).toEqual([dear!.id, cheap!.id]);
+  });
+
+  it('review F4: on the relaxed path a compact slot reads 20 rows and keeps compactFirst of nearest-to-budget', async () => {
+    const world = new World();
+    const original = world.candidates.candidatesFor;
+    // The strict window of the sofa finds nothing (as a too-small unit budget would), so the relaxed query runs.
+    const sofaLimits: (number | undefined)[] = [];
+    world.candidates.candidatesFor = async (slot, ctx) => {
+      if (slot.category !== 'kanepe') return original(slot, ctx);
+      sofaLimits.push(ctx.limit);
+      return sofaLimits.length === 1
+        ? { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH' as const, emptyCause: 'PRICE_WINDOW' as const }
+        : original(slot, ctx);
+    };
+    const offered: { category: string; offered: { id: string; dimsM: number[]; price: number }[] }[] = [];
+    const r = rig({ brief: () => crowded(), selection: selectionResponder((_s, list) => ({ choice: list[0]!.c })), relations: relationsResponder }, {}, undefined, world);
+    (r.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (st: { slots: typeof offered }) => offered.push(...st.slots);
+    await r.pipeline.run(r.input({ priceBand: { min: 30_000, max: 400_000 } }));
+    expect(sofaLimits).toEqual([20, 20]); // strict (empty), then the relaxed query
+    expect(world.candidateCalls.filter((c) => c.slot.category === 'kanepe').map((c) => c.slot.priceMin)).toEqual([0]);
+    const sofa = offered.find((sl) => sl.category === 'kanepe')!.offered;
+    expect(sofa).toHaveLength(2);
+    const area = (c: { dimsM: number[] }) => c.dimsM[0]! * c.dimsM[1]!;
+    expect(area(sofa[0]!)).toBeLessThanOrEqual(area(sofa[1]!));
+  });
+
+  it('review F4: in a tight room an adult bed and a dining table with planned chairs keep the 8-row query; the others get 20', async () => {
+    const bedroomDining = () => briefOut({
+      roomType: 'BEDROOM',
+      slots: [
+        { category: 'yatak', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },
+        { category: 'yemek-masasi', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: true },
+        { category: 'sandalye', surfaceTarget: 'NONE', count: 6, priority: 3, mustHave: false },
+        { category: 'sehpa', surfaceTarget: 'NONE', count: 4, priority: 2, mustHave: false },
+      ],
+    });
+    const r = rig({ brief: () => bedroomDining(), selection: selectionResponder((_s, list) => ({ choice: list[0]!.c })), relations: relationsResponder });
+    const seen: { tight: boolean; slots: { category: string }[] }[] = [];
+    (r.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (st: (typeof seen)[number]) => seen.push(st);
+    await r.pipeline.run(r.input({ priceBand: { min: 30_000, max: 400_000 } })).catch(() => undefined);
+    expect(seen[0]!.tight).toBe(true);
+    expect(seen[0]!.slots.map((x) => x.category).sort()).toEqual(['sandalye', 'sehpa']);
+    const firstLimit = (cat: string) => r.world.candidateCalls.find((c) => c.slot.category === cat)!.ctx.limit;
+    expect(firstLimit('yatak')).toBe(8);
+    expect(firstLimit('yemek-masasi')).toBe(8);
+    expect(firstLimit('sehpa')).toBe(20);
+    expect(firstLimit('sandalye')).toBe(20);
+  });
+});

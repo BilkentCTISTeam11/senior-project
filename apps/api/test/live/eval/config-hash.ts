@@ -51,6 +51,15 @@ export function gitState(): { headSha: string; diffHash: string; diffStat: strin
   return { headSha, diffHash: sha256(`${diff}\n${untracked.join('\n')}`), diffStat: git(['diff', '--stat', 'HEAD', ...scope]).trim() };
 }
 
+/**
+ * AI-07 E10e-c: knobs that change what a cell does but enter the config only when set, so every earlier run keeps its config hash.
+ * `AI_EVAL_COMPACT=off` turns compact-first A3 off (the "off" arm of the candidate-set measurement).
+ */
+export const OPTIONAL_BEHAVIOUR_ENV = ['AI_EVAL_COMPACT'] as const;
+
 export function behaviourEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  return Object.fromEntries(BEHAVIOUR_ENV.map((k) => [k, env[k] ?? '']));
+  return {
+    ...Object.fromEntries(BEHAVIOUR_ENV.map((k) => [k, env[k] ?? ''])),
+    ...Object.fromEntries(OPTIONAL_BEHAVIOUR_ENV.flatMap((k) => (env[k] ? [[k, env[k]!]] : []))),
+  };
 }

@@ -81,3 +81,23 @@ index `21c33eb1…f0c`. Full numbers: `AI-07-E10e-a-validation.md`. Spend: $0 (c
   acts on 0 hard inputs at caps down to 0.15.
 - `CAPACITY_RULE` stays **provisional** at a = 2.0 (largest scanned a with the guard in ≤ 10% of core cells: 7.5%), **not
   frozen**. Per spec 4.6.5.2 the orchestrator reports to the owner before E10e-b.
+
+## E10e-c capacity re-fit (spec 4.6.4.1, R2-5), 2026-11-01 — FROZEN
+
+$0, `feature/ai-assistant` `f43b0140` + E10e-c (uncommitted), frozen brief index `21c33eb1…f0c`, `capacity-calibrate.ts --warning`
+over the pooled `e9e-*` + `e9c0-*` rows (992). Requested floor instances are emulated (`mustHave` ∪ eval essentials). The
+judge set is 196 E8 renders (both rounds' captured baseline, duplicates excluded). Full table: `AI-07-E10e-c-validation.md`.
+
+- **`CAPACITY_RULE = { kind: 'perItem', a: 2.5 }`.** This is the best judge balanced accuracy of the warning "requested > floor(usable / a)"
+  among the `a` values that keep the warning in ≤ 15% of core inputs.
+  - Judge: BA 0.715 (precision 0.362, recall 0.656). Proxy check: BA 0.564.
+  - Warning share: core 9.3% (5 of 6 core rooms), hard 30.1% (10 rooms).
+- **`TIGHT_FLOOR_M2 = 12`.** The tight rule fires in 37.9% of core inputs at a = 2.5, under the 40% cap, so the 8 m² fallback
+  does not apply.
+- One number for three uses (the guide, the warning, the tight trigger). It is frozen in `capacity.ts` before E10e-b and before
+  the P2 prefix hash. The provisional a = 2.0 of E10e-a is superseded.
+- Review F2 (2026-11-01):
+  - a = 2.5 is selected by the 15% core cap. The BA differences among a = 2.25-3.0 are within noise (about 32 CRAMPED positives).
+  - The 196 E8 renders count the 98 scenes of both judge rounds twice; cross-round repeats were not deduplicated by `cellKey`.
+  - The fit inputs are the hard-suite inputs round 3 judges again. **Pre-registered:** round-3 warning precision is reported
+    as in-sample, and separately for inputs outside the fit set where they exist.

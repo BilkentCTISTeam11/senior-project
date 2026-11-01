@@ -10,6 +10,7 @@ import { ProductsService } from '../../../src/catalog/products.service';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { DesignsService } from '../../../src/rooms/designs.service';
 import { MemoryLeaseStore, RecordingUsage } from '../live-support';
+import { DEFAULT_OPTIONS } from '../../../src/ai/propose/stage-runner';
 import { briefsHash, cellSpecs, hardCellSpecs, loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs, MATRICES, SPLITS, type Matrix, type Split } from './briefs';
 import { categoryEmptyStatic } from './catalogue';
 import type { CellResult, EvalMode } from './cell-types';
@@ -82,6 +83,9 @@ function makePlan(): Plan {
   // Before anything reads config: dotenv never overrides a variable that is already set, so the dev .env cannot win.
   process.env.DATABASE_URL = db.url;
   const mode = oneOf<EvalMode>(process.env.AI_EVAL_MODE, ['candidates', 'propose'], 'propose');
+  // AI-07 E10e-c: unset (or empty) means compact-first A3 is ON (production default); only `off` is accepted otherwise.
+  oneOf<'off' | ''>(process.env.AI_EVAL_COMPACT, ['off', ''], '');
+  if (process.env.AI_EVAL_CACHE_ONLY === '1' && mode !== 'candidates') throw new Error('eval: AI_EVAL_CACHE_ONLY=1 is for AI_EVAL_MODE=candidates only');
   const matrix = oneOf<Matrix>(process.env.AI_EVAL_MATRIX, MATRICES, 'core');
   const split = oneOf<Split | 'all'>(process.env.AI_EVAL_SPLIT, [...SPLITS, 'all'], 'all');
   const repeat = Math.max(1, Math.floor(Number(process.env.AI_EVAL_REPEAT ?? '1')) || 1);
@@ -161,6 +165,9 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       rooms, candidates, products, catalog: designs as never, cache: new FileBriefCache(join(outRoot(), 'brief-cache')),
       wantRender: (spec) => plan.mode === 'propose' && (spec.brief.split === 'validation' || spec.brief.split === 'hard'),
       captureLayout: plan.captureLayout,
+      // AI-07 E10e-c: `AI_EVAL_CACHE_ONLY=1` never builds a path to the provider (a $0 run); `AI_EVAL_COMPACT=off` is the off arm.
+      cacheOnly: process.env.AI_EVAL_CACHE_ONLY === '1',
+      ...(process.env.AI_EVAL_COMPACT === 'off' ? { options: { ...DEFAULT_OPTIONS, compactSelection: false } } : {}),
       newRig: async () => {
         const usage = new RecordingUsage();
         return { usage, ai: new AiClient(config, usage as never, leases), acquire: (subject) => leases.acquire(subject) };

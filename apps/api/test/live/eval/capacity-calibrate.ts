@@ -1,7 +1,7 @@
 import { layoutQuality, solveLayout } from '@keyif/scene-engine';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { bandOf, CAPACITY_BANDS, roomCapacity, type CapacityBand, type CapacityRule } from '../../../src/ai/propose/capacity';
+import { bandOf, CAPACITY_BAND_EDGES, CAPACITY_BANDS, isFloorObjectCategory, roomCapacity, type CapacityBand, type CapacityRule } from '../../../src/ai/propose/capacity';
 import { densityCapFor } from '../../../src/ai/propose/density';
 import { armMeta, fixedSceneOf, plannedSlotsOf, simulateCapacity } from './capacity-sim';
 import { crampedCrossTab } from './cramped-crosstab';
@@ -45,6 +45,11 @@ export const PROXY_GATE = -0.3;
 export interface CalibrationRow {
   corpus: 'e9e' | 'e9c0'; runId: string; cellKey: string; briefId: string; templateKey: string; repeat: number;
   set: 'core' | 'hard'; usableFloorM2: number; band: CapacityBand; planned: number; proxy: boolean;
+  /**
+   * AI-07 E10e-c (spec 4.6.4.1): requested floor-object instances, emulated (slots that are `mustHave` or of an eval-essential
+   * category, a stand-in for `named`). Optional so rows written before E10e-c still read.
+   */
+  requested?: number;
 }
 
 export interface BandFit {
@@ -126,6 +131,7 @@ export function fitBands(rows: readonly CalibrationRow[]): { bands: BandFit[]; f
 /** Per-input rows of both corpora (the E9 arm's proxy; `e9c0` solves the working tree with the density drop). */
 export function calibrationRows(index: BriefIndex, env: NodeJS.ProcessEnv = process.env): { rows: CalibrationRow[]; unmatched: number } {
   const rows: CalibrationRow[] = [];
+  const essentialsOf = briefEssentials();
   let unmatched = 0;
   for (const corpus of ['e9e', 'e9c0'] as const) {
     const loaded = loadCorpus(CORPORA[corpus].map((runId) => ({ runId, dir: runDir(runId, env) })));
@@ -136,6 +142,9 @@ export function calibrationRows(index: BriefIndex, env: NodeJS.ProcessEnv = proc
       const input = deserialiseLayoutInput(capture.input);
       const usableFloorM2 = roomCapacity(input.room, fixedSceneOf(input), input.products).usableFloorM2;
       const planned = plannedSlotsOf(capture, meta).plannedFloorItems;
+      const essentials = essentialsOf.get(capture.briefId) ?? [];
+      const emulated = plannedSlotsOf(capture, armMeta(capture, meta, essentials, 'emulated'));
+      const requested = emulated.pinnedFloor + emulated.slots.reduce((n, sl) => n + (sl.exempt && isFloorObjectCategory(sl.category) ? sl.count : 0), 0);
       let quality;
       if (corpus === 'e9e') quality = layoutQuality(input, capture.result);
       else {
@@ -145,11 +154,66 @@ export function calibrationRows(index: BriefIndex, env: NodeJS.ProcessEnv = proc
       rows.push({
         corpus, runId: entry.runId, cellKey: capture.cellKey, briefId: capture.briefId, templateKey: capture.templateKey, repeat: capture.repeat,
         set: capture.split === 'hard' ? 'hard' : 'core', usableFloorM2, band: bandOf(usableFloorM2),
-        planned, proxy: flags(REGISTERED_CRAMPED_PROXY, { quality, cap: densityCapFor(meta.roomType), estimate: null }),
+        planned, requested, proxy: flags(REGISTERED_CRAMPED_PROXY, { quality, cap: densityCapFor(meta.roomType), estimate: null }),
       });
     }
   }
   return { rows, unmatched };
+}
+
+/** AI-07 E10e-c (spec 4.6.4.1): the warning and tight-room re-fit. */
+export const WARNING_CORE_SHARE_MAX = 0.15;
+export const TIGHT_CORE_SHARE_MAX = 0.4;
+
+export interface WarningPoint {
+  a: number;
+  /** Judge (E8 renders): confusion of "requested > N" against CRAMPED. */
+  judge: { tp: number; fp: number; fn: number; tn: number; balancedAccuracy: number | null; precision: number | null; recall: number | null };
+  /** Registered proxy (E9 arm of every hard row): the same confusion. */
+  proxy: { tp: number; fp: number; fn: number; tn: number; balancedAccuracy: number | null; precision: number | null; recall: number | null };
+  /** Warning firing share per set (pooled e9e + e9c0 rows), and the distinct rooms behind the firing core rows. */
+  share: { core: number; hard: number; coreRooms: number; hardRooms: number };
+  /** Tight rule (planned > N, or usable < 12 m²): firing share on core. */
+  tightCore12: number; tightCore8: number;
+}
+
+const confusionOf = (pairs: readonly { fire: boolean; truth: boolean }[]) => {
+  let tp = 0, fp = 0, fn = 0, tn = 0;
+  for (const p of pairs) { if (p.fire && p.truth) tp++; else if (p.fire) fp++; else if (p.truth) fn++; else tn++; }
+  const r = (a: number, b: number) => (b ? a / b : null);
+  const recall = r(tp, tp + fn), spec = r(tn, tn + fp);
+  return { tp, fp, fn, tn, precision: r(tp, tp + fp), recall, balancedAccuracy: recall === null || spec === null ? null : (recall + spec) / 2 };
+};
+
+const nOf = (row: CalibrationRow, a: number) => Math.max(0, Math.floor(row.usableFloorM2 / a + 1e-9));
+
+/**
+ * One scan point: the warning fires when the requested floor instances exceed N = floor(usable / a); the tight rule when all
+ * planned floor instances exceed N or the usable floor is below the threshold. `judged`: E8 renders (cellKey of an `e9c0-hs` row,
+ * CRAMPED tag), duplicates excluded.
+ */
+export function warningPoint(rows: readonly CalibrationRow[], judged: readonly { cellKey: string; cramped: boolean }[], a: number): WarningPoint {
+  const byCell = new Map(rows.filter((r) => r.corpus === 'e9c0').map((r) => [r.cellKey, r]));
+  const fires = (r: CalibrationRow) => (r.requested ?? 0) > nOf(r, a);
+  const judge = confusionOf(judged.flatMap((j) => { const r = byCell.get(j.cellKey); return r ? [{ fire: fires(r), truth: j.cramped }] : []; }));
+  const hard = rows.filter((r) => r.set === 'hard'), core = rows.filter((r) => r.set === 'core');
+  const proxy = confusionOf(hard.map((r) => ({ fire: fires(r), truth: r.proxy })));
+  const rooms = (list: readonly CalibrationRow[]) => new Set(list.filter(fires).map((r) => r.templateKey)).size;
+  const tight = (edge: number) => core.filter((r) => r.planned > nOf(r, a) || r.usableFloorM2 < edge).length / Math.max(1, core.length);
+  return {
+    a, judge, proxy,
+    share: { core: core.filter(fires).length / Math.max(1, core.length), hard: hard.filter(fires).length / Math.max(1, hard.length), coreRooms: rooms(core), hardRooms: rooms(hard) },
+    tightCore12: tight(CAPACITY_BAND_EDGES[2]!), tightCore8: tight(CAPACITY_BAND_EDGES[1]!),
+  };
+}
+
+/** The choice of spec 4.6.4.1: best judge balanced accuracy with core firing ≤ 15% (ties: larger a, i.e. fewer warnings). */
+export function chooseWarning(points: readonly WarningPoint[]): { point: WarningPoint | null; tightFloorM2: number | null } {
+  const ok = points.filter((p) => p.share.core <= WARNING_CORE_SHARE_MAX + 1e-12 && p.judge.balancedAccuracy !== null);
+  const point = ok.reduce<WarningPoint | null>((best, p) => (!best || p.judge.balancedAccuracy! > best.judge.balancedAccuracy! + 1e-12
+    || (Math.abs(p.judge.balancedAccuracy! - best.judge.balancedAccuracy!) <= 1e-12 && p.a > best.a) ? p : best), null);
+  if (!point) return { point: null, tightFloorM2: null };
+  return { point, tightFloorM2: point.tightCore12 > TIGHT_CORE_SHARE_MAX + 1e-12 ? CAPACITY_BAND_EDGES[1]! : CAPACITY_BAND_EDGES[2]! };
 }
 
 const f = (n: number | null | undefined, d = 3): string => (n === null || n === undefined || Number.isNaN(n) ? '-' : n.toFixed(d));
@@ -197,6 +261,19 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     const flag = j !== null && p !== null && (j === 0 ? p > 0 : p === 0 ? j > 0 : Math.max(j / p, p / j) > 2);
     return [band, rs.length, f(j), f(p), flag ? 'FLAG' : '-'];
   })), '');
+  if (args.includes('--warning')) {
+    // AI-07 E10e-c (spec 4.6.4.1): E8 renders (both judge rounds' captured baseline arm), duplicates excluded.
+    const e8 = judged.filter((r) => r.arm === 'baseline').map((r) => ({ cellKey: r.cellKey, cramped: r.cramped }));
+    const points: WarningPoint[] = [];
+    for (let a = 1.5; a <= 6 + 1e-9; a = Math.round((a + 0.25) * 1000) / 1000) points.push(warningPoint(rows, e8, a));
+    const choice = chooseWarning(points);
+    writeFileSync(join(out, 'warning.json'), JSON.stringify({ e8Renders: e8.length, points, choice: choice.point ? { a: choice.point.a, tightFloorM2: choice.tightFloorM2 } : null }, null, 1));
+    lines.push(`## Warning and tight re-fit (E10e-c, spec 4.6.4.1): ${e8.length} E8 judge renders`, '');
+    lines.push(table(['a', 'judge BA (P / R)', 'proxy BA (P / R)', 'warning core share (rooms)', 'warning hard share (rooms)', 'tight core share (12 / 8 m²)'],
+      points.map((p) => [p.a, `${f(p.judge.balancedAccuracy)} (${f(p.judge.precision)} / ${f(p.judge.recall)})`, `${f(p.proxy.balancedAccuracy)} (${f(p.proxy.precision)} / ${f(p.proxy.recall)})`,
+        `${f(p.share.core)} (${p.share.coreRooms})`, `${f(p.share.hard)} (${p.share.hardRooms})`, `${f(p.tightCore12)} / ${f(p.tightCore8)}`])), '');
+    lines.push(`chosen: ${choice.point ? `a = ${choice.point.a}, TIGHT_FLOOR_M2 = ${choice.tightFloorM2}` : 'NONE (no a keeps the warning at <= 15% of core)'}`, '');
+  }
   const scanArg = args.includes('--no-scan') ? null : value('--scan') ?? '1.5:6:0.25';
   if (scanArg && fit.fallback.triggered) {
     const [lo, hi, step] = scanArg.split(':').map(Number) as [number, number, number];

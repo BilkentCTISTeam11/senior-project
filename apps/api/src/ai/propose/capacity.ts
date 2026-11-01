@@ -76,12 +76,28 @@ export type CapacityRule =
   | { kind: 'perItem'; a: number };
 
 /**
- * PROVISIONAL, NOT FROZEN (E10e-a, 2026-11-01): the band rule hit its single-parameter fallback (the monotone fit changes two
- * bands), and no `a` of the scan 1.5-6.0 m² meets the emulated proxy gate (`e9e-hs` 29 → 28 at best, −3.4%; gate −30%). The value
- * is the largest scanned `a` whose guard acts in ≤ 10% of core cells (2.0: 30 of 398, 7.5%). The orchestrator and the owner decide
- * before E10e-b wires it; see `AI-07-E10e-a-validation.md`. The pipeline does not use it (R4).
+ * FROZEN (AI-07 E10e-c, spec 4.6.4.1, R2-5; 2026-11-01): one number for three uses, the brief guide (E10e-b), the
+ * `ROOM_OVER_CAPACITY` warning (E10e-b) and the tight-room trigger of compact-first A3 (E10e-c). Re-fitted at $0 by
+ * `capacity-calibrate.ts --warning`: over the scan a = 1.5-6.0, the warning "requested floor instances > floor(usable / a)" has its
+ * best balanced accuracy against the judge's CRAMPED tags on the 196 E8 renders at a = 2.5 (0.715; precision 0.362, recall 0.656)
+ * while firing in 9.3% of core inputs (cap 15%). Recorded in `AI-07-E10-replay.md` and `AI-07-E10e-c-validation.md`. The E10e-a
+ * guard evidence used the provisional 2.0 (`AI-07-E10e-a-validation.md`).
  */
-export const CAPACITY_RULE: CapacityRule = Object.freeze({ kind: 'perItem', a: 2.0 }) as CapacityRule;
+export const CAPACITY_RULE: CapacityRule = Object.freeze({ kind: 'perItem', a: 2.5 }) as CapacityRule;
+
+/**
+ * AI-07 E10e-c (spec 4.6.3.1, 4.6.4.1): below this usable floor a room is tight whatever it plans. The lowest band edge (12 m²),
+ * because the tight rule at a = 2.5 fires in 37.9% of core inputs, under the 40% cap (8 m² would apply above it).
+ */
+export const TIGHT_FLOOR_M2 = 12;
+
+/**
+ * AI-07 E10e-c (spec 4.6.3.1): a tight room plans more floor-object instances in total than its capacity, or has less usable
+ * floor than `TIGHT_FLOOR_M2`. `plannedFloorItems` counts every planned floor-object instance (named, must-have, optional and
+ * pinned).
+ */
+export const isTightRoom = (plannedFloorItems: number, capacity: Pick<RoomCapacity, 'floorItems' | 'usableFloorM2'>): boolean =>
+  plannedFloorItems > capacity.floorItems || capacity.usableFloorM2 < TIGHT_FLOOR_M2;
 
 export const floorItemsFor = (usableFloorM2: number, rule: CapacityRule = CAPACITY_RULE): number =>
   rule.kind === 'bands' ? rule.floorItems[bandOf(usableFloorM2)] : Math.max(0, Math.floor(usableFloorM2 / rule.a + 1e-9));

@@ -14,6 +14,8 @@ import {
   type Pick, type UnitBudget,
 } from './budget';
 import { codeRelations, isCodePlaced, type CodeRelation } from './code-placed';
+import { compactFirst, compactPlan, type CompactPlan } from './compact';
+import { roomCapacity } from './capacity';
 import { composeFinishes } from './compose';
 import { densityCapFor, densityDrops } from './density';
 import { rankOpeningProducts } from './opening-resize';
@@ -65,7 +67,18 @@ export interface PipelinePorts extends StagePorts {
     layout?(capture: LayoutCapture): void;
     /** AI-07 E9e (review finding 4): the density check of a proposal (estimate before and after, cap, instances dropped). */
     density?(stats: DensityStats): void;
+    /** AI-07 E10e-c: the tight-room decision of a FULL_ROOM proposal and what A3 offered to its compact-eligible slots. */
+    compact?(stats: CompactStats): void;
   };
+}
+
+/**
+ * AI-07 E10e-c: the tight-room decision of a FULL_ROOM proposal (`applied`: compact-first A3 was used) and, per compact-eligible
+ * slot of a tight room, the OBJECT candidates A3 offered in order (catalogue ids, dims and prices only). Eval observer only.
+ */
+export interface CompactStats {
+  tight: boolean; applied: boolean; usableFloorM2: number; floorItems: number; plannedFloorItems: number;
+  slots: { slotId: string; category: string; offered: { id: string; dimsM: [number, number, number]; price: number; anchorType: AnchorType; allowedAnchors: AnchorType[] }[] }[];
 }
 
 /**
@@ -368,7 +381,25 @@ export class ProposalPipeline {
     // ── A3 candidates ─────────────────────────────────────────────────────────────────────────────────────────────
     const available = Math.max(0, input.priceBand.max - pinnedTotal);
     const budgets = unitBudgets(plan.slots, plan.share, available);
-    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available);
+    // AI-07 E10e-c (spec 4.6.3): compact-first A3 for the floor-object slots of a tight FULL_ROOM proposal; otherwise today's A3.
+    // `compactSelection: false` (the eval's "off" arm) decides the same plan but applies nothing.
+    const compact: CompactPlan | null = mode === 'FULL_ROOM'
+      ? compactPlan(plan.slots, input.pinned.map((p) => p.categorySlug), roomCapacity(room, working, baseCatalog.dims))
+      : null;
+    const applied = compact !== null && this.options.compactSelection !== false;
+    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set());
+    if (compact && this.ports.observe?.compact) {
+      const categoryOfSlot = new Map(plan.slots.map((x) => [x.slotId, x.category]));
+      try {
+        this.ports.observe.compact({
+          tight: compact.tight, applied, usableFloorM2: compact.usableFloorM2, floorItems: compact.floorItems, plannedFloorItems: compact.plannedFloorItems,
+          slots: [...compact.slotIds].sort().map((slotId) => ({
+            slotId, category: categoryOfSlot.get(slotId)!,
+            offered: (found.get(slotId)?.candidates ?? []).flatMap((c) => (c.kind === 'OBJECT' ? [{ id: c.id, dimsM: c.dimsM, price: c.price, anchorType: c.anchorType, allowedAnchors: c.allowedAnchors }] : [])),
+          })),
+        });
+      } catch { /* an observer never fails a proposal */ }
+    }
     const eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[] = [];
     for (const slot of plan.slots) {
       const result = found.get(slot.slotId);
@@ -519,6 +550,7 @@ export class ProposalPipeline {
    */
   private async fetchCandidates(
     slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
+    compactSlots: ReadonlySet<string> = new Set(),
   ): Promise<Map<string, SlotCandidates>> {
     const out = new Map<string, SlotCandidates>();
     const timing: CandidatePhaseStats['slots'] = [];
@@ -539,14 +571,19 @@ export class ProposalPipeline {
         };
         const budget = budgets.get(slot.slotId) ?? { slotBudget: 0, unitBudget: 0 };
         const candidateSlot = candidateSlotFor(slot, budget, room, roomType);
-        const ctx: CandidateContext = { room, limit: CANDIDATE_LIMIT, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
+        // AI-07 E10e-c (spec 4.6.3.3-4): a compact slot reads the relaxed pool on every path and keeps `compactFirst` of it (the
+        // service's price order, or `nearestToBudget` on the relaxed paths, is "today's order"). Other slots are unchanged.
+        const compact = compactSlots.has(slot.slotId);
+        const ctx: CandidateContext = { room, limit: compact ? RELAXED_POOL : CANDIDATE_LIMIT, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
+        const ranked = (pool: readonly CompactCandidate[], today: readonly CompactCandidate[]): CompactCandidate[] =>
+          (compact ? compactFirst(pool, today, CANDIDATE_LIMIT) : today.slice(0, CANDIDATE_LIMIT));
         /** The roomType retry: objects read the relaxed pool and keep the candidates nearest to the budget. */
         const withoutRoomType = async (strict: CandidateSlot, retryCtx: CandidateContext = ctx): Promise<CandidateResult | null> => {
           const retry = roomTypeRetrySlotFor(strict, budget, available);
           if (!retry) return null;
           if (retry.kind !== 'OBJECT') return query(retry, retryCtx);
           const wide = await query(retry, { ...retryCtx, limit: RELAXED_POOL });
-          return { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
+          return { ...wide, candidates: ranked(wide.candidates, nearestToBudget(wide.candidates, budget.unitBudget)) };
         };
 
         if (slot.kind === 'SURFACE' && slot.wishColours && slot.wishColours.length > 0) {
@@ -567,11 +604,12 @@ export class ProposalPipeline {
         }
 
         let result: SlotCandidates = await query(candidateSlot, ctx);
+        if (compact && result.candidates.length > 0) result = { ...result, candidates: ranked(result.candidates, result.candidates) };
         if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
           const relaxed = relaxedSlotFor(candidateSlot, budget, available);
           if (relaxed) {
             const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
-            result = { ...wide, candidates: nearestToBudget(wide.candidates, budget.unitBudget).slice(0, CANDIDATE_LIMIT) };
+            result = { ...wide, candidates: ranked(wide.candidates, nearestToBudget(wide.candidates, budget.unitBudget)) };
           }
         }
         if (result.candidates.length === 0) {

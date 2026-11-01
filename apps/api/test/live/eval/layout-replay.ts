@@ -10,6 +10,7 @@ import { densityCapFor } from '../../../src/ai/propose/density';
 import { LAYOUT_METRICS, layoutMetricMeans, mean, quantile, type LayoutMetric } from './aggregate';
 import { loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs } from './briefs';
 import { armMeta, simulateCapacity, type CapacityArm, type CapacitySim } from './capacity-sim';
+import { loadFootprints, simulateCompact, type CompactRuns, type CompactSim } from './compact-sim';
 import { flags, REGISTERED_CRAMPED_PROXY } from './cramped-proxy';
 import { BriefIndex, fillImportance, frozenBriefIndex, simulateDensity, stripImportance, type SlotMeta } from './density-sim';
 import { seedOf, sha256 } from './hash';
@@ -147,6 +148,12 @@ export interface ReplayRow {
   reversed?: boolean | null;
   /** AI-07 E10e-a (`--capacity`): the simulated guard of this input, or null. */
   capacity?: RowCapacity | null;
+  /** AI-07 E10e-c (`--compact-sim`): the same-rank substitution of this input (footprints m², prices TRY). */
+  compact?: {
+    tight: boolean; eligible: number; unranked: number; beforeM2: number; afterM2: number;
+    substitutions: { category: string; rank: number; fromM2: number; toM2: number; priceDelta: number }[];
+    priceDeltaPlaced: number; totalAfter: number | null; bandMax: number | null;
+  };
   baseline: ArmStats;
   candidate: ArmStats;
 }
@@ -174,6 +181,30 @@ export interface SplitArmMetrics {
   yielded: Record<string, number>;
   /** Inputs on which the registered CRAMPED proxy fires. */
   crampedProxy: number;
+}
+
+/** AI-07 E10e-c: the same-rank substitution over the inputs of a split. */
+export interface CompactSplit {
+  inputs: number; tight: number; eligible: number; unranked: number; substituted: number; beforeM2: number; afterM2: number;
+  /** Inputs whose substituted total is above the band max, and the placed price change (TRY, sum). */
+  overBand: number; priceDelta: number;
+  byCategory: Record<string, { substitutions: number; fromM2: number; toM2: number }>;
+}
+
+export function compactSplit(rows: readonly ReplayRow[]): CompactSplit {
+  const c = rows.flatMap((r) => (r.compact ? [r.compact] : []));
+  const byCategory: CompactSplit['byCategory'] = {};
+  for (const x of c.flatMap((r) => r.substitutions)) {
+    const b = (byCategory[x.category] ??= { substitutions: 0, fromM2: 0, toM2: 0 });
+    b.substitutions++; b.fromM2 += x.fromM2; b.toM2 += x.toM2;
+  }
+  return {
+    inputs: c.length, tight: c.filter((x) => x.tight).length, eligible: c.reduce((n, x) => n + x.eligible, 0), unranked: c.reduce((n, x) => n + x.unranked, 0),
+    substituted: c.reduce((n, x) => n + x.substitutions.length, 0), beforeM2: c.reduce((n, x) => n + x.beforeM2, 0), afterM2: c.reduce((n, x) => n + x.afterM2, 0),
+    overBand: c.filter((x) => x.totalAfter !== null && x.bandMax !== null && x.totalAfter > x.bandMax + 1e-9).length,
+    priceDelta: c.reduce((n, x) => n + x.priceDeltaPlaced, 0),
+    byCategory: Object.fromEntries(Object.entries(byCategory).sort(([a], [b]) => (a < b ? -1 : 1))),
+  };
 }
 
 /** AI-07 E10e-a: the simulated guard over the inputs of a split. */
@@ -241,6 +272,8 @@ export interface ReplaySummary {
   essentialLostAllowed: string[];
   /** `--reversed-check`: inputs checked, canonical-identical, and the cells that differ; null when not checked. */
   reversed: { checked: number; identical: number; differing: string[] } | null;
+  /** AI-07 E10e-c (`--compact-sim`): per split and `all`; null without it. */
+  compact?: Record<string, CompactSplit> | null;
   /** AI-07 E10e-a (`--capacity`): the simulated guard per split and over `all`; null without `--capacity`. */
   capacity: { arm: CapacityArm; splits: Record<string, CapacitySplit>; essentialsLost: string[]; mustHaveRemoved: number } | null;
   metrics: Record<LayoutMetric, { baseline: { n: number; mean: number }; candidate: { n: number; mean: number }; pairs: number; delta: number }>;
@@ -445,6 +478,8 @@ export interface EntryOptions {
   reversedCheck?: boolean;
   /** AI-07 E10e-a: the simulated capacity guard G1 on the candidate arm (`fill` importance is implied on a none corpus). */
   capacity?: { arm: CapacityArm; rule?: CapacityRule };
+  /** AI-07 E10e-c: the same-rank substitution of compact-first A3 (`compact-sim.ts`) on the candidate arm. */
+  compactSim?: CompactRuns;
 }
 
 /** One input: solve twice with the working-tree solver, compare with the capture. */
@@ -469,7 +504,11 @@ export function replayEntry(
   // AI-07 E10e-a (`--capacity`): the guard runs in `planSlots`, before the density drop.
   const guardOf = (): CapacitySim | null => (options.capacity && meta ? simulateCapacity(capture, filled(), meta, essentials, options.capacity.rule) : null);
   const guard = guardOf();
-  const base = (): LayoutInput => (guard ? guardOf()!.input : filled());
+  const guarded = (): LayoutInput => (guard ? guardOf()!.input : filled());
+  // AI-07 E10e-c (`--compact-sim`): A3 runs before the density drop, so the substitution does too.
+  const compactOf = (): CompactSim | null => (options.compactSim ? simulateCompact(capture, guarded(), options.compactSim) : null);
+  const compactSim = compactOf();
+  const base = (): LayoutInput => (compactSim ? compactOf()!.input : guarded());
   // AI-07 E9e (`--density`): the candidate arm solves the input without the instances the pre-A5 drop removes.
   const simulate = () => (briefs && meta ? simulateDensity(capture, base(), meta) : null);
   const sim = simulate();
@@ -483,10 +522,15 @@ export function replayEntry(
   const again = solveLayout(simulate()?.input ?? base());
   const ms = Math.min(first, performance.now() - started);
   const p = capture.proposal;
-  const overBand = (arm: LayoutResult, armInput: LayoutInput = input): boolean | null => {
+  // AI-07 E10e-c: a substituted product's price change counts for the placed ones (`rebuildCore` prices by slot).
+  const priceDeltaOf = (arm: LayoutResult) => {
+    const placedIds = new Set(arm.placed.map((i) => i.id));
+    return (compactSim?.substitutions ?? []).filter((x) => placedIds.has(x.itemId)).reduce((n, x) => n + x.toPrice - x.fromPrice, 0);
+  };
+  const overBand = (arm: LayoutResult, armInput: LayoutInput = input, delta = 0): boolean | null => {
     if (!p) return null;
     const core = rebuildCore(p, armInput, capture.result, arm);
-    return core.band.proposalTotal > core.band.max + 1e-9;
+    return core.band.proposalTotal + delta > core.band.max + 1e-9;
   };
   const text = JSON.stringify(candidate);
   const before = new Map(capture.result.placed.map((i) => [i.id, i]));
@@ -541,8 +585,17 @@ export function replayEntry(
       ...lostOf(),
       importance, trades: trade?.trades ?? [], yieldDrops: trade?.yieldDrops ?? [], essentialTrades: trade?.essentialTrades ?? [],
       essentialLost: trade?.essentialLost ?? [], reversed, capacity,
+      ...(compactSim ? {
+        compact: {
+          tight: compactSim.tight, eligible: compactSim.eligible, unranked: compactSim.unranked, beforeM2: compactSim.beforeM2, afterM2: compactSim.afterM2,
+          substitutions: compactSim.substitutions.map((x) => ({ category: x.category, rank: x.rank, fromM2: x.fromM2, toM2: x.toM2, priceDelta: x.toPrice - x.fromPrice })),
+          priceDeltaPlaced: priceDeltaOf(candidate),
+          totalAfter: p ? rebuildCore(p, candInput, capture.result, candidate).band.proposalTotal + priceDeltaOf(candidate) : null,
+          bandMax: p ? p.core.band.max : null,
+        },
+      } : {}),
       baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result), ctx),
-      candidate: armStats(candInput, candidate, ms, overBand(candidate, candInput), ctx),
+      candidate: armStats(candInput, candidate, ms, overBand(candidate, candInput, priceDeltaOf(candidate)), ctx),
     },
     candidate, input,
   };
@@ -683,6 +736,9 @@ export function summarise(
     reversed: extras.reversedCheck || checked.length
       ? { checked: checked.length, identical: checked.filter((r) => r.reversed).length, differing: checked.filter((r) => !r.reversed).map(cellLabel) }
       : null,
+    compact: rows.some((r) => r.compact)
+      ? Object.fromEntries([...splitNames.map((s) => [s, compactSplit(rows.filter((r) => r.split === s))] as const), ['all', compactSplit(rows)] as const])
+      : null,
     capacity: rows.some((r) => r.capacity)
       ? {
           arm: rows.find((r) => r.capacity)!.capacity!.arm,
@@ -717,6 +773,13 @@ export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]):
   out.push(`reproduced byte for byte ${s.identical}/${s.inputs}, deterministic ${s.deterministic}/${s.inputs}, items moved > ${MOVED_M} m ${s.moved}`);
   if (s.reversed) out.push(`reversed input canonical-identical ${s.reversed.identical}/${s.reversed.checked}${s.reversed.differing.length ? ` (differ: ${s.reversed.differing.join('; ')})` : ''}`);
   out.push('');
+  if (s.compact) {
+    out.push('## Compact-first A3, same-rank substitution (AI-07 E10e-c, emulation; CRAMPED report-only)', '');
+    out.push(table(['split', 'inputs', 'tight', 'eligible floor requests (unranked)', 'substituted', 'footprint sum m² before -> after', 'over band', 'placed price delta TRY'],
+      Object.entries(s.compact).map(([split, x]) => [split, x.inputs, x.tight, `${x.eligible} (${x.unranked})`, x.substituted, `${f(x.beforeM2, 2)} -> ${f(x.afterM2, 2)}`, x.overBand, f(x.priceDelta, 0)])), '');
+    const all = s.compact.all;
+    if (all) out.push(`per category (all): ${Object.entries(all.byCategory).map(([k, v]) => `${k} ${v.substitutions} (${f(v.fromM2, 2)} -> ${f(v.toM2, 2)} m²)`).join('; ') || '-'}`, '');
+  }
   if (s.capacity) {
     const c = s.capacity;
     out.push(`## Capacity guard G1 (AI-07 E10e-a, simulated, arm ${c.arm})`, '');
@@ -843,6 +906,8 @@ export interface ReplayOptions {
   essentials?: ReadonlyMap<string, readonly string[]>;
   /** AI-07 E10e-a: the simulated capacity guard G1 on the candidate arm (implies `importance` on a corpus without it). */
   capacity?: { arm: CapacityArm; rule?: CapacityRule };
+  /** AI-07 E10e-c: `--compact-sim off1,off2:on1,on2` (candidates run ids of the off and on arms); implies `importance`. */
+  compactSim?: { off: readonly string[]; on: readonly string[] } | CompactRuns;
 }
 
 /** Why the replay gate fails (empty when it passes); `identical` adds the E9a byte-identity requirement. */
@@ -871,7 +936,14 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
   if (options.capacity && (options.stripImportance || corpus.manifests.some((m) => m.importance === 'captured'))) {
     throw new Error('layout replay: --capacity simulates the guard on a corpus captured without importance only (not with --strip-importance)');
   }
-  const fillImportanceToo = !!options.importance || !!options.capacity;
+  if (options.compactSim && (options.stripImportance || corpus.manifests.some((m) => m.importance === 'captured'))) {
+    throw new Error('layout replay: --compact-sim runs on a corpus captured without importance only (it fills importance)');
+  }
+  const fillImportanceToo = !!options.importance || !!options.capacity || !!options.compactSim;
+  const compactRuns: CompactRuns | null = !options.compactSim ? null
+    : Array.isArray(options.compactSim.off)
+      ? { off: loadFootprints(options.compactSim.off as readonly string[], env), on: loadFootprints(options.compactSim.on as readonly string[], env) }
+      : options.compactSim as CompactRuns;
   const entries = corpus.entries.filter((e) => !options.split || e.capture.split === options.split);
   const essentials = options.essentials ?? briefEssentials();
   const frozen = options.density || fillImportanceToo ? options.briefIndex ?? frozenBriefIndex(env, options.briefManifest) : null;
@@ -880,6 +952,7 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
     ...(fillImportanceToo ? { importance: 'fill' as const } : options.stripImportance ? { importance: 'strip' as const } : {}),
     importanceBriefs: frozen?.index ?? null, reversedCheck: !!options.reversedCheck,
     ...(options.capacity ? { capacity: options.capacity } : {}),
+    ...(compactRuns ? { compactSim: compactRuns } : {}),
   };
   const solved = entries.map((entry) => ({ entry, ...replayEntry(entry, essentials.get(entry.capture.briefId) ?? [], briefs, entryOptions) }));
   const mode: ImportanceMode = fillImportanceToo ? 'reconstructed' : options.stripImportance ? 'stripped'
@@ -905,7 +978,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   const args = process.argv.slice(2);
   const flag = (name: string) => args.includes(name);
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-  const valued = new Set(['--split', '--out', '--brief-manifest', '--capacity', '--capacity-a']);
+  const valued = new Set(['--split', '--out', '--brief-manifest', '--capacity', '--capacity-a', '--compact-sim']);
   // `--capacity g1 raw|emulated`: the arm is the word after `g1` (not a run id).
   const capacityAt = args.indexOf('--capacity');
   const capacityArm = capacityAt >= 0 ? args[capacityAt + 2] : undefined;
@@ -924,6 +997,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     split: value('--split'), out: out ? resolve(out) : undefined, render: flag('--render'), density: flag('--density'),
     importance: flag('--importance'), stripImportance: flag('--strip-importance'), reversedCheck: flag('--reversed-check'),
     ...(manifest ? { briefManifest: resolve(manifest) } : {}),
+    ...(value('--compact-sim') ? { compactSim: { off: value('--compact-sim')!.split(':')[0]!.split(','), on: (value('--compact-sim')!.split(':')[1] ?? '').split(',') } } : {}),
     ...(capacityAt >= 0 ? { capacity: { arm: capacityArm as CapacityArm, ...(a !== undefined ? { rule: { kind: 'perItem' as const, a: Number(a) } } : {}) } } : {}),
   });
   process.stdout.write(renderReplayReport(summary, runIds));

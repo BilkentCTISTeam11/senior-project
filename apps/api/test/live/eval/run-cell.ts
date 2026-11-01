@@ -4,7 +4,7 @@ import type { AiLease } from '../../../src/ai/ai-lease.service';
 import { AiError } from '../../../src/ai/ai.errors';
 import type { AiOperationUsage } from '../../../src/ai/ai.types';
 import { unitBudgets } from '../../../src/ai/propose/budget';
-import { inlineLayoutRunner, ProposalPipeline, type DensityStats, type LayoutCapture, type PipelinePorts } from '../../../src/ai/propose/pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type CompactStats, type DensityStats, type LayoutCapture, type PipelinePorts } from '../../../src/ai/propose/pipeline';
 import { AiProposalFailedException } from '../../../src/ai/propose/propose.errors';
 import type { ProposalCore } from '../../../src/ai/propose/propose.types';
 import { planSlots, type SlotPlan } from '../../../src/ai/propose/slots';
@@ -56,6 +56,11 @@ export interface CellContext {
   options?: PipelineOptions;
   /** AI-07 E9a (`AI_EVAL_CAPTURE_LAYOUT=1`): also return the cell's layout capture for `layout-replay.ts`; never changes the cell. */
   captureLayout?: boolean;
+  /**
+   * AI-07 E10e-c (`AI_EVAL_CACHE_ONLY=1`): no live client at all. A brief-cache miss (or any call other than a cached brief and
+   * the candidates-mode selection stop) throws instead of reaching the provider, so a `$0` run can never spend.
+   */
+  cacheOnly?: boolean;
 }
 
 export interface CellOutput {
@@ -99,7 +104,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   const rig = await ctx.newRig();
   const styles = [...DEFAULT_STYLE_VOCABULARY];
   const replay = new ReplayAi({
-    real: rig.ai, cache: ctx.cache, replayBrief: ctx.mode === 'candidates' || ctx.reuseBrief, stopAtSelection: ctx.mode === 'candidates',
+    real: ctx.cacheOnly ? null : rig.ai, cache: ctx.cache, replayBrief: ctx.mode === 'candidates' || ctx.reuseBrief, stopAtSelection: ctx.mode === 'candidates',
     keyParts: { briefId: brief.id, templateKey, repeat, styles, model: ctx.model, priceBand: brief.band, maxNewItems: MAX_NEW_ITEMS },
   });
   const recorder = new CandidateRecorder(ctx.candidates);
@@ -108,12 +113,14 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   // corpus); measured and serialised only after the cell's latency is taken.
   let layoutSeen: LayoutCapture | null = null;
   let densitySeen: DensityStats | null = null;
+  let compactSeen: CompactStats | null = null;
   // The observer is the pipeline's optional `observe` port (AI-07 E6b); typed here so the harness does not depend on its declaration.
   const ports: PipelinePorts & { observe?: { relations(stats: RelationStatsView): void; candidates(stats: CandidatePhaseView): void; brief(stats: BriefTrimView): void } } = {
     ai: replay, usage: rig.usage, candidates: recorder, products: ctx.products, layout: inlineLayoutRunner, model: ctx.model, catalog: ctx.catalog,
     observe: {
       relations: relationsRecorder.relations, candidates: relationsRecorder.candidates, brief: relationsRecorder.brief,
       density: (stats: DensityStats) => { densitySeen = { ...stats }; },
+      compact: (stats: CompactStats) => { compactSeen = structuredClone(stats); },
       layout: (capture: LayoutCapture) => { layoutSeen = { input: structuredClone(capture.input), result: structuredClone(capture.result), solveMs: capture.solveMs }; },
     },
   };
@@ -214,6 +221,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}),
     ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), ...(layout ? { layout } : {}),
     ...(densitySeen ? { density: densitySeen as DensityStats } : {}),
+    ...(compactSeen ? { candidateFootprints: candidateFootprints(compactSeen) } : {}),
     finishedAt: new Date().toISOString(),
   };
 
@@ -245,6 +253,22 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     };
   }
   return { cell, ...(render ? { render } : {}), seen: replay.seen, plan, core, ...(layoutCapture ? { layoutCapture } : {}) };
+}
+
+/** AI-07 E10e-c: `CellResult.candidateFootprints` from the pipeline's compact observer (footprints of a tight room's offers). */
+export function candidateFootprints(stats: CompactStats): NonNullable<CellResult['candidateFootprints']> {
+  const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length ? (s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2) : null; };
+  const r4 = (n: number | null) => (n === null ? null : Math.round(n * 10_000) / 10_000);
+  return {
+    tight: stats.tight, applied: stats.applied, usableFloorM2: stats.usableFloorM2, floorItems: stats.floorItems, plannedFloorItems: stats.plannedFloorItems,
+    slots: stats.slots.map((sl) => {
+      const areas = sl.offered.map((c) => c.dimsM[0] * c.dimsM[1]);
+      return {
+        slotId: sl.slotId, category: sl.category, count: sl.offered.length, medianM2: r4(median(areas)), minM2: r4(areas.length ? Math.min(...areas) : null),
+        offered: sl.offered.map((c) => ({ id: c.id, dimsM: c.dimsM, price: c.price })),
+      };
+    }),
+  };
 }
 
 /** AI-07 E9a: the per-cell layout summary (`CellResult.layout`) of the solve the proposal used. */

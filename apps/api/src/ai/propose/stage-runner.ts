@@ -28,6 +28,8 @@ export interface PipelineOptions {
   maxCalls: number;
   /** How far past the deadline a proposal may run before it is cut off (default `DEFAULT_GRACE_MS`). */
   graceMs?: number;
+  /** AI-07 E10e-c: compact-first A3 in tight FULL_ROOM proposals (default on; `false` is the eval's "off" arm only). */
+  compactSelection?: boolean;
 }
 export const DEFAULT_GRACE_MS = 2_000;
 export const DEFAULT_OPTIONS: PipelineOptions = {

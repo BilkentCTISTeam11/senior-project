@@ -479,6 +479,8 @@ Review: code (dead-code check).
      variant; ties: smaller max side, lower price, id).
    - Fill the rest with the first candidates of **today's** order (price ascending, or `nearestToBudget` on the relaxed paths) not
      already kept. A user who asked for a large piece still gets its size range offered (Q24).
+   - **Cheapest kept (E10e-c review F3):** the cheapest of today's top 8 is always one of the 8 offered, on every path, so
+     `minimumTotal` and the budget's downgrade options are never worse than today's.
    - Order of the list: compact ones first in footprint order, then the rest. Deterministic; no randomness.
    - **Same-thing floor (R2-2a, Q24):** a compact candidate must have a footprint ≥ 0.6 × the median footprint of today's top 8
      for that slot. Smaller products are not promoted; they can still appear in today's order.
