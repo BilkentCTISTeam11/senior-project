@@ -181,12 +181,24 @@ export interface WallAttachment {
   wallIndex: number;
   /** Metres from the room wall's start to the interior wall's centre line. */
   offset: number;
+  /**
+   * P3-2g §5.0: true when the interior wall meets `wallIndex` with its local +X end (its X axis points out of the
+   * room there). `interiorWallFromAttachment` then turns the rebuilt wall by π, so its local −X end, which the
+   * `structureOpenings` offsets are measured from, stays where it was. Absent for the usual −X attachment.
+   */
+  flipped?: true;
+  /**
+   * P3-2g §5.0: the other room wall, when the interior wall's far end sits on one too (attached at both ends).
+   * `reanchorStructures` re-measures its length so it still spans both.
+   */
+  farWallIndex?: number;
 }
 
 /**
  * An interior wall that starts at room wall `wallIndex` and runs straight into the room, square to
  * it, for `length` metres. Its local X (the `width`/length axis) points along the wall's inward
- * normal, which `footprintCorners` maps to world (cos r, −sin r).
+ * normal, which `footprintCorners` maps to world (cos r, −sin r) — or, for a `flipped` attachment,
+ * the opposite way (the same footprint, turned by π).
  */
 export function interiorWallFromAttachment(
   polygon: readonly Vec2[],
@@ -201,6 +213,7 @@ export function interiorWallFromAttachment(
     wall.start[0] + wall.dir[0] * attachment.offset,
     wall.start[1] + wall.dir[1] * attachment.offset,
   ];
+  const rotationY = Math.atan2(-nz, nx);
   return {
     id,
     kind: 'WALL',
@@ -209,8 +222,23 @@ export function interiorWallFromAttachment(
     z: base[1] + nz * (size.length / 2),
     width: size.length,
     depth: size.thickness,
-    rotationY: Math.atan2(-nz, nx),
+    rotationY: attachment.flipped ? (rotationY > 0 ? rotationY - Math.PI : rotationY + Math.PI) : rotationY,
   };
+}
+
+/**
+ * How far from `base`, along `normal`, the line of room wall `far` is; null when the ray does not meet that wall
+ * segment ahead of `base`.
+ */
+function spanTo(base: Vec2, normal: Vec2, far: WallSegment): number | null {
+  const denom = normal[0] * far.inwardNormal[0] + normal[1] * far.inwardNormal[1];
+  if (Math.abs(denom) < 1e-9) return null;
+  const t =
+    ((far.start[0] - base[0]) * far.inwardNormal[0] + (far.start[1] - base[1]) * far.inwardNormal[1]) / denom;
+  if (!(t > 0)) return null;
+  const hit: Vec2 = [base[0] + normal[0] * t, base[1] + normal[1] * t];
+  const along = (hit[0] - far.start[0]) * far.dir[0] + (hit[1] - far.start[1]) * far.dir[1];
+  return along < -1e-6 || along > far.length + 1e-6 ? null : t;
 }
 
 /**
@@ -218,7 +246,10 @@ export function interiorWallFromAttachment(
  * attached to a room wall stays attached to that same wall: the point where it meets the wall keeps
  * its place along the wall (projected onto the moved wall, clamped so it still fits on a shorter
  * one) — it follows the wall instead of being left floating or buried, and does not slide along it
- * when the wall's start corner moves. Everything else keeps its place relative to the room's min
+ * when the wall's start corner moves. It keeps its orientation, so the offsets of its doors and
+ * windows (from its local −X end) stay valid. A wall attached at both ends to two different room
+ * walls stretches or shrinks so it still spans both (P3-2g §5.0); whether its doors still fit is
+ * checked afterwards like any other edit. Everything else keeps its place relative to the room's min
  * corner, like the raised areas. When the wall count changes there is no telling which wall is
  * which, so nothing is re-attached.
  */
@@ -250,10 +281,13 @@ export function reanchorStructures(
         (base[0] - wall.start[0]) * wall.dir[0] + (base[1] - wall.start[1]) * wall.dir[1];
       const half = s.depth / 2;
       const offset = Math.min(Math.max(along, half), Math.max(half, wall.length - half));
+      const far = attachment.farWallIndex !== undefined ? newWalls[attachment.farWallIndex] : undefined;
+      const start: Vec2 = [wall.start[0] + wall.dir[0] * offset, wall.start[1] + wall.dir[1] * offset];
+      const length = (far && spanTo(start, wall.inwardNormal, far)) ?? s.width;
       const moved = interiorWallFromAttachment(
         newPolygon,
-        { wallIndex: attachment.wallIndex, offset },
-        { length: s.width, thickness: s.depth },
+        { ...attachment, offset },
+        { length, thickness: s.depth },
         s.id,
       );
       if (moved) return moved;
@@ -266,6 +300,13 @@ export function reanchorStructures(
  * The inverse of `interiorWallFromAttachment`: the room wall a rectangular structure starts from,
  * when one of its short ends sits on that wall and it runs square to it; null for a free-standing
  * one. Tolerant to a few millimetres so stored (rounded) values still read as attached.
+ *
+ * P3-2g §5.0: a wall attached at both ends matches two room walls. The match on its local −X end
+ * (its local X pointing into the room, `d > 0`) wins, the lowest wall index first, and names the
+ * other wall as `farWallIndex`; so `reanchorStructures` rebuilds it from that same end with the same
+ * orientation and its `structureOpenings` offsets stay where they were. A match on the +X end
+ * (`d < 0`) is used only when there is no −X match, and is marked `flipped` so a rebuild keeps the
+ * orientation too.
  */
 export function wallAttachmentOf(
   s: RoomStructure,
@@ -273,6 +314,7 @@ export function wallAttachmentOf(
 ): WallAttachment | null {
   if (s.shape !== 'RECT') return null;
   const e: Vec2 = [Math.cos(s.rotationY), -Math.sin(s.rotationY)];
+  const matches: { wallIndex: number; offset: number; flipped: boolean }[] = [];
   for (const wall of wallsOf(ensureCounterClockwise(polygon))) {
     const d = e[0] * wall.inwardNormal[0] + e[1] * wall.inwardNormal[1];
     if (Math.abs(Math.abs(d) - 1) > 1e-4) continue;
@@ -283,7 +325,15 @@ export function wallAttachmentOf(
     if (Math.abs(off) > 0.003) continue;
     const along = rel[0] * wall.dir[0] + rel[1] * wall.dir[1];
     if (along < -1e-6 || along > wall.length + 1e-6) continue;
-    return { wallIndex: wall.index, offset: along };
+    matches.push({ wallIndex: wall.index, offset: along, flipped: d < 0 });
   }
-  return null;
+  const primary = matches.find((m) => !m.flipped) ?? matches[0];
+  if (!primary) return null;
+  const far = matches.find((m) => m.flipped !== primary.flipped && m.wallIndex !== primary.wallIndex);
+  return {
+    wallIndex: primary.wallIndex,
+    offset: primary.offset,
+    ...(primary.flipped ? { flipped: true as const } : {}),
+    ...(far ? { farWallIndex: far.wallIndex } : {}),
+  };
 }

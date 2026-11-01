@@ -34,6 +34,12 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) openings!: RoomDocument['openings'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } })
   structureOpenings!: NonNullable<RoomDocument['structureOpenings']>;
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+    description: 'Columns and interior walls (all kinds); the hosts of `structureOpenings`',
+  })
+  structures!: NonNullable<RoomDocument['structures']>;
   @ApiProperty({ description: 'True when the stored room document could not be read; geometry and openings are then empty' })
   invalid!: boolean;
 }

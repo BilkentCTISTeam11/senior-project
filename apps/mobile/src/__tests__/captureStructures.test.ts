@@ -105,7 +105,7 @@ test('opening split recomputes the wall fallback live', () => {
 test('a converted column blocks placement using the same scene validator as a configurator column', () => {
   const input = room([column()]);
   const derived = deriveRoomStructure(input, null);
-  const document: RoomDocument = { ...input, schemaVersion: 1, source: 'CAPTURE', originClass: 'A', openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: derived.structures };
+  const document: RoomDocument = { ...input, schemaVersion: 1, source: 'CAPTURE', originClass: 'A', openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: derived.structures, structureOpenings: [] };
   const scene = SceneDocumentSchema.parse({ schemaVersion: 1, roomId: 'r', items: [{ id: 'placed', productId: 'sofa', variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' }], floor: { key: 'oak' }, defaultWall: { key: 'white' }, walls: [], lighting: { mode: 'DAY', fixtureItemId: null } });
   const result = validateScene(document, scene, new Map([['sofa', { productId: 'sofa', width: 1, depth: 1, height: 1, anchorType: 'FLOOR' as const }]]), { skipWalkway: true });
   expect(result.issues.some((issue) => issue.code === 'STRUCTURE_COLLISION' && issue.itemIds.includes('placed'))).toBe(true);

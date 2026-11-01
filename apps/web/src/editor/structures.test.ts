@@ -126,6 +126,26 @@ describe('draggedStructure (53-A)', () => {
     expect(draggedStructure(attached, polygon, [9, 1]).x).toBeCloseTo(4 - 0.05);
   });
 
+  it('P3-2g: keeps a wall stored with its +X end on the room wall turned the same way (its door offsets stay valid)', () => {
+    // Attached to wall 0 at x = 1 by its +X end: local X points out of the room (rotationY = +π/2).
+    const flipped = { id: 'f', kind: 'WALL' as const, shape: 'RECT' as const, x: 1, z: 0.75, width: 1.5, depth: 0.1, rotationY: Math.PI / 2 };
+    const moved = draggedStructure(flipped, polygon, [3, 2]);
+    expect(moved.x).toBeCloseTo(3);
+    expect(moved.z).toBeCloseTo(0.75);
+    expect(Math.cos(moved.rotationY)).toBeCloseTo(Math.cos(flipped.rotationY), 9);
+    expect(Math.sin(moved.rotationY)).toBeCloseTo(Math.sin(flipped.rotationY), 9);
+    // The draft round-trip (structures panel) keeps it too, attached and unchanged.
+    const draft = draftOf(flipped, polygon);
+    expect(draft).toMatchObject({ placement: 'attached', wallIndex: 0, flipped: true });
+    const back = structureOf(draft, polygon)!;
+    expect(back.x).toBeCloseTo(1, 9);
+    expect(back.z).toBeCloseTo(0.75, 9);
+    expect(Math.sin(back.rotationY)).toBeCloseTo(1, 9);
+    expect(draftChanged(draft, flipped, polygon)).toBe(false);
+    // Free and back to attached keeps the flag.
+    expect(withPlacement(withPlacement(draft, 'free', polygon), 'attached', polygon)).toMatchObject({ flipped: true });
+  });
+
   it('moves a column freely and keeps it inside the room', () => {
     const column = { id: 'c', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0 };
     expect(draggedStructure(column, polygon, [2.5, 1.5])).toMatchObject({ x: 2.5, z: 1.5, width: 0.4 });

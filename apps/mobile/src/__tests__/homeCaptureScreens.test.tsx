@@ -142,9 +142,9 @@ const home = {
   id: 'home-1', name: 'Evim', customName: 'Evim', createdAt: '', updatedAt: '',
   levels: [{ id: 'up', name: '1. kat', elevation: 3, sortOrder: 1 }, { id: 'ground', name: 'Zemin kat', elevation: 0, sortOrder: 0 }],
   spaces: [
-    { id: 's0', kind: 'ROOM', roomType: 'LIVING', levelId: 'ground', x: 0, z: 0, rotationY: 0, elevation: 0, room: { id: 'r0', name: 'Salon', ceilingHeight: 2.7, floorPolygon: square, openings: [], structureOpenings: [], invalid: false } },
-    { id: 's1', kind: 'ROOM', roomType: 'KITCHEN', levelId: 'ground', x: 0.5, z: 0, rotationY: 0, elevation: 0, room: { id: 'r1', name: 'Mutfak', ceilingHeight: 2.7, floorPolygon: square, openings: [], structureOpenings: [], invalid: false } },
-    { id: 's2', kind: 'ROOM', roomType: 'BEDROOM', levelId: 'up', x: 0, z: 0, rotationY: 0, elevation: 0, room: { id: 'r2', name: 'Yatak odası', ceilingHeight: 2.7, floorPolygon: square, openings: [], structureOpenings: [], invalid: false } },
+    { id: 's0', kind: 'ROOM', roomType: 'LIVING', levelId: 'ground', x: 0, z: 0, rotationY: 0, elevation: 0, room: { id: 'r0', name: 'Salon', ceilingHeight: 2.7, floorPolygon: square, openings: [], structureOpenings: [], structures: [], invalid: false } },
+    { id: 's1', kind: 'ROOM', roomType: 'KITCHEN', levelId: 'ground', x: 0.5, z: 0, rotationY: 0, elevation: 0, room: { id: 'r1', name: 'Mutfak', ceilingHeight: 2.7, floorPolygon: square, openings: [], structureOpenings: [], structures: [], invalid: false } },
+    { id: 's2', kind: 'ROOM', roomType: 'BEDROOM', levelId: 'up', x: 0, z: 0, rotationY: 0, elevation: 0, room: { id: 'r2', name: 'Yatak odası', ceilingHeight: 2.7, floorPolygon: square, openings: [], structureOpenings: [], structures: [], invalid: false } },
   ],
   connections: [{ id: 'c1', kind: 'DOOR', source: 'CAPTURE', spaceAId: 's0', spaceBId: 's1', openingAId: 'a', openingBId: 'b', params: null, stale: false }],
 };
@@ -766,7 +766,7 @@ describe('P3-2f6f: dropped openings and neighbour doors', () => {
   const rect = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d]];
   const space = (id: string, x: number, openings: unknown[] = [], extra: Partial<Space> = {}): Space => ({
     id, kind: 'ROOM', roomType: 'BEDROOM', levelId: 'ground', x, z: 0, rotationY: 0, elevation: 0,
-    room: { id: `r-${id}`, name: id.toUpperCase(), ceilingHeight: 2.7, floorPolygon: rect(id === 'a' ? 4 : 3, 3), openings: openings as never[], structureOpenings: [], invalid: false },
+    room: { id: `r-${id}`, name: id.toUpperCase(), ceilingHeight: 2.7, floorPolygon: rect(id === 'a' ? 4 : 3, 3), openings: openings as never[], structureOpenings: [], structures: [], invalid: false },
     ...extra,
   });
   const doorA = { id: 'da', type: 'DOOR', wallIndex: 1, offset: 1, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };

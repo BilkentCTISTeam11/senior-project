@@ -74,6 +74,13 @@ export default function CaptureReview() {
       userCorrected: o.userCorrected ?? false,
     })),
     raisedAreas: level.savedArea ? [level.savedArea] : [],
+    // P3-2g: the capture body type now carries interior-wall openings (none are produced before 2g-b).
+    structureOpenings: input.structureOpenings?.map((o, i) => ({
+      ...o,
+      id: o.id ?? `so-${i}`,
+      sillHeight: o.sillHeight ?? 0,
+      swing: o.swing ?? 'NONE',
+    })),
   };
   const planObjects = document.capturedObjects.filter((_, index) => !convertedIds.includes(index));
   const openingWall = reviewSelectedWall({ selectedOpening: selectedOpening !== null ? input.openings[selectedOpening] : null, adding: addingOpening });

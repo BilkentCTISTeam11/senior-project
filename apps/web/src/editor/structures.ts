@@ -29,6 +29,11 @@ export interface StructureDraft {
   wallIndex: number;
   /** cm along the room wall to the interior wall's centre line (attached walls). */
   offset: string;
+  /**
+   * P3-2g §5.0: an attached wall that meets its room wall with its local +X end. Kept so a rebuild keeps the
+   * orientation its doors' offsets are measured in (`WallAttachment.flipped`).
+   */
+  flipped?: true;
   /** cm: a column's width / diameter, an interior wall's length. */
   width: string;
   /** cm: a column's depth, an interior wall's thickness. */
@@ -61,6 +66,7 @@ export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDr
     placement: attachment ? 'attached' : 'free',
     wallIndex: attachment?.wallIndex ?? 0,
     offset: cm(attachment?.offset ?? 0),
+    ...(attachment?.flipped ? { flipped: true as const } : {}),
     width: cm(s.width),
     depth: cm(s.shape === 'ROUND' ? s.width : s.depth),
     x: cm(s.x),
@@ -79,7 +85,7 @@ export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): Ro
     if (offset === null) return null;
     return interiorWallFromAttachment(
       polygon,
-      { wallIndex: draft.wallIndex, offset },
+      { wallIndex: draft.wallIndex, offset, ...(draft.flipped ? { flipped: true as const } : {}) },
       { length: width, thickness: depth },
       draft.id,
     );
@@ -212,11 +218,13 @@ export function withPlacement(
   }
   const attachment = current ? wallAttachmentOf(current, polygon) : null;
   const wall = wallsOf(ensureCounterClockwise(polygon))[attachment?.wallIndex ?? 0]!;
+  const { flipped: _flipped, ...rest } = draft;
   return {
-    ...draft,
+    ...rest,
     placement,
     wallIndex: wall.index,
     offset: cm(attachment?.offset ?? wall.length / 2),
+    ...(attachment?.flipped ? { flipped: true as const } : {}),
   };
 }
 
@@ -240,7 +248,8 @@ export function draggedStructure(
     return (
       interiorWallFromAttachment(
         polygon,
-        { wallIndex: attachment.wallIndex, offset },
+        // P3-2g: `flipped` keeps the orientation; slide only, the length is unchanged.
+        { wallIndex: attachment.wallIndex, offset, ...(attachment.flipped ? { flipped: true as const } : {}) },
         { length: s.width, thickness: s.depth },
         s.id,
       ) ?? s

@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
-import { HomesService } from './homes.service';
+import { HomesService, roomGeometries } from './homes.service';
 
 const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
 
@@ -42,5 +42,34 @@ describe('HomesService.moveSpace locking (review fix 1/2)', () => {
     expect(service.ensureHomeNow).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('roomGeometries (P3-2g §5.1)', () => {
+  const floorPolygon = [[0, 0], [4, 0], [4, 3], [0, 3]];
+  const wall = { id: 'w', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 };
+  const read = async (row: Record<string, unknown>) => {
+    const db = { $queryRaw: vi.fn(async () => [{ id: 'r', floor_polygon: floorPolygon, openings: [], structure_openings: null, structures: null, ...row }]) };
+    const map = await roomGeometries(db as never, ['r']);
+    return { geometry: map.get('r'), sql: sqlOf(db.$queryRaw.mock.calls[0] as unknown[]) };
+  };
+
+  it('reads the structures slice with the other geometry', async () => {
+    const { geometry, sql } = await read({ structures: [wall] });
+    expect(sql).toContain("document->'structures' AS structures");
+    expect(geometry?.structures).toEqual([wall]);
+  });
+
+  it('gives [] for absent structures', async () => {
+    expect((await read({ structures: null })).geometry?.structures).toEqual([]);
+  });
+
+  it('degrades malformed structures to [] without making the space invalid', async () => {
+    for (const structures of [[{ id: 'w', kind: 'ROOF' }], 'oops', [{ ...wall, width: -1 }]]) {
+      const { geometry } = await read({ structures });
+      expect(geometry).not.toBeNull();
+      expect(geometry?.structures).toEqual([]);
+      expect(geometry?.floorPolygon).toEqual(floorPolygon);
+    }
   });
 });

@@ -332,7 +332,8 @@ function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): 
     room: {
       id: result.room.id, name: result.room.name, ceilingHeight: result.room.ceilingHeight,
       floorPolygon: document.floorPolygon as number[][], openings: document.openings as Record<string, unknown>[],
-      structureOpenings: [], invalid: false,
+      // P3-2g: `structures` is required in the home response now; 2g-d reads both from the stored document.
+      structureOpenings: [], structures: [], invalid: false,
     },
   };
 }

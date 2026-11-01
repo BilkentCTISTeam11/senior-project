@@ -8,6 +8,7 @@ import {
 import {
   compensateOriginShift,
   RoomOpeningSchema,
+  RoomStructureSchema,
   StructureOpeningSchema,
   Vec2Schema,
   type RoomDocument,
@@ -58,6 +59,8 @@ export interface HomeSpaceRoomView {
   ceilingHeight: number;
   openings: RoomDocument['openings'];
   structureOpenings: NonNullable<RoomDocument['structureOpenings']>;
+  /** P3-2g §5.1: the room's columns and interior walls (all kinds), the hosts of `structureOpenings`. */
+  structures: NonNullable<RoomDocument['structures']>;
   /** True when the stored room document could not be read; geometry and openings are then empty. */
   invalid: boolean;
 }
@@ -121,17 +124,24 @@ const RoomGeometrySchema = z.object({
   floorPolygon: z.array(Vec2Schema).min(3),
   openings: z.array(RoomOpeningSchema).nullish().transform((v) => v ?? []),
   structureOpenings: z.array(StructureOpeningSchema).nullish().transform((v) => v ?? []),
+  // P3-2g §5.1: read leniently; a malformed array degrades to none instead of making the whole space invalid.
+  structures: RoomStructureSchema.array().nullish().transform((v) => v ?? []).catch([]),
 });
 export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
-           document->'structureOpenings' AS structure_openings
+           document->'structureOpenings' AS structure_openings, document->'structures' AS structures
       FROM rooms WHERE id = ANY(${roomIds}::text[])`;
   return new Map(rows.map((r) => {
-    const parsed = RoomGeometrySchema.safeParse({ floorPolygon: r.floor_polygon, openings: r.openings, structureOpenings: r.structure_openings });
+    const parsed = RoomGeometrySchema.safeParse({
+      floorPolygon: r.floor_polygon,
+      openings: r.openings,
+      structureOpenings: r.structure_openings,
+      structures: r.structures,
+    });
     return [r.id, parsed.success ? parsed.data : null];
   }));
 }
@@ -361,6 +371,7 @@ export class HomesService {
             ceilingHeight: s.room.ceilingHeight,
             openings: doc?.openings ?? [],
             structureOpenings: doc?.structureOpenings ?? [],
+            structures: doc?.structures ?? [],
             invalid: doc === null,
           },
         };

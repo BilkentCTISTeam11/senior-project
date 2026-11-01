@@ -4661,6 +4661,8 @@ export interface components {
             roomType?: components["schemas"]["RoomType"] | null;
             /** @description Radians about +Y */
             rotationY?: number;
+            /** @description P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected. */
+            structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
             structures?: {
                 /** @description metres; the thickness of an interior wall */
@@ -4788,6 +4790,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected. */
+            structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
             structures?: {
                 /** @description metres; the thickness of an interior wall */
@@ -5510,6 +5514,10 @@ export interface components {
                 [key: string]: unknown;
             }[];
             structureOpenings: {
+                [key: string]: unknown;
+            }[];
+            /** @description Columns and interior walls (all kinds); the hosts of `structureOpenings` */
+            structures: {
                 [key: string]: unknown;
             }[];
         };
@@ -6509,10 +6517,17 @@ export interface components {
             responseSpeed?: number;
         };
         StructureOpeningInputDto: {
+            /**
+             * @description RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.
+             * @enum {string}
+             */
+            captureConfidence?: "high" | "medium" | "low";
             /** @description metres */
             height: number;
             /** @description Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted. */
             id?: string;
+            /** @description P3-2g finer kind, as for `openings`: must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected. */
+            kind?: components["schemas"]["OpeningKind"];
             /** @description distance from the interior wall's start end (local −X), metres */
             offset: number;
             /** @default 0 */

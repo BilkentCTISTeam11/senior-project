@@ -75,7 +75,7 @@ const ledger = (): HomeCaptureLedger => disk[SESSION]!.files['upload.json'] as H
 const homeDetail = (spaces: string[] = []) => ({
   id: 'home-1', name: 'Evim', customName: 'Evim', createdAt: '', updatedAt: '', levels: [{ id: 'level-0', name: 'Zemin kat', elevation: 0, sortOrder: 0 }],
   spaces: spaces.map((id) => ({ id, kind: 'ROOM', roomType: null, levelId: 'level-0', x: 0, z: 0, rotationY: 0, elevation: 0,
-    room: { id: `room-${id}`, name: id, ceilingHeight: 2.7, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], structureOpenings: [], invalid: false } })),
+    room: { id: `room-${id}`, name: id, ceilingHeight: 2.7, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], structureOpenings: [], structures: [], invalid: false } })),
   connections: [],
 });
 let posted = 0;

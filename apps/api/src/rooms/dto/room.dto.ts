@@ -105,6 +105,23 @@ export class StructureOpeningInputDto {
   @IsOptional()
   @IsEnum(SwingDirection)
   swing?: SwingDirection;
+  @ApiPropertyOptional({
+    enum: OpeningKindSchema.options,
+    enumName: 'OpeningKind',
+    description:
+      'P3-2g finer kind, as for `openings`: must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a ' +
+      'PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected.',
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsIn(OpeningKindSchema.options)
+  kind?: OpeningKind;
+  @ApiPropertyOptional({
+    enum: OpeningCaptureConfidenceSchema.options,
+    description: "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsIn(OpeningCaptureConfidenceSchema.options)
+  captureConfidence?: OpeningCaptureConfidence;
 }
 
 /** OpenAPI shape of one `RoomDocument.structures` item; the service validates it with the zod schema. */
@@ -446,6 +463,18 @@ export class CaptureRoomDto {
   })
   @Allow()
   structures?: unknown;
+  @ApiPropertyOptional({
+    type: [StructureOpeningInputDto],
+    description:
+      'P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local ' +
+      'structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected.',
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => StructureOpeningInputDto)
+  structureOpenings?: StructureOpeningInputDto[];
 
   @ApiPropertyOptional({ type: SurfaceColorsInputDto }) @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsDefined() @ValidateNested() @Type(() => SurfaceColorsInputDto) surfaceColors?: SurfaceColorsInputDto;

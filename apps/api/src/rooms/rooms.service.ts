@@ -222,9 +222,10 @@ export class RoomsService {
       throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
     }
     // create checks quota before geometry. A failure rolls back both room and consent.
+    const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects,
-      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome });
+      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, dto.capturedObjects,
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     return created;
   }
@@ -290,7 +291,7 @@ export class RoomsService {
     const structureOpenings = dto.structureOpenings
       ? this.buildStructureOpenings(
           dto.structureOpenings,
-          new Set((current.structureOpenings ?? []).map((o) => o.id)),
+          new Map((current.structureOpenings ?? []).map((o) => [o.id, o])),
           new Set(openings.map((o) => o.id)),
         )
       : (current.structureOpenings ?? []);
@@ -316,7 +317,7 @@ export class RoomsService {
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
     );
-    if (dto.openings) assertOpeningKinds(dto.openings);
+    assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
@@ -485,12 +486,25 @@ export class RoomsService {
     ceilingFrameInput: unknown,
     structuresInput: unknown,
     capturedObjectsInput: CapturedObjectInputDto[] = [],
-    options: { tx?: Prisma.TransactionClient; surfaceColors?: RoomDocument['surfaceColors']; withHome?: boolean } = {},
+    options: {
+      tx?: Prisma.TransactionClient;
+      surfaceColors?: RoomDocument['surfaceColors'];
+      withHome?: boolean;
+      /** P3-2g §5.2: interior-wall openings of a capture; their `structureId`s already name the new structure ids. */
+      structureOpeningsInput?: StructureOpeningInputDto[];
+    } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
-    const { tx, surfaceColors, withHome = true } = options;
+    const { tx, surfaceColors, withHome = true, structureOpeningsInput = [] } = options;
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     // P3-2f: RoomPlan's opening confidence is kept only on the capture paths (`/rooms/capture`, `/homes/capture/rooms`).
-    const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence: source === RoomSource.CAPTURE });
+    const acceptConfidence = source === RoomSource.CAPTURE;
+    const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence });
+    const structureOpenings = this.buildStructureOpenings(
+      structureOpeningsInput,
+      new Map(),
+      new Set(openings.map((o) => o.id)),
+      { acceptConfidence },
+    );
     const { document, originShift } = this.buildDocument(
       source,
       originClass,
@@ -503,8 +517,9 @@ export class RoomsService {
       ceilingFrameInput,
       structuresInput,
       surfaceColors,
+      structureOpenings,
     );
-    assertOpeningKinds(openingsInput);
+    assertOpeningKinds(openingsInput, structureOpeningsInput);
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
     // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
     const write = async (db: Prisma.TransactionClient) => {
@@ -788,16 +803,29 @@ export class RoomsService {
     });
   }
 
-  /** As `buildOpenings`, for interior-wall openings; `takenIds` are the outer-wall openings' ids. */
+  /**
+   * As `buildOpenings`, for interior-wall openings; `takenIds` are the outer-wall openings' ids. P3-2g §5.2: a kept id
+   * keeps its stored kind while it fits the type when the input omits one (the web editor sends none), and always its
+   * stored confidence; a new opening gets confidence only on capture.
+   */
   private buildStructureOpenings(
     input: StructureOpeningInputDto[],
-    existingIds: ReadonlySet<string>,
+    existing: ReadonlyMap<string, NonNullable<RoomDocument['structureOpenings']>[number]>,
     takenIds: ReadonlySet<string>,
+    options: { acceptConfidence?: boolean } = {},
   ): NonNullable<RoomDocument['structureOpenings']> {
     const usedIds = new Set(takenIds);
     return input.map((o) => {
-      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      const id = o.id && existing.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
       usedIds.add(id);
+      const stored = existing.get(id);
+      const kind =
+        o.kind !== undefined ? o.kind : stored?.kind && kindAllowed(stored.kind, o.type) ? stored.kind : undefined;
+      const captureConfidence = stored
+        ? stored.captureConfidence
+        : options.acceptConfidence
+          ? o.captureConfidence
+          : undefined;
       return {
         id,
         structureId: o.structureId,
@@ -807,6 +835,8 @@ export class RoomsService {
         sillHeight: o.sillHeight ?? 0,
         offset: o.offset,
         swing: o.swing ?? 'NONE',
+        ...(kind !== undefined ? { kind } : {}),
+        ...(captureConfidence !== undefined ? { captureConfidence } : {}),
       };
     });
   }
@@ -860,25 +890,78 @@ function openingRow(o: RoomDocument['openings'][number]) {
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 
-/** P3-2f §3.4: a sent opening kind must be allowed for its type; runs after the geometry checks of `buildDocument`. */
-function assertOpeningKinds(input: readonly Pick<OpeningInputDto, 'kind' | 'type'>[]): void {
-  const details = input.flatMap((o, index) =>
-    o.kind !== undefined && !kindAllowed(o.kind, o.type) ? [{ index, kind: o.kind, type: o.type }] : [],
-  );
+/**
+ * P3-2f §3.4: a sent opening kind must be allowed for its type; runs after the geometry checks of `buildDocument`.
+ * P3-2g §5.2: interior-wall openings are checked too; `list` names the array an issue's `index` refers to.
+ */
+export function assertOpeningKinds(
+  input: readonly Pick<OpeningInputDto, 'kind' | 'type'>[],
+  structureInput: readonly Pick<StructureOpeningInputDto, 'kind' | 'type'>[] = [],
+): void {
+  const invalid = (list: 'openings' | 'structureOpenings', items: readonly Pick<OpeningInputDto, 'kind' | 'type'>[]) =>
+    items.flatMap((o, index) =>
+      o.kind !== undefined && !kindAllowed(o.kind, o.type) ? [{ list, index, kind: o.kind, type: o.type }] : [],
+    );
+  const details = [...invalid('openings', input), ...invalid('structureOpenings', structureInput)];
   if (details.length > 0) {
+    const first = details[0]!;
+    const label = first.list === 'openings' ? 'Opening' : 'Interior-wall opening';
     throw new BadRequestException({
       code: 'OPENING_KIND_INVALID',
-      message: `Opening ${details[0]!.index + 1}: kind ${details[0]!.kind} does not fit type ${details[0]!.type}.`,
+      message: `${label} ${first.index + 1}: kind ${first.kind} does not fit type ${first.type}.`,
       details,
     });
   }
 }
 
-/** Q6 (P3-2f): the capture re-check compares geometry, so opening kind and confidence are left out here only. */
-function withoutOpeningKinds(document: RoomDocument): RoomDocument {
+/**
+ * Q6 (P3-2f): the capture re-check compares geometry, so opening kind and confidence are left out here only, on the
+ * outer openings and (P3-2g §5.2) on the interior-wall openings.
+ */
+export function withoutOpeningKinds(document: RoomDocument): RoomDocument {
   return {
     ...document,
     openings: document.openings.map(({ kind: _kind, captureConfidence: _confidence, ...o }) => o),
+    ...(document.structureOpenings
+      ? {
+          structureOpenings: document.structureOpenings.map(
+            ({ kind: _kind, captureConfidence: _confidence, ...o }) => o,
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * P3-2g §5.2: capture structures get new ids like the areas, and each structure opening's capture-local `structureId`
+ * is mapped old → new. An unknown local id, or any local structure id that is used twice (which wall would it be?),
+ * maps to a fresh id no structure has, so `validateStructureOpenings` answers `STRUCTURE_OPENING_HOST` instead of
+ * attaching an opening to the wrong wall. Malformed structure values pass through for the schema errors.
+ */
+export function captureStructureIds(
+  structures: unknown,
+  structureOpenings: readonly StructureOpeningInputDto[] = [],
+): { structures: unknown; structureOpenings: StructureOpeningInputDto[] } {
+  const remap = new Map<string, string>();
+  const seen = new Set<string>();
+  let duplicate = false;
+  const mapped = captureIds(structures);
+  if (Array.isArray(structures) && Array.isArray(mapped)) {
+    structures.forEach((item: unknown, index) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) return;
+      const local = (item as { id?: unknown }).id;
+      if (typeof local !== 'string') return;
+      if (seen.has(local)) duplicate = true;
+      seen.add(local);
+      remap.set(local, (mapped[index] as { id: string }).id);
+    });
+  }
+  return {
+    structures: mapped,
+    structureOpenings: structureOpenings.map((o) => ({
+      ...o,
+      structureId: (!duplicate && remap.get(o.structureId)) || randomUUID(),
+    })),
   };
 }
 

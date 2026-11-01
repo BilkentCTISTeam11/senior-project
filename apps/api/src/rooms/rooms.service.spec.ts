@@ -3,7 +3,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { RoomsService } from './rooms.service';
+import { assertOpeningKinds, captureStructureIds, RoomsService, withoutOpeningKinds } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
@@ -293,4 +293,166 @@ it('P3-2f1: buildOpenings keeps a fitting stored kind and the stored confidence 
   ]);
   expect(written[1]).not.toHaveProperty('kind');
   expect(written[3]!.id).not.toBe('c2');
+});
+
+// ───────────── P3-2g §5.2: interior-wall openings on the capture path and on PATCH ─────────────
+const hostWall = { kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: Math.PI / 2 };
+const hostDoor = { type: 'DOOR' as const, width: 0.8, height: 2, offset: 0.5 };
+
+it('P3-2g: captureStructureIds remaps every structure id and each structureId old → new', () => {
+  const { structures, structureOpenings } = captureStructureIds(
+    [{ ...hostWall, id: 'w-0' }, { ...hostWall, id: 'w-1', x: 3 }],
+    [{ ...hostDoor, structureId: 'w-1' }, { ...hostDoor, structureId: 'w-0', id: 'so-1' }],
+  );
+  const ids = (structures as { id: string }[]).map((s) => s.id);
+  expect(ids).toHaveLength(2);
+  expect(ids).not.toContain('w-0');
+  expect(new Set(ids).size).toBe(2);
+  expect(structureOpenings.map((o) => o.structureId)).toEqual([ids[1], ids[0]]);
+  // The id stays for buildStructureOpenings to ignore (no stored opening on a new room).
+  expect(structureOpenings[1]).toMatchObject({ id: 'so-1', type: 'DOOR', offset: 0.5 });
+});
+
+it('P3-2g: captureStructureIds maps an unknown or duplicate local id to an id no structure has', () => {
+  const unknown = captureStructureIds([{ ...hostWall, id: 'w-0' }], [{ ...hostDoor, structureId: 'w-9' }]);
+  const ids = new Set((unknown.structures as { id: string }[]).map((s) => s.id));
+  expect(unknown.structureOpenings[0]!.structureId).not.toBe('w-9');
+  expect(ids.has(unknown.structureOpenings[0]!.structureId)).toBe(false);
+  // A duplicate local id fails the whole mapping: no opening can land on the wrong wall.
+  const duplicate = captureStructureIds(
+    [{ ...hostWall, id: 'w-0' }, { ...hostWall, id: 'w-0', x: 3 }, { ...hostWall, id: 'w-1', x: 1 }],
+    [{ ...hostDoor, structureId: 'w-0' }, { ...hostDoor, structureId: 'w-1' }],
+  );
+  const duplicateIds = new Set((duplicate.structures as { id: string }[]).map((s) => s.id));
+  expect(duplicateIds.size).toBe(3);
+  for (const o of duplicate.structureOpenings) expect(duplicateIds.has(o.structureId)).toBe(false);
+});
+
+it('P3-2g: captureStructureIds passes malformed values through like captureIds', () => {
+  expect(captureStructureIds(undefined, [])).toEqual({ structures: [], structureOpenings: [] });
+  expect(captureStructureIds('oops', []).structures).toBe('oops');
+  const mixed = captureStructureIds([null, 7, ['x'], { ...hostWall, id: 3 }], [{ ...hostDoor, structureId: '3' }]);
+  const [a, b, c, d] = mixed.structures as unknown[];
+  expect([a, b, c]).toEqual([null, 7, ['x']]);
+  expect(typeof (d as { id: unknown }).id).toBe('string');
+  expect(mixed.structureOpenings[0]!.structureId).not.toBe((d as { id: string }).id);
+});
+
+it('P3-2g: a capture keeps structure-opening kind and confidence, with the remapped host', async () => {
+  tx.userConsent.findMany.mockResolvedValue([]);
+  tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  await service.createCaptureInTx(tx as never, 'owner', {
+    name: 'scan',
+    ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+    openings: [],
+    capturedObjects: [],
+    consent: true,
+    consentVersion: 3,
+    structures: [{ ...hostWall, id: 'w-0' }],
+    structureOpenings: [{ ...hostDoor, id: 'so-0', structureId: 'w-0', kind: 'SLIDING_DOOR', captureConfidence: 'low' }],
+  });
+  const written = tx.room.create.mock.calls[0]?.[0].data.document;
+  expect(written.structures).toHaveLength(1);
+  expect(written.structureOpenings).toEqual([
+    expect.objectContaining({ structureId: written.structures[0].id, kind: 'SLIDING_DOOR', captureConfidence: 'low' }),
+  ]);
+  expect(written.structureOpenings[0].id).not.toBe('so-0');
+});
+
+it('P3-2g: a capture with an unknown structureId fails with STRUCTURE_OPENING_HOST before any write', async () => {
+  tx.userConsent.findMany.mockResolvedValue([]);
+  await expect(service.createCaptureInTx(tx as never, 'owner', {
+    name: 'scan',
+    ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+    openings: [],
+    capturedObjects: [],
+    consent: true,
+    consentVersion: 3,
+    structures: [{ ...hostWall, id: 'w-0' }],
+    structureOpenings: [{ ...hostDoor, structureId: 'w-1' }],
+  })).rejects.toMatchObject({
+    response: { code: 'STRUCTURE_OPENING_INVALID', details: [expect.objectContaining({ code: 'STRUCTURE_OPENING_HOST' })] },
+  });
+  expect(tx.room.create).not.toHaveBeenCalled();
+  expect(tx.userConsent.create).not.toHaveBeenCalled();
+});
+
+it('P3-2g: buildStructureOpenings keeps a fitting stored kind and the stored confidence by id (Map)', async () => {
+  const stored = { structureId: 'w', width: 0.8, height: 2, sillHeight: 0, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({
+      ...document,
+      structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4, rotationY: Math.PI / 2 }],
+      structureOpenings: [
+        { ...stored, id: 'a', type: 'DOOR', offset: 0.2, kind: 'SLIDING_DOOR', captureConfidence: 'low' },
+        { ...stored, id: 'b', type: 'DOOR', offset: 1.2, kind: 'SLIDING_DOOR', captureConfidence: 'medium' },
+        { ...stored, id: 'c', type: 'OPENING', offset: 2.2, kind: 'PASSAGE' },
+      ],
+    }),
+  });
+  await service.update('owner', 'room', {
+    structureOpenings: [
+      { ...stored, id: 'a', type: 'DOOR', offset: 0.2, captureConfidence: 'high' }, // web-style: no kind → kept
+      { ...stored, id: 'b', type: 'WINDOW', offset: 1.2, sillHeight: 0.9, height: 1 }, // SLIDING_DOOR no longer fits
+      { ...stored, id: 'c', type: 'OPENING', offset: 2.2, kind: 'PASSAGE' },
+      { ...stored, id: 'new', type: 'DOOR', offset: 3, kind: 'DOOR', captureConfidence: 'high' }, // new id: no confidence
+    ],
+  });
+  const written = tx.room.updateMany.mock.calls[0]?.[0].data.document.structureOpenings as Record<string, unknown>[];
+  expect(written.map((o) => [o.kind, o.captureConfidence])).toEqual([
+    ['SLIDING_DOOR', 'low'],
+    [undefined, 'medium'],
+    ['PASSAGE', undefined],
+    ['DOOR', undefined],
+  ]);
+  expect(written.slice(0, 3).map((o) => o.id)).toEqual(['a', 'b', 'c']);
+  expect(written[1]).not.toHaveProperty('kind');
+  expect(written[3]!.id).not.toBe('new');
+});
+
+it('P3-2g: a structure-opening kind that does not fit its type is OPENING_KIND_INVALID with list', async () => {
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({ ...document, structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }] }),
+  });
+  await expect(service.update('owner', 'room', {
+    structureOpenings: [{ structureId: 'w', type: 'WINDOW', width: 0.8, height: 1, sillHeight: 1, offset: 0.5, kind: 'PASSAGE' }],
+  })).rejects.toMatchObject({
+    response: { code: 'OPENING_KIND_INVALID', details: [{ list: 'structureOpenings', index: 0, kind: 'PASSAGE', type: 'WINDOW' }] },
+  });
+  expect(tx.room.updateMany).not.toHaveBeenCalled();
+  expect(() => assertOpeningKinds([{ type: 'DOOR', kind: 'PASSAGE' }])).toThrow(
+    expect.objectContaining({ response: expect.objectContaining({ details: [{ list: 'openings', index: 0, kind: 'PASSAGE', type: 'DOOR' }] }) }),
+  );
+  expect(() => assertOpeningKinds([{ type: 'DOOR', kind: 'DOOR' }], [{ type: 'OPENING', kind: 'PASSAGE' }])).not.toThrow();
+});
+
+it('P3-2g: withoutOpeningKinds strips kind and confidence from structure openings too', () => {
+  const doc = RoomDocumentSchema.parse({
+    ...document,
+    openings: [{ id: 'o', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2, offset: 0.5, kind: 'SLIDING_DOOR', captureConfidence: 'low' }],
+    structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }],
+    structureOpenings: [{ id: 'so', structureId: 'w', type: 'DOOR', width: 0.8, height: 2, offset: 0.5, kind: 'DOOR', captureConfidence: 'high' }],
+  });
+  const stripped = withoutOpeningKinds(doc);
+  expect(stripped.openings[0]).not.toHaveProperty('kind');
+  expect(stripped.openings[0]).not.toHaveProperty('captureConfidence');
+  expect(stripped.structureOpenings?.[0]).not.toHaveProperty('kind');
+  expect(stripped.structureOpenings?.[0]).not.toHaveProperty('captureConfidence');
+  expect(stripped.structureOpenings?.[0]).toMatchObject({ id: 'so', structureId: 'w', offset: 0.5 });
+  expect(withoutOpeningKinds(RoomDocumentSchema.parse(document))).not.toHaveProperty('structureOpenings');
+});
+
+it('P3-2g: a kind-only structure-opening PATCH does not re-queue the capture check', async () => {
+  const door = { id: 'so', structureId: 'w', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({
+    ...record,
+    document: RoomDocumentSchema.parse({ ...document, structures: [{ ...hostWall, id: 'w', x: 2, z: 2, width: 4 }], structureOpenings: [door] }),
+  });
+  await service.update('owner', 'room', { structureOpenings: [{ ...door, kind: 'SLIDING_DOOR' }] });
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data.document.structureOpenings[0]).toMatchObject({ id: 'so', kind: 'SLIDING_DOOR' });
 });

@@ -820,6 +820,13 @@
             "description": "Radians about +Y",
             "type": "number"
           },
+          "structureOpenings": {
+            "description": "P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
+            },
+            "type": "array"
+          },
           "structures": {
             "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
             "items": {
@@ -1287,6 +1294,13 @@
                 "elevation"
               ],
               "type": "object"
+            },
+            "type": "array"
+          },
+          "structureOpenings": {
+            "description": "P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local structure id, remapped with the structures; an `id` is ignored (new ids are generated). `null` is rejected.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
             },
             "type": "array"
           },
@@ -3601,6 +3615,14 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (all kinds); the hosts of `structureOpenings`",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -3610,6 +3632,7 @@
           "ceilingHeight",
           "openings",
           "structureOpenings",
+          "structures",
           "invalid"
         ],
         "type": "object"
@@ -7703,6 +7726,15 @@
       },
       "StructureOpeningInputDto": {
         "properties": {
+          "captureConfidence": {
+            "description": "RoomPlan's confidence; stored only on the capture create paths, ignored elsewhere and on PATCH.",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
           "height": {
             "description": "metres",
             "type": "number"
@@ -7710,6 +7742,14 @@
           "id": {
             "description": "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
             "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningKind"
+              }
+            ],
+            "description": "P3-2g finer kind, as for `openings`: must be allowed for `type` (else 400 OPENING_KIND_INVALID). Omitted on a PATCH: the stored kind of the same id is kept while it fits the type. `null` is rejected."
           },
           "offset": {
             "description": "distance from the interior wall's start end (local −X), metres",

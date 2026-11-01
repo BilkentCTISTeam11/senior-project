@@ -10,6 +10,7 @@ import {
   OpeningTypeSchema,
   parseRoomDocument,
   RoomOpeningSchema,
+  StructureOpeningSchema,
   type OpeningKind,
   type OpeningType,
 } from './index';
@@ -110,5 +111,49 @@ describe('opening kind (P3-2f1)', () => {
     expect(isEntranceOpening({ type: 'OPENING' })).toBe(false);
     expect(entranceOpeningIndex([{ type: 'WINDOW' }, { type: 'DOOR', kind: 'FOLDING_GLAZING' }, { type: 'DOOR' }])).toBe(2);
     expect(entranceOpeningIndex([{ type: 'DOOR', kind: 'FOLDING_GLAZING' }])).toBe(-1);
+  });
+});
+
+describe('structure-opening kind (P3-2g §3)', () => {
+  const structureOpening = {
+    id: 'so1',
+    structureId: 'w1',
+    type: 'DOOR',
+    width: 0.8,
+    height: 2,
+    sillHeight: 0,
+    offset: 0.3,
+    swing: 'NONE',
+  } as const;
+  const withHost = {
+    ...room,
+    structures: [{ id: 'w1', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 }],
+  };
+
+  it('parses an old structure opening without kind or captureConfidence and leaves both absent', () => {
+    const doc = parseRoomDocument({ ...withHost, structureOpenings: [structureOpening] });
+    expect(doc.structureOpenings?.[0]).toEqual(structureOpening);
+    expect('kind' in doc.structureOpenings![0]!).toBe(false);
+    expect('captureConfidence' in doc.structureOpenings![0]!).toBe(false);
+  });
+
+  it('keeps kind and captureConfidence when present', () => {
+    const doc = parseRoomDocument({
+      ...withHost,
+      structureOpenings: [{ ...structureOpening, kind: 'SLIDING_DOOR', captureConfidence: 'low' }],
+    });
+    expect(doc.structureOpenings?.[0]).toMatchObject({ kind: 'SLIDING_DOOR', captureConfidence: 'low' });
+  });
+
+  it('rejects unknown kind and confidence values', () => {
+    expect(StructureOpeningSchema.safeParse({ ...structureOpening, kind: 'UNKNOWN' }).success).toBe(false);
+    expect(StructureOpeningSchema.safeParse({ ...structureOpening, kind: null }).success).toBe(false);
+    expect(StructureOpeningSchema.safeParse({ ...structureOpening, captureConfidence: 'certain' }).success).toBe(false);
+  });
+
+  it('parses a kind that does not fit its type (lenient read) and ignores it in effectiveOpeningKind', () => {
+    const parsed = StructureOpeningSchema.parse({ ...structureOpening, type: 'OPENING', kind: 'DOOR' });
+    expect(parsed.kind).toBe('DOOR');
+    expect(effectiveOpeningKind(parsed)).toBe('PASSAGE');
   });
 });

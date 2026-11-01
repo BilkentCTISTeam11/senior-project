@@ -253,6 +253,10 @@ export const StructureOpeningSchema = z.object({
   sillHeight: z.number().nonnegative().default(0),
   offset: z.number().nonnegative(),
   swing: SwingDirectionSchema.default('NONE'),
+  /** As on `RoomOpeningSchema` (P3-2g §3): must fit `type` on write, ignored at read time when it does not. */
+  kind: OpeningKindSchema.optional(),
+  /** As on `RoomOpeningSchema`: RoomPlan's confidence for a scanned interior-wall opening. */
+  captureConfidence: OpeningCaptureConfidenceSchema.optional(),
 });
 export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
 

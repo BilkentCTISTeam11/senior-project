@@ -143,7 +143,7 @@ describe('room opening kind', () => {
 
     const passageOnDoor = (await rect([glazing(), door({ kind: 'PASSAGE' })]).expect(400)).body;
     expect(passageOnDoor.code).toBe('OPENING_KIND_INVALID');
-    expect(passageOnDoor.details).toEqual([{ index: 1, kind: 'PASSAGE', type: 'DOOR' }]);
+    expect(passageOnDoor.details).toEqual([{ list: 'openings', index: 1, kind: 'PASSAGE', type: 'DOOR' }]); // P3-2g: `list` names the array
     const fixedOnDoor = (await post(u, '/rooms/capture', captureBody([door({ kind: 'FIXED_GLAZING' })])).expect(400)).body;
     expect(fixedOnDoor.code).toBe('OPENING_KIND_INVALID');
     expect((await post(u, '/homes/capture/rooms', homeBody([glazing({ kind: 'SLIDING_DOOR' })])).expect(400)).body.code)
@@ -159,7 +159,7 @@ describe('room opening kind', () => {
       openings: [{ ...stored, type: 'WINDOW', sillHeight: 0.9, height: 1.2, kind: 'SLIDING_DOOR' }],
     }).expect(400)).body;
     expect(retyped.code).toBe('OPENING_KIND_INVALID');
-    expect(retyped.details).toEqual([{ index: 0, kind: 'SLIDING_DOOR', type: 'WINDOW' }]);
+    expect(retyped.details).toEqual([{ list: 'openings', index: 0, kind: 'SLIDING_DOOR', type: 'WINDOW' }]);
     // Nothing was written by the rejected requests.
     expect((await read(u, room.id)).document.openings[0]).not.toHaveProperty('kind');
   });

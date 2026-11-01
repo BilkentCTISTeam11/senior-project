@@ -63,6 +63,26 @@ describe('sharing view allowlists', () => {
     ])
       expect(text).not.toContain(forbidden);
   });
+  it('P3-2g §5.5: keeps interior walls and their openings, and omits both when the room has none', () => {
+    const base = {
+      schemaVersion: 1,
+      source: 'CAPTURE',
+      originClass: 'A',
+      floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+      ceilingHeight: 3,
+    };
+    const structures = [{ id: 'w', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 }];
+    const structureOpenings = [
+      { id: 'so', structureId: 'w', type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE', kind: 'DOOR' },
+    ];
+    const roomOf = (document: unknown) => ({ id: 'room', name: 'Room', ceilingHeight: 3, document }) as unknown as Room;
+    const withWalls = toPublicRoom(roomOf(RoomDocumentSchema.parse({ ...base, structures, structureOpenings })));
+    expect(withWalls.document.structures).toEqual(structures);
+    expect(withWalls.document.structureOpenings).toEqual(structureOpenings);
+    const plain = toPublicRoom(roomOf(RoomDocumentSchema.parse(base)));
+    expect(plain.document).not.toHaveProperty('structures');
+    expect(plain.document).not.toHaveProperty('structureOpenings');
+  });
   it('hashes SHA-256 deterministically and generates independent 256-bit base64url values', () => {
     expect(hashToken('abc')).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',

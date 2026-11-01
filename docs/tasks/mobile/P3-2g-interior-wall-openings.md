@@ -340,10 +340,24 @@ An opening that would drop as `NO_WALL` (`:379-386`) is a candidate when all of 
 - `reanchorStructures` (`:241-260`): it already rebuilds from the returned end. With the fix, a wall attached at both
   ends keeps its −X end and orientation, so `structureOpenings.offset` stays valid.
 - Ties between two `d > 0` matches go to the lower wall index (§4.3 orientation).
+- **+X-end attachment (review of 2g-a0):** `WallAttachment` gains `flipped?: true` when only the +X end sits on a wall
+  (a one-end-attached wall stored the other way round). `interiorWallFromAttachment` then adds π to the rebuilt
+  `rotationY`, so the footprint and the local −X end stay put and the `structureOpenings` offsets stay valid. This
+  covers `reanchorStructures` and the web callers `draggedStructure` and `structureOf` (`StructureDraft.flipped?`
+  carries the flag through `draftOf` / `withPlacement`).
+- **Decision (orchestrator, 2026-11-01): a wall attached at both ends stretches on resize.**
+  - `WallAttachment` gains `farWallIndex?` when the other end sits on a different room wall.
+  - `reanchorStructures` rebuilds such a wall from its −X end and re-measures its `width` along the attached wall's
+    inward normal to the far wall's new line, so it still spans both walls. When that ray misses the far wall segment,
+    the width is kept.
+  - Offsets are measured from −X, so they stay valid. The usual validation runs afterwards: a door that no longer fits
+    the shorter wall is the existing 400 `STRUCTURE_OPENING_INVALID` / `FIT` (no silent clamp or drop).
 - **Tests** (scene-engine):
   - a wall spanning wall 0 → wall 2 of a rectangle with a door at offset 0.3: a resize PATCH (reanchor) keeps
     `rotationY` and offset 0.3 from the same end;
-  - a one-end-attached wall behaves as before;
+  - a one-end-attached wall behaves as before; one stored the other way round keeps its `rotationY` and door
+    position;
+  - a wall attached at both ends grows and shrinks with the room; a door that no longer fits gives the 400;
   - the API e2e for a polygon PATCH with a structure opening, used by the 2f5 resize.
 - 2g-a0 is a branch-scope fix: P3-2f5 resize already sends polygon PATCHes.
 
@@ -493,6 +507,8 @@ create fails with one of these, and the body carried hosts or structure openings
     `server.room.structures`;
   - `postedSpace` (`:326-337`) reads **`document.structures`** and `document.structureOpenings` from the POST
     response.
+  - **Deploy order:** read `room.structures ?? []` (and `structureOpenings ?? []`) even though the regenerated type
+    marks `structures` required, because an API without 2g-a omits the field.
 - **Neighbour hints** (`homeReview.ts:130-188`):
   - other rooms' structure openings are sources too;
   - this room's structure openings count as covering a hint within ±0.35 m.
@@ -587,6 +603,8 @@ create fails with one of these, and the body carried hosts or structure openings
   only the field.
 - Screens:
   - `capturePlan.test.tsx`: `structure-opening-*` is rendered after `structure-footprint-*` (render order);
+  - `capture-review`: every `structureOpenings[].structureId` in the review document matches a structure id that
+    the review passes to the plan (`[...hosts, ...derived.structures]`), so no opening is drawn without its host;
   - `homeCaptureScreens.test.tsx`: the read-only section (TR/EN), the canvas gets the `structures` prop, and the Save
     block. Both use the shared P3-2f7c gesture mock.
 
