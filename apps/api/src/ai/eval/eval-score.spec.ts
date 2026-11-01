@@ -20,7 +20,7 @@ const plan = (): SlotPlan => planSlots({
       { category: 'bitki', surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false },
       { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
       { category: 'boya', surfaceTarget: 'WALL', count: 1, priority: 3, mustHave: false },
-      { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
+      { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, named: true },
     ],
   }) as never,
   room, pinnedCategories: new Set(), maxNewItems: 15,

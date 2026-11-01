@@ -37,7 +37,7 @@ const brief = () => ({
   roomType: 'LIVING', style: ['sade', 'sıcak'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.04, openings: 0.2, lighting: 0.12, furniture: 0.3, appliance: 0, textile: 0.14 },
   slots: [
-    slot('parke', 'FLOOR', 5), slot('boya', 'NONE', 4), slot('boya', 'ACCENT_WALL', 3, true, ['gri']), slot('boya', 'CEILING', 3), slot('pencere', 'NONE', 3), slot('kapi', 'NONE', 3),
+    slot('parke', 'FLOOR', 5), slot('boya', 'NONE', 4), slot('boya', 'ACCENT_WALL', 3, true, ['gri']), slot('boya', 'CEILING', 3), { ...slot('pencere', 'NONE', 3), named: true }, { ...slot('kapi', 'NONE', 3), named: true },
     slot('kanepe', 'NONE', 5), slot('sehpa', 'NONE', 4), slot('lambader', 'NONE', 3), slot('berjer', 'NONE', 3, false), slot('perde', 'NONE', 2, false), slot('hali', 'NONE', 2, false),
   ],
   summary: 'Sade ve sıcak oturma odası',

@@ -61,7 +61,11 @@ export const MAX_BRIEF_ACCENTS = 3;
  * What the server cut from a brief (counts only, no content: safe for the eval recorder). `slots` is filled by the pipeline from
  * `planSlots` (`TOO_MANY_SLOTS`); `style` and `accents` by {@link trimBrief}.
  */
-export interface BriefTrimStats { slots: number; style: number; accents: number }
+export interface BriefTrimStats {
+  slots: number; style: number; accents: number;
+  /** AI-07 E10e-w: brief slots of a door/window category left out because the user did not ask for them (`omittedOpenings`). */
+  openings: number;
+}
 
 const firstUnique = <T>(list: readonly T[], max: number): T[] => [...new Set(list)].slice(0, max);
 
@@ -70,7 +74,7 @@ const firstUnique = <T>(list: readonly T[], max: number): T[] => [...new Set(lis
  * entries. The slot list is not touched here: `planSlots` caps it after the pinned filter and the duplicate merge and reports
  * every cut slot as unplaced (`TOO_MANY_SLOTS`).
  */
-export function trimBrief(brief: Brief): { brief: Brief; trimmed: Omit<BriefTrimStats, 'slots'> } {
+export function trimBrief(brief: Brief): { brief: Brief; trimmed: Omit<BriefTrimStats, 'slots' | 'openings'> } {
   const style = firstUnique(brief.style, MAX_BRIEF_STYLES);
   const accents = firstUnique(brief.palette.accents, MAX_BRIEF_ACCENTS);
   return {

@@ -1,12 +1,14 @@
 import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scene-schema';
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiError } from '../ai.errors';
 import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutRequest, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
-import { candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
+import { candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, mentionsOpening, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
+import type { BriefTrimStats } from './stages/brief';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
@@ -30,7 +32,8 @@ const briefOut = (over: Record<string, unknown> = {}) => withColours({
     { category: 'hali', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false },
     { category: 'perde', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
     { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
-    { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
+    // AI-07 E10e-w: the door stays in the plan only because it is named (an unnamed one is left out); named implies mustHave.
+    { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, named: true },
   ],
   summary: 'Açık tonlarda sakin bir salon.', unmet: [], ...over,
 });
@@ -228,7 +231,8 @@ describe('budget and feasibility', () => {
 
   it('flags belowMin and never upgrades', async () => {
     const r = rig({ ...happy(), selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })) });
-    const out = await r.pipeline.run(r.input({ priceBand: { min: 85_000, max: 90_000 } }));
+    // AI-07 E10e-w: the fixture's door is named (so mustHave) and now stays in the total (87 382.4); the band min moved above it.
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 88_000, max: 90_000 } }));
     expect(out.band.belowMin).toBe(true);
     expect(out.band.downgrades).toEqual([]);
   });
@@ -660,7 +664,7 @@ describe('AI-06 S1 slots[].target', () => {
     const slot = (category: string, surfaceTarget: string) => ({ category, surfaceTarget, count: 1, priority: 5, mustHave: true, named: false });
     const brief = briefOut({
       budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.05, openings: 0.1, lighting: 0, furniture: 0.6, appliance: 0, textile: 0.05 },
-      slots: [slot('parke', 'FLOOR'), slot('boya', 'NONE'), slot('boya', 'ACCENT_WALL'), slot('boya', 'CEILING'), slot('kapi', 'NONE'), slot('pencere', 'NONE'), slot('kanepe', 'NONE')],
+      slots: [slot('parke', 'FLOOR'), slot('boya', 'NONE'), slot('boya', 'ACCENT_WALL'), slot('boya', 'CEILING'), { ...slot('kapi', 'NONE'), named: true }, { ...slot('pencere', 'NONE'), named: true }, slot('kanepe', 'NONE')],
     });
     const r = rig({ brief: () => brief, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), relations: relationsResponder });
     const out = await r.pipeline.run(r.input({ mode: 'PICK_ONLY', priceBand: { min: 30_000, max: 200_000 } }));
@@ -858,7 +862,7 @@ describe('retry, failure and time policy', () => {
     expect(r.ai.calls.filter((c) => c.feature === 'brief')).toHaveLength(1);
     const tooMany = out.unplaced.filter((u) => u.reason === 'TOO_MANY_SLOTS');
     expect(tooMany.length).toBeGreaterThan(0);
-    expect(seen).toEqual([{ slots: tooMany.length, style: 1, accents: 1 }]);
+    expect(seen).toEqual([{ slots: tooMany.length, style: 1, accents: 1, openings: 0 }]);
     expect(out.slots.filter((x) => tooMany.some((u) => u.slotId === x.slotId)).every((x) => x.status === 'UNPLACED')).toBe(true);
     expect(out.summary.style).toEqual(['modern', 'klasik', 'minimalist']);
   });
@@ -1306,7 +1310,7 @@ describe('AI-07 E6f nearest-size opening suggestion', () => {
     return world;
   };
   const withWindow = () => briefOut({
-    slots: [...(briefOut().slots as Record<string, unknown>[]), { category: 'pencere', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, colours: [] }],
+    slots: [...(briefOut().slots as Record<string, unknown>[]), { category: 'pencere', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, named: true, colours: [] }],
   });
   const responders = () => ({ ...happy(), brief: () => withWindow() });
   const band = { min: 0, max: 200_000 };
@@ -1428,6 +1432,75 @@ describe('AI-07 E6f nearest-size opening suggestion', () => {
     const sofa = r.world.product('kanepe', 1);
     const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', pinned: [{ id: sofa.id, categorySlug: 'kanepe', candidate: toCandidate(sofa) }] }));
     expect(out.openingResizes).toEqual([]);
+  });
+});
+
+describe('AI-07 E10e-w: door and window products only when asked', () => {
+  // Code review F5: the content-free AI_OPENINGS_OMITTED log is captured (and kept out of the test output) and asserted.
+  let logged: { mock: { calls: unknown[][] }; mockRestore(): void };
+  beforeEach(() => { logged = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined); });
+  afterEach(() => { logged.mockRestore(); });
+  const omittedLogs = (): unknown[] => logged.mock.calls.map((call) => call[0]).filter((m) => (m as { code?: string } | undefined)?.code === 'AI_OPENINGS_OMITTED');
+
+  const unaskedWindow = () => briefOut({
+    slots: [...(briefOut().slots as Record<string, unknown>[]), { category: 'pencere', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: true, named: false, colours: [] }],
+  });
+  const observed = (world: World, brief: () => unknown) => {
+    const r = rig({ ...happy(), brief }, {}, undefined, world);
+    const seen: BriefTrimStats[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, layout: inlineLayoutRunner, model: r.usage.model, catalog: r.world.catalog,
+      observe: { brief: (st) => seen.push(st) },
+    }, { ...DEFAULT_OPTIONS, deadlineMs: 600_000 });
+    return { r, pipeline, seen };
+  };
+
+  for (const mode of ['FULL_ROOM', 'PICK_ONLY'] as const) {
+    it(`${mode}: an unnamed (even mustHave) window is left out silently: no query, no suggestion, no slot, no unplaced row; counted`, async () => {
+      const { r, pipeline, seen } = observed(new World(), unaskedWindow);
+      const out = await pipeline.run(r.input({ mode, priceBand: { min: 0, max: 200_000 } }));
+      expect(r.world.candidateCalls.some((c) => c.slot.category === 'pencere' || c.ctx.openingKind === 'WINDOW')).toBe(false);
+      expect(out.slots.some((s) => s.category === 'pencere' || s.layer === 'WINDOW')).toBe(false);
+      expect(out.unplaced.some((u) => u.category === 'pencere')).toBe(false);
+      expect(out.openingResizes).toEqual([]);
+      // The named door of the fixture brief is still planned and filled.
+      expect(out.slots.find((s) => s.category === 'kapi')).toMatchObject({ status: 'FINISH', target: { openingId: 'door-main' } });
+      expect(seen).toEqual([{ slots: 0, style: 0, accents: 0, openings: 1 }]);
+      // The brief text ('Sakin, açık tonlarda bir salon') names no door or window.
+      expect(omittedLogs()).toEqual([{ code: 'AI_OPENINGS_OMITTED', count: 1, mentionsOpening: false }]);
+    });
+  }
+
+  it('code review F1: mentionsOpening is letter-bounded (Turkish suffixes yes; kapitone, indoor, windowsill no)', () => {
+    for (const yes of ['KAPIYI DEĞİŞTİR', 'salonun kapısını değiştir', 'pencereleri yenile', 'replace the door', 'new windows please', 'Yeni kapı.']) {
+      expect(mentionsOpening(yes), yes).toBe(true);
+    }
+    for (const no of ['kapitone koltuk', 'indoor bitki', 'a windowsill shelf', 'kapak ve raf', 'sade bir salon', 'kapital']) {
+      expect(mentionsOpening(no), no).toBe(false);
+    }
+  });
+
+  it('the same window, named, is planned, queried and filled as before', async () => {
+    const { r, pipeline, seen } = observed(new World(), () => briefOut({
+      slots: [...(briefOut().slots as Record<string, unknown>[]), { category: 'pencere', surfaceTarget: 'NONE', count: 1, priority: 4, mustHave: false, named: true, colours: [] }],
+    }));
+    const out = await pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+    expect(r.world.candidateCalls.some((c) => c.slot.category === 'pencere')).toBe(true);
+    expect(out.slots.find((s) => s.category === 'pencere')).toMatchObject({ status: 'FINISH', target: { openingId: 'window-main' } });
+    expect(seen[0]).toMatchObject({ openings: 0 });
+  });
+
+  it('a pinned door product is untouched; an unnamed brief door of the same category is skipped as pinned, not omitted', async () => {
+    const world = new World();
+    const door = world.product('kapi', 1);
+    // Code review F3: the brief's own door is unnamed, so only the pinned filter running first keeps it out of the count.
+    const unnamedDoor = () => briefOut({ slots: (briefOut().slots as Record<string, unknown>[]).map((sl) => (sl.category === 'kapi' ? { ...sl, named: false } : sl)) });
+    const { r, pipeline, seen } = observed(world, unnamedDoor);
+    const out = await pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, pinned: [{ id: door.id, categorySlug: 'kapi', candidate: toCandidate(door) }] }));
+    expect(out.slots.filter((s) => s.category === 'kapi').map((s) => s.slotId)).toEqual(['p1']);
+    expect(out.slots.find((s) => s.slotId === 'p1')).toMatchObject({ productId: door.id });
+    expect(seen).toEqual([expect.objectContaining({ openings: 0 })]);
+    expect(omittedLogs()).toEqual([]);
   });
 });
 

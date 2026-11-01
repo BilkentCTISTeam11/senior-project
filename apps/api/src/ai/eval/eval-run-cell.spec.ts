@@ -122,7 +122,7 @@ describe('runCell in propose mode over the World', () => {
     expect(out.plan.dropped.filter((d) => tooMany(d.reason)).map((d) => d.slotId).sort())
       .toEqual(core.unplaced.filter((u) => tooMany(u.reason)).map((u) => u.slotId).sort());
     expect(out.plan.dropped.filter((d) => tooMany(d.reason))).toHaveLength(2);
-    expect(out.cell.briefTrim).toEqual({ slots: 2, style: 1, accents: 0 });
+    expect(out.cell.briefTrim).toEqual({ slots: 2, style: 1, accents: 0, openings: 0 });
   });
 
   it('produces a scored, gated, costed cell with a deterministic cellKey', async () => {

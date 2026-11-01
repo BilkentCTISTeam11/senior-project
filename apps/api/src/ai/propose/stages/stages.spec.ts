@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CompactCandidate } from '../../candidate-query.types';
 import { DEFAULT_STYLE_VOCABULARY } from '../vocabulary';
@@ -43,6 +44,10 @@ describe('provider schemas', () => {
     }
     expect(briefPrefix()).toContain('kanepe');
     expect(briefPrefix()).not.toContain('kornis —');
+  });
+  it('AI-07 E10e-w (review F4): the brief prefix is byte-identical to the one the e10e-* eval runs hashed (brief cache stays valid)', () => {
+    // `promptHashes().brief` of `e10e-*` (results.json config). Any prefix change misses every cached brief: update deliberately (w2).
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('f02aa39ed897206be7862ed17a69204e246eb67515a747d8ef344f618e05c8be');
   });
 });
 

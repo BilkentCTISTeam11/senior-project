@@ -243,7 +243,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   writeFileSync(join(out, 'rows.json'), JSON.stringify(rows, null, 1));
   const fit = fitBands(rows);
   const lines: string[] = ['# AI-07 E10e-a capacity calibration', ''];
-  lines.push(`frozen brief index ${frozen.files} files, list sha256 ${frozen.manifestSha256}; rows ${rows.length} (e9e ${rows.filter((r) => r.corpus === 'e9e').length}, e9c0 ${rows.filter((r) => r.corpus === 'e9c0').length}), no brief match ${unmatched}; rows sha256 ${sha256(JSON.stringify(rows)).slice(0, 16)}`, '');
+  lines.push(`frozen brief index ${frozen.files} files, list sha256 ${frozen.manifestSha256}; rows ${rows.length} (e9e ${rows.filter((r) => r.corpus === 'e9e').length}, e9c0 ${rows.filter((r) => r.corpus === 'e9c0').length}), no brief match ${unmatched}, legacy opening-plan matches ${frozen.index.legacyMatches}; rows sha256 ${sha256(JSON.stringify(rows)).slice(0, 16)}`, '');
   lines.push('## Band rule', '');
   lines.push(table(['band', 'inputs (core/hard)', 'rooms', 'core median planned', 'reference rate', 'proxy rate by planned count (flagged/inputs)', 'raw N', 'interpolated', 'monotone N'],
     fit.bands.map((b) => [b.band, `${b.inputs} (${b.core}/${b.hard})`, b.rooms, b.coreMedian ?? '-', f(b.reference), Object.entries(b.byCount).map(([k, [x, n]]) => `${k}:${x}/${n}`).join(' '), b.raw ?? '-', b.interpolated ? 'yes' : 'no', b.monotone ?? '-'])), '');

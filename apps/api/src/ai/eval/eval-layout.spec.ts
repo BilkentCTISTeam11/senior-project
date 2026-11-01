@@ -454,6 +454,29 @@ describe('AI-07 E10a2 replay tooling (frozen brief index, importance, reversed c
     expect(fill.input.requests.every((r) => r.essential === true)).toBe(true);
   });
 
+  it('AI-07 E10e-w (review F1): a post-rule capture matches a brief whose unasked window was left out; a pre-rule capture matches as legacy', async () => {
+    const root = tempRoot();
+    const { dir } = briefCache(root);
+    const { outputs } = await captureRun(root, 'run-a', ['b01']);
+    const capture = JSON.parse(JSON.stringify(outputs[0]!.layoutCapture)) as LayoutCaptureFile;
+    expect(capture.proposal!.core.slots.some((x) => x.category === 'pencere')).toBe(false);
+    // Post-rule: the cached brief also has an unnamed window (last, so no id moves); the capture's core has none.
+    const withWindow = briefOut({ slots: [...(briefOut().slots as Record<string, unknown>[]), { category: 'pencere', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, named: false, colours: [] }] });
+    writeFileSync(join(dir, A_JSON), JSON.stringify(withWindow));
+    rmSync(join(dir, Z_JSON));
+    const post = new BriefIndex(dir);
+    expect(post.metaOf(capture)).toMatchObject({ match: 'exact' });
+    expect(post.metaOf(capture).legacyOpenings).toBeUndefined();
+    expect(post.legacyMatches).toBe(0);
+    // Pre-rule: the capture planned the door although the brief left `named` false (the pipeline before E10e-w).
+    const unnamedDoor = briefOut({ slots: (briefOut().slots as Record<string, unknown>[]).map((sl) => (sl.category === 'kapi' ? { ...sl, named: false } : sl)) });
+    expect(capture.proposal!.core.slots.some((x) => x.category === 'kapi')).toBe(true);
+    writeFileSync(join(dir, A_JSON), JSON.stringify(unnamedDoor));
+    const pre = new BriefIndex(dir);
+    expect(pre.metaOf(capture)).toMatchObject({ match: 'exact', legacyOpenings: true });
+    expect(pre.legacyMatches).toBe(1);
+  });
+
   it('--importance fills a none corpus (coverage, metrics, still byte-identical), is refused on a captured corpus; --strip-importance', async () => {
     const root = tempRoot();
     const { dir, allow } = briefCache(root);

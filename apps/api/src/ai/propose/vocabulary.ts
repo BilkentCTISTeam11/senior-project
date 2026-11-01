@@ -165,6 +165,15 @@ export function layerOf(slug: string, surfaceTarget?: 'FLOOR' | 'WALL' | 'CEILIN
   return 'FURNITURE';
 }
 
+/**
+ * AI-07 E10e-w: a door/window product category (its layer is DOOR or WINDOW; today `kapi` and `pencere`, both hard-coded in
+ * {@link layerOf}, so a new opening category needs a `layerOf` edit first). Curtains and blinds are TEXTILE, not openings.
+ */
+export const isOpeningCategory = (slug: string): boolean => {
+  const layer = layerOf(slug);
+  return layer === 'DOOR' || layer === 'WINDOW';
+};
+
 export const budgetKeyOf = (layer: Layer): BudgetKey =>
   ({
     FLOOR: 'floor', WALL: 'wall', CEILING: 'ceiling', DOOR: 'openings', WINDOW: 'openings',

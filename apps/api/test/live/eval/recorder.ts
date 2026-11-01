@@ -47,7 +47,11 @@ export class RelationsRecorder {
 }
 
 /** The pipeline's `BriefTrimStats` (AI-07 E8): slots cut as `TOO_MANY_SLOTS`, styles and accents cut; typed here like the others. */
-export interface BriefTrimView { slots: number; style: number; accents: number }
+export interface BriefTrimView {
+  slots: number; style: number; accents: number;
+  /** AI-07 E10e-w: unasked door/window brief slots left out silently. Optional: the pipeline before E10e-w did not send it. */
+  openings?: number;
+}
 
 /** The pipeline's `CandidatePhaseStats` (AI-07 E6d), typed here so the harness does not depend on its declaration. */
 export interface CandidatePhaseView { phaseMs: number; slots: { slotId: string; queries: number; ms: number }[]; unfinished: number }

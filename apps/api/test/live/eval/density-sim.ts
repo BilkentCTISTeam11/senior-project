@@ -3,7 +3,8 @@ import type { AnchorType, RoomDocument } from '@keyif/scene-schema';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { densityCapFor, densityDrops, type DensityDrop, type DensityItem } from '../../../src/ai/propose/density';
-import { planSlots } from '../../../src/ai/propose/slots';
+import { planSlots, type OpeningPolicy } from '../../../src/ai/propose/slots';
+import { isOpeningCategory } from '../../../src/ai/propose/vocabulary';
 import { safeNote } from '../../../src/ai/propose/sanitize';
 import { trimBrief, type Brief } from '../../../src/ai/propose/stages/brief';
 import type { LayoutCaptureFile } from './layout-capture';
@@ -35,14 +36,35 @@ export interface SlotMeta {
   slots: Map<string, { priority: number; mustHave: boolean; count: number }>;
   /** `exact`: one brief (or several that agree); `ambiguous`: several that disagree; `none`: no brief matched. */
   match: 'exact' | 'ambiguous' | 'none';
+  /**
+   * AI-07 E10e-w (review F1): the match needed the pre-E10e-w plan (`openings: 'ALL'`): a capture made before unasked door/window
+   * slots were left out. Absent otherwise.
+   */
+  legacyOpenings?: true;
 }
 
 const keyOf = (categories: Iterable<string>): string => [...new Set(categories)].sort().join('|');
+
+/**
+ * AI-07 E10e-w (review F1): the category keys a cached brief can appear under. A capture made after the opening rule has no
+ * unasked door/window slot (left out silently, in neither `slots` nor `dropped`), so the brief is also indexed without them
+ * (the same test as `planSlots`: a door/window category with no slot of it marked `named`).
+ */
+export function briefKeys(brief: Pick<Brief, 'slots'>): string[] {
+  const all = keyOf(brief.slots.map((s) => s.category));
+  const named = new Set(brief.slots.filter((s) => (s as { named?: unknown }).named === true).map((s) => s.category));
+  const asked = keyOf(brief.slots.filter((s) => !isOpeningCategory(s.category) || named.has(s.category)).map((s) => s.category));
+  return asked === all ? [all] : [all, asked];
+}
 
 export class BriefIndex {
   private readonly byKey = new Map<string, Brief[]>();
   /** Files loaded (allowed and present). */
   readonly files: number = 0;
+  /** AI-07 E10e-w (review F1; code review F2): captures (by cell key) whose match needed the pre-E10e-w opening plan. */
+  private readonly legacyCaptures = new Set<string>();
+  /** Distinct captures matched only by the pre-E10e-w plan; `metaOf` may be called more than once per capture. */
+  get legacyMatches(): number { return this.legacyCaptures.size; }
   /**
    * AI-07 E10a2 (spec 4.3.1): with `allow` (file name -> sha256, from the committed `brief-index.manifest.json`) only those
    * files are loaded, an allowed file that is missing or whose content changed is an error, and unlisted files are ignored.
@@ -62,8 +84,7 @@ export class BriefIndex {
       try {
         const brief = JSON.parse(text) as Brief;
         if (!Array.isArray(brief.slots)) continue;
-        const key = keyOf(brief.slots.map((s) => s.category));
-        this.byKey.set(key, [...(this.byKey.get(key) ?? []), brief]);
+        for (const key of briefKeys(brief)) this.byKey.set(key, [...(this.byKey.get(key) ?? []), brief]);
       } catch { /* a corrupt entry is skipped */ }
     }
     this.files = files;
@@ -76,12 +97,13 @@ export class BriefIndex {
     if (!core) return none;
     const instances = new Map<string, number>();
     for (const [, s] of Object.entries(capture.proposal!.requestSlots)) instances.set(s.slotId, (instances.get(s.slotId) ?? 0) + 1);
-    const found: { brief: Brief; plan: ReturnType<typeof planSlots> }[] = [];
-    for (const brief of this.byKey.get(keyOf(core.slots.map((s) => s.category))) ?? []) {
+    const found: { brief: Brief; plan: ReturnType<typeof planSlots>; legacy: boolean }[] = [];
+    // AI-07 E10e-w (review F1): each brief is planned with today's rule first, then with the pre-E10e-w plan (legacy captures).
+    const matches = (brief: Brief, openings: OpeningPolicy): ReturnType<typeof planSlots> | null => {
       let plan: ReturnType<typeof planSlots>;
       try {
-        plan = planSlots({ brief: trimBrief(brief).brief, room: capture.input.room as RoomDocument, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS });
-      } catch { continue; }
+        plan = planSlots({ brief: trimBrief(brief).brief, room: capture.input.room as RoomDocument, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS, openings });
+      } catch { return null; }
       const planned = new Map(plan.slots.map((s) => [s.slotId, s]));
       const droppedIds = new Set(plan.dropped.map((d) => d.slotId));
       const same = core.slots.length === plan.slots.length + plan.dropped.filter((d) => !planned.has(d.slotId)).length
@@ -91,7 +113,13 @@ export class BriefIndex {
           const n = instances.get(s.slotId) ?? 0;
           return p.category === s.category && (p.kind !== 'OBJECT' || p.openingId !== undefined || n === 0 || n === p.count);
         });
-      if (same) found.push({ brief, plan });
+      return same ? plan : null;
+    };
+    for (const brief of this.byKey.get(keyOf(core.slots.map((s) => s.category))) ?? []) {
+      const current = matches(brief, 'NAMED_ONLY');
+      if (current) { found.push({ brief, plan: current, legacy: false }); continue; }
+      const legacy = matches(brief, 'ALL');
+      if (legacy) found.push({ brief, plan: legacy, legacy: true });
     }
     if (found.length === 0) return none;
     // The proposal's title is the brief's own summary (`safeNote(brief.summary, 200)`), and its room type and styles are the
@@ -115,7 +143,9 @@ export class BriefIndex {
     }
     const roomTypes = new Set(found.map((f) => f.brief.roomType));
     if (roomTypes.size > 1) agree = false;
-    return { roomType: found[0]!.brief.roomType, slots, match: agree ? 'exact' : 'ambiguous' };
+    const legacy = found.some((f) => f.legacy);
+    if (legacy) this.legacyCaptures.add(capture.cellKey);
+    return { roomType: found[0]!.brief.roomType, slots, match: agree ? 'exact' : 'ambiguous', ...(legacy ? { legacyOpenings: true as const } : {}) };
   }
 }
 

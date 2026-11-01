@@ -20,7 +20,8 @@ export const briefOut = (over: Record<string, unknown> = {}) => withColours({
     { category: 'hali', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false },
     { category: 'perde', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
     { category: 'parke', surfaceTarget: 'FLOOR', count: 1, priority: 3, mustHave: false },
-    { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false },
+    // AI-07 E10e-w: the door stays in the plan only because it is named (an unnamed one is left out); named implies mustHave.
+    { category: 'kapi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: false, named: true },
   ],
   summary: 'Açık tonlarda sakin bir salon.', unmet: [], ...over,
 });

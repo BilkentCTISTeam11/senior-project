@@ -251,7 +251,8 @@ export interface ReplaySummary {
     categories: Record<string, number>; essentials: string[]; mustHave: number; match: Record<string, number>;
   };
   /** AI-07 E10a2 (4.3.1): the frozen brief index the brief-based flags read (null when none did). */
-  briefIndex: { manifestSha256: string; files: number } | null;
+  /** `legacyMatches` (AI-07 E10e-w): captures matched only by the pre-E10e-w opening plan (`BriefIndex.legacyMatches`). */
+  briefIndex: { manifestSha256: string; files: number; legacyMatches?: number } | null;
   /** AI-07 E10a2 (4.3.2): importance mode, reconstruction coverage and the inputs whose headboard was made 0/false. */
   importance: {
     mode: ImportanceMode;
@@ -761,7 +762,7 @@ const table = (head: string[], rows: (string | number)[][]): string =>
 export function renderReplayReport(s: ReplaySummary, runIds: readonly string[]): string {
   const out: string[] = [`# AI-07 layout replay over ${runIds.join(', ')}`, ''];
   out.push(`solver dist ${s.solver.dist} sha256 ${s.solver.sha256.slice(0, 16)}${s.solver.stale ? ' WARNING: src/layout is newer than dist, rebuild scene-engine' : ''}`);
-  if (s.briefIndex) out.push(`frozen brief index: ${s.briefIndex.files} files, list sha256 ${s.briefIndex.manifestSha256}`);
+  if (s.briefIndex) out.push(`frozen brief index: ${s.briefIndex.files} files, list sha256 ${s.briefIndex.manifestSha256}${s.briefIndex.legacyMatches !== undefined ? `, legacy opening-plan matches ${s.briefIndex.legacyMatches}` : ''}`);
   out.push(`inputs ${s.inputs}, orphans ignored ${s.orphans}, missing captures ${s.missing}`);
   out.push(`unshippable arms (validator not ok, unreachable opening or over the band): baseline ${s.unshippable.baseline}, candidate ${s.unshippable.candidate}, regressed ${s.unshippable.regressed.length}${s.unshippable.regressed.length ? ` (${s.unshippable.regressed.map((k) => k.slice(0, 12)).join(', ')}; left out of --render)` : ''}`);
   out.push(`inputs losing >= ${PLACED_DROP_GATE} placed items against the baseline: ${s.placedDrops.length}${s.placedDrops.length ? ` (${s.placedDrops.join('; ')})` : ''}`);
@@ -967,6 +968,8 @@ export function replayRuns(runIds: readonly string[], options: ReplayOptions = {
     // True by construction (`keep` includes must-have); a check of the simulation, not evidence about the cap.
     summary.density.mustHave = entries.reduce((n, e) => n + (mustHaveDropped.get(e.capture.cellKey) ?? 0), 0);
   }
+  // AI-07 E10e-w (code review F2): a legacy-plan brief match is reported, never silent (after every `metaOf` call above).
+  if (frozen && summary.briefIndex) summary.briefIndex.legacyMatches = frozen.index.legacyMatches;
   if (options.out) {
     mkdirSync(options.out, { recursive: true });
     writeFileSync(join(options.out, 'report.md'), renderReplayReport(summary, runIds));

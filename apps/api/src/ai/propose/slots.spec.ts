@@ -3,7 +3,8 @@ import { roomOpenings } from '@keyif/scene-engine';
 import { World } from './__fixtures__/world';
 import { curtainWindows } from './code-placed';
 import { MAX_BRIEF_SLOTS, normaliseShare, planSlots } from './slots';
-import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
+import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
+import { unitBudgets } from './budget';
 import type { Brief } from './stages/brief';
 
 const room = new World().room;
@@ -53,7 +54,7 @@ describe('planSlots', () => {
     expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: 5 });
   });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
-    const p = plan(brief([slot('kanepe'), slot('kapi'), slot('pencere'), slot('hali')]));
+    const p = plan(brief([slot('kanepe'), slot('kapi', { named: true }), slot('pencere', { named: true }), slot('hali')]));
     expect(p.slots.map((s) => s.slotId)).toEqual(['s1', 's2-o1', 's3-o1', 's4']);
     expect(p.slots[1]).toMatchObject({ openingId: 'door-main', openingKind: 'DOOR', count: 1 });
     expect(p.slots[2]).toMatchObject({ openingId: 'window-main', openingKind: 'WINDOW' });
@@ -93,7 +94,7 @@ describe('planSlots', () => {
     expect(must.slots.reduce((n, s) => n + s.count, 0)).toBe(3);
   });
   it('surfaces and openings do not count against the item quota', () => {
-    const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR' }), slot('kapi'), slot('kanepe', { mustHave: true })]), { max: 1 });
+    const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR' }), slot('kapi', { named: true }), slot('kanepe', { mustHave: true })]), { max: 1 });
     expect(p.slots).toHaveLength(3);
   });
   it('AI-07 E6d: a surface slot keeps the first two wish colours; objects and colour-less surfaces carry none; merged slots unite them', () => {
@@ -144,5 +145,59 @@ describe('AI-07 E10e-b named slots', () => {
     const { pinnedPick } = await import('./pinned');
     const pick = pinnedPick({ id: 'p-1', categorySlug: 'kanepe', candidate: {} as never }, 0);
     expect(pick.slot).toMatchObject({ slotId: 'p1', named: true, mustHave: true });
+  });
+});
+
+describe('AI-07 E10e-w: door and window slots only when named', () => {
+  it('isOpeningCategory: kapi and pencere (DOOR/WINDOW layers) only; curtains and blinds are not openings', () => {
+    expect(['kapi', 'pencere'].every(isOpeningCategory)).toBe(true);
+    expect(['perde', 'stor', 'kanepe', 'boya', 'parke'].some(isOpeningCategory)).toBe(false);
+    expect(CATEGORY_SLUGS.filter(isOpeningCategory).sort()).toEqual(['kapi', 'pencere']);
+  });
+  it('an unnamed door or window is left out silently (no slot, no dropped row, no expansion) and counted', () => {
+    const p = plan(brief([slot('kanepe'), slot('kapi'), slot('pencere', { mustHave: true, priority: 5 }), slot('hali')]));
+    expect(p.slots.map((s) => [s.slotId, s.category])).toEqual([['s1', 'kanepe'], ['s2', 'hali']]);
+    expect(p.dropped).toEqual([]);
+    expect(p.omittedOpenings).toBe(2);
+  });
+  it('a named window is expanded per opening as before; the count stays 0', () => {
+    const p = plan(brief([slot('pencere', { named: true })]));
+    expect(p.slots).toEqual([expect.objectContaining({ slotId: 's1-o1', openingId: 'window-main', openingKind: 'WINDOW', named: true, mustHave: true })]);
+    expect(p.omittedOpenings).toBe(0);
+  });
+  it('the merge ORs named first: an unnamed duplicate of a named window is kept (one slot)', () => {
+    const p = plan(brief([slot('pencere'), slot('kanepe'), slot('pencere', { named: true })]));
+    expect(p.slots.map((s) => s.category)).toEqual(['pencere', 'kanepe']);
+    expect(p.omittedOpenings).toBe(0);
+  });
+  it('runs before the slot cap: an unasked window never pushes a real item out as TOO_MANY_SLOTS', () => {
+    const objects = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !isOpeningCategory(c) && c !== 'perde').slice(0, MAX_BRIEF_SLOTS);
+    const p = plan(brief([slot('pencere', { priority: 5 }), ...objects.map((c) => slot(c, { priority: 1 }))]), { max: null });
+    expect(p.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS')).toEqual([]);
+    expect(p.slots).toHaveLength(MAX_BRIEF_SLOTS);
+    expect(p.omittedOpenings).toBe(1);
+  });
+  it('curtains and blinds are untouched (perde keeps its NO_WINDOW check)', () => {
+    const p = plan(brief([slot('perde'), slot('stor')]));
+    expect(p.slots.map((s) => s.category)).toEqual(['perde', 'stor']);
+    expect(p.omittedOpenings).toBe(0);
+  });
+  it('a cached brief without the named field reads false: its door is left out', () => {
+    const { named: _named, ...legacy } = slot('kapi');
+    const p = plan(brief([slot('kanepe'), legacy as ReturnType<typeof slot>]));
+    expect(p.slots.map((s) => s.category)).toEqual(['kanepe']);
+    expect(p.omittedOpenings).toBe(1);
+  });
+  it("openings 'ALL' is the pre-E10e-w plan (eval legacy matching only)", () => {
+    const b = brief([slot('kanepe'), slot('kapi'), slot('pencere'), slot('hali')]);
+    const p = planSlots({ brief: b, room, pinnedCategories: new Set(), maxNewItems: 20, openings: 'ALL' });
+    expect(p.slots.map((s) => s.slotId)).toEqual(['s1', 's2-o1', 's3-o1', 's4']);
+    expect(p.omittedOpenings).toBe(0);
+  });
+  it('the openings budget share goes to the layers that remain (no money reserved for an unasked door)', () => {
+    const p = plan(brief([slot('kanepe', { mustHave: true }), slot('kapi')]));
+    const budgets = unitBudgets(p.slots, p.share, 100_000);
+    expect([...budgets.keys()]).toEqual(['s1']);
+    expect(budgets.get('s1')!.slotBudget).toBeCloseTo(100_000, 6);
   });
 });

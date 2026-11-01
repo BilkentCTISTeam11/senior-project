@@ -3,6 +3,7 @@ import {
   roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
+import { Logger } from '@nestjs/common';
 import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import type { ProductsService } from '../../catalog/products.service';
 import { surfaceSpecProblem } from '../../catalog/surface-spec';
@@ -26,7 +27,7 @@ import {
 } from './propose.types';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
-import { planSlots, normaliseShare, type DroppedSlot, type PlanSlot } from './slots';
+import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
   a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
@@ -135,6 +136,14 @@ const RESIZE_TRIES = 3;
 const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'NO_SUPPORT', 'NO_WINDOW', 'INVALID_RELATION']);
 const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
 const isRepairableReason = (reason: string): boolean => REPAIRABLE.has(reason) || reason.startsWith('DEPENDENCY_');
+/** AI-07 E10e-w (review F9): content-free production log of the opening rule. */
+const pipelineLogger = new Logger('ProposalPipeline');
+/**
+ * Approximate "the brief mentions a door or window" flag for that log only (monitoring; never a decision input). Letter-bounded
+ * (JS `\b` is ASCII-only): Turkish suffixes are allowed on kapı/pencere, but not `kapit…` (kapitone), `indoor` or `windowsill`.
+ */
+const OPENING_WORDS = /(?<!\p{L})(?:kap[ıi](?!t)\p{L}*|pencere\p{L}*|doors?(?!\p{L})|windows?(?!\p{L}))/iu;
+export const mentionsOpening = (text: string): boolean => OPENING_WORDS.test(text);
 
 /** AI-06 S1: `{ target }` for a surface or opening slot (absent keys are omitted), `{}` for an object slot. */
 function targetOf(slot: PlanSlot): { target?: SlotTarget } {
@@ -351,7 +360,7 @@ export class ProposalPipeline {
 
     // ── A1 brief ──────────────────────────────────────────────────────────────────────────────────────────────────
     let brief: Brief | null = null;
-    let plan: { slots: PlanSlot[]; dropped: DroppedSlot[]; share: ReturnType<typeof normaliseShare> } = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE } };
+    let plan: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE }, omittedOpenings: 0 };
     if (mode !== 'PLACE_ONLY') {
       const stage = briefStage(input.styles);
       const parsed = await runner.run({
@@ -378,8 +387,13 @@ export class ProposalPipeline {
         maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
       });
       try {
-        this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed });
+        this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed, openings: plan.omittedOpenings });
       } catch { /* an observer never fails a proposal */ }
+      // AI-07 E10e-w (review F9): content-free production signal for the silent opening rule. `mentionsOpening` is an approximate
+      // lexical flag for monitoring missed requests only; it never decides anything and no text is logged.
+      if (plan.omittedOpenings > 0) {
+        pipelineLogger.log({ code: 'AI_OPENINGS_OMITTED', count: plan.omittedOpenings, mentionsOpening: mentionsOpening(input.brief) });
+      }
     }
     const dropped = new Map<string, DroppedSlot>(plan.dropped.map((d) => [d.slotId, d]));
     const resizeOptions = new Map<string, CompactCandidate[]>();

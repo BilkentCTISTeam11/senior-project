@@ -4,7 +4,7 @@ import { curtainWindows } from './code-placed';
 import type { Brief } from './stages/brief';
 import type { UnplacedCause, UnplacedCode } from './propose.types';
 import {
-  BUDGET_KEYS, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
+  BUDGET_KEYS, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isOpeningCategory, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
 } from './vocabulary';
 
 export const MAX_BRIEF_ITEMS = 30;
@@ -43,7 +43,20 @@ const firstColours = (colours: readonly string[]): string[] => [...new Set(colou
 
 export interface DroppedSlot { slotId: string; category: string; layer: Layer; reason: UnplacedCode; cause?: UnplacedCause }
 
-export interface SlotPlan { slots: PlanSlot[]; dropped: DroppedSlot[]; share: Record<BudgetKey, number> }
+export interface SlotPlan {
+  slots: PlanSlot[]; dropped: DroppedSlot[]; share: Record<BudgetKey, number>;
+  /**
+   * AI-07 E10e-w: merged brief slots of a door/window category that the user did not ask for (`named` false), left out silently
+   * before the slot cap, the quota and the opening expansion (a count of brief slots, not of openings). Never in the response.
+   */
+  omittedOpenings: number;
+}
+
+/**
+ * AI-07 E10e-w: `NAMED_ONLY` (the pipeline) plans a door/window slot only when it is named; `ALL` is the pre-E10e-w plan, kept
+ * only so the eval's `BriefIndex` can still match captures made before the rule.
+ */
+export type OpeningPolicy = 'NAMED_ONLY' | 'ALL';
 
 /** Clamp to 0..1 and rescale to sum 1; all zero (or not finite) falls back to the fixed split. */
 export function normaliseShare(input: Partial<Record<BudgetKey, number>> | undefined): Record<BudgetKey, number> {
@@ -58,7 +71,7 @@ export function normaliseShare(input: Partial<Record<BudgetKey, number>> | undef
 
 /** Placed items: objects that are not a door/window product (those fill an opening and are not `scene.items`). */
 const isItemSlot = (s: Pick<PlanSlot, 'kind' | 'openingId' | 'category'>): boolean =>
-  s.kind === 'OBJECT' && s.openingId === undefined && s.category !== 'kapi' && s.category !== 'pencere';
+  s.kind === 'OBJECT' && s.openingId === undefined && !isOpeningCategory(s.category);
 
 /** Longest wall without any opening on it, or undefined. */
 function accentWall(room: RoomDocument): number | undefined {
@@ -74,6 +87,8 @@ export interface PlanInput {
   pinnedCategories: ReadonlySet<string>;
   /** Items the user may still add (null = no limit), after the pinned products. */
   maxNewItems: number | null;
+  /** AI-07 E10e-w: default `NAMED_ONLY`; `ALL` is for matching pre-E10e-w eval captures only. */
+  openings?: OpeningPolicy;
 }
 
 /**
@@ -127,7 +142,12 @@ export function planSlots(input: PlanInput): SlotPlan {
   const hasWindow = curtainWindows(room).length > 0;
   const kept: Draft[] = [];
   const reject = (d: Draft, reason: UnplacedCode) => dropped.push({ category: d.category, layer: d.layer, reason });
+  const namedOpeningsOnly = (input.openings ?? 'NAMED_ONLY') === 'NAMED_ONLY';
+  let omittedOpenings = 0;
   for (const d of drafts) {
+    // AI-07 E10e-w (owner decision 2026-11-01): a door/window product only when the user asked for it (named, after the merge).
+    // Silent: before the cap, the quota, id minting and the expansion, so it takes no slot seat, id, query or budget share.
+    if (namedOpeningsOnly && isOpeningCategory(d.category) && !d.named) { omittedOpenings += 1; continue; }
     if (d.category === 'perde' && !hasWindow) { reject(d, 'NO_WINDOW'); continue; }
     if (d.accentWallIndex !== undefined) {
       const wall = accentWall(room);
@@ -174,7 +194,7 @@ export function planSlots(input: PlanInput): SlotPlan {
   const expansions: { base: PlanSlot; kind: 'DOOR' | 'WINDOW' }[] = [];
   kept.forEach((d, i) => {
     const slot: PlanSlot = { ...d, slotId: `s${i + 1}` };
-    if (d.category === 'kapi' || d.category === 'pencere') expansions.push({ base: slot, kind: d.category === 'kapi' ? 'DOOR' : 'WINDOW' });
+    if (isOpeningCategory(d.category)) expansions.push({ base: slot, kind: d.layer === 'DOOR' ? 'DOOR' : 'WINDOW' });
     else slots.push(slot);
   });
   const droppedOut: DroppedSlot[] = [];
@@ -200,7 +220,7 @@ export function planSlots(input: PlanInput): SlotPlan {
   // Dropped slots get ids after the kept ones, so every id in the response is server-minted and unique.
   let next = kept.length + 1;
   const droppedAll: DroppedSlot[] = [...dropped.map((d) => ({ ...d, slotId: `s${next++}` })), ...droppedOut];
-  return { slots, dropped: droppedAll, share };
+  return { slots, dropped: droppedAll, share, omittedOpenings };
 }
 
 /** `s4` and `s4-o2` sort as 4.02, so an expansion follows its base. */

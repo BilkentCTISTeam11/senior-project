@@ -71,7 +71,7 @@ export interface CellOutput {
   layoutCapture?: LayoutCaptureFile;
 }
 
-const EMPTY_PLAN: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE } };
+const EMPTY_PLAN: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE }, omittedOpenings: 0 };
 
 interface Failure { outcome: string; invalid?: string }
 
