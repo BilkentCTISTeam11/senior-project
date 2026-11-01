@@ -38,6 +38,25 @@ export type HeadVerifier = (input: {
   key: string;
   bytes: number;
 }) => Promise<{ status: number; bytes: number }>;
+
+/** CV2-05f3: the first object that failed a public preflight; keys are public uuid paths, nothing secret. */
+export interface PreflightFailure {
+  key: string;
+  /** `status 404 bytes 0/123`, `error http_timeout` or `not_in_upload_plan`. */
+  reason: string;
+}
+export const preflightCheckReason = (check: { status: number; bytes: number }, expected: number) =>
+  `status ${check.status} bytes ${check.bytes}/${expected}`;
+export const preflightErrorReason = (error: unknown) =>
+  `error ${error instanceof Error ? error.message : String(error)}`;
+/**
+ * The unchanged machine code `public_object_preflight_failed`, with the first failure written as one stderr line and kept as
+ * the error's `cause`, so an operator can tell which object (and why) stopped the chunk.
+ */
+export function publicPreflightFailed(failure: PreflightFailure): Error {
+  process.stderr.write(`public preflight: first failure ${failure.key} ${failure.reason}\n`);
+  return new Error('public_object_preflight_failed', { cause: failure });
+}
 export interface ApplyInput {
   plan: PlanInput;
   target: ImportTarget;
@@ -237,7 +256,10 @@ export async function apply(client: pg.Client, input: ApplyInput) {
       bytes: first.bytes,
     });
     if (check.status !== 200 || check.bytes !== first.bytes)
-      throw new Error('public_object_preflight_failed');
+      throw publicPreflightFailed({
+        key: first.key,
+        reason: preflightCheckReason(check, first.bytes),
+      });
   }
   // Hashing is slow (64 MiB, 3 passes): do it before the transaction and its advisory lock, one hash per vendor.
   const passwordHashes = new Map<string, string>();

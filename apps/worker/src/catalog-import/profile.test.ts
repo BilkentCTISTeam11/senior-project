@@ -285,7 +285,10 @@ describe('isLiveClass and the live-rehearsal profile', () => {
     const head = { url: 'http://127.0.0.1:1/x', key: 'x', bytes: 1 };
     for (const profile of ['live', 'live-rehearsal'] as const)
       await expect(publicVerifier(profile)(head)).rejects.toThrow('http_host_not_allowed');
-    await expect(publicVerifier('e2e')(head)).rejects.not.toThrow('http_host_not_allowed');
+    const noWait = { sleep: async () => {} };
+    await expect(publicVerifier('e2e', false, noWait)(head)).rejects.not.toThrow(
+      'http_host_not_allowed',
+    );
   });
 
   it('the mode and flag allowlist: plan, report, apply, rollback, deactivate, reactivate and snapshot with --kind bulk or attach', () => {

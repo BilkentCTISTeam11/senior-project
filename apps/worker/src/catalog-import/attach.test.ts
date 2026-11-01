@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { planFamilyAttach, attachPlanExitCode } from '@keyif/catalog-manifest/family-attach';
 import { synthAttach } from '../../../../packages/catalog-manifest/src/testing/attach-synthetic';
 import { applyAttach, attachSummary, preflightChunkObjects } from './attach.js';
@@ -79,6 +79,41 @@ describe('preflightChunkObjects (B3)', () => {
       preflightChunkObjects(families, plan.uploadPlan, 'http://x', verify),
     ).rejects.toThrow('public_object_preflight_failed');
   });
+
+  it.each([
+    ['status 404 bytes 0/', async () => ({ status: 404, bytes: 0 }), true],
+    [
+      'error http_timeout',
+      async () => {
+        throw new Error('http_timeout');
+      },
+      false,
+    ],
+  ])(
+    'names the first failing object on stderr and as the cause (%s), code unchanged (CV2-05f3)',
+    async (reason, verify, withBytes) => {
+      const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      try {
+        const error = await preflightChunkObjects(
+          families,
+          plan.uploadPlan,
+          'http://x',
+          verify,
+        ).catch((e: Error) => e);
+        expect((error as Error).message).toBe('public_object_preflight_failed');
+        const cause = (error as Error).cause as { key: string; reason: string };
+        expect(wanted).toContain(cause.key);
+        const bytes = plan.uploadPlan.find((o) => o.key === cause.key)!.bytes;
+        expect(cause.reason).toBe(withBytes ? `${reason}${bytes}` : reason);
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(write).toHaveBeenCalledWith(
+          `public preflight: first failure ${cause.key} ${cause.reason}\n`,
+        );
+      } finally {
+        write.mockRestore();
+      }
+    },
+  );
 
   it('stops when an object is not in the upload plan (a plan and its chunk always agree)', async () => {
     await expect(

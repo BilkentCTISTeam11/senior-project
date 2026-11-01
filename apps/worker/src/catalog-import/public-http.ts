@@ -101,11 +101,45 @@ export function httpRequest(
   });
 }
 
-/** The apply preflight (F6): HEAD through the public URL, local profiles loopback only, live R2 only. */
-export function publicVerifier(profile: ImportProfile, remoteAssets = false) {
+/** Backoff before the 2nd and 3rd HEAD attempt (CV2-05f3). */
+export const PUBLIC_HEAD_BACKOFF_MS = [1_000, 3_000] as const;
+const TRANSIENT_ERRORS = new Set(['http_timeout', 'http_request_failed']);
+// Status 0 is defensive: `httpRequest` reports a missing statusCode as 0, which node:http should never produce.
+const transientStatus = (status: number) => status === 0 || status === 429 || status >= 500;
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export interface PublicVerifierOptions {
+  /** Test seam: the wait between attempts (default real timers). */
+  sleep?: (ms: number) => Promise<void>;
+  /** Test seam: the HTTP call (default `httpRequest`). */
+  request?: typeof httpRequest;
+}
+
+/**
+ * The apply preflight (F6): HEAD through the public URL, local profiles loopback only, live R2 only.
+ * CV2-05f3: a transient failure (thrown `http_timeout`/`http_request_failed`, or status 0, 429 or >= 500) is retried,
+ * at most 3 attempts with 1 s then 3 s backoff; the last result or error is surfaced. Any other answer (200, 3xx, 403,
+ * 404, a 200 with the wrong length) returns at once and the caller decides; policy errors are never retried.
+ */
+export function publicVerifier(
+  profile: ImportProfile,
+  remoteAssets = false,
+  options: PublicVerifierOptions = {},
+) {
   const policy = isLiveClass(profile) || remoteAssets ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
+  const sleep = options.sleep ?? realSleep;
+  const request = options.request ?? httpRequest;
   return async (input: { url: string; key: string; bytes: number }) => {
-    const result = await httpRequest(input.url, 'HEAD', policy);
-    return { status: result.status, bytes: result.bytes };
+    for (let attempt = 0; ; attempt += 1) {
+      const last = attempt >= PUBLIC_HEAD_BACKOFF_MS.length;
+      try {
+        const result = await request(input.url, 'HEAD', policy);
+        if (last || !transientStatus(result.status))
+          return { status: result.status, bytes: result.bytes };
+      } catch (error) {
+        if (last || !TRANSIENT_ERRORS.has((error as Error).message)) throw error;
+      }
+      await sleep(PUBLIC_HEAD_BACKOFF_MS[attempt]!);
+    }
   };
 }
