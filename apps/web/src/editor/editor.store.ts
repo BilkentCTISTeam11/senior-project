@@ -170,6 +170,8 @@ export interface EditorState {
     origin: { x: number; y: number; z: number },
     direction: { x: number; y: number; z: number },
     grabOffset?: { x: number; z: number },
+    /** Metres the grabbed point sits above the guest's grab plane (a TV grabbed on its screen); the ray is followed there. */
+    grabLift?: number,
   ) => void;
   requestRemoveItem: (id: string) => void;
   cancelRemoveItem: () => void;
@@ -1440,21 +1442,28 @@ const state: EditorState = {
     set({ surfacePick: null, selectedId: guest.id, placementNotice: null });
     return true;
   },
-  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }) => {
+  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
     const { room, scene, products } = get();
     const guest = scene?.items.find((i) => i.id === id);
     if (!room || !scene || !guest || guest.anchor !== 'SURFACE') return;
     const spots = rayPlanesOf(get().surfaceDragSpots);
-    const hit = surfaceRayHit(
-      origin,
-      direction,
-      spots,
-      scene.items,
-      dimsOf(products),
-      room.floorPolygon,
-    );
+    // The pointer ray lifted to the grabbed point's height, and shifted by the grab offset: it meets each host-top
+    // plane where the guest's CENTRE would be when the grabbed point follows the pointer, so the host-top containment
+    // test is made for the guest itself, not for the ray's crossing of the top plane (which for a point grabbed high
+    // on a tall guest lies far behind it). Host choice therefore follows the guest's centre.
+    const lifted = { x: origin.x, y: origin.y - grabLift, z: origin.z };
+    const hitAt = (from: typeof origin) =>
+      surfaceRayHit(from, direction, spots, scene.items, dimsOf(products), room.floorPolygon);
+    let hit = hitAt({ x: lifted.x + grabOffset.x, y: lifted.y, z: lifted.z + grabOffset.z });
+    if (!hit) {
+      // A fast or off-centre drag past the edge: the centre is off every host, but while the grabbed point is still
+      // over the guest's current host, the guest is clamped there, flush to the edge, instead of stopping short.
+      const under = hitAt(lifted);
+      if (under && under.host.id === guest.parentItemId)
+        hit = { ...under, position: { ...under.position, x: under.position.x + grabOffset.x, z: under.position.z + grabOffset.z } };
+    }
     if (!hit) return;
-    const proposed = { ...guest, parentItemId: hit.host.id, position: { ...hit.position, x: hit.position.x + grabOffset.x, z: hit.position.z + grabOffset.z } };
+    const proposed = { ...guest, parentItemId: hit.host.id, position: hit.position };
     const supported = supportGuest(
       room,
       scene.items,

@@ -10,6 +10,7 @@ import { useEditorStore } from '../editor.store';
 import { CapturedObjectProxyView } from './CapturedObjectsMesh';
 import { Draggable } from './PlacedItemMesh';
 import { PointerCaptureSafetyNet } from './Viewport';
+import { counter, hostItem, sink } from '../recessTestKit';
 
 const mocks = vi.hoisted(() => ({ three: {} as Record<string, unknown> }));
 vi.mock('@react-three/fiber', () => ({
@@ -268,6 +269,49 @@ it.each([
   expect(moved.position.z).toBe(depth / 2);
   fire(itemHandlers, 'onPointerUp', eventAt(target));
   expect(useEditorStore.getState().validation!.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+});
+
+// Live bug 2026-11-02: a TV on a TV unit could not be slid. Its grab plane was its base, so a pointer on the
+// screen crossed it far behind the TV, off the unit's top, and every move was refused.
+it('SURFACE drag grabbed high on a tall guest follows the pointer at the grabbed height', () => {
+  const host: EditorProduct = { ...product, id: 'host', width: 2, depth: 0.5, height: 0.5, carriesItems: true,
+    asset: { id: 'ha', version: 1, tier: 'TIER_1', glbUrl: '/h.glb' } } as EditorProduct;
+  const tv: EditorProduct = { ...product, id: 'p', anchorType: 'SURFACE', width: 0.9, depth: 0.3, height: 0.55 };
+  const guest: PlacedItem = { ...initialItem, anchor: 'SURFACE', parentItemId: 'h', position: { x: 3, y: 0.5, z: 0.25 } };
+  const hostItem: PlacedItem = { ...initialItem, id: 'h', productId: 'host', position: { x: 3, y: 0, z: 0.25 } };
+  act(() =>
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'r', name: 'D', version: 1, room,
+      scene: { ...emptyScene('r'), items: [guest, hostItem] }, products: [tv, host],
+    }),
+  );
+  const grab = new Vector3(3, 0.9, 0.4); // on the screen, 0.4 m above the base
+  fire(itemHandlers, 'onPointerDown', eventAt(grab));
+  fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(3.3, 0.9, 0.4)));
+  expect(currentItem().parentItemId).toBe('h');
+  expect(currentItem().position.x).toBeCloseTo(3.3, 6);
+  expect(currentItem().position.z).toBeCloseTo(0.25, 6);
+  fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(3.3, 0.9, 0.4)));
+  expect(useEditorStore.getState().past).toHaveLength(1);
+});
+
+it('a recessed sink grabbed above its rim follows the pointer 1:1 and keeps its derived base height', () => {
+  // A 2 m worktop (top 0.9) with a basin recessed 0.2 m: its stored y is the derived base 0.7, the grab plane the top.
+  const basin: PlacedItem = { ...initialItem, id: 'item', productId: 'sink', anchor: 'SURFACE', parentItemId: 'host', position: { x: 3, y: 0.7, z: 3 } };
+  act(() =>
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'r', name: 'D', version: 1, room,
+      scene: { ...emptyScene('r'), items: [basin, hostItem()] }, products: [sink(), counter()],
+    }),
+  );
+  const grab = new Vector3(3.2, 1.0, 3.1); // on the basin's rim/tap deck, above the worktop top
+  fire(itemHandlers, 'onPointerDown', eventAt(grab));
+  fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(3.45, 1.0, 3.1)));
+  expect(currentItem()).toMatchObject({ parentItemId: 'host', position: { y: 0.7 } });
+  expect(currentItem().position.x).toBeCloseTo(3.25, 6);
+  expect(currentItem().position.z).toBeCloseTo(3, 6);
+  fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(3.45, 1.0, 3.1)));
+  expect(useEditorStore.getState().past).toHaveLength(1);
 });
 
 it.each([false, true])(
