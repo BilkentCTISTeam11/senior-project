@@ -2,20 +2,23 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '@keyif/api-client';
 import { router, useLocalSearchParams } from 'expo-router';
+import { Keyboard } from 'react-native';
 import RoomConfigurator from '../app/rooms/configurator';
+import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
-import { createConfiguredRoom, createDesign } from '../rooms/rooms.api';
+import { createConfiguredRoom, createDesign, draftRoom } from '../rooms/rooms.api';
 
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: jest.fn(() => ({})), useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
-jest.mock('../api/client', () => ({ useMe: () => ({ data: { entitlements: { rooms: { used: 0, limit: 2 } } } }) }));
-jest.mock('../rooms/rooms.api', () => ({ createConfiguredRoom: jest.fn(), createDesign: jest.fn() }));
+let mockAiEnabled = false;
+jest.mock('../api/client', () => ({ useMe: () => ({ data: { entitlements: { rooms: { used: 0, limit: 2 }, aiEnabled: mockAiEnabled } } }) }));
+jest.mock('../rooms/rooms.api', () => ({ createConfiguredRoom: jest.fn(), createDesign: jest.fn(), draftRoom: jest.fn() }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
 const renderScreen = () => render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><RoomConfigurator /></SafeAreaProvider>);
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 beforeEach(() => {
-  jest.clearAllMocks(); useSession.setState({ status: 'authenticated' });
+  jest.clearAllMocks(); mockAiEnabled = false; useSession.setState({ status: 'authenticated' });
   (createConfiguredRoom as jest.Mock).mockResolvedValue({ id: 'room', name: 'My room' });
   (createDesign as jest.Mock).mockResolvedValue({ id: 'design' });
 });
@@ -125,4 +128,206 @@ test('forwards placement intent after creating a configured room', async () => {
   await fireEvent.press(screen.getByTestId('configurator-save'));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?place=0192f0a1-7c3e-7000-8000-000000000000'));
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
+});
+
+describe('AI room draft (AI-13)', () => {
+  const column = { id: 'c1', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0 };
+  const window = (wallIndex: number, offset: number) => ({ type: 'WINDOW' as const, wallIndex, offset, width: 1.2, height: 1.2, sillHeight: 0.9, swing: 'NONE' as const });
+  const door = (wallIndex: number, offset: number) => ({ type: 'DOOR' as const, wallIndex, offset, width: 0.9, height: 2.1, sillHeight: 0, swing: 'INWARD_LEFT' as const });
+  const notices = { summary: 'A 5 × 4 m living room', assumptions: [{ code: 'CEILING_DEFAULT', params: { value: 2.8 } }], warnings: [], notes: ['Kept simple'] };
+  const rectDraft = { operationId: 'op', draft: { kind: 'RECT', body: { name: 'Salon', ceilingHeight: 2.8, width: 5, depth: 4, openings: [window(2, 0.5), window(2, 3)], structures: [column] } }, ...notices };
+  const polygon: [number, number][] = [[0, 0], [9.73, 0], [9.73, 5.7], [0, 5.7]];
+  const polygonDraft = { operationId: 'op2', draft: { kind: 'POLYGON', body: { name: 'Ev', ceilingHeight: 2.7, floorPolygon: polygon,
+    openings: [door(0, 0.5), window(0, 8), window(2, 4), { ...window(1, 2), type: 'OPENING' as const, sillHeight: 1.2, height: 1 }, door(3, 2)], structures: [] } }, ...notices, summary: 'L-free hall' };
+  const describe = async (screen: Awaited<ReturnType<typeof renderScreen>>, text = '5x4 salon, two windows south') => {
+    await fireEvent.changeText(screen.getByTestId('ai-room-draft-text'), text);
+    await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
+  };
+  beforeEach(() => { mockAiEnabled = true; });
+
+  test('the card is hidden without aiEnabled', async () => {
+    mockAiEnabled = false;
+    const screen = await renderScreen();
+    expect(screen.queryByTestId('ai-room-draft')).toBeNull();
+  });
+
+  test('a RECT draft fills quick mode, replaces the default door and saves its structures', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft);
+    const screen = await renderScreen();
+    expect(screen.getByText('Door 1')).toBeTruthy();
+    expect(screen.getByTestId('ai-room-draft-submit').props.accessibilityState.disabled).toBe(true);
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('ai-room-draft-result')).toBeTruthy());
+    expect(draftRoom).toHaveBeenCalledWith({ text: '5x4 salon, two windows south', locale: 'en' }, expect.any(AbortSignal));
+    expect(screen.getByTestId('configurator-name').props.value).toBe('Salon');
+    expect(screen.getByTestId('configurator-width').props.value).toBe('5.00');
+    expect(screen.getByTestId('configurator-depth').props.value).toBe('4.00');
+    expect(screen.getByTestId('configurator-ceiling').props.value).toBe('2.80');
+    expect(screen.queryByText('Door 1')).toBeNull();
+    expect(screen.getByText('Window 1')).toBeTruthy();
+    expect(screen.getByText('Window 2')).toBeTruthy();
+    // "Remove window" would drop both AI windows at once.
+    expect(screen.queryByTestId('configurator-window')).toBeNull();
+    expect(screen.getByText('A 5 × 4 m living room')).toBeTruthy();
+    expect(screen.getByText('1 column')).toBeTruthy();
+    expect(screen.getByText('• Kept simple')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+    expect(createConfiguredRoom).toHaveBeenCalledWith(expect.objectContaining({ mode: 'quick', name: 'Salon', width: 5, depth: 4, ceilingHeight: 2.8, structures: [column],
+      openings: [expect.objectContaining({ id: 'ai-open-1-1', type: 'WINDOW' }), expect.objectContaining({ id: 'ai-open-1-2', type: 'WINDOW' })] }));
+  });
+
+  test('a POLYGON draft switches to a closed freeform plan with an OPENING that has a sill and no swing', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(polygonDraft);
+    const screen = await renderScreen();
+    await describe(screen, '9.73 x 5.70 hall');
+    await waitFor(() => expect(canvasProps().freeform).toBe(true));
+    expect(canvasProps().closed).toBe(true);
+    expect(canvasProps().document.floorPolygon).toEqual(polygon);
+    expect(canvasProps().document.openings).toHaveLength(5);
+    expect(screen.queryByTestId('polygon-error')).toBeNull();
+    expect(screen.getByText('Opening 4')).toBeTruthy();
+    expect(screen.getAllByText('Door swing')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Window sill (m)')).toHaveLength(3);
+    expect(screen.getByTestId('configurator-save').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(createConfiguredRoom).toHaveBeenCalled());
+    const sent = (createConfiguredRoom as jest.Mock).mock.calls[0][0];
+    expect(sent).toMatchObject({ mode: 'freeform', floorPolygon: polygon, structures: [] });
+    expect(sent.openings[3]).toMatchObject({ type: 'OPENING', swing: 'NONE', sillHeight: 1.2 });
+  });
+
+  test('an edge resize keeps AI openings that still fit', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(polygonDraft);
+    const screen = await renderScreen();
+    await describe(screen, '9.73 x 5.70 hall');
+    await waitFor(() => expect(canvasProps().freeform).toBe(true));
+    await act(() => canvasProps().onWall(0));
+    await fireEvent.changeText(screen.getByTestId('wall-length'), '5');
+    await fireEvent.press(screen.getByText('Apply'));
+    // The window at 8 m no longer fits wall 1; the other four stay.
+    expect(canvasProps().document.openings.map((o: { id: string }) => o.id)).toEqual(['ai-open-1-1', 'ai-open-1-3', 'ai-open-1-4', 'ai-open-1-5']);
+  });
+
+  test('a changed form asks before a draft overwrites it; a fresh draft does not', async () => {
+    (draftRoom as jest.Mock).mockResolvedValue(rectDraft);
+    const screen = await renderScreen();
+    await fireEvent.changeText(screen.getByTestId('configurator-name'), 'Mine');
+    await describe(screen);
+    expect(screen.getByTestId('ai-room-draft-overwrite')).toBeTruthy();
+    expect(draftRoom).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('ai-room-draft-overwrite-confirm'));
+    await waitFor(() => expect(screen.getByTestId('configurator-name').props.value).toBe('Salon'));
+    await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
+    await waitFor(() => expect(draftRoom).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('ai-room-draft-overwrite')).toBeNull();
+  });
+
+  test('a running draft locks the form and save; leaving the screen aborts it', async () => {
+    let resolve!: (value: unknown) => void;
+    (draftRoom as jest.Mock).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const screen = await renderScreen();
+    await describe(screen);
+    expect(screen.getByTestId('configurator-save').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('configurator-form').props.pointerEvents).toBe('none');
+    expect(screen.getByText('Working on it…')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    expect(createConfiguredRoom).not.toHaveBeenCalled();
+    await act(async () => { resolve(rectDraft); });
+    await waitFor(() => expect(screen.getByTestId('configurator-save').props.accessibilityState.disabled).toBe(false));
+    expect(screen.getByTestId('configurator-form').props.pointerEvents).toBe('auto');
+
+    (draftRoom as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+    await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
+    const signal = (draftRoom as jest.Mock).mock.calls[1][1] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    await screen.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  test('errors show the localized text, reasons and a retry only when retrying can help', async () => {
+    (draftRoom as jest.Mock)
+      .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Network request failed.'))
+      .mockRejectedValueOnce(new ApiError(422, 'ROOM_DRAFT_INVALID', 'server english', [{ code: 'RECT_DIMS' }]));
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByText(i18n.t('rooms.ai.errors.NETWORK_ERROR'))).toBeTruthy());
+    expect(screen.queryByText('Network request failed.')).toBeNull();
+    await fireEvent.press(screen.getByTestId('ai-room-draft-retry'));
+    await waitFor(() => expect(screen.getByText(i18n.t('rooms.ai.errors.ROOM_DRAFT_INVALID'))).toBeTruthy());
+    expect(screen.getByText(`• ${i18n.t('rooms.ai.invalid.RECT_DIMS')}`)).toBeTruthy();
+    expect(screen.queryByTestId('ai-room-draft-retry')).toBeNull();
+    expect(screen.queryByText('server english')).toBeNull();
+  });
+
+  const widthField = (screen: Awaited<ReturnType<typeof renderScreen>>) => screen.getAllByLabelText('Opening width (m)')[0]!.props.value;
+  const heightField = (screen: Awaited<ReturnType<typeof renderScreen>>) => screen.getAllByLabelText('Opening height (m)')[0]!.props.value;
+
+  test('a second draft shows its own opening sizes in the same slot', async () => {
+    const second = { ...rectDraft, draft: { kind: 'RECT', body: { ...rectDraft.draft.body, openings: [{ ...window(2, 0.5), width: 1.6, height: 1.4 }], structures: [] } } };
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft).mockResolvedValueOnce(second);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(widthField(screen)).toBe('1.20'));
+    expect(heightField(screen)).toBe('1.20');
+    await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
+    await waitFor(() => expect(widthField(screen)).toBe('1.60'));
+    expect(heightField(screen)).toBe('1.40');
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(createConfiguredRoom).toHaveBeenCalledWith(expect.objectContaining({ openings: [expect.objectContaining({ id: 'ai-open-2-1', width: 1.6, height: 1.4 })] })));
+  });
+
+  test('a quick draft then a freeform draft keep their own fields when switching modes', async () => {
+    const freeform = { ...polygonDraft, draft: { ...polygonDraft.draft, body: { ...polygonDraft.draft.body, openings: [{ ...door(0, 0.5), width: 0.8, height: 2 }] } } };
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft).mockResolvedValueOnce(freeform);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(widthField(screen)).toBe('1.20'));
+    await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
+    await waitFor(() => expect(widthField(screen)).toBe('0.80'));
+    expect(heightField(screen)).toBe('2.00');
+    await fireEvent.press(screen.getByTestId('configurator-mode-quick'));
+    expect(widthField(screen)).toBe('1.20');
+    expect(heightField(screen)).toBe('1.20');
+    await fireEvent.press(screen.getByTestId('configurator-mode-freeform'));
+    expect(widthField(screen)).toBe('0.80');
+    expect(heightField(screen)).toBe('2.00');
+  });
+
+  test('submitting dismisses the keyboard', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft);
+    const screen = await renderScreen();
+    await describe(screen);
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
+  });
+
+  test('unmounting the card during a draft releases the form lock', async () => {
+    (draftRoom as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+    const onPendingChange = jest.fn();
+    const card = await render(<AiRoomDraftCard dirty={false} onApply={jest.fn()} structures={[]} droppedStructures={0} onPendingChange={onPendingChange} />);
+    await fireEvent.changeText(card.getByTestId('ai-room-draft-text'), '4x5 salon');
+    await fireEvent.press(card.getByTestId('ai-room-draft-submit'));
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    const signal = (draftRoom as jest.Mock).mock.calls[0][1] as AbortSignal;
+    await card.unmount();
+    expect(signal.aborted).toBe(true);
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test('after the room is created, a design retry hides the card and does not resend structures', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft);
+    (createDesign as jest.Mock).mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'offline'));
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('configurator-name').props.value).toBe('Salon'));
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(screen.getByText(i18n.t('configurator.retryDesign'))).toBeTruthy());
+    expect(screen.queryByTestId('ai-room-draft')).toBeNull();
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+    expect(createConfiguredRoom).toHaveBeenCalledTimes(1);
+    expect(createConfiguredRoom).toHaveBeenCalledWith(expect.objectContaining({ structures: [column] }));
+  });
 });

@@ -14,11 +14,15 @@ import { getCapabilityClass } from '../../capabilities';
 import { addCorner, applyWallLength, defaultOpening, formatLength, invalidEdges, MAX_OPENINGS, parseLength, rectangle, roomDocument, serverInvalidEdges, shortWalls, validateOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { OpeningEditors } from '../../rooms/OpeningEditors';
-import { createConfiguredRoom, createDesign } from '../../rooms/rooms.api';
+import { createConfiguredRoom, createDesign, type AiRoomDraftResponse } from '../../rooms/rooms.api';
+import { AiRoomDraftCard } from '../../rooms/AiRoomDraftCard';
+import { currentStructures, draftToForm, isAiOpening, openingsAfterResize, type DraftStructures } from '../../rooms/aiDraft';
 import { colors } from '../../theme';
 import { AppBar, Button, Card, Chip, Field, Screen } from '../../ui';
 
 type Mode = 'quick' | 'freeform';
+/** What the form looks like; the AI card asks before overwriting only when this differs from the last fill. */
+const formSignature = (values: unknown[]) => JSON.stringify(values);
 export default function RoomConfigurator() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t, i18n } = useTranslation();
@@ -50,6 +54,14 @@ export default function RoomConfigurator() {
   const [destination, setDestination] = useState<string>();
   const [confirm, setConfirm] = useState<{ message: string; action: () => void }>();
   const serial = useRef(0);
+  // AI-13: columns and interior walls of the last draft (no editor here; carried along and sent on save).
+  const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(null);
+  // A draft request is running: the form and save are locked so its answer never overwrites edits made meanwhile.
+  const [aiPending, setAiPending] = useState(false);
+  // Bumped on every applied draft so the canvas remounts and fits the new plan (zoom and pan reset).
+  const [draftSerial, setDraftSerial] = useState(0);
+  const signature = formSignature([mode, name, widthText, depthText, ceilingText, quickOpenings, points, closed, freeOpenings]);
+  const [filledSignature, setFilledSignature] = useState(signature);
   const width = parseLength(widthText, locale);
   const depth = parseLength(depthText, locale);
   const ceiling = parseLength(ceilingText, locale);
@@ -64,6 +76,11 @@ export default function RoomConfigurator() {
   const valid = basicsValid && dimensionsValid && !badPolygon && openingErrors.length === 0 && openings.length <= MAX_OPENINGS;
   const warnings = shortWalls(polygon);
   const quota = me.data?.entitlements.rooms;
+  const aiEnabled = me.data?.entitlements.aiEnabled === true;
+  const structureState = currentStructures(draftStructures, mode, mode === 'quick' ? polygon : closed ? points : null, openings);
+  const quickHasWindow = quickOpenings.some((o) => o.type === 'WINDOW');
+  // "Remove window" drops every window at once; with AI openings each one is removed in its own editor instead.
+  const showWindowToggle = !(quickHasWindow && quickOpenings.some(isAiOpening));
 
   usePreventRemove(dirty && !destination && status === 'authenticated', ({ data }) => {
     if (saving.current) return;
@@ -99,13 +116,33 @@ export default function RoomConfigurator() {
     setSelected(wall);
     setLength(formatLength(wallsOf(points)[wall]!.length, locale));
   }
+  /** Fills the form from a draft. Nothing is saved; the draft's openings replace the default door entirely. */
+  function applyDraft(response: AiRoomDraftResponse) {
+    const nextSerial = draftSerial + 1;
+    const form = draftToForm(response, locale, nextSerial);
+    const next = { width: widthText, depth: depthText, quick: quickOpenings, points, closed, free: freeOpenings };
+    if (form.mode === 'quick') {
+      next.width = form.widthText!; next.depth = form.depthText!; next.quick = form.openings;
+    } else {
+      next.points = form.points!; next.closed = true; next.free = form.openings;
+    }
+    setMode(form.mode); setName(form.name); setCeiling(form.ceilingText);
+    setWidth(next.width); setDepth(next.depth); setQuickOpenings(next.quick);
+    setFreeform({ points: next.points, closed: next.closed }); setFreeOpenings(next.free);
+    setDraftStructures(form.structures);
+    setTool('select'); setSelected(undefined); setLength('');
+    setServerEdges([]); setServerPolygonInvalid(false); setServerOpeningIds([]); setError('');
+    setDirty(true);
+    setDraftSerial(nextSerial);
+    setFilledSignature(formSignature([form.mode, form.name, next.width, next.depth, form.ceilingText, next.quick, next.points, next.closed, next.free]));
+  }
   async function save() {
-    if (saving.current || (!createdRoom && !valid)) return;
+    if (saving.current || aiPending || (!createdRoom && !valid)) return;
     Keyboard.dismiss();
     saving.current = true;
     setBusy(true); setError('');
     try {
-      const room = createdRoom ?? await createConfiguredRoom({ mode, name: name.trim(), ceilingHeight: ceiling, width, depth, floorPolygon: points, openings });
+      const room = createdRoom ?? await createConfiguredRoom({ mode, name: name.trim(), ceilingHeight: ceiling, width, depth, floorPolygon: points, openings, structures: structureState.items });
       // A design failure can be retried without creating a second room or consuming quota twice.
       setCreatedRoom(room);
       const design = await createDesign(room.id, room.name);
@@ -124,6 +161,7 @@ export default function RoomConfigurator() {
     } finally { saving.current = false; setBusy(false); }
   }
   function requestSave() {
+    if (aiPending) return;
     if (!createdRoom && warnings.length) setConfirm({ message: t('configurator.shortWalls', { walls: warnings.map((i) => i + 1).join(', ') }), action: () => { void save(); } });
     else void save();
   }
@@ -133,12 +171,16 @@ export default function RoomConfigurator() {
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
       {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
       {!!createdRoom && !busy && <Text style={{ color: colors.ink[700] }}>{t('configurator.designRetry')}</Text>}
-      <View pointerEvents={busy || createdRoom ? 'none' : 'auto'} style={{ gap: 16 }}>
+      {aiEnabled && !createdRoom && <View pointerEvents={busy ? 'none' : 'auto'}>
+        <AiRoomDraftCard dirty={signature !== filledSignature} onApply={applyDraft} structures={structureState.items} droppedStructures={structureState.dropped}
+          hiddenStructures={structureState.hidden} structuresMode={draftStructures?.mode ?? mode} onPendingChange={setAiPending} />
+      </View>}
+      <View testID="configurator-form" pointerEvents={busy || createdRoom || aiPending ? 'none' : 'auto'} style={{ gap: 16 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {(['quick', 'freeform'] as const).map((next) => <Chip key={next} testID={`configurator-mode-${next}`} active={mode === next} onPress={() => { setMode(next); setError(''); }}>{t(`configurator.${next}`)}</Chip>)}
         </View>
         <Field testID="configurator-name" label={t('rooms.name')} value={name} maxLength={80} onChangeText={(next) => { change(); setName(next); }} />
-        <FloorPlanCanvas key={mode} document={roomDocument(polygon, ceiling || 2.7, openings, getCapabilityClass(), mode)} freeform={mode === 'freeform'} closed={mode === 'quick' || closed} invalidEdges={edges} selectedWall={selected}
+        <FloorPlanCanvas key={`${mode}-${draftSerial}`} document={roomDocument(polygon, ceiling || 2.7, openings, getCapabilityClass(), mode)} freeform={mode === 'freeform'} closed={mode === 'quick' || closed} invalidEdges={edges} selectedWall={selected}
           onPoint={(point) => { geometryChanged(); setFreeform((current) => current.closed ? current : addCorner(current.points, point)); }} onWall={mode === 'freeform' ? tapWall : undefined} />
         {mode === 'freeform' && <>
           <Text style={{ color: colors.ink[700] }}>{t(closed ? 'configurator.closedHint' : 'configurator.gridHint')}</Text>
@@ -151,7 +193,7 @@ export default function RoomConfigurator() {
           {closed && selected !== undefined && <Card style={{ gap: 12 }}>
             <Text>{t('configurator.selectedWall', { value: formatLength(wallsOf(points)[selected]?.length ?? 0, locale) })}</Text>
             <Field testID="wall-length" label={t('configurator.wallLength')} keyboardType="decimal-pad" value={lengthText} onChangeText={(next) => { change(); setLength(next); }} />
-            <Button disabled={!(parseLength(lengthText, locale) >= 0.1 && parseLength(lengthText, locale) <= 30)} onPress={() => { geometryChanged(); const next = applyWallLength(points, selected, parseLength(lengthText, locale)); if (signedArea(next) <= 0) setSelected((next.length - 2 - selected + next.length) % next.length); setFreeform({ points: ensureCounterClockwise(next), closed: true }); setFreeOpenings([]); }}>{t('configurator.apply')}</Button>
+            <Button disabled={!(parseLength(lengthText, locale) >= 0.1 && parseLength(lengthText, locale) <= 30)} onPress={() => { geometryChanged(); const next = applyWallLength(points, selected, parseLength(lengthText, locale)); if (signedArea(next) <= 0) setSelected((next.length - 2 - selected + next.length) % next.length); setFreeform({ points: ensureCounterClockwise(next), closed: true }); setFreeOpenings((current) => openingsAfterResize(current, next)); }}>{t('configurator.apply')}</Button>
           </Card>}
         </>}
         {mode === 'quick' && <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -163,15 +205,15 @@ export default function RoomConfigurator() {
         {!dimensionsValid && <Text style={{ color: colors.danger }}>{t('configurator.dimensionsInvalid')}</Text>}
         <Text accessibilityRole="header" style={{ fontWeight: '600', color: colors.ink[950] }}>{t('configurator.openings')}</Text>
         {mode === 'quick' && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Button testID="configurator-window" variant="secondary" disabled={!openings.some((o) => o.type === 'WINDOW') && openings.length >= MAX_OPENINGS} onPress={() => { if (openings.some((o) => o.type === 'WINDOW')) updateOpenings(openings.filter((o) => o.type !== 'WINDOW')); else addOpening(2, 'WINDOW'); }}>{t(openings.some((o) => o.type === 'WINDOW') ? 'configurator.removeWindow' : 'configurator.addWindow')}</Button>
+          {showWindowToggle && <Button testID="configurator-window" variant="secondary" disabled={!quickHasWindow && openings.length >= MAX_OPENINGS} onPress={() => { if (quickHasWindow) updateOpenings(openings.filter((o) => o.type !== 'WINDOW')); else addOpening(2, 'WINDOW'); }}>{t(quickHasWindow ? 'configurator.removeWindow' : 'configurator.addWindow')}</Button>}
           <Button variant="ghost" disabled={openings.length >= MAX_OPENINGS} onPress={() => addOpening(0, 'DOOR')}>{t('configurator.addDoor')}</Button>
         </View>}
-        <OpeningEditors polygon={polygon} openings={openings} onChange={updateOpenings} errors={openingErrors} />
+        <OpeningEditors key={`openings-${mode}-${draftSerial}`} polygon={polygon} openings={openings} onChange={updateOpenings} errors={openingErrors} />
       </View>
     </ScrollView>
     <View style={{ backgroundColor: colors.white, padding: 16, paddingBottom: Math.max(16, insets.bottom), gap: 8 }}>
       <Text testID="configurator-quota" style={{ color: colors.ink[700] }}>{t('configurator.quota', { used: quota?.used ?? '…', limit: quota ? quota.limit ?? t('plans.unlimited') : '…' })}</Text>
-      <Button testID="configurator-save" block disabled={!createdRoom && !valid} loading={busy} onPress={requestSave}>{t(createdRoom ? 'configurator.retryDesign' : 'configurator.save')}</Button>
+      <Button testID="configurator-save" block disabled={(!createdRoom && !valid) || aiPending} loading={busy} onPress={requestSave}>{t(createdRoom ? 'configurator.retryDesign' : 'configurator.save')}</Button>
     </View>
     <Modal visible={!!confirm} transparent animationType="fade" onRequestClose={() => setConfirm(undefined)}><View style={{ flex: 1, justifyContent: 'center', backgroundColor: '#0008', padding: 24 }}><Card style={{ gap: 16 }}>
       <Text>{confirm?.message}</Text><Button block variant="secondary" onPress={() => setConfirm(undefined)}>{t('common.cancel')}</Button><Button block onPress={() => { const action = confirm?.action; setConfirm(undefined); action?.(); }}>{t('configurator.continue')}</Button>

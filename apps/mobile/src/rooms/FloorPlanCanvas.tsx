@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
 import { Button } from '../ui';
 import { formatLength, wallAtPoint } from './configurator';
-import { canvasMatrix, panOffset, pinchScale, screenToPlan, wallLabelLayout } from './canvasTransform';
+import { canvasMatrix, freeformFrame, panOffset, pinchScale, screenToPlan, wallLabelLayout } from './canvasTransform';
 
 const W = 600;
 const H = 480;
@@ -59,16 +59,20 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   const labelFontSize = 14 * W / width;
   const labelPaddingX = labelFontSize * 0.65 * 7 + 10 + 4 * W / width;
   const labelPaddingY = labelFontSize * 1.2 + 10 + 4 * W / width;
-  const scale = freeform ? 40 : Math.min((W - 2 * labelPaddingX) / (spanX + 0.7), (H - 2 * labelPaddingY) / (spanZ + 0.7));
-  const ox = freeform ? 0 : (W - spanX * scale) / 2 - minX * scale;
-  const oz = freeform ? 0 : (H - spanZ * scale) / 2 - minZ * scale;
+  // Freeform keeps the fixed 15 × 12 m grid unless the plan (e.g. an AI draft) is larger; then the grid grows to fit.
+  const frame = freeformFrame(points, W, H);
+  const scale = freeform ? frame.pixelsPerMetre : Math.min((W - 2 * labelPaddingX) / (spanX + 0.7), (H - 2 * labelPaddingY) / (spanZ + 0.7));
+  const ox = freeform ? frame.origin[0] : (W - spanX * scale) / 2 - minX * scale;
+  const oz = freeform ? frame.origin[1] : (H - spanZ * scale) / 2 - minZ * scale;
+  const gridX = Array.from({ length: Math.round((frame.maxX - frame.minX) * 2) + 1 }, (_, i) => frame.minX + i / 2);
+  const gridZ = Array.from({ length: Math.round((frame.maxZ - frame.minZ) * 2) + 1 }, (_, i) => frame.minZ + i / 2);
   const viewport = { width, height: width * H / W, viewBoxWidth: W, viewBoxHeight: H };
   const project = ([x, z]: Vec2): Vec2 => [ox + x * scale, oz + z * scale];
   const tap = Gesture.Tap().enabled(!!onPoint || !!onWall).maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); }).onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); }).onEnd((event, success) => {
     if (!success || multiTouch.get()) return;
     const point = screenToPlan([event.x, event.y], { scale: zoom.value, offset: [tx.value, ty.value] }, viewport, { origin: [ox, oz], pixelsPerMetre: scale });
     if (!closed) {
-      if (point[0] >= 0 && point[0] <= 15 && point[1] >= 0 && point[1] <= 12) onPoint?.(point);
+      if (point[0] >= frame.minX && point[0] <= frame.maxX && point[1] >= frame.minZ && point[1] <= frame.maxZ) onPoint?.(point);
     } else {
       const edge = wallAtPoint(points, point, 22 * W / width / scale / zoom.value);
       if (edge !== undefined) onWall?.(edge);
@@ -86,8 +90,8 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     <GestureDetector gesture={Gesture.Simultaneous(tap, pinch, pan)}>
       <View testID={freeform ? 'freeform-grid' : 'quick-preview'} accessibilityLabel={t('configurator.gridLabel')} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: W / H, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
           <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`}><AnimatedGroup animatedProps={transform}>
-            {freeform && <G>{Array.from({ length: 31 }, (_, i) => <Line key={`x${i}`} x1={i * 20} y1={0} x2={i * 20} y2={H} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}
-              {Array.from({ length: 25 }, (_, i) => <Line key={`z${i}`} x1={0} y1={i * 20} x2={W} y2={i * 20} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}</G>}
+            {freeform && <G>{gridX.map((x, i) => <Line key={`x${i}`} x1={ox + x * scale} y1={0} x2={ox + x * scale} y2={H} stroke={Number.isInteger(x) ? colors.ink[200] : colors.ink[100]} strokeWidth={Number.isInteger(x) ? 1.5 : 1} />)}
+              {gridZ.map((z, i) => <Line key={`z${i}`} x1={0} y1={oz + z * scale} x2={W} y2={oz + z * scale} stroke={Number.isInteger(z) ? colors.ink[200] : colors.ink[100]} strokeWidth={Number.isInteger(z) ? 1.5 : 1} />)}</G>}
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
             {raisedAreas.map((area) => <G key={area.id}>
               <Polygon testID={`raised-footprint-${area.id}`} points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')}

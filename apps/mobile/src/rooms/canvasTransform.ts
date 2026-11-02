@@ -74,3 +74,25 @@ export function screenToPlan(point: Vec2, camera: CanvasCamera, viewport: Canvas
   const z = (point[1] * viewport.viewBoxHeight / viewport.height - ty) / sy;
   return [(x - projection.origin[0]) / projection.pixelsPerMetre, (z - projection.origin[1]) / projection.pixelsPerMetre];
 }
+
+/** The freeform grid: 15 × 12 m at 40 px/m in a 600 × 480 view box. */
+export const FREEFORM_GRID = { width: 15, depth: 12, pixelsPerMetre: 40 } as const;
+export type FreeformFrame = { minX: number; minZ: number; maxX: number; maxZ: number; pixelsPerMetre: number; origin: Vec2 };
+
+/**
+ * The freeform drawing area. An empty or small plan keeps the fixed grid (tap-to-add-corner unchanged); a plan that
+ * reaches outside it (an AI draft up to 30 × 30 m) grows the area to its bounds plus a 0.5 m margin and scales down.
+ */
+export function freeformFrame(points: readonly Vec2[], viewBoxWidth: number, viewBoxHeight: number): FreeformFrame {
+  const xs = points.map(([x]) => x).filter(Number.isFinite);
+  const zs = points.map(([, z]) => z).filter(Number.isFinite);
+  const fits = xs.every((x) => x >= 0 && x <= FREEFORM_GRID.width) && zs.every((z) => z >= 0 && z <= FREEFORM_GRID.depth);
+  if (fits) return { minX: 0, minZ: 0, maxX: FREEFORM_GRID.width, maxZ: FREEFORM_GRID.depth, pixelsPerMetre: FREEFORM_GRID.pixelsPerMetre, origin: [0, 0] };
+  const margin = 0.5;
+  const minX = Math.min(0, Math.floor(Math.min(...xs) - margin));
+  const minZ = Math.min(0, Math.floor(Math.min(...zs) - margin));
+  const maxX = Math.max(FREEFORM_GRID.width, Math.ceil(Math.max(...xs) + margin));
+  const maxZ = Math.max(FREEFORM_GRID.depth, Math.ceil(Math.max(...zs) + margin));
+  const pixelsPerMetre = Math.min(viewBoxWidth / (maxX - minX), viewBoxHeight / (maxZ - minZ));
+  return { minX, minZ, maxX, maxZ, pixelsPerMetre, origin: [-minX * pixelsPerMetre, -minZ * pixelsPerMetre] };
+}
