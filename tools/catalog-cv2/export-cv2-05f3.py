@@ -32,7 +32,8 @@ ALIAS_ROOTS = {  # `a09/<alias>/...` -> directory under the owner's home (runboo
     'fixtures': 'seed-fixtures',
     'sam': 'seed-sam3d',
 }
-JSON_CAP = 64 * 1024 * 1024
+# The run-2 dry-run manifests.json is about 106 MB (2026-11-01); the worker reads the same inputs up to BULK_INPUT_CAP (1 GiB).
+JSON_CAP = 512 * 1024 * 1024
 FILE_CAP = 64 * 1024 * 1024
 TOTAL_CAP = 2 * 1024 * 1024 * 1024
 CHUNK = 1024 * 1024

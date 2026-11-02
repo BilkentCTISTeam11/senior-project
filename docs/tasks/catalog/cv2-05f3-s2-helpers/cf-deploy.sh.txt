@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# PR #51 deploy: cloudflared 2026.10.7 (Cloudflare eMudhra notice) + pinned postgres image (z8tj1htge7). No migration, no app code.
+# Run from the OWNER'S PANE (the old server tmux lacks the renoda-team group):
+#   setsid nohup bash ~/cv2-05f3-s2-tools/cf-deploy.sh <expected-main-sha12> > ~/cf-deploy-$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
+# Phases: pre (read-only facts, named dump + sha + TOC), deploy (`infra/deploy.sh origin/main`), post (read-only checks).
+# Last line: `CF DEPLOY: OK ...` or `CF DEPLOY: FAIL ...`.
+# Rollback (owner go): revert on main by PR (keeps the postgres pin) and deploy that; never redeploy 8323225227c2 (unpinned postgres).
+# The pre-deploy postgres image is kept as renoda/postgres:pre-cf-<UTC>. A build failure leaves the stack untouched: only reset the checkout.
+set -uo pipefail
+unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_PROJECT_NAME
+export GIT_OPTIONAL_LOCKS=0
+umask 002
+
+main() {
+  local TARGET=${1:-} LIVE=8323225227c2 CF=cloudflare/cloudflared:2026.10.7
+  [[ "$TARGET" =~ ^[0-9a-f]{12}$ ]] || { echo "CF DEPLOY: FAIL (usage: cf-deploy.sh <main sha12>)"; return 1; }
+  exec 9>>"$HOME/.cf-deploy.lock"; flock -n 9 || { echo "CF DEPLOY: FAIL (locked)"; return 1; }
+  for l in .cv2-05f3-gr1.lock .cv2-05f3-gp.lock .cv2-05f3-s2.lock; do
+    exec 8>>"$HOME/$l"; flock -n 8 || { echo "CF DEPLOY: FAIL (a catalogue gate holds $l)"; return 1; }; exec 8>&-
+  done
+  cd /srv/renoda/app || return 1
+  local UTC; UTC=$(date -u +%Y%m%dT%H%M%SZ)
+  local EV="$HOME/cf-deploy-$UTC"; mkdir -m 700 "$EV" || return 1
+  local BK="$HOME/backups"; mkdir -p "$BK"; chmod 700 "$BK"
+  set -o noclobber
+  c() { docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production "$@"; }
+  q() { docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=15s -c lock_timeout=2s' keyif-prod-postgres-1 \
+          psql -U keyif -d keyif -v ON_ERROR_STOP=1 -qAt -c "$1"; }
+  local FP='SELECT count(*) || chr(58) || coalesce(max(finished_at)::text, chr(32)) FROM _prisma_migrations'
+  local COUNTS="SELECT 'products=' || (SELECT count(*) FROM products) || ' batches=' || (SELECT count(*) FROM catalog_import_batches) || ' families=' || (SELECT count(*) FROM product_families) || ' placement_rules=' || (SELECT count(*) FROM category_placement_rules)"
+  echo "pid=$$ pgid=$(ps -o pgid= -p $$ | tr -d ' ') evidence=$EV"
+  (
+    set -e
+    echo "== pre $(date -u +%FT%TZ)"
+    [[ -r infra/.env.production ]] || { echo "STOP: .env.production not readable (renoda-team group missing?)"; exit 1; }
+    h=$(git rev-parse --short=12 HEAD); [[ "$h" == "$LIVE" ]] || { echo "STOP: checkout HEAD $h, expected $LIVE"; exit 1; }
+    [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "STOP: checkout dirty"; exit 1; }
+    git fetch --quiet --prune origin
+    m=$(git rev-parse --short=12 origin/main); [[ "$m" == "$TARGET" ]] || { echo "STOP: origin/main is $m, expected $TARGET"; exit 1; }
+    [[ "$(git show origin/main:infra/docker-compose.tunnel.yml | grep -c "image: $CF")" == 1 ]] || { echo "STOP: origin/main does not pin $CF"; exit 1; }
+    for qn in asset-pipeline room-capture; do n=$(docker exec keyif-prod-valkey-1 valkey-cli LLEN "bull:$qn:active"); echo "active $qn=$n"; [[ "$n" == 0 ]] || { echo "STOP: active $qn jobs"; exit 1; }; done
+    [[ -z "$(docker ps -q --filter name=^/?keyif-prod-importer-run-)" ]] || { echo "STOP: an importer one-off is running"; exit 1; }
+    lt=$(q "SELECT count(*) FROM pg_stat_activity WHERE datname='keyif' AND xact_start < now() - interval '1 minute' AND state <> 'idle'"); echo "long_transactions=$lt"
+    [[ "$lt" == 0 ]] || { echo "STOP: long transactions"; exit 1; }
+    q "$FP" > "$EV/fp-before.txt"; q "$COUNTS" > "$EV/counts-before.txt"; cat "$EV/fp-before.txt" "$EV/counts-before.txt"
+    docker ps --format '{{.Names}} {{.ID}} {{.Image}}' | grep '^keyif-prod-' | grep -v -- '-run-' | sort > "$EV/ps-before.txt"; cat "$EV/ps-before.txt"
+    docker exec keyif-prod-cloudflared-1 cloudflared --version | tee "$EV/cf-before.txt" || true
+    q "SELECT extversion FROM pg_extension WHERE extname='postgis'" | sed 's/^/postgis_ext_before=/' | tee "$EV/postgis-before.txt"
+    docker tag renoda/postgres:local "renoda/postgres:pre-cf-$UTC"; echo "kept renoda/postgres:pre-cf-$UTC = $(docker image inspect -f '{{.Id}}' renoda/postgres:local)"
+    DUMP="$BK/pre-deploy-$UTC.dump"
+    c exec -T postgres pg_dump -U keyif -Fc keyif > "$DUMP"
+    [[ -s "$DUMP" ]] || { echo "STOP: empty dump"; exit 1; }
+    sha256sum "$DUMP" | tee "$EV/dump.sha256"; cp "$EV/dump.sha256" "$DUMP.sha256"; stat -c 'dump_size=%s' "$DUMP" | tee "$EV/dump-size.txt"
+    c exec -T postgres pg_restore --list < "$DUMP" > "$EV/dump-toc.txt"
+    td=$(grep -c ' TABLE DATA ' "$EV/dump-toc.txt"); echo "table_data=$td"; [[ "$td" -ge 60 ]] || { echo "STOP: dump TOC has $td TABLE DATA entries"; exit 1; }
+    echo PRE_OK
+    echo "== deploy $(date -u +%FT%TZ)"
+    infra/deploy.sh origin/main 2>&1 | tee "$EV/deploy.txt"
+    grep -qx "deployed origin/main ($TARGET)" "$EV/deploy.txt" || { echo "STOP: deploy.sh did not report deployed origin/main ($TARGET)"; exit 1; }
+    echo "== post $(date -u +%FT%TZ)"
+    h=$(git rev-parse --short=12 HEAD); [[ "$h" == "$TARGET" ]] || { echo "STOP: HEAD after deploy is $h"; exit 1; }
+    for s in api worker; do
+      rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker inspect -f '{{.Image}}' "keyif-prod-$s-1")")
+      echo "$s revision=$rev"; [[ "$rev" == "$TARGET" ]] || { echo "STOP: $s runs $rev"; exit 1; }
+    done
+    web=$(docker inspect -f '{{.Config.Image}}' keyif-prod-web-1); echo "web image=$web"; [[ "$web" == "renoda/web:$TARGET" ]] || { echo "STOP: web runs $web"; exit 1; }
+    cfi=$(docker inspect -f '{{.Config.Image}} {{.State.Running}}' keyif-prod-cloudflared-1); echo "cloudflared=$cfi"; [[ "$cfi" == "$CF true" ]] || { echo "STOP: cloudflared is $cfi"; exit 1; }
+    docker exec keyif-prod-cloudflared-1 cloudflared --version | tee "$EV/cf-after.txt"
+    grep -q 'version 2026\.10\.7' "$EV/cf-after.txt" || { echo "STOP: cloudflared version"; exit 1; }
+    for _ in $(seq 1 12); do
+      n=$(docker logs keyif-prod-cloudflared-1 2>&1 | grep -c 'Registered tunnel connection' || true)
+      [[ "$n" -ge 1 ]] && break; sleep 5
+    done
+    rcnt=$(docker inspect -f '{{.RestartCount}}' keyif-prod-cloudflared-1)
+    echo "registered_connections=$n restart_count=$rcnt"; [[ "$n" -ge 1 && "$rcnt" == 0 ]] || { echo "STOP: tunnel not registered or restarting"; exit 1; }
+    for _ in $(seq 1 24); do [[ "$(docker inspect -f '{{.State.Health.Status}}' keyif-prod-api-1)" == healthy ]] && break; sleep 5; done
+    hs=$(docker inspect -f '{{.State.Health.Status}}' keyif-prod-api-1); echo "api health=$hs"; [[ "$hs" == healthy ]] || { echo "STOP: api $hs"; exit 1; }
+    pg=$(docker inspect -f '{{.State.Health.Status}}' keyif-prod-postgres-1); echo "postgres health=$pg"; [[ "$pg" == healthy ]] || { echo "STOP: postgres $pg"; exit 1; }
+    docker exec keyif-prod-postgres-1 dpkg-query -W -f='${Package} ${Version}\n' postgresql-16-postgis-3 | tee "$EV/postgis-after.txt"
+    grep -qx 'postgresql-16-postgis-3 3.7.0+dfsg-1.pgdg12+1' "$EV/postgis-after.txt" || { echo "STOP: PostGIS package"; exit 1; }
+    pl=$(q "SELECT postgis_lib_version()"); pe=$(q "SELECT extversion FROM pg_extension WHERE extname='postgis'")
+    echo "postgis_lib=$pl postgis_ext=$pe"; [[ "$pl" == 3.7.0 ]] || { echo "STOP: PostGIS library $pl"; exit 1; }
+    for u in https://renoda.app/=302 https://m.renoda.app/=200; do
+      for _ in $(seq 1 8); do
+        code=$(curl -q -s -o /dev/null -w '%{http_code}' --max-time 20 "${u%=*}") || code=000
+        [[ "$code" == "${u##*=}" ]] && break; sleep 5
+      done
+      echo "${u%=*} $code"; [[ "$code" == "${u##*=}" ]] || { echo "STOP: ${u%=*} answered $code"; exit 1; }
+    done
+    ms=$(docker ps -a --filter 'name=^/?keyif-prod-migrate-1$' --format '{{.Status}}'); echo "migrate=$ms"; [[ "$ms" == "Exited (0)"* ]] || { echo "STOP: migrate"; exit 1; }
+    um=$(q 'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL'); [[ "$um" == 0 ]] || { echo "STOP: unfinished migration"; exit 1; }
+    fp=$(q "$FP"); echo "fp before=$(cat "$EV/fp-before.txt") after=$fp"; [[ "$fp" == "$(cat "$EV/fp-before.txt")" ]] || { echo "STOP: migration history moved"; exit 1; }
+    n=$(q "$COUNTS"); echo "counts after=$n"; [[ "$n" == "$(cat "$EV/counts-before.txt")" ]] || { echo "STOP: counts changed"; exit 1; }
+    docker ps --format '{{.Names}} {{.ID}} {{.Image}}' | grep '^keyif-prod-' | grep -v -- '-run-' | sort > "$EV/ps-after.txt"; cat "$EV/ps-after.txt"
+    echo POST_OK
+  ) 2>&1 | tee "$EV/run.txt"
+  local rc=${PIPESTATUS[0]}
+  if [[ $rc == 0 ]] && grep -qx POST_OK "$EV/run.txt"; then
+    echo "CF DEPLOY: OK main $TARGET live; cloudflared 2026.10.7 registered; postgres pinned image healthy; fp/counts unchanged. Evidence $EV"; return 0
+  fi
+  if grep -qx PRE_OK "$EV/run.txt" && ! grep -q '^deployed ' "$EV/deploy.txt" 2>/dev/null \
+     && [[ "$(docker ps --format '{{.Names}} {{.ID}} {{.Image}}' | grep '^keyif-prod-' | grep -v -- '-run-' | sort)" == "$(cat "$EV/ps-before.txt")" ]]; then
+    echo "CF DEPLOY: FAIL deploy.sh did not deploy and the containers are unchanged (build failed?): stack untouched; only reset the checkout with git checkout --quiet --detach $LIVE. Read $EV/run.txt"
+  elif grep -qx PRE_OK "$EV/run.txt"; then
+    echo "CF DEPLOY: FAIL after the backup (exit $rc): $(grep -m1 '^STOP' "$EV/run.txt"). Read $EV/run.txt; dump in $(cut -d' ' -f3 "$EV/dump.sha256" 2>/dev/null)"
+  else
+    echo "CF DEPLOY: FAIL before the deploy, live untouched (exit $rc): $(grep -m1 '^STOP' "$EV/run.txt"). Read $EV/run.txt"
+  fi
+  return 1
+}
+main "$@"; exit $?
