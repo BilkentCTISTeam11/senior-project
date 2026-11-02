@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.1, 2026-11-02** — owner decisions D1–D7 recorded (§0a). Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.2, 2026-11-02** — MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -114,7 +114,8 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
 {
   modules: Array<{                                  // ≤ 16
     key: OptionId,
-    moduleType: 'ARM_LEFT' | 'ARM_RIGHT' | 'ARMLESS' | 'CORNER' | 'CHAISE_LEFT' | 'CHAISE_RIGHT' | 'OTTOMAN',
+    moduleType: 'ARM_LEFT' | 'ARM_RIGHT' | 'ARMLESS' | 'CORNER' | 'CORNER_SOFA_LEFT' | 'CORNER_SOFA_RIGHT'
+              | 'CHAISE' | 'OTTOMAN',
     labelTr: string, labelEn: string,
     footprint: { w: number, d: number },            // nominal metres, frozen
     free?: true,                                    // OTTOMAN only
@@ -134,10 +135,11 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
   - Origin = the centre of the module footprint.
   - +Z is the front, the side you sit facing. LEFT = −X as seen by a viewer **facing the sofa front**.
   - The normalised model frame (`geometricSize.ts`) is assumed. MOD-0 checks it per GLB.
-  - ABO "Left-Facing / LAF" means the arm is on the viewer's left, so it is `ARM_LEFT` (MOD-0 confirms per series).
+  - **The module type is set from the render, per product, never from the name.** MOD-0: Bagley "Left-Facing" sofa
+    and loveseat are arm-left, but the "Left-Facing Sofa Chaise" is arm-right (the name gives the open lounge end).
 - **Mating (polarity):**
   - A `RIGHT` connector joins only a `LEFT` connector of the same `profile`, and the reverse.
-  - A corner's `FRONT` connector joins only a `LEFT` or `RIGHT` connector, as declared by its module type.
+  - A `FRONT` connector (corner, corner sofa) joins only the connector side its table row declares (`mates`).
   - Same-side joins are never valid.
   - Join maths: the child is rotated so that its connector side points opposite the parent's, then translated so the
     two connector points coincide.
@@ -148,13 +150,16 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
 | ARM_LEFT | RIGHT at (+w/2, −d/2) |
 | ARM_RIGHT | LEFT at (−w/2, −d/2) |
 | ARMLESS | LEFT at (−w/2, −d/2), RIGHT at (+w/2, −d/2) |
-| CORNER (left-back corner of an L) | RIGHT at (+w/2, −d/2), FRONT at (−w/2, +d/2) |
-| CHAISE_LEFT / CHAISE_RIGHT | RIGHT / LEFT at the back edge |
+| CORNER (incl. a chamfered wedge; backs on top and right) | LEFT at (−w/2, −d/2); FRONT at (+w/2, +d/2) mates LEFT |
+| CORNER_SOFA_LEFT (arm left, built-in corner right) | FRONT at (+w/2, +d/2) mates LEFT |
+| CORNER_SOFA_RIGHT (arm right, built-in corner left) | FRONT at (−w/2, +d/2) mates RIGHT |
+| CHAISE (armless lounge) | LEFT and RIGHT at the back edge |
 | OTTOMAN | none (`free`) |
 
-Side connectors sit at the **back edge**, so modules of different depth align their backs. A corner unit is authored
-once and mirrored by the engine for `L_RIGHT`, using a tested `mirrorModule` helper only when the system has the
-mirrored product.
+Side connectors sit at the **back edge**, so modules of different depth align their backs. **One corner product
+serves both L hands by rotation** (MOD-0 test C): used for a left L, its FRONT face takes the back row and its LEFT
+face takes the leg. No mirroring is needed. A system needs mirrored products only for handed modules (arm units,
+corner sofas).
 - **Validation on insert:**
   - Keys are unique.
   - Connectors sit on their face within 5 mm after the nudge.
