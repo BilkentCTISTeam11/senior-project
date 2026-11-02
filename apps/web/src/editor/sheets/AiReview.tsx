@@ -489,7 +489,7 @@ function ReviewBody() {
       {applyError && <Alert tone="danger">{t(applyError)}</Alert>}
       {hasUnpriced && <p className="text-xs text-ink-500">{t('editor.ai.noPriceNote')}</p>}
 
-      <footer className="sticky -bottom-5 -mx-5 space-y-2 border-t border-ink-200 bg-ink-50 px-5 pb-5 pt-3" data-testid="ai-footer">
+      <footer className="sticky -bottom-5 -mx-5 space-y-2 border-t border-ink-200 bg-ink-50 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3" data-testid="ai-footer" data-sheet-footer>
         <div className="space-y-1">
           <p className="text-sm text-ink-950" data-testid="ai-total">
             {t('editor.ai.totals.proposed', { added: formatPrice(added), budget: formatPrice(bandMax) })}

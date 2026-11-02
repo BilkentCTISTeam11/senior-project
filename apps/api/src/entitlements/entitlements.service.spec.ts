@@ -7,7 +7,9 @@ let freeAllowance = 3;
 const plan = (code = 'user_free') => ({
   id: code, code, name: code, period: 'NONE', audience: 'END_USER', roomQuota: 1, designQuota: 1,
   placementQuota: 15, captureEnabled: false, aiEnabled: true,
-  aiAllowance: code === 'user_free' ? freeAllowance : 50, variantsEnabled: true,
+  // AI-12 F5: premium monthly and annual are both 300 per UTC month, with per-plan daily attempts and cost cap.
+  aiAllowance: code === 'user_free' ? freeAllowance : 300, variantsEnabled: true,
+  aiDailyAttempts: code === 'user_free' ? 10 : 30, aiMonthlyCostCapCents: code === 'user_free' ? 50 : 200,
 });
 type Receipt = { userId: string; requestKey: string; inputHash: string; createdAt: Date; proposalJson: unknown };
 type Subscription = {
@@ -24,6 +26,7 @@ function fixture(options: { legacy?: boolean; role?: string; code?: string; rema
     aiAllowancePeriodStart: options.period === undefined ? month : options.period, plan: currentPlan,
   }];
   let receipts: Receipt[] = [];
+  let beforeWrite: ((rows: Subscription[]) => void) | undefined;
   const tx = {
     $queryRaw: vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ id: 'u1' }]),
     user: { findUniqueOrThrow: vi.fn(async () => ({ role: options.role ?? 'END_USER' })) },
@@ -42,14 +45,19 @@ function fixture(options: { legacy?: boolean; role?: string; code?: string; rema
         const row = subs.find((s) => s.id === where.id)!; Object.assign(row, data); return row;
       }),
       updateMany: vi.fn(async ({ where, data }: {
-        where: { id?: string; status: string; aiAllowanceRemaining?: { gt: number } };
-        data: { status?: string; aiAllowanceRemaining?: { decrement: number } };
+        where: { id?: string; status: string; aiAllowanceRemaining?: { gt: number }; aiAllowancePeriodStart?: Date | null };
+        data: { status?: string; aiAllowanceRemaining?: number | { decrement: number }; aiAllowancePeriodStart?: Date | null };
       }) => {
+        // A hook to simulate a concurrent writer (an admin reset) right before the conditional write runs.
+        beforeWrite?.(subs);
         const rows = subs.filter((s) => s.status === where.status && (!where.id || s.id === where.id) &&
-          (!where.aiAllowanceRemaining || s.aiAllowanceRemaining > where.aiAllowanceRemaining.gt));
+          (!where.aiAllowanceRemaining || s.aiAllowanceRemaining > where.aiAllowanceRemaining.gt) &&
+          (!('aiAllowancePeriodStart' in where) || (s.aiAllowancePeriodStart?.getTime() ?? null) === (where.aiAllowancePeriodStart?.getTime() ?? null)));
         rows.forEach((s) => {
           if (data.status) s.status = data.status;
-          if (data.aiAllowanceRemaining) s.aiAllowanceRemaining -= data.aiAllowanceRemaining.decrement;
+          if (typeof data.aiAllowanceRemaining === 'number') s.aiAllowanceRemaining = data.aiAllowanceRemaining;
+          else if (data.aiAllowanceRemaining) s.aiAllowanceRemaining -= data.aiAllowanceRemaining.decrement;
+          if ('aiAllowancePeriodStart' in data) s.aiAllowancePeriodStart = data.aiAllowancePeriodStart ?? null;
         });
         return { count: rows.length };
       }),
@@ -74,7 +82,10 @@ function fixture(options: { legacy?: boolean; role?: string; code?: string; rema
     queue = task.then(() => undefined, () => undefined);
     return task;
   }) };
-  return { service: new EntitlementsService(db as unknown as PrismaService), tx, db, subs: () => subs, receipts: () => receipts };
+  return {
+    service: new EntitlementsService(db as unknown as PrismaService), tx, db, subs: () => subs, receipts: () => receipts,
+    onBeforeWrite: (hook: ((rows: Subscription[]) => void) | undefined) => { beforeWrite = hook; },
+  };
 }
 const context = (key = 'request-1', hash = 'a'.repeat(64)) => ({ requestKey: key, inputHash: hash });
 
@@ -137,7 +148,7 @@ describe('AI proposal allowance', () => {
     const rollover = fixture({ remaining: 0, allowance });
     vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
     expect((await rollover.service.forUser('u1')).aiAllowanceRemaining).toBe(expected);
-    const switching = fixture({ code: 'user_premium_monthly', allowance });
+    const switching = fixture({ code: 'user_premium_monthly', remaining: 300, allowance });
     expect((await switching.service.switchUserPlan('u1', 'user_free')).aiAllowanceRemaining).toBe(expected);
   });
 
@@ -193,10 +204,55 @@ describe('AI proposal allowance', () => {
     await expect(f.service.consumeAiProposal('u1', context(), {})).rejects.toBeInstanceOf(FeatureNotInPlanException);
   });
 
-  it('leaves premium allowance unchanged across month refresh', async () => {
-    time(); const f = fixture({ code: 'user_premium_monthly', period: null, remaining: 17 });
+  it('AI-12 F5: premium refills at the UTC month boundary to 300 minus this month\'s receipts (inverted)', async () => {
+    time(); const f = fixture({ code: 'user_premium_monthly', remaining: 17 });
+    // same month: a plain read, no refresh
     expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(17);
     expect(f.tx.aiProposalReceipt.count).not.toHaveBeenCalled();
+    f.receipts().push({ userId: 'u1', ...context('oct'), proposalJson: {}, createdAt: new Date('2026-10-20T00:00:00Z') });
+    vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
+    f.receipts().push({ userId: 'u1', ...context('nov'), proposalJson: {}, createdAt: new Date('2026-11-01T00:00:00Z') });
+    expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(299);
+    expect(f.subs()[0]!.aiAllowancePeriodStart).toEqual(new Date('2026-11-01T00:00:00Z'));
+  });
+
+  it('AI-12 F5: the annual plan is 300 each calendar month, not 300 a year', async () => {
+    time(); const f = fixture({ code: 'user_premium_annual', remaining: 0 });
+    expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(0);
+    vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
+    expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(300);
+    vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
+    expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(300);
+  });
+
+  it('AI-12 F5: a NULL period start (admin edit or migration) makes a premium row recompute on the next read', async () => {
+    time(); const f = fixture({ code: 'user_premium_monthly', period: null, remaining: 17 });
+    f.receipts().push({ userId: 'u1', ...context(), proposalJson: {}, createdAt: new Date() });
+    expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(299);
+    expect(f.subs()[0]!.aiAllowancePeriodStart).toEqual(month);
+  });
+
+  it('AI-12 F5 review: the lazy refresh is compare-and-set, so an admin allowance reset made meanwhile is not overwritten', async () => {
+    time(); const f = fixture({ code: 'user_premium_monthly', remaining: 17 });
+    vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
+    let resets = 0;
+    // The admin raises the allowance and resets the period to NULL between our read and our write (once).
+    f.onBeforeWrite((rows) => {
+      if (resets++ > 0) return;
+      rows[0]!.plan = { ...rows[0]!.plan, aiAllowance: 400 };
+      rows[0]!.aiAllowancePeriodStart = null;
+    });
+    // The re-read sees the reset and recomputes from the new allowance (400), not the stale 300.
+    expect((await f.service.forUser('u1')).aiAllowanceRemaining).toBe(400);
+    expect(f.subs()[0]!.aiAllowancePeriodStart).toEqual(new Date('2026-11-01T00:00:00Z'));
+    expect(f.tx.userSubscription.updateMany).toHaveBeenCalledTimes(2);
+    expect(f.tx.userSubscription.updateMany.mock.calls[0]![0].where).toMatchObject({ id: 's1', aiAllowancePeriodStart: month });
+  });
+
+  it('AI-12 F5: exposes the plan\'s daily attempts and monthly cost cap', async () => {
+    time();
+    expect(await fixture().service.forUser('u1')).toMatchObject({ aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 });
+    expect(await fixture({ code: 'user_premium_annual' }).service.forUser('u1')).toMatchObject({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
   });
 
   it('debits one successful proposal, snapshots it, and replays without another charge', async () => {
@@ -245,11 +301,16 @@ describe('AI proposal allowance', () => {
     expect(f.receipts()).toHaveLength(0);
   });
 
-  it('counts receipts across subscription history when switching back to free repeatedly', async () => {
-    time(); const f = fixture({ code: 'user_premium_monthly' });
+  it('counts receipts across subscription history when switching plans repeatedly (M3: no fresh grant)', async () => {
+    time(); const f = fixture({ code: 'user_premium_monthly', remaining: 300 });
     await f.service.consumeAiProposal('u1', context(), {});
+    expect(f.subs()[0]!.aiAllowanceRemaining).toBe(299);
     expect((await f.service.switchUserPlan('u1', 'user_free')).aiAllowanceRemaining).toBe(2);
     expect((await f.service.switchUserPlan('u1', 'user_free')).aiAllowanceRemaining).toBe(2);
+    expect((await f.service.switchUserPlan('u1', 'user_premium_monthly')).aiAllowanceRemaining).toBe(299);
+    expect((await f.service.switchUserPlan('u1', 'user_premium_annual')).aiAllowanceRemaining).toBe(299);
+    expect(f.subs().filter((s) => s.status === 'ACTIVE')).toHaveLength(1);
+    expect(f.subs()[0]!.aiAllowancePeriodStart).toEqual(month);
   });
 
   it('rejects strings and keys JSONB cannot store (U+0000, unpaired surrogates) as a clean 400 (N-7)', async () => {

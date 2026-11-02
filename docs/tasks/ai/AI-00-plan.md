@@ -206,7 +206,7 @@ Sahip tarafından 2026-10-29'da verildi:
 1. **Haiku 5.5'in görsel desteği:** doğrulandı (2026-10-29). `GET /v1/models/claude-haiku-5-5` → `image_input: supported`; 64×64 PNG ile gerçek çağrı doğru cevap verdi (44 giriş / 14 çıkış token, ≈ $0.00001). B2/B4 Haiku ile yapılır; Sonnet gerekmez.
 2. **Kare yükleme:** sadece parlak ürünlerde. Haiku ürünü parlak olarak işaretlerse kareler saklanır ve özel depoya yüklenir. Diğer taramalar bugünkü gibi kalır.
 3. **Oda kaynağı:** `RoomSourceSchema`'ya `AI` eklenmez. Oda `CONFIGURATOR_POLYGON` olarak kurulur; AI'ın kurduğu bilgisi tasarım üst verisinde tutulur.
-4. **Ücretsiz plan:** `user_free` için ayda 3 AI önerisi (`aiEnabled=true`, `aiAllowance=3`). Premium planlar değişmez (aylık 50, yıllık 600).
+4. **Ücretsiz plan:** `user_free` için ayda 10 AI önerisi (`aiEnabled=true`, `aiAllowance=10`). Premium aylık **ve** yıllık: takvim ayı başına 300. Her END_USER planı her ay yenilenir; plan değiştirmek yeni hak vermez. Plan başına günlük deneme (ücretsiz 10, premium 30) ve kullanıcı başına aylık maliyet sınırı (ücretsiz $0,50, premium $2). _(AI-12 F5, sahip kararı 2026-11-02; önceki değer: ücretsiz 3, premium 50/600.)_
 5. **Elle konan eşyalar:** sadece açık onayla taşınır. "Sadece yerleştir" modunda kullanıcı "benimkileri de düzenle" derse taşınır; aksi halde AI yalnızca boş alanı kullanır.
 
 ## Doğrulama

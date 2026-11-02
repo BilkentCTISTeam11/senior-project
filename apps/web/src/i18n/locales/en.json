@@ -2220,11 +2220,14 @@
         "placementQuota": "Products per design",
         "aiEnabled": "AI",
         "aiAllowance": "AI allowance",
-        "captureEnabled": "Room scan"
+        "captureEnabled": "Room scan",
+        "aiDailyAttempts": "AI attempts / day",
+        "aiMonthlyCostCapCents": "AI cost cap / month (US cents)"
       },
       "on": "On",
       "off": "Off",
       "unlimited": "Unlimited",
+      "minOne": "Enter a whole number of at least 1.",
       "usedThisMonth_one": "This month: {{count}}",
       "usedThisMonth_other": "This month: {{count}}",
       "noRows": "This kind of plan has no limits in this view.",
@@ -2239,7 +2242,7 @@
         "END_USER": {
           "stop": "When rooms, designs or the AI allowance run out, no new one can be created.",
           "keep": "Lowering a limit does not delete existing rooms or designs.",
-          "note": "The AI allowance is granted when a subscription starts; a change does not alter current subscribers' remaining allowance."
+          "note": "The AI allowance is per calendar month and a change applies at once: remaining = new allowance minus this month's proposals. AI attempts per day and the monthly cost cap are at least 1."
         }
       },
       "impact": "Effect of the change",
@@ -2786,6 +2789,10 @@
     "lightingNote": "Light changes with the exterior light and the chosen fixture; this is not a photometric simulation.",
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
+    "sheet": {
+      "resize": "Panel height",
+      "snap": { "peek": "Small", "half": "Half", "full": "Full" }
+    },
     "costTitle": "Cost summary",
     "costEmpty": "No products placed yet.",
     "subtotal": "Subtotal",
@@ -3273,6 +3280,15 @@
         "A warm bedroom with a study corner",
         "A colourful, safe playroom for kids"
       ],
+      "examplesByRoom": {
+        "LIVING": ["A calm and airy living room", "A warm living room with a reading corner", "A modern living room for guests"],
+        "BEDROOM": ["A calm bedroom in soft tones", "A warm bedroom with a study corner", "A bright bedroom with lots of storage"],
+        "KIDS": ["A colourful, safe playroom", "A calm kids' room with a desk", "A bright nursery in pastel tones"],
+        "DINING": ["A warm dining room for six", "A bright dining corner in wood tones", "A simple, modern dining room"],
+        "KITCHEN": ["A bright kitchen in white tones", "A warm kitchen with wood details", "A modern kitchen with a small dining spot"],
+        "BATHROOM": ["A clean, bright bathroom", "A warm bathroom in natural tones", "A modern bathroom in grey tones"],
+        "STUDY": ["A quiet study with good light", "A modern home office with storage", "A warm study with a reading chair"]
+      },
       "band": {
         "title": "Budget for the products to add",
         "max": "At most (TL)",
@@ -3403,13 +3419,13 @@
       "groupOff": "Remove all",
       "groupOn": "Add all",
       "mode": {
-        "title": "What should it do?",
-        "fullRoom": "Full room",
-        "fullRoomHint": "Your existing items are not touched.",
-        "placeOnly": "Place only",
-        "placeOnlyHint": "Rearranges existing items (if you allow it).",
-        "pickOnly": "Pick only",
-        "pickOnlyHint": "Finishes are applied, furniture and other products are only listed."
+        "title": "What should the AI do?",
+        "fullRoom": "Design the room",
+        "fullRoomHint": "Adds new furniture, lights and decor and places what fits; may change floor, walls, ceiling and curtains (doors and windows only if you ask). Your items stay put.",
+        "pickOnly": "Suggest products",
+        "pickOnlyHint": "Applies floor, wall and ceiling finishes and curtains (doors and windows only if you ask); lists furniture without placing it (you can place it later). Your items stay put.",
+        "placeOnly": "Arrange only",
+        "placeOnlyHint": "Picks no new products. Places products picked in a suggestion, or rearranges your items if you allow it."
       },
       "consent": {
         "switch": "Rearrange my items too",
@@ -3514,7 +3530,7 @@
         "AI_IDEMPOTENCY_CONFLICT": "The request clashed. Try again.",
         "AI_BUSY": "Another AI request of yours is running. Try again when it finishes.",
         "AI_DAILY_LIMIT": "You reached today's attempt limit ({{limit}} per day, failed attempts count). Try tomorrow.",
-        "AI_USER_BUDGET_EXCEEDED": "You reached this month's AI usage limit. Try next month.",
+        "AI_USER_BUDGET_EXCEEDED": "You reached this month's AI usage cost limit. It is separate from your proposal count and resets on the 1st.",
         "AI_RATE_LIMITED": "Too many requests. Wait a moment and retry.",
         "RATE_LIMITED": "Too many requests. Wait a moment and retry.",
         "AI_ABORTED": "The request was cut short. Try again.",
@@ -3544,6 +3560,7 @@
         "RETRIES_EXHAUSTED": "The proposal could not be prepared. You were not charged; try again.",
         "COST_CAP": "The proposal could not be prepared. You were not charged; try again.",
         "WALL_TIME": "The proposal took too long. You were not charged; try again.",
+        "OFF_TOPIC": "I can only help with designing your room. Describe the room you want. Your proposal allowance was not used, but this counts as one of today's tries.",
         "generic": "The proposal could not be prepared. You were not charged; try again."
       }
     }

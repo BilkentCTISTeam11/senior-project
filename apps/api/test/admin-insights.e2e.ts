@@ -17,6 +17,7 @@ describe('admin insights', () => {
   const stamp = unique('ins');
   const emails: string[] = [];
   const categoryIds: string[] = [];
+  const planIds: string[] = [];
   let planBackup: { id: string; listingQuota: number | null; modelQuota: number | null } | null = null;
 
   const race = async (requests: Promise<{ status: number }>[]) => (await Promise.all(requests)).map((r) => r.status).sort();
@@ -51,6 +52,8 @@ describe('admin insights', () => {
     ]);
     await t.prisma.product.deleteMany({ where: { categoryId: { in: categoryIds } } });
     await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
+    await t.prisma.userSubscription.deleteMany({ where: { planId: { in: planIds } } });
+    await t.prisma.planDefinition.deleteMany({ where: { id: { in: planIds } } });
     for (const id of [...categoryIds].reverse()) await t.prisma.category.deleteMany({ where: { id } });
     await t.close();
   });
@@ -167,6 +170,54 @@ describe('admin insights', () => {
     const audit = await t.prisma.adminAuditLog.findFirst({ where: { action: 'plan.update', targetId: v.planId }, orderBy: { createdAt: 'desc' } });
     expect(audit?.note).toBe('Model kotası artışı');
     expect(audit?.metadata).toMatchObject({ modelQuota: { from: current, to: 7 } });
+  });
+
+  it('AI-12 F5: end-user plans carry non-nullable AI daily attempts and cost cap; an allowance edit applies at once', async () => {
+    // A dedicated END_USER plan, so the shared user_free/premium rows other suites read are never edited here.
+    const plan = await t.prisma.planDefinition.create({
+      data: { code: `ins-ai-${stamp}`, audience: 'END_USER', name: `Ins AI ${stamp}`, aiEnabled: true, aiAllowance: 5 },
+    });
+    planIds.push(plan.id);
+    const u = await registerUser(t);
+    emails.push(u.email);
+    const userId = (await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } })).id;
+    const now = new Date();
+    // Registration starts the allowance month (AI-12 F5): no NULL period on a new account.
+    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart)
+      .toEqual(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
+    await t.prisma.userSubscription.updateMany({ where: { userId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+    await t.prisma.userSubscription.create({
+      data: { userId, planId: plan.id, aiAllowanceRemaining: 5, aiAllowancePeriodStart: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)) },
+    });
+
+    const row = (await t.http().get('/api/v1/admin/plans').set(bearer(admin)).expect(200)).body.plans.find((p: { id: string }) => p.id === plan.id);
+    expect(row.limits).toMatchObject({ aiAllowance: 5, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 });
+
+    const patch = (limits: Record<string, unknown>, expected: Record<string, unknown>) =>
+      t.http().patch(`/api/v1/admin/plans/${plan.id}`).set(bearer(admin)).send({ limits, expected, note: 'AI limitleri' });
+    for (const bad of [0, null, -1, 1.5]) {
+      await patch({ aiDailyAttempts: bad }, { aiDailyAttempts: 10 }).expect(400);
+      await patch({ aiMonthlyCostCapCents: bad }, { aiMonthlyCostCapCents: 50 }).expect(400);
+    }
+    // A vendor plan does not take them.
+    const vendorPlan = await t.prisma.planDefinition.findUniqueOrThrow({ where: { code: 'vendor_free' } });
+    expect((await t.http().post(`/api/v1/admin/plans/${vendorPlan.id}/preview`).set(bearer(admin)).send({ limits: { aiDailyAttempts: 5 } }).expect(400)).body.code).toBe('PLAN_FIELD');
+
+    const changed = (await patch({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 }, { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }).expect(200)).body;
+    expect(changed.limits).toMatchObject({ aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+    const audit = await t.prisma.adminAuditLog.findFirst({ where: { action: 'plan.update', targetId: plan.id }, orderBy: { createdAt: 'desc' } });
+    expect(audit?.metadata).toMatchObject({ aiDailyAttempts: { from: 10, to: 30 }, aiMonthlyCostCapCents: { from: 50, to: 200 } });
+    // Read live: no subscription reset is needed for these two.
+    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart).not.toBeNull();
+    const me = (await t.http().get('/api/v1/users/me').set(bearer(u.accessToken)).expect(200)).body;
+    expect(me.entitlements).toMatchObject({ aiAllowanceRemaining: 5, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+
+    // m14: changing aiAllowance resets the plan's ACTIVE subscriptions, so the next read shows the new remaining.
+    await patch({ aiAllowance: 8 }, { aiAllowance: 5 }).expect(200);
+    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart).toBeNull();
+    const after = (await t.http().get('/api/v1/users/me').set(bearer(u.accessToken)).expect(200)).body;
+    expect(after.entitlements.aiAllowanceRemaining).toBe(8);
+    expect((await t.prisma.userSubscription.findFirstOrThrow({ where: { userId, status: 'ACTIVE' } })).aiAllowancePeriodStart).not.toBeNull();
   });
 
   it('costs: real counts, estimates only with unit prices, failed 3D jobs can be retried once', async () => {

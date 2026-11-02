@@ -12,7 +12,7 @@ const withColours = <T extends { slots: unknown }>(brief: T): T => ({
 
 /** A brief the scripted model "wrote" for the living-room World. */
 export const briefOut = (over: Record<string, unknown> = {}) => withColours({
-  roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
+  onTopic: true, roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.05, ceiling: 0.02, openings: 0.08, lighting: 0.1, furniture: 0.55, appliance: 0, textile: 0.1 },
   slots: [
     { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },

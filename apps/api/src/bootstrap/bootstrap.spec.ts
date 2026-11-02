@@ -52,10 +52,13 @@ describe('plan definitions', () => {
       placementQuota: 100,
       captureEnabled: true,
       aiEnabled: true,
-      aiAllowance: 3,
+      // AI-12 F5 (owner 2026-11-02): per UTC month, per-plan daily attempts and US-cent cost cap.
+      aiAllowance: 10,
+      aiDailyAttempts: 10,
+      aiMonthlyCostCapCents: 50,
     });
-    expect(plans.find((p) => p.code === 'user_premium_monthly')).toMatchObject({ aiEnabled: true, aiAllowance: 50 });
-    expect(plans.find((p) => p.code === 'user_premium_annual')).toMatchObject({ aiEnabled: true, aiAllowance: 600 });
+    expect(plans.find((p) => p.code === 'user_premium_monthly')).toMatchObject({ aiEnabled: true, aiAllowance: 300, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+    expect(plans.find((p) => p.code === 'user_premium_annual')).toMatchObject({ aiEnabled: true, aiAllowance: 300, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({
       listingQuota: 10,
       modelQuota: 1,

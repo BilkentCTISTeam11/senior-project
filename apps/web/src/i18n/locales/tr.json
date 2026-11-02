@@ -2220,11 +2220,14 @@
         "placementQuota": "Tasarım başına ürün",
         "aiEnabled": "AI",
         "aiAllowance": "AI kullanım hakkı",
-        "captureEnabled": "Oda tarama"
+        "captureEnabled": "Oda tarama",
+        "aiDailyAttempts": "Günlük AI denemesi",
+        "aiMonthlyCostCapCents": "Aylık AI maliyet sınırı (ABD senti)"
       },
       "on": "Açık",
       "off": "Kapalı",
       "unlimited": "Sınırsız",
+      "minOne": "En az 1 olan bir tam sayı gir.",
       "usedThisMonth_one": "Bu ay: {{count}}",
       "usedThisMonth_other": "Bu ay: {{count}}",
       "noRows": "Bu plan türünde bu görünüme ait limit yok.",
@@ -2239,7 +2242,7 @@
         "END_USER": {
           "stop": "Oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
           "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
-          "note": "AI hakkı abonelik başlarken verilir; değişiklik mevcut abonelerin kalan hakkını değiştirmez."
+          "note": "AI hakkı takvim ayı başına verilir ve değişiklik hemen uygulanır: kalan = yeni hak eksi bu ayın önerileri. Günlük AI denemesi ve aylık maliyet sınırı en az 1'dir."
         }
       },
       "impact": "Değişiklik etkisi",
@@ -2786,6 +2789,10 @@
     "lightingNote": "Işık, dış ışık ve seçilen armatürle değişir; fotometrik simülasyon değildir.",
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
+    "sheet": {
+      "resize": "Panel yüksekliği",
+      "snap": { "peek": "Küçük", "half": "Yarım", "full": "Tam" }
+    },
     "costTitle": "Maliyet özeti",
     "costEmpty": "Henüz ürün yerleştirilmedi.",
     "subtotal": "Ara toplam",
@@ -3271,6 +3278,15 @@
         "Çalışma köşesi olan sıcak bir yatak odası",
         "Çocuklar için renkli ve güvenli bir oyun odası"
       ],
+      "examplesByRoom": {
+        "LIVING": ["Sade ve ferah bir oturma odası", "Okuma köşesi olan sıcak bir salon", "Misafir ağırlamaya uygun modern bir salon"],
+        "BEDROOM": ["Yumuşak tonlarda sakin bir yatak odası", "Çalışma köşesi olan sıcak bir yatak odası", "Bol depolamalı aydınlık bir yatak odası"],
+        "KIDS": ["Renkli ve güvenli bir oyun odası", "Çalışma masalı sakin bir çocuk odası", "Pastel tonlarda aydınlık bir bebek odası"],
+        "DINING": ["Altı kişilik sıcak bir yemek odası", "Ahşap tonlarda aydınlık bir yemek köşesi", "Modern ve sade bir yemek odası"],
+        "KITCHEN": ["Beyaz tonlarda aydınlık bir mutfak", "Ahşap detaylı sıcak bir mutfak", "Küçük yemek alanı olan modern bir mutfak"],
+        "BATHROOM": ["Temiz ve aydınlık bir banyo", "Doğal tonlarda sıcak bir banyo", "Gri tonlarda modern bir banyo"],
+        "STUDY": ["Işığı iyi, sakin bir çalışma odası", "Depolamalı modern bir ev ofisi", "Okuma koltuklu sıcak bir çalışma odası"]
+      },
       "band": {
         "title": "Eklenecek ürünler için bütçe",
         "max": "En çok (TL)",
@@ -3401,13 +3417,13 @@
       "groupOff": "Tümünü kaldır",
       "groupOn": "Tümünü ekle",
       "mode": {
-        "title": "Ne yapılsın?",
-        "fullRoom": "Tam oda",
-        "fullRoomHint": "Odandaki ürünlere dokunulmaz.",
-        "placeOnly": "Sadece yerleştir",
-        "placeOnlyHint": "Mevcut ürünlerin yerini düzenler (izin verirsen).",
-        "pickOnly": "Sadece ürün seç",
-        "pickOnlyHint": "Kaplamalar uygulanır, mobilya ve diğer ürünler yalnızca listelenir."
+        "title": "Yapay zekâ ne yapsın?",
+        "fullRoom": "Odayı tasarla",
+        "fullRoomHint": "Yeni mobilya, aydınlatma ve dekor ekler, sığanları yerleştirir; zemin, duvar, tavan ve perdeyi değiştirebilir (kapı ve pencereyi yalnızca istersen). Senin ürünlerin yerinde kalır.",
+        "pickOnly": "Ürün öner",
+        "pickOnlyHint": "Zemin, duvar ve tavan kaplamalarını ve perdeleri uygular (kapı ve pencereyi yalnızca istersen); mobilyayı yerleştirmeden listeler (sonra yerleştirebilirsin). Senin ürünlerin yerinde kalır.",
+        "placeOnly": "Yalnızca yerleştir",
+        "placeOnlyHint": "Yeni ürün seçmez. Öneride seçilen ürünleri yerleştirir ya da izin verirsen kendi ürünlerinin yerini değiştirir."
       },
       "consent": {
         "switch": "Benimkileri de düzenle",
@@ -3512,7 +3528,7 @@
         "AI_IDEMPOTENCY_CONFLICT": "İstek çakıştı. Tekrar dene.",
         "AI_BUSY": "Başka bir yapay zekâ isteğin çalışıyor. Bitince tekrar dene.",
         "AI_DAILY_LIMIT": "Bugünkü deneme sınırına ulaştın (günde {{limit}} deneme; başarısız denemeler de sayılır). Yarın tekrar dene.",
-        "AI_USER_BUDGET_EXCEEDED": "Bu ayki yapay zekâ kullanım sınırına ulaştın. Gelecek ay tekrar dene.",
+        "AI_USER_BUDGET_EXCEEDED": "Bu ayın yapay zekâ kullanım maliyeti sınırına ulaştın. Öneri hakkından ayrıdır, ayın 1'inde yenilenir.",
         "AI_RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
         "RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
         "AI_ABORTED": "İstek yarıda kesildi. Tekrar dene.",
@@ -3542,6 +3558,7 @@
         "RETRIES_EXHAUSTED": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene.",
         "COST_CAP": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene.",
         "WALL_TIME": "Öneri çok uzun sürdü. Hakkın harcanmadı; tekrar dene.",
+        "OFF_TOPIC": "Yalnızca odanı tasarlamaya yardım edebilirim. İstediğin odayı anlat. Öneri hakkından düşülmedi ama bugünkü denemelerinden biri sayıldı.",
         "generic": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene."
       }
     }

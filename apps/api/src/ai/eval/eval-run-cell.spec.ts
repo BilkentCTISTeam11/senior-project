@@ -3,6 +3,7 @@ import { AiError } from '../ai.errors';
 import { FakeAi, FakeUsage, World, uuid } from '../propose/__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline } from '../propose/pipeline';
 import { AiProposalFailedException } from '../propose/propose.errors';
+import { OFF_TOPIC_BRIEF } from '../propose/stages/brief';
 import { DEFAULT_OPTIONS, newOperationId } from '../propose/stage-runner';
 import { emptyScene } from '@keyif/scene-schema';
 import { briefCacheKey, EvalStop, MemoryBriefCache, ReplayAi } from '../../../test/live/eval/replay-ai';
@@ -38,6 +39,24 @@ describe('replay AI port (MODE=candidates)', () => {
     const shape = (calls: { slot: unknown; ctx: unknown }[]) => calls.map((c) => JSON.stringify([c.slot, c.ctx])).sort();
     expect(shape(replay.recorder.calls)).toEqual(shape(normal.recorder.calls));
     expect(replay.recorder.calls.length).toBeGreaterThan(4);
+  });
+
+  it('AI-12 F4: an off-topic live brief is not cached and stops the pipeline with OFF_TOPIC', async () => {
+    const world = new World();
+    const usage = new FakeUsage();
+    const real = new FakeAi(usage, { ...happy(), brief: () => OFF_TOPIC_BRIEF });
+    const cache = new MemoryBriefCache();
+    const keyParts = { briefId: 'b98', templateKey: 'living-room', repeat: 1, styles: ['modern'], model: usage.model, priceBand: { min: 30_000, max: 90_000 }, maxNewItems: 15 };
+    const ai = new ReplayAi({ real, cache, keyParts, replayBrief: true, stopAtSelection: true });
+    const pipeline = new ProposalPipeline({ ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog });
+    const error = await pipeline.run({
+      roomId: uuid(1), userId: 'u1', designId: uuid(2), baseVersion: 1, operationId: newOperationId(), lease, startedAt: Date.now(), mode: 'FULL_ROOM' as const,
+      brief: 'x', priceBand: keyParts.priceBand, allowMoveManual: false, pinned: [], room: world.room, working: emptyScene(uuid(1)), stored: emptyScene(uuid(1)), maxNewItems: 15, styles: ['modern'],
+    }).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(AiProposalFailedException);
+    expect((error as AiProposalFailedException).reason).toBe('OFF_TOPIC');
+    expect(cache.entries.size).toBe(0);
+    expect(ai.brief).toBeNull();
   });
 
   it('runCell in candidates mode: EvalStop propagates through StageRunner as STOPPED_AT_SELECTION and the recording equals a normal run', async () => {

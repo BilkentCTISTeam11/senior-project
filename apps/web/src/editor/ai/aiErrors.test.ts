@@ -33,6 +33,8 @@ describe('classifyAiError', () => {
     expect(kind(err(422, 'AI_REFUSAL'))).toMatchObject({ kind: 'definitive' });
     expect(kind(err(422, 'AI_PROPOSAL_FAILED', { reason: 'BUDGET_TOO_LOW', minimumTotal: 9000 }))).toMatchObject({ action: 'setBudget' });
     expect(kind(err(422, 'AI_PROPOSAL_FAILED', { reason: 'BASELINE_BLOCKED' }))).toMatchObject({ action: 'none' });
+    // AI-12 F4: an off-topic brief is definitive and needs a new brief (not charged, so no retry with the same input).
+    expect(kind(err(422, 'AI_PROPOSAL_FAILED', { reason: 'OFF_TOPIC' }))).toMatchObject({ kind: 'definitive', action: 'edit', reason: 'OFF_TOPIC' });
   });
 
   it('VERSION_CONFLICT: our own save renews, anything else reloads', () => {

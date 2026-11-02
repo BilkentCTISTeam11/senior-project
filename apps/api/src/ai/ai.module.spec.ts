@@ -40,7 +40,7 @@ const config = {
   isTest: true, isProduction: false, get: () => false, redisUrl: 'redis://127.0.0.1:1',
   ai: {
     model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n, leaseTtlSeconds: 120,
-    proposalDailyAttempts: 10, draftDailyLimit: 10, userMonthlyBudgetMicroUsd: 1_000_000n,
+    draftDailyLimit: 10,
   },
 };
 const prisma = { aiCall: { aggregate: vi.fn(), create: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() }, $queryRaw: vi.fn() };

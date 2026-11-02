@@ -599,6 +599,18 @@ The AI migrations are not on `origin/main`, so no live user has an AI allowance 
    - Live deploy is only through the PR and `infra/deploy.sh origin/main`, after a manual backup.
    - Set production `AI_MONTHLY_BUDGET_USD` at deploy (owner).
    - Delete the deprecated env vars from the server `.env` (owner).
+   - **Migration name (implementation):** `20261102140000_ai_quota_update`, not `…120000…`, because `origin/main` already has
+     `20261102120000_catalog_cv216_fixture_enum` and `20261102120100_…`.
+   - **Deploy runbook (API/security review):**
+     - Before deploy, back up `plan_definitions` (and `user_subscriptions`) as part of the manual backup. After deploy, diff the
+       plan rows against the backup.
+     - The migration's `UPDATE` overwrites any admin-edited AI values (`ai_allowance`, and the new columns) of `user_free`,
+       `user_premium_monthly` and `user_premium_annual`. Re-apply intended admin edits from the diff if needed.
+     - The annual premium changes from a one-off 600 to 300 per calendar month.
+     - The older AI migrations (`20261030110000`, `20261030120000`) sort before main's `20261031090000`; `migrate deploy`
+       applies them out of order. This is functionally fine (they touch only AI and plan tables).
+     - Custom (admin-created) END_USER plans get the column defaults (10 attempts, 50 cents) and also refill monthly; their
+       subscriptions recompute on first read.
 
 ### Tests (m13: existing tests to change are listed)
 

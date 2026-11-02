@@ -22,10 +22,19 @@ import tr from '../../i18n/locales/tr.json';
 
 vi.mock('../../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: vi.fn() }));
 vi.mock('../editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApiModule>()), fetchProductsBatch: vi.fn() }));
-vi.mock('react-i18next', async (importOriginal) => ({
-  ...(await importOriginal<typeof I18n>()),
-  useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key), i18n: { resolvedLanguage: 'tr' } }),
-}));
+vi.mock('react-i18next', async (importOriginal) => {
+  // `returnObjects` (the AI-12 F2 example sets) resolves from tr.json; every other key renders as itself.
+  const locale = (await import('../../i18n/locales/tr.json')).default as unknown;
+  const lookup = (key: string) => key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
+  return {
+    ...(await importOriginal<typeof I18n>()),
+    useTranslation: () => ({
+      t: (key: string, options?: Record<string, unknown>) =>
+        options?.returnObjects ? (lookup(key) ?? key) : options ? `${key} ${JSON.stringify(options)}` : key,
+      i18n: { resolvedLanguage: 'tr' },
+    }),
+  };
+});
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const apiMock = vi.mocked(api);
@@ -102,6 +111,8 @@ beforeEach(() => {
     { code: 'FREE', price: 0, aiEnabled: true, aiAllowance: 3 },
     { code: 'PREMIUM', price: 99, aiEnabled: true, aiAllowance: 50 },
   ]);
+  // The editor page has already loaded the room (AiForm reads its name for the examples, AI-12 F2): no fetch here.
+  client.setQueryData(['room', 'room-1'], { id: 'room-1', name: '' });
   resetAiStoreForTests();
   loadFixture();
   ai().reset();
@@ -123,6 +134,69 @@ describe('form', () => {
   it('lets the brief take 2000 characters (AI-12 F6)', () => {
     render();
     expect(host.querySelector('textarea')!.maxLength).toBe(2000);
+  });
+
+  describe('room-aware examples (AI-12 F2)', () => {
+    const chips = () => [...host.querySelectorAll<HTMLButtonElement>('form button')].map((b) => b.textContent?.trim() ?? '').filter((label) => (tr.editor.ai.examples as string[]).concat(...Object.values(tr.editor.ai.examplesByRoom)).includes(label));
+
+    it('a room named "Küçük Yatak Odası" shows the bedroom examples', () => {
+      client.setQueryData(['room', 'room-1'], { id: 'room-1', name: 'Küçük Yatak Odası' });
+      render();
+      expect(chips()).toEqual(tr.editor.ai.examplesByRoom.BEDROOM);
+    });
+
+    it('a kitchen shows the kitchen examples', () => {
+      client.setQueryData(['room', 'room-1'], { id: 'room-1', name: 'Mutfak' });
+      render();
+      expect(chips()).toEqual(tr.editor.ai.examplesByRoom.KITCHEN);
+    });
+
+    it('an empty, unnamed room shows the generic examples', () => {
+      act(() => useEditorStore.setState({ name: '', scene: { ...editor().scene!, items: [] } }));
+      render();
+      expect(chips()).toEqual(tr.editor.ai.examples);
+    });
+
+    it('tapping a chip fills the brief', () => {
+      client.setQueryData(['room', 'room-1'], { id: 'room-1', name: 'Küçük Yatak Odası' });
+      render();
+      click(byText(tr.editor.ai.examplesByRoom.BEDROOM[1]!));
+      expect(ai().form.brief).toBe(tr.editor.ai.examplesByRoom.BEDROOM[1]);
+      expect(host.querySelector('textarea')!.value).toBe(tr.editor.ai.examplesByRoom.BEDROOM[1]);
+    });
+  });
+
+  it('lists the modes as Design the room, Suggest products, Arrange only (AI-12 F3)', () => {
+    render();
+    const radios = [...host.querySelectorAll<HTMLInputElement>('input[type="radio"][name="ai-mode"]')];
+    expect(radios.map((r) => r.value)).toEqual(['FULL_ROOM', 'PICK_ONLY', 'PLACE_ONLY']);
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual([
+      'editor.ai.mode.fullRoomeditor.ai.mode.fullRoomHint',
+      'editor.ai.mode.pickOnlyeditor.ai.mode.pickOnlyHint',
+      'editor.ai.mode.placeOnlyeditor.ai.mode.placeOnlyHint',
+    ]);
+    expect(radios[0]!.checked).toBe(true);
+  });
+
+  it('the mode copy says what each mode does (AI-12 F3)', () => {
+    expect(tr.editor.ai.mode).toEqual({
+      title: 'Yapay zekâ ne yapsın?',
+      fullRoom: 'Odayı tasarla',
+      fullRoomHint: 'Yeni mobilya, aydınlatma ve dekor ekler, sığanları yerleştirir; zemin, duvar, tavan ve perdeyi değiştirebilir (kapı ve pencereyi yalnızca istersen). Senin ürünlerin yerinde kalır.',
+      pickOnly: 'Ürün öner',
+      pickOnlyHint: 'Zemin, duvar ve tavan kaplamalarını ve perdeleri uygular (kapı ve pencereyi yalnızca istersen); mobilyayı yerleştirmeden listeler (sonra yerleştirebilirsin). Senin ürünlerin yerinde kalır.',
+      placeOnly: 'Yalnızca yerleştir',
+      placeOnlyHint: 'Yeni ürün seçmez. Öneride seçilen ürünleri yerleştirir ya da izin verirsen kendi ürünlerinin yerini değiştirir.',
+    });
+    expect(en.editor.ai.mode).toEqual({
+      title: 'What should the AI do?',
+      fullRoom: 'Design the room',
+      fullRoomHint: 'Adds new furniture, lights and decor and places what fits; may change floor, walls, ceiling and curtains (doors and windows only if you ask). Your items stay put.',
+      pickOnly: 'Suggest products',
+      pickOnlyHint: 'Applies floor, wall and ceiling finishes and curtains (doors and windows only if you ask); lists furniture without placing it (you can place it later). Your items stay put.',
+      placeOnly: 'Arrange only',
+      placeOnlyHint: 'Picks no new products. Places products picked in a suggestion, or rearranges your items if you allow it.',
+    });
   });
 
   it('shows the allowance and validates the brief and the budget', () => {
@@ -150,7 +224,7 @@ describe('form', () => {
 
   it('PLACE_ONLY: disabled without a confirmed consent; the consent sets the flag only after "Evet"; no pin picker', () => {
     render();
-    click(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]);
+    click(q('input[type="radio"][value="PLACE_ONLY"]'));
     expect(q('[data-testid="ai-submit"]')).toHaveProperty('disabled', true);
     click(q('[data-testid="ai-consent-switch"]'));
     expect(text()).toContain('editor.ai.consent.text');
@@ -160,13 +234,13 @@ describe('form', () => {
     expect(q('[data-testid="ai-submit"]')).toHaveProperty('disabled', false);
     expect(text()).not.toContain('editor.catalog');
     // a mode change resets the consent
-    click(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0]);
+    click(q('input[type="radio"][value="FULL_ROOM"]'));
     expect(ai().form.moveConsent).toBe(false);
   });
 
   it('PLACE_ONLY shows the inline text for 0 items and for more than 64', () => {
     render();
-    click(host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]);
+    click(q('input[type="radio"][value="PLACE_ONLY"]'));
     const scene = editor().scene!;
     act(() => useEditorStore.setState({ scene: { ...scene, items: [] } }));
     expect(text()).toContain('editor.ai.consent.none');
@@ -594,6 +668,8 @@ describe('AI-07 E6f opening suggestion', () => {
     id: 'room-1', name: 'Salon', source: 'TEMPLATE', originClass: 'A', isTemplate: false, templateKey: null, area: 22.68, ceilingHeight: 2.85,
     document: structuredClone(fixture.room), designCount: 1, createdAt: 'x', updatedAt: '2026-10-30T10:00:00.000Z', ...over,
   });
+  // These cases drive the room query themselves (pending, 404, loaded later).
+  beforeEach(() => client.removeQueries({ queryKey: ['room', 'room-1'] }));
   /** Review, then "Uygula"; the GET of the room answers with `room` (or never, while `room` is null). */
   async function toApplied(room: Record<string, unknown> | null) {
     render();
@@ -774,6 +850,56 @@ describe('landscape phone (S7)', () => {
     expect(sheet.className).toContain('bottom-2');
     expect(sheet.className).not.toContain('md:top-[104px]');
     expect(sheet.querySelector('button.absolute.inset-0')).toBeNull();
+    // AI-12 F1: no resize handle in the side panel.
+    expect(q('[data-testid="ai-sheet-handle"]')).toBeNull();
+    expect(sheet.getAttribute('data-snap')).toBeNull();
+  });
+});
+
+describe('phone sheet snaps (AI-12 F1)', () => {
+  const snap = () => q('[data-testid="ai-sheet"]')!.getAttribute('data-snap');
+  const valueNow = () => q('[data-testid="ai-sheet-handle"]')!.getAttribute('aria-valuenow');
+
+  it('opens the form at full and pending at peek; the user snap holds within a phase', async () => {
+    render();
+    expect(snap()).toBe('full');
+    expect(valueNow()).toBe('2');
+    apiMock.mockReturnValue(new Promise(() => {}));
+    act(() => ai().setForm({ brief: 'Sade bir oda', max: 60_000 }));
+    act(() => {
+      ai().submit();
+    });
+    await flush();
+    expect(ai().phase).toBe('pending');
+    expect(snap()).toBe('peek');
+    act(() => {
+      q('[data-testid="ai-sheet-handle"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    });
+    expect(snap()).toBe('full');
+  });
+
+  it('review opens at half', async () => {
+    render();
+    await toReview();
+    expect(ai().phase).toBe('review');
+    expect(snap()).toBe('half');
+    expect(valueNow()).toBe('1');
+  });
+
+  it('review and pending stay modeless (no dim layer); the form is modal', async () => {
+    render();
+    expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeTruthy();
+    await toReview();
+    expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeNull();
+    expect(q('[data-testid="ai-sheet"]')!.className).toContain('pointer-events-none');
+  });
+
+  it('the review footer measures peek and clears the home indicator', async () => {
+    render();
+    await toReview();
+    const footer = q('[data-testid="ai-footer"]')!;
+    expect(footer.hasAttribute('data-sheet-footer')).toBe(true);
+    expect(footer.className).toContain('pb-[max(1.25rem,env(safe-area-inset-bottom))]');
   });
 });
 

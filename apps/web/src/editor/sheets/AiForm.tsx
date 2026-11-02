@@ -1,5 +1,5 @@
 import { Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Alert } from '../../components/ui/Alert';
@@ -10,6 +10,8 @@ import { cn } from '../../lib/cn';
 import { BRIEF_MAX, formProblems, PIN_MAX, submitBlockers } from '../ai/ai.api';
 import { type AiMode } from '../ai/ai.types';
 import { useAiStore } from '../ai/ai.store';
+import { guessRoomType } from '../ai/roomTypeGuess';
+import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { useCostSummary } from './CostSheet';
 import { AiUpsell, useAiAllowance } from './AiUpsell';
@@ -17,9 +19,36 @@ import { AiUpsell, useAiAllowance } from './AiUpsell';
 const BAND_CHIPS = [25_000, 50_000, 100_000, 250_000];
 const MODES: { mode: AiMode; key: string }[] = [
   { mode: 'FULL_ROOM', key: 'fullRoom' },
-  { mode: 'PLACE_ONLY', key: 'placeOnly' },
   { mode: 'PICK_ONLY', key: 'pickOnly' },
+  { mode: 'PLACE_ONLY', key: 'placeOnly' },
 ];
+
+/** AI-12 F2: three example briefs for the guessed room type, or the generic three. */
+function useExamples(): string[] {
+  const { t } = useTranslation();
+  const roomId = useEditorStore((s) => s.roomId);
+  const roomName = useRoom(roomId ?? undefined).data?.name;
+  const designName = useEditorStore((s) => s.name);
+  const capturedObjects = useEditorStore((s) => s.room?.capturedObjects);
+  const items = useEditorStore((s) => s.scene?.items);
+  const products = useEditorStore((s) => s.products);
+  const room = useMemo(
+    () =>
+      guessRoomType({
+        roomName,
+        designName,
+        capturedKeys: (capturedObjects ?? []).map((object) => object.category),
+        itemCategorySlugs: (items ?? []).map((item) => products[item.productId]?.categorySlug),
+      }),
+    [roomName, designName, capturedObjects, items, products],
+  );
+  const isThree = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.length === 3 && value.every((line) => typeof line === 'string');
+  const picked: unknown = t(room ? `editor.ai.examplesByRoom.${room}` : 'editor.ai.examples', { returnObjects: true });
+  if (isThree(picked)) return picked;
+  const generic: unknown = t('editor.ai.examples', { returnObjects: true });
+  return isThree(generic) ? generic : [];
+}
 
 /** Digits only; whole TRY. */
 const toAmount = (text: string): number | null => {
@@ -43,6 +72,7 @@ export function AiForm() {
   const allowance = useAiAllowance();
   const [tried, setTried] = useState(false);
   const [confirmingConsent, setConfirmingConsent] = useState(false);
+  const examples = useExamples();
 
   const blockers = submitBlockers(form, { itemCount, hasDrafts });
   const problems = formProblems(form);
@@ -76,7 +106,6 @@ export function AiForm() {
     );
   }
 
-  const examples = [0, 1, 2].map((i) => t(`editor.ai.examples.${i}`));
   const placeOnly = form.mode === 'PLACE_ONLY';
   const pinned = placeOnly && form.pins.length > 0;
 
@@ -169,6 +198,7 @@ export function AiForm() {
             <input
               type="radio"
               name="ai-mode"
+              value={mode}
               className="mt-1 size-4 accent-emerald-600"
               checked={form.mode === mode}
               onChange={() => {

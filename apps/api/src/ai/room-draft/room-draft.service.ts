@@ -4,7 +4,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { AiHttpException } from '../ai-http';
 import { AiLeaseService } from '../ai-lease.service';
-import { AiUserLimitsService } from '../ai-user-limits.service';
+import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service';
 import { AiClient } from '../ai.client';
 import { AiError } from '../ai.errors';
 import type { AiInputMessage } from '../ai.types';
@@ -70,8 +70,10 @@ export class RoomDraftService {
     try {
       await this.entitlements.assertUser(userId, 'room.create');
       await this.entitlements.assertUser(userId, 'ai.room.draft');
+      // AI-12 F5: the monthly cost cap is the plan's, read here under the lease; the draft daily cap stays AI_DRAFT_DAILY_LIMIT.
+      const fresh = await this.entitlements.forUser(userId);
       await this.limits.assertDailyOperations(userId, ['room'], this.config.ai.draftDailyLimit, 'AI_DRAFT_LIMIT');
-      await this.limits.assertUserMonthlyBudget(userId, DRAFT_COST_CAP_MICRO_USD);
+      await this.limits.assertUserMonthlyBudget(userId, DRAFT_COST_CAP_MICRO_USD, centsToMicroUsd(fresh.aiMonthlyCostCapCents));
       if (signal?.aborted) throw new AiError('AI_ABORTED');
 
       const operationId = randomUUID();

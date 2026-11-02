@@ -8,7 +8,7 @@ import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './d
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, mentionsOpening, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
-import type { BriefTrimStats } from './stages/brief';
+import { OFF_TOPIC_BRIEF, type BriefTrimStats } from './stages/brief';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
 import type { CompactCandidate } from '../candidate-query.types';
 import { resolvePinned, type PinnedProduct } from './pinned';
@@ -24,7 +24,7 @@ const withColours = <T extends { slots: unknown }>(brief: T): T => ({
 });
 
 const briefOut = (over: Record<string, unknown> = {}) => withColours({
-  roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
+  onTopic: true, roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.05, ceiling: 0.02, openings: 0.08, lighting: 0.1, furniture: 0.55, appliance: 0, textile: 0.1 },
   slots: [
     { category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 5, mustHave: true },
@@ -629,6 +629,57 @@ describe('AI-07 E6e unmet', () => {
     const pinned: PinnedProduct[] = [{ id: sofa.id, categorySlug: 'kanepe', candidate: toCandidate(sofa) }];
     const out = await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', pinned }));
     expect(out.unmet).toEqual([]);
+  });
+});
+
+describe('AI-12 F4: the off-topic guard', () => {
+  let logged: { mock: { calls: unknown[][] }; mockRestore(): void };
+  beforeEach(() => { logged = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined); });
+  afterEach(() => { logged.mockRestore(); });
+  const offTopicLogs = (): unknown[] => logged.mock.calls.map((call) => call[0]).filter((m) => (m as { code?: string } | undefined)?.code === 'AI_OFF_TOPIC');
+  const failure = async (promise: Promise<unknown>) => promise.then(() => { throw new Error('expected a rejection'); }, (e: unknown) => e as AiProposalFailedException);
+
+  it.each(['FULL_ROOM', 'PICK_ONLY'] as const)('%s: an off-topic first answer is OFF_TOPIC after 1 call: no selection or relations call, no summary in the details', async (mode) => {
+    const r = rig({ ...happy(), brief: () => ({ ...OFF_TOPIC_BRIEF, summary: '17*23 = 391' }) });
+    const error = await failure(r.pipeline.run(r.input({ mode, brief: '17*23 kaç eder?' })));
+    expect(error).toBeInstanceOf(AiProposalFailedException);
+    expect(error.reason).toBe('OFF_TOPIC');
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toMatchObject({ code: 'AI_PROPOSAL_FAILED', details: { reason: 'OFF_TOPIC' } });
+    expect(JSON.stringify(error.getResponse())).not.toMatch(/391|summary|17\*23/);
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief']);
+    expect(r.usage.rows.map((row) => row.outcome)).toEqual(['success']);
+    expect(offTopicLogs()).toEqual([{ code: 'AI_OFF_TOPIC', mode }]);
+  });
+
+  it('an off-topic answer with otherwise invalid fields is still OFF_TOPIC after 1 call (the check runs before strict validation)', async () => {
+    const r = rig({ ...happy(), brief: () => ({ onTopic: false, slots: [], summary: 'x'.repeat(500) }) });
+    expect((await failure(r.pipeline.run(r.input()))).reason).toBe('OFF_TOPIC');
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief']);
+    expect(r.usage.rows.some((row) => row.outcome === 'invalid_output')).toBe(false);
+  });
+
+  it('m9: an invalid first answer followed by onTopic: false is OFF_TOPIC after 2 calls', async () => {
+    const r = rig({ ...happy(), brief: (_req, index) => (index === 0 ? { onTopic: true, not: 'valid' } : { onTopic: false, slots: [] }) });
+    expect((await failure(r.pipeline.run(r.input()))).reason).toBe('OFF_TOPIC');
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'brief']);
+    expect(offTopicLogs()).toHaveLength(1);
+  });
+
+  it('an on-topic answer runs the whole pipeline as before', async () => {
+    const r = rig(happy());
+    await r.pipeline.run(r.input());
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations']);
+    expect(offTopicLogs()).toEqual([]);
+  });
+
+  it('PLACE_ONLY never calls the brief stage, so it can never be OFF_TOPIC', async () => {
+    const brief = vi.fn(() => OFF_TOPIC_BRIEF);
+    const r = rig({ brief, relations: relationsResponder });
+    const sofa = r.world.product('kanepe', 1);
+    await r.pipeline.run(r.input({ mode: 'PLACE_ONLY', brief: '17*23 kaç eder?', pinned: [{ id: sofa.id, categorySlug: 'kanepe', candidate: toCandidate(sofa) }] }));
+    expect(brief).not.toHaveBeenCalled();
+    expect(r.ai.calls.map((c) => c.feature)).not.toContain('brief');
   });
 });
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
-import { envSchema } from '../config/env.schema';
+import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.schema';
 import { AppConfigService as Config } from '../config/app-config.service';
 import { AiClient } from './ai.client';
 import { AiError } from './ai.errors';
@@ -420,12 +420,36 @@ describe('AiClient SDK boundary', () => {
     expect(envSchema.shape.AI_MONTHLY_BUDGET_USD.parse('0.5')).toBe(0.5);
     expect(() => envSchema.shape.AI_MONTHLY_BUDGET_USD.parse('-1')).toThrow();
     const values: Record<string, unknown> = { AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 0.5, AI_LEASE_TTL_SECONDS: 120, AI_PROPOSAL_DAILY_ATTEMPTS: 10, AI_DRAFT_DAILY_LIMIT: 20, AI_USER_MONTHLY_BUDGET_USD: 0.5 };
+    // AI-12 F5: the two per-user limits are per plan now; the facade no longer exposes them even when the env sets them.
     const facade = new Config({ get: (name: string) => values[name] } as never);
-    expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 500_000n, leaseTtlSeconds: 120, proposalDailyAttempts: 10, draftDailyLimit: 20, userMonthlyBudgetMicroUsd: 500_000n });
-    expect(envSchema.shape.AI_PROPOSAL_DAILY_ATTEMPTS.parse(undefined)).toBe(10);
+    expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 500_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
     expect(envSchema.shape.AI_DRAFT_DAILY_LIMIT.parse(undefined)).toBe(20);
-    expect(envSchema.shape.AI_USER_MONTHLY_BUDGET_USD.parse(undefined)).toBe(0.5);
-    expect(() => envSchema.shape.AI_PROPOSAL_DAILY_ATTEMPTS.parse('0')).toThrow();
-    expect(() => envSchema.shape.AI_USER_MONTHLY_BUDGET_USD.parse('-1')).toThrow();
+    // AI-12 F5 review: the deprecated per-user limits accept anything (an old .env never blocks the boot) and are never read.
+    for (const value of [undefined, '', '0', '-1', 'abc', '10']) {
+      expect(() => envSchema.shape.AI_PROPOSAL_DAILY_ATTEMPTS.parse(value)).not.toThrow();
+      expect(() => envSchema.shape.AI_USER_MONTHLY_BUDGET_USD.parse(value)).not.toThrow();
+    }
+  });
+
+  it('AI-12 F5: warns once at boot about the deprecated per-user env limits, and only when they are set', () => {
+    expect(deprecatedAiEnvWarning({})).toBeNull();
+    expect(deprecatedAiEnvWarning({ AI_PROPOSAL_DAILY_ATTEMPTS: '', AI_USER_MONTHLY_BUDGET_USD: '  ' })).toBeNull();
+    const one = deprecatedAiEnvWarning({ AI_PROPOSAL_DAILY_ATTEMPTS: '10' });
+    expect(one).toMatch(/AI_PROPOSAL_DAILY_ATTEMPTS/);
+    expect(one).not.toMatch(/AI_USER_MONTHLY_BUDGET_USD/);
+    expect(one!.split('\n')).toHaveLength(1);
+    expect(deprecatedAiEnvWarning({ AI_PROPOSAL_DAILY_ATTEMPTS: '10', AI_USER_MONTHLY_BUDGET_USD: '0.5' })).toMatch(/AI_PROPOSAL_DAILY_ATTEMPTS, AI_USER_MONTHLY_BUDGET_USD/);
+    const base = {
+      DATABASE_URL: 'postgresql://x@localhost/x', JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32),
+      S3_ENDPOINT: 'http://localhost:9000', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', ASSET_PUBLIC_URL: 'http://localhost:9000/b',
+    };
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(() => validateEnv({ ...base, AI_USER_MONTHLY_BUDGET_USD: '-1', AI_PROPOSAL_DAILY_ATTEMPTS: 'x' })).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockClear();
+      validateEnv(base);
+      expect(warn).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
   });
 });

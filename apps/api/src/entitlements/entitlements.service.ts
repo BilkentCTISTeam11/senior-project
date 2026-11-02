@@ -17,7 +17,7 @@ export interface AiProposalContext {
 const UNSAFE_JSONB_TEXT = /\u0000|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const jsonbSafe = (text: string): boolean => !UNSAFE_JSONB_TEXT.test(text);
 type PlanRow = NonNullable<Awaited<ReturnType<PrismaService['planDefinition']['findFirst']>>>;
-const utcMonth = (date: Date): Date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+export const utcMonth = (date: Date): Date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 const nextUtcMonth = (date: Date): Date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
 
 export interface QuotaLine {
@@ -33,6 +33,10 @@ export interface UserEntitlements {
   captureEnabled: boolean;
   aiEnabled: boolean;
   aiAllowanceRemaining: number;
+  /** AI-12 F5: distinct AI proposals the user may start per UTC day (plan column, admin-editable). */
+  aiDailyAttempts: number;
+  /** AI-12 F5: the user's UTC-month AI spend ceiling in US cents (plan column, admin-editable). */
+  aiMonthlyCostCapCents: number;
   variantsEnabled: boolean;
 }
 
@@ -74,7 +78,7 @@ export class EntitlementsService {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<UserEntitlements> {
     // S-2: the common case is a plain read. The per-user lock (and its transaction) is only taken when a write may be
-    // needed: first initialisation of a legacy account, or a free row whose allowance month has rolled over.
+    // needed: first initialisation of a legacy account, or an END_USER row whose allowance month has rolled over (or was reset to NULL).
     const readOnly = await this.readOnlySubscription(userId, db);
     if (readOnly) return this.entitlementsOf(userId, readOnly, db);
     return this.withUserLock(userId, db, (tx) => this.forUserLocked(userId, tx));
@@ -102,6 +106,8 @@ export class EntitlementsService {
       captureEnabled: plan.captureEnabled,
       aiEnabled: plan.aiEnabled,
       aiAllowanceRemaining: sub.aiAllowanceRemaining,
+      aiDailyAttempts: plan.aiDailyAttempts,
+      aiMonthlyCostCapCents: plan.aiMonthlyCostCapCents,
       variantsEnabled: plan.variantsEnabled,
     };
   }
@@ -131,10 +137,7 @@ export class EntitlementsService {
         if (!ent.captureEnabled) throw new FeatureNotInPlanException(action);
         return;
       case 'ai.propose':
-        if (!ent.aiEnabled) throw new FeatureNotInPlanException(action);
-        if (ent.aiAllowanceRemaining <= 0) {
-          throw new QuotaExceededException(action, { used: 0, limit: 0 });
-        }
+        this.assertAiPropose(ent);
         return;
       case 'ai.room.draft': {
         // AI-05: a draft needs a plan with AI enabled but never touches the proposal allowance. Non-customer accounts
@@ -144,6 +147,12 @@ export class EntitlementsService {
         return;
       }
     }
+  }
+
+  /** The `ai.propose` check on entitlements already read (AI-12 F5: the propose lease reuses one in-lease `forUser`). */
+  assertAiPropose(ent: UserEntitlements): void {
+    if (!ent.aiEnabled) throw new FeatureNotInPlanException('ai.propose');
+    if (ent.aiAllowanceRemaining <= 0) throw new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
   }
 
   /** FR-SUB-13: plan selection changes entitlements directly; no payment step (CON-02). */
@@ -156,18 +165,17 @@ export class EntitlementsService {
       const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
       // Unreachable through the customer-only route; a role error, not a misleading plan-gating one (N-8).
       if (user.role !== Role.END_USER) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
+      // AI-12 F5 (M3): every END_USER plan refills per UTC month and a switch never grants a fresh full allowance:
+      // remaining is the new plan's allowance minus this month's receipts across ALL of the user's subscriptions.
       const periodStart = utcMonth(new Date());
-      const remaining = plan.code === 'user_free'
-        ? await this.freeAllowanceRemaining(userId, periodStart, plan.aiAllowance, db)
-        : plan.aiAllowance;
+      const remaining = await this.monthlyAllowanceRemaining(userId, periodStart, plan.aiAllowance, db);
       await db.userSubscription.updateMany({
         where: { userId, status: SubscriptionStatus.ACTIVE },
         data: { status: SubscriptionStatus.CANCELLED },
       });
       await db.userSubscription.create({
         data: {
-          userId, planId: plan.id, aiAllowanceRemaining: remaining,
-          aiAllowancePeriodStart: plan.code === 'user_free' ? periodStart : null,
+          userId, planId: plan.id, aiAllowanceRemaining: remaining, aiAllowancePeriodStart: periodStart,
         },
       });
       return this.forUserLocked(userId, db);
@@ -287,21 +295,27 @@ export class EntitlementsService {
       throw new QuotaExceededException(action, line);
   }
 
-  private async activeSubscription(userId: string, db: Prisma.TransactionClient, now = new Date()) {
-    const sub = await db.userSubscription.findFirst({
-      where: { userId, status: SubscriptionStatus.ACTIVE },
-      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-      include: { plan: true },
-    });
+  private async activeSubscription(userId: string, db: Prisma.TransactionClient, now = new Date(), attempt = 0): Promise<
+    | NonNullable<Awaited<ReturnType<typeof this.findActive>>>
+    | { plan: PlanRow; aiAllowanceRemaining: number }
+  > {
+    const sub = await this.findActive(userId, db);
     if (sub) {
       const periodStart = utcMonth(now);
-      if (sub.plan.code === 'user_free' && sub.aiAllowancePeriodStart?.getTime() !== periodStart.getTime()) {
-        const aiAllowanceRemaining = await this.freeAllowanceRemaining(userId, periodStart, sub.plan.aiAllowance, db);
-        return db.userSubscription.update({
-          where: { id: sub.id },
+      if (sub.plan.audience === PlanAudience.END_USER && sub.aiAllowancePeriodStart?.getTime() !== periodStart.getTime()) {
+        const aiAllowanceRemaining = await this.monthlyAllowanceRemaining(userId, periodStart, sub.plan.aiAllowance, db);
+        // AI-12 F5 review: compare-and-set on the period start that was read. An admin allowance edit resets it to NULL
+        // outside the user lock; if that happened meanwhile, this refresh (computed from the old allowance) must not
+        // overwrite it, so re-read and recompute instead.
+        const claimed = await db.userSubscription.updateMany({
+          where: { id: sub.id, status: SubscriptionStatus.ACTIVE, aiAllowancePeriodStart: sub.aiAllowancePeriodStart },
           data: { aiAllowanceRemaining, aiAllowancePeriodStart: periodStart },
-          include: { plan: true },
         });
+        if (claimed.count === 0) {
+          if (attempt >= 3) throw new ConflictException({ code: 'AI_ALLOWANCE_BUSY', message: 'The AI allowance changed meanwhile; try again.' });
+          return this.activeSubscription(userId, db, now, attempt + 1);
+        }
+        return { ...sub, aiAllowanceRemaining, aiAllowancePeriodStart: periodStart };
       }
       return sub;
     }
@@ -315,10 +329,17 @@ export class EntitlementsService {
     return db.userSubscription.create({
       data: {
         userId, planId: plan.id,
-        aiAllowanceRemaining: plan.code === 'user_free'
-          ? await this.freeAllowanceRemaining(userId, periodStart, plan.aiAllowance, db) : plan.aiAllowance,
-        aiAllowancePeriodStart: plan.code === 'user_free' ? periodStart : null,
+        aiAllowanceRemaining: await this.monthlyAllowanceRemaining(userId, periodStart, plan.aiAllowance, db),
+        aiAllowancePeriodStart: periodStart,
       },
+      include: { plan: true },
+    });
+  }
+
+  private findActive(userId: string, db: Prisma.TransactionClient) {
+    return db.userSubscription.findFirst({
+      where: { userId, status: SubscriptionStatus.ACTIVE },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
       include: { plan: true },
     });
   }
@@ -331,7 +352,7 @@ export class EntitlementsService {
       include: { plan: true },
     });
     if (sub) {
-      const stale = sub.plan.code === 'user_free' && sub.aiAllowancePeriodStart?.getTime() !== utcMonth(now).getTime();
+      const stale = sub.plan.audience === PlanAudience.END_USER && sub.aiAllowancePeriodStart?.getTime() !== utcMonth(now).getTime();
       return stale ? null : sub;
     }
     // Vendor/admin accounts never get a row: answer with the default limits, no write and no lock.
@@ -348,8 +369,11 @@ export class EntitlementsService {
     });
   }
 
-  /** `allowance` is the plan row's `aiAllowance` (admin-editable), never a constant. */
-  private async freeAllowanceRemaining(
+  /**
+   * `allowance` is the plan row's `aiAllowance` (admin-editable, per UTC month for every END_USER plan), never a constant.
+   * Receipts are counted by user, so across every subscription the user had this month (AI-12 F5, M3).
+   */
+  private async monthlyAllowanceRemaining(
     userId: string, periodStart: Date, allowance: number, db: Prisma.TransactionClient,
   ): Promise<number> {
     const used = await db.aiProposalReceipt.count({

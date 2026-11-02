@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../auth/auth.store';
-import { bindAiQueryClient, useAiStore } from '../ai/ai.store';
+import { type AiPanelPhase, bindAiQueryClient, useAiStore } from '../ai/ai.store';
 import { purgeForeignResume } from '../ai/aiResume';
 import { useEditorStore } from '../editor.store';
 import { AiApplied } from './AiApplied';
@@ -11,7 +11,7 @@ import { AiError } from './AiError';
 import { AiForm } from './AiForm';
 import { AiPending } from './AiPending';
 import { AiReview } from './AiReview';
-import { Sheet } from './Sheet';
+import { Sheet, type SheetSnap } from './Sheet';
 
 /** Binds the react-query client to `ai.store` (it updates the cached allowance) for as long as the editor is mounted. */
 export function AiRuntime() {
@@ -29,9 +29,13 @@ export function AiRuntime() {
   return null;
 }
 
+/** AI-12 F1: where the phone sheet opens in each phase (the user's own drag holds until the phase changes). */
+const SNAP_BY_PHASE: Record<AiPanelPhase, SheetSnap> = { idle: 'full', pending: 'peek', review: 'half', error: 'half', applied: 'peek' };
+
 /**
- * AI-06 panel: idle (form) and error use the normal modal sheet; pending and review are modeless and compact so the
- * preview stays visible above the sheet. On md and up it is the usual 420 px floating panel for every state.
+ * AI-06 panel: idle (form), error and applied use the modal sheet; pending and review are modeless so the preview stays
+ * visible and orbitable above the sheet. On phones the sheet is resizable (AI-12 F1: peek / half / full, drag down to
+ * close). On md and up it is the usual 420 px floating panel for every state.
  */
 export function AiSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -42,7 +46,9 @@ export function AiSheet({ onClose }: { onClose: () => void }) {
       title={t('editor.ai.title')}
       onClose={onClose}
       modeless={live}
-      compact={live}
+      resizable
+      defaultSnap={SNAP_BY_PHASE[phase]}
+      snapKey={phase}
       largeClose
       keyboardInset={phase === 'idle'}
       testId="ai-sheet"

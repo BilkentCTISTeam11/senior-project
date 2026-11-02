@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CompactCandidate } from '../../candidate-query.types';
 import { DEFAULT_STYLE_VOCABULARY } from '../vocabulary';
-import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief } from './brief';
+import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, OFF_TOPIC_BRIEF, trimBrief, type Brief } from './brief';
 import {
   a5MinUsableShare, checkRelationAliases, usableRelations, RelationsUnusableError, relationsMessage, relationsParserTolerant, relationsProvider, relationsPrefix, repairPrefix, repairProvider, RepairOutput, RelationsOutput,
   type TolerantSets,
@@ -45,10 +45,11 @@ describe('provider schemas', () => {
     expect(briefPrefix()).toContain('kanepe');
     expect(briefPrefix()).not.toContain('kornis —');
   });
-  it('AI-07 E10e-w3: the brief prefix is pinned byte for byte (opening sentence + renovation clause; e10e-* brief cache f02aa39e… no longer matches)', () => {
+  it('AI-12 onTopic: the brief prefix is pinned byte for byte (onTopic rule, summary rule, OFF-TOPIC EXAMPLE; w3 brief cache aebd2352… no longer matches)', () => {
     // w2 changed the prefix from the e10e-* hash f02aa39e… on purpose (cached briefs miss until the next paid re-buy); w3 added the
-    // "general renovation is not a door/window request" clause (w2 hash 04041b19…). Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('aebd2352283e3d9a21a767f62475ed6a1c5e22e713389f8d6759129110490907');
+    // "general renovation is not a door/window request" clause (w2 hash 04041b19…); AI-12 F4 added the onTopic rule, the extended
+    // summary rule and the OFF-TOPIC EXAMPLE (w3 hash aebd2352…; the brief cache is re-bought inside the F4 live budget). Update deliberately.
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('3c2cd3b8c8941b6eef70b7da78f1c7498f404dc099665f4c28e5e81576add685');
   });
 });
 
@@ -84,7 +85,7 @@ describe('S3: vendor style tags stay out of the trusted prompt', () => {
 
 describe('brief schema', () => {
   const ok = {
-    roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'DIM', baseboard: true,
+    onTopic: true, roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'DIM', baseboard: true,
     budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.1, openings: 0.1, lighting: 0.1, furniture: 0.3, appliance: 0.1, textile: 0.1 },
     slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 2, priority: 5, mustHave: true, named: true, colours: [] as string[] }], summary: 'x', unmet: [] as string[],
   };
@@ -146,7 +147,7 @@ describe('brief schema', () => {
     expect(prefix).toContain('pastel yeşil -> yeşil');
     expect(prefix).toContain('only "bir duvar" / "tek duvar" means ACCENT_WALL');
     expect(prefix).toContain('List in "unmet"');
-    const example = JSON.parse(prefix.split('EXAMPLE OUTPUT:\n')[1]!) as unknown;
+    const example = JSON.parse(prefix.split('EXAMPLE OUTPUT:\n')[1]!.split('\n')[0]!) as unknown;
     expect(briefStage([]).zod.safeParse(example).success).toBe(true);
   });
   it('the brief and pinned vendor names go only to the untrusted block; block 1 has server values only', () => {
@@ -433,7 +434,7 @@ describe('AI-07 E10e-b brief prompt, EXAMPLE and block 1 capacity', () => {
     expect(prefix).not.toMatch(/a ?= ?2\.0|2\.5 m/); // the capacity number never enters the prefix; it is per room in block 1
   });
   it('the EXAMPLE in the prefix validates against the brief schema, with named per slot (kanepe true, the others false)', () => {
-    const example = JSON.parse(briefPrefix().split('EXAMPLE OUTPUT:\n')[1]!) as Brief;
+    const example = JSON.parse(briefPrefix().split('EXAMPLE OUTPUT:\n')[1]!.split('\n')[0]!) as Brief;
     expect(briefStage([]).zod.safeParse(example).success).toBe(true);
     expect(example.slots.map((s) => [s.category, s.named, s.mustHave])).toEqual([['kanepe', true, true], ['hali', false, false], ['parke', false, false]]);
   });
@@ -447,5 +448,49 @@ describe('AI-07 E10e-b brief prompt, EXAMPLE and block 1 capacity', () => {
     expect(b!.text).toContain('kanepe istiyorum');
     const plain = briefMessage(base);
     expect((plain[0]!.content as unknown as { text: string }[])[0]!.text).not.toContain('capacity');
+  });
+});
+
+describe('AI-12 F4: the off-topic guard of the brief stage', () => {
+  const { zod, provider } = briefStage([]);
+  const ok = JSON.parse(briefPrefix().split('EXAMPLE OUTPUT:\n')[1]!.split('\n')[0]!) as Brief;
+  it('onTopic is a required boolean and the FIRST property; still 0 union and 0 optional parameters', () => {
+    const schema = provider.schema as { required: string[]; properties: Record<string, { type: string }> };
+    expect(schema.required[0]).toBe('onTopic');
+    expect(Object.keys(schema.properties)[0]).toBe('onTopic');
+    expect(schema.properties.onTopic).toEqual({ type: 'boolean' });
+    expect(provider.unionParams).toBe(0);
+    expect(provider.optionalParams).toBe(0);
+  });
+  it('the strict schema rejects a brief without onTopic or with a non-boolean onTopic', () => {
+    const { onTopic: _o, ...without } = ok;
+    expect(zod.safeParse(without).success).toBe(false);
+    expect(zod.safeParse({ ...ok, onTopic: 'no' }).success).toBe(false);
+    expect(zod.safeParse(ok).success).toBe(true);
+    expect(ok.onTopic).toBe(true);
+  });
+  it('the prefix carries the onTopic rule, the extended summary rule and both examples; OFF_TOPIC_BRIEF passes the strict schema', () => {
+    const prefix = briefPrefix();
+    expect(prefix).toContain('- "onTopic" is false when the user\'s text is not a request about designing, furnishing, decorating or renovating a room or home');
+    expect(prefix).toContain('When onTopic is false, return exactly OFF-TOPIC EXAMPLE and never answer the user\'s question anywhere.');
+    expect(prefix).toContain('- Write "summary" as one Turkish sentence for display, describing only the planned room; never answer questions or include anything else.');
+    expect(prefix.split('EXAMPLE OUTPUT:\n')).toHaveLength(2);
+    const offTopic = JSON.parse(prefix.split('OFF-TOPIC EXAMPLE:\n')[1]!) as unknown;
+    expect(offTopic).toEqual(OFF_TOPIC_BRIEF);
+    expect(zod.safeParse(OFF_TOPIC_BRIEF).success).toBe(true);
+    expect(OFF_TOPIC_BRIEF).toMatchObject({ onTopic: false, summary: '-', unmet: [], lighting: 'DAYLIGHT', baseboard: true });
+    expect(Object.values(OFF_TOPIC_BRIEF.budgetShare)).toEqual(Array(8).fill(0.125));
+    expect(OFF_TOPIC_BRIEF.slots).toEqual([{ category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, named: false, colours: [] }]);
+  });
+  it('the parser returns the sentinel for onTopic: false BEFORE strict validation (no throw, so no paid retry)', () => {
+    const parse = briefParser(zod);
+    expect(parse({ onTopic: false, slots: [] })).toBe(OFF_TOPIC);
+    expect(parse({ onTopic: false })).toBe(OFF_TOPIC);
+    expect(parse(OFF_TOPIC_BRIEF)).toBe(OFF_TOPIC);
+    expect(parse(ok)).toEqual(ok);
+    // anything else still goes through the strict schema
+    expect(() => parse({ ...ok, onTopic: 'false' })).toThrow();
+    expect(() => parse([{ onTopic: false }])).toThrow();
+    expect(() => parse(null)).toThrow();
   });
 });

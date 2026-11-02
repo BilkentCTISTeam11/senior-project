@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 
 const bool = z
@@ -47,12 +48,12 @@ export const envSchema = z.object({
   /** Ceiling for the whole AI feature per UTC month, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks all calls. */
   AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
-  /** Distinct AI proposals one user may start per UTC day, charged or not (AI-04). */
-  AI_PROPOSAL_DAILY_ATTEMPTS: z.coerce.number().int().min(1).default(10),
+  /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
+  AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
   /** Distinct text-to-room drafts one user may start per UTC day, whether or not they produced a room (AI-05). */
   AI_DRAFT_DAILY_LIMIT: z.coerce.number().int().min(1).default(20),
-  /** Per-user ceiling on the UTC-month ai_calls spend, on top of AI_MONTHLY_BUDGET_USD (AI-04, AI-05). 0 blocks the user. */
-  AI_USER_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(0.5),
+  /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiMonthlyCostCapCents` column decides. Accepted so an old .env still boots. */
+  AI_USER_MONTHLY_BUDGET_USD: z.unknown().optional(),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
@@ -72,11 +73,22 @@ export const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+export const DEPRECATED_AI_ENV = ['AI_PROPOSAL_DAILY_ATTEMPTS', 'AI_USER_MONTHLY_BUDGET_USD'] as const;
+
+/** AI-12 F5: one line naming the deprecated AI limit variables that are set (non-empty), or null when none is. */
+export function deprecatedAiEnvWarning(raw: Record<string, unknown>): string | null {
+  const set = DEPRECATED_AI_ENV.filter((k) => raw[k] !== undefined && String(raw[k]).trim() !== '');
+  if (set.length === 0) return null;
+  return `Deprecated and ignored: ${set.join(', ')}. AI daily attempts and the per-user monthly cost cap are per plan now (admin plan screen); remove them from .env.`;
+}
+
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
+  const deprecated = deprecatedAiEnvWarning(raw);
+  if (deprecated) new Logger('Config').warn(deprecated);
   return result.data;
 }

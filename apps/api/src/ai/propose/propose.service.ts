@@ -1,14 +1,13 @@
 import { layoutUnreachableOpenings } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AppConfigService } from '../../config/app-config.service';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DesignsService } from '../../rooms/designs.service';
 import { AiLeaseService } from '../ai-lease.service';
 import { AiUsageService } from '../ai-usage.service';
-import { AiUserLimitsService } from '../ai-user-limits.service';
+import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service';
 import { AiError } from '../ai.errors';
 import { CandidateQueryService, displayText } from '../candidate-query.service';
 import { proposalInputHash } from './input-hash';
@@ -46,7 +45,6 @@ export class AiProposeService {
     private readonly leases: AiLeaseService,
     private readonly usage: AiUsageService,
     private readonly limits: AiUserLimitsService,
-    private readonly config: AppConfigService,
     private readonly styles: StyleVocabularyService,
     private readonly pipeline: ProposalPipeline,
     private readonly prisma: PrismaService,
@@ -120,10 +118,12 @@ export class AiProposeService {
       if (again) return again;
       // S2: the entitlement and the allowance were read before the lease. Another request of this user may have run and
       // debited while we waited, so check again here, before the first provider call: a paid proposal that can no longer
-      // be charged must not start.
-      await this.entitlements.assertUser(userId, 'ai.propose');
-      await this.limits.assertDailyOperations(userId, PROPOSAL_FEATURES, this.config.ai.proposalDailyAttempts, 'AI_DAILY_LIMIT');
-      await this.limits.assertUserMonthlyBudget(userId, PROPOSE_COST_CAP_MICRO_USD);
+      // be charged must not start. AI-12 F5 (m16): the per-plan limits come from this in-lease read, never from the
+      // pre-lease `ent`, so a plan switch made meanwhile is honoured.
+      const fresh = await this.entitlements.forUser(userId);
+      this.entitlements.assertAiPropose(fresh);
+      await this.limits.assertDailyOperations(userId, PROPOSAL_FEATURES, fresh.aiDailyAttempts, 'AI_DAILY_LIMIT');
+      await this.limits.assertUserMonthlyBudget(userId, PROPOSE_COST_CAP_MICRO_USD, centsToMicroUsd(fresh.aiMonthlyCostCapCents));
       if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
       // From here on a client disconnect changes nothing: the proposal completes, is stored and charged, and the same
       // requestKey replays it.

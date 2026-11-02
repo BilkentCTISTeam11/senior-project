@@ -4,7 +4,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FeatureNotInPlanException, QuotaExceededException } from '../../entitlements/entitlements.service';
 import { AiErrorFilter, AiHttpException, toAiHttpException } from '../ai-http';
-import { AiUserLimitsService } from '../ai-user-limits.service';
+import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service';
 import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from '../ai.errors';
 import type { AiRequest } from '../ai.types';
 import { RoomDraftDto } from './room-draft.dto';
@@ -17,7 +17,7 @@ const bowTie = emptyPlan({ shapeKind: 'POLYGON', vertices: [{ x: 0, z: 0 }, { x:
 type Out = unknown | AiError;
 
 /** Stands in for AiClient + the ledger: records one `ai_calls` row per call (operation, feature, user, cost) like the real one. */
-function rig(script: Out[] | ((request: AiRequest<unknown>, index: number) => Out), opts: { dailyLimit?: number; userBudget?: bigint; spent?: bigint; busy?: boolean; entitlements?: Partial<Record<string, () => void>> } = {}) {
+function rig(script: Out[] | ((request: AiRequest<unknown>, index: number) => Out), opts: { dailyLimit?: number; capCents?: number; spent?: bigint; busy?: boolean; entitlements?: Partial<Record<string, () => void>> } = {}) {
   const order: string[] = [];
   const requests: AiRequest<unknown>[] = [];
   const ledger: { operationId: string; feature: string; userId: string; costMicroUsd: bigint }[] = [];
@@ -36,14 +36,14 @@ function rig(script: Out[] | ((request: AiRequest<unknown>, index: number) => Ou
   const leases = { acquire: vi.fn(async (subject: string) => { order.push('lease'); if (opts.busy) throw new AiError('AI_BUSY'); return { ...lease, subject }; }) };
   const entitlements = {
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); opts.entitlements?.[action]?.(); }),
-    consumeAiProposal: vi.fn(), forUser: vi.fn(),
+    consumeAiProposal: vi.fn(), forUser: vi.fn(async () => ({ aiAllowanceRemaining: 3, aiDailyAttempts: 10, aiMonthlyCostCapCents: opts.capCents ?? 50 })),
   };
   const usage = {
     countOperationsSince: vi.fn(async (userId: string, features: readonly string[], _since?: Date) => { order.push('count'); return new Set(ledger.filter((r) => r.userId === userId && features.includes(r.feature)).map((r) => r.operationId)).size; }),
     userMonthlySpendMicroUsd: vi.fn(async (userId: string) => { order.push('spend'); return (opts.spent ?? 0n) + ledger.filter((r) => r.userId === userId).reduce((n, r) => n + r.costMicroUsd, 0n); }),
   };
-  const config = { ai: { draftDailyLimit: opts.dailyLimit ?? 20, userMonthlyBudgetMicroUsd: opts.userBudget ?? 500_000n } };
-  const limits = new AiUserLimitsService(usage as never, config as never);
+  const config = { ai: { draftDailyLimit: opts.dailyLimit ?? 20 } };
+  const limits = new AiUserLimitsService(usage as never);
   const service = new RoomDraftService(ai as never, leases as never, entitlements as never, limits, config as never);
   return { service, ai, leases, lease, entitlements, usage, ledger, order, requests };
 }
@@ -83,7 +83,8 @@ describe('RoomDraftService.draft: the happy path', () => {
     const r = rig([salon]);
     await r.service.draft('u1', dto(), signal());
     expect(r.entitlements.consumeAiProposal).not.toHaveBeenCalled();
-    expect(r.entitlements.forUser).not.toHaveBeenCalled();
+    // AI-12 F5: forUser is read (for the plan's cost cap) but nothing is debited.
+    expect(r.entitlements.forUser).toHaveBeenCalledTimes(1);
     expect(r.entitlements.assertUser).not.toHaveBeenCalledWith('u1', 'ai.propose');
   });
 
@@ -234,12 +235,31 @@ describe('RoomDraftService.draft: limits and entitlements', () => {
     const error = await failure(spent.service.draft('u1', dto(), signal())) as AiHttpException;
     expect([error.getStatus(), error.publicCode]).toEqual([429, 'AI_USER_BUDGET_EXCEEDED']);
     expect(spent.ai.generate).not.toHaveBeenCalled();
-    // a budget that fits exactly one draft's reserve: the first passes, its rows then push the second over
-    const tight = rig([salon], { userBudget: BigInt(DRAFT_COST_CAP_MICRO_USD) + 1_000n });
+    // a 1-cent plan cap fits exactly one draft's reserve: the first passes, its rows then push the second over
+    expect(DRAFT_COST_CAP_MICRO_USD).toBe(10_000);
+    const tight = rig([salon], { capCents: 1 });
     await tight.service.draft('u1', dto(), signal());
     const second = await failure(tight.service.draft('u1', dto(), signal())) as AiHttpException;
     expect(second.publicCode).toBe('AI_USER_BUDGET_EXCEEDED');
     expect(tight.ai.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('AI-12 F5: the monthly cap is the plan\'s (free $0.50, premium $2), read under the lease', async () => {
+    const nearFree = 500_000n - BigInt(DRAFT_COST_CAP_MICRO_USD) + 1n;
+    const free = rig([salon], { capCents: 50, spent: nearFree });
+    expect((await failure(free.service.draft('u1', dto(), signal())) as AiHttpException).publicCode).toBe('AI_USER_BUDGET_EXCEEDED');
+    const premium = rig([salon], { capCents: 200, spent: nearFree });
+    await premium.service.draft('u1', dto(), signal());
+    expect(premium.ai.generate).toHaveBeenCalledTimes(1);
+    expect(premium.order.indexOf('lease')).toBeLessThan(premium.order.indexOf('spend'));
+  });
+
+  it('AI-12 F5 review: passes the plan\'s centsToMicroUsd(aiMonthlyCostCapCents) as the cap', async () => {
+    const r = rig([salon], { capCents: 200 });
+    const spy = vi.spyOn(AiUserLimitsService.prototype, 'assertUserMonthlyBudget');
+    await r.service.draft('u1', dto(), signal());
+    expect(spy).toHaveBeenCalledWith('u1', DRAFT_COST_CAP_MICRO_USD, centsToMicroUsd(200));
+    expect(centsToMicroUsd(200)).toBe(2_000_000n);
   });
 
   it('a used-up room quota answers before any provider call or limit read', async () => {

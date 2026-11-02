@@ -22,5 +22,7 @@ export class UserEntitlementsResponse implements UserEntitlements {
   @ApiProperty({ type: Boolean }) captureEnabled!: boolean;
   @ApiProperty({ type: Boolean }) aiEnabled!: boolean;
   @ApiProperty({ type: Number }) aiAllowanceRemaining!: number;
+  @ApiProperty({ type: Number, description: 'AI proposals the user may start per UTC day' }) aiDailyAttempts!: number;
+  @ApiProperty({ type: Number, description: "Ceiling on the user's UTC-month AI spend, US cents" }) aiMonthlyCostCapCents!: number;
   @ApiProperty({ type: Boolean }) variantsEnabled!: boolean;
 }

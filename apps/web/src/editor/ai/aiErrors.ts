@@ -48,7 +48,8 @@ const NO_RETRY_429 = new Set(['AI_DAILY_LIMIT', 'AI_USER_BUDGET_EXCEEDED']);
 const detailsOf = (details: unknown): Record<string, unknown> =>
   details && typeof details === 'object' && !Array.isArray(details) ? (details as Record<string, unknown>) : {};
 
-const EDIT_REASONS = new Set(['PINNED_UNUSABLE', 'PINNED_OVER_BUDGET', 'TOO_MANY_ITEMS', 'NO_CANDIDATES', 'NOTHING_PLACED']);
+// AI-12 F4: OFF_TOPIC (the brief was not a room request; not charged) is fixed by writing a new brief.
+const EDIT_REASONS = new Set(['PINNED_UNUSABLE', 'PINNED_OVER_BUDGET', 'TOO_MANY_ITEMS', 'NO_CANDIDATES', 'NOTHING_PLACED', 'OFF_TOPIC']);
 
 export function classifyAiError(error: unknown, editorVersion: number): AiErrorClass {
   if (!isApiError(error)) return { kind: 'unknown', code: 'NETWORK', status: 0, action: 'retry' };
@@ -138,6 +139,7 @@ export const PROPOSAL_FAILED_REASONS = [
   'RETRIES_EXHAUSTED',
   'COST_CAP',
   'WALL_TIME',
+  'OFF_TOPIC',
   'generic',
 ] as const;
 

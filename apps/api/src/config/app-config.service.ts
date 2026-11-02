@@ -17,7 +17,7 @@ export class AppConfigService {
 
   get ai(): {
     model: string; key: string; baseUrl: string; monthlyBudgetMicroUsd: bigint; leaseTtlSeconds: number;
-    proposalDailyAttempts: number; draftDailyLimit: number; userMonthlyBudgetMicroUsd: bigint;
+    draftDailyLimit: number;
   } {
     return {
       model: this.get('AI_MODEL'),
@@ -25,9 +25,7 @@ export class AppConfigService {
       baseUrl: this.get('AI_BASE_URL') || 'https://api.anthropic.com',
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_MONTHLY_BUDGET_USD') * 1_000_000)),
       leaseTtlSeconds: this.get('AI_LEASE_TTL_SECONDS'),
-      proposalDailyAttempts: this.get('AI_PROPOSAL_DAILY_ATTEMPTS'),
       draftDailyLimit: this.get('AI_DRAFT_DAILY_LIMIT'),
-      userMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_USER_MONTHLY_BUDGET_USD') * 1_000_000)),
     };
   }
 

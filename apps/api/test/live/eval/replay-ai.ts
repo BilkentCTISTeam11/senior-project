@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AiInvalidOutputError } from '../../../src/ai/ai.errors';
 import type { AiRequest, AiResult } from '../../../src/ai/ai.types';
-import type { Brief } from '../../../src/ai/propose/stages/brief';
+import { OFF_TOPIC, type Brief } from '../../../src/ai/propose/stages/brief';
 import { AI_TOKEN_CAPS } from '../../../src/ai/ai.types';
 import { hashOf, sha256 } from './hash';
 
@@ -113,6 +113,8 @@ export class ReplayAi implements AiPort {
       }
     }
     const result = await this.live(request);
+    // AI-12 F4: an off-topic answer parses to the OFF_TOPIC sentinel (the pipeline then stops); it is neither a brief nor cacheable.
+    if ((result.data as unknown) === OFF_TOPIC) return result;
     this.options.cache.set(this.key, result.data);
     this.brief = result.data as unknown as Brief;
     this.briefSource = 'live';

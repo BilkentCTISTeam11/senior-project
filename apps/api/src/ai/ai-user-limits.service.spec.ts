@@ -1,18 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AppConfigService } from '../config/app-config.service';
 import { AiHttpException } from './ai-http';
 import type { AiUsageService } from './ai-usage.service';
-import { AiUserLimitsService } from './ai-user-limits.service';
+import { AiUserLimitsService, centsToMicroUsd } from './ai-user-limits.service';
 
 const NOW = new Date('2026-10-29T18:30:00Z');
 
-function make(opts: { operations?: number; spent?: bigint; cap?: bigint } = {}) {
+function make(opts: { operations?: number; spent?: bigint } = {}) {
   const countOperationsSince = vi.fn().mockResolvedValue(opts.operations ?? 0);
   const userMonthlySpendMicroUsd = vi.fn().mockResolvedValue(opts.spent ?? 0n);
-  const service = new AiUserLimitsService(
-    { countOperationsSince, userMonthlySpendMicroUsd } as unknown as AiUsageService,
-    { ai: { userMonthlyBudgetMicroUsd: opts.cap ?? 500_000n } } as unknown as AppConfigService,
-  );
+  const service = new AiUserLimitsService({ countOperationsSince, userMonthlySpendMicroUsd } as unknown as AiUsageService);
   return { service, countOperationsSince, userMonthlySpendMicroUsd };
 }
 const rejection = async (p: Promise<unknown>) => { try { await p; } catch (e) { return e as AiHttpException; } throw new Error('did not reject'); };
@@ -33,16 +29,22 @@ describe('AiUserLimitsService.assertDailyOperations', () => {
 
 describe('AiUserLimitsService.assertUserMonthlyBudget', () => {
   it('allows spend + reserve up to exactly the cap', async () => {
-    await expect(make({ spent: 480_000n }).service.assertUserMonthlyBudget('u', 20_000n, NOW)).resolves.toBeUndefined();
-    await expect(make({ spent: 480_000n }).service.assertUserMonthlyBudget('u', 20_000, NOW)).resolves.toBeUndefined();
+    await expect(make({ spent: 480_000n }).service.assertUserMonthlyBudget('u', 20_000n, 500_000n, NOW)).resolves.toBeUndefined();
+    await expect(make({ spent: 480_000n }).service.assertUserMonthlyBudget('u', 20_000, 500_000, NOW)).resolves.toBeUndefined();
   });
   it('refuses above the cap with resetsAt at the next UTC month', async () => {
-    const e = await rejection(make({ spent: 480_001n }).service.assertUserMonthlyBudget('u', 20_000n, NOW));
+    const e = await rejection(make({ spent: 480_001n }).service.assertUserMonthlyBudget('u', 20_000n, 500_000n, NOW));
     expect(e.getStatus()).toBe(429);
     expect(e.getResponse()).toMatchObject({ code: 'AI_USER_BUDGET_EXCEEDED', details: { resetsAt: '2026-11-01T00:00:00.000Z' } });
     expect(e.retryAfterSeconds).toBeGreaterThan(0);
   });
   it('a zero cap blocks the user', async () => {
-    await rejection(make({ cap: 0n }).service.assertUserMonthlyBudget('u', 1n, NOW));
+    await rejection(make().service.assertUserMonthlyBudget('u', 1n, 0n, NOW));
+  });
+  it('AI-12 F5: the cap is the caller\'s (a plan\'s US cents as micro-USD): $0.50 refuses what $2 allows', async () => {
+    expect(centsToMicroUsd(50)).toBe(500_000n);
+    expect(centsToMicroUsd(200)).toBe(2_000_000n);
+    await rejection(make({ spent: 490_000n }).service.assertUserMonthlyBudget('u', 20_000n, centsToMicroUsd(50), NOW));
+    await expect(make({ spent: 490_000n }).service.assertUserMonthlyBudget('u', 20_000n, centsToMicroUsd(200), NOW)).resolves.toBeUndefined();
   });
 });

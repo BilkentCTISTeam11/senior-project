@@ -188,4 +188,52 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
     expect(box.y + box.height).toBeLessThanOrEqual(size.height);
     await expect(page.getByTestId('ai-sheet').locator('button.absolute.inset-0')).toHaveCount(0);
   });
+
+  // AI-12 F1: the resizable phone sheet. DOM drags work here (canvas drags do not); Chromium has no safe-area inset.
+  test(`the review sheet resizes and closes by drag at ${size.width} x ${size.height}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(size);
+    const { designId, roomId } = await setup(page);
+    await mockAi(page, designId, roomId);
+    await openAndPropose(page, designId);
+    await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
+    const sheet = page.getByTestId('ai-sheet');
+    const handle = page.getByTestId('ai-sheet-handle');
+    await expect(sheet).toHaveAttribute('data-snap', 'half');
+    await expect(sheet.locator('button.absolute.inset-0')).toHaveCount(0);
+
+    const dragHandleTo = async (y: number) => {
+      const box = (await handle.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, y, { steps: 12 });
+      await page.mouse.up();
+    };
+
+    // Up to full: the sheet top (the handle is its first row) is at most 12 px from the top.
+    await dragHandleTo(0);
+    await expect(sheet).toHaveAttribute('data-snap', 'full');
+    await expect.poll(async () => (await handle.boundingBox())!.y).toBeLessThanOrEqual(12 + 1);
+
+    // Peek (End/Home keys on the slider): the review footer is fully inside the viewport (m5).
+    await handle.focus();
+    await page.keyboard.press('Home');
+    await expect(sheet).toHaveAttribute('data-snap', 'peek');
+    await expect
+      .poll(async () => {
+        const footer = (await page.getByTestId('ai-footer').boundingBox())!;
+        const header = (await sheet.locator('[data-sheet-header]').boundingBox())!;
+        // Inside the viewport and below the header (not squeezed under the title row).
+        return footer.y >= header.y + header.height - 1 && footer.y + footer.height <= size.height;
+      })
+      .toBe(true);
+    await expect(page.getByTestId('ai-apply')).toBeInViewport({ ratio: 1 });
+
+    // Past peek: the sheet closes, the job's result waits behind the status pill.
+    await dragHandleTo(size.height - 2);
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId('ai-status-pill')).toBeVisible();
+    await page.getByTestId('ai-status-pill').click();
+    await expect(page.getByTestId('ai-review')).toBeVisible();
+  });
 }

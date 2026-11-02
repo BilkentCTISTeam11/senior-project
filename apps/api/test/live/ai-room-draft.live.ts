@@ -20,7 +20,7 @@ function rig() {
   const usage = new RecordingUsage();
   const leases = new AiLeaseService(config, new MemoryLeaseStore());
   const client = new AiClient(config, usage as unknown as AiUsageService, leases);
-  const entitlements = { assertUser: async () => undefined };
+  const entitlements = { assertUser: async () => undefined, forUser: async () => ({ aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }) };
   const limits = { assertDailyOperations: async () => undefined, assertUserMonthlyBudget: async () => undefined };
   const service = new RoomDraftService(client, leases, entitlements as never, limits as never, config);
   return { config, usage, leases, client, service };

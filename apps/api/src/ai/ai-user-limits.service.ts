@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { AppConfigService } from '../config/app-config.service';
 import { AiHttpException } from './ai-http';
 import { AiUsageService } from './ai-usage.service';
 import type { AiFeature } from './ai.types';
+
+/** A plan's `aiMonthlyCostCapCents` as micro-USD (1 cent = 10 000 micro-USD). */
+export const centsToMicroUsd = (cents: number): bigint => BigInt(cents) * 10_000n;
 
 /**
  * Per-user spend bounds, enforced from the ledger (`ai_calls`) because failed attempts cost money without debiting any
@@ -11,11 +13,12 @@ import type { AiFeature } from './ai.types';
  *
  *  - {@link assertDailyOperations}: distinct operations per UTC day (AI-04: `AI_DAILY_LIMIT`, AI-05: `AI_DRAFT_LIMIT`).
  *  - {@link assertUserMonthlyBudget}: the user's UTC-month spend (all features) plus a reserve for the call about to start
- *    must stay within `AI_USER_MONTHLY_BUDGET_USD`; sits on top of the global `AI_MONTHLY_BUDGET_USD` the client enforces.
+ *    must stay within the caller's cap (AI-12 F5: the plan's `aiMonthlyCostCapCents`); sits on top of the global
+ *    `AI_MONTHLY_BUDGET_USD` the client enforces.
  */
 @Injectable()
 export class AiUserLimitsService {
-  constructor(private readonly usage: AiUsageService, private readonly config: AppConfigService) {}
+  constructor(private readonly usage: AiUsageService) {}
 
   /**
    * `limit` distinct `operation_id`s with a row of one of `features` since the UTC day start is the most that may already
@@ -38,10 +41,15 @@ export class AiUserLimitsService {
     );
   }
 
-  /** `429 AI_USER_BUDGET_EXCEEDED` (`details.resetsAt` = start of the next UTC month) when `spent + reserve` exceeds the cap. */
-  async assertUserMonthlyBudget(userId: string, reserveMicroUsd: bigint | number, now: Date = new Date()): Promise<void> {
+  /**
+   * `429 AI_USER_BUDGET_EXCEEDED` (`details.resetsAt` = start of the next UTC month) when `spent + reserve` exceeds
+   * `capMicroUsd` (the plan's `aiMonthlyCostCapCents × 10 000`, read under the lease).
+   */
+  async assertUserMonthlyBudget(
+    userId: string, reserveMicroUsd: bigint | number, capMicroUsd: bigint | number, now: Date = new Date(),
+  ): Promise<void> {
     const spent = await this.usage.userMonthlySpendMicroUsd(userId, now);
-    if (spent + BigInt(reserveMicroUsd) <= this.config.ai.userMonthlyBudgetMicroUsd) return;
+    if (spent + BigInt(reserveMicroUsd) <= BigInt(capMicroUsd)) return;
     const resetsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     throw new AiHttpException(
       429, 'AI_USER_BUDGET_EXCEEDED', 'Your monthly AI allowance is used up. It renews next month.',

@@ -21,6 +21,7 @@ import {
   VendorMemberRole,
   VendorStatus,
 } from '../generated/prisma/client';
+import { utcMonth } from '../entitlements/entitlements.service';
 import { MailService } from '../mail/mail.service';
 import { assertMaySignIn } from './account-status';
 import { SettingsService } from '../settings/settings.service';
@@ -91,7 +92,8 @@ export class AuthService {
         name: dto.name.trim(),
         role: Role.END_USER,
         locale: await this.settings.get('locale.default'),
-        subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance } },
+        // AI-12 F5: a new account has no receipts yet, so this month's remaining is the plan's full monthly allowance.
+        subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance, aiAllowancePeriodStart: utcMonth(new Date()) } },
         consents: {
           create: [
             { type: ConsentType.PRIVACY },

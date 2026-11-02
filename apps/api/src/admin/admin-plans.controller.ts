@@ -80,12 +80,27 @@ class PlanLimitsDto {
   @IsOptional()
   @IsBoolean()
   captureEnabled?: boolean;
+
+  // AI-12 F5 (M4): NOT NULL plan columns. `undefined` = not sent; `null` and 0 are rejected (400), never "unlimited".
+  @ApiPropertyOptional({ minimum: 1, description: 'End user: AI proposals a user may start per UTC day (charged or not)' })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_LIMIT)
+  aiDailyAttempts?: number;
+
+  @ApiPropertyOptional({ minimum: 1, description: "End user: ceiling on one user's UTC-month AI spend, US cents" })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_LIMIT)
+  aiMonthlyCostCapCents?: number;
 }
 
-const LIMIT_KEYS = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled'] as const;
+const LIMIT_KEYS = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents'] as const;
 type LimitKey = (typeof LIMIT_KEYS)[number];
 const VENDOR_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'aiEnabled', 'aiAllowance'];
-const USER_KEYS: LimitKey[] = ['roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled'];
+const USER_KEYS: LimitKey[] = ['roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents'];
 
 class UpdatePlanDto {
   @ApiProperty({ type: PlanLimitsDto, description: 'New values' })
@@ -203,6 +218,11 @@ export class AdminPlansController {
       const claimed = await tx.planDefinition.updateMany({ where, data });
       if (claimed.count === 0) throw new ConflictException({ code: 'PLAN_CHANGED', message: 'The plan was changed meanwhile; reload it.' });
       const after = await tx.planDefinition.findUniqueOrThrow({ where: { id } });
+      // AI-12 F5 (m14): a changed monthly allowance applies at once. A NULL period start is stale, so the next read
+      // recomputes remaining = new allowance - this month's receipts. The new per-plan limits are read live.
+      if (plan.aiAllowance !== after.aiAllowance) {
+        await tx.userSubscription.updateMany({ where: { planId: id, status: 'ACTIVE' }, data: { aiAllowancePeriodStart: null } });
+      }
       await this.audit.record(
         {
           actorId: admin.id,

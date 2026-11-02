@@ -28,7 +28,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
-import { briefMessage, briefPrefix, briefStage, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
+import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
   a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
   type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets, usableRelations,
@@ -375,8 +375,14 @@ export class ProposalPipeline {
           pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: promptText(p.candidate.name, 120), priceTry: p.candidate.price })),
           catalogueStyles: stage.extraStyles.map((t) => promptText(t, 40)).filter(Boolean),
         }),
-        parse: (json) => stage.zod.parse(json),
+        // AI-12 F4 (m9): an off-topic answer becomes the OFF_TOPIC sentinel before strict validation, so it never costs a retry.
+        parse: briefParser(stage.zod),
       });
+      if (parsed === OFF_TOPIC) {
+        // Content-free rate counter (m11): no brief, summary or model text is logged or returned.
+        pipelineLogger.log({ code: 'AI_OFF_TOPIC', mode });
+        throw new AiProposalFailedException('OFF_TOPIC');
+      }
       // AI-07 E8 (review M4): the list bounds the provider cannot see are cut on the server instead of failing the brief:
       // style/accents silently here, slots in `planSlots` (reported as `TOO_MANY_SLOTS`).
       const cut = trimBrief(parsed);

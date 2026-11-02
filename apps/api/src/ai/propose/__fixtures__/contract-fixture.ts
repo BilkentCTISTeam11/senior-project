@@ -34,7 +34,7 @@ const slot = (category: string, surfaceTarget: string, priority: number, mustHav
  * brief one wish the catalogue cannot express (`unmet`).
  */
 const brief = () => ({
-  roomType: 'LIVING', style: ['sade', 'sıcak'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
+  onTopic: true, roomType: 'LIVING', style: ['sade', 'sıcak'], palette: { tone: 'LIGHT', warmth: 'WARM', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
   budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.04, openings: 0.2, lighting: 0.12, furniture: 0.3, appliance: 0, textile: 0.14 },
   slots: [
     slot('parke', 'FLOOR', 5), slot('boya', 'NONE', 4), slot('boya', 'ACCENT_WALL', 3, true, ['gri']), slot('boya', 'CEILING', 3), { ...slot('pencere', 'NONE', 3), named: true }, { ...slot('kapi', 'NONE', 3), named: true },

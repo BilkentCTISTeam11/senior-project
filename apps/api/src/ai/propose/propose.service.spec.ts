@@ -25,7 +25,11 @@ const dto = (over: Partial<ProposeDto> = {}): ProposeDto => ({
   requestKey: 'key-1', baseVersion: 3, brief: '  Sakin   bir salon ', priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', ...over,
 });
 
-function make(opts: { receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[] } = {}) {
+type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
+const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
+const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
+
+function make(opts: { plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[] } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
   const designs = {
@@ -38,7 +42,13 @@ function make(opts: { receipt?: () => unknown; run?: () => Promise<ProposalCore>
   const entitlements = {
     aiProposalReceipt: vi.fn(async () => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); }),
-    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2 })),
+    // The in-lease check on the in-lease forUser result (mirrors the real one).
+    assertAiPropose: vi.fn((ent: { aiAllowanceRemaining: number }) => {
+      order.push('assert:ai.propose');
+      if (ent.aiAllowanceRemaining <= 0) throw new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
+    }),
+    // The plan may change between the pre-lease read and the lease (m16): `planInLease` is what forUser answers once the lease is held.
+    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, ...(order.includes('lease') ? (opts.planInLease ?? opts.plan ?? FREE) : (opts.plan ?? FREE)) })),
     consumeAiProposal: vi.fn(async (_u: string, _c: unknown, snapshot: unknown) => { order.push('consume'); const r = { id: 'receipt-1', proposalJson: snapshot }; receipts.push(r); return r; }),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => { order.push('release'); }) };
@@ -53,7 +63,7 @@ function make(opts: { receipt?: () => unknown; run?: () => Promise<ProposalCore>
   const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
-    { ai: { proposalDailyAttempts: 10 } } as never, { styles: async () => ['modern'] } as never, pipeline as never, prisma as never,
+    { styles: async () => ['modern'] } as never, pipeline as never, prisma as never,
   );
   return { service, order, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
 }
@@ -73,7 +83,29 @@ describe('AiProposeService.propose', () => {
     expect(out).toMatchObject({ proposalId: 'receipt-1', replayed: false, baseVersion: 3, allowance: { remaining: 2 } });
     expect(out.usage).toMatchObject({ replayed: false, calls: 1, costMicroUsd: '7' });
     expect(h.limits.assertDailyOperations).toHaveBeenCalledWith('u1', ['brief', 'selection', 'relations', 'layout-repair'], 10, 'AI_DAILY_LIMIT');
-    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000);
+    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 500_000n);
+  });
+
+  it('AI-12 F5: free is 10 attempts/day and a $0.50 cap, premium 30/day and $2, both read from the plan', async () => {
+    const free = make({ plan: FREE });
+    await free.service.propose('u1', designId, dto());
+    expect(free.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 10, 'AI_DAILY_LIMIT');
+    expect(free.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 500_000n);
+    const premium = make({ plan: PREMIUM });
+    await premium.service.propose('u1', designId, dto());
+    expect(premium.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 30, 'AI_DAILY_LIMIT');
+    expect(premium.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 2_000_000n);
+  });
+
+  it('AI-12 F5 (m16): the daily limit and the cap come from the in-lease forUser, so a plan switch meanwhile is used', async () => {
+    const h = make({ plan: PREMIUM, planInLease: FREE });
+    await h.service.propose('u1', designId, dto());
+    expect(h.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 10, 'AI_DAILY_LIMIT');
+    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 500_000n);
+    const up = make({ plan: FREE, planInLease: PREMIUM });
+    await up.service.propose('u1', designId, dto());
+    expect(up.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 30, 'AI_DAILY_LIMIT');
+    expect(up.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 2_000_000n);
   });
 
   it('the hash is built from the DTO: a replay after an autosave (stored version bumped) returns the stored snapshot with no run and no debit', async () => {
@@ -222,7 +254,7 @@ describe('AiProposeService.propose', () => {
       allowance -= 1;
       return { id: `receipt-${(c as { requestKey: string }).requestKey}`, proposalJson: snapshot };
     });
-    h.entitlements.forUser.mockImplementation(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: allowance }));
+    h.entitlements.forUser.mockImplementation(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: allowance, ...FREE }));
     let holder: Promise<void> = Promise.resolve();
     let waiting!: () => void;
     const secondIsWaiting = new Promise<void>((resolve) => { waiting = resolve; });
@@ -266,6 +298,20 @@ describe('AiProposeService.propose', () => {
     busy.leases.acquire.mockRejectedValueOnce(new AiError('AI_BUSY'));
     await expect(busy.service.propose('u1', designId, dto())).rejects.toMatchObject({ code: 'AI_BUSY' });
     expect(busy.pipeline.run).not.toHaveBeenCalled();
+  });
+
+  it('AI-12 F4: OFF_TOPIC is a 422 with only the reason; consumeAiProposal is not called and the allowance is unchanged', async () => {
+    const h = make({ run: async () => { throw new AiProposalFailedException('OFF_TOPIC'); } });
+    const error = await h.service.propose('u1', designId, dto({ brief: '17*23 kaç eder?' })).then(() => null, (e: unknown) => e as AiProposalFailedException);
+    expect(error).toBeInstanceOf(AiProposalFailedException);
+    expect(error!.getStatus()).toBe(422);
+    expect(error!.getResponse()).toMatchObject({ code: 'AI_PROPOSAL_FAILED', details: { reason: 'OFF_TOPIC' } });
+    expect(Object.keys((error!.getResponse() as { details: Record<string, unknown> }).details)).toEqual(['reason']);
+    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    expect(h.receipts).toHaveLength(0);
+    expect(h.lease.release).toHaveBeenCalledTimes(1);
+    // the user's allowance as read afterwards is what it was before
+    expect((await h.entitlements.forUser()).aiAllowanceRemaining).toBe(2);
   });
 
   it('a duplicate that finished while we waited for the lease is served as a replay (re-check under the lease)', async () => {

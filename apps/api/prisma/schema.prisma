@@ -210,6 +210,10 @@ model PlanDefinition {
   captureEnabled  Boolean      @default(false) @map("capture_enabled")
   aiEnabled       Boolean      @default(false) @map("ai_enabled")
   aiAllowance     Int          @default(0) @map("ai_allowance")
+  /// AI-12 F5: distinct AI proposals one user may start per UTC day (charged or not); END_USER plans.
+  aiDailyAttempts Int          @default(10) @map("ai_daily_attempts")
+  /// AI-12 F5: per-user ceiling on this UTC month's ai_calls spend, in US cents; END_USER plans.
+  aiMonthlyCostCapCents Int    @default(50) @map("ai_monthly_cost_cap_cents")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
