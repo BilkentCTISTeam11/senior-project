@@ -58,6 +58,12 @@ export interface ProductViewerCanvasProps {
   onReady: () => void;
   onError: () => void;
   onTierChange?: (tier: ModelTier) => void;
+  /** OrbitControls minimum distance; default 0.7 × the largest dimension (/embed). */
+  minDistance?: number;
+  /** Bounds fit margin; default 1.3 (/embed). */
+  margin?: number;
+  /** Where focus goes when the focused HD button disappears (e.g. the dialog's close button). */
+  restoreFocus?: () => void;
 }
 
 export function LoadingBox({ product }: { product: PreviewProduct }) {
@@ -118,7 +124,7 @@ function ProductModel({
 }
 
 /** Every texture the object's materials reference, each once. */
-export function collectTextures(root: Object3D): Texture[] {
+function collectTextures(root: Object3D): Texture[] {
   const textures = new Set<Texture>();
   root.traverse((object) => {
     const material = (object as { material?: Material | Material[] }).material;
@@ -132,7 +138,7 @@ export function collectTextures(root: Object3D): Texture[] {
 }
 
 /** Frees the GPU resources of a loaded GLTF scene (geometries, materials, textures), each once. */
-export function disposeObjectResources(root: Object3D): void {
+function disposeObjectResources(root: Object3D): void {
   const geometries = new Set<BufferGeometry>();
   const materials = new Set<Material>();
   root.traverse((object) => {
@@ -163,7 +169,7 @@ export interface UpgradeLifecycle {
 }
 
 /**
- * Owns the 2048 model's lifetime. The low model is never touched: it stays cached and is shared with the editor.
+ * @internal Exported for tests. Owns the 2048 model's lifetime. The low model is never touched: it stays cached and is shared with the editor.
  * Disposal waits a macrotask so a StrictMode unmount/remount cancels it; a `disposed` flag makes it run once.
  */
 export function useUpgradeLifecycle(
@@ -202,9 +208,10 @@ export function useUpgradeLifecycle(
     started.current = true;
   }, []);
   const setLoaded = useCallback((scene: Object3D) => {
-    // A scene that arrives after disposal (load resolved late) is never shown; free it right away.
-    if (disposed.current) disposeObjectResources(scene);
-    else loaded.current = scene;
+    // Only a scene that is still wanted is recorded. A load that resolves after disposal is never mounted (the
+    // high subtree is gone and its cache entry was cleared), so nothing references it and it is garbage-collected
+    // without ever having been uploaded to the GPU.
+    if (!disposed.current) loaded.current = scene;
   }, []);
   return useMemo(
     () => ({ markStarted, setLoaded, alive, disposeNow }),
@@ -247,8 +254,9 @@ class UpgradeBoundary extends Component<
 }
 
 /**
- * The 2048 model, mounted hidden. Once loaded: one texture upload per frame, then `compileAsync` against the real
- * scene (so shader variants match the lights and environment), then `onPrewarmed` swaps it in.
+ * @internal Exported for tests. The 2048 model, mounted hidden. Once loaded: one texture upload per frame, then
+ * `compileAsync` against the real scene (so shader variants match the lights and environment), then `onPrewarmed`
+ * swaps it in.
  */
 export function HighTier({
   url,
@@ -364,6 +372,7 @@ const LIGHTS = {
 
 /** three's RoomEnvironment (MIT, built in-process) prefiltered once; no remote HDR request. */
 function RoomLighting() {
+  // Keyed by the context-restore count: a restored WebGL context gets a freshly prefiltered environment.
   const get = useThree((s) => s.get);
   useLayoutEffect(() => {
     const { gl, scene } = get();
@@ -399,6 +408,9 @@ function TieredViewer({
   onReady,
   onError,
   onTierChange,
+  minDistance,
+  margin = 1.3,
+  restoreFocus,
 }: ProductViewerCanvasProps) {
   const { t } = useTranslation();
   const upgrade = urls.upgrade;
@@ -408,10 +420,11 @@ function TieredViewer({
   const [swapped, setSwapped] = useState(false);
   /** The upgrade failed or the context was lost after it: stay on the derivative for this session. */
   const [upgradeOff, setUpgradeOff] = useState(false);
+  const [restoreCount, setRestoreCount] = useState(0);
   const wantHighRef = useRef(false);
-  const callbacks = useRef({ onReady, onError, onTierChange });
+  const callbacks = useRef({ onReady, onError, onTierChange, restoreFocus });
   useLayoutEffect(() => {
-    callbacks.current = { onReady, onError, onTierChange };
+    callbacks.current = { onReady, onError, onTierChange, restoreFocus };
   });
 
   const highShown = swapped && !upgradeOff;
@@ -464,23 +477,25 @@ function TieredViewer({
             setUpgradeOff(true);
           };
           canvas.addEventListener('webglcontextlost', onLost);
+          // The PMREM render target died with the old context; rebuild the environment on the new one.
+          canvas.addEventListener('webglcontextrestored', () => setRestoreCount((n) => n + 1));
         }}
       >
         <ambientLight intensity={lights.ambient} />
         <directionalLight position={[3, 5, 4]} intensity={2 * lights.direct} />
         <directionalLight position={[-4, 2, 1]} intensity={0.8 * lights.direct} />
         <directionalLight position={[1, 3, -4]} intensity={1.2 * lights.direct} />
-        {environment === 'room' && <RoomLighting />}
+        {environment === 'room' && <RoomLighting key={restoreCount} />}
         <OrbitControls
           makeDefault
           enableDamping
           enablePan={false}
           minPolarAngle={0.1}
           maxPolarAngle={Math.PI / 2 - 0.05}
-          minDistance={extent * 0.7}
+          minDistance={minDistance ?? extent * 0.7}
           maxDistance={extent * 8}
         />
-        <Bounds fit clip observe margin={1.3} maxDuration={0.3}>
+        <Bounds fit clip observe margin={margin} maxDuration={0.3}>
           <Suspense fallback={<LoadingBox product={product} />}>
             {!highShown && (
               <ProductModel url={urls.initial} product={product} fit={!ready} onReady={lowReady} />
@@ -517,30 +532,96 @@ function TieredViewer({
         />
       </Canvas>
       {upgrade && ready && !swapped && !upgradeOff && (
-        <button
-          type="button"
-          data-testid="product-viewer-hd"
-          onClick={requestHigh}
-          disabled={wantHigh}
-          aria-busy={wantHigh || undefined}
-          style={{
-            position: 'absolute',
-            top: 16,
-            left: 16,
-            minWidth: 44,
-            minHeight: 44,
-            padding: '0 16px',
-            borderRadius: 22,
-            border: '1px solid rgba(255,255,255,0.35)',
-            background: 'rgba(36,54,45,0.85)',
-            color: '#fff',
-            font: '600 14px/1 system-ui, sans-serif',
-            cursor: wantHigh ? 'progress' : 'pointer',
-          }}
-        >
-          {wantHigh ? t('catalog.modelHdLoading') : t('catalog.modelHd')}
-        </button>
+        <HdButton
+          loading={wantHigh}
+          label={t('catalog.modelHdLabel')}
+          text={wantHigh ? t('catalog.modelHdLoading') : t('catalog.modelHd')}
+          onPress={requestHigh}
+          onGoneWhileFocused={() => callbacks.current.restoreFocus?.()}
+        />
       )}
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="product-viewer-hd-status"
+        style={visuallyHidden}
+      >
+        {highShown
+          ? t('catalog.modelHdDone')
+          : wantHigh && !upgradeOff
+            ? t('catalog.modelHdLoading')
+            : ''}
+      </div>
     </>
+  );
+}
+
+const visuallyHidden = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  margin: -1,
+  padding: 0,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+} as const;
+
+/** ≥ 44 px; stays focusable while loading (aria-disabled, repeat presses ignored by the caller). */
+function HdButton({
+  loading,
+  label,
+  text,
+  onPress,
+  onGoneWhileFocused,
+}: {
+  loading: boolean;
+  label: string;
+  text: string;
+  onPress: () => void;
+  onGoneWhileFocused: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const gone = useRef(onGoneWhileFocused);
+  useLayoutEffect(() => {
+    gone.current = onGoneWhileFocused;
+  });
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      // Runs before the node is removed: if it held focus, hand focus on instead of dropping it to <body>.
+      if (button && button.ownerDocument.activeElement === button) gone.current();
+    };
+  }, []);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-testid="product-viewer-hd"
+      aria-label={label}
+      aria-disabled={loading || undefined}
+      aria-busy={loading || undefined}
+      onClick={() => {
+        if (!loading) onPress();
+      }}
+      style={{
+        position: 'absolute',
+        top: 16,
+        left: 16,
+        minWidth: 44,
+        minHeight: 44,
+        padding: '0 16px',
+        borderRadius: 22,
+        border: '1px solid rgba(255,255,255,0.35)',
+        background: 'rgba(36,54,45,0.85)',
+        color: '#fff',
+        font: '600 14px/1 system-ui, sans-serif',
+        cursor: loading ? 'progress' : 'pointer',
+        opacity: loading ? 0.8 : 1,
+      }}
+    >
+      {text}
+    </button>
   );
 }

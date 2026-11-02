@@ -2,6 +2,15 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const SLUG = 'ince-ahsap-sandalye';
 const LOW_QUERY = 'tier=low';
+/**
+ * Expected noise when the primary is aborted: Chromium logs the failed request, and R3F v9's root reports the error its
+ * UpgradeBoundary caught through `reportError` (its onCaughtError), which surfaces as a pageerror. Nothing else may
+ * appear.
+ */
+const EXPECTED_ABORT_NOISE = [
+  /^Failed to load resource: net::ERR_FAILED$/,
+  /^Could not load http:\/\/\S+\.glb: Failed to fetch$/,
+];
 
 test('public product preview renders a fitted model without console errors', async ({ page }) => {
   const errors: string[] = [];
@@ -42,7 +51,9 @@ async function withDerivative(page: Page, { abortPrimary = false } = {}) {
     (url) => url.pathname === `/api/v1/products/${SLUG}`,
     async (route) => {
       const response = await route.fetch();
-      const body = (await response.json()) as { asset: { glbUrl: string; mobileGlbUrl?: string | null } };
+      const body = (await response.json()) as {
+        asset: { glbUrl: string; mobileGlbUrl?: string | null };
+      };
       body.asset.mobileGlbUrl = `${body.asset.glbUrl}?${LOW_QUERY}`;
       await route.fulfill({ response, json: body });
     },
@@ -123,14 +134,20 @@ test.describe('CV2-15 viewer tiers on /embed (browser, not embedded)', () => {
 
   test('phone browser: zoom never upgrades, the HD button does', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'touch policy');
-    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
+    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(
+      true,
+    );
     const errors = trackConsoleErrors(page);
     const glbs = await withDerivative(page);
     await page.goto(`/embed/product/${SLUG}`);
     const main = page.getByTestId('product-preview');
     await expect(main).toHaveAttribute('data-state', 'ready');
     await frames(page);
-    await zoomIn(page, page.locator('canvas'));
+    const canvas = page.locator('canvas');
+    const before = await canvas.screenshot();
+    await zoomIn(page, canvas);
+    // The zoom really moved the camera (the frame changed), yet nothing was upgraded.
+    expect((await canvas.screenshot()).equals(before)).toBe(false);
     expect(glbs).toEqual(['low']);
     await expect(main).toHaveAttribute('data-model-tier', 'low');
     await page.getByTestId('product-viewer-hd').tap();
@@ -141,6 +158,7 @@ test.describe('CV2-15 viewer tiers on /embed (browser, not embedded)', () => {
   });
 
   test('a failed primary stays on the derivative with no error', async ({ page }) => {
+    const errors = trackConsoleErrors(page);
     const glbs = await withDerivative(page, { abortPrimary: true });
     await page.goto(`/embed/product/${SLUG}`);
     const main = page.getByTestId('product-preview');
@@ -152,6 +170,8 @@ test.describe('CV2-15 viewer tiers on /embed (browser, not embedded)', () => {
     await expect(main).toHaveAttribute('data-state', 'ready');
     await expect(main).toHaveAttribute('data-model-tier', 'low');
     await expect(page.getByTestId('product-preview-error')).toHaveCount(0);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.filter((e) => !EXPECTED_ABORT_NOISE.some((re) => re.test(e)))).toEqual([]);
   });
 
   test('the app host gets the derivative only and no HD button', async ({ page }) => {
@@ -191,5 +211,35 @@ test('product page 3D modal: derivative first, one primary on close-up, local li
   await expect(dialog).toHaveCount(0);
   await frames(page, 10);
   expect(remote).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('phone browser product page 3D modal: zoom never upgrades, HD does, focus returns to close', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'touch policy');
+  const errors = trackConsoleErrors(page);
+  const glbs = await withDerivative(page);
+  await page.goto(`/p/${SLUG}`);
+  await page.getByRole('button', { name: '3D model var' }).click();
+  const dialog = page.getByTestId('product-model-viewer');
+  const hd = dialog.getByTestId('product-viewer-hd');
+  await expect(hd).toBeVisible();
+  await expect(hd).toHaveAttribute('aria-label', 'Yüksek ayrıntılı modeli yükle');
+  await frames(page);
+  await zoomIn(page, dialog.locator('canvas'));
+  expect(glbs).toEqual(['low']);
+  await hd.focus();
+  await hd.tap();
+  await expect(dialog).toHaveAttribute('data-model-tier', 'high');
+  await expect(hd).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  await expect(dialog.getByTestId('product-viewer-hd-status')).toHaveText(
+    'Yüksek ayrıntılı model yüklendi',
+  );
+  await frames(page, 30);
+  expect(glbs).toEqual(['low', 'primary']);
+  await dialog.getByRole('button', { name: 'Kapat' }).tap();
+  await expect(dialog).toHaveCount(0);
   expect(errors).toEqual([]);
 });

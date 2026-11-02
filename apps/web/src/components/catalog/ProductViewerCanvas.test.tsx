@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode, type ReactElement } from 'react';
+import { Activity, act, StrictMode, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,11 +12,16 @@ import {
   silenceIntrinsicWarnings,
   tick,
 } from '../../test-r3f-viewer';
+import type * as Three from 'three';
+import type { Object3D } from 'three';
+import { ModelViewer } from './ModelViewer';
 import {
   HighTier,
   ProductViewerCanvas,
+  useUpgradeLifecycle,
   type ModelTier,
   type PreviewProduct,
+  type UpgradeLifecycle,
 } from './ProductViewerCanvas';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,6 +29,29 @@ import {
 vi.mock('@react-three/fiber', async () => (await import('../../test-r3f-viewer')).fiberMock);
 vi.mock('@react-three/drei', async () => (await import('../../test-r3f-viewer')).dreiMock);
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const pmrem = vi.hoisted(() => ({
+  created: 0,
+  targets: [] as { texture: object; dispose: () => void }[],
+}));
+vi.mock('three/examples/jsm/environments/RoomEnvironment.js', () => ({
+  RoomEnvironment: class {
+    dispose() {}
+  },
+}));
+vi.mock('three', async (importOriginal) => ({
+  ...(await importOriginal<typeof Three>()),
+  PMREMGenerator: class {
+    constructor() {
+      pmrem.created += 1;
+    }
+    fromScene() {
+      const target = { texture: { id: pmrem.targets.length }, dispose: vi.fn() };
+      pmrem.targets.push(target);
+      return target;
+    }
+    dispose() {}
+  },
+}));
 
 const LOW = '/sofa.glb?tier=low';
 const HIGH = '/sofa.glb';
@@ -87,6 +115,8 @@ async function completeUpgrade() {
 }
 
 beforeEach(() => {
+  pmrem.created = 0;
+  pmrem.targets = [];
   resetR3f();
   silenceIntrinsicWarnings();
   container = document.createElement('div');
@@ -122,7 +152,7 @@ describe('ProductViewerCanvas tiering', () => {
     await pressHd();
     expect(r3f.gltfRequests).toContain(HIGH);
     expect(hdButton()?.textContent).toBe('catalog.modelHdLoading');
-    expect(hdButton()?.disabled).toBe(true);
+    expect(hdButton()?.getAttribute('aria-disabled')).toBe('true');
     await act(async () => setGltfLoaded(HIGH, high.gltf));
     await settle();
     // Hidden layer mounted beside the still-visible derivative.
@@ -333,5 +363,135 @@ describe('ProductViewerCanvas upgrade lifecycle', () => {
       r3f.state.gl.domElement.dispatchEvent(new Event('webglcontextlost', { cancelable: true })),
     );
     expect(calls.error).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ProductViewerCanvas modal environment and accessibility', () => {
+  it('builds the room environment once and rebuilds it after a WebGL context restore', async () => {
+    await render(viewer({ environment: 'room' }));
+    await frames(1);
+    expect(pmrem.created).toBe(1);
+    expect(r3f.state.scene.environment).toBe(pmrem.targets[0]!.texture);
+    await act(async () => r3f.state.gl.domElement.dispatchEvent(new Event('webglcontextrestored')));
+    expect(pmrem.created).toBe(2);
+    expect(pmrem.targets[0]!.dispose).toHaveBeenCalledTimes(1);
+    expect(r3f.state.scene.environment).toBe(pmrem.targets[1]!.texture);
+  });
+
+  it('/embed (environment none) never builds an environment', async () => {
+    await render(viewer());
+    await frames(1);
+    expect(pmrem.created).toBe(0);
+    expect(r3f.state.scene.environment ?? null).toBeNull();
+  });
+
+  it('HD button: labelled, aria-disabled while loading (repeat presses ignored), status announces loading and done', async () => {
+    await render(viewer());
+    await frames(1);
+    const status = () => container.querySelector('[role="status"]')!.textContent;
+    expect(hdButton()!.getAttribute('aria-label')).toBe('catalog.modelHdLabel');
+    expect(status()).toBe('');
+    await pressHd();
+    expect(hdButton()!.hasAttribute('disabled')).toBe(false);
+    expect(hdButton()!.getAttribute('aria-disabled')).toBe('true');
+    expect(status()).toBe('catalog.modelHdLoading');
+    await pressHd();
+    await pressHd();
+    await completeUpgrade();
+    expect(calls.tiers).toEqual(['low', 'high']);
+    expect(r3f.state.gl.compileAsync).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('catalog.modelHdDone');
+  });
+
+  it('moves focus to the given target when the focused HD button disappears', async () => {
+    const target = document.createElement('button');
+    document.body.appendChild(target);
+    const restoreFocus = vi.fn(() => target.focus());
+    await render(viewer({ restoreFocus }));
+    await frames(1);
+    hdButton()!.focus();
+    await pressHd();
+    await completeUpgrade();
+    expect(hdButton()).toBeNull();
+    expect(restoreFocus).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(target);
+    target.remove();
+  });
+
+  it('the modal hands focus to its close button and rejects invalid dimensions', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    await render(
+      <ModelViewer
+        product={product}
+        urls={{ initial: LOW, upgrade: HIGH }}
+        alt="Sofa"
+        onClose={() => {}}
+      />,
+    );
+    await frames(1);
+    hdButton()!.focus();
+    await pressHd();
+    await completeUpgrade();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('common.close');
+    await unmount();
+    vi.unstubAllGlobals();
+    await render(
+      <ModelViewer
+        product={{ ...product, depth: 0 }}
+        urls={{ initial: LOW, upgrade: HIGH }}
+        alt="Sofa"
+        onClose={() => {}}
+      />,
+    );
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('productPreview.error');
+    expect(container.querySelector('[data-testid="r3f-canvas"]')).toBeNull();
+  });
+});
+
+describe('useUpgradeLifecycle under Activity', () => {
+  it('a hide/show cycle (effects torn down and re-run) never disposes a started upgrade', async () => {
+    const clear = vi.fn();
+    const loaded = fakeGltf();
+    let life: UpgradeLifecycle | null = null;
+    function Probe() {
+      const value = useUpgradeLifecycle(HIGH, clear);
+      useEffect(() => {
+        life = value;
+      }, [value]);
+      return null;
+    }
+    root = createRoot(container);
+    act(() =>
+      root!.render(
+        <Activity mode="visible">
+          <Probe />
+        </Activity>,
+      ),
+    );
+    act(() => {
+      life!.markStarted();
+      life!.setLoaded(loaded.gltf.scene as Object3D);
+    });
+    // Hidden then visible again before any macrotask: the deferred disposal must be cancelled.
+    act(() =>
+      root!.render(
+        <Activity mode="hidden">
+          <Probe />
+        </Activity>,
+      ),
+    );
+    act(() =>
+      root!.render(
+        <Activity mode="visible">
+          <Probe />
+        </Activity>,
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(loaded.geometryDispose).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    await unmount();
+    expect(loaded.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 });

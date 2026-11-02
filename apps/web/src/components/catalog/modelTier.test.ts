@@ -66,19 +66,29 @@ describe('upgradeThreshold', () => {
     );
   });
 
-  it.each(fixtures)('$name: reachable, strict at the boundary', ({ size, aspect }) => {
-    const extent = Math.max(...size);
-    const minDistance = extent * 0.7;
-    const fitted = boundsFitDistance(size, FOV, aspect, MARGIN);
-    const threshold = upgradeThreshold(fitted, minDistance);
-    expect(threshold).toBe(Math.max(UPGRADE_K * fitted, 1.2 * minDistance));
-    // Reachable: the controls can get strictly closer than the threshold.
-    expect(threshold).toBeGreaterThanOrEqual(minDistance);
-    expect(threshold).toBeLessThan(fitted);
-    expect(shouldUpgrade(threshold, threshold)).toBe(false);
-    expect(shouldUpgrade(threshold - 1e-6, threshold)).toBe(true);
-    expect(shouldUpgrade(fitted, threshold)).toBe(false);
-  });
+  // /embed: margin 1.3, minDistance 0.7 × extent. Product page modal: margin 1.6, minDistance max(0.25 × extent, 0.1 m).
+  const viewers = [
+    { viewer: 'embed', margin: MARGIN, minDistance: (extent: number) => extent * 0.7 },
+    { viewer: 'modal', margin: 1.6, minDistance: (extent: number) => Math.max(extent * 0.25, 0.1) },
+  ];
+  const cases = viewers.flatMap((v) => fixtures.map((f) => ({ ...f, ...v })));
+
+  it.each(cases)(
+    '$viewer, $name: reachable, strict at the boundary',
+    ({ size, aspect, margin, minDistance: minFor }) => {
+      const extent = Math.max(...size);
+      const minDistance = minFor(extent);
+      const fitted = boundsFitDistance(size, FOV, aspect, margin);
+      const threshold = upgradeThreshold(fitted, minDistance);
+      expect(threshold).toBe(Math.max(UPGRADE_K * fitted, 1.2 * minDistance));
+      // Reachable: the controls can get strictly closer than the threshold.
+      expect(threshold).toBeGreaterThanOrEqual(minDistance);
+      expect(threshold).toBeLessThan(fitted);
+      expect(shouldUpgrade(threshold, threshold)).toBe(false);
+      expect(shouldUpgrade(threshold - 1e-6, threshold)).toBe(true);
+      expect(shouldUpgrade(fitted, threshold)).toBe(false);
+    },
+  );
 
   it('the 1.2 × minDistance floor wins when the fit is tight', () => {
     expect(upgradeThreshold(1, 1)).toBe(1.2);
