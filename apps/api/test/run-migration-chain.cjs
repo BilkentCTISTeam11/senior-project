@@ -17,7 +17,8 @@
  *  S2b fail-closed: the same base with a row that PR #25 accepts but the integrity rules refuse (SURFACE stock) must stop
  *     the head deploy at the preflight with nothing applied, and the standalone live precheck must name the row. It skips itself
  *     (retired) when the base already carries `products_surface_commercial`, i.e. once the integrity migration is on the base.
- *  S3 row-level contract on the S1 database (own head-schema fixture test/fixtures/chain-head.sql): every DB guard users can reach is exercised (kind immutability, spec
+ *  S3 row-level contract on the S1 database (own head-schema fixture test/fixtures/chain-head.sql): every DB guard users can reach is exercised (CV2-16b1a: the
+ *     catalog_source_products source/key CHECKs and the catalog_source_textures CHECKs; kind immutability, spec
  *     consistency at commit, object-only associations, commercial shape, dimensions, targets, paint, delete guard,
  *     content version), including an autocommit SURFACE insert, which must be refused.
  *  S4 drift: `prisma migrate diff --from-migrations ... --to-schema ... --exit-code` through a shadow database
@@ -306,6 +307,20 @@ async function s3(name) {
     // spec lifecycle
     await refused('spec delete while the product exists', ["DELETE FROM product_surface_specs WHERE product_id = 'chain-surf'"], 'product_surface_specs_delete_guard');
     await refused('spec moved to another product', ["UPDATE product_surface_specs SET product_id = 'chain-obj' WHERE product_id = 'chain-surf'"], 'product_surface_specs_parent_immutable');
+    // CV2-16b1a M4: catalog_source_products sources and key shapes (each statement in its own rolled-back or committed transaction).
+    const BATCH = "INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256, manifests_sha256, registry_sha256, report_sha256, selection_sha256, counts) VALUES ('chain-batch', 'BULK_SURFACE', 'APPLIED', 'scratch', 'abc1234', repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), '{}') ON CONFLICT (id) DO NOTHING";
+    const SOURCE = (source, key) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-sp', 'chain-batch', '${source}', '${key}', 'chain-paint')`;
+    await refused('unknown source', [BATCH, SOURCE('unknown', 'unknown:x')], 'catalog_source_products_');
+    await refused('abo key without family', [BATCH, SOURCE('abo', 'abo:abc')], 'catalog_source_products_key_check');
+    await refused('surface key in the family shape', [BATCH, SOURCE('renoda-paint', `renoda-paint:family:${'a'.repeat(32)}`)], 'catalog_source_products_key_check');
+    await refused('record_sha256 not hex', [BATCH, `${SOURCE('renoda-paint', 'renoda-paint:x').replace('product_id)', 'product_id, record_sha256)').replace("'chain-paint')", "'chain-paint', 'nothex')")}`], 'catalog_source_products_record_sha256_check');
+    await refused('batch kind outside the union', ["INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256, manifests_sha256, registry_sha256, report_sha256, selection_sha256, counts) VALUES ('chain-b2', 'BULK_OTHER', 'APPLIED', 'scratch', 'abc1234', repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), '{}')"], 'catalog_import_batches_kind_check');
+    await accepted('renoda-paint:x on a BULK_SURFACE batch', [BATCH, SOURCE('renoda-paint', 'renoda-paint:x')]);
+    await refused('shared texture with an object key', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, object_key, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t1', 'chain-batch', 'chain-sp', 'normal', true, repeat('a',64), 'k', 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_shared_check');
+    await refused('thumbnail without its image', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, object_key, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t2', 'chain-batch', 'chain-sp', 'thumbnail', false, repeat('a',64), 'k', 'renoda-paint', 'x', 'LicenseRef-Renoda', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_thumbnail_check');
+    await accepted('shared normal map row', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t3', 'chain-batch', 'chain-sp', 'normal', true, repeat('a',64), 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"]);
+    await refused('second normal map row', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t4', 'chain-batch', 'chain-sp', 'normal', true, repeat('b',64), 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_slot_key');
+    await accepted('remove the M4 rows again', ["DELETE FROM catalog_source_textures WHERE id = 'chain-t3'", "DELETE FROM catalog_source_products WHERE id = 'chain-sp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-batch'"]);
     // content version: spec change +1, with a product column +2, no-op 0
     const version = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-surf'")).rows[0].v;
     const v0 = await version();
