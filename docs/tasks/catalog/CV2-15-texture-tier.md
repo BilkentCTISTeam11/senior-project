@@ -66,6 +66,20 @@ results to the owner.
   keep the primary (a client allowlist is not acceptable; this needs a data fix through the normal import), regenerate
   them, or accept.
 
+**Step 0 results (2026-11-02, run by the orchestrator, read-only on live).**
+- S1: 1,774 current live assets have a primary with > 25k triangles (the catalogue survey alone: 1,690 of 4,301
+  primaries). Their derivatives are simplified.
+- S2: all 4,573 live assets are `TIER1_TEAM`/GLB from the manifest path; 0 assets came from the vendor or worker path.
+  The missing bounds check in `pipeline.ts` therefore only concerns future uploads.
+- S3 (60 random > 25k pairs): derivative bounds vs primary differ by at most 0.072 cm / 0.062 % (0 outliers).
+  `heightMapOrNull(primary)` reproduces the stored `heightMap` exactly. `heightMapOrNull(mobile)` exceeds 2 cm on 32/60
+  (p95 > 2 cm on 7/60), because `computeHeightMap` marks every cell a triangle's bbox overlaps and simplified triangles
+  are larger; the actual top surface (64 × 64 ray cast) differs by ≤ 0.75 cm at p99 for every asset. Placement uses the
+  stored primary `heightMap`, so nothing changes. Evidence: orchestrator scratchpad `s3/results.json`, `s3/measure.mts`.
+- S4: 0 `Glow` nodes in primary or mobile in the sample; live has 0 SPOT/LED_STRIP products. The worker unit test
+  (§5) covers `Glow` survival in the builder.
+- Outcome: no outliers that affect placement or size; Part A proceeds.
+
 ## 4. Changes
 
 ### 4.1 Part A — editor/share use the 1024 derivative on every tier
