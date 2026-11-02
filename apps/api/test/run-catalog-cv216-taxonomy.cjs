@@ -23,6 +23,7 @@
  *  B  clone of the source: STOPS unless it holds an APPLIED BULK_ABO batch and the 05b SEED batch. Row fingerprints by primary key
  *     of the catalogue tables before/after M1+M2: only the whitelisted additions and the dev-seed room-type fill; M2 again: no
  *     change. CV216_B_EXERCISE=1 runs the diff without the batch precondition (recorded; never a gate pass).
+ * CV216_PHASES=A,C skips B (default A,B,C). The database password reaches pg_dump only through the environment, never argv.
  * Evidence goes to a private 0700 directory.
  */
 const { randomBytes, randomUUID } = require('node:crypto');
@@ -91,6 +92,12 @@ const bSource = input.CV216_B_SOURCE || 'keyif_catalog';
 if (!B_SOURCES.has(bSource))
   throw new Error(`CV216_B_SOURCE must be one of ${[...B_SOURCES].join(', ')}`);
 const bExercise = input.CV216_B_EXERCISE === '1';
+// CV216_PHASES=A,C skips phase B (default A,B,C). A is always needed: C runs on the A2 database.
+const PHASES = new Set(
+  (input.CV216_PHASES || 'A,B,C').split(',').map((p) => p.trim().toUpperCase()),
+);
+if (![...PHASES].every((p) => ['A', 'B', 'C'].includes(p)) || !PHASES.has('A'))
+  throw new Error('CV216_PHASES must list A and optionally B and C');
 
 const sql = (name) => readFileSync(join(migrationRoot, name, 'migration.sql'), 'utf8');
 const allMigrations = readMigrationDirectories(migrationRoot)
@@ -278,14 +285,15 @@ function dumpRestore(source, target) {
         'docker',
         [
           'exec',
+          // The name only: docker copies the value from this process's environment (never in argv / the process list).
           '-e',
-          `PGPASSWORD=${env.PGPASSWORD}`,
+          'PGPASSWORD',
           input.CV216_PG_CONTAINER || 'keyif-postgres-1',
           'sh',
           '-c',
           pipeline,
         ],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', env },
       );
   if (result.status !== 0)
     throw new Error(`pg_dump | pg_restore failed: ${(result.stderr || '').slice(0, 400)}`);
@@ -421,244 +429,286 @@ function dumpRestore(source, target) {
       `A2: inverse left ${evidence.a2.inverseDiff.join(', ')}`,
     );
 
-    /* ---- C: guards in rolled-back transactions (A2 is back at the pre-M2 state) ---------------------------------- */
-    const db = a2.db;
-    const insertCategory = (slug, parentSlug, extra = {}) =>
-      `INSERT INTO categories (id, parent_id, name, name_en, slug, depth, sort_order, room_types) VALUES (gen_random_uuid()::text, ${
-        parentSlug ? `(SELECT id FROM categories WHERE slug = '${parentSlug}')` : 'NULL'
-      }, '${extra.name ?? slug}', ${extra.nameEn ? `'${extra.nameEn}'` : 'NULL'}, '${slug}', ${parentSlug ? 1 : 0}, 99, '${extra.rooms ?? '{}'}'::"RoomType"[])`;
-    const catRow = (slug) => async (d) =>
-      (
-        await rows(
-          d,
-          `SELECT name, name_en, room_types::text[] AS rooms FROM categories WHERE slug = $1`,
-          [slug],
-        )
-      )[0];
-    const guards = {};
-    guards.misplacedSlugRaises = await rolledBack(db, [
-      insertCategory('cam-bolme', 'aydinlatma'),
-      m2Sql,
-    ]);
-    guards.leafWithChildRaises = await rolledBack(db, [
-      insertCategory('lineer-armatur', 'aydinlatma'),
-      insertCategory('lineer-alt', 'lineer-armatur'),
-      m2Sql,
-    ]);
-    guards.foreignChildOfRootRaises = await rolledBack(db, [
-      insertCategory('tasarim-uygulamalari', null),
-      insertCategory('yabanci', 'tasarim-uygulamalari'),
-      m2Sql,
-    ]);
-    guards.parentNotRootRaises = await rolledBack(db, [
-      `UPDATE categories SET parent_id = (SELECT id FROM categories WHERE slug = 'aydinlatma') WHERE slug = 'yuzey-malzemeleri'`,
-      m2Sql,
-    ]);
-    guards.devSeedRowFilled = await rolledBack(
-      db,
-      [
-        insertCategory('hali-kaplama', 'yuzey-malzemeleri', {
-          name: DEV_SEED['hali-kaplama'].name,
-          nameEn: DEV_SEED['hali-kaplama'].nameEn,
-        }),
-        m2Sql,
-      ],
-      catRow('hali-kaplama'),
-    );
-    guards.editedNameKept = await rolledBack(
-      db,
-      [
-        insertCategory('hali-kaplama', 'yuzey-malzemeleri', {
-          name: 'Halı (admin)',
-          nameEn: DEV_SEED['hali-kaplama'].nameEn,
-        }),
-        m2Sql,
-      ],
-      catRow('hali-kaplama'),
-    );
-    guards.setRoomTypesKept = await rolledBack(
-      db,
-      [
-        insertCategory('tas', 'yuzey-malzemeleri', {
-          name: DEV_SEED.tas.name,
-          nameEn: DEV_SEED.tas.nameEn,
-          rooms: '{BATHROOM}',
-        }),
-        m2Sql,
-      ],
-      catRow('tas'),
-    );
-    guards.adminRuleOnParkeKept = await rolledBack(
-      db,
-      [
-        `INSERT INTO category_placement_rules (category_id, default_anchor, default_fixture, allowed_anchors, updated_at) VALUES ((SELECT id FROM categories WHERE slug = 'parke'), 'WALL', 'NONE', '{WALL}', CURRENT_TIMESTAMP)`,
-        m2Sql,
-      ],
-      async (d) =>
+    if (PHASES.has('C')) {
+      /* ---- C: guards in rolled-back transactions (A2 is back at the pre-M2 state) ---------------------------------- */
+      const db = a2.db;
+      const insertCategory = (slug, parentSlug, extra = {}) =>
+        `INSERT INTO categories (id, parent_id, name, name_en, slug, depth, sort_order, room_types) VALUES (gen_random_uuid()::text, ${
+          parentSlug ? `(SELECT id FROM categories WHERE slug = '${parentSlug}')` : 'NULL'
+        }, '${extra.name ?? slug}', ${extra.nameEn ? `'${extra.nameEn}'` : 'NULL'}, '${slug}', ${parentSlug ? 1 : 0}, 99, '${extra.rooms ?? '{}'}'::"RoomType"[])`;
+      const catRow = (slug) => async (d) =>
         (
           await rows(
             d,
-            `SELECT r.default_anchor::text AS d, r.allowed_anchors::text[] AS a FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = 'parke'`,
+            `SELECT name, name_en, room_types::text[] AS rooms FROM categories WHERE slug = $1`,
+            [slug],
           )
-        )[0],
-    );
-    // A category that something still references (here a category field; a product works the same way) survives the inverse.
-    guards.inverseKeepsUsedCategory = await rolledBack(
-      db,
-      [
+        )[0];
+      const guards = {};
+      guards.misplacedSlugRaises = await rolledBack(db, [
+        insertCategory('cam-bolme', 'aydinlatma'),
         m2Sql,
-        `INSERT INTO category_fields (id, category_id, key, label, type) VALUES ('cv216-guard-field', (SELECT id FROM categories WHERE slug = 'tavan-kaplama'), 'cv216_guard', 'guard', 'TEXT')`,
-        INVERSE_SQL,
-      ],
-      async (d) => ({
-        tavan: Boolean(await idOf(d, 'tavan-kaplama')),
-        zemin: Boolean(await idOf(d, 'zemin-kaplama')),
-        root: Boolean(await idOf(d, 'tasarim-uygulamalari')),
-      }),
-    );
-    evidence.c = guards;
-    const raised = (g, text) => g.error && g.error.includes(text);
-    must(
-      raised(guards.misplacedSlugRaises, 'under another parent'),
-      'C: misplaced slug did not raise',
-    );
-    must(
-      raised(guards.leafWithChildRaises, 'children outside the frozen tree'),
-      'C: leaf with a child did not raise',
-    );
-    must(
-      raised(guards.foreignChildOfRootRaises, 'children outside the frozen tree'),
-      'C: foreign child did not raise',
-    );
-    must(
-      raised(guards.parentNotRootRaises, 'missing or not a root'),
-      'C: parent root check did not raise',
-    );
-    must(
-      !guards.devSeedRowFilled.error &&
-        guards.devSeedRowFilled.probe.rooms.join() === FROZEN_ROOMS.get('hali-kaplama').join(),
-      'C: dev-seed row not filled',
-    );
-    must(
-      !guards.editedNameKept.error &&
-        guards.editedNameKept.probe.rooms.length === 0 &&
-        guards.editedNameKept.notices.some((n) => n.includes('hali-kaplama')),
-      'C: edited row changed or no NOTICE',
-    );
-    must(
-      !guards.setRoomTypesKept.error && guards.setRoomTypesKept.probe.rooms.join() === 'BATHROOM',
-      'C: set room types overwritten',
-    );
-    must(
-      !guards.adminRuleOnParkeKept.error &&
-        guards.adminRuleOnParkeKept.probe.d === 'WALL' &&
-        guards.adminRuleOnParkeKept.notices.some((n) => n.includes('parke')),
-      'C: admin rule not kept',
-    );
-    must(
-      !guards.inverseKeepsUsedCategory.error &&
-        guards.inverseKeepsUsedCategory.probe.tavan &&
-        !guards.inverseKeepsUsedCategory.probe.zemin &&
-        !guards.inverseKeepsUsedCategory.probe.root,
-      'C: inverse removed a used category or kept an unused one',
-    );
-    evidence.cW0b =
-      'skipped (W0b): admin SCONCE in panel-armatur kept; full inverse with a LINEAR product and a PANEL rule default';
+      ]);
+      guards.leafWithChildRaises = await rolledBack(db, [
+        insertCategory('lineer-armatur', 'aydinlatma'),
+        insertCategory('lineer-alt', 'lineer-armatur'),
+        m2Sql,
+      ]);
+      guards.foreignChildOfRootRaises = await rolledBack(db, [
+        insertCategory('tasarim-uygulamalari', null),
+        insertCategory('yabanci', 'tasarim-uygulamalari'),
+        m2Sql,
+      ]);
+      guards.parentNotRootRaises = await rolledBack(db, [
+        `UPDATE categories SET parent_id = (SELECT id FROM categories WHERE slug = 'aydinlatma') WHERE slug = 'yuzey-malzemeleri'`,
+        m2Sql,
+      ]);
+      guards.devSeedRowFilled = await rolledBack(
+        db,
+        [
+          insertCategory('hali-kaplama', 'yuzey-malzemeleri', {
+            name: DEV_SEED['hali-kaplama'].name,
+            nameEn: DEV_SEED['hali-kaplama'].nameEn,
+          }),
+          m2Sql,
+        ],
+        catRow('hali-kaplama'),
+      );
+      guards.editedNameKept = await rolledBack(
+        db,
+        [
+          insertCategory('hali-kaplama', 'yuzey-malzemeleri', {
+            name: 'Halı (admin)',
+            nameEn: DEV_SEED['hali-kaplama'].nameEn,
+          }),
+          m2Sql,
+        ],
+        catRow('hali-kaplama'),
+      );
+      guards.setRoomTypesKept = await rolledBack(
+        db,
+        [
+          insertCategory('tas', 'yuzey-malzemeleri', {
+            name: DEV_SEED.tas.name,
+            nameEn: DEV_SEED.tas.nameEn,
+            rooms: '{BATHROOM}',
+          }),
+          m2Sql,
+        ],
+        catRow('tas'),
+      );
+      guards.adminRuleOnParkeKept = await rolledBack(
+        db,
+        [
+          `INSERT INTO category_placement_rules (category_id, default_anchor, default_fixture, allowed_anchors, updated_at) VALUES ((SELECT id FROM categories WHERE slug = 'parke'), 'WALL', 'NONE', '{WALL}', CURRENT_TIMESTAMP)`,
+          m2Sql,
+        ],
+        async (d) =>
+          (
+            await rows(
+              d,
+              `SELECT r.default_anchor::text AS d, r.allowed_anchors::text[] AS a FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = 'parke'`,
+            )
+          )[0],
+      );
+      // A category that something still references (here a category field; a product works the same way) survives the inverse.
+      guards.inverseKeepsUsedCategory = await rolledBack(
+        db,
+        [
+          m2Sql,
+          `INSERT INTO category_fields (id, category_id, key, label, type) VALUES ('cv216-guard-field', (SELECT id FROM categories WHERE slug = 'tavan-kaplama'), 'cv216_guard', 'guard', 'TEXT')`,
+          INVERSE_SQL,
+        ],
+        async (d) => ({
+          tavan: Boolean(await idOf(d, 'tavan-kaplama')),
+          zemin: Boolean(await idOf(d, 'zemin-kaplama')),
+          root: Boolean(await idOf(d, 'tasarim-uygulamalari')),
+          tavanRule: (
+            await rows(
+              d,
+              `SELECT count(*)::int AS n FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = 'tavan-kaplama'`,
+            )
+          )[0].n,
+          zeminRule: (
+            await rows(
+              d,
+              `SELECT count(*)::int AS n FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = 'zemin-kaplama'`,
+            )
+          )[0].n,
+        }),
+      );
+      // A rule with the frozen anchors but another carries_items is a differing admin rule: kept, with a NOTICE.
+      guards.carriesItemsRuleNotice = await rolledBack(
+        db,
+        [
+          `INSERT INTO category_placement_rules (category_id, default_anchor, default_fixture, allowed_anchors, carries_items, updated_at) VALUES ((SELECT id FROM categories WHERE slug = 'fayans'), 'FLOOR', 'NONE', '{FLOOR,WALL}', true, CURRENT_TIMESTAMP)`,
+          m2Sql,
+        ],
+        async (d) =>
+          (
+            await rows(
+              d,
+              `SELECT r.carries_items FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = 'fayans'`,
+            )
+          )[0],
+      );
+      evidence.c = guards;
+      const raised = (g, text) => g.error && g.error.includes(text);
+      must(
+        raised(guards.misplacedSlugRaises, 'under another parent'),
+        'C: misplaced slug did not raise',
+      );
+      must(
+        raised(guards.leafWithChildRaises, 'children outside the frozen tree'),
+        'C: leaf with a child did not raise',
+      );
+      must(
+        raised(guards.foreignChildOfRootRaises, 'children outside the frozen tree'),
+        'C: foreign child did not raise',
+      );
+      must(
+        raised(guards.parentNotRootRaises, 'missing or not a root'),
+        'C: parent root check did not raise',
+      );
+      must(
+        !guards.devSeedRowFilled.error &&
+          guards.devSeedRowFilled.probe.rooms.join() === FROZEN_ROOMS.get('hali-kaplama').join(),
+        'C: dev-seed row not filled',
+      );
+      must(
+        !guards.editedNameKept.error &&
+          guards.editedNameKept.probe.rooms.length === 0 &&
+          guards.editedNameKept.notices.some((n) => n.includes('hali-kaplama')),
+        'C: edited row changed or no NOTICE',
+      );
+      must(
+        !guards.setRoomTypesKept.error && guards.setRoomTypesKept.probe.rooms.join() === 'BATHROOM',
+        'C: set room types overwritten',
+      );
+      must(
+        !guards.adminRuleOnParkeKept.error &&
+          guards.adminRuleOnParkeKept.probe.d === 'WALL' &&
+          guards.adminRuleOnParkeKept.notices.some((n) => n.includes('parke')),
+        'C: admin rule not kept',
+      );
+      must(
+        !guards.inverseKeepsUsedCategory.error &&
+          guards.inverseKeepsUsedCategory.probe.tavan &&
+          !guards.inverseKeepsUsedCategory.probe.zemin &&
+          !guards.inverseKeepsUsedCategory.probe.root &&
+          guards.inverseKeepsUsedCategory.probe.tavanRule === 1 &&
+          guards.inverseKeepsUsedCategory.probe.zeminRule === 0,
+        'C: inverse removed a used category or its rule, or kept an unused one',
+      );
+      must(
+        !guards.carriesItemsRuleNotice.error &&
+          guards.carriesItemsRuleNotice.probe.carries_items === true &&
+          guards.carriesItemsRuleNotice.notices.some((n) => n.includes('fayans')),
+        'C: a rule differing only in carries_items was not kept with a NOTICE',
+      );
+      evidence.cW0b =
+        'skipped (W0b): admin SCONCE in panel-armatur kept; full inverse with a LINEAR product and a PANEL rule default';
+    } else evidence.c = 'skipped (CV216_PHASES)';
 
-    /* ---- B: clone of the source --------------------------------------------------------------------------------- */
-    const source = new Client({ connectionString: urlFor(bSource), connectionTimeoutMillis: 5000 });
-    await source.connect();
-    await source.query('SET default_transaction_read_only = on');
-    const batches = await rows(
-      source,
-      `SELECT kind::text AS kind, status::text AS status, count(*)::int AS n FROM catalog_import_batches GROUP BY 1, 2 ORDER BY 1, 2`,
-    );
-    const sourceMigrations = (
-      await rows(
+    if (PHASES.has('B')) {
+      /* ---- B: clone of the source --------------------------------------------------------------------------------- */
+      const source = new Client({
+        connectionString: urlFor(bSource),
+        connectionTimeoutMillis: 5000,
+      });
+      await source.connect();
+      await source.query('SET default_transaction_read_only = on');
+      const batches = await rows(
         source,
-        `SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`,
-      )
-    ).map((r) => r.migration_name);
-    await source.end();
-    const has = (kind) => batches.some((b) => b.kind === kind && b.status === 'APPLIED');
-    evidence.b = {
-      source: bSource,
-      batches,
-      sourceHasM2: sourceMigrations.includes(M2),
-      exercise: bExercise,
-    };
-    if (!has('BULK_ABO') || !has('SEED')) {
-      evidence.b.stopped = `source ${bSource} has no APPLIED ${!has('BULK_ABO') ? 'BULK_ABO' : 'SEED'} batch (spec §9.2 B stops; the authoritative gate is the 05h restore-rehearsal copy)`;
-    }
-    if (!evidence.b.stopped || bExercise) {
-      const b = await createScratch();
-      evidence.b.clone = { database: b.name, via: dumpRestore(bSource, b.name) };
-      const before = await rowFingerprints(b.db);
-      await b.db.query(sql(M1));
-      await b.db.query(m2Sql);
-      const after = await rowFingerprints(b.db);
-      const diff = rowDiff(before, after);
-      const slugsOf = async (keys) =>
-        keys.length
-          ? (
-              await rows(
-                b.db,
-                `SELECT slug FROM categories WHERE jsonb_build_array(id)::text = ANY($1::text[])`,
-                [keys],
-              )
-            )
-              .map((r) => r.slug)
-              .sort()
-          : [];
-      const ruleSlugsOf = async (keys) =>
-        keys.length
-          ? (
-              await rows(
-                b.db,
-                `SELECT c.slug FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE jsonb_build_array(r.category_id)::text = ANY($1::text[])`,
-                [keys],
-              )
-            )
-              .map((r) => r.slug)
-              .sort()
-          : [];
-      const problems = [];
-      for (const [t, d] of Object.entries(diff)) {
-        if (d.removed.length) problems.push(`${t}: ${d.removed.length} removed`);
-        if (t === 'categories') {
-          for (const slug of await slugsOf(d.added))
-            if (!FROZEN_PARENT.has(slug)) problems.push(`categories: unexpected ${slug}`);
-          for (const slug of await slugsOf(d.changed))
-            if (!Object.hasOwn(DEV_SEED, slug)) problems.push(`categories: changed ${slug}`);
-        } else if (t === 'category_placement_rules') {
-          if (d.changed.length) problems.push(`rules: ${d.changed.length} changed`);
-          for (const slug of await ruleSlugsOf(d.added))
-            if (!RULES.has(slug)) problems.push(`rules: unexpected ${slug}`);
-        } else problems.push(`${t}: ${d.added.length} added, ${d.changed.length} changed`);
+        `SELECT kind::text AS kind, status::text AS status, count(*)::int AS n FROM catalog_import_batches GROUP BY 1, 2 ORDER BY 1, 2`,
+      );
+      const sourceMigrations = (
+        await rows(
+          source,
+          `SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`,
+        )
+      ).map((r) => r.migration_name);
+      await source.end();
+      const has = (kind) => batches.some((b) => b.kind === kind && b.status === 'APPLIED');
+      evidence.b = {
+        source: bSource,
+        batches,
+        sourceHasM2: sourceMigrations.includes(M2),
+        exercise: bExercise,
+      };
+      if (!has('BULK_ABO') || !has('SEED')) {
+        evidence.b.stopped = `source ${bSource} has no APPLIED ${!has('BULK_ABO') ? 'BULK_ABO' : 'SEED'} batch (spec §9.2 B stops; the authoritative gate is the 05h restore-rehearsal copy)`;
       }
-      const after2 = await rowFingerprints(b.db);
-      await b.db.query(m2Sql);
-      const again = rowDiff(after2, await rowFingerprints(b.db));
-      evidence.b.diff = Object.fromEntries(
-        Object.entries(diff).map(([t, d]) => [
-          t,
-          { added: d.added.length, removed: d.removed.length, changed: d.changed.length },
-        ]),
-      );
-      evidence.b.addedCategories = await slugsOf(diff.categories?.added ?? []);
-      evidence.b.changedCategories = await slugsOf(diff.categories?.changed ?? []);
-      evidence.b.addedRules = await ruleSlugsOf(diff.category_placement_rules?.added ?? []);
-      evidence.b.problems = problems;
-      evidence.b.secondRunDiff = Object.keys(again);
-      evidence.b.frozenProblems = checkFrozen(await frozenState(b.db)).filter(
-        (p) => !p.includes('room types') && !p.startsWith('rule '),
-      );
-      must(problems.length === 0, `B: ${problems.join('; ')}`);
-      must(evidence.b.secondRunDiff.length === 0, 'B: M2 re-run changed rows');
-      evidence.b.gate = evidence.b.stopped
-        ? 'exercise only (precondition overridden); not a gate pass'
-        : 'pass';
-    }
+      if (!evidence.b.stopped || bExercise) {
+        const b = await createScratch();
+        evidence.b.clone = { database: b.name, via: dumpRestore(bSource, b.name) };
+        const before = await rowFingerprints(b.db);
+        await b.db.query(sql(M1));
+        await b.db.query(m2Sql);
+        const after = await rowFingerprints(b.db);
+        const diff = rowDiff(before, after);
+        const slugsOf = async (keys) =>
+          keys.length
+            ? (
+                await rows(
+                  b.db,
+                  `SELECT slug FROM categories WHERE jsonb_build_array(id)::text = ANY($1::text[])`,
+                  [keys],
+                )
+              )
+                .map((r) => r.slug)
+                .sort()
+            : [];
+        const ruleSlugsOf = async (keys) =>
+          keys.length
+            ? (
+                await rows(
+                  b.db,
+                  `SELECT c.slug FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE jsonb_build_array(r.category_id)::text = ANY($1::text[])`,
+                  [keys],
+                )
+              )
+                .map((r) => r.slug)
+                .sort()
+            : [];
+        const problems = [];
+        for (const [t, d] of Object.entries(diff)) {
+          if (d.removed.length) problems.push(`${t}: ${d.removed.length} removed`);
+          if (t === 'categories') {
+            for (const slug of await slugsOf(d.added))
+              if (!FROZEN_PARENT.has(slug)) problems.push(`categories: unexpected ${slug}`);
+            for (const slug of await slugsOf(d.changed))
+              if (!Object.hasOwn(DEV_SEED, slug)) problems.push(`categories: changed ${slug}`);
+          } else if (t === 'category_placement_rules') {
+            if (d.changed.length) problems.push(`rules: ${d.changed.length} changed`);
+            for (const slug of await ruleSlugsOf(d.added))
+              if (!RULES.has(slug)) problems.push(`rules: unexpected ${slug}`);
+          } else problems.push(`${t}: ${d.added.length} added, ${d.changed.length} changed`);
+        }
+        const after2 = await rowFingerprints(b.db);
+        await b.db.query(m2Sql);
+        const again = rowDiff(after2, await rowFingerprints(b.db));
+        evidence.b.diff = Object.fromEntries(
+          Object.entries(diff).map(([t, d]) => [
+            t,
+            { added: d.added.length, removed: d.removed.length, changed: d.changed.length },
+          ]),
+        );
+        evidence.b.addedCategories = await slugsOf(diff.categories?.added ?? []);
+        evidence.b.changedCategories = await slugsOf(diff.categories?.changed ?? []);
+        evidence.b.addedRules = await ruleSlugsOf(diff.category_placement_rules?.added ?? []);
+        evidence.b.problems = problems;
+        evidence.b.secondRunDiff = Object.keys(again);
+        evidence.b.frozenProblems = checkFrozen(await frozenState(b.db)).filter(
+          (p) => !p.includes('room types') && !p.startsWith('rule '),
+        );
+        must(problems.length === 0, `B: ${problems.join('; ')}`);
+        must(evidence.b.secondRunDiff.length === 0, 'B: M2 re-run changed rows');
+        evidence.b.gate = evidence.b.stopped
+          ? 'exercise only (precondition overridden); not a gate pass'
+          : 'pass';
+      }
+    } else evidence.b = { skipped: 'CV216_PHASES' };
     evidence.bW0b = 'skipped (W0b): M3 retype diff and the full M3 inverse';
   } catch (error) {
     failure = error;

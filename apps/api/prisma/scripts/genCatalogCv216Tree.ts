@@ -211,8 +211,11 @@ export function generateCatalogCv216Tree(frozen: Cv216Frozen = cv216Tree()): str
         `(${quote(r.slug)}, ${quote(defaultAnchorOf(r.anchors))}::"AnchorType", ${anchorArray(r.anchors)})`,
     )
     .join(', ');
+  // A category that a product, field, proxy template or child still uses is kept by the inverse, and so is its rule.
+  const unused = (alias: string) =>
+    `NOT EXISTS (SELECT 1 FROM products p WHERE p.category_id = ${alias}.id) AND NOT EXISTS (SELECT 1 FROM category_fields f WHERE f.category_id = ${alias}.id) AND NOT EXISTS (SELECT 1 FROM proxy_mesh_templates t WHERE t.category_id = ${alias}.id) AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = ${alias}.id)`;
   const inverse = [
-    `--| DELETE FROM category_placement_rules r USING categories c WHERE r.category_id = c.id AND c.slug IN (${leafList});`,
+    `--| DELETE FROM category_placement_rules r USING categories c WHERE r.category_id = c.id AND c.slug IN (${leafList}) AND ${unused('c')};`,
     // The four surface-leaf rules exist only from M2 on live; a rule that differs from the M2 values (an admin edit) is kept.
     `--| DELETE FROM category_placement_rules r USING categories c, (VALUES ${existingRuleValues}) AS v(slug, default_anchor, allowed_anchors) WHERE r.category_id = c.id AND c.slug = v.slug AND r.default_anchor = v.default_anchor AND r.allowed_anchors = v.allowed_anchors AND r.default_fixture = 'NONE' AND NOT r.carries_items AND NOT r.accepts_recessed AND r.default_recess_depth IS NULL;`,
     `--| DELETE FROM categories c WHERE c.slug IN (${leafList}) AND NOT EXISTS (SELECT 1 FROM products p WHERE p.category_id = c.id) AND NOT EXISTS (SELECT 1 FROM category_fields f WHERE f.category_id = c.id) AND NOT EXISTS (SELECT 1 FROM proxy_mesh_templates t WHERE t.category_id = c.id) AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id);`,
@@ -229,14 +232,16 @@ export function generateCatalogCv216Tree(frozen: Cv216Frozen = cv216Tree()): str
 -- 2. Insert the root, then the leaves (ON CONFLICT (slug) DO NOTHING): an existing row is never rewritten.
 -- 3. Dev-seed rows only (hali-kaplama, tas): room types are set when the row has none AND still carries the dev-seed names;
 --    otherwise a NOTICE and the row is left. No other UPDATE.
--- 4. Placement rules ON CONFLICT (category_id) DO NOTHING; a differing existing (admin) rule is kept with a NOTICE.
+-- 4. Placement rules ON CONFLICT (category_id) DO NOTHING; an existing (admin) rule that differs in anchors, fixture, carries_items,
+--    accepts_recessed or default_recess_depth is kept with a NOTICE.
 -- 5. Postcondition: every frozen slug under its frozen parent and every rule present, else the migration fails.
 -- Idempotent: a second run changes nothing. No product, field, design or other row is touched.
 --
 -- Prisma migrations are forward-only here. INVERSE (the lines marked --|; an operator runs them in one transaction): the 14 new
 -- rules, the ${frozen.existingLeafRules.length} surface-leaf rules while they still hold the M2 values (on live M2 created them; on a dev database seeded
 -- before CV2-16a the identical dev-seed rules go too), then the leaves and the root; a category that a product, field, proxy
--- template or child still references is kept. Preferred live undo: none (thin leaves are invisible), or set status HIDDEN.
+-- template or child still references is kept, and so is its rule. Preferred live undo: none (thin leaves are invisible), or set
+-- status HIDDEN.
 ${inverse.join('\n')}
 SET LOCAL lock_timeout = '10s';
 DO $$
@@ -293,7 +298,8 @@ ${devSeed.join('\n')}
       WHERE r.category_id = leaf_id
         AND (r.default_anchor IS DISTINCT FROM frozen.default_anchor
           OR r.default_fixture IS DISTINCT FROM 'NONE'::"FixtureType"
-          OR r.allowed_anchors IS DISTINCT FROM frozen.allowed_anchors)
+          OR r.allowed_anchors IS DISTINCT FROM frozen.allowed_anchors
+          OR r.carries_items OR r.accepts_recessed OR r.default_recess_depth IS NOT NULL)
     ) THEN
       RAISE NOTICE 'catalog_cv216_tree: kept the differing existing rule of %', frozen.slug;
     END IF;
