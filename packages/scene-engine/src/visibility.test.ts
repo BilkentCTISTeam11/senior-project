@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Vec2 } from '@keyif/scene-schema';
 import { wallsOf } from './polygon';
 import {
+  ceilingVisible,
   HIDE_BELOW,
   nextWallVisibility,
   roomMeasureAlpha,
@@ -97,6 +98,20 @@ describe('wall visibility', () => {
     const hiddenBeyondMargin = surfaceY + (roomSide === 'below' ? HIDE_BELOW + 0.001 : -HIDE_BELOW - 0.001);
     expect(surfaceVisible(visibleBeyondMargin, surfaceY, roomSide, false)).toBe(true);
     expect(surfaceVisible(hiddenBeyondMargin, surfaceY, roomSide, true)).toBe(false);
+  });
+
+  it('57-C: hides the ceiling as soon as the camera is above it, with hysteresis only below', () => {
+    for (const previous of [true, false]) {
+      expect(ceilingVisible(2.7001, 2.7, previous)).toBe(false);
+      expect(ceilingVisible(2.75, 2.7, previous)).toBe(false);
+      expect(ceilingVisible(3.5, 2.7, previous)).toBe(false);
+      expect(ceilingVisible(1.6, 2.7, previous)).toBe(true);
+      expect(ceilingVisible(2.7 - SHOW_ABOVE - 0.001, 2.7, previous)).toBe(true);
+    }
+    // Just below the ceiling it keeps its state, so crossing back down does not flicker.
+    expect(ceilingVisible(2.68, 2.7, true)).toBe(true);
+    expect(ceilingVisible(2.68, 2.7, false)).toBe(false);
+    expect(ceilingVisible(2.7, 2.7, true)).toBe(true);
   });
 
   it('uses the room ceiling plane for walkthrough and orbit visibility', () => {

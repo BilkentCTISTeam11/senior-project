@@ -27,6 +27,7 @@ import {
   type MeshData,
   type OpeningRect,
   type WallSegment,
+  ceilingVisible,
   nextWallVisibility,
   openingFrameCaster,
   surfaceVisible,
@@ -43,7 +44,7 @@ import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { shellFade } from './shellFade';
-import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
+import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
@@ -404,9 +405,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorBottomGeo = useMemo(() => toGeometry(geometry.floorBottom), [geometry]);
   const floorEdgeGeo = useMemo(() => toGeometry(geometry.floorEdge), [geometry]);
   const ceilingTopGeo = useMemo(() => toGeometry(geometry.ceilingTop), [geometry]);
-  // Task 44: the roof over each wall body, rendered inside that wall's own fade group (see wallGeos
-  // below), and over each corner block, inside that corner's group — a roof piece over a wall that
-  // has faded away would otherwise hang in the air with a hole under its corner.
+  // Task 44: the roof over each wall body. 57-C: with the convex corner pieces it is the slab's
+  // continuous rim, drawn in its own non-fading `shell-rim` group (see the render below).
   const roofBandGeos = useMemo(
     () =>
       geometry.roofBands.map((b) => ({
@@ -540,15 +540,15 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // two-wall rule, so a post vanishes when either adjoining strip fades.
   const cornerRenderGeos = useMemo(() => {
     return [
-      ...cornerGeos.map((c) => ({ ...c, baseboard: null })),
+      ...cornerGeos.map(({ roof: _roof, roofPrevSide: _prevSide, roofNextSide: _nextSide, ...c }) => ({
+        ...c,
+        baseboard: null,
+      })),
       ...baseboardGeos.corners
         .map((c) => ({
           ...c,
           prev: null,
           next: null,
-          roof: null,
-          roofPrevSide: null,
-          roofNextSide: null,
           floor: null,
           floorPrevSide: null,
           floorNextSide: null,
@@ -622,11 +622,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
-  // Dollhouse is an open cutaway; walkthrough remains inside, below the slab.
-  const roofSectionBase = cameraMode === 'WALKTHROUGH' || cameraMode === 'DOLLHOUSE' ? 0 : 1;
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const wallBodyColor = (index: number): string => wallBodyColorOf(scene, products, index);
+  // 57-C: the slab rim's cut (top, room-facing face) in the colour the ceiling plane resolves to.
+  const ceilingColor = ceilingColorOf(scene, products);
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const readOnly = useEditorStore((s) => s.readOnly);
   const select = useEditorStore((s) => s.select);
@@ -842,16 +842,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       if (mesh) mesh.visible = floorVisibility.current;
     });
 
-    ceilingVisibility.current = surfaceVisible(
-      cam.y,
-      room.ceilingHeight,
-      'below',
-      ceilingVisibility.current,
-    );
-    const ceilingTarget = ceilingVisibility.current ? 1 : 0;
-    const ceilingCurrent = ceilingAlpha.current;
-    const ceilingNext = MathUtils.damp(ceilingCurrent, ceilingTarget, FADE_SPEED, delta);
-    ceilingAlpha.current = Math.abs(ceilingNext - ceilingTarget) < 0.005 ? ceilingTarget : ceilingNext;
+    // Task 57-C: the ceiling (plane, dropped areas, frame) goes the moment the camera rises above it,
+    // with no hysteresis or fade-out on that side: a plane at h seen from just above reads as a
+    // ledge 10 cm under the slab rim's top. It fades back in once the camera is back below it.
+    ceilingVisibility.current = ceilingVisible(cam.y, room.ceilingHeight, ceilingVisibility.current);
+    if (!ceilingVisibility.current) {
+      ceilingAlpha.current = 0;
+    } else {
+      const ceilingNext = MathUtils.damp(ceilingAlpha.current, 1, FADE_SPEED, delta);
+      ceilingAlpha.current = Math.abs(ceilingNext - 1) < 0.005 ? 1 : ceilingNext;
+    }
     if (ceilingMesh.current) {
       const ceilingMaterial = ceilingMesh.current.material as Material & { opacity: number };
       ceilingMesh.current.visible = ceilingAlpha.current > 0.02;
@@ -986,6 +986,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               droppedCeilingTopMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-dropped-top"
             geometry={geo}
             receiveShadow
             raycast={() => null}
@@ -1001,6 +1002,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               droppedCeilingRiserMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-dropped-riser"
             geometry={geo}
             receiveShadow
             raycast={() => null}
@@ -1018,6 +1020,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               ceilingFrameTopMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-frame-top"
             geometry={geo}
             receiveShadow
             raycast={() => null}
@@ -1033,6 +1036,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               ceilingFrameRiserMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-frame-riser"
             geometry={geo}
             receiveShadow
             raycast={() => null}
@@ -1044,6 +1048,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ))}
       <mesh
         ref={ceilingMesh}
+        name="shell-ceiling"
         geometry={floorGeo}
         position={[0, room.ceilingHeight, 0]}
         receiveShadow
@@ -1062,8 +1067,41 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
         )}
       </mesh>
-      {/* Roof tops stay camera-invisible; their shadow stand-ins below remain active. */}
-      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, roofPrevSide, roofNextSide, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
+      {/*
+        Task 57-C: the ceiling slab's rim, 10 cm thick (h..h+0.1) all round the room over every wall
+        body and convex corner, like the floor slab's edge. Outside every fade group: it stays in
+        every camera mode, dollhouse included (this revises 52-C), and over a faded wall. Opaque, so
+        in dollhouse it sorts before the 0.85-opacity walls and is never half-transparent. The top
+        and the face toward the room are the slab's cut, in the ceiling colour; the outer edges
+        continue each wall's outer face up, in its colour (54-A). The part over the room itself is
+        not drawn (only its shadow stand-in below), so the interior stays visible from above.
+      */}
+      <group name="shell-rim">
+        {roofBandGeos.map((c) => (
+          <group key={`roof-band-${c.wallIndex}`}>
+            <mesh name="shell-roof-band" geometry={c.geo} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={ceilingColor} roughness={0.9} />
+            </mesh>
+            <mesh name="shell-roof-band" geometry={c.side} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={wallBodyColor(c.wallIndex)} roughness={0.9} />
+            </mesh>
+          </group>
+        ))}
+        {cornerGeos.map(({ vertexIndex, prevWall, nextWall, roof, roofPrevSide, roofNextSide }) => (
+          <group key={`roof-corner-${vertexIndex}`}>
+            <mesh name="shell-roof-corner" geometry={roof} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={ceilingColor} roughness={0.9} />
+            </mesh>
+            <mesh name="shell-roof-corner" geometry={roofPrevSide} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={wallBodyColor(prevWall)} roughness={0.9} />
+            </mesh>
+            <mesh name="shell-roof-corner" geometry={roofNextSide} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={wallBodyColor(nextWall)} roughness={0.9} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
@@ -1088,33 +1126,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               />
             </mesh>
           ))}
-          {/* Task 44: the roof over this corner block, and (task 45) the floor slab under it. */}
-          {roof && cameraMode !== 'DOLLHOUSE' && (
-            <mesh name="shell-roof-corner" geometry={roof} receiveShadow raycast={() => null}>
-              <meshStandardMaterial
-                color={materialByKey(ceilingKey).color}
-                roughness={0.9}
-                transparent
-                userData={{ base: roofSectionBase }}
-              />
-            </mesh>
-          )}
-          {cameraMode !== 'DOLLHOUSE' &&
-            (
-              [
-                [roofPrevSide, prevWall],
-                [roofNextSide, nextWall],
-              ] as const
-            ).map(([geo, wallIndex]) => geo && (
-              <mesh key={`roof-side-${wallIndex}`} name="shell-roof-corner" geometry={geo} receiveShadow raycast={() => null}>
-                <meshStandardMaterial
-                  color={wallBodyColor(wallIndex)}
-                  roughness={0.9}
-                  transparent
-                  userData={{ base: roofSectionBase }}
-                />
-              </mesh>
-            ))}
+          {/* Task 45: the floor slab under this corner block (57-C: its roof is in `shell-rim`). */}
           {floor && (
             <mesh geometry={floor} receiveShadow raycast={() => null}>
               <meshStandardMaterial
@@ -1206,35 +1218,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 />
               </mesh>
             ))}
-            {/* Task 44: the roof over this wall body (top, outer edge, end faces), fading with this
-                wall via the same `applyAlpha` traversal as the wall body above, so the roof never
-                outlives the wall it sits on. Task 45: shown wherever the camera can be above the
-                ceiling (`roofSectionBase`), so the slab's cut tops the walls like their own caps.
-                The floor slab under the wall comes right after it. */}
-            {roofBandGeos
-              .filter(() => cameraMode !== 'DOLLHOUSE')
-              .filter((c) => c.wallIndex === index)
-              .map((c) => (
-                <group key={`roof-band-${index}`}>
-                  <mesh name="shell-roof-band" geometry={c.geo} receiveShadow raycast={() => null}>
-                    <meshStandardMaterial
-                      color={materialByKey(ceilingKey).color}
-                      roughness={0.9}
-                      transparent
-                      userData={{ base: roofSectionBase }}
-                    />
-                  </mesh>
-                  {/* 54-A: the slab's outer edge is this wall's outer face carried up. */}
-                  <mesh name="shell-roof-band" geometry={c.side} receiveShadow raycast={() => null}>
-                    <meshStandardMaterial
-                      color={bodyColor}
-                      roughness={0.9}
-                      transparent
-                      userData={{ base: roofSectionBase }}
-                    />
-                  </mesh>
-                </group>
-              ))}
             {floorBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (

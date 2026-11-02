@@ -110,9 +110,8 @@ export interface CornerMesh {
   /** Half that continues the next wall. */
   next: MeshData;
   /**
-   * The roof slab's top over this block (task 44), so the roof's corner goes with the block
-   * instead of hanging in the air once a neighbouring wall has faded. Its outer edges are
-   * `roofPrevSide`/`roofNextSide` (54-A).
+   * The roof slab's top over this block (task 44), the corner of the slab rim (57-C: it no longer
+   * fades with the block). Its outer edges are `roofPrevSide`/`roofNextSide` (54-A).
    */
   roof: MeshData;
   /** 54-A: the roof slab's two outer edges over this block, in each wall's colour (as below). */
@@ -146,21 +145,25 @@ export interface RoomGeometry {
   /**
    * Task 45: the floor slab under each wall body (top, bottom, outer edge, both end faces), so the
    * slab reaches the wall's outer face like the roof does instead of stopping 10 cm short under it.
-   * `CornerMesh.floor` fills each convex corner. Fades with its wall, like `roofBands`.
+   * `CornerMesh.floor` fills each convex corner. Fades with its wall (unlike `roofBands` since
+   * 57-C, which form the non-fading ceiling rim).
    */
   floorBands: FloorBand[];
   ceiling: MeshData;
   /**
-   * The roof slab (task 14) is `CEILING_EDGE_THICKNESS` thick and reaches the wall body's outer line,
-   * so no ledge shows where it meets a wall. Task 44 split it so each piece fades with what it sits
-   * on — a single slab stayed while a wall and its corner block faded, leaving its edge in the air
-   * and a hole under the corner:
+   * The ceiling slab (task 14) is `CEILING_EDGE_THICKNESS` thick and reaches the wall body's outer
+   * line. Task 57-C: what is drawn of it is a continuous rim, `h`..`h + CEILING_EDGE_THICKNESS`, over
+   * the wall bodies and convex corners all round the room (`roofBands` + `CornerMesh.roof*`). The
+   * rim never fades with its wall and shows in every camera mode, so it reads like the floor slab's
+   * edge; the part over the room itself stays cut away so the interior is visible.
    * - `ceilingTop`: the part over the room itself (`floorPolygon`), plus a thin face along each
-   *   inner wall line that closes its edge once the wall beside it has faded. Never fades per wall.
-   * - `roofBands`: per wall, the part over the wall body — top, outer edge, both end faces and
-   *   (task 45) the face toward the room, which shows the slab's cut once the room part is hidden.
-   * - `CornerMesh.roof`: per convex corner, the part over the corner block.
-   * Together the tops cover the outer polygon exactly. Visible only in dollhouse view.
+   *   inner wall line. Not drawn: only a sun-shadow stand-in (the sealed room's roof).
+   * - `roofBands`: per wall, the rim over the wall body — top, the face toward the room (the
+   *   slab's cut, ceiling colour), and in `side` the outer edge and both end faces (wall colour).
+   * - `CornerMesh.roof`: per convex corner, the rim's top over the corner block, with its two outer
+   *   edges `roofPrevSide`/`roofNextSide`. Reflex corners need no piece: the bands meet there.
+   * Together the tops cover the outer polygon exactly; the rim tops alone cover the outer polygon
+   * minus the room.
    */
   ceilingTop: MeshData;
   roofBands: RoofSlabBand[];
@@ -491,8 +494,8 @@ export function extrudeRoom(
       reveals,
     };
   });
-  // Task 44: the roof over each wall body, fading with that wall. Its end faces close the slab where
-  // a neighbouring wall (and the corner block between them) has faded away.
+  // Task 44: the roof over each wall body. 57-C: together with the corner pieces it is the slab's
+  // continuous rim, which no longer fades with its wall; the end faces are then inside the rim.
   const roofBands: RoofSlabBand[] = wallList.map((w) => {
     const out = outwardOf(w);
     const outerStart = outerEndAt(w.index, w.start, out);

@@ -173,32 +173,161 @@ for (const anchor of ['FLOOR', 'CEILING']) {
   });
 }
 
-test('dollhouse removes roof meshes while all shell shadow casters stay double-sided', async ({
+test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls included, in orbit and dollhouse', async ({
   page,
 }) => {
+  test.setTimeout(120_000);
+  // A bay on the east wall: two reflex corners and an extra pair of convex ones. A dropped-ceiling
+  // area and a whole-room ceiling frame too, so every ceiling surface is checked, not only the plane.
+  const bay = [[0, 0], [8, 0], [8, 2], [9, 2], [9, 4], [8, 4], [8, 6], [0, 6]];
+  await page.evaluate(async (bay) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { useEditorStore } = await import(
+      /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+    );
+    useEditorStore.setState({
+      room: {
+        ...useEditorStore.getState().room,
+        floorPolygon: bay,
+        ceilingAreas: [{ id: 'drop-57c', x: 3, z: 2.5, width: 1.5, depth: 1, elevation: 0.2 }],
+        ceilingFrame: { width: 0.3, elevation: 0.25 },
+      },
+    });
+  }, bay);
+  const look = (mode: string, pos: number[], target: number[]) =>
+    page.evaluate(
+      async ({ mode, pos, target }) => {
+        const resources = performance.getEntriesByType('resource').map((e) => e.name);
+        const { _roots } = await import(
+          /* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!
+        );
+        const { useEditorStore } = await import(
+          /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+        );
+        if (useEditorStore.getState().cameraMode !== mode) useEditorStore.getState().setCameraMode(mode);
+        const root = _roots.get(document.querySelector('canvas')).store.getState();
+        const controls = root.controls;
+        if (controls) {
+          controls.enabled = false;
+          controls.minPolarAngle = 0;
+          controls.maxPolarAngle = Math.PI;
+          controls.target.set(target[0], target[1], target[2]);
+        }
+        root.camera.position.set(pos[0], pos[1], pos[2]);
+        controls?.update();
+        root.camera.lookAt(target[0], target[1], target[2]);
+        root.camera.updateMatrixWorld();
+      },
+      { mode, pos, target },
+    );
   const inspect = () =>
     page.evaluate(async () => {
       const resources = performance.getEntriesByType('resource').map((e) => e.name);
       const { _roots } = await import(
         /* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!
       );
+      const { useEditorStore } = await import(
+        /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+      );
+      const { shellFade } = await import(
+        /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/three/shellFade.ts'))!
+      );
       const root = _roots.get(document.querySelector('canvas')).store.getState();
-      const roofs: string[] = [],
-        casters: number[] = [];
+      const h = useEditorStore.getState().room.ceilingHeight;
+      const shown = (o: Object3D) => {
+        for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+        return true;
+      };
+      let roofs = 0,
+        hiddenRoofs = 0;
+      // 57-C: the ceiling plane, the dropped-ceiling area and the ceiling frame, by mesh name.
+      const ceiling = { plane: [0, 0], dropped: [0, 0], frame: [0, 0] };
+      const casters: number[] = [];
       root.scene.traverse((node: Mesh) => {
-        if (node.name.startsWith('shell-roof')) roofs.push(node.name);
-        if (node.name === 'shell-shadow-caster')
-          casters.push((node.material as Material).shadowSide!);
+        if (!node.isMesh) return;
+        const material = node.material as Material;
+        if (node.name.startsWith('shell-roof')) {
+          roofs++;
+          if (!shown(node) || material.transparent || material.opacity < 1) hiddenRoofs++;
+        } else if (node.name === 'shell-shadow-caster') {
+          casters.push(material.shadowSide!);
+        } else if (node.name.startsWith('shell-ceiling')) {
+          const kind = node.name.startsWith('shell-ceiling-dropped-')
+            ? ceiling.dropped
+            : node.name.startsWith('shell-ceiling-frame-')
+              ? ceiling.frame
+              : ceiling.plane;
+          kind[0]++;
+          if (shown(node) && material.opacity > 0.02) kind[1]++;
+        }
       });
-      return { roofs: roofs.length, casters };
+      return {
+        mode: useEditorStore.getState().cameraMode as string,
+        camAboveH: root.camera.position.y > h,
+        roofs,
+        hiddenRoofs,
+        ceiling,
+        ceilingShown: ceiling.plane[1] + ceiling.dropped[1] + ceiling.frame[1],
+        fadedWalls: (shellFade.walls as number[]).filter((a) => a < 0.02).length,
+        casters,
+      };
     });
-  const before = await inspect();
-  expect(before.roofs).toBeGreaterThan(0);
-  expect(before.casters.length).toBeGreaterThan(10);
-  expect(before.casters.every((side) => side === 2)).toBe(true);
-  await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: 'Bebek evi', exact: true }).click();
-  await expect.poll(inspect).toEqual({ roofs: 0, casters: before.casters });
+  // 8 walls → 8 bands × (top + edge); 6 convex corners → 6 × (top + two edges).
+  const rimMeshes = 8 * 2 + 6 * 3;
+  const views: [number[], number[]][] = [
+    [[12, 2.78, 7.5], [8.5, 2.7, 3]], // just above h, from beyond the bay (its walls fade)
+    [[13, 6, 9], [8.5, 1.2, 3]], // high, over the bay
+    [[-4, 4, 3], [4, 1, 3]], // from the west: the west wall fades
+  ];
+  for (const mode of ['ORBIT', 'DOLLHOUSE']) {
+    for (const [pos, target] of views) {
+      await look(mode, pos, target);
+      await page.waitForTimeout(mode === 'DOLLHOUSE' && pos === views[0]![0] ? 2500 : 900);
+      await look(mode, pos, target);
+      await expect
+        .poll(inspect, { timeout: 10_000 })
+        .toMatchObject({ mode, camAboveH: true, roofs: rimMeshes, hiddenRoofs: 0, ceilingShown: 0 });
+      expect((await inspect()).fadedWalls).toBeGreaterThan(0);
+    }
+  }
+  const { casters, ceiling } = await inspect();
+  // One plane; the dropped area and the frame each add a top and a riser (at least).
+  expect(ceiling.plane[0]).toBe(1);
+  expect(ceiling.dropped[0]).toBeGreaterThanOrEqual(2);
+  expect(ceiling.frame[0]).toBeGreaterThanOrEqual(2);
+  expect(casters.length).toBeGreaterThan(10);
+  expect(casters.every((side) => side === 2)).toBe(true);
+
+  // The step: the ceiling plane at h is shown from just below h and gone at h + 0.05, right away
+  // (no hysteresis on the way up, no fade-out).
+  // Back to orbit: let its camera transition settle, then place the camera just below h.
+  await look('ORBIT', [12, 2.6, 7.5], [8.5, 2.6, 3]);
+  await page.waitForTimeout(2500);
+  await look('ORBIT', [12, 2.6, 7.5], [8.5, 2.6, 3]);
+  const allShown = async () => {
+    const { ceiling } = await inspect();
+    return [ceiling.plane, ceiling.dropped, ceiling.frame].every(([n, on]) => n > 0 && on === n);
+  };
+  await expect.poll(allShown, { timeout: 10_000 }).toBe(true);
+  await page.waitForTimeout(1500);
+  await look('ORBIT', [12, 2.75, 7.5], [8.5, 2.7, 3]);
+  await page.waitForTimeout(100);
+  expect(await inspect()).toMatchObject({ camAboveH: true, ceilingShown: 0, hiddenRoofs: 0 });
+
+  // From inside (walkthrough) every ceiling surface is back: plane, dropped area and frame.
+  await page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { useEditorStore } = await import(
+      /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+    );
+    useEditorStore.getState().enterWalkthrough();
+  });
+  await expect
+    .poll(async () => {
+      const { mode, camAboveH } = await inspect();
+      return { mode, camAboveH, all: await allShown() };
+    }, { timeout: 10_000 })
+    .toEqual({ mode: 'WALKTHROUGH', camAboveH: false, all: true });
 });
 
 function floorLightProbe(page: Page) {
@@ -474,9 +603,20 @@ test('task 57: a sealed room stays dark by day and night, from inside and in orb
   // Points away from the walls.
   const floor = floorGrid(1, 7, 1, 4, 1);
   const readings: Record<string, number> = {};
+  // 57-C: the slab rim over the near (faded) walls crosses the floor on screen in the default orbit
+  // view; hide that camera-only mesh while sampling (its shadow stand-ins stay), so only floor is read.
+  // This is the accepted 57-C look, not a workaround: the owner chose a continuous opaque rim, which
+  // stays over the faded near walls and so covers some of these floor sample points on screen. The
+  // rim meshes only receiveShadow (never cast), so hiding them cannot change the light on the floor.
+  const showRim = (visible: boolean) =>
+    page.evaluate((visible) => {
+      const rim = (window as unknown as Window57).__root57().scene.getObjectByName('shell-rim');
+      if (rim) rim.visible = visible;
+    }, visible);
   for (const view of ['orbit', 'walk'] as const) {
     if (view === 'orbit') await probe.orbitDefault();
     else await probe.walk();
+    await showRim(view !== 'orbit');
     for (const m of ['SUN', 'MOON'] as const) {
       await probe.mode(m);
       readings[`${view}/${m}`] = await probe.settled(floor);

@@ -404,3 +404,75 @@ Frame cost, walkthrough in the 8×6 evidence room, 60 synchronous renders + 1×1
 - Asset issue, handed to the catalog window: seed window/door GLBs carry a solid Frame/Housing box
   over the whole opening that hides the glass visually (the sun stand-ins above work around it for
   light, not for the look).
+
+## Implementation notes C (2026-11-02, as built; these override the sections above)
+
+### Rim
+
+- `RoomShell` draws the rim in its own `<group name="shell-rim">`, outside every wall and corner
+  fade group: per wall the band (`shell-roof-band`: top + face toward the room in the ceiling
+  colour; outer edge + both end faces in the wall body colour) and per convex corner the square
+  (`shell-roof-corner`: top in the ceiling colour, two outer edges in each wall's colour).
+- Materials are opaque (`transparent` off, opacity 1), in every camera mode (orbit, dollhouse, top,
+  walkthrough). `roofSectionBase` and the `cameraMode !== 'DOLLHOUSE'` filters are gone; the corner
+  groups keep only the wall-body wedges, the floor slab and the baseboard posts.
+- Dollhouse sorting: the opaque rim renders in the opaque pass and writes depth, so the 0.85-opacity
+  walls (transparent pass) depth-test against it; the rim never blends with a wall. Checked in
+  `after-C/h3-*-dollhouse-default.png`.
+- Geometry is unchanged (`extrudeRoom` already produced a gap-free ring); only the stale doc comments
+  in `extrude.ts` were rewritten. Shadow stand-ins are unchanged.
+
+### The step: actual cause
+
+The inner face was already ceiling-coloured. The step came from two things:
+1. The bands faded with their walls, so in a side view part of the perimeter had a 10 cm band and
+   part had none (and one band floated over the bay in `before/h3-bay-orbit-high.png`).
+2. `surfaceVisible(cam.y, h, 'below', previous)` kept the ceiling plane at `h` shown up to
+   `h + 0.05` (hysteresis), and its damped fade-out kept it a few frames longer. From just above `h`
+   that plane read as a floor 10 cm under the rim top.
+
+Fix: the rim never fades (1), and the new `ceilingVisible(cameraY, h, previous)`
+(`scene-engine/visibility.ts`) hides the ceiling as soon as `cameraY > h`; hysteresis only remains on
+the way back in (shown again below `h − 0.05`). On hide `RoomShell` sets the ceiling alpha to 0 at
+once (no damped fade-out); fade-in stays damped. The ceiling plane, dropped areas and `ceilingFrame`
+share that alpha; ceiling-fixed items (54-E) follow it through `shellFade.ceiling` and go to their
+ghost (0.3) at once. `shellFade.ts` is unchanged.
+
+### Tests and evidence
+
+- `extrude.test.ts`: bay, L (8×6) and small L: the rim tops' area equals outer polygon − room
+  (|Δ| < 1e-4 m²), every top triangle lies outside the room and inside the outer polygon, and every
+  band/corner piece spans exactly `[h, h + 0.1]`.
+- `visibility.test.ts`: `ceilingVisible` (hidden above `h` whatever the previous state, hysteresis
+  only below).
+- e2e `editor-visible-bugs` "57-C": bay room, orbit and dollhouse, three views above `h` (just above
+  from beyond the bay, high over the bay, from the west): all 34 `shell-roof-*` meshes shown and
+  opaque, at least one wall faded, ceiling plane hidden; then camera at `h − 0.1` (ceiling shown) →
+  `h + 0.05`, 100 ms later the ceiling plane is hidden. Replaces the old "dollhouse removes roof
+  meshes" test (the shadow-caster double-sided check is kept). Review fix: the ceiling meshes are
+  named (`shell-ceiling`, `shell-ceiling-dropped-top/riser`, `shell-ceiling-frame-top/riser`) and the
+  test asserts on those names; the bay room also gets a `ceilingAreas` entry and a `ceilingFrame`, so
+  plane, dropped area and frame are all checked hidden above `h` (incl. the `h + 0.05` step) and
+  shown again from inside (walkthrough).
+- e2e "sealed room stays dark": in the default orbit view the rim over the near (faded) walls
+  crosses floor sample points on screen and read as 54 (light rim) instead of floor. The test now
+  hides the camera-only `shell-rim` group while sampling the orbit view (shadow stand-ins stay):
+  orbit 24 / 9, walk 24 / 9 (day / night), as after A+B.
+- Evidence: `docs/tasks/57-evidence/after-C/` (bay and L: orbit-high, orbit-side-below-h,
+  orbit-side-above-h, dollhouse-default, plus JSON inventories).
+
+### Known behaviour and out-of-scope notes (review)
+
+- Rim colour: the rim top and its room-facing face use `ceilingColorOf` (`surfaceProducts.ts`), the
+  colour the ceiling plane resolves to: a vendor ceiling paint's `paintHex`, else the resolved
+  ceiling key's library colour (unit-tested), so the rim matches the plane.
+- The rim stays visible over faded walls: the owner chose a continuous rim. The reviewer's
+  screenshot noted the opaque rim crossing over the faded near walls in orbit; this is accepted.
+- Ceiling-fixed items (54-E) now pop to their 0.3 ghost instantly when the camera rises above `h`
+  (they follow the ceiling alpha, which now drops to 0 at once); fade-in stays damped.
+- In TOP_DOWN the north rim edges read dark (pre-existing lighting of the outer faces, not new
+  with 57-C).
+- `apps/web/e2e/placement-and-view.spec.ts` has 6 stale failures unrelated to 57: `addItem` now
+  returns a `PlacementResult` `{ ok, value }`; the 54-B recess field and the 54-D item-measurement
+  test id are absent; the "Dekorasyon" menu item was removed by the catalog-v2 nav. Out of scope;
+  to be filed separately.

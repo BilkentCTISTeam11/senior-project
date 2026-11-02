@@ -21,6 +21,8 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Opening products design' } });
   expect(design.ok()).toBeTruthy();
   const { id: designId } = (await design.json()) as { id: string };
+  // The module URLs looked up via resource timing can sit past the default 250-entry buffer.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   await page.context().addInitScript((token) => {
     if (!localStorage.getItem('keyif.auth'))
       localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
