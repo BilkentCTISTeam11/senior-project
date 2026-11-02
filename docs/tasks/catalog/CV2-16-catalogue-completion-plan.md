@@ -324,6 +324,7 @@ the receipt-bound `originPolicy` path (CV2-05a4). This covers `plafonyer` and `a
 - **16d4.** Legacy `mera-form` retirement (CV2-04 04f), once the replacements are ACTIVE.
 - **Style chips.** Hidden once products of the type exist (16f).
 - **Acceptance.**
+  - Window and glazed-door GLBs (Blender, NVIDIA, vendor) have a real frame ring with a hollow middle and visible glass: glass meshes/materials named "Glass", transparent (opacity ≈ 0.3) or `KHR_materials_transmission`; a gate check rejects a frame mesh that covers the glass centre (editor-light note 2026-11-02: seed windows had a solid Frame box).
   - Every opening can take a sold product of its type.
   - Curtains and blinds bind to windows and follow resizes.
   - Cost follows 50-A and CV2-04 §4.
