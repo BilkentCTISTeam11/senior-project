@@ -22,6 +22,8 @@ import {
   swingArc,
   structureBaseboards,
   CURTAIN_RAIL_STANDOFF,
+  railHeight,
+  railMount,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
   type MeshData,
@@ -44,6 +46,7 @@ import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { shellFade } from './shellFade';
+import { CeilingKornis } from './CeilingKornis';
 import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -1067,6 +1070,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
         )}
       </mesh>
+      <CeilingKornis room={room} rails={scene.curtainRails} />
       {/*
         Task 57-C: the ceiling slab's rim, 10 cm thick (h..h+0.1) all round the room over every wall
         body and convex corner, like the floor slab's edge. Outside every fade group: it stays in
@@ -1249,20 +1253,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                     />
                   </mesh>
                 ))}
-            {/* 54-C: curtain rails on this wall, a rod with round ends, fading with the wall. */}
+            {/* 54-C / 57-D: wall rails on this wall, a rod with round ends on two wall brackets at
+                its effective height (`railHeight`), fading with the wall. A ceiling korniş is
+                drawn by CeilingKornis and fades with the ceiling. */}
             {wall &&
               (scene.curtainRails ?? [])
-                .filter((r) => r.wallIndex === index)
+                .filter((r) => r.wallIndex === index && railMount(r) === 'WALL')
                 .map((r) => {
                   const along = r.offset + r.length / 2;
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-                  const at = (a: number): [number, number, number] => [
-                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
-                    r.height,
-                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
+                  const rod = railHeight(r, room);
+                  const at = (a: number, out = CURTAIN_RAIL_STANDOFF): [number, number, number] => [
+                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * out,
+                    rod,
+                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * out,
                   ];
+                  const inset = Math.min(0.1, r.length / 4);
                   return (
-                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`}>
+                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`} userData={{ railMount: 'WALL' }}>
                       <mesh position={at(along)} rotation={[0, angle, Math.PI / 2]} castShadow raycast={() => null}>
                         <cylinderGeometry args={[0.012, 0.012, r.length, 12]} />
                         <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
@@ -1270,6 +1278,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                       {[r.offset, r.offset + r.length].map((a) => (
                         <mesh key={a} position={at(a)} raycast={() => null}>
                           <sphereGeometry args={[0.022, 12, 8]} />
+                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
+                        </mesh>
+                      ))}
+                      {[r.offset + inset, r.offset + r.length - inset].map((a) => (
+                        <mesh key={`bracket-${a}`} name="rail-bracket" position={at(a, CURTAIN_RAIL_STANDOFF / 2)} rotation={[0, angle, 0]} raycast={() => null}>
+                          <boxGeometry args={[0.018, 0.03, CURTAIN_RAIL_STANDOFF]} />
                           <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
                         </mesh>
                       ))}

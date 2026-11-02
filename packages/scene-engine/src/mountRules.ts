@@ -12,7 +12,7 @@ import {
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
 import { CEILING_EDGE_THICKNESS } from './extrude';
-import { railAt } from './curtainRails';
+import { normaliseCurtainRails, railAt, railHeight } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { wallsOf } from './polygon';
 
@@ -87,7 +87,7 @@ export function pinnedHeight(
     const along =
       (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
     const rail = railAt(rails, item.wallIndex, along);
-    if (rail) return Math.max(0, rail.height - geometricSize(product).height);
+    if (rail) return Math.max(0, railHeight(rail, room) - geometricSize(product).height);
   }
   return Math.max(
     0,
@@ -99,15 +99,19 @@ export function pinnedHeight(
 
 /**
  * Puts every fixed-height item back at the ceiling — designs saved before task 43 may hold a spot
- * or curtain that was pulled down, and a ceiling-height change must carry them along. Returns the
- * same scene object when nothing moves.
+ * or curtain that was pulled down, and a ceiling-height change must carry them along. 57-D: also
+ * normalises curtain rail heights (`normaliseCurtainRails`) and re-hangs the curtains on them.
+ * Returns the same scene object when nothing moves.
  */
 export function pinFixedItems(
   room: RoomDocument,
-  scene: SceneDocument,
+  original: SceneDocument,
   products: Readonly<Record<string, HeightProduct>>,
 ): SceneDocument {
-  let changed = false;
+  // 57-D: rails first (a ceiling korniş follows the ceiling, a wall rail stays under it), then
+  // the curtains on them follow their rod.
+  const scene = normaliseCurtainRails(room, original);
+  let changed = scene !== original;
   const items = scene.items.map((item) => {
     const product = products[item.productId];
     const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, { ...product, anchor: item.anchor }), scene.curtainRails) : null;

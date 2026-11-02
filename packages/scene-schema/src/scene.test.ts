@@ -190,3 +190,23 @@ describe('catalog material references', () => {
     }
   });
 });
+
+describe('curtain rail mount (57-D)', () => {
+  const rail = { id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+  it('reads a rail saved before 57-D (no mount) unchanged, as a wall rail', () => {
+    const scene = parseSceneDocument({ ...legacy, curtainRails: [rail] });
+    expect(scene.curtainRails).toEqual([rail]);
+    expect('mount' in scene.curtainRails![0]!).toBe(false);
+  });
+
+  it('keeps a ceiling korniş or a wall rail mount', () => {
+    for (const mount of ['CEILING', 'WALL'] as const) {
+      const scene = parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, mount }] });
+      expect(scene.curtainRails![0]!.mount).toBe(mount);
+    }
+  });
+
+  it('rejects an unknown mount', () => {
+    expect(() => parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, mount: 'FLOOR' }] })).toThrow();
+  });
+});

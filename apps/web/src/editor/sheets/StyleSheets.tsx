@@ -12,7 +12,8 @@ import {
   lightBudget,
   NIGHT_PRESET,
   resolveExterior,
-  railAt,
+  railMount,
+  railOverWindow,
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -28,6 +29,7 @@ import { deviceTier } from '../../lib/device';
 import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
 import { resolveLights } from '../three/fixtureLights';
 import { OpeningProductPicker } from './OpeningProductPicker';
+import { RailCmField } from './RailCmField';
 import {
   CEILING_MATERIALS,
   FLOOR_MATERIALS,
@@ -40,6 +42,7 @@ import {
 import {
   BASEBOARD_HEIGHT_MAX,
   BASEBOARD_HEIGHT_MIN,
+  curtainsOnRail,
   selectSelectedItem,
   useEditorStore,
   structureTargetId,
@@ -475,48 +478,122 @@ function DoorSwingControls({
 }
 
 /**
- * 54-C: a window's curtain rail (korniş). Curtains hang only from a rail, so the window card offers
- * one, a bit wider than the window and above its head; its length can be changed or it removed.
+ * 54-C / 57-D: a window's curtain rail. Curtains hang only from one, so the window card offers a
+ * ceiling korniş (fixed under the ceiling) or a wall rail (its height set here); once there is
+ * one, a toggle switches it in place. Removing one that carries curtains asks first, because the
+ * curtains go with it.
  */
 function CurtainRailControls({ window: o }: { window: RoomOpening }) {
   const { t } = useTranslation();
   const rails = useEditorStore((s) => s.scene?.curtainRails);
   const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
   const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
+  const setCurtainRailMount = useEditorStore((s) => s.setCurtainRailMount);
+  const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
-  const rail = railAt(rails, o.wallIndex, o.offset + o.width / 2);
-  const [draft, setDraft] = useState<string | null>(null);
+  const rail = railOverWindow(rails, o);
+  const hanging = useEditorStore((s) =>
+    rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
+  );
+  const [confirming, setConfirming] = useState(false);
   if (!rail)
     return (
-      <Button size="sm" variant="secondary" block className="mt-3" onClick={() => addCurtainRail(o.id)}>
-        {t('editor.curtainRail.add')}
-      </Button>
+      <div className="mt-3 flex flex-wrap gap-2 border-t border-ink-200 pt-3">
+        <Button
+          size="sm"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => addCurtainRail(o.id, 'CEILING')}
+        >
+          {t('editor.curtainRail.addCeiling')}
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => addCurtainRail(o.id, 'WALL')}
+        >
+          {t('editor.curtainRail.addWall')}
+        </Button>
+      </div>
     );
-  const commit = () => {
-    if (draft !== null && Number.isFinite(Number(draft))) setCurtainRailLength(rail.id, Number(draft) / 100);
-    setDraft(null);
-  };
+  const mount = railMount(rail);
+  const kind = mount === 'CEILING' ? 'Ceiling' : 'Wall';
   return (
-    <div className="mt-3 flex items-end gap-2 border-t border-ink-200 pt-3">
-      <Field
-        className="min-w-0 flex-1"
-        label={t('editor.curtainRail.length')}
-        type="number"
-        inputMode="decimal"
-        min="30"
-        value={draft ?? cm(rail.length)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commit();
-          }
-        }}
-      />
-      <Button size="sm" variant="ghost" onClick={() => removeCurtainRail(rail.id)}>
-        {t('editor.curtainRail.remove')}
-      </Button>
+    <div
+      className="mt-3 border-t border-ink-200 pt-3"
+      data-testid="curtain-rail-controls"
+      data-mount={mount}
+    >
+      <p className="text-xs text-ink-500">{t('editor.curtainRail.mount')}</p>
+      <ChipRow className="mt-1">
+        {(['CEILING', 'WALL'] as const).map((m) => (
+          <Chip key={m} active={mount === m} onClick={() => setCurtainRailMount(rail.id, m)}>
+            {t(
+              m === 'CEILING' ? 'editor.curtainRail.mountCeiling' : 'editor.curtainRail.mountWall',
+            )}
+          </Chip>
+        ))}
+      </ChipRow>
+      <div className="mt-2 flex items-end gap-2">
+        <RailCmField
+          key={`length-${rail.id}-${rail.length}`}
+          label={t(`editor.curtainRail.length${kind}`)}
+          metres={rail.length}
+          min="30"
+          testId="curtain-rail-length"
+          onCommit={(m) => setCurtainRailLength(rail.id, m)}
+        />
+        {mount === 'WALL' && (
+          <RailCmField
+            key={`height-${rail.id}-${rail.height}`}
+            label={t('editor.curtainRail.height')}
+            metres={rail.height}
+            min="50"
+            testId="curtain-rail-height"
+            onCommit={(m) => setCurtainRailHeight(rail.id, m)}
+          />
+        )}
+      </div>
+      {confirming && hanging > 0 ? (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label={t(`editor.curtainRail.remove${kind}`)}
+        >
+          <span className="min-w-0 basis-full text-sm text-ink-700 sm:basis-auto">
+            {t('editor.curtainRail.confirmRemove', { count: hanging })}
+          </span>
+          {/* The two actions stay on one line, even at phone width. */}
+          <div
+            className="flex shrink-0 flex-nowrap items-center gap-2"
+            data-testid="curtain-rail-confirm-actions"
+          >
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => {
+                removeCurtainRail(rail.id);
+                setConfirming(false);
+              }}
+            >
+              {t('editor.curtainRail.confirm')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-2"
+          onClick={() => (hanging > 0 ? setConfirming(true) : removeCurtainRail(rail.id))}
+        >
+          {t(`editor.curtainRail.remove${kind}`)}
+        </Button>
+      )}
     </div>
   );
 }

@@ -49,7 +49,7 @@ import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
-import { railAt } from './curtainRails';
+import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
@@ -106,6 +106,10 @@ const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
 /** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
  *  purely decorative curtain elsewhere is a legitimate choice. */
 export const CURTAIN_CATEGORIES = new Set(['perde']);
+const CURTAIN_NOT_ON_RAIL_MESSAGE =
+  'A curtain can only hang from a ceiling korniş or a wall rail. Add one over the window first.';
+const CURTAIN_LEGACY_MESSAGE =
+  'This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.';
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
 /** Metres: a wall item wider than its wall by more than this is `WALL_TOO_SHORT`. */
@@ -494,7 +498,15 @@ export function validateScene(
             itemIds: [p.id],
             message: 'This item goes through the wall.',
           });
-        } else if (d > expected + opt.wallTolerance) {
+        } else if (
+          d > expected + opt.wallTolerance &&
+          // 57-D: a curtain on a korniş or rail hangs centred on its rod, the rail standoff out.
+          !(
+            CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '') &&
+            d <= CURTAIN_RAIL_STANDOFF + opt.wallTolerance &&
+            railAt(scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall))
+          )
+        ) {
           // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
           issues.push({
             code: 'WALL_ITEM_DETACHED',
@@ -534,17 +546,31 @@ export function validateScene(
               message: 'This curtain is not on a wall with a window.',
             });
           }
-          // 54-C: a curtain hangs only from a curtain rail (korniş) on its wall.
+          // 54-C / 57-D: a curtain hangs only from a ceiling korniş or a wall rail on its wall.
           if (!railAt(scene.curtainRails, p.item.wallIndex, along)) {
             issues.push({
               code: 'CURTAIN_NOT_ON_RAIL',
               severity: 'BLOCK',
               itemIds: [p.id],
-              message: 'A curtain can only hang from a curtain rail. Add one over the window first.',
+              message: CURTAIN_NOT_ON_RAIL_MESSAGE,
             });
           }
         }
       }
+    }
+
+    // 57-D: a curtain attaches to nothing but a korniş or a rail, so one standing on the floor, a
+    // surface or the ceiling is blocked the same way. 57-D review: a curtain saved like this before 57-D (same id, product and anchor in the stored design) keeps
+    // the design saveable: a WARNING asking to move it onto a korniş or rail or delete it (as C1's
+    // ANCHOR_NO_LONGER_ALLOWED); a new or changed one is blocked.
+    if (p.anchor !== 'WALL' && CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
+      issues.push({
+        code: 'CURTAIN_NOT_ON_RAIL',
+        severity: unchanged ? 'WARNING' : 'BLOCK',
+        itemIds: [p.id],
+        message: unchanged ? CURTAIN_LEGACY_MESSAGE : CURTAIN_NOT_ON_RAIL_MESSAGE,
+        ...(unchanged ? { details: { reason: 'legacy-anchor' } } : {}),
+      });
     }
 
     // Opening frame collision (BLOCK) — any anchor type: a door/window frame protrudes

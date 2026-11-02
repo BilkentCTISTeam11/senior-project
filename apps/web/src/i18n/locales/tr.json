@@ -3097,7 +3097,8 @@
       "WALL_ITEM_DETACHED": "Bu duvar eşyası duvardan {{gap}} m uzakta duruyor; duvara yeniden monte edin.",
       "WALL_TOO_SHORT": "Bu eşya ({{width}} m) bulunduğu duvardan ({{length}} m) geniş. Eşya silinmedi; duvarı uzatın veya eşyayı başka bir duvara taşıyın.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
-      "CURTAIN_NOT_ON_RAIL": "Perde yalnızca kornişe takılabilir. Önce pencerenin kartından korniş ekleyin."
+      "CURTAIN_NOT_ON_RAIL": "Perde yalnızca korniş (tavan) ya da raile (duvar) takılabilir. Önce pencerenin kartından birini ekleyin.",
+      "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
@@ -3170,10 +3171,22 @@
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
     "spotRecess": "Tavana gömme (cm)",
     "curtainRail": {
-      "add": "Korniş ekle",
-      "remove": "Kornişi kaldır",
-      "length": "Korniş uzunluğu (cm)",
-      "has": "Bu pencerenin kornişi var."
+      "addCeiling": "Korniş ekle (tavan)",
+      "addWall": "Rail ekle (duvar)",
+      "mount": "Perde askısı",
+      "mountCeiling": "Korniş (tavan)",
+      "mountWall": "Rail (duvar)",
+      "lengthCeiling": "Korniş uzunluğu (cm)",
+      "lengthWall": "Rail uzunluğu (cm)",
+      "height": "Rail yüksekliği (cm)",
+      "removeCeiling": "Kornişi kaldır",
+      "removeWall": "Raili kaldır",
+      "confirmRemove_one": "Üzerindeki perde de kaldırılacak.",
+      "confirmRemove_other": "Üzerindeki {{count}} perde de kaldırılacak.",
+      "confirm": "Kaldır",
+      "has": "Bu pencerenin kornişi ya da raili var.",
+      "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
+      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz."
     },
     "doorSwing": {
       "title": "Açılış yönü",

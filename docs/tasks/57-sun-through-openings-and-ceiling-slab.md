@@ -1,6 +1,6 @@
 # 57: Daylight only through openings, ceiling slab rim, korniş and rail
 
-Status: spec reviewed (architect 2026-11-02); implementing
+Status: implemented (A+B 434e5a50, C 4e2043cc, D this commit); local only, not pushed
 Branch: `fix/editor-sun-ceiling`, from `origin/main` dee0643a
 Environment:
 - API 3610, web 5683, DB `keyif_editor_light`, Redis DB 14, bucket `keyif-editor-light`.
@@ -476,3 +476,133 @@ ghost (0.3) at once. `shellFade.ts` is unchanged.
   returns a `PlacementResult` `{ ok, value }`; the 54-B recess field and the 54-D item-measurement
   test id are absent; the "Dekorasyon" menu item was removed by the catalog-v2 nav. Out of scope;
   to be filed separately.
+
+## Implementation notes D (2026-11-02, as built; these override the sections above)
+
+### Model and engine
+
+- Schema: `CurtainRailSchema.mount?: 'CEILING' | 'WALL'` (`CurtainRailMountSchema`), additive;
+  absent = WALL, so every 54-C design reads as a wall rail. No API DTO change (shared schema +
+  `validateScene`).
+- `curtainRails.ts`: `ROD_DROP = 0.04`, `RAIL_CEILING_CLEARANCE = 0.05` (was the private
+  `CEILING_CLEARANCE`), `RAIL_MIN_HEIGHT = 0.5`; `railMount`, `railLocalCeiling(rail, room)`,
+  `railHeight(rail, room)`, `railOverWindow(rails, opening)`, `normaliseCurtainRails(room, scene)`.
+  `railForWindow(opening, wall, room, id, mount = 'WALL')` now takes the room (the local ceiling
+  rule needs it). `curtainOnRail(..., rod = rail.height)` takes the effective rod height.
+- Local ceiling: sampled on the rod line (the rail standoff in front of the wall) at the ends, the
+  midpoint and 0.1 mm either side of every crossed `ceilingAreas` edge and ceiling-frame open-polygon
+  edge. The elevation is piecewise constant between those edges, so this is the exact minimum.
+- `railHeight`: CEILING = local ceiling − ROD_DROP; WALL = `min(localCeiling − 0.05, max(head, h))`
+  where head is the highest overlapping WINDOW's `sill + height`, else 0.5 m.
+- `pinFixedItems` first runs `normaliseCurtainRails` (writes `railHeight` back to `height`), then
+  re-pins curtains on the rod via `pinnedHeight`, which now uses `railHeight`. So load, attach
+  (`setRoom`: ceiling height, ceiling areas, ceiling frame, openings) and undo/redo history all
+  carry korniş and curtains. Curtain y = `max(0, rod − product height)`; products never scale.
+- Found while taking the evidence (a 54-C bug): a curtain hung on its rod line (the 22 cm standoff)
+  raised `WALL_ITEM_DETACHED` ("0.16 m from its wall"), and `repairDetachedWallItems` (load) /
+  `reprojectWallItems` (room edit) pulled it flush, through the window. Now validation accepts a
+  curtain on a rail up to `CURTAIN_RAIL_STANDOFF + tolerance` from its wall, and the editor's load
+  and `setRoom` paths run `hangCurtains` after `pinFixedItems`, putting curtains back on the rod.
+- Validation: the CURTAIN_NOT_ON_RAIL BLOCK also fires for a curtain-category item with any anchor
+  other than WALL (floor, ceiling, surface). Message names both ("ceiling korniş or a wall rail").
+
+### Editor
+
+- Store: `addCurtainRail(openingId, mount)` returns false and changes nothing when the window
+  already has a rail (`railOverWindow`); `setCurtainRailMount` (in place, same id; a korniş turned
+  rail keeps its height clamped under the ceiling); `setCurtainRailHeight` (WALL only, clamped by
+  `railHeight`, mm-rounded); `removeCurtainRail` removes the curtains on it (`curtainsOnRail`) in
+  the same commit and clears the selection if it was one of them; undo restores both.
+- `hangCurtains` uses `railAt` (the exact span validation uses) instead of ±0.3 m; with the scene
+  before the edit, a curtain that was on a rail follows it by id (a shortened rail keeps its curtain).
+- Curtains attach only to a rail everywhere: `addItem` (hangs on the rail nearest the drop point,
+  else the first rail with no curtain, else refuses with `editor.curtainRail.needRail`; a non-WALL
+  curtain product: `editor.curtainRail.only`), `addBundle` (curtain members likewise, all or
+  nothing), `replaceItem` (into a curtain only where a rail is), `setItemAnchor` (a curtain never
+  leaves the wall), drag (`moveItem` snaps to the nearest rail on the wall; a curtain on a rail
+  is not moved to a wall with none). There is no duplicate/paste in the editor.
+- Window card (`StyleSheets.tsx` `CurtainRailControls`): "Korniş ekle (tavan)" / "Rail ekle
+  (duvar)"; with one: a mount chip toggle, length (both), "Rail yüksekliği (cm)" (WALL only), and
+  "Kornişi kaldır" / "Raili kaldır". With curtains on it the remove asks inline in the card (the
+  ReviewsSection pattern: text + Kaldır / Vazgeç), no browser dialog.
+- Rendering: wall rails stay in the wall fade group (rod, finials, and now two wall brackets) at
+  `railHeight`. `three/CeilingKornis.tsx` draws a ceiling korniş as a 26 mm track under 8 mm ceiling
+  brackets (~1 m apart, both ends) with its top at the local ceiling, fading like a 54-E ceiling
+  item (`itemFadeAlpha({anchor:'CEILING'})`, ghost 0.3). Both groups keep the name
+  `curtain-rail-<id>`.
+- i18n tr/en: `editor.curtainRail.*` (addCeiling, addWall, mount, mountCeiling, mountWall,
+  lengthCeiling, lengthWall, height, removeCeiling, removeWall, confirmRemove_one/_other, confirm,
+  needRail, only), `CURTAIN_NOT_ON_RAIL` text names both.
+
+### Known limitations
+
+- A korniş over a span whose ceiling steps (part under a dropped area) is drawn straight at the
+  lowest ceiling: under the higher part there is a gap above the track. Splitting is out of scope.
+- Rails only on the room's outer walls (as 54-C); a window in an interior wall gets no card.
+- The API keeps the previously loaded package build until `nest --watch` restarts; after
+  rebuilding scene-schema/scene-engine the API source had to be touched once to reload (before that
+  it silently stripped `mount`).
+
+### Tests and evidence
+
+- Unit: scene-schema `scene.test.ts` (back-compat, mount values); scene-engine
+  `curtainRails.test.ts` (korniş height, wall clamp incl. ceiling wins, local ceiling under
+  `ceilingAreas` incl. a narrow area between samples and `ceilingFrame`, `railOverWindow`,
+  normalise + pin + ceiling change, non-WALL curtain BLOCK); web `editor.store.test.ts` (add/one per
+  window, refuse without a rail, floor curtain/anchor switch refused, mount toggle + undo, height
+  clamp + undo, korniş ignores height, remove with curtains + undo, dropped ceiling area re-hang).
+- e2e `curtain.spec.ts`: API floor-curtain BLOCK, no curtain without a rail, korniş hangs from the
+  ceiling (track top measured in the scene) + save/reload, rail height moves the curtain + clamps
+  + mount toggle + save/reload, remove with confirmation + undo. `placement-and-view.spec.ts` label
+  updated ("Rail ekle (duvar)").
+- Evidence: `evidence-57.spec.ts` H6 → `docs/tasks/57-evidence/after-D/`.
+
+## Review of D (2026-11-02; two reviews, no blockers; orchestrator decisions, as built)
+
+1. **Replace into a curtain** (`replaceItem`, so also `swapFamilyMember`'s replace path): the new
+   curtain hangs on the rail's rod via `curtainOnRail(..., railHeight(rail, room), width)` (rail
+   standoff, top at the rod), not at `wallMountPoint`. A family swap that remounts into a curtain
+   (`remountForSwap`) hangs it on the nearest rail too, or is refused (`needRail` / `only`).
+2. **Legacy non-WALL curtains** (old designs with a FLOOR perde): an item unchanged since the stored
+   design (same id, product, anchor via `previousAnchors`, as C1's `ANCHOR_NO_LONGER_ALLOWED`) gets
+   `CURTAIN_NOT_ON_RAIL` as a **WARNING** with `details.reason = 'legacy-anchor'` (UI text
+   `editor.issues.CURTAIN_LEGACY_ANCHOR`: move it onto a korniş/rail or delete it); a new or changed
+   non-WALL curtain stays **BLOCK**. In the editor `setItemAnchor(curtain, 'WALL')` succeeds when a
+   rail exists (hung on the nearest one); without one it raises `needRail`, any other anchor `only`.
+3. **Rail height**: `setCurtainRailHeight` rounds the input to whole cm first, then clamps
+   (`railHeight`) and stores the clamped value as is, so `normaliseCurtainRails` never rewrites it.
+   The cm fields show the stored value to the mm (`railCm`, e.g. 232.5), so field and store agree.
+4. **`RailCmField`** (`sheets/RailCmField.tsx`, length and height): Enter/blur commit only the
+   current draft (held in a ref, cleared on commit); Escape restores the stored value and blurs
+   without committing; a stale draft can't be committed by a later, unrelated click.
+5. **Whole curtain on its rail**: `curtainCentreOnRail` keeps the centre in
+   [offset + w/2, offset + length − w/2], or the rail's middle when the rail is shorter than the
+   curtain; `curtainOnRail` takes the width, used by drop, move, replace, bundle, `hangCurtains`
+   (rail edits, load, room changes) and `setItemAnchor`.
+6. **Bundles**: several curtain members share the chosen rail, each centred in its own equal share
+   of it (then clamped), so they no longer stack.
+7. Nits: a curtain dragged to a wall without a rail raises `needRail` (at the drop mid-drag, after
+   the commit otherwise); `CeilingKornis` memoises its layout; brackets cast shadows like the track.
+8. **Adjacent windows**: `railForWindow(..., others)` trims the overhang short of a neighbouring
+   rail on the same wall (windows < 30 cm apart); `addCurtainRail` still refuses if the trimmed rail
+   would overlap one (`railsOverlap`).
+9. Phone: the remove confirmation keeps "Kaldır" and "Vazgeç" on one line at Pixel 7 width (the
+   text takes its own line; the two buttons sit in a no-wrap group); asserted in `curtain.spec.ts`.
+
+Owner notes and known data:
+
+- Curtain products are never scaled: a 2.3 m curtain under a 2.7 m ceiling korniş (rod 2.66 m)
+  hangs ~36 cm above the floor. Expected by design; longer or made-to-measure curtains are a
+  catalogue question.
+- `openings.spec.ts:129` fails in this env because the seeded bed asset has no `heightMap`
+  (pre-existing environment data, not this branch).
+- Before deploying, check live designs for non-WALL `perde` items: they load and save (WARNING),
+  but the user has to move them onto a korniş/rail or delete them.
+
+Tests added: scene-engine `curtainRails.test.ts` (legacy WARNING vs new/changed BLOCK, whole
+curtain on rail incl. short rail, adjacent-window trim + `railsOverlap`); web `editor.store.test.ts`
+(replace onto the rod, legacy floor curtain → wall on a rail / refused without, whole-cm then clamp
++ normalisation keeps it, bundle spread, adjacent trim, `needRail` notice on move; the 54-C drag
+test now expects the clamped centre 2.05), `sheets/RailCmField.test.tsx` (Enter, blur, Escape,
+no stale commit, exact display); e2e `curtain.spec.ts` (Escape in the height field, one-line
+confirm buttons, desktop + mobile).

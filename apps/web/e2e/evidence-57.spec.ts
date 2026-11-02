@@ -668,3 +668,45 @@ test('H5 walkthrough frame cost: sealed room and a one-window room', async ({ pa
   writeFileSync(`${OUT}h5-frame-cost.json`, JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results));
 });
+
+test('H6 korniş (ceiling) and rail (wall) with curtains, orbit and walkthrough (57-D)', async ({ page }) => {
+  test.setTimeout(180_000);
+  await setup(page, 'h6');
+  const { id: curtainId } = (await (await page.request.get('/api/v1/products/blackout-perde')).json()) as { id: string };
+  const [curtain] = (await (await page.request.get(`/api/v1/products/batch?ids=${curtainId}`)).json()) as Record<string, unknown>[];
+  // Wall 0 runs along z = 0 (x 0..8), facing +z: a korniş over one window, a rail over the other.
+  await page.evaluate((curtain) => {
+    const store = (window as any).__store;
+    store.getState().setRoom({
+      ...store.getState().room,
+      openings: [
+        { id: 'w1', wallIndex: 0, type: 'WINDOW', offset: 1.5, width: 1.4, height: 1.3, sillHeight: 0.8, swing: 'NONE' },
+        { id: 'w2', wallIndex: 0, type: 'WINDOW', offset: 5, width: 1.4, height: 1.3, sillHeight: 0.8, swing: 'NONE' },
+      ],
+    });
+    const s = store.getState();
+    s.addProducts([curtain]);
+    s.addCurtainRail('w1', 'CEILING');
+    s.addCurtainRail('w2', 'WALL');
+    const rails = store.getState().scene.curtainRails;
+    store.getState().setCurtainRailHeight(rails[1].id, 2.4);
+    store.getState().addItem(curtain, { x: 2.2, z: 0.3 });
+    store.getState().addItem(curtain, { x: 5.7, z: 0.3 });
+    store.getState().select(null);
+  }, curtain);
+  await page.waitForTimeout(4000);
+  await setMode(page, 'SUN', { azimuth: 200, elevation: 40 });
+  await camera(page, [4, 3.6, 5.5], [4, 1.6, 0]);
+  await shoot(page, 'h6-orbit-kornis-and-rail');
+  await camera(page, [2.2, 2.3, 1.6], [2.2, 2.55, 0]);
+  await shoot(page, 'h6-orbit-kornis-close');
+  await walk(page, 4, 4.5, 0, 0.12);
+  await shoot(page, 'h6-walk-kornis-and-rail');
+  await walk(page, 5.7, 1.8, 0, 0.35);
+  await shoot(page, 'h6-walk-rail-close');
+  const state = await page.evaluate(() => {
+    const sc = (window as any).__store.getState().scene;
+    return { rails: sc.curtainRails, curtains: sc.items.map((i: any) => i.position) };
+  });
+  writeFileSync(`${OUT}h6-kornis-rail.json`, JSON.stringify(state, null, 2));
+});
