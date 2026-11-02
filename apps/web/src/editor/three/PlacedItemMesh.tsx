@@ -1278,6 +1278,7 @@ export function Draggable({
     plane: Plane;
     offset: Vector3;
     grabHeight: number;
+    surfaceLift: number;
     /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
     wallIndex?: number;
     alongOffset: number;
@@ -1300,7 +1301,11 @@ export function Draggable({
     if (e.button !== 0) return;
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
-    const y = item.anchor !== 'SURFACE' ? (item.anchor === 'WALL' ? item.position.y : e.point.y) : surfaceGrabPlaneY(item, useEditorStore.getState().products);
+    // A surface guest is grabbed at the point under the cursor, like a floor item: grabbing a tall guest (a TV's screen)
+    // on its base plane would put the hit behind the guest, off its host's top, and every move would be refused.
+    // `surfaceLift` is that point's height over the guest's grab plane (C20), so the move ray is followed at the same lift.
+    const surfaceBase = item.anchor === 'SURFACE' ? surfaceGrabPlaneY(item, useEditorStore.getState().products) : 0;
+    const y = item.anchor === 'WALL' ? item.position.y : item.anchor === 'SURFACE' ? Math.max(surfaceBase, e.point.y) : e.point.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     if (!e.ray.intersectPlane(plane, hit)) return;
@@ -1323,6 +1328,7 @@ export function Draggable({
       pointerId: e.pointerId,
       plane,
       grabHeight: y - item.position.y,
+      surfaceLift: y - surfaceBase,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
       alongOffset,
@@ -1377,7 +1383,7 @@ export function Draggable({
     if (item.anchor === 'SURFACE') {
       useEditorStore
         .getState()
-        .moveSurfaceGuest(item.id, raycaster.ray.origin, raycaster.ray.direction, d.offset);
+        .moveSurfaceGuest(item.id, raycaster.ray.origin, raycaster.ray.direction, d.offset, d.surfaceLift);
       return;
     }
     if (item.anchor === 'FLOOR') {

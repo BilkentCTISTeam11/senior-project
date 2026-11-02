@@ -235,6 +235,40 @@ describe('CV2-08b surface editor', () => {
     expect(state().scene!.items[1]!.position.x).toBeCloseTo(3.3);
     state().setDragging(false); expect(state().past).toHaveLength(1);
   });
+  // Live bug 2026-11-02: a TV on a TV unit could not be slid. Grabbed on its screen, the pointer ray crossed the
+  // unit's top plane far behind the TV (behind the wall), off the host, and every move was refused.
+  it('slides a tall guest grabbed high on its body (a TV by its screen) on its host', () => {
+    const tv = { ...lampProduct, id: 'tv', width: 0.9, depth: 0.3, height: 0.55 };
+    load([surfaceItem(), { ...guestItem, productId: 'tv', position: { x: 3, y: 0.75, z: 3 } }], [surfaceProduct({ width: 2.4 }), tv]);
+    state().select('guest');
+    state().setDragging(true);
+    // Camera in front of and above the TV; the grabbed point is 0.4 m up its front face.
+    const camera = { x: 3, y: 1.6, z: 6 };
+    const towards = (p: { x: number; y: number; z: number }) => {
+      const d = { x: p.x - camera.x, y: p.y - camera.y, z: p.z - camera.z };
+      const l = Math.hypot(d.x, d.y, d.z);
+      return { x: d.x / l, y: d.y / l, z: d.z / l };
+    };
+    const grab = { x: 3, y: 1.15, z: 3.15 };
+    // The ray to the screen crosses the top plane (y = 0.75) 1.7 m behind the TV, off the 1 m deep host.
+    const down = towards(grab);
+    expect(camera.z + down.z * ((0.75 - camera.y) / down.y)).toBeLessThan(2.5);
+    // Without a lift (the base-plane grab offset), the guest still follows: containment is tested at the guest centre.
+    const t0 = (0.75 - camera.y) / down.y;
+    const baseOffset = { x: 3 - (camera.x + down.x * t0), z: 3 - (camera.z + down.z * t0) };
+    state().moveSurfaceGuest('guest', camera, towards({ ...grab, x: grab.x + 0.1 }), baseOffset);
+    expect(state().scene!.items[1]!.position.x).toBeGreaterThan(3.05);
+    // With the lift (the grab plane through the grabbed point), the grabbed point follows the pointer 1:1.
+    // With the lift (the grab plane through the grabbed point), the grabbed point follows the pointer 1:1.
+    const from = state().scene!.items[1]!.position.x;
+    const point = { x: from, y: 1.15, z: 3.15 };
+    state().moveSurfaceGuest('guest', camera, towards({ ...point, x: from + 0.1 }), { x: 0, z: 3 - point.z }, 0.4);
+    expect(state().scene!.items[1]!.position.x).toBeCloseTo(from + 0.1, 9);
+    expect(state().scene!.items[1]!.position.z).toBeCloseTo(3, 9);
+    expect(state().scene!.items[1]!.parentItemId).toBe('host');
+    state().setDragging(false);
+    expect(state().past).toHaveLength(1);
+  });
   it('reads the live camera target once on entry, caches host IDs, and skips identical previews', () => {
     load([surfaceItem(), surfaceItem({ id: 'second', position: { x: 5, y: 0, z: 3 } })]);
     let x = 3, reads = 0;

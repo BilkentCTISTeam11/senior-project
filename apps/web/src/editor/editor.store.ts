@@ -170,6 +170,8 @@ export interface EditorState {
     origin: { x: number; y: number; z: number },
     direction: { x: number; y: number; z: number },
     grabOffset?: { x: number; z: number },
+    /** Metres the grabbed point sits above the guest's grab plane (a TV grabbed on its screen); the ray is followed there. */
+    grabLift?: number,
   ) => void;
   requestRemoveItem: (id: string) => void;
   cancelRemoveItem: () => void;
@@ -1440,13 +1442,16 @@ const state: EditorState = {
     set({ surfacePick: null, selectedId: guest.id, placementNotice: null });
     return true;
   },
-  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }) => {
+  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
     const { room, scene, products } = get();
     const guest = scene?.items.find((i) => i.id === id);
     if (!room || !scene || !guest || guest.anchor !== 'SURFACE') return;
     const spots = rayPlanesOf(get().surfaceDragSpots);
+    // The ray shifted by the grab offset and lift meets each host-top plane where the guest's CENTRE would be when the
+    // grabbed point follows the pointer, so the host-top containment test is made for the guest itself, not for the
+    // ray's crossing of the top plane (which for a point grabbed high on a tall guest lies far behind it).
     const hit = surfaceRayHit(
-      origin,
+      { x: origin.x + grabOffset.x, y: origin.y - grabLift, z: origin.z + grabOffset.z },
       direction,
       spots,
       scene.items,
@@ -1454,7 +1459,7 @@ const state: EditorState = {
       room.floorPolygon,
     );
     if (!hit) return;
-    const proposed = { ...guest, parentItemId: hit.host.id, position: { ...hit.position, x: hit.position.x + grabOffset.x, z: hit.position.z + grabOffset.z } };
+    const proposed = { ...guest, parentItemId: hit.host.id, position: hit.position };
     const supported = supportGuest(
       room,
       scene.items,
