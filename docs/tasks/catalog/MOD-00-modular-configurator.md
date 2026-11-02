@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2, 2026-11-02**. Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.1, 2026-11-02** — owner decisions D1–D7 recorded (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -11,6 +11,18 @@ CV3-02), CV2-16 plan rev 2 (branch `docs/cv2-16-catalogue-completion`, §16e0 `p
 Owner request (2026-11-02): "diyelim ki bu ürünü seçtik, eğer modüler olduğunu biliyorsak editör'e koymadan önce
 nasıl bir modülerlik seçeceğimizi de seçebiliriz. Bu modülerlik ve custom'luk wardrobe'larda da oluyor bildiğim
 kadarıyla. Zaten renk ve kumaş seçenekleri varyant olmalı. Modülerlik ayrı bir şey."
+
+## 0a. Owner decisions (2026-11-02)
+All §11 recommendations accepted ("1. evet … 6. evet. 7. … Evet."):
+| # | Decision |
+|---|---|
+| D1 | v1 = modular sofas built from live ABO series, behind the MOD-0 go/no-go gate (≥ 2 cleanly joining series). |
+| D2 | A valid composition counts as one placement; at most 4 compositions per scene, 8 modules each. |
+| D3 | Wardrobes stay entirely in CV3-09; fixed-price vendor wardrobe systems (PAX-like) come later. |
+| D4 | v1 keeps separate module cards with a "Modüler" badge; the series card collapse comes later. |
+| D5 | Price = sum of module prices; no set discount. |
+| D6 | "Dağıt" (ungroup) is allowed; the default is the group. |
+| D7 | MOD-0 data comes read-only from the catalogue window. **Scope rule from the owner:** only products known to be modular and part of a multi-piece series enter the survey group ("Sadece modüler ve fazla parçası olduğunu bildiğin ürünleri bu gruba al"). Complete sectionals, single-piece sofas and series with only one live piece are left out, without further analysis. |
 
 ## 0. Summary
 - A **modular system** is a vendor's series of **fixed-size, priced, GLB-backed module products**: arm unit, armless
@@ -151,7 +163,9 @@ mirrored product.
 - The **module type is a label and palette group**. Joining comes only from connectors, sides and profiles.
 
 ### 3.3 Mapping existing ABO products
-- **MOD-0 survey (read-only, go/no-go gate)** of the 125 live `moduler-kanepe` products. For each product:
+- **MOD-0 survey (read-only, go/no-go gate)** over the live `moduler-kanepe` products that are known modules of a
+  multi-piece series (D7: name or source says module/component/sectional piece, and at least two pieces of the series
+  are live). Complete sectionals and lone pieces are excluded up front. For each included product:
   - Classify it COMPONENT or COMPLETE.
   - Group components by series (brand + series name).
   - Record nominal dims and the GLB front axis.
@@ -449,7 +463,7 @@ is therefore not blocked by the family wave.
 | Finish mapping drift | Footprint check at mapping write; finish swap never moves members; WARNING when unchanged. |
 | Users expect free per-module move | Group by default; explicit ungroup (Q6). |
 
-## 11. Open questions for the owner (Türkçe)
+## 11. Owner questions (all answered 2026-11-02, see §0a)
 1. **Kapsam ve kapı:** v1 yalnızca canlıdaki ABO serilerinden kurulan modüler kanepeler mi olsun? Öneri: evet. Önce MOD-0 taramasını yapalım. Temiz birleşen en az 2 seri çıkmazsa MOD'u orada durdurup size dönelim.
 2. **Kota:** Geçerli bir modüler kanepe, tüm modülleriyle tek yerleştirme sayılsın mı? Öneri: evet, sahnede en çok 4 kanepe ve her birinde en çok 8 modül olsun. Ücretsiz plan 15 yerleştirmeyle aynı kalır.
 3. **Gardırop:** Gardırop tamamen CV3-09'a (ölçüye özel) mi bırakılsın? Satıcının sabit fiyatlı modül sistemi (PAX benzeri) sonraya mı kalsın? Öneri: evet.
