@@ -1,6 +1,6 @@
 # CV2-16b1a — Surface apply path, minimal provenance and credits, generic paint palette
 
-Status: SPEC rev 3 (2026-11-02). Rev 2 + architect re-review (6 changes, §12b). Rev 1 + architect review (APPROVE WITH CHANGES: 2 blockers, 11 required, nits; all folded in and
+Status: SPEC rev 3 (2026-11-02); §10 order corrected after the code review (rehearsal after G-R1). Rev 2 + architect re-review (6 changes, §12b). Rev 1 + architect review (APPROVE WITH CHANGES: 2 blockers, 11 required, nits; all folded in and
 re-checked against the code) + owner answers of 2026-11-02 (§0). Docs only. Resolution table: §13.
 Slice 1a of track 16b plus the minimal 16h of `CV2-16-catalogue-completion-plan.md` (rev 2, 0b/0b2). ClickUp z8tj1hu16q, z8tj1hpghm.
 Base `origin/main` dee0643a. **Depends on CV2-16a W0a** (overlays, `sources-cv216.json`, `boya` rule, visibility rule). Wave W1a of 16i.
@@ -218,10 +218,12 @@ source and key CHECKs under their default names; re-add the old kind CHECK. The 
    collision with the 60 ids/slugs.
 3. Mac: `generate` (set committed and pinned in the PR), `verify`; owner signs the sample sheet. scp the scratch directory via the
    owner's SSH pane (sha-verified).
-4. Server: `verify`, `plan --kind surface` (60 CREATE). Rehearsal on `keyif_restore_rehearsal`: plan, apply, report, `deactivate --wave`,
-   `rollback`; drop the copy.
-5. G-R1: `upload` (60 thumbnails, < 3 MB); report HEAD check.
-6. G-B1/G-A1: fresh dump; canary; phone check; `--after-canary`; `report`; 16-0 audit.
+4. Server: `verify`, `plan --kind surface` (60 CREATE). **Plan only**: nothing is in R2 yet, and every apply (rehearsal included) HEADs the
+   thumbnails through `https://assets.renoda.app` first.
+5. G-R1: `upload` (60 thumbnails, < 3 MB); `curl -I https://assets.renoda.app/catalog/surfaces/…` (200 + length) and the report's HEAD check.
+6. G-B1: rehearsal on `keyif_restore_rehearsal` (after G-R1): plan, apply canary + `--after-canary`, report, `deactivate --wave`, `reactivate --wave`,
+   `rollback --wave`; drop the copy.
+7a. G-A1: fresh dump; canary; phone check; `--after-canary`; `report`; 16-0 audit. Commands: `CV2-05h-ops-runbook.md` §10.
 7. **Owner binding** (owner go recorded in the validation doc): a superadmin calls `POST /admin/vendors/<renoda-studyo id>/bind-owner`
    with the owner's mailbox; the owner sets a password from the reset mail, then in his own vendor profile switches **inquiry on** and
    sets the description (16a §10). Optionally he invites his main account to the team (V19). Consequence: the vendor/user fingerprint
