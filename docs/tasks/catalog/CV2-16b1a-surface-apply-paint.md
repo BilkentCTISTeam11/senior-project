@@ -1,6 +1,6 @@
 # CV2-16b1a — Surface apply path, minimal provenance and credits, generic paint palette
 
-Status: SPEC rev 2 (2026-11-02). Rev 1 + architect review (APPROVE WITH CHANGES: 2 blockers, 11 required, nits; all folded in and
+Status: SPEC rev 3 (2026-11-02). Rev 2 + architect re-review (6 changes, §12b). Rev 1 + architect review (APPROVE WITH CHANGES: 2 blockers, 11 required, nits; all folded in and
 re-checked against the code) + owner answers of 2026-11-02 (§0). Docs only. Resolution table: §13.
 Slice 1a of track 16b plus the minimal 16h of `CV2-16-catalogue-completion-plan.md` (rev 2, 0b/0b2). ClickUp z8tj1hu16q, z8tj1hpghm.
 Base `origin/main` dee0643a. **Depends on CV2-16a W0a** (overlays, `sources-cv216.json`, `boya` rule, visibility rule). Wave W1a of 16i.
@@ -75,23 +75,29 @@ Out: textured maps and the encoding decision (1b), colourway variants (1b), 16f 
 ## 5. Migration M4 `20261102130000_catalog_surface_provenance` (additive; `SET LOCAL lock_timeout = '10s'`; inverse in `--|` lines)
 1. Batch kinds: drop/re-add `catalog_import_batches_kind_check` with `'BULK_SURFACE'` added + the exactly-one assertion (pattern
    `20261030090000`).
-2. `catalog_source_products`:
-   - `source` CHECK: drop the default-named CHECK (`DROP CONSTRAINT IF EXISTS catalog_source_products_source_check`), add
-     `catalog_source_products_source_check CHECK (source IN ('abo','renoda-fixture','renoda-sam3d','renoda-paint','renoda-blender',
-     'ambientcg','polyhaven','nvidia-simready'))` (the ids of `sources-cv216.json`; a test keeps both lists equal).
-   - key CHECK: drop the default-named key CHECK (`catalog_source_products_check`), add `catalog_source_products_key_check CHECK (
-     (source IN ('abo','renoda-fixture','renoda-sam3d') AND product_key ~ ('^' || source || ':family:[a-f0-9]{32}$')) OR
-     (source IN (<surface sources>) AND product_key ~ ('^' || source || ':[a-z0-9-]{1,64}$')))`.
-   - A `DO` block asserts exactly one CHECK mentioning `source IN` and exactly one mentioning `product_key` remain (else RAISE).
-   - `ADD COLUMN record_sha256 TEXT CHECK (record_sha256 IS NULL OR record_sha256 ~ '^[a-f0-9]{64}$')` (NULL for all existing rows).
+2. `catalog_source_products` (one `DO $$` block, no guessed names):
+   - Look up the existing CHECKs in `pg_constraint` (`conrelid = 'catalog_source_products'::regclass`, `contype = 'c'`) by `conkey`: the
+     one on `{source}` and the one on `{source, product_key}`. RAISE unless there is exactly one of each and their names are the Postgres
+     defaults `catalog_source_products_source_check` and `catalog_source_products_check`; then `EXECUTE format('ALTER TABLE … DROP
+     CONSTRAINT %I', <found name>)` for each. (Postgres deparses `IN` as `= ANY (ARRAY[…])`, so no assertion matches on the text.)
+   - Add `catalog_source_products_source_check CHECK (source IN ('abo','renoda-fixture','renoda-sam3d','renoda-paint','ambientcg',
+     'polyhaven'))`. Only the three surface sources of 1a/1b/1c; 16c widens for its object sources (`renoda-blender`, `nvidia-simready`).
+   - Add `catalog_source_products_key_check CHECK ((source IN ('abo','renoda-fixture','renoda-sam3d') AND product_key ~ ('^' || source ||
+     ':family:[a-f0-9]{32}$')) OR (source IN ('renoda-paint','ambientcg','polyhaven') AND product_key ~ ('^' || source ||
+     ':[a-z0-9-]{1,64}$')))`.
+   - `ADD COLUMN record_sha256 TEXT CONSTRAINT catalog_source_products_record_sha256_check CHECK (record_sha256 IS NULL OR record_sha256 ~
+     '^[a-f0-9]{64}$')` (NULL for all existing rows).
+   - Postcondition (by name and `conkey`): exactly `catalog_source_products_source_check` (conkey `{source}`),
+     `catalog_source_products_key_check` (conkey `{source, product_key}`) and `catalog_source_products_record_sha256_check` (conkey
+     `{record_sha256}`); no other CHECK whose `conkey` touches `source` or `product_key`. Else RAISE.
 3. Table `catalog_source_textures` (`id` PK; `batch_id` FK batches RESTRICT; `source_product_id` FK `catalog_source_products` RESTRICT;
    `slot` CHECK color|normal|roughness|thumbnail; `variant_key` NULL in 1a; `shared` bool; `sha256` CHECK hex64; `object_key`;
-   `product_image_id` UNIQUE FK `product_images` ON DELETE CASCADE; `source` CHECK in the same source list; `asset_id`, `licence_id`,
+   `product_image_id` UNIQUE FK `product_images` ON DELETE CASCADE; `source` CHECK in the three surface sources; `asset_id`, `licence_id`,
    `licence_url`, `author`, `source_url`, `changes` NOT NULL; `created_at`; CHECK `shared = (object_key IS NULL)`; CHECK thumbnail ⇒
    image id), unique index `(source_product_id, slot, COALESCE(variant_key,''))`, index on `batch_id`. Prisma model `CatalogSourceTexture`,
    `CatalogSourceProduct.recordSha256`.
-Inverse (only when no surface row exists; asserted): drop the table and the column; re-add the old source and key CHECKs; re-add the old
-kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) gains: unknown source refused; `renoda-paint:x` accepted;
+Inverse (only when no surface row exists; asserted): drop the table and the column; drop the two new CHECKs by name and re-add the old
+source and key CHECKs under their default names; re-add the old kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) gains: unknown source refused; `renoda-paint:x` accepted;
 `abo:abc` refused; `renoda-paint:family:…` refused.
 
 ## 6. Worker: `apps/worker/src/catalog-import/surface.ts` + `surface-cli.ts` (`--kind surface`)
@@ -102,8 +108,10 @@ kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) ga
   `selection_sha256` = frozen set sha and `report_sha256` = its verify-report sha (together the **wave identity**; they do not move when
   `sources-cv216.json` grows); `manifests_sha256` = `sources-cv216.json` sha; `registry_sha256` = `seed-import-defaults-cv216.json` sha;
   `upload_plan_sha256` = object-list sha; `metadata_sha256` = palette file sha; `counts` `{create, noop, conflict, canary}`.
-- **Reuse, generalised**: `transaction`; `insert` (new contracts `product_surface_specs`, `catalog_source_textures`, and
-  `catalog_source_products` + `record_sha256` for this kind only); `uploadObjects` + probe; `preflightObjects(keys)` extracted from
+- **Reuse, generalised**: `transaction`; `insert` with a per-kind contract map: the global `INSERT_COLUMNS` gains only
+  `product_surface_specs` and `catalog_source_textures`; the surface path writes `catalog_source_products` through its own contract key
+  `catalog_source_products:surface` (`id, batch_id, source, product_key, product_id, record_sha256`), so seed/bulk/attach inserts
+  without `record_sha256` keep passing (`insert_columns_changed` stays meaningful for them); `uploadObjects` + probe; `preflightObjects(keys)` extracted from
   `preflightBulkChunk`; latch with a prefix parameter (`catalog_import.surface_halted.<selection>.<report>`); the vendor-creation helper of
   `apply.ts` (only when the vendor is absent, e.g. a scratch DB).
 - **Apply**: `--yes`, plan sha, tool commit; chunks of 25, chunk 0 = canary, later chunks need `--after-canary` of an APPLIED canary of the
@@ -121,6 +129,8 @@ kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) ga
     `referencingColumns` throw for every rollback); then the source product, images, product. Ignore lists: `products` +
     `product_surface_specs` (also added to `MINIMUM_REFERENCES.products`); `childReferenced(product_images)` + `catalog_source_textures`.
     Any other reference (design, favourite, inquiry, variant) retains the product, batch stays APPLIED.
+  - `product_surface_specs` is never deleted explicitly: it goes by `ON DELETE CASCADE` with the product, and the delete guard and the
+    deferred consistency trigger then pass (`20261027213000_surface_integrity_on_specs:128-181`).
   - `--purge-objects`: refused for this kind (its keys are content-addressed and may be shared by later waves; 1b decides object
     deletion separately from image-row deletion) and refused on the `scratch` profile.
 - **Profile `scratch`** (`profile.ts`): database from `CATALOG_IMPORT_SCRATCH_DB`, must match `^keyif_cv216_scratch_[a-f0-9]{8}$`;
@@ -163,12 +173,24 @@ kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) ga
 - **Default listing**: the web catalogue grid and the mobile catalogue list send `kind=OBJECT` when no category and no search text is set.
   Paints are reached through Yüzey Malzemeleri → Boya (`boya` is an existing leaf, not gated by the 16a visibility rule), the
   wall/ceiling picker, search, or `kind=SURFACE`.
-- **Quote request**: no code; enabled by the runbook (§10 step 7).
+- **Owner binding endpoint** (for the quote request, owner answer): `POST /admin/vendors/:id/bind-owner {email}` in
+  `admin-vendors.controller.ts`.
+  - Superadmin only: `@AdminAreas('admins')` on a POST (only `SUPER_ADMIN` holds `admins` with write; `ANALYST` is read-only,
+    `admin-access.ts:14-36`); a test also refuses `VENDOR_OPS` and `MODERATOR`.
+  - Allowed only for an importer-bound vendor (`catalog_import_vendors.vendor_profile_id = :id`, else 409 `VENDOR_NOT_IMPORTED`) whose
+    owner user still has the pinned placeholder e-mail of that vendor (`seed-import-defaults.json` `vendors[].email`, e.g.
+    `renoda-studyo@renoda.invalid`; else 409 `VENDOR_ALREADY_BOUND`).
+  - `email` normalised `lower(trim())`; a case-insensitive collision with any user (incl. soft-deleted) → 409 `EMAIL_TAKEN`.
+  - One transaction: update the owner user's e-mail (`emailVerified` false; the reset sets it true, `auth.service.ts:433`), audit row (`AuditService.record`, action
+    `vendor.bind_owner`, before/after e-mail), then the existing `forgotPassword(email)` flow sends the reset mail.
+  - No user id in the repo; the vendor id comes from the admin vendor page.
+- **Quote request**: no other code; inquiry is switched on by the owner (§10 step 7).
 
 ## 9. Tests (writes only to `keyif_cv216_scratch_<hex>`; never to `keyif_catalog_e2e`, `keyif_catalog`, `keyif_mobile*`, `keyif_editor`)
 1. Unit: §3 parity and verdict tests; record schema, identity, frozen-set pins, plan classes (fixture per code, NOOP by record sha with an
    edited live price still NOOP); palette rules; thumbnail double-run; `scratch` profile accept/refuse; insert contracts; latch prefix;
-   `rollback`/`changeStatus` per kind with explicit `kinds`; source-list equality (M4 CHECK vs `sources-cv216.json`); existing seed/bulk/
+   `rollback`/`changeStatus` per kind with explicit `kinds`; M4 source list = legacy sources + the `renoda-paint`/`ambientcg`/`polyhaven` rows of `sources-cv216.json`; seed/bulk/attach inserts
+   still pass the global contract; existing seed/bulk/
    attach tests unchanged.
 2. Runner `apps/worker/test/run-catalog-surface.cjs` (pattern `run-catalog-bulk.cjs`): creates the scratch DB with `prisma migrate deploy`
    + bootstrap, MinIO bucket `keyif-catalog`; drops the DB at the end. Before the surface phases it applies a **seed fixture batch and a
@@ -181,14 +203,18 @@ kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) ga
 3. API e2e: the runner starts the API on 3101 (Redis DB 6) with the scratch `DATABASE_URL` and **asserts it is not
    `keyif_catalog_e2e`**; list/detail (`kind`, `priceUnit LITRE`, `priceIndicative`), default list without `kind` from the web client
    shows no paint, `kind=SURFACE` shows 60, credits `textureGroups` + per-product `textures`, `groups` unchanged, INACTIVE paint absent.
-4. Playwright web 5274 → API 3101, desktop and mobile viewport: wall picker Catalog tab lists paints with swatch, "/L", "Tahmini"; applied
+4. Bind-owner e2e on the scratch DB (API 3101): success (e-mail changed, audit row, reset token created); collision (case-insensitive)
+   refused; non-importer vendor refused; already-bound vendor refused; non-superadmin roles refused.
+5. Playwright web 5274 → API 3101, desktop and mobile viewport: wall picker Catalog tab lists paints with swatch, "/L", "Tahmini"; applied
    paint shows the relief; cost = ⌈area × 2 / 10, 0.1⌉ × price; quote button visible once inquiry is on; after `deactivate` a saved design
    falls back to its library preset. Mobile unit tests for the label; one phone check on the LAN dev build.
 
 ## 10. Live wave W1a (16i, `CV2-05h-ops-runbook.md`)
 1. G-D1: this PR (M4, API, web, worker image) after 16a W0a **and** W0b are live; backup, restore rehearsal, `migrate deploy` rehearsal
    with the M4 fingerprint check; deploy.
-2. Read-only facts: both images live; `boya` ACTIVE with rule WALL+CEILING; `renoda-studyo` bound in `catalog_import_vendors`; no
+2. Read-only facts: both images live; the CHECK names and `conkey` of `catalog_source_products` (expected
+   `catalog_source_products_source_check`, `catalog_source_products_check`; on the rehearsal copy before M4, on live after M4 the three
+   new names); `boya` ACTIVE with rule WALL+CEILING; `renoda-studyo` bound in `catalog_import_vendors`; no
    collision with the 60 ids/slugs.
 3. Mac: `generate` (set committed and pinned in the PR), `verify`; owner signs the sample sheet. scp the scratch directory via the
    owner's SSH pane (sha-verified).
@@ -196,12 +222,11 @@ kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) ga
    `rollback`; drop the copy.
 5. G-R1: `upload` (60 thumbnails, < 3 MB); report HEAD check.
 6. G-B1/G-A1: fresh dump; canary; phone check; `--after-canary`; `report`; 16-0 audit.
-7. **Owner binding (runbook, owner go, no repo change)**: with the owner's mailbox (not already a user e-mail), set the placeholder user's
-   e-mail: `UPDATE users SET email = :mail WHERE id = (SELECT user_id FROM vendor_profiles WHERE slug = 'renoda-studyo')`; the owner sets a
-   password through "şifremi unuttum", then in the store settings switches **inquiry on** and sets the description (16a §10). Optionally
-   he invites his main account to the team (V19). Consequence: the vendor/user fingerprint changes, so a rollback of the 05b SEED batch
-   keeps the vendor and user (`rollback.ts:210-228`); products follow the normal rules. Verify: a quote request from a test user reaches
-   the owner.
+7. **Owner binding** (owner go recorded in the validation doc): a superadmin calls `POST /admin/vendors/<renoda-studyo id>/bind-owner`
+   with the owner's mailbox; the owner sets a password from the reset mail, then in his own vendor profile switches **inquiry on** and
+   sets the description (16a §10). Optionally he invites his main account to the team (V19). Consequence: the vendor/user fingerprint
+   changes, so a rollback of the 05b SEED batch keeps the vendor and user (`rollback.ts:210-228`); products follow the normal rules.
+   Verify: a quote request from a test user reaches the owner.
 - **Rollback**: `deactivate --kind surface --wave` (INACTIVE + latch; designs fall back), verify, `rollback --wave` only if the rows must go;
   R2 objects stay (listed, deleted only on the owner's go); INACTIVE products leave `/credits`; code rollback: deactivate first, M4 stays.
 
@@ -217,6 +242,16 @@ kind CHECK. The S3 row contract (`run-migration-chain.cjs`, `chain-head.sql`) ga
 
 ## 12. Open questions
 None blocking. The owner provides the mailbox for step 7 at that time.
+
+## 12b. Architect re-review (rev 2 → rev 3)
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | Text assertion cannot match deparsed `IN` | §5.2 postcondition by name and `conkey` |
+| 2 | No guessed names | §5.2 lookup by `conkey`, RAISE on unexpected names, drop by found name; §10 step 2 facts |
+| 3 | Insert contract per kind | §6 `catalog_source_products:surface` contract |
+| 4 | Surface key branch limited | §5.2 `renoda-paint`, `ambientcg`, `polyhaven`; 16c widens |
+| 5 | Owner binding by endpoint | §8 bind-owner endpoint, §9.4 e2e, §10 step 7 |
+| 6 | Spec row deletion | §6 cascade sentence |
 
 ## 13. Architect review (rev 1 → rev 2)
 | # | Finding | Resolution |
