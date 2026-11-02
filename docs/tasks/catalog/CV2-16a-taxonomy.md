@@ -1,6 +1,6 @@
 # CV2-16a — Taxonomy: new leaves on live, placement rules, PANEL/LINEAR fixture types
 
-Status: SPEC rev 2 (2026-11-02). Rev 1 + architect review (APPROVE WITH CHANGES, 10 required + nits, all folded in, each re-checked
+Status: SPEC rev 3 (2026-11-02). Rev 2 + architect re-review (4 changes + 1 nit, §12b). Rev 1 + architect review (APPROVE WITH CHANGES, 10 required + nits, all folded in, each re-checked
 against the code) + owner answers of 2026-11-02 (§0). Docs only. Resolution table: §12.
 Track 16a of `CV2-16-catalogue-completion-plan.md` (rev 2, 0b/0b2). ClickUp z8tj1hpghk, z8tj1hu16n.
 Base `origin/main` dee0643a (597abde3 adds only CV2-15 Part A web code; no file named here changed). Size M.
@@ -70,8 +70,18 @@ tree hides them while they are thin, at no extra query cost (the counts are alre
 - `CategoriesController.tree()`: after the roll-up, a node whose slug is in `CV216_GATED_SLUGS` (the 15 slugs, exported by
   `@keyif/catalog-manifest/cv216-overlays`) is dropped when its `productCount` < `CV216_MIN_VISIBLE` = 2; a gated root with no visible
   child is dropped. Other categories are unchanged.
-- `GET /categories?sparse=1` returns the gated nodes too. Used only by the vendor product form (`VendorProductEditPage`) and the admin
-  pages, so a vendor can publish into an empty new leaf. Public web, mobile filters, search suggestions and editor rails use the default.
+- **The threshold counts cards, as users see them**: `productCount` is standalone products plus distinct families
+  (`categoryGroupCounts`, `product-families.query.ts:575`). One family of 30 colourways alone keeps a leaf hidden; a second card shows it.
+- `GET /categories?sparse=1` returns the gated nodes too (it exposes only the names of empty categories; harmless, the slugs are public in
+  this spec). Web consumers (verified, `web/src/catalog/categories.api.ts`):
+  - `useCategoryTree({ sparse: true })` with query key `['categories', 'sparse']` (the default stays `categoryTreeKey = ['categories']`,
+    so the two never share a cache entry): used by `VendorProductEditPage.tsx:240` (category picker) and `AdminAnalyticsPage.tsx:52`.
+  - `useCategoryName()` always reads the sparse tree (key `['categories', 'sparse']`), so names resolve for products in gated leaves in
+    `AdminProductsPage`, `AdminProductDetailPage`, `AdminPlacementPage`, `AdminProxyMeshesPage`, `AdminAnalyticsPage` and
+    `VendorProductsPage`.
+  - Nothing invalidates `categoryTreeKey` today (verified); the admin category mutations (`admin/content.api.ts`) now invalidate the
+    `['categories']` prefix, which covers both keys.
+  - All other users (search bar, discover, search, map pages, editor `CatalogSheet` rails) and mobile keep the default tree.
 - A product in a gated leaf stays reachable by search and by its URL (as with HIDDEN, A12). No runbook step is needed per wave;
   the 16-0 audit lists gated leaves and their counts.
 - Admins can still HIDDEN any category; HIDDEN wins.
@@ -105,9 +115,11 @@ needed (thin leaves are invisible, §3); HIDDEN otherwise.
    p.kind = 'OBJECT' AND p.fixture_type = 'NONE'`. It may retype 05f (BULK_ABO), attach-sibling and vendor rows; this is intended
    (they should emit). An admin-set type other than NONE is kept. NOTICE with the count.
 - Consequences (verified, §1): bulk re-plan stays NOOP (record sha, not columns); the bulk report does not compare `fixture_type`; a
-  future `--kind attach` run into `panel-armatur` would still write NONE (attach reads the pinned defaults). No such run is planned;
-  `family-attach` gets a plan BLOCK `fixture_type_override_ignored` for a record in a leaf of `fixtureTypeOverrides` whose default type
-  differs, until attach honours the overlay (one-line test).
+  future `--kind attach` run into `panel-armatur` would still write NONE (attach reads the pinned defaults). No such run is planned.
+  The pinned attach planner is **not** changed. Instead the 16-0 audit reports products of a `fixtureTypeOverrides` leaf whose type is
+  still the pinned default (NONE in `panel-armatur`), and `attach-cli.ts` gets a pre-check that runs only for new attach runs (plan or
+  apply of an input set other than the committed wave-2 inputs) and refuses with `fixture_type_override_ignored` when a record targets
+  such a leaf. A test asserts the planner returns the same plan sha for the committed wave-2 attach inputs as before.
 Inverse (W0b rollback, and **before any API image older than 16a**, whose Prisma client cannot read PANEL/LINEAR):
 `UPDATE products SET fixture_type='NONE', moderated_version = <same CASE> WHERE fixture_type IN ('PANEL','LINEAR')`;
 `UPDATE category_placement_rules SET default_fixture='NONE' WHERE default_fixture IN ('PANEL','LINEAR')`;
@@ -180,7 +192,9 @@ New files in `packages/catalog-manifest/data/`, canonical JSON, each pinned by a
 1. Unit: generators regenerate M2/M3 byte for byte; frozen JSON (15 rows, default ∈ allowed); `cv216-overlays.test.ts` (§5); categories
    controller (gated leaf with 0/1/2 cards; gated root; `sparse=1`; HIDDEN wins; non-gated unchanged); `lighting.test.ts` (profiles,
    spot form by angle, LINEAR halves and the one-half cut, merge 22 → 6 lights with 22 lit, legacy item not merged, ≤ 6 unchanged);
-   `mountRules.test.ts`; capture subset; attach `fixture_type_override_ignored`.
+   `mountRules.test.ts`; capture subset; attach pre-check refuses a new run into `panel-armatur` and the wave-2 attach plan sha is
+   unchanged; web `categories.api` tests: the default and sparse trees use different keys, `useCategoryName` resolves a gated leaf; a
+   gated leaf with one 30-member family stays hidden, a second card shows it.
 2. Reviewed runner `apps/api/test/run-catalog-cv216-taxonomy.cjs` (pattern `run-fixture-types.cjs`). Writes only scratch DBs named
    `cv216_<8 hex>` (it refuses any other name and drops them at the end); reads `keyif_catalog` only from a read-only session; never
    writes `keyif_catalog_e2e`, `keyif_catalog`, `keyif_mobile*`, `keyif_editor`.
@@ -199,7 +213,8 @@ New files in `packages/catalog-manifest/data/`, canonical JSON, each pinned by a
 3. CI `test:migration-chain` S1–S6 green (S6 fresh = upgraded categories and rules).
 4. `pnpm seed` twice on a chain-built scratch DB: second run changes no row of `categories`, `category_placement_rules`, `products`.
 5. api-client regenerated; `pnpm -r typecheck` and unit tests green (web, mobile, API, worker, scene-engine, scene-schema, catalog-manifest).
-6. Dropdowns: `VendorProductEditPage.test.tsx` (PANEL/LINEAR labels; new surface leaves offered via `sparse=1`); admin placement page
+6. Dropdowns: `VendorProductEditPage.test.tsx` (PANEL/LINEAR labels; new surface leaves offered via `sparse=1`; editing an existing
+   product in a gated leaf still resolves its category path); admin placement page
    lists the two fixture rows; Playwright select check on web 5274 / API 3101 against a scratch DB.
 7. CV2-14 tests green; Playwright (desktop + mobile viewport, day and night) with a PANEL product: room lit, panel glows; one desktop run
    with `lightQuality: high` (RectAreaLight). Screenshots in `CV2-16a-validation.md`.
@@ -243,6 +258,15 @@ New files in `packages/catalog-manifest/data/`, canonical JSON, each pinned by a
 | 10 | Vendor fingerprint | §10 vendor text |
 | Nits | one sources file; anchors from the frozen JSON; legacy item not merged | §5 `sources-cv216.json`, §2 generator check, §7 merge |
 | Owner | visibility ≥ 2; parke name; generic vendor text in the runbook; leather | §3, §2, §10 |
+
+## 12b. Architect re-review (rev 2 → rev 3)
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | Query-cache collision on `['categories']` | §3 sparse key `['categories','sparse']`, prefix invalidation |
+| 2 | Sparse consumers named; vendor edit test | §3 consumer list, §9.6 |
+| 3 | Threshold counts cards | §3, §9.1 family test |
+| 4 | Pinned attach planner unchanged | §4 M3 consequences: audit + CLI pre-check, plan-sha test |
+| Nit | `sparse=1` exposes empty names | §3 |
 
 ## 13. Open questions
 None blocking. The visibility threshold applies only to the 15 CV2-16 slugs; existing thin categories keep today's behaviour.
