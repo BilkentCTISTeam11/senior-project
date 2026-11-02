@@ -23,7 +23,7 @@ const ROOM_ID = 'room-1';
 const REQUEST_KEY = 'req-key-0001';
 const OPERATION_ID = 'prop-0123456789ab';
 const BASE_VERSION = 3;
-const PRICE_BAND = { min: 0, max: 190_000 };
+const PRICE_BAND = { min: 0, max: 215_000 }; // AI-14 F8: the open candidate window offers dearer products; keeps a few downgrades and one paint
 const BRIEF = 'Sade ve sıcak bir oturma odası';
 
 const slot = (category: string, surfaceTarget: string, priority: number, mustHave = true, colours: string[] = []) => ({ category, surfaceTarget, count: 1, priority, mustHave, named: false, colours });
@@ -103,6 +103,8 @@ export interface ContractFixture {
   response: ProposalResponse;
   /** A receipt stored before AI-06: the same response with no `slots[].target`. */
   responseWithoutTarget: Omit<ProposalResponse, 'slots'> & { slots: Omit<ProposalResponse['slots'][number], 'target'>[] };
+  /** AI-14 F8: the contract shape of a proposal requested without a price band (`band: null`); the rest is `response`. */
+  responseWithoutBand: ProposalResponse;
 }
 
 /**
@@ -171,5 +173,6 @@ export async function buildContractFixture(): Promise<ContractFixture> {
     request: { requestKey: REQUEST_KEY, baseVersion: BASE_VERSION, brief: BRIEF, priceBand: PRICE_BAND, mode: 'FULL_ROOM', scene: requestScene },
     response,
     responseWithoutTarget,
+    responseWithoutBand: { ...response, band: null },
   };
 }

@@ -118,11 +118,11 @@ describeLive('live Haiku: one FULL_ROOM proposal', () => {
     printTable('per-stage usage', stages);
     printTable('run summary', [{
       model: ai.model, calls: ledger.calls, totalUsd, totalTry: Math.round(totalUsd * USD_TRY * 10_000) / 10_000, assumedUsdTry: USD_TRY, p95StageMs: p95,
-      wallMs: Date.now() - started, placed: out.aiItemIds.length, unplaced: out.unplaced.length, downgrades: out.band.downgrades.length,
-      proposalTotalTry: out.band.proposalTotal,
+      wallMs: Date.now() - started, placed: out.aiItemIds.length, unplaced: out.unplaced.length, downgrades: out.band!.downgrades.length,
+      proposalTotalTry: out.band!.proposalTotal,
     }]);
 
-    expect(out.band.proposalTotal).toBeLessThanOrEqual(out.band.max);
+    expect(out.band!.proposalTotal).toBeLessThanOrEqual(out.band!.max);
     expect(out.aiItemIds.length).toBeGreaterThan(0);
     const evaluated = await world.catalog.evaluate(roomId, out.scene, scene);
     expect(evaluated.validation.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
@@ -237,7 +237,7 @@ describeLive('AI-12 F4: live regression of the 24 core eval briefs (brief stage 
     let onTopic = 0, invalid = 0, covered = 0, essentials = 0;
     let cost = 0n;
     for (const b of data.briefs) {
-      const out = await briefOnce(b.text, b.band);
+      const out = await briefOnce(b.text, b.band!);
       invalid += out.rows.filter((r) => r.outcome === 'invalid_output').length;
       cost += out.rows.reduce((n, r) => n + (r.costMicroUsd ?? 0n), 0n);
       const brief = out.answer !== null && out.answer !== OFF_TOPIC ? out.answer : null;

@@ -166,8 +166,8 @@ describe('composite score, budget fit and hard gates', () => {
     expect(hardGates('OK', core, { ...goodReEval, total: 80_001 }, band)).toMatchObject({ withinMax: false, all: false });
     expect(hardGates('OK', core, { ...goodReEval, unpriced: ['opening:o1'] }, band)).toMatchObject({ allPriced: false, all: false });
     // core.band.withinMax is a literal true; the re-evaluated total is what counts, and the two totals must agree.
-    expect(hardGates('OK', coreOf([], { band: { ...core.band, proposalTotal: 50_100 } }), goodReEval, band)).toMatchObject({ totalsMatch: false, all: false });
-    expect(hardGates('OK', coreOf([], { band: { ...core.band, proposalTotal: 50_000.005 } }), goodReEval, band).totalsMatch).toBe(true);
+    expect(hardGates('OK', coreOf([], { band: { ...core.band!, proposalTotal: 50_100 } }), goodReEval, band)).toMatchObject({ totalsMatch: false, all: false });
+    expect(hardGates('OK', coreOf([], { band: { ...core.band!, proposalTotal: 50_000.005 } }), goodReEval, band).totalsMatch).toBe(true);
   });
 });
 

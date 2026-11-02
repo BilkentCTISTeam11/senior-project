@@ -187,7 +187,8 @@ export function briefPrefix(): string {
 
 export interface BriefMessageInput {
   mode: string;
-  priceBand: { min: number; max: number };
+  /** AI-14 F8 (D1): null = no budget; block 1 then carries no `priceBandTry` (the budgeted message is byte-identical to before). */
+  priceBand: { min: number; max: number } | null;
   maxNewItems: number | null;
   room: unknown;
   existing: unknown[];
@@ -203,7 +204,7 @@ export interface BriefMessageInput {
 export function briefMessage(input: BriefMessageInput) {
   return twoBlockMessage(
     {
-      task: 'plan', mode: input.mode, priceBandTry: input.priceBand, maxNewItems: input.maxNewItems, room: input.room,
+      task: 'plan', mode: input.mode, ...(input.priceBand ? { priceBandTry: input.priceBand } : {}), maxNewItems: input.maxNewItems, room: input.room,
       ...(input.capacity ? { capacity: { band: input.capacity.band, usableFloorM2: input.capacity.usableFloorM2, floorItems: input.capacity.floorItems } } : {}),
       existing: input.existing,
     },

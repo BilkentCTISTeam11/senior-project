@@ -19,7 +19,8 @@ export interface ProposalHashInput {
   /** The scene the client sent, or null when the request means "the saved scene". */
   scene: unknown;
   brief: string;
-  priceBand: { min: number; max: number };
+  /** AI-14 F8: null = no budget. A request with a band hashes exactly as before. */
+  priceBand: { min: number; max: number } | null;
   mode: string;
   allowMoveManual: boolean;
   pinned: readonly string[];
@@ -36,7 +37,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     baseVersion: input.baseVersion,
     scene: input.scene ?? null,
     brief: input.brief,
-    priceBand: { min: input.priceBand.min, max: input.priceBand.max },
+    priceBand: input.priceBand ? { min: input.priceBand.min, max: input.priceBand.max } : null,
     mode: input.mode,
     allowMoveManual: input.allowMoveManual,
     pinned: [...input.pinned].sort(),

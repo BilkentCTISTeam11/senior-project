@@ -216,7 +216,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     cheap: core ? cheapPicks(core, plan, budgets) : { picks: 0, cheap: 0 },
     finishesOnly: failure.outcome === OK && !!core && placedObjects === 0 && core.slots.some((s) => s.status === 'FINISH'),
     costUsd: stats.costUsd, tokenCostUsd: stats.tokenCostUsd, calls: stats.calls, tokens: stats.tokens, stageCosts: stats.stageCosts, latencyMs,
-    downgrades: core?.band.downgrades.length ?? 0, repairUsed: ledger.rows.some((r) => r.feature === 'layout-repair'), warnCodes: histogram(warn),
+    downgrades: core?.band?.downgrades.length ?? 0, repairUsed: ledger.rows.some((r) => r.feature === 'layout-repair'), warnCodes: histogram(warn),
     briefSource: replay.briefSource, relations: cellRelations(relationsRecorder.last, stats.stageCosts), ...e6Metrics(core),
     ...(relationsRecorder.candidatePhase ? { candidatePhase: cellCandidatePhase(relationsRecorder.candidatePhase) } : {}),
     ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), ...(layout ? { layout } : {}),

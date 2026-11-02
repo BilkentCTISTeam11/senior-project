@@ -11,12 +11,12 @@ export interface PinnedProduct { id: string; categorySlug: string; candidate: Co
  * Turns `CandidateQueryService.pinnedFor` results into usable pinned products or refuses the request before any provider
  * call: an unusable id (never silently dropped) is `PINNED_UNUSABLE`, a pinned total above the band is `PINNED_OVER_BUDGET`.
  */
-export function resolvePinned(results: readonly PinnedResult[], roomId: string, room: RoomDocument, band: { max: number }): PinnedProduct[] {
+export function resolvePinned(results: readonly PinnedResult[], roomId: string, room: RoomDocument, band: { max: number } | null): PinnedProduct[] {
   const bad = results.flatMap((r) => ('reject' in r ? [{ id: r.id, reason: r.reject }] : []));
   if (bad.length) throw new AiProposalFailedException('PINNED_UNUSABLE', { products: bad });
   const pinned = results.flatMap((r) => ('candidate' in r ? [{ id: r.id, categorySlug: r.categorySlug, candidate: r.candidate }] : []));
   const total = proposalTotal(roomId, room, pinned.map((p, i) => pinnedPick(p, i))).total;
-  if (total > band.max + 1e-9) throw new AiProposalFailedException('PINNED_OVER_BUDGET', { pinnedTotal: total, max: band.max });
+  if (band && total > band.max + 1e-9) throw new AiProposalFailedException('PINNED_OVER_BUDGET', { pinnedTotal: total, max: band.max });
   return pinned;
 }
 

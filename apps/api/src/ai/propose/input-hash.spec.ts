@@ -22,6 +22,9 @@ describe('proposalInputHash', () => {
     expect(new Set(variants.map((v) => proposalInputHash({ ...base, ...v }))).size).toBe(variants.length);
   });
   it('does not take the stored design version: it has no such input', () => {
+    // AI-14 F8: "no budget" is its own input.
+    expect(proposalInputHash({ ...base, priceBand: null })).not.toBe(proposalInputHash(base));
+    expect(proposalInputHash({ ...base, priceBand: null })).toBe(proposalInputHash({ ...base, priceBand: null }));
     expect(Object.keys(base)).not.toContain('version');
     expect(proposalInputHash({ ...base, scene: { a: 1 } })).toBe(proposalInputHash({ ...base, scene: { a: 1 } }));
   });

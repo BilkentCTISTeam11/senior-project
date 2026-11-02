@@ -19,7 +19,8 @@ export class ProposeDto {
 
   @ApiProperty({ description: '1..2000 characters after normalisation (raw input up to 8000)' }) @IsString() @Length(1, 8000) brief!: string;
 
-  @ApiProperty({ type: PriceBandDto }) @ValidateNested() @Type(() => PriceBandDto) priceBand!: PriceBandDto;
+  @ApiPropertyOptional({ type: PriceBandDto, description: 'AI-14 F8: absent = no budget (the AI picks what fits the design best).' })
+  @IsOptional() @ValidateNested() @Type(() => PriceBandDto) priceBand?: PriceBandDto;
 
   @ApiProperty({ enum: PROPOSE_MODES }) @IsIn(PROPOSE_MODES) mode!: ProposeMode;
 

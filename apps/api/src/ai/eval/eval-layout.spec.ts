@@ -97,7 +97,7 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     expect(other.aiItemIds).not.toContain(gone.id);
     expect(other.unplaced.at(-1)).toEqual({ slotId: slot.slotId, itemId: gone.id, category: slot.category, reason: 'NO_FIT', issueCodes: [] });
     expect(other.slots.find((s) => s.slotId === slot.slotId)!.itemIds).not.toContain(gone.id);
-    expect(other.band.proposalTotal).toBe(out.core!.band.proposalTotal - slot.unitPrice!);
+    expect(other.band!.proposalTotal).toBe(out.core!.band!.proposalTotal - slot.unitPrice!);
   });
 
   it('writes captures atomically and a manifest that counts only cells of cells.jsonl; the corpus ignores orphans and lists gaps', async () => {
@@ -161,7 +161,7 @@ describe('AI-07 E9a layout capture (eval only)', () => {
     // Make the captured arm of b01 unshippable by lowering its band below the proposal total.
     const file = join(dir, LAYOUT_INPUTS_DIR, `${outputs[0]!.cell.cellKey}.json`);
     const capture = JSON.parse(readFileSync(file, 'utf8')) as LayoutCaptureFile;
-    capture.proposal!.core.band.max = capture.proposal!.core.band.proposalTotal - 1;
+    capture.proposal!.core.band!.max = capture.proposal!.core.band!.proposalTotal - 1;
     writeFileSync(file, JSON.stringify(capture));
     writeManifest(dir, { runId: 'run-a', configHash: 'cfg', headSha: 'head', diffHash: 'diff', renderVersion: 'render.v2', catalogueHash: 'cat' });
     const out = join(root, 'replay');
@@ -738,7 +738,7 @@ describe('AI-07 E10e-a capacity guard simulation and calibration (eval only)', (
     ];
     const rows = [...band(10, 3), ...band(15, 4), ...band(20, 5), ...band(30, 6), row('t', 5, 2, false, 'hard')];
     const fit = fitBands(rows);
-    expect(fit.bands.map((b) => [b.band, b.rooms, b.coreMedian, b.reference, b.raw, b.interpolated, b.monotone])).toEqual([
+    expect(fit.bands.map((b) => [b.band!, b.rooms, b.coreMedian, b.reference, b.raw, b.interpolated, b.monotone])).toEqual([
       ['0-8', 1, null, null, 4, true, 4], ['8-12', 6, 3, 0, 4, false, 4], ['12-18', 6, 4, 0, 5, false, 5], ['18-26', 6, 5, 0, 6, false, 6], ['26+', 6, 6, 0, 7, false, 7],
     ]);
     expect(fit.fallback).toMatchObject({ triggered: false, thinBands: 1, monotoneChanged: 0 });

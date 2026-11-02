@@ -149,7 +149,7 @@ export function hardGates(outcome: string, core: ProposalCore | null, reEval: Re
   const walkwayOk = !!reEval && reEval.unreachable === 0;
   const withinMax = !!reEval && reEval.total <= band.max + 1e-6;
   const allPriced = !!reEval && reEval.unpriced.length === 0;
-  const totalsMatch = !!reEval && !!core && Math.abs(core.band.proposalTotal - reEval.total) <= 0.01;
+  const totalsMatch = !!reEval && !!core && Math.abs(core.band!.proposalTotal - reEval.total) <= 0.01;
   return { outcomeOk, noBlockIssues, walkwayOk, withinMax, allPriced, totalsMatch, all: outcomeOk && noBlockIssues && walkwayOk && withinMax && allPriced && totalsMatch };
 }
 

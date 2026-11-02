@@ -58,7 +58,9 @@ export class AiProposeService {
     if (allowMoveManual && dto.mode !== 'PLACE_ONLY') {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'allowMoveManual is only valid with PLACE_ONLY.', details: { rule: 'ALLOW_MOVE_ONLY_PLACE_ONLY' } });
     }
-    if (dto.priceBand.min > dto.priceBand.max || dto.priceBand.max <= 0) {
+    // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
+    const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
+    if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The price band is invalid.', details: { rule: 'PRICE_BAND' } });
     }
     const brief = normaliseBrief(dto.brief);
@@ -71,7 +73,7 @@ export class AiProposeService {
     }
     const pinnedIds = [...(dto.pinnedProductIds ?? [])];
     const inputHash = proposalInputHash({
-      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand: dto.priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds,
+      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -108,7 +110,7 @@ export class AiProposeService {
     if (blocks.length > 0 || unreachable.length > 0) {
       throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
     }
-    const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, dto.priceBand);
+    const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, priceBand);
     if (pinned.length > 0) await this.entitlements.assertUser(userId, 'design.place', working.items.length + pinned.length);
 
     if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
@@ -130,7 +132,7 @@ export class AiProposeService {
       const operationId = newOperationId();
       const input: PipelineInput = {
         roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
-        mode: dto.mode, brief, priceBand: { min: dto.priceBand.min, max: dto.priceBand.max }, allowMoveManual, pinned,
+        mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
         room, working, stored, maxNewItems, styles: await this.styles.styles(),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
@@ -190,7 +192,7 @@ export class AiProposeService {
       await this.prisma.interactionEvent.create({
         data: {
           id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
-          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.band.proposalTotal },
+          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.band?.proposalTotal ?? addedTotalOf(p) },
         },
       });
     } catch (error) {
@@ -198,4 +200,9 @@ export class AiProposeService {
     }
     return { ok: true };
   }
+}
+
+/** AI-14 F8: what a proposal without a band adds (its priced slots; finishes and openings at their unit price x 1). */
+function addedTotalOf(p: { slots: { unitPrice: number | null; itemIds: string[]; status: string }[] }): number {
+  return Math.round(p.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * (x.status === 'PLACED' || x.status === 'PICKED' ? Math.max(1, x.itemIds.length) : x.status === 'FINISH' ? 1 : 0), 0) * 100) / 100;
 }

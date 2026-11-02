@@ -108,7 +108,7 @@ export function renderProposalText(core: ProposalCore, room: RoomDocument, names
 
   const head: string[] = [
     `BRIEF: ${names.brief}`,
-    `BAND: ${core.band.min}-${core.band.max} TRY, proposal total ${core.band.proposalTotal} TRY`,
+    `BAND: ${core.band!.min}-${core.band!.max} TRY, proposal total ${core.band!.proposalTotal} TRY`,
     `ROOM: ${names.roomName} ${r1(maxX - minX)}x${r1(maxZ - minZ)} m, ceiling ${r1(room.ceilingHeight)} m; openings: ${room.openings.map((o) => `${o.type} wall ${o.wallIndex} ${wallCompass(o.wallIndex)} w${r1(o.width)} off${r1(o.offset)}`).join('; ') || 'none'}`,
     `FINISHES: floor ${finish(core.scene.floor)}, walls ${finish(core.scene.defaultWall)}${core.scene.walls.map((w) => ` + accent wall ${w.wallIndex} ${w.wallIndex < poly.length ? wallCompass(w.wallIndex) : '?'} ${finish(w.material)}`).join('')}, ceiling ${finish(core.scene.ceiling)}, light ${core.scene.lighting.preset}`,
   ];

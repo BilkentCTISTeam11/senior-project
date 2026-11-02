@@ -79,7 +79,7 @@ export const ProposalResponseSchema = z.object({
   band: z.object({
     min: z.number(), max: z.number(), proposalTotal: z.number(), withinMax: z.literal(true), belowMin: z.boolean(),
     downgrades: z.array(z.object({ slotId: z.string(), fromProductId: z.string(), toProductId: z.string(), savedTry: z.number() }).strict()),
-  }).strict(),
+  }).strict().nullable(), // AI-14 F8 (D1): null when the request had no price band
   slots: z.array(z.object({
     slotId: z.string(), layer: z.enum(LAYERS), category: z.string(), status: z.enum(['PLACED', 'PICKED', 'FINISH', 'UNPLACED']),
     productId: z.string().nullable(), variantId: z.string().nullable(), itemIds: z.array(z.string()), unitPrice: z.number().nullable(),

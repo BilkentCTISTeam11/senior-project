@@ -24,6 +24,8 @@ describe('AI-06 contract fixture (web tests read it)', () => {
     const built = await buildContractFixture();
     expect(ProposalResponseSchema.safeParse(built.response).success).toBe(true);
     expect(ProposalResponseSchema.safeParse(built.responseWithoutTarget).success).toBe(true);
+    expect(ProposalResponseSchema.safeParse(built.responseWithoutBand).success).toBe(true);
+    expect(built.responseWithoutBand.band).toBeNull();
     expect(built.response.slots.some((s) => s.target !== undefined)).toBe(true);
     expect(built.responseWithoutTarget.slots.every((s) => !('target' in s))).toBe(true);
   });

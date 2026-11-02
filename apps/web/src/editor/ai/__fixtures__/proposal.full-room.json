@@ -904,7 +904,7 @@
     "brief": "Sade ve sıcak bir oturma odası",
     "priceBand": {
       "min": 0,
-      "max": 190000
+      "max": 215000
     },
     "mode": "FULL_ROOM",
     "scene": {
@@ -1001,11 +1001,11 @@
         },
         {
           "id": "ai-0123456789-s8",
-          "productId": "00000000-0000-4000-8000-000000000073",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
           "assetVersion": 2,
           "position": {
-            "x": 3.6495000000000006,
+            "x": 3.6245000000000007,
             "y": 0,
             "z": 1.7000000000000002
           },
@@ -1090,7 +1090,7 @@
           "color": "white"
         },
         {
-          "productId": "00000000-0000-4000-8000-00000000007a",
+          "productId": "00000000-0000-4000-8000-00000000007b",
           "openingId": "door-main"
         }
       ],
@@ -1182,10 +1182,10 @@
         },
         {
           "itemId": "ai-0123456789-s8",
-          "productId": "00000000-0000-4000-8000-000000000073",
-          "name": "Orta Sehpa",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Sehpa Mermer",
           "variantName": null,
-          "unitPrice": 17500,
+          "unitPrice": 28900,
           "vendorId": "v1"
         },
         {
@@ -1222,10 +1222,10 @@
         },
         {
           "itemId": "opening:door-main",
-          "productId": "00000000-0000-4000-8000-00000000007a",
-          "name": "İç Kapı Beyaz",
+          "productId": "00000000-0000-4000-8000-00000000007b",
+          "name": "İç Kapı Ceviz",
           "variantName": null,
-          "unitPrice": 9500,
+          "unitPrice": 16800,
           "vendorId": "v1"
         }
       ],
@@ -1235,17 +1235,17 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 204681.4
+          "subtotal": 223381.4
         }
       ],
-      "total": 204681.4,
+      "total": 223381.4,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
-      "max": 190000,
-      "proposalTotal": 187181.4,
+      "max": 215000,
+      "proposalTotal": 205881.4,
       "withinMax": true,
       "belowMin": false,
       "downgrades": [
@@ -1260,6 +1260,12 @@
           "fromProductId": "00000000-0000-4000-8000-000000000079",
           "toProductId": "00000000-0000-4000-8000-000000000078",
           "savedTry": 4900
+        },
+        {
+          "slotId": "s5-o1",
+          "fromProductId": "00000000-0000-4000-8000-00000000007d",
+          "toProductId": "00000000-0000-4000-8000-00000000007c",
+          "savedTry": 11500
         }
       ]
     },
@@ -1372,10 +1378,10 @@
         "layer": "DOOR",
         "category": "kapi",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-00000000007a",
+        "productId": "00000000-0000-4000-8000-00000000007b",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 9500,
+        "unitPrice": 16800,
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null
@@ -1405,12 +1411,12 @@
         "layer": "FURNITURE",
         "category": "sehpa",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000073",
+        "productId": "00000000-0000-4000-8000-000000000074",
         "variantId": null,
         "itemIds": [
           "ai-0123456789-s8"
         ],
-        "unitPrice": 17500,
+        "unitPrice": 28900,
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null
@@ -1603,11 +1609,11 @@
         },
         {
           "id": "ai-0123456789-s8",
-          "productId": "00000000-0000-4000-8000-000000000073",
+          "productId": "00000000-0000-4000-8000-000000000074",
           "variantId": null,
           "assetVersion": 2,
           "position": {
-            "x": 3.6495000000000006,
+            "x": 3.6245000000000007,
             "y": 0,
             "z": 1.7000000000000002
           },
@@ -1692,7 +1698,7 @@
           "color": "white"
         },
         {
-          "productId": "00000000-0000-4000-8000-00000000007a",
+          "productId": "00000000-0000-4000-8000-00000000007b",
           "openingId": "door-main"
         }
       ],
@@ -1784,10 +1790,10 @@
         },
         {
           "itemId": "ai-0123456789-s8",
-          "productId": "00000000-0000-4000-8000-000000000073",
-          "name": "Orta Sehpa",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Sehpa Mermer",
           "variantName": null,
-          "unitPrice": 17500,
+          "unitPrice": 28900,
           "vendorId": "v1"
         },
         {
@@ -1824,10 +1830,10 @@
         },
         {
           "itemId": "opening:door-main",
-          "productId": "00000000-0000-4000-8000-00000000007a",
-          "name": "İç Kapı Beyaz",
+          "productId": "00000000-0000-4000-8000-00000000007b",
+          "name": "İç Kapı Ceviz",
           "variantName": null,
-          "unitPrice": 9500,
+          "unitPrice": 16800,
           "vendorId": "v1"
         }
       ],
@@ -1837,17 +1843,17 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 204681.4
+          "subtotal": 223381.4
         }
       ],
-      "total": 204681.4,
+      "total": 223381.4,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
-      "max": 190000,
-      "proposalTotal": 187181.4,
+      "max": 215000,
+      "proposalTotal": 205881.4,
       "withinMax": true,
       "belowMin": false,
       "downgrades": [
@@ -1862,6 +1868,12 @@
           "fromProductId": "00000000-0000-4000-8000-000000000079",
           "toProductId": "00000000-0000-4000-8000-000000000078",
           "savedTry": 4900
+        },
+        {
+          "slotId": "s5-o1",
+          "fromProductId": "00000000-0000-4000-8000-00000000007d",
+          "toProductId": "00000000-0000-4000-8000-00000000007c",
+          "savedTry": 11500
         }
       ]
     },
@@ -1958,10 +1970,10 @@
         "layer": "DOOR",
         "category": "kapi",
         "status": "FINISH",
-        "productId": "00000000-0000-4000-8000-00000000007a",
+        "productId": "00000000-0000-4000-8000-00000000007b",
         "variantId": null,
         "itemIds": [],
-        "unitPrice": 9500,
+        "unitPrice": 16800,
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null
@@ -1988,12 +2000,594 @@
         "layer": "FURNITURE",
         "category": "sehpa",
         "status": "PLACED",
-        "productId": "00000000-0000-4000-8000-000000000073",
+        "productId": "00000000-0000-4000-8000-000000000074",
         "variantId": null,
         "itemIds": [
           "ai-0123456789-s8"
         ],
-        "unitPrice": 17500,
+        "unitPrice": 28900,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      },
+      {
+        "slotId": "s9",
+        "layer": "LIGHTING",
+        "category": "lambader",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-000000000075",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s9"
+        ],
+        "unitPrice": 24500,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      },
+      {
+        "slotId": "s10",
+        "layer": "FURNITURE",
+        "category": "berjer",
+        "status": "UNPLACED",
+        "productId": null,
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": null,
+        "rationale": null
+      },
+      {
+        "slotId": "s11",
+        "layer": "TEXTILE",
+        "category": "perde",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-000000000078",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s11"
+        ],
+        "unitPrice": 4900,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      },
+      {
+        "slotId": "s12",
+        "layer": "TEXTILE",
+        "category": "hali",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-000000000071",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s12"
+        ],
+        "unitPrice": 21400,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      }
+    ],
+    "unplaced": [
+      {
+        "slotId": "s5-o2",
+        "itemId": null,
+        "category": "pencere",
+        "reason": "NO_FIT",
+        "issueCodes": []
+      },
+      {
+        "slotId": "s10",
+        "itemId": null,
+        "category": "berjer",
+        "reason": "NO_MATCH",
+        "issueCodes": [],
+        "cause": "CATEGORY_EMPTY"
+      }
+    ],
+    "warnings": [],
+    "unlitFixtureItemIds": [],
+    "unmet": [
+      "piyano"
+    ],
+    "openingResizes": [
+      {
+        "slotId": "s5-o2",
+        "openingId": "window-side",
+        "openingKind": "WINDOW",
+        "productId": "00000000-0000-4000-8000-0000000003b6",
+        "variantId": null,
+        "unitPrice": 2400,
+        "from": {
+          "width": 1.8,
+          "height": 1.2,
+          "offset": 3
+        },
+        "to": {
+          "width": 2,
+          "height": 1.3,
+          "offset": 2.9
+        }
+      }
+    ],
+    "usage": {
+      "replayed": false,
+      "calls": 3,
+      "inputTokens": 9000,
+      "outputTokens": 2400,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costMicroUsd": "2100",
+      "durationMs": 15,
+      "stages": [
+        {
+          "feature": "brief",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "selection",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "relations",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        }
+      ]
+    },
+    "allowance": {
+      "remaining": 2
+    }
+  },
+  "responseWithoutBand": {
+    "proposalId": "00000000-0000-4000-8000-000000000384",
+    "replayed": false,
+    "designId": "design-1",
+    "baseVersion": 3,
+    "mode": "FULL_ROOM",
+    "summary": {
+      "roomType": "LIVING",
+      "style": [
+        "sade",
+        "sıcak"
+      ],
+      "title": "Sade ve sıcak oturma odası"
+    },
+    "scene": {
+      "schemaVersion": 1,
+      "roomId": "room-1",
+      "items": [
+        {
+          "id": "item-user-1",
+          "productId": "00000000-0000-4000-8000-000000000073",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.6,
+            "y": 0,
+            "z": 3.4
+          },
+          "rotationY": 0,
+          "anchor": "FLOOR",
+          "origin": "MANUAL"
+        },
+        {
+          "id": "ai-0123456789-s7",
+          "productId": "00000000-0000-4000-8000-00000000006e",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.899500000000001,
+            "y": 0,
+            "z": 1.7000000000000002
+          },
+          "rotationY": -1.5707963267948966,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s8",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 3.6245000000000007,
+            "y": 0,
+            "z": 1.7000000000000002
+          },
+          "rotationY": 1.5707963267948966,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s11",
+          "productId": "00000000-0000-4000-8000-000000000078",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 2.7,
+            "y": 0,
+            "z": 3.98
+          },
+          "rotationY": 0,
+          "anchor": "WALL",
+          "wallIndex": 2,
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s9",
+          "productId": "00000000-0000-4000-8000-000000000075",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 2.7,
+            "y": 0,
+            "z": 2.1
+          },
+          "rotationY": 0,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        },
+        {
+          "id": "ai-0123456789-s12",
+          "productId": "00000000-0000-4000-8000-000000000071",
+          "variantId": null,
+          "assetVersion": 2,
+          "position": {
+            "x": 4.625,
+            "y": 0,
+            "z": 1.375
+          },
+          "rotationY": -1.5707963267948966,
+          "anchor": "FLOOR",
+          "origin": "AI"
+        }
+      ],
+      "floor": {
+        "productId": "00000000-0000-4000-8000-000000000066",
+        "key": "floor/oak-light"
+      },
+      "defaultWall": {
+        "productId": "00000000-0000-4000-8000-000000000068",
+        "key": "wall/paint-white"
+      },
+      "walls": [
+        {
+          "wallIndex": 1,
+          "material": {
+            "productId": "00000000-0000-4000-8000-000000000068",
+            "key": "wall/paint-white"
+          }
+        }
+      ],
+      "ceiling": {
+        "productId": "00000000-0000-4000-8000-000000000068",
+        "key": "ceiling/white"
+      },
+      "baseboard": {
+        "key": "wall/paint-white",
+        "height": 0.1
+      },
+      "openings": [
+        {
+          "productId": "00000000-0000-4000-8000-00000000007c",
+          "openingId": "window-main",
+          "style": "DOUBLE",
+          "color": "white"
+        },
+        {
+          "productId": "00000000-0000-4000-8000-00000000007b",
+          "openingId": "door-main"
+        }
+      ],
+      "curtainRails": [
+        {
+          "id": "layout-rail:window-main:ai-0123456789-s11",
+          "wallIndex": 2,
+          "offset": 1.35,
+          "length": 2.6999999999999997,
+          "height": 2.4
+        }
+      ],
+      "lighting": {
+        "preset": "WARM_EVENING",
+        "fixtureItemId": "ai-0123456789-s9"
+      }
+    },
+    "aiItemIds": [
+      "ai-0123456789-s7",
+      "ai-0123456789-s8",
+      "ai-0123456789-s11",
+      "ai-0123456789-s9",
+      "ai-0123456789-s12"
+    ],
+    "cost": {
+      "currency": "TRY",
+      "surfaceLines": [
+        {
+          "target": "FLOOR",
+          "wallIndexes": [],
+          "productId": "00000000-0000-4000-8000-000000000066",
+          "name": "Lüks Parke",
+          "variantName": null,
+          "area": 22.680000000000003,
+          "quantity": 22.68,
+          "unit": "M2",
+          "unitPrice": 205,
+          "total": 4649.4,
+          "vendorId": "v1"
+        },
+        {
+          "target": "CEILING",
+          "wallIndexes": [],
+          "productId": "00000000-0000-4000-8000-000000000068",
+          "name": "Mat Boya Gri",
+          "variantName": null,
+          "area": 22.680000000000003,
+          "quantity": 4.6,
+          "unit": "LITRE",
+          "unitPrice": 520,
+          "total": 2392,
+          "vendorId": "v1"
+        },
+        {
+          "target": "WALL",
+          "wallIndexes": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "productId": "00000000-0000-4000-8000-000000000068",
+          "name": "Mat Boya Gri",
+          "variantName": null,
+          "area": 47.22,
+          "quantity": 9.5,
+          "unit": "LITRE",
+          "unitPrice": 520,
+          "total": 4940,
+          "vendorId": "v1"
+        }
+      ],
+      "lines": [
+        {
+          "itemId": "item-user-1",
+          "productId": "00000000-0000-4000-8000-000000000073",
+          "name": "Orta Sehpa",
+          "variantName": null,
+          "unitPrice": 17500,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s7",
+          "productId": "00000000-0000-4000-8000-00000000006e",
+          "name": "Kanepe Premium",
+          "variantName": null,
+          "unitPrice": 82900,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s8",
+          "productId": "00000000-0000-4000-8000-000000000074",
+          "name": "Sehpa Mermer",
+          "variantName": null,
+          "unitPrice": 28900,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s11",
+          "productId": "00000000-0000-4000-8000-000000000078",
+          "name": "Perde Keten",
+          "variantName": null,
+          "unitPrice": 4900,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s9",
+          "productId": "00000000-0000-4000-8000-000000000075",
+          "name": "Lambader Düz",
+          "variantName": null,
+          "unitPrice": 24500,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "ai-0123456789-s12",
+          "productId": "00000000-0000-4000-8000-000000000071",
+          "name": "Halı Düz",
+          "variantName": null,
+          "unitPrice": 21400,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "opening:window-main",
+          "productId": "00000000-0000-4000-8000-00000000007c",
+          "name": "PVC Pencere",
+          "variantName": null,
+          "unitPrice": 14500,
+          "vendorId": "v1"
+        },
+        {
+          "itemId": "opening:door-main",
+          "productId": "00000000-0000-4000-8000-00000000007b",
+          "name": "İç Kapı Ceviz",
+          "variantName": null,
+          "unitPrice": 16800,
+          "vendorId": "v1"
+        }
+      ],
+      "vendors": [
+        {
+          "vendorId": "v1",
+          "vendorSlug": "v1",
+          "companyName": "Vendor",
+          "itemCount": 8,
+          "subtotal": 223381.4
+        }
+      ],
+      "total": 223381.4,
+      "itemCount": 8,
+      "unpriced": []
+    },
+    "band": null,
+    "slots": [
+      {
+        "slotId": "s1",
+        "layer": "FLOOR",
+        "category": "parke",
+        "status": "FINISH",
+        "productId": "00000000-0000-4000-8000-000000000066",
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": 205,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        },
+        "target": {
+          "surfaceTarget": "FLOOR"
+        }
+      },
+      {
+        "slotId": "s2",
+        "layer": "WALL",
+        "category": "boya",
+        "status": "FINISH",
+        "productId": "00000000-0000-4000-8000-000000000068",
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": 520,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        },
+        "target": {
+          "surfaceTarget": "WALL"
+        }
+      },
+      {
+        "slotId": "s3",
+        "layer": "WALL",
+        "category": "boya",
+        "status": "FINISH",
+        "productId": "00000000-0000-4000-8000-000000000068",
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": 520,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        },
+        "target": {
+          "surfaceTarget": "WALL",
+          "accentWallIndex": 1
+        },
+        "wish": {
+          "colours": [
+            "gri"
+          ],
+          "matched": true
+        }
+      },
+      {
+        "slotId": "s4",
+        "layer": "CEILING",
+        "category": "boya",
+        "status": "FINISH",
+        "productId": "00000000-0000-4000-8000-000000000068",
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": 520,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        },
+        "target": {
+          "surfaceTarget": "CEILING"
+        }
+      },
+      {
+        "slotId": "s5-o1",
+        "layer": "WINDOW",
+        "category": "pencere",
+        "status": "FINISH",
+        "productId": "00000000-0000-4000-8000-00000000007c",
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": 14500,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        },
+        "target": {
+          "openingId": "window-main"
+        }
+      },
+      {
+        "slotId": "s5-o2",
+        "layer": "WINDOW",
+        "category": "pencere",
+        "status": "UNPLACED",
+        "productId": null,
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": null,
+        "rationale": null
+      },
+      {
+        "slotId": "s6-o1",
+        "layer": "DOOR",
+        "category": "kapi",
+        "status": "FINISH",
+        "productId": "00000000-0000-4000-8000-00000000007b",
+        "variantId": null,
+        "itemIds": [],
+        "unitPrice": 16800,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        },
+        "target": {
+          "openingId": "door-main"
+        }
+      },
+      {
+        "slotId": "s7",
+        "layer": "FURNITURE",
+        "category": "kanepe",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-00000000006e",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s7"
+        ],
+        "unitPrice": 82900,
+        "rationale": {
+          "reason": "STYLE_MATCH",
+          "note": null
+        }
+      },
+      {
+        "slotId": "s8",
+        "layer": "FURNITURE",
+        "category": "sehpa",
+        "status": "PLACED",
+        "productId": "00000000-0000-4000-8000-000000000074",
+        "variantId": null,
+        "itemIds": [
+          "ai-0123456789-s8"
+        ],
+        "unitPrice": 28900,
         "rationale": {
           "reason": "STYLE_MATCH",
           "note": null

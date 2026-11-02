@@ -83,4 +83,10 @@ describe('ProposeDto brief (AI-12 F6)', () => {
     await expect(body(ProposeDto, { ...ok, brief: 'x'.repeat(8001) })).rejects.toMatchObject({ status: 400 });
     await expect(body(ProposeDto, { ...ok, brief: '' })).rejects.toMatchObject({ status: 400 });
   });
+  it('AI-14 F8: priceBand is optional (no budget); when sent it needs both min and max', async () => {
+    const { priceBand: _band, ...noBand } = ok;
+    expect((await body(ProposeDto, { ...noBand, brief: 'salon' })).priceBand).toBeUndefined();
+    await expect(body(ProposeDto, { ...ok, brief: 'salon', priceBand: { max: 50_000 } })).rejects.toMatchObject({ status: 400 });
+    await expect(body(ProposeDto, { ...ok, brief: 'salon', priceBand: { min: 0 } })).rejects.toMatchObject({ status: 400 });
+  });
 });

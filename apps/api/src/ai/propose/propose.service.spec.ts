@@ -202,6 +202,16 @@ describe('AiProposeService.propose', () => {
     expect(h.entitlements.aiProposalReceipt).not.toHaveBeenCalled();
   });
 
+  it('AI-14 F8: no price band is valid; the pipeline gets priceBand null and the hash records "no budget"', async () => {
+    const h = make();
+    const { priceBand: _band, ...noBand } = dto();
+    await h.service.propose('u1', designId, noBand as ReturnType<typeof dto>);
+    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ priceBand: null }));
+    const hash = proposalInputHash({ designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: null, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [] });
+    expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash });
+    await expect(make().service.propose('u1', designId, dto({ priceBand: { min: 0, max: 0 } }))).rejects.toMatchObject({ response: { details: { rule: 'PRICE_BAND' } } });
+  });
+
   it('PLACE_ONLY needs a pinned product or consent to move existing items', async () => {
     const h = make();
     await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY' }))).rejects.toMatchObject({ response: { code: 'NOTHING_TO_PLACE' } });

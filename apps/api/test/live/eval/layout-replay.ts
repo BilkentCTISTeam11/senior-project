@@ -533,7 +533,7 @@ export function replayEntry(
   const overBand = (arm: LayoutResult, armInput: LayoutInput = input, delta = 0): boolean | null => {
     if (!p) return null;
     const core = rebuildCore(p, armInput, capture.result, arm);
-    return core.band.proposalTotal + delta > core.band.max + 1e-9;
+    return core.band!.proposalTotal + delta > core.band!.max + 1e-9;
   };
   const text = JSON.stringify(candidate);
   const before = new Map(capture.result.placed.map((i) => [i.id, i]));
@@ -593,8 +593,8 @@ export function replayEntry(
           tight: compactSim.tight, eligible: compactSim.eligible, unranked: compactSim.unranked, beforeM2: compactSim.beforeM2, afterM2: compactSim.afterM2,
           substitutions: compactSim.substitutions.map((x) => ({ category: x.category, rank: x.rank, fromM2: x.fromM2, toM2: x.toM2, priceDelta: x.toPrice - x.fromPrice })),
           priceDeltaPlaced: priceDeltaOf(candidate),
-          totalAfter: p ? rebuildCore(p, candInput, capture.result, candidate).band.proposalTotal + priceDeltaOf(candidate) : null,
-          bandMax: p ? p.core.band.max : null,
+          totalAfter: p ? rebuildCore(p, candInput, capture.result, candidate).band!.proposalTotal + priceDeltaOf(candidate) : null,
+          bandMax: p ? p.core.band!.max : null,
         },
       } : {}),
       baseline: armStats(input, capture.result, capture.solveMs, overBand(capture.result), ctx),

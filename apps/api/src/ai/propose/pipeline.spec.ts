@@ -6,7 +6,7 @@ import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutI
 import { CODE_PLACED } from './code-placed';
 import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
-import { candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, mentionsOpening, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
+import { NO_BUDGET_MAX, spreadByPrice, candidateSlotFor, conformRelations, inlineLayoutRunner, keepLayoutSolve, mentionsOpening, ProposalPipeline, relaxedSlotFor, roomTypeRetrySlotFor, type CandidatePhaseStats, type LayoutCapture, type LayoutRunner, type PipelineInput, type RelationStats } from './pipeline';
 import type { PlanSlot } from './slots';
 import { OFF_TOPIC_BRIEF, type BriefTrimStats } from './stages/brief';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from './vocabulary';
@@ -103,8 +103,8 @@ describe('ProposalPipeline FULL_ROOM', () => {
     const r = rig(happy());
     const out = await r.pipeline.run(r.input());
     expect(SceneDocumentSchema.safeParse(out.scene).success).toBe(true);
-    expect(out.band.proposalTotal).toBeLessThanOrEqual(out.band.max);
-    expect(out.band.downgrades.length).toBeGreaterThan(0); // most expensive picks do not fit 90k
+    expect(out.band!.proposalTotal).toBeLessThanOrEqual(out.band!.max);
+    expect(out.band!.downgrades.length).toBeGreaterThan(0); // most expensive picks do not fit 90k
     const evaluated = await r.world.catalog.evaluate(uuid(1), out.scene, emptyScene(uuid(1)));
     expect(evaluated.validation.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
     const written = [
@@ -202,6 +202,47 @@ describe('ProposalPipeline FULL_ROOM', () => {
 });
 
 describe('budget and feasibility', () => {
+  describe('AI-14 F8: no budget (owner decision D1)', () => {
+    const tight = () => briefOut({
+      budgetShare: { floor: 0, wall: 0, ceiling: 0, openings: 0, lighting: 0, furniture: 1, appliance: 0, textile: 0 },
+      slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: true }, { category: 'tv-unitesi', surfaceTarget: 'NONE', count: 1, priority: 2, mustHave: true }],
+    });
+    const dearestPick = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => b.priceTry - a.priceTry)[0]!.c }));
+    const block1 = (r: Rig, feature: string) => JSON.parse((r.ai.calls.find((c) => c.feature === feature)!.request.messages[0]!.content[0] as { text: string }).text) as Record<string, unknown>;
+
+    it('no price band: no BUDGET_TOO_LOW, no downgrade, band null; the dearest pick stays; queries have no ceiling; the brief gets no budget', async () => {
+      const r = rig({ ...happy(), brief: () => tight(), selection: dearestPick });
+      const out = await r.pipeline.run(r.input({ priceBand: null }));
+      expect(out.band).toBeNull();
+      const sofa = out.slots.find((s) => s.category === 'kanepe')!;
+      const dearestSofa = Math.max(...r.world.products.filter((p) => p.category === 'kanepe').map((p) => p.price));
+      expect(sofa.unitPrice).toBe(dearestSofa);
+      expect(out.unplaced.filter((u) => u.reason === 'OVER_BUDGET')).toEqual([]);
+      for (const c of r.world.candidateCalls) expect(c.slot).toMatchObject({ priceMin: 0, priceMax: NO_BUDGET_MAX });
+      expect(block1(r, 'brief')).not.toHaveProperty('priceBandTry');
+      expect(ProposalResponseSchema.shape.band.safeParse(out.band).success).toBe(true);
+      // The same brief with the 70 000 TRY band is still impossible: BUDGET_TOO_LOW stays for real budgets.
+      const budgeted = rig({ ...happy(), brief: () => tight() });
+      await expect(budgeted.pipeline.run(budgeted.input({ priceBand: { min: 0, max: 70_000 } }))).rejects.toMatchObject({ reason: 'BUDGET_TOO_LOW' });
+    });
+
+    it('with a band the brief block 1 still carries priceBandTry (budgeted brief messages are unchanged, the brief cache keeps hitting)', async () => {
+      const r = rig(happy());
+      await r.pipeline.run(r.input({ priceBand: { min: 0, max: 120_000 } }));
+      expect(Object.keys(block1(r, 'brief')).slice(0, 4)).toEqual(['task', 'mode', 'priceBandTry', 'maxNewItems']);
+      expect(block1(r, 'brief').priceBandTry).toEqual({ min: 0, max: 120_000 });
+    });
+
+    it('the selection prompt has no per-slot price target: interior-architect choice, price is not a criterion', async () => {
+      const r = rig(happy());
+      await r.pipeline.run(r.input({ priceBand: { min: 0, max: 120_000 } }));
+      const sel = r.ai.calls.find((c) => c.feature === 'selection')!.request;
+      expect(sel.systemPrefix).toContain('Price is not a criterion');
+      expect(sel.systemPrefix).not.toContain('unitBudgetTry');
+      expect(JSON.stringify(block1(r, 'selection'))).not.toContain('unitBudgetTry');
+    });
+  });
+
   it('BUDGET_TOO_LOW after A3 and before A4: the provider saw exactly one call (brief)', async () => {
     // Both mustHave slots find a candidate (the sofa through the relaxed query), but their cheapest choices together exceed the band.
     const tight = briefOut({
@@ -224,17 +265,17 @@ describe('budget and feasibility', () => {
     const b = rig(happy());
     const x = await a.pipeline.run(a.input({ priceBand: { min: 0, max: 120_000 } }));
     const y = await b.pipeline.run(b.input({ priceBand: { min: 0, max: 120_000 } }));
-    expect(x.band.downgrades.length).toBeGreaterThan(0);
-    expect(x.band.downgrades).toEqual(y.band.downgrades);
-    expect(x.band.proposalTotal).toBeLessThanOrEqual(120_000);
+    expect(x.band!.downgrades.length).toBeGreaterThan(0);
+    expect(x.band!.downgrades).toEqual(y.band!.downgrades);
+    expect(x.band!.proposalTotal).toBeLessThanOrEqual(120_000);
   });
 
   it('flags belowMin and never upgrades', async () => {
     const r = rig({ ...happy(), selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })) });
     // AI-07 E10e-w: the fixture's door is named (so mustHave) and now stays in the total (87 382.4); the band min moved above it.
     const out = await r.pipeline.run(r.input({ priceBand: { min: 88_000, max: 90_000 } }));
-    expect(out.band.belowMin).toBe(true);
-    expect(out.band.downgrades).toEqual([]);
+    expect(out.band!.belowMin).toBe(true);
+    expect(out.band!.downgrades).toEqual([]);
   });
 
   it('stale products are dropped with STALE_PRODUCT and never re-asked', async () => {
@@ -278,14 +319,14 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     expect(by('parke')).toMatchObject({ status: 'FINISH' });
     expect(by('boya')).toMatchObject({ status: 'FINISH' });
     expect(out.unplaced.filter((u) => u.cause === 'PRICE_WINDOW' && ['kanepe', 'avize-sarkit', 'lambader', 'parke'].includes(u.category))).toEqual([]);
-    expect(out.band.proposalTotal).toBeLessThanOrEqual(200_000);
+    expect(out.band!.proposalTotal).toBeLessThanOrEqual(200_000);
     expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
   });
 
   it('living room, 90 000 TRY: a partial or finishes-only proposal, never NOTHING_PLACED', async () => {
     const r = rig(responders());
     const out = await r.pipeline.run(r.input({ priceBand: { min: 20_000, max: 90_000 } }));
-    expect(out.band.proposalTotal).toBeLessThanOrEqual(90_000);
+    expect(out.band!.proposalTotal).toBeLessThanOrEqual(90_000);
     expect(out.slots.some((s) => s.status === 'FINISH' || s.status === 'PLACED')).toBe(true);
     expect(out.slots.find((s) => s.category === 'parke')).toMatchObject({ status: 'FINISH' });
     for (const u of out.unplaced) expect(['NO_MATCH', 'OVER_BUDGET', 'NOT_SELECTED']).toContain(u.reason);
@@ -298,8 +339,8 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     expect(out.aiItemIds).toEqual([]);
     expect(out.slots.filter((s) => s.status === 'FINISH').map((s) => s.category)).toEqual(['parke']);
     expect(out.unplaced).toEqual([{ slotId: out.slots.find((s) => s.category === 'kanepe')!.slotId, itemId: null, category: 'kanepe', reason: 'NO_MATCH', cause: 'PRICE_WINDOW', issueCodes: [] }]);
-    expect(out.band.proposalTotal).toBeGreaterThan(0);
-    expect(out.band.proposalTotal).toBeLessThanOrEqual(20_000);
+    expect(out.band!.proposalTotal).toBeGreaterThan(0);
+    expect(out.band!.proposalTotal).toBeLessThanOrEqual(20_000);
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection']);
   });
 
@@ -314,7 +355,7 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     await expect(nothing.pipeline.run(nothing.input({ priceBand: { min: 0, max: 200_000 } }))).rejects.toMatchObject({ reason: 'NOTHING_PLACED' });
   });
 
-  it('reports CATEGORY_EMPTY for a category without products (one query, no relaxed retry) and PRICE_WINDOW when only the window excluded them', async () => {
+  it('reports CATEGORY_EMPTY for a category without products and PRICE_WINDOW when only the whole budget excluded them (AI-14 F8: one open query each)', async () => {
     const r = rig({ ...responders(), brief: () => briefOut({ slots: [slotOf('berjer', false, 3), slotOf('lambader', false, 3), slotOf('parke', true, 3)] }) });
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 20_000 } }));
     const cause = (category: string) => out.unplaced.find((u) => u.category === category);
@@ -322,13 +363,13 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     expect(cause('lambader')).toMatchObject({ reason: 'NO_MATCH', cause: 'PRICE_WINDOW' });
     const calls = (category: string) => r.world.candidateCalls.filter((c) => c.slot.category === category);
     expect(calls('berjer')).toHaveLength(1);
-    expect(calls('lambader')).toHaveLength(2);
+    // AI-14 F8 (D1 update): the open window is the whole budget already, so there is no wider relaxed retry.
+    expect(calls('lambader')).toHaveLength(1);
     expect(calls('parke')).toHaveLength(1);
-    // The relaxed query never reaches above what the band can still pay.
-    expect(calls('lambader')[1]!.slot.priceMax).toBeLessThanOrEqual(20_000);
+    expect(calls('lambader')[0]!.slot).toMatchObject({ priceMin: 0, priceMax: 20_000 });
   });
 
-  it('the relaxed query keeps the candidates nearest to the unit budget, not the cheapest, and the model sees at most 8', async () => {
+  it('AI-14 F8 (D1 update): no per-slot share filters candidates; the model sees 8 spread over the price order, cheapest and dearest included', async () => {
     const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory((category, rows) => { if (category !== 'lambader') return dearest(category, rows); seen.push(...rows.map((x) => x.priceTry)); return 'none'; }), relations: relationsResponder });
     const seen: number[] = [];
     const lamp = r.world.product('lambader');
@@ -337,12 +378,25 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     r.world.candidates.candidatesFor = async (slot, ctx) => {
       if (slot.category !== 'lambader') return original(slot, ctx);
       r.world.candidateCalls.push({ slot, ctx });
-      if ((slot.priceMin ?? 0) > 0) return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH', emptyCause: 'PRICE_WINDOW' };
-      return { slotId: slot.slotId, candidates: wide.filter((c) => c.price <= slot.priceMax), scanned: 12, truncated: false };
+      return { slotId: slot.slotId, candidates: wide.filter((c) => c.price <= slot.priceMax && c.price >= (slot.priceMin ?? 0)).slice(0, ctx.limit), scanned: 12, truncated: false };
     };
     await r.pipeline.run(r.input({ priceBand: { min: 0, max: 100_000 } }));
-    // lamp and parquet split 100 000 evenly: unit budget 50 000; distance first, then the cheaper of two equals.
-    expect(seen).toEqual([50_000, 45_000, 55_000, 40_000, 60_000, 35_000, 30_000, 25_000]);
+    const call = r.world.candidateCalls.find((c) => c.slot.category === 'lambader')!;
+    // Before AI-14 the strict window was 0.3-1.25 x the 50 000 unit budget; now it is the whole 100 000 budget, no floor, 20 rows.
+    expect(call.slot).toMatchObject({ priceMin: 0, priceMax: 100_000 });
+    expect(call.ctx.limit).toBe(20);
+    expect(seen).toEqual([5_000, 15_000, 20_000, 30_000, 35_000, 45_000, 50_000, 60_000]);
+    // No unit budget reaches the selection prompt any more.
+    const block1 = (r.ai.calls.find((c) => c.feature === 'selection')!.request.messages[0]!.content[0] as { text: string }).text;
+    expect(block1).not.toContain('unitBudgetTry');
+  });
+
+  it('AI-14 F8: spreadByPrice keeps the cheapest and the dearest and is order-independent', () => {
+    const lamp = toCandidate(new World().product('lambader'));
+    const pool = [7, 1, 5, 3, 9, 2].map((k) => ({ ...lamp, id: uuid(600 + k), price: k * 100 }));
+    expect(spreadByPrice(pool, 3).map((c) => c.price)).toEqual([100, 500, 900]);
+    expect(spreadByPrice([...pool].reverse(), 3).map((c) => c.price)).toEqual([100, 500, 900]);
+    expect(spreadByPrice(pool, 8).map((c) => c.price)).toEqual([100, 200, 300, 500, 700, 900]);
   });
 });
 
@@ -358,7 +412,7 @@ describe('AI-07 E5 roomType retry', () => {
   };
   const lamp = (r: Rig) => r.world.candidateCalls.filter((c) => c.slot.category === 'lambader');
 
-  it('retries once without the roomType, with the relaxed window and pool, and the slot is no longer NO_MATCH', async () => {
+  it('retries once without the roomType, with the same open window and pool, and the slot is no longer NO_MATCH', async () => {
     const r = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
     // The World ignores roomType, so the retry (no roomType) finds the lamps.
     hideFromRoomType(r, ['lambader']);
@@ -368,7 +422,8 @@ describe('AI-07 E5 roomType retry', () => {
     expect(calls[0]!.slot.roomType).toBe('LIVING');
     expect(calls[1]!.slot).not.toHaveProperty('roomType');
     expect(calls[1]!.slot).toMatchObject({ kind: 'OBJECT', priceMin: 0 });
-    expect(calls[1]!.slot.priceMax).toBeGreaterThan(calls[0]!.slot.priceMax);
+    // AI-14 F8: the first query is already open up to the whole budget; the retry keeps it.
+    expect(calls[1]!.slot.priceMax).toBe(calls[0]!.slot.priceMax);
     expect(calls[1]!.slot.priceMax).toBeLessThanOrEqual(100_000);
     expect(calls[1]!.ctx.limit).toBe(20);
     expect(out.unplaced.find((u) => u.category === 'lambader' && u.reason === 'NO_MATCH')).toBeUndefined();
@@ -382,11 +437,11 @@ describe('AI-07 E5 roomType retry', () => {
     expect(berjer).toHaveLength(1);
     expect(out.unplaced.find((u) => u.category === 'berjer')).toMatchObject({ reason: 'NO_MATCH', cause: 'CATEGORY_EMPTY' });
 
-    // A window miss keeps its roomType on both queries (the relaxed one only widens the price): no roomType retry.
+    // A window miss keeps its roomType: no roomType retry (and, AI-14 F8, no wider relaxed query either).
     const w = rig({ brief: () => briefOut({ slots: [slotOf('lambader', false, 3), slotOf('parke', true, 3)] }), selection: selectionByCategory(dearest), relations: relationsResponder });
     await w.pipeline.run(w.input({ priceBand: { min: 0, max: 20_000 } }));
     const window = lamp(w);
-    expect(window).toHaveLength(2);
+    expect(window).toHaveLength(1);
     for (const c of window) expect(c.slot.roomType).toBe('LIVING');
   });
 
@@ -399,7 +454,7 @@ describe('AI-07 E5 roomType retry', () => {
     expect(parke[0]!.slot.roomType).toBe('LIVING');
     expect(parke[1]!.slot).not.toHaveProperty('roomType');
     expect(parke[1]!.slot).toMatchObject({ kind: 'SURFACE', surfaceTarget: 'FLOOR', priceMin: parke[0]!.slot.priceMin, priceMax: parke[0]!.slot.priceMax });
-    expect(parke[1]!.ctx.limit).toBe(8);
+    expect(parke[1]!.ctx.limit).toBe(20); // AI-14 F8: every slot reads the pool
     expect(out.slots.find((s) => s.category === 'parke')).toMatchObject({ status: 'FINISH' });
   });
 
@@ -494,7 +549,7 @@ describe('AI-07 E6d surface colour wishes and the ROOM_TYPE cause', () => {
       return { slotId: slot.slotId, candidates: [green, cream].map(toCandidate), scanned: 2, truncated: false };
     };
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 20_000 } }));
-    expect(out.band.downgrades).toHaveLength(1);
+    expect(out.band!.downgrades).toHaveLength(1);
     expect(out.slots.find((s) => s.category === 'boya')).toMatchObject({ productId: cream.id, wish: { colours: ['yeşil'], matched: false } });
   });
 
@@ -1184,7 +1239,7 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(hung[0]!.wallIndex).toBe(2);
     expect(extraCurtains(out)).toEqual(['ONE_CURTAIN_PER_WINDOW']);
     expect(out.unplaced.find((u) => u.reason === 'ONE_CURTAIN_PER_WINDOW')).toMatchObject({ itemId: null, issueCodes: [] });
-    expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
+    expect(out.band!.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
     expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
   });
@@ -1395,18 +1450,18 @@ describe('AI-07 E6f nearest-size opening suggestion', () => {
     const plain = rig(responders(), {}, undefined, smallWindowWorld(false));
     const without = await plain.pipeline.run(plain.input({ priceBand: band }));
     expect(without.openingResizes).toEqual([]);
-    expect(out.band.proposalTotal).toBe(without.band.proposalTotal);
+    expect(out.band!.proposalTotal).toBe(without.band!.proposalTotal);
     expect(out.scene).toEqual(without.scene);
   });
 
   it('is not offered when the proposal plus the product would leave the band', async () => {
     const plain = rig(responders(), {}, undefined, smallWindowWorld(false));
-    const total = (await plain.pipeline.run(plain.input({ priceBand: band }))).band.proposalTotal;
+    const total = (await plain.pipeline.run(plain.input({ priceBand: band }))).band!.proposalTotal;
     // Within the slot's relaxed price window, but the proposal total plus its price is above the band maximum.
     const price = Math.ceil(band.max - total) + 1;
     const r = rig(responders(), {}, undefined, smallWindowWorld(true, price));
     const out = await r.pipeline.run(r.input({ priceBand: band }));
-    expect(out.band.proposalTotal).toBe(total);
+    expect(out.band!.proposalTotal).toBe(total);
     const anySize = r.world.candidateCalls.find((c) => c.ctx.openingFit === 'ANY_SIZE')!;
     expect(anySize.slot.priceMax).toBeGreaterThanOrEqual(price);
     expect(out.openingResizes).toEqual([]);
@@ -1424,7 +1479,7 @@ describe('AI-07 E6f nearest-size opening suggestion', () => {
 
   it('review F3: the band filter runs before ranking, so a farther in-band window is offered when the nearest is over the band', async () => {
     const plain = rig(responders(), {}, undefined, smallWindowWorld(false));
-    const total = (await plain.pipeline.run(plain.input({ priceBand: band }))).band.proposalTotal;
+    const total = (await plain.pipeline.run(plain.input({ priceBand: band }))).band!.proposalTotal;
     const world = smallWindowWorld(true, Math.ceil(band.max - total) + 1);
     addWindow(world, 991, 1.6, 1.2, 1_000);
     const r = rig(responders(), {}, undefined, world);
@@ -1453,13 +1508,13 @@ describe('AI-07 E6f nearest-size opening suggestion', () => {
     const both = await first.pipeline.run(first.input({ priceBand: band }));
     expect(both.openingResizes!.map((x) => x.openingKind).sort()).toEqual(['DOOR', 'WINDOW']);
     const door = both.openingResizes!.find((x) => x.openingKind === 'DOOR')!;
-    const headroom = band.max - both.band.proposalTotal;
+    const headroom = band.max - both.band!.proposalTotal;
     // Each alone fits what is left of the band, both together do not: only the first in slot order (the door) is offered.
     const windowPrice = Math.floor(headroom - door.unitPrice) + 1;
     expect(windowPrice).toBeLessThanOrEqual(headroom);
     const second = rig(responders(), {}, undefined, narrowDoor(smallWindowWorld(true, windowPrice)));
     const out = await second.pipeline.run(second.input({ priceBand: band }));
-    expect(out.band.proposalTotal).toBe(both.band.proposalTotal);
+    expect(out.band!.proposalTotal).toBe(both.band!.proposalTotal);
     expect(second.world.candidateCalls.find((c) => c.ctx.openingFit === 'ANY_SIZE' && c.ctx.openingKind === 'WINDOW')!.slot.priceMax).toBeGreaterThanOrEqual(windowPrice);
     expect(out.openingResizes!.map((x) => x.openingKind)).toEqual(['DOOR']);
   });
@@ -1587,7 +1642,7 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
     expect(a5Categories(r).sort()).toEqual(['kanepe', 'lambader', 'tv-unitesi']);
     expect(out.slots.filter((x) => x.category === 'sehpa').map((x) => [x.status, x.itemIds])).toEqual([['UNPLACED', []]]);
     expect(out.slots.filter((x) => x.category === 'kanepe' || x.category === 'tv-unitesi').every((x) => x.status === 'PLACED')).toBe(true);
-    expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
+    expect(out.band!.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
     expect(out.warnings.some((w) => w.code === 'ROOM_FULL')).toBe(false);
     expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
@@ -1753,7 +1808,7 @@ describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () =>
     expect(out.scene.items.some((i) => i.productId === head.id)).toBe(false);
     expect(out.slots.filter((x) => x.category === 'yatak-basligi').map((x) => [x.status, x.itemIds])).toEqual([['UNPLACED', []]]);
     expect(out.cost.lines.some((l) => l.productId === head.id)).toBe(false);
-    expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
+    expect(out.band!.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
     expect(out.warnings.some((w) => w.code === 'BED_HAS_HEADBOARD')).toBe(false);
     expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
@@ -1846,7 +1901,7 @@ describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () =>
       const out = await run(r, { priceBand: { min: 0, max: 36_500 } });
       expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => [u.reason, u.itemId])).toEqual([['BED_HAS_HEADBOARD', null]]);
       expect(out.unplaced.some((u) => u.category === 'komodin')).toBe(false);
-      expect(out.band.proposalTotal).toBeLessThanOrEqual(36_500);
+      expect(out.band!.proposalTotal).toBeLessThanOrEqual(36_500);
     });
 
     it('verification 1: a pinned bed counts too, so a must-have headboard on a tight band is no BUDGET_TOO_LOW', async () => {
@@ -1872,7 +1927,7 @@ describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () =>
       const out = await run(r, { priceBand: { min: 0, max: 39_000 } });
       expect(out.unplaced.filter((u) => u.category === 'yatak-basligi').map((u) => u.reason)).toEqual(['BED_HAS_HEADBOARD']);
       expect(out.unplaced.some((u) => u.category === 'komodin' || u.reason === 'OVER_BUDGET')).toBe(false);
-      expect(out.band.downgrades).toEqual([]);
+      expect(out.band!.downgrades).toEqual([]);
       expect(out.slots.find((x) => x.category === 'yatak')!.productId).toBe(bed.id);
     });
 
@@ -2017,21 +2072,17 @@ describe('AI-07 E10e-c compact-first A3 (tight FULL_ROOM only)', () => {
   };
   const limits = (r: Rig) => Object.fromEntries(r.world.candidateCalls.map((c) => [`${c.slot.category}:${c.slot.priceMin === 0 && c.slot.kind === 'OBJECT' ? 'relaxed' : 'strict'}`, c.ctx.limit]));
 
-  it('a tight room: floor-object slots read the 20-row pool, other slots keep 8; the A3 call count is unchanged', async () => {
+  it('a tight room: the compact plan picks the floor-object slots; every slot reads the 20-row pool (AI-14 F8); the A3 call count is unchanged', async () => {
     const on = crowdedRig();
     await on.r.pipeline.run(on.r.input());
     expect(on.seen).toHaveLength(1);
     expect(on.seen[0]).toMatchObject({ tight: true, applied: true, plannedFloorItems: 10 });
     expect(on.seen[0]!.slotIds).toHaveLength(3); // kanepe, tv-unitesi, sehpa
     const l = limits(on.r);
-    expect(l['kanepe:strict']).toBe(20);
-    expect(l['sehpa:strict']).toBe(20);
-    expect(l['hali:strict']).toBe(8);
-    expect(l['parke:strict']).toBe(8);
+    for (const n of Object.values(l)) expect(n).toBe(20);
     const off = crowdedRig({ compactSelection: false });
     await off.r.pipeline.run(off.r.input());
     expect(off.seen).toEqual([{ ...on.seen[0], applied: false, slots: expect.anything(), slotIds: on.seen[0]!.slotIds }]);
-    expect(Object.values(limits(off.r)).filter((n) => n === 20).length).toBeLessThan(Object.values(l).filter((n) => n === 20).length);
     expect(on.r.world.candidateCalls.length).toBe(off.r.world.candidateCalls.length);
   });
 
@@ -2076,31 +2127,24 @@ describe('AI-07 E10e-c compact-first A3 (tight FULL_ROOM only)', () => {
     expect(offered.find((sl) => sl.category === 'kanepe')!.offered.map((c) => c.id)).toEqual([dear!.id, cheap!.id]);
   });
 
-  it('review F4: on the relaxed path a compact slot reads 20 rows and keeps compactFirst of nearest-to-budget', async () => {
+  it('AI-14 F8: an empty open window gets no relaxed retry (it is already the whole budget); the compact slot stays NO_MATCH', async () => {
     const world = new World();
     const original = world.candidates.candidatesFor;
-    // The strict window of the sofa finds nothing (as a too-small unit budget would), so the relaxed query runs.
     const sofaLimits: (number | undefined)[] = [];
     world.candidates.candidatesFor = async (slot, ctx) => {
       if (slot.category !== 'kanepe') return original(slot, ctx);
       sofaLimits.push(ctx.limit);
-      return sofaLimits.length === 1
-        ? { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH' as const, emptyCause: 'PRICE_WINDOW' as const }
-        : original(slot, ctx);
+      world.candidateCalls.push({ slot, ctx });
+      return { slotId: slot.slotId, candidates: [], scanned: 0, truncated: false, emptyReason: 'NO_MATCH' as const, emptyCause: 'PRICE_WINDOW' as const };
     };
-    const offered: { category: string; offered: { id: string; dimsM: number[]; price: number }[] }[] = [];
     const r = rig({ brief: () => crowded(), selection: selectionResponder((_s, list) => ({ choice: list[0]!.c })), relations: relationsResponder }, {}, undefined, world);
-    (r.pipeline as unknown as { ports: { observe: Record<string, unknown> } }).ports.observe.compact = (st: { slots: typeof offered }) => offered.push(...st.slots);
-    await r.pipeline.run(r.input({ priceBand: { min: 30_000, max: 400_000 } }));
-    expect(sofaLimits).toEqual([20, 20]); // strict (empty), then the relaxed query
+    const out = await r.pipeline.run(r.input({ priceBand: { min: 30_000, max: 400_000 } }));
+    expect(sofaLimits).toEqual([20]);
     expect(world.candidateCalls.filter((c) => c.slot.category === 'kanepe').map((c) => c.slot.priceMin)).toEqual([0]);
-    const sofa = offered.find((sl) => sl.category === 'kanepe')!.offered;
-    expect(sofa).toHaveLength(2);
-    const area = (c: { dimsM: number[] }) => c.dimsM[0]! * c.dimsM[1]!;
-    expect(area(sofa[0]!)).toBeLessThanOrEqual(area(sofa[1]!));
+    expect(out.unplaced.find((u) => u.category === 'kanepe')).toMatchObject({ reason: 'NO_MATCH', cause: 'PRICE_WINDOW' });
   });
 
-  it('review F4: in a tight room an adult bed and a dining table with planned chairs keep the 8-row query; the others get 20', async () => {
+  it('review F4: in a tight room an adult bed and a dining table with planned chairs are not compact slots (all read 20 rows since AI-14 F8)', async () => {
     const bedroomDining = () => briefOut({
       roomType: 'BEDROOM',
       slots: [
@@ -2117,8 +2161,8 @@ describe('AI-07 E10e-c compact-first A3 (tight FULL_ROOM only)', () => {
     expect(seen[0]!.tight).toBe(true);
     expect(seen[0]!.slots.map((x) => x.category).sort()).toEqual(['sandalye', 'sehpa']);
     const firstLimit = (cat: string) => r.world.candidateCalls.find((c) => c.slot.category === cat)!.ctx.limit;
-    expect(firstLimit('yatak')).toBe(8);
-    expect(firstLimit('yemek-masasi')).toBe(8);
+    expect(firstLimit('yatak')).toBe(20);
+    expect(firstLimit('yemek-masasi')).toBe(20);
     expect(firstLimit('sehpa')).toBe(20);
     expect(firstLimit('sandalye')).toBe(20);
   });

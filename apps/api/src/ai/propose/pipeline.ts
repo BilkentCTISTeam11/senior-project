@@ -110,7 +110,8 @@ export interface PipelineInput {
   mode: ProposeMode;
   /** The normalised brief (untrusted user text). */
   brief: string;
-  priceBand: { min: number; max: number };
+  /** AI-14 F8 (owner decision D1): null = no budget (no unit budgets, no downgrade, no BUDGET_TOO_LOW, `band: null`). */
+  priceBand: { min: number; max: number } | null;
   allowMoveManual: boolean;
   pinned: readonly PinnedProduct[];
   room: RoomDocument;
@@ -163,6 +164,21 @@ export function candidateSlotFor(slot: PlanSlot, budget: UnitBudget, room: RoomD
   const window = slot.kind === 'SURFACE'
     ? surfaceUnitWindow(budget.slotBudget, surfaceAreaOf(slot, room))
     : { min: 0.3 * budget.unitBudget, max: 1.25 * budget.unitBudget };
+  return windowSlot(slot, window, roomType);
+}
+
+/**
+ * AI-14 F8 (D1 update): the selection query of a slot. No per-slot share pre-filters a good product: the only ceiling is the whole
+ * `available` budget (an object whose unit price alone exceeds it, or a surface that alone would, is left out), or none at all
+ * without a budget (`NO_BUDGET_MAX`). There is no floor.
+ */
+export function openSlotFor(slot: PlanSlot, available: number, room: RoomDocument, roomType: Brief['roomType'] | undefined): CandidateSlot {
+  const max = available >= NO_BUDGET_MAX ? NO_BUDGET_MAX
+    : slot.kind === 'SURFACE' ? Math.min(NO_BUDGET_MAX, surfaceUnitWindow(available, surfaceAreaOf(slot, room)).max) : available;
+  return windowSlot(slot, { min: 0, max }, roomType);
+}
+
+function windowSlot(slot: PlanSlot, window: { min: number; max: number }, roomType: Brief['roomType'] | undefined): CandidateSlot {
   return {
     slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
     priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
@@ -211,9 +227,23 @@ export function meetsWish(colourTags: readonly string[], wish: readonly string[]
   return [...folded(wish)].some((w) => tags.has(w));
 }
 
-/** Candidates nearest to the unit budget first (ties: cheaper, then id), so the limit keeps the ones closest to the plan. */
-const nearestToBudget = (candidates: readonly CompactCandidate[], unitBudget: number): CompactCandidate[] =>
-  [...candidates].sort((a, b) => Math.abs(a.price - unitBudget) - Math.abs(b.price - unitBudget) || a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+/** AI-14 F8: the price ceiling of "no budget" (finite, as the candidate query requires). */
+export const NO_BUDGET_MAX = Number.MAX_SAFE_INTEGER;
+
+/**
+ * AI-14 F8 (owner decision D1 update): the selection pool is price-neutral. From a pool in the service's price order (cheapest
+ * first) it keeps `limit` candidates spread evenly over that order, the cheapest and the dearest included, so the selection sees
+ * the range of what fits instead of a band around a per-slot budget share. The cheapest always stays, so `minimumTotal` and the
+ * downgrade can never get worse. Deterministic; a pool within the limit is returned as is.
+ */
+export function spreadByPrice(pool: readonly CompactCandidate[], limit: number): CompactCandidate[] {
+  const ordered = [...pool].sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (ordered.length <= limit) return ordered;
+  if (limit <= 1) return ordered.slice(0, limit);
+  const picked = new Set<number>();
+  for (let k = 0; k < limit; k++) picked.add(Math.round((k * (ordered.length - 1)) / (limit - 1)));
+  return [...picked].sort((a, b) => a - b).map((i) => ordered[i]!);
+}
 
 interface Instance {
   alias: string;
@@ -405,8 +435,10 @@ export class ProposalPipeline {
     const resizeOptions = new Map<string, CompactCandidate[]>();
 
     // ── A3 candidates ─────────────────────────────────────────────────────────────────────────────────────────────
-    const available = Math.max(0, input.priceBand.max - pinnedTotal);
-    const budgets = unitBudgets(plan.slots, plan.share, available);
+    const band = input.priceBand;
+    // AI-14 F8 (D1): without a budget nothing is capped; the unit budgets only rank opening-size suggestions (never a filter).
+    const available = band ? Math.max(0, band.max - pinnedTotal) : NO_BUDGET_MAX;
+    const budgets = unitBudgets(plan.slots, plan.share, band ? available : 0);
     // AI-07 E10e-c (spec 4.6.3): compact-first A3 for the floor-object slots of a tight FULL_ROOM proposal; otherwise today's A3.
     // `compactSelection: false` (the eval's "off" arm) decides the same plan but applies nothing.
     const compact: CompactPlan | null = mode === 'FULL_ROOM' && capacity
@@ -444,14 +476,14 @@ export class ProposalPipeline {
     const roomHasBed = working.items.some((it) => BED_CATEGORIES.has(baseCatalog.dims.get(it.productId)?.categorySlug ?? ''));
     const planHasBed = roomHasBed || pinnedPicks.some((p) => BED_CATEGORIES.has(p.slot.category)) || eligible.some((e) => BED_CATEGORIES.has(e.slot.category));
     const minimum = minimumTotal(input.roomId, room, pinnedPicks, eligible.filter((e) => e.slot.mustHave && !yieldsToBed(e.slot, planHasBed)).map(asPick));
-    if (minimum > input.priceBand.max + 1e-9) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: minimum });
+    if (band && minimum > band.max + 1e-9) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: minimum });
 
     // ── A4 selection ──────────────────────────────────────────────────────────────────────────────────────────────
     const rationale = new Map<string, { reason: RationaleReason; note: string | null }>();
     let picks: Pick[] = [...pinnedPicks];
-    let downgrades: ProposalCore['band']['downgrades'] = [];
+    let downgrades: NonNullable<ProposalCore['band']>['downgrades'] = [];
     if (eligible.length > 0) {
-      const selection = await this.select(runner, brief!, eligible, budgets);
+      const selection = await this.select(runner, brief!, eligible);
       const chosen: Pick[] = [];
       for (const e of eligible) {
         const pick = selection.picks.find((p) => p.slotId === e.slot.slotId)!;
@@ -471,14 +503,16 @@ export class ProposalPipeline {
       // after the density drop anyway. Accepted residual: a bed `enforceBudget` then drops itself does not bring it back.
       let affordable = fresh.ok;
       const hasBed = roomHasBed || [...pinnedPicks, ...fresh.ok].some((p) => BED_CATEGORIES.has(p.slot.category));
-      if (proposalTotal(input.roomId, room, [...pinnedPicks, ...fresh.ok]).total > input.priceBand.max + 1e-9) {
+      if (band && proposalTotal(input.roomId, room, [...pinnedPicks, ...fresh.ok]).total > band.max + 1e-9) {
         for (const p of fresh.ok.filter((x) => yieldsToBed(x.slot, hasBed))) {
           dropped.set(p.slot.slotId, { slotId: p.slot.slotId, category: p.slot.category, layer: p.slot.layer, reason: 'BED_HAS_HEADBOARD' });
           rationale.delete(p.slot.slotId);
         }
         affordable = fresh.ok.filter((x) => !yieldsToBed(x.slot, hasBed));
       }
-      const settled = enforceBudget(input.roomId, room, [...pinnedPicks, ...affordable], input.priceBand.max);
+      // AI-14 F8 (D1 update): the selection picks what an interior architect finds ideal; only a total over the budget runs the
+      // deterministic downgrade (least important slots first). No budget, no downgrade.
+      const settled = enforceBudget(input.roomId, room, [...pinnedPicks, ...affordable], band ? band.max : Number.POSITIVE_INFINITY);
       if (!settled.ok) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: settled.minimumTotal });
       for (const d of settled.dropped) {
         const slot = affordable.find((p) => p.slot.slotId === d.slotId)!.slot;
@@ -533,7 +567,7 @@ export class ProposalPipeline {
     const finalPicks = picks.map((p) => (mode === 'PICK_ONLY' || p.slot.kind !== 'OBJECT' || p.slot.openingId ? p : { ...p, instances: placedBySlot.get(p.slot.slotId)?.length ?? 0 }))
       .filter((p) => (p.instances ?? 1) > 0 || p.slot.kind !== 'OBJECT');
     const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
-    if (added.total > input.priceBand.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
+    if (band && added.total > band.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
     const parsedScene = SceneDocumentSchema.safeParse(scene);
     if (!parsedScene.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
     scene = parsedScene.data;
@@ -553,7 +587,7 @@ export class ProposalPipeline {
     }
 
     // AI-07 E6f: suggestions only; nothing here touches the room, the scene or the totals.
-    const openingResizes = await this.suggestResizes(plan.slots, dropped, resizeOptions, budgets, room, added.total, input.priceBand.max);
+    const openingResizes = await this.suggestResizes(plan.slots, dropped, resizeOptions, budgets, room, added.total, band ? band.max : Number.POSITIVE_INFINITY);
 
     return this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
@@ -597,31 +631,34 @@ export class ProposalPipeline {
           out.set(slot.slotId, result);
           timing.push({ slotId: slot.slotId, queries, ms: this.clock.now() - slotStart });
         };
-        const budget = budgets.get(slot.slotId) ?? { slotBudget: 0, unitBudget: 0 };
-        const candidateSlot = candidateSlotFor(slot, budget, room, roomType);
-        // AI-07 E10e-c (spec 4.6.3.3-4): a compact slot reads the relaxed pool on every path and keeps `compactFirst` of it (the
-        // service's price order, or `nearestToBudget` on the relaxed paths, is "today's order"). Other slots are unchanged.
+        // AI-14 F8 (D1 update): one open window per slot (ceiling = the whole budget, or none), read as the relaxed pool and spread
+        // over its price order (`spreadByPrice`): no per-slot share pre-filters a good product. `budget` here is that ceiling, so
+        // the relaxed and roomType retries below can never reach wider than the whole budget.
+        const candidateSlot = openSlotFor(slot, available, room, roomType);
+        const budget: UnitBudget = { slotBudget: candidateSlot.priceMax, unitBudget: candidateSlot.priceMax };
+        // AI-07 E10e-c (spec 4.6.3.3-4): a compact slot keeps `compactFirst` of the pool ("today's order" is the spread).
         const compact = compactSlots.has(slot.slotId);
-        const ctx: CandidateContext = { room, limit: compact ? RELAXED_POOL : CANDIDATE_LIMIT, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
+        const ctx: CandidateContext = { room, limit: RELAXED_POOL, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
         const ranked = (pool: readonly CompactCandidate[], today: readonly CompactCandidate[]): CompactCandidate[] =>
           (compact ? compactFirst(pool, today, CANDIDATE_LIMIT) : today.slice(0, CANDIDATE_LIMIT));
-        /** The roomType retry: objects read the relaxed pool and keep the candidates nearest to the budget. */
+        const spread = (pool: readonly CompactCandidate[]) => ranked(pool, spreadByPrice(pool, CANDIDATE_LIMIT));
+        /** The roomType retry: objects read the pool and keep the price spread. */
         const withoutRoomType = async (strict: CandidateSlot, retryCtx: CandidateContext = ctx): Promise<CandidateResult | null> => {
           const retry = roomTypeRetrySlotFor(strict, budget, available);
           if (!retry) return null;
           if (retry.kind !== 'OBJECT') return query(retry, retryCtx);
           const wide = await query(retry, { ...retryCtx, limit: RELAXED_POOL });
-          return { ...wide, candidates: ranked(wide.candidates, nearestToBudget(wide.candidates, budget.unitBudget)) };
+          return { ...wide, candidates: spread(wide.candidates) };
         };
 
         if (slot.kind === 'SURFACE' && slot.wishColours && slot.wishColours.length > 0) {
           const coloured: CandidateSlot = { ...candidateSlot, colour: [...slot.wishColours] };
           const first = await query(coloured, ctx);
-          if (first.candidates.length > 0) { finish(first); continue; }
+          if (first.candidates.length > 0) { finish({ ...first, candidates: spreadByPrice(first.candidates, CANDIDATE_LIMIT) }); continue; }
           if (first.hiddenByRoomType && inTime()) {
             // Its empty diagnostics are never read (only the colour-free queries give the cause): no count probes.
             const second = await withoutRoomType(coloured, { ...ctx, diagnostics: 'NONE' });
-            if (second && second.candidates.length > 0) { finish(second); continue; }
+            if (second && second.candidates.length > 0) { finish({ ...second, candidates: spreadByPrice(second.candidates, CANDIDATE_LIMIT) }); continue; }
           }
           // Out of time before any colour-free query: empty, and no cause (a colour query cannot tell an empty category).
           if (!inTime()) {
@@ -632,12 +669,13 @@ export class ProposalPipeline {
         }
 
         let result: SlotCandidates = await query(candidateSlot, ctx);
-        if (compact && result.candidates.length > 0) result = { ...result, candidates: ranked(result.candidates, result.candidates) };
+        if (result.candidates.length > 0) result = { ...result, candidates: spread(result.candidates) };
+        // The open window is already the widest one: `relaxedSlotFor` returns null for it (kept for a narrower future window).
         if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
           const relaxed = relaxedSlotFor(candidateSlot, budget, available);
           if (relaxed) {
             const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
-            result = { ...wide, candidates: ranked(wide.candidates, nearestToBudget(wide.candidates, budget.unitBudget)) };
+            result = { ...wide, candidates: spread(wide.candidates) };
           }
         }
         if (result.candidates.length === 0) {
@@ -736,11 +774,10 @@ export class ProposalPipeline {
   // ── A4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
   private async select(
-    runner: StageRunner, brief: Brief, eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[], budgets: ReadonlyMap<string, UnitBudget>,
+    runner: StageRunner, brief: Brief, eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[],
   ): Promise<Selection> {
     const slots: SelectionSlotInfo[] = eligible.map((e) => ({
-      slotId: e.slot.slotId, layer: e.slot.layer, category: e.slot.category, count: e.slot.count,
-      unitBudgetTry: Math.round((budgets.get(e.slot.slotId)?.unitBudget ?? 0) * 100) / 100, candidates: e.candidates,
+      slotId: e.slot.slotId, layer: e.slot.layer, category: e.slot.category, count: e.slot.count, candidates: e.candidates,
       ...(e.slot.wishColours ? { wishColours: e.slot.wishColours } : {}),
     }));
     const aliases = new Map(eligible.map((e) => [e.slot.slotId, e.candidates.map((c) => c.variants.length)]));
@@ -1100,7 +1137,7 @@ export class ProposalPipeline {
     rationale: ReadonlyMap<string, { reason: RationaleReason; note: string | null }>;
     dropped: ReadonlyMap<string, DroppedSlot>;
     plan: { slots: PlanSlot[] };
-    downgrades: ProposalCore['band']['downgrades'];
+    downgrades: NonNullable<ProposalCore['band']>['downgrades'];
     placedIds: string[];
     placedBySlot: ReadonlyMap<string, string[]>;
     result: LayoutResult | null;
@@ -1168,10 +1205,10 @@ export class ProposalPipeline {
       scene: s.scene,
       aiItemIds: s.scene.items.filter((i) => placedSet.has(i.id)).map((i) => i.id),
       cost: s.evaluated.cost as unknown as ProposalCore['cost'],
-      band: {
+      band: input.priceBand ? {
         min: input.priceBand.min, max: input.priceBand.max, proposalTotal: s.addedTotal, withinMax: true,
         belowMin: s.addedTotal < input.priceBand.min, downgrades: s.downgrades,
-      },
+      } : null,
       slots,
       unplaced,
       warnings,

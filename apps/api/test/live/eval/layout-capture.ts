@@ -145,10 +145,10 @@ export function rebuildCore(
       return slot ? [{ slotId: slot.slotId, itemId: u.itemId, category: slot.category, reason: u.reason, issueCodes: u.issueCodes }] : [];
     }),
   ];
-  const proposalTotal = shell.band.proposalTotal + totalDelta;
+  const proposalTotal = shell.band!.proposalTotal + totalDelta;
   return {
     ...shell, scene, aiItemIds: scene.items.filter((i) => placed.has(i.id)).map((i) => i.id), slots, unplaced,
-    band: { ...shell.band, proposalTotal, belowMin: proposalTotal < shell.band.min }, unlitFixtureItemIds: [...arm.unlitFixtureItemIds],
+    band: { ...shell.band!, proposalTotal, belowMin: proposalTotal < shell.band!.min }, unlitFixtureItemIds: [...arm.unlitFixtureItemIds],
   };
 }
 

@@ -48,9 +48,9 @@ export const selectionPrefix = [
   'Return ONE JSON object that matches the output schema: one entry per requested slot.',
   'Rules:',
   '- Use aliases only: "choice" is a candidate alias (c1, c2, ...) from that slot\'s own list, or "none" when no candidate of that slot fits; "variant" is one of that candidate\'s variant aliases (v1, v2, ...) or "base" for the base product. Never invent an alias.',
-  '- Prefer candidates whose tags and colours match the palette and style, whose size suits the room, and whose price is near the slot\'s unitBudgetTry without exceeding it. Choose variant "base" unless a variant is clearly better.',
+  '- Choose as an interior architect would: the candidate that best fits the brief, the style and palette, the room\'s size and the slot\'s function, with tags and colours that match and a size that suits the room. Price is not a criterion: prefer neither cheap nor expensive candidates. Choose variant "base" unless a variant is clearly better.',
   '- "reason" is the single best reason for the choice from the enum. "note" is an optional very short Turkish phrase ("" for none); never put prices of other slots, links, contact details or product names in it.',
-  '- Do not try to meet the total budget; the server handles money.',
+  '- Do not try to meet a budget; the server handles money.',
   '- When a slot lists wishColours the user asked for those colours: choose a candidate whose colour tags include one; give reason COLOUR_MATCH only when it does.',
   UNTRUSTED_CLAUSE,
 ].join('\n');
@@ -60,7 +60,6 @@ export interface SelectionSlotInfo {
   layer: Layer;
   category: string;
   count: number;
-  unitBudgetTry: number;
   candidates: readonly CompactCandidate[];
   /** AI-07 E6d: the user's colour wish of a surface slot (closed vocabulary values only, so block 1 stays server data). */
   wishColours?: readonly string[];
@@ -91,7 +90,7 @@ export function selectionMessage(input: {
     {
       task: 'select', style: input.style, palette: input.palette,
       slots: input.slots.map((s) => ({
-        slotId: s.slotId, layer: s.layer, category: s.category, count: s.count, unitBudgetTry: s.unitBudgetTry, pinned: false,
+        slotId: s.slotId, layer: s.layer, category: s.category, count: s.count, pinned: false,
         ...(s.wishColours && s.wishColours.length > 0 ? { wishColours: [...s.wishColours] } : {}),
       })),
     },
