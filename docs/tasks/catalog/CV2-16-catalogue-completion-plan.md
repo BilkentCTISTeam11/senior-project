@@ -1,6 +1,6 @@
 # CV2-16 — Catalogue completion programme plan (rev 2)
 
-Status: PLAN rev 2 (2026-11-02). Docs only. No code, no DB or storage write, no download beyond the research metadata.
+Status: PLAN rev 2 (2026-11-02), owner answers to section 5 recorded in 0b2. Docs only. No code, no DB or storage write, no download beyond the research metadata.
 - Rev 1 got **APPROVE WITH CHANGES** from the independent architect review: 15 required changes plus nits.
 - Rev 2 applies all of them except where the owner's answers of 2026-11-02 (section 0b) override the architect's recommendations.
 - Each change was re-checked against `origin/main` `dee0643a`. The resolution table is section 9.
@@ -63,6 +63,13 @@ Inputs:
 - **Opening fit** keeps main's ±5 cm (`OPENING_PRODUCT_TOLERANCE = 0.05`).
 - **Troffer** sits under `lineer-armatur` and emits as PANEL.
 - **Vendor-terms rights clause.** The owner supplies the text. It must exist before vendor uploads are promoted. It does not block W1–W4.
+
+### 0b2. 2026-11-02, answers to the rev 2 questions (section 5)
+- **Exit rule N = 2.** The programme ends when every ACTIVE leaf has at least 2 sellable products (16-0).
+- **Leather is sellable**, like every other material: an upholstery and wall material, published under `duvar-kaplama`
+  (wall use). It is also a generator input.
+- **Fabric wall textile** goes under `duvar-kaplama`. There is no separate `duvar-kumasi` leaf.
+- **Laminate, vinyl and SPC** get a new leaf `zemin-kaplama` under `yuzey-malzemeleri` (not under `parke`).
 
 ### 0c. Constraints
 - No GPL/AGPL code in the shipped app. Blender is a build-time tool on the ai-server only.
@@ -132,8 +139,8 @@ placement rule and a `canonical-leaves` overlay row.
   - `beton-mikrocement`
   - `duvar-kaplama` (brick, stone, lambri, acoustic panel, cork)
   - `tavan-kaplama` (office/acoustic and wood ceiling)
-  - fabric wall textile: either under `duvar-kaplama` or a `duvar-kumasi` leaf, fixed in the 16a spec
-  - laminate/vinyl/SPC: under `parke` or a new `zemin-kaplama` leaf, fixed in the 16a spec
+  - fabric wall textile and leather: under `duvar-kaplama` (0b2)
+  - `zemin-kaplama` for laminate, vinyl and SPC (0b2)
 - **Surface placement rules.** `parke`, `fayans`, `boya` and `duvar-kagidi` get their live placement rules here too, because today
   those rules exist only in the dev seed.
 - **Live safety.** On live, the migration must give **no change** to the 05f-imported rows. A test checks this on a dump-shaped fixture.
@@ -488,7 +495,7 @@ No params or `looks[]` are written before the 16x `features` marker is live.
 | Plaster, concrete, microcement | ambientCG 18+7+6+~25; Poly Haven plaster 33, wall ~20 | ~105 |
 | Wall cladding (bricks, stone/wood cladding, acoustic panels) | ambientCG Bricks, Planks; Blender acoustic | ~40 |
 | Wallpaper | ambientCG 7, Poly Haven 1, Blender pattern colourways | ~40 |
-| Carpet and fabric wall textile | ambientCG Carpet 16 + Fabric 90 (Leather 50: open question 2); Poly Haven fabric 43 | ~150 |
+| Carpet, fabric wall textile and leather | ambientCG Carpet 16 + Fabric 90 + Leather 50 (0b2); Poly Haven fabric 43 | ~200 |
 | Office and wood ceiling | ambientCG OfficeCeiling 6 + Blender | ~10 |
 | Paint (HEX palette) | Generic palette | ~60 |
 | Ceiling and linear lighting | Blender ~70; NVIDIA 5; Poly Haven ~10 | ~85 |
@@ -496,20 +503,16 @@ No params or `looks[]` are written before the 16x `features` marker is live.
 | Doors / windows / `cam-bolme` | Blender | ~28 / ~22 / ~9 |
 | Curtains and rails / blinds | Blender with CC0 fabrics; NVIDIA blinds (16g) | ~22 / ~14 |
 | Design looks (L1–L12, N1–P5) | Parametric, 2–4 variants each | ~60 |
-| **Total** (variants count inside products) | | **~1,170** |
+| **Total** (variants count inside products) | | **~1,220** |
 
 ## 5. Remaining open questions for the owner
 
-1. **N** for the 16-0 exit criterion. 2 is proposed.
-2. **Leather (50 ambientCG).** Sellable as an upholstery or wall material, or only a generator input? The fabric answer may apply here too.
-3. **Fabric and laminate slugs.** Fabric wall textile as its own leaf `duvar-kumasi`, or under `duvar-kaplama`? Laminate/vinyl/SPC
-   under `parke`, or a new `zemin-kaplama` leaf?
-
-Every other rev 1 question is answered in 0b.
+None. The three rev 2 questions (N, leather, fabric and laminate slugs) were answered on 2026-11-02; see 0b2.
+The track specs (`CV2-16a-taxonomy.md`, `CV2-16b1a-surface-apply-paint.md`, ...) list their own questions.
 
 ## 6. Programme risks
 
-- **Scope.** About 1,170 products and a new placement mechanism. Mitigation: waves, each useful on its own.
+- **Scope.** About 1,220 products and a new placement mechanism. Mitigation: waves, each useful on its own.
 - **Parallel ownership.** Dilara owns 50-A and the mirror/glass task. Mitigation: 16d0 first, and a talk with her before the merge.
 - **Licence.** A CC BY product without its credit breaks the licence. Mitigation: the 16h gate and test.
 - **Mobile performance.** Mitigation: 1024 tileables, slot merge, measured transmission.
