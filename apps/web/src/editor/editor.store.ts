@@ -53,6 +53,7 @@ import {
   isCurtain,
   maxRecess,
   nearestRail,
+  railAt,
   railForWindow,
   recessOf,
   structureOpeningsOf,
@@ -88,6 +89,7 @@ import {
   repairDetachedWallItems,
 } from '@keyif/scene-engine';
 import { buildPlacedItem } from './buildPlacedItem';
+import { placeDecision } from './placementLimit';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
 import { isPickerMember } from '../catalog/family';
@@ -337,6 +339,19 @@ export interface EditorState {
    * re-levelled for the new dimensions. A product that does not allow the item's current anchor is
    * ignored (CV2-07b D8). */
   replaceItem: (itemId: string, product: EditorProduct) => PlacementResult;
+  /**
+   * Task 58-A: copies a placed item (product, variant, pose, mount, its `lighting.fixtures` entry) to the nearest free
+   * spot (`findDuplicatePlacement`) in ONE undo step and selects the copy. Guests, captured links and the shared
+   * `fixtureItemId` are not copied. The plan limit is `placementLimit`; while it is unknown the copy is quietly refused
+   * (`LIMIT_UNKNOWN`, no notice). Refusals raise the matching notice: `QUOTA` (editor.placementLimit), `NO_SPACE`
+   * (editor.duplicateNoSpace), `NO_3D`.
+   */
+  duplicateItem: (id: string) => PlacementResult<string>;
+  /**
+   * The signed-in user's placements-per-design limit, set by EditorPage: a number, null (unlimited) or undefined
+   * (not loaded yet).
+   */
+  placementLimit: number | null | undefined;
   /**
    * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
    * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
@@ -958,6 +973,178 @@ function newId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Metres between an item and its duplicate (task 58-A). */
+const DUPLICATE_GAP = 0.1;
+
+/** `scene` with `copy` added and the source item's `lighting.fixtures` entry copied to it (never `fixtureItemId`). */
+function withDuplicate(scene: SceneDocument, sourceId: string, copy: PlacedItem): SceneDocument {
+  const fixture = scene.lighting.fixtures?.find((f) => f.itemId === sourceId);
+  return {
+    ...scene,
+    items: [...scene.items, copy],
+    ...(fixture
+      ? { lighting: { ...scene.lighting, fixtures: [...scene.lighting.fixtures!, { ...fixture, itemId: copy.id }] } }
+      : {}),
+  };
+}
+
+/**
+ * Task 58-A: where a copy of `item` goes — the nearest candidate that adds no BLOCK of its own (existing unrelated
+ * BLOCKs do not count), preferring one that overlaps nothing and never one inside the original. Candidates are normalised the way `moveItem` normalises a drag:
+ * - FLOOR/CEILING: one and two steps of (width + 0.1 m) along the item's own ±x, (depth + 0.1 m) along ±z, then the
+ *   diagonals; settled on the floor / clamped into the room.
+ * - WALL: along the same wall, either side (`wallMountPoint`); a curtain only along its rail (`curtainOnRail`).
+ * No candidate may overlap the original's footprint (a full rail or a cramped room has no spot).
+ * - SURFACE: on the same host (`supportGuest`), else none.
+ * Returns the copy (id `options.copyId`, origin MANUAL, no captured links) or null when no spot is free.
+ */
+export function findDuplicatePlacement(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  item: PlacedItem,
+  options: {
+    copyId?: string;
+    previousAnchors?: PreviousAnchors;
+    previousSurfaceBindings?: PreviousSurfaceBindings;
+  } = {},
+): PlacedItem | null {
+  const product = products[item.productId];
+  if (!product) return null;
+  const copyId = options.copyId ?? `${item.id}-copy`;
+  const base: PlacedItem = { ...item, id: copyId, origin: 'MANUAL' };
+  const size = geometricSize(product);
+  const subject = { ...product, anchor: item.anchor };
+  const validate = (next: SceneDocument) =>
+    validateEditorScene(
+      room,
+      next,
+      products,
+      options.previousAnchors ?? new Map(),
+      options.previousSurfaceBindings ?? new Map(),
+      { skipWalkway: true },
+    );
+  const before = validate(scene);
+  const walls = wallsOf(room.floorPolygon);
+  const wall = item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;
+  const alongOf = (w: WallSegment, x: number, z: number) =>
+    (x - w.start[0]) * w.dir[0] + (z - w.start[1]) * w.dir[1];
+
+  const proposals: PlacedItem[] = [];
+  const steps = [1, -1, 2, -2, 3, -3];
+  if (item.anchor === 'SURFACE') {
+    const angle = item.rotationY;
+    for (const [dx, dz] of planarOffsets(size)) {
+      const x = item.position.x + Math.cos(angle) * dx + Math.sin(angle) * dz;
+      const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
+      const supported = supportGuest(room, scene.items, products, { ...base, position: { ...item.position, x, z } }, true);
+      if (supported) proposals.push(supported);
+    }
+  } else if (item.anchor === 'WALL' && wall) {
+    const along = alongOf(wall, item.position.x, item.position.z);
+    const rail = isCurtain(subject) ? (railAt(scene.curtainRails, wall.index, along) ?? nearestRail(scene.curtainRails, wall.index, along)) : null;
+    for (const k of steps) {
+      const target = along + k * (size.width + DUPLICATE_GAP);
+      let position: PlacedItem['position'];
+      if (rail) {
+        const hung = curtainOnRail(rail, wall, target, size.height);
+        position = { x: hung.x, y: hung.y, z: hung.z };
+      } else {
+        const { x, z } = wallMountPoint(wall, target, size);
+        position = { x, y: item.position.y, z };
+      }
+      proposals.push({ ...base, position });
+    }
+  } else {
+    const angle = placedItemRotationY(item, room.floorPolygon);
+    for (const [dx, dz] of planarOffsets(size)) {
+      const x = item.position.x + Math.cos(angle) * dx + Math.sin(angle) * dz;
+      const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
+      let position: PlacedItem['position'];
+      if (item.anchor === 'FLOOR') {
+        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false);
+      } else {
+        const clamped = clampFootprintToPolygon(
+          { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: angle },
+          room.floorPolygon,
+        );
+        position = { x: clamped.cx, y: item.position.y, z: clamped.cz };
+      }
+      proposals.push({ ...base, position });
+    }
+  }
+
+  // A spot over the original is no spot at all (a full curtain rail, a clamp against a wall or the room edge), whatever
+  // the validator says: it only reports overlaps between floor items. Copies keep the original's rotation, so the test
+  // is per local axis.
+  const planarAngle = item.anchor === 'SURFACE' ? item.rotationY : placedItemRotationY(item, room.floorPolygon);
+  const overOriginal = (p: PlacedItem['position']): boolean => {
+    const eps = 1e-6;
+    if (item.anchor === 'WALL' && wall)
+      return Math.abs(alongOf(wall, p.x, p.z) - alongOf(wall, item.position.x, item.position.z)) < size.width - eps;
+    const wx = p.x - item.position.x;
+    const wz = p.z - item.position.z;
+    const dx = Math.cos(planarAngle) * wx - Math.sin(planarAngle) * wz;
+    const dz = Math.sin(planarAngle) * wx + Math.cos(planarAngle) * wz;
+    return Math.abs(dx) < size.width - eps && Math.abs(dz) < size.depth - eps;
+  };
+
+  const seen = new Set<string>([positionKey(item.position)]);
+  // A copy must add no BLOCK of its own. Overlaps are only warnings in the validator, so the first free candidate
+  // (no new overlap at all) wins; else the first one that at least clears the original item.
+  const known = new Set(before.issues.map(issueKey));
+  let fallback: PlacedItem | null = null;
+  for (const proposal of proposals) {
+    let candidate = proposal;
+    if (candidate.anchor !== 'SURFACE') {
+      const pinned = pinnedHeight(
+        room,
+        { position: candidate.position, anchor: candidate.anchor, wallIndex: candidate.wallIndex },
+        product,
+        recessOf(scene, item.id, subject),
+        scene.curtainRails,
+      );
+      if (pinned !== null) candidate = { ...candidate, position: { ...candidate.position, y: pinned } };
+    }
+    const key = positionKey(candidate.position);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (overOriginal(candidate.position)) continue;
+    const after = validate(withDuplicate(scene, item.id, candidate));
+    if (newIssuesFor(before, after, copyId, 'BLOCK') > 0) continue;
+    const overlaps = after.issues.filter(
+      (issue) => OVERLAP_CODES.has(issue.code) && issue.itemIds.includes(copyId) && !known.has(issueKey(issue)),
+    );
+    if (overlaps.length === 0) return candidate;
+    fallback ??= candidate; // `overOriginal` already ruled out the original
+  }
+  return fallback;
+}
+
+/** Validator warnings that mean a duplicate would sit inside something else. */
+const OVERLAP_CODES = new Set(['ITEM_OVERLAP', 'CAPTURED_OVERLAP']);
+
+/** Local (x, z) offsets for a duplicate, nearest first: ±x, ±z, the diagonals, then the same two steps out. */
+function planarOffsets(size: { width: number; depth: number }): [number, number][] {
+  const sx = size.width + DUPLICATE_GAP;
+  const sz = size.depth + DUPLICATE_GAP;
+  const ring = (k: number): [number, number][] => [
+    [k * sx, 0],
+    [-k * sx, 0],
+    [0, k * sz],
+    [0, -k * sz],
+    [k * sx, k * sz],
+    [-k * sx, k * sz],
+    [k * sx, -k * sz],
+    [-k * sx, -k * sz],
+  ];
+  return [...ring(1), ...ring(2)];
+}
+
+/** Millimetre key for de-duplicating candidate positions. */
+const positionKey = (p: { x: number; y: number; z: number }) =>
+  `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)},${Math.round(p.z * 1000)}`;
+
 /**
  * Capability/graph eligibility is shared by picker, drag, bundles and replacement. A recessed guest
  * (positive server-resolved depth) needs a root that accepts recess; an ordinary guest needs `carriesItems`.
@@ -1522,6 +1709,7 @@ const state: EditorState = {
   products: {},
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
+  placementLimit: undefined,
   selectedId: null,
   selectedCapturedId: null,
   capturedNotice: null,
@@ -2303,6 +2491,31 @@ const state: EditorState = {
       ...(notice ? { placementNotice: notice, placementNoticeSeq: get().placementNoticeSeq + 1 } : {}),
     });
     return result;
+  },
+  duplicateItem: (id) => {
+    const { room, scene, products, placementLimit: limit } = get();
+    const item = scene?.items.find((i) => i.id === id);
+    const product = item && products[item.productId];
+    if (!room || !scene || !item || !product) return { ok: false, reason: 'NOT_FOUND' };
+    // The plan has not loaded yet: refuse quietly rather than guess (the toolbar/shortcut works once it has).
+    if (limit === undefined) return { ok: false, reason: 'LIMIT_UNKNOWN' };
+    const refuse = (reason: string, notice: string): PlacementResult<string> => {
+      set({ placementNotice: notice, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason };
+    };
+    const decision = placeDecision(product, scene.items.length, limit);
+    if (decision === 'no3d') return refuse('NO_3D', 'editor.no3dModel');
+    if (decision === 'quota') return refuse('QUOTA', 'editor.placementLimit');
+    const copyId = newId();
+    const copy = findDuplicatePlacement(room, scene, products, item, {
+      copyId,
+      previousAnchors: get().validationBaseline,
+      previousSurfaceBindings: get().surfaceValidationBaseline,
+    });
+    if (!copy) return refuse('NO_SPACE', 'editor.duplicateNoSpace');
+    get().commit((s) => withDuplicate(s, item.id, copy));
+    set({ selectedId: copyId, selectedCapturedId: null, capturedNotice: null, hoveredItemId: null });
+    return { ok: true, value: copyId };
   },
   moveItem: (id, position, wallIndex, options) =>
     get().commit(
@@ -3153,7 +3366,7 @@ const state: EditorState = {
 };
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
-    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'addOpeningDraft' ? null : undefined) });
+    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' ? { ok: false, reason: 'READ_ONLY' } : name === 'addOpeningDraft' ? null : undefined) });
   }
   return state;
 });

@@ -2804,6 +2804,8 @@
     "dragHeight": "Drag item height",
     "dragToolbar": "Drag toolbar",
     "replace": "Replace",
+    "duplicate": "Duplicate",
+    "duplicateNoSpace": "There is no free spot nearby for a copy. Make some room first.",
     "replaceProduct": "Replace product",
     "mount": {
       "label": "Placement",

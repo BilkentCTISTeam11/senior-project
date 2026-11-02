@@ -4,7 +4,7 @@ import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -317,12 +317,22 @@ export function SelectedItemToolbar() {
   ) : null;
 }
 
+/** Task 58-A: the copy whose toolbar should focus its Duplicate button once it mounts (set by a toolbar duplicate). */
+let focusDuplicateFor: string | null = null;
+
 function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const { t } = useTranslation();
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const startReplace = useEditorStore((s) => s.startReplace);
   const removeItem = useEditorStore((s) => s.requestRemoveItem);
+  const duplicateItem = useEditorStore((s) => s.duplicateItem);
+  const duplicateButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusDuplicateFor !== item.id) return;
+    focusDuplicateFor = null;
+    duplicateButton.current?.focus();
+  }, [item.id]);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
@@ -406,6 +416,17 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <MoveUpRight className="size-4" aria-hidden />
         </ToolbarButton>
       )}
+      <ToolbarButton
+        ref={duplicateButton}
+        label={t('editor.duplicate')}
+        onClick={() => {
+          const result = duplicateItem(item.id);
+          // The toolbar remounts for the selected copy; keep keyboard focus on its Duplicate button.
+          if (result.ok) focusDuplicateFor = result.value;
+        }}
+      >
+        <Copy className="size-4" aria-hidden />
+      </ToolbarButton>
       <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
         <Repeat2 className="size-4" />
       </ToolbarButton>
@@ -708,7 +729,9 @@ function displayDegrees(radians: number): string {
   return String((Math.round(degrees * 100) / 100) % 360);
 }
 
+/** Selection toolbar button: 32 px with a mouse, 44 px (WCAG 2.5.5) on touch-first or narrow screens, or when `large`. */
 function ToolbarButton({
+  ref,
   label,
   onClick,
   children,
@@ -717,6 +740,7 @@ function ToolbarButton({
   large,
   unavailable,
 }: {
+  ref?: React.Ref<HTMLButtonElement>;
   label: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -727,8 +751,10 @@ function ToolbarButton({
   unavailable?: string;
 }) {
   const reasonId = useId();
+  const size = large ? 'size-11' : 'size-8 max-md:size-11 pointer-coarse:size-11';
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={label}
       aria-pressed={pressed}
@@ -738,8 +764,8 @@ function ToolbarButton({
       onClick={onClick}
       className={
         danger
-          ? `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
-          : `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100${unavailable ? ' opacity-50' : ''}`
+          ? `flex ${size} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
+          : `flex ${size} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100${unavailable ? ' opacity-50' : ''}`
       }
     >
       {children}

@@ -2804,6 +2804,8 @@
     "dragHeight": "Eşya yüksekliğini sürükle",
     "dragToolbar": "Araç çubuğunu sürükle",
     "replace": "Değiştir",
+    "duplicate": "Çoğalt",
+    "duplicateNoSpace": "Kopya için yakında boş yer yok. Önce biraz yer aç.",
     "replaceProduct": "Ürünü değiştir",
     "mount": {
       "label": "Yerleşim",

@@ -74,3 +74,33 @@ it('allows Escape, undo and save with a non-modal sheet focused; modal confirmat
     host.remove();
   }
 });
+
+it('Ctrl/Cmd+D duplicates the selected item and keeps the browser bookmark shortcut away', () => {
+  const duplicateItem = vi.fn(() => ({ ok: true as const, value: 'copy' }));
+  useEditorStore.setState({
+    selectedId: 'item',
+    sheet: null,
+    readOnly: false,
+    dragging: false,
+    surfacePick: null,
+    deleteTarget: null,
+    wallPick: false,
+    cameraMode: 'ORBIT',
+    duplicateItem,
+  });
+  const press = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true, ...init });
+    editorKeydown(event, vi.fn());
+    return event;
+  };
+  // The plan limit is read by the store action itself (`placementLimit`), not passed by the shortcut.
+  expect(press({ ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(duplicateItem).toHaveBeenLastCalledWith('item');
+  expect(press({ metaKey: true }).defaultPrevented).toBe(true);
+  expect(duplicateItem).toHaveBeenCalledTimes(2);
+  expect(press({}).defaultPrevented).toBe(false);
+  expect(duplicateItem).toHaveBeenCalledTimes(2);
+  useEditorStore.setState({ selectedId: null });
+  press({ ctrlKey: true });
+  expect(duplicateItem).toHaveBeenCalledTimes(2);
+});

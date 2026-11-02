@@ -33,7 +33,13 @@ export function EditorPage() {
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && !s.readOnly);
   useEditorDeepLink(designId, loaded);
   const [shareOpen, setShareOpen] = useState(false);
-  const { notice: placeNotice } = usePlaceProduct(designId, loaded);
+  const { notice: placeNotice, limit: placementLimit } = usePlaceProduct(designId, loaded);
+  // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
+  // while the plan is loading, and cleared when the editor goes away.
+  useEffect(() => {
+    useEditorStore.setState({ placementLimit });
+    return () => useEditorStore.setState({ placementLimit: undefined });
+  }, [placementLimit]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -108,7 +114,7 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel
+  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => editorKeydown(event, () => doSave());

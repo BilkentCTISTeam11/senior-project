@@ -59,6 +59,10 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     s.scene?.items.find((i) => i.id === s.selectedId)?.anchor !== 'WALL'
   ) {
     s.rotateItem(s.selectedId, (e.shiftKey ? -1 : 1) * (Math.PI / 12));
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
+    // Ctrl/Cmd+D duplicates the selected item; the browser's bookmark shortcut never fires in the editor.
+    e.preventDefault();
+    if (s.selectedId) s.duplicateItem(s.selectedId);
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     void doSave();

@@ -5,7 +5,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { placeDecision, placementSearch, usePlaceProduct } from './usePlaceProduct';
+import { placeDecision } from './placementLimit';
+import { placementSearch, usePlaceProduct } from './usePlaceProduct';
 
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { entitlements: { placementsPerDesign: { limit: 1 } } } }) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

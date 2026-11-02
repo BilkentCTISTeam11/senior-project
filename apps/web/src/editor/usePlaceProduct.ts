@@ -2,18 +2,13 @@ import { createElement, useEffect, useRef, useState, type ReactNode } from 'reac
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { useMe } from '../auth/auth.api';
-import { fetchProductsBatch, type EditorProduct } from './editor.api';
+import { fetchProductsBatch } from './editor.api';
+import { placeDecision } from './placementLimit';
 import { useEditorStore } from './editor.store';
 
 export function placementSearch(value: unknown): string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
     ? `?place=${value}` : '';
-}
-
-export function placeDecision(product: Pick<EditorProduct, 'asset'> | undefined, itemCount: number, limit: number | null) {
-  if (!product?.asset?.glbUrl) return 'no3d';
-  if (limit !== null && itemCount >= limit) return 'quota';
-  return 'place';
 }
 
 /** Consume the placement intent once, after the scene and entitlements have loaded. */
@@ -44,5 +39,7 @@ export function usePlaceProduct(designId: string | undefined, loaded: boolean) {
       else store.addItem(product!);
     }).catch(() => { if (mounted.current && request.current === current) setNotice(t('common.error')); });
   }, [designId, loaded, productId, me.data, setParams, t]);
-  return { notice };
+  // The plan limit for the editor's own placements (duplicate, task 58-A): null is unlimited, undefined not loaded yet.
+  const limit: number | null | undefined = me.data ? me.data.entitlements.placementsPerDesign.limit : undefined;
+  return { notice, limit };
 }
