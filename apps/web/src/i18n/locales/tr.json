@@ -2467,6 +2467,10 @@
     "mountableBadge": "Duvara monte",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
+    "modelHd": "HD",
+    "modelHdLoading": "HD yükleniyor…",
+    "modelHdLabel": "HD – yüksek ayrıntılı modeli yükle",
+    "modelHdDone": "Yüksek ayrıntılı model yüklendi",
     "anchor": "Yerleşim",
     "anchors": {
       "FLOOR": "zemin",
