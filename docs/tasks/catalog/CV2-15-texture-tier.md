@@ -122,7 +122,7 @@ Unit (vitest, `apps/web`):
   CV2-09b1 recess cases (guest keeps primary in `asset`/`assetVersions`, `currentValidatedAsset` untouched, gate-off
   sink and root mapped, missing current asset not replaced); add bundle member mapping incl. a recess member.
 - Update every importer of the renamed mapper (`grep mapMobileAssetUrls`: `editor.api.ts`, `editor.api.test.ts`,
-  `SharePage.tsx`); `recessTestKit.ts` fixtures need no change.
+  `SharePage.tsx`, `three/recessPicking.test.tsx`); `recessTestKit.ts` fixtures need no change.
 - New `modelTier.test.ts`: mobile+primary → initial mobile/upgrade primary; embedded → no upgrade; mobile null →
   initial primary/no upgrade; equal URLs → no upgrade; null asset.
 - `useCloseUpUpgrade` math as a pure `shouldUpgrade(distance, radius, vFov, aspect)` helper with boundary cases.
