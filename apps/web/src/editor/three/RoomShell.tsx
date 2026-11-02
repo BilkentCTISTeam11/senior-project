@@ -44,6 +44,7 @@ import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
+import { arcVisible } from './doorArc';
 import { draggedStructure } from '../structures';
 
 function toGeometry(m: MeshData): BufferGeometry {
@@ -1245,7 +1246,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                           />
                         )}
                       </group>
-                      {arc && <ArcOverlay points={arc} />}
+                      {arc && <ArcOverlay openingId={o.id} points={arc} />}
                     </group>
                   );
                 })}
@@ -1306,7 +1307,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           </mesh>
         ))}
       {structureDoorArcs.map((arc) => (
-        <ArcOverlay key={`arc-${arc.id}`} points={arc.points} />
+        <ArcOverlay key={`arc-${arc.id}`} openingId={arc.id} points={arc.points} />
       ))}
       {/* Task 50-E: doors/windows in interior walls, a frame on each face (or one fitted product
           centred in the wall's thickness). Local frame as for outer walls: x along the wall, z out
@@ -1422,7 +1423,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
 }
 
-function ArcOverlay({ points }: { points: [number, number][] }) {
+/**
+ * A door's swing arc on the floor, drawn only while it is relevant (task 58-B, `arcVisible`): the boolean selector keeps
+ * RoomShell from re-rendering on hover. It never takes a click (`raycast` null), so it cannot steal one from the floor.
+ */
+function ArcOverlay({ openingId, points }: { openingId: string; points: [number, number][] }) {
+  const visible = useEditorStore((s) => arcVisible(openingId, s));
+  return visible ? <ArcMesh openingId={openingId} points={points} /> : null;
+}
+
+function ArcMesh({ openingId, points }: { openingId: string; points: [number, number][] }) {
   const geo = useMemo(() => {
     const g = new BufferGeometry();
     const pos: number[] = [];
@@ -1446,7 +1456,7 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
   }, [points]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
-    <mesh geometry={geo}>
+    <mesh geometry={geo} name={`door-arc-${openingId}`} raycast={() => null}>
       <meshBasicMaterial
         color="#c9643a"
         transparent
