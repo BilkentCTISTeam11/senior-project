@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { costOf } from '../costOf';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
-import { buildReview, initialSelection, isRowOn, keptItemCount, setGroupOn, setItemOn, setRowOn, setSwap } from './aiReview';
+import { buildReview, finishCosts, initialSelection, isRowOn, keptItemCount, rowTotal, setGroupOn, setItemOn, setRowOn, setSwap } from './aiReview';
 import { mergeAiProposal } from './mergeProposal';
 import { chosenProductOf, clone, fixture, itemIdOf, otherProductOf, productsById, proposalOf, slotIdOf, unitPriceOf } from './aiTestKit';
 
@@ -102,5 +102,97 @@ describe('selection', () => {
     const dearer = otherProductOf('kanepe');
     const alt = fixture.products.find((p) => p.id === dearer)!;
     expect(added(setSwap(ALL_SELECTED, sofa, dearer))).toBe(all - unitPriceOf('kanepe') + alt.price);
+  });
+});
+
+describe('finish area totals (AI-14 F11)', () => {
+  const figures = (selection = ALL_SELECTED, proposal = proposalOf()) => {
+    const r = review(proposal);
+    const merged = mergeAiProposal({ current, proposal, selection, room, products });
+    const before = costOf(current, products, room);
+    const after = costOf(merged, products, room);
+    const finishes = finishCosts({ rows: rows(r), selection, merged, room, current: before, next: after, products });
+    const key = (target: string) => (l: { target: string }) => l.target === target;
+    const delta = (target: string) =>
+      Math.round(((after.surfaceLines.filter(key(target)).reduce((s, l) => s + l.total, 0)) -
+        before.surfaceLines.filter(key(target)).reduce((s, l) => s + l.total, 0)) * 100) / 100;
+    const header = (group: string) =>
+      r.groups.find((g) => g.key === group)!.rows.reduce((sum, row) => sum + (rowTotal(row, selection, finishes) ?? 0), 0);
+    return { r, finishes, delta, header };
+  };
+
+  it('a floor row takes the added surface line; the layer header equals that line total', () => {
+    const { finishes, delta, header } = figures();
+    const floor = finishes.get(slotIdOf('parke'))!;
+    expect(floor.unit).toBe('M2');
+    expect(floor.unitPrice).toBe(unitPriceOf('parke'));
+    expect(floor.quantity).toBeGreaterThan(0);
+    expect(floor.total).toBeCloseTo(floor.unitPrice * floor.quantity, 2);
+    expect(floor.total).toBe(delta('FLOOR'));
+    expect(header('floor')).toBe(floor.total);
+    expect(finishes.get(slotIdOf('parke'))!.total).not.toBe(unitPriceOf('parke'));
+  });
+
+  it('the default wall and an accent wall in the same paint split one wall line by area; the header equals the line', () => {
+    const { finishes, delta, header } = figures();
+    const walls = fixture.response.slots.filter((s) => s.category === 'boya').map((s) => s.slotId);
+    const all = finishes.get(walls[0]!)!;
+    const accent = finishes.get(walls[1]!)!;
+    expect(all.unit).toBe('LITRE');
+    expect(all.total).toBeGreaterThan(0);
+    expect(accent.total).toBeGreaterThan(0);
+    expect(all.total).toBeGreaterThan(accent.total);
+    expect(Math.round((all.total + accent.total) * 100) / 100).toBe(delta('WALL'));
+    expect(Math.round(header('walls') * 100) / 100).toBe(delta('WALL'));
+    expect(finishes.get(walls[2]!)!.total).toBe(delta('CEILING'));
+  });
+
+  it('an unselected row gives 0 and has no area cost', () => {
+    const base = figures();
+    const floorRow = rows(base.r).find((x) => x.id === slotIdOf('parke'))!;
+    const off = setRowOn(ALL_SELECTED, floorRow, false);
+    const { finishes, header } = figures(off);
+    expect(finishes.has(floorRow.id)).toBe(false);
+    expect(rowTotal(floorRow, off, finishes)).toBe(0);
+    expect(header('floor')).toBe(0);
+  });
+
+  it('an accent row whose paint line shrinks (the default wall had it) shows its rate only and adds 0', () => {
+    const proposal = proposalOf();
+    const before = clone(current);
+    before.defaultWall = clone(proposal.scene.defaultWall); // the room already has the proposal's paint P on every wall
+    const r = buildReview({ proposal, current: before, room, allowMove: false, products });
+    const [allId, accentId] = fixture.response.slots.filter((x) => x.category === 'boya').map((x) => x.slotId);
+    const allRow = rows(r).find((x) => x.id === allId)!;
+    const accentRow = rows(r).find((x) => x.id === accentId)!;
+    // The default wall gets another paint Q; the accent wall keeps P, so P's wall line shrinks.
+    const selection = setSwap(ALL_SELECTED, allRow, otherProductOf('boya', 'SURFACE'));
+    const merged = mergeAiProposal({ current: before, proposal, selection, room, products });
+    const finishes = finishCosts({
+      rows: rows(r), selection, merged, room, current: costOf(before, products, room), next: costOf(merged, products, room), products,
+    });
+    expect(finishes.has(accentRow.id)).toBe(false);
+    expect(rowTotal(accentRow, selection, finishes)).toBeNull();
+    expect(finishes.get(allRow.id)!.total).toBeGreaterThan(0);
+    const header = r.groups.find((g) => g.key === 'walls')!.rows.reduce((sum, row) => sum + (rowTotal(row, selection, finishes) ?? 0), 0);
+    expect(header).toBe(finishes.get(allRow.id)!.total);
+  });
+
+  it('a swapped object row is totalled at the swapped product price', () => {
+    const sofa = rows(review()).find((x) => x.id === slotIdOf('kanepe'))!;
+    const dearer = fixture.products.find((p) => p.id === otherProductOf('kanepe'))!;
+    const selection = setSwap(ALL_SELECTED, sofa, dearer.id);
+    expect(rowTotal(sofa, selection)).toBe(unitPriceOf('kanepe') * sofa.itemIds.length);
+    expect(rowTotal(sofa, selection, undefined, dearer.price)).toBe(dearer.price * sofa.itemIds.length);
+  });
+
+  it('a swapped floor product is priced from its own line', () => {
+    const base = figures();
+    const floorRow = rows(base.r).find((x) => x.id === slotIdOf('parke'))!;
+    const other = otherProductOf('parke', 'SURFACE');
+    const { finishes, delta } = figures(setSwap(ALL_SELECTED, floorRow, other));
+    const cost = finishes.get(floorRow.id)!;
+    expect(cost.unitPrice).toBe(fixture.products.find((p) => p.id === other)!.price);
+    expect(cost.total).toBe(delta('FLOOR'));
   });
 });

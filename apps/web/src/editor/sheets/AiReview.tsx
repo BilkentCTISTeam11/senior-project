@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
 import { useMe } from '../../auth/auth.api';
@@ -16,8 +16,11 @@ import { issueText } from '../issues';
 import { materialByKey } from '../materials';
 import { useAiStore } from '../ai/ai.store';
 import {
+  type FinishCost,
+  finishCosts,
   type GroupKey,
   isRowOn,
+  isSurfaceFinishRow,
   type ReviewRow,
   rowTotal,
   setGroupOn,
@@ -28,18 +31,29 @@ import { newBlockIssues, newWarningIssues } from '../ai/mergeProposal';
 import { AiAlternatives } from './AiAlternatives';
 import { OpeningResizeRow } from './AiOpeningResize';
 import { useAiAllowance } from './AiUpsell';
+import { formatSurfaceRate, surfaceUnitLabel } from './SurfaceCostLines';
 
 const NOTE_MAX = 80;
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
+/** AI-14 F11: area costs of the selected floor / wall / ceiling rows, computed once per render by the review body. */
+const FinishCostsContext = createContext<ReadonlyMap<string, FinishCost>>(new Map());
+
 function productOf(row: ReviewRow, products: Record<string, EditorProduct>, swapped: string | undefined) {
   return products[swapped ?? row.productId ?? ''];
+}
+
+/** The price of the product a "Başka öner" swap put on the row (undefined without a swap or a loaded product). */
+function swappedPriceOf(row: ReviewRow, products: Record<string, EditorProduct>, selection: { swaps: Readonly<Record<string, { productId: string }>> }) {
+  const swap = selection.swaps[row.id]?.productId;
+  return swap ? products[swap]?.price : undefined;
 }
 
 /** Everything the review needs from the stores, computed once per render. */
 function useReviewFigures() {
   const proposal = useAiStore((s) => s.proposal)!;
+  const review = useAiStore((s) => s.review);
   const selection = useAiStore((s) => s.selection);
   const previewScene = useAiStore((s) => s.previewScene);
   const previewValidation = useAiStore((s) => s.previewValidation);
@@ -56,8 +70,12 @@ function useReviewFigures() {
     const blocks = previewValidation ? newBlockIssues(validation, previewValidation) : [];
     const warnings = previewValidation ? newWarningIssues(validation, previewValidation) : [];
     const overQuota = me !== null && merged.items.length > me ? merged.items.length - me : 0;
-    return { merged, current, next, added, blocks, warnings, overQuota, limit: me, bandMax: proposal.band.max, selection };
-  }, [previewScene, previewValidation, scene, room, products, validation, me, proposal, selection]);
+    const rows = review?.groups.flatMap((group) => group.rows) ?? [];
+    const finishes = finishCosts({ rows, selection, merged, room, current, next, products });
+    // AI-14 F8 (D1): a request without a price range has no band: total only, no budget bar.
+    const bandMax = proposal.band?.max ?? null;
+    return { merged, current, next, added, blocks, warnings, overQuota, limit: me, bandMax, selection, finishes };
+  }, [previewScene, previewValidation, scene, room, products, validation, me, proposal, review, selection]);
 }
 
 function usePlacementLimit(): number | null {
@@ -95,6 +113,7 @@ function RowView({ row }: { row: ReviewRow }) {
   const alt = useAiStore((s) => s.alts[row.id]);
   const loadAlternatives = useAiStore((s) => s.loadAlternatives);
   const products = useEditorStore((s) => s.products);
+  const finishes = useContext(FinishCostsContext);
   const [open, setOpen] = useState(false);
   const swap = selection.swaps[row.id]?.productId;
   const product = productOf(row, products, swap);
@@ -103,7 +122,10 @@ function RowView({ row }: { row: ReviewRow }) {
   const label = rowLabel(t, row, product, proposal.scene.baseboard, proposal.scene.lighting.preset);
   const variant = !swap && row.slot?.variantId ? product?.variants.find((v) => v.id === row.slot!.variantId)?.name : undefined;
   const price = swap && product ? product.price : row.unitPrice;
-  const total = swap && product ? product.price * (row.itemIds.length || 1) : rowTotal(row, selection);
+  const surface = isSurfaceFinishRow(row);
+  const finish = surface ? finishes.get(row.id) : undefined;
+  const total = rowTotal(row, selection, finishes, swappedPriceOf(row, products, selection));
+  const surfaceUnit = product?.surface?.priceUnit;
   const note = row.slot?.rationale?.note?.slice(0, NOTE_MAX);
   const reason = row.slot?.rationale?.reason;
   // AI-07 E6d: after a "başka öner" swap the server's `matched` no longer describes the shown product (alternatives ignore wishes).
@@ -150,7 +172,16 @@ function RowView({ row }: { row: ReviewRow }) {
           )}
         </div>
         <div className="shrink-0 text-right text-xs text-ink-700">
-          {row.kind === 'slot' || row.kind === 'moved' ? (
+          {surface && finish ? (
+            <>
+              <span className="block font-medium" data-testid={`ai-row-total-${row.id}`}>{formatPrice(finish.total)}</span>
+              <span className="block text-ink-500" data-testid={`ai-row-rate-${row.id}`}>{formatSurfaceRate(finish)}</span>
+            </>
+          ) : surface && price !== null && surfaceUnit ? (
+            <span className="block font-medium" data-testid={`ai-row-rate-${row.id}`}>
+              {formatPrice(price)}/{surfaceUnitLabel(surfaceUnit)}
+            </span>
+          ) : row.kind === 'slot' || row.kind === 'moved' ? (
             price === null ? (
               <span>{t('editor.ai.noPrice')}</span>
             ) : (
@@ -262,13 +293,18 @@ function GroupView({ groupKey, rows }: { groupKey: GroupKey; rows: ReviewRow[] }
   const { t } = useTranslation();
   const selection = useAiStore((s) => s.selection);
   const setSelection = useAiStore((s) => s.setSelection);
+  const finishes = useContext(FinishCostsContext);
+  const products = useEditorStore((s) => s.products);
   const allOn = rows.every((row) => isRowOn(row, selection));
-  const subtotal = rows.reduce((sum, row) => sum + (rowTotal(row, selection) ?? 0), 0);
+  const subtotal = rows.reduce(
+    (sum, row) => sum + (rowTotal(row, selection, finishes, swappedPriceOf(row, products, selection)) ?? 0),
+    0,
+  );
   return (
     <section aria-label={t(`editor.ai.groups.${groupKey}`)} data-testid={`ai-group-${groupKey}`}>
       <div className="mb-1.5 flex min-h-11 items-center gap-2">
         <h3 className="flex-1 text-sm font-semibold text-ink-950">{t(`editor.ai.groups.${groupKey}`)}</h3>
-        {subtotal > 0 && <span className="text-xs text-ink-500">{formatPrice(subtotal)}</span>}
+        {subtotal > 0 && <span className="text-xs text-ink-500" data-testid={`ai-group-total-${groupKey}`}>{formatPrice(subtotal)}</span>}
         <button
           type="button"
           className="min-h-11 px-1 text-xs font-medium text-emerald-600"
@@ -359,12 +395,12 @@ function ReviewBody() {
   const [confirm, setConfirm] = useState<'discard' | 'again' | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
 
-  const { added, bandMax, blocks, warnings, overQuota, next } = figures;
-  const overBudget = added > bandMax;
+  const { added, bandMax, blocks, warnings, overQuota, next, finishes } = figures;
+  const overBudget = bandMax !== null && added > bandMax;
   const noneSelected = previewScene === null;
   const pendingValidation = previewScene !== null && previewValidation === null;
   const canApply = !noneSelected && !previewError && !pendingValidation && blocks.length === 0 && overQuota === 0;
-  const progress = bandMax > 0 ? Math.min(100, Math.max(0, (added / bandMax) * 100)) : 0;
+  const progress = bandMax !== null && bandMax > 0 ? Math.min(100, Math.max(0, (added / bandMax) * 100)) : 0;
   const hasUnpriced = proposal.slots.some((s) => s.status !== 'UNPLACED' && s.productId && s.unitPrice === null);
   const repairSkipped = proposal.warnings.some((w) => w.code === 'REPAIR_SKIPPED') && proposal.unplaced.length > 0;
   // AI-07 E10e-b (decision 5b): the room is small for the requested items; neutral, decided before the solve. Unknown codes stay silent.
@@ -373,7 +409,7 @@ function ReviewBody() {
   // AI-07 E6f: an unplaced NO_FIT opening row with a nearest-size suggestion shows the suggestion instead of the plain line.
   const resizeBySlot = new Map((proposal.openingResizes ?? []).map((r) => [r.slotId, r]));
   const unmet = (proposal.unmet ?? []).slice(0, 5).map((text) => text.slice(0, 60)).filter((text) => text.trim() !== '');
-  const downgrades = proposal.band.downgrades
+  const downgrades = (proposal.band?.downgrades ?? [])
     .map((d) => products[d.toProductId]?.name)
     .filter((name): name is string => Boolean(name));
 
@@ -413,14 +449,16 @@ function ReviewBody() {
       {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
       {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
       {previewError && <Alert tone="danger">{t(previewError === 'products' ? 'editor.ai.productsMissing' : 'editor.ai.swapFailed')}</Alert>}
-      {proposal.band.belowMin && <Alert tone="warning">{t('editor.ai.belowMin')}</Alert>}
+      {proposal.band?.belowMin && <Alert tone="warning">{t('editor.ai.belowMin')}</Alert>}
       {downgrades.length > 0 && (
         <Alert tone="info">{t('editor.ai.downgrades', { count: downgrades.length, names: downgrades.join(', ') })}</Alert>
       )}
 
-      {review.groups.map((group) => (
-        <GroupView key={group.key} groupKey={group.key} rows={group.rows} />
-      ))}
+      <FinishCostsContext.Provider value={finishes}>
+        {review.groups.map((group) => (
+          <GroupView key={group.key} groupKey={group.key} rows={group.rows} />
+        ))}
+      </FinishCostsContext.Provider>
       {proposal.unlitFixtureItemIds.length > 0 && (
         <p className="text-xs text-ink-500">{t('editor.ai.unlit', { count: proposal.unlitFixtureItemIds.length })}</p>
       )}
@@ -492,15 +530,19 @@ function ReviewBody() {
       <footer className="sticky -bottom-5 -mx-5 space-y-2 border-t border-ink-200 bg-ink-50 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3" data-testid="ai-footer" data-sheet-footer>
         <div className="space-y-1">
           <p className="text-sm text-ink-950" data-testid="ai-total">
-            {t('editor.ai.totals.proposed', { added: formatPrice(added), budget: formatPrice(bandMax) })}
+            {bandMax === null
+              ? t('editor.ai.totals.proposedOnly', { added: formatPrice(added) })
+              : t('editor.ai.totals.proposed', { added: formatPrice(added), budget: formatPrice(bandMax) })}
           </p>
-          <div className="h-1.5 overflow-hidden rounded-full bg-ink-200" aria-hidden>
-            <div className={cn('h-full', overBudget ? 'bg-warning-600' : 'bg-emerald-500')} style={{ width: `${progress}%` }} />
-          </div>
+          {bandMax !== null && (
+            <div className="h-1.5 overflow-hidden rounded-full bg-ink-200" aria-hidden data-testid="ai-budget-bar">
+              <div className={cn('h-full', overBudget ? 'bg-warning-600' : 'bg-emerald-500')} style={{ width: `${progress}%` }} />
+            </div>
+          )}
           <p className="text-xs text-ink-500">
             {t('editor.ai.totals.design', { total: formatPrice(next.total, next.currency) })} · {t('editor.ai.totals.footnote')}
           </p>
-          {overBudget && (
+          {overBudget && bandMax !== null && (
             <p className="text-xs font-medium text-warning-600" data-testid="ai-over-budget">
               {t('editor.ai.totals.over', { amount: formatPrice(added - bandMax) })}
             </p>

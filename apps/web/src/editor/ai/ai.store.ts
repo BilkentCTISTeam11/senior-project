@@ -339,7 +339,7 @@ export const useAiStore = create<AiState>()((set, get) => {
     if (!room) return set({ productsStatus: 'error' });
     const ids = new Set<string>(editorProductIds(proposal.scene, room));
     for (const slot of proposal.slots) if (slot.productId) ids.add(slot.productId);
-    for (const d of proposal.band.downgrades) ids.add(d.toProductId);
+    for (const d of proposal.band?.downgrades ?? []) ids.add(d.toProductId);
     // AI-07 E6f: the suggested door/window products (named in the review and the applied card).
     for (const r of proposal.openingResizes ?? []) ids.add(r.productId);
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -656,7 +656,8 @@ export const useAiStore = create<AiState>()((set, get) => {
       const isObject = row.itemIds.length > 0;
       const isOpening = row.slot.target?.openingId !== undefined;
       let maxUnitPrice: number | undefined;
-      if (isObject || isOpening) {
+      // AI-14 F8 (D1): without a band there is no price cap for alternatives.
+      if ((isObject || isOpening) && proposal.band) {
         const kept = isObject ? Math.max(1, row.itemIds.filter((id) => !selection.removedItems.has(id)).length) : 1;
         const headroom = (proposal.band.max - added) / kept + (row.unitPrice ?? 0);
         maxUnitPrice = Math.max(1, Math.round(headroom));
@@ -693,7 +694,7 @@ export const useAiStore = create<AiState>()((set, get) => {
             unitPrice: alt.unitPrice,
             deltaTry: delta,
             fits,
-            overBudget: delta !== null && added + delta > proposal.band.max,
+            overBudget: proposal.band !== null && delta !== null && added + delta > proposal.band.max,
           });
         }
         if (get().proposal !== proposal) return;

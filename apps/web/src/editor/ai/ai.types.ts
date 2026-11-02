@@ -91,13 +91,14 @@ export interface AiProposal {
   summary: { roomType: string | null; style: string[]; title: string };
   scene: SceneDocument;
   aiItemIds: string[];
+  /** AI-14 F8 (D1): `null` when the request carried no price range (no budget bar, no downgrades). */
   band: {
     min: number;
     max: number;
     proposalTotal: number;
     belowMin: boolean;
     downgrades: { slotId: string; fromProductId: string; toProductId: string; savedTry: number }[];
-  };
+  } | null;
   slots: AiSlot[];
   unplaced: AiUnplaced[];
   warnings: { code: string; itemIds: string[] }[];
@@ -141,7 +142,8 @@ export interface ProposeBody {
   requestKey: string;
   baseVersion: number;
   brief: string;
-  priceBand: { min: number; max: number };
+  /** AI-14 F8 (D1): optional; both bounds or none. */
+  priceBand?: { min: number; max: number };
   mode: AiMode;
   allowMoveManual?: true;
   pinnedProductIds?: string[];

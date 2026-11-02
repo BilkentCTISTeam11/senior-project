@@ -12,7 +12,7 @@ import { meQueryKey, type Me } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
 import { resetAiStoreForTests, useAiStore } from '../ai/ai.store';
 import { classifyAiError } from '../ai/aiErrors';
-import { chosenProductOf, fixture, itemIdOf, loadFixture, otherProductOf, slotIdOf, USER_ITEM_ID } from '../ai/aiTestKit';
+import { chosenProductOf, fixture, itemIdOf, loadFixture, otherProductOf, slotIdOf, unitPriceOf, USER_ITEM_ID } from '../ai/aiTestKit';
 import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { AiPreviewBanner, AiSheet } from './AiSheet';
@@ -204,7 +204,8 @@ describe('form', () => {
     expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowanceOf');
     click(q('[data-testid="ai-submit"]'));
     expect(text()).toContain('editor.ai.form.briefRequired');
-    expect(text()).toContain('editor.ai.form.bandRequired');
+    // AI-14 F8 (D1): the budget is optional: no "required" message for an empty range.
+    expect(text()).not.toContain('editor.ai.form.bandRequired');
     expect(apiMock).not.toHaveBeenCalled();
     fill('Sade bir oda', '0');
     click(q('[data-testid="ai-submit"]'));
@@ -213,13 +214,38 @@ describe('form', () => {
     typeInto(host.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')[1]!, '9000');
     click(q('[data-testid="ai-submit"]'));
     expect(text()).toContain('editor.ai.form.bandOrder');
+    // A lower bound alone asks for the maximum.
+    typeInto(host.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')[0]!, '');
+    click(q('[data-testid="ai-submit"]'));
+    expect(text()).toContain('editor.ai.form.bandMaxMissing');
+    expect(text()).not.toContain('editor.ai.form.bandRequired');
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it('"Öner" is in normal flow in the form (not sticky), and the close button is 44 px', () => {
+  it('AI-14 F7: "Öner" sits in a sticky sheet footer inside the form, and the close button is 44 px', () => {
     render();
-    expect(q('[data-testid="ai-submit"]')!.closest('.sticky')).toBeNull();
+    const submit = q('[data-testid="ai-submit"]')!;
+    const footer = submit.closest<HTMLElement>('[data-sheet-footer]');
+    expect(footer).toBeTruthy();
+    expect(footer!.dataset.testid).toBe('ai-form-footer');
+    expect(footer!.className).toContain('sticky');
+    expect(footer!.className).toContain('pb-[max(1.25rem,env(safe-area-inset-bottom))]');
+    expect(submit.closest('form')).toBeTruthy();
+    expect(footer!.closest('form')).toBe(submit.closest('form'));
     expect(q('[data-testid="ai-sheet"] button[class*="size-11"]')).toBeTruthy();
+  });
+
+  it('AI-14 F8: submits without a price range and the request carries no priceBand', async () => {
+    apiMock.mockReturnValue(new Promise(() => {}));
+    render();
+    typeInto(host.querySelector('textarea')!, 'Sade bir oda');
+    click(q('[data-testid="ai-submit"]'));
+    await flush();
+    expect(text()).not.toContain('editor.ai.form.bandRequired');
+    expect(apiMock).toHaveBeenCalledTimes(1);
+    const body = (apiMock.mock.calls[0]![1] as { body?: Record<string, unknown> } | undefined)?.body;
+    expect(body).toBeTruthy();
+    expect('priceBand' in body!).toBe(false);
   });
 
   it('PLACE_ONLY: disabled without a confirmed consent; the consent sets the flag only after "Evet"; no pin picker', () => {
@@ -388,6 +414,50 @@ describe('review', () => {
     expect(q('[data-testid="ai-footer"]')!.className).toContain('sticky');
     expect(q('[data-testid="ai-sheet"]')!.className).toContain('pointer-events-none');
     expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeNull(); // no dim layer
+  });
+
+  it('AI-14 F11: a floor finish row shows its area total and rate; the layer header equals that total; off gives 0', async () => {
+    render();
+    await toReview();
+    const floor = slotIdOf('parke');
+    const rowTotal = q(`[data-testid="ai-row-total-${floor}"]`)!.textContent;
+    expect(q(`[data-testid="ai-row-rate-${floor}"]`)!.textContent).toMatch(/\/m² × [\d.,]+ m²$/);
+    expect(q('[data-testid="ai-group-total-floor"]')!.textContent).toBe(rowTotal);
+    click(q(`[data-testid="ai-switch-${floor}"]`));
+    expect(q('[data-testid="ai-group-total-floor"]')).toBeNull();
+  });
+
+  it('a "Başka öner" swap on a sofa moves the layer header to the swapped price', async () => {
+    render();
+    await toReview();
+    const sofa = slotIdOf('kanepe');
+    const dearer = fixture.products.find((p) => p.id === otherProductOf('kanepe'))!;
+    const header = () => q('[data-testid="ai-group-total-furniture"]')!.textContent;
+    const before = header();
+    act(() => {
+      ai().setSelection({ ...ai().selection, swaps: { ...ai().selection.swaps, [sofa]: { productId: dearer.id } } });
+    });
+    expect(header()).not.toBe(before);
+    const parse = (text: string | null) => Number((text ?? '').replace(/[^\d,]/g, '').replace(',', '.'));
+    expect(Math.round(parse(header()) - parse(before))).toBe(Math.round(dearer.price - unitPriceOf('kanepe')));
+  });
+
+  it('AI-14 F8: a proposal without a band shows the total only (no budget bar, no over-budget line)', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { band: null }).band = null;
+    });
+    expect(q('[data-testid="ai-review"]')).toBeTruthy();
+    expect(q('[data-testid="ai-budget-bar"]')).toBeNull();
+    expect(q('[data-testid="ai-over-budget"]')).toBeNull();
+    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.proposedOnly');
+  });
+
+  it('with a band the budget bar shows', async () => {
+    render();
+    await toReview();
+    expect(q('[data-testid="ai-budget-bar"]')).toBeTruthy();
+    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.proposed ');
   });
 
   it('lists an unplaced slot with its old reason and the new cause, and without a cause when the proposal has none', async () => {

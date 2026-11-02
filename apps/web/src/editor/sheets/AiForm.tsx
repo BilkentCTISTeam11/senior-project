@@ -56,7 +56,10 @@ const toAmount = (text: string): number | null => {
   return digits === '' ? null : Math.min(Number(digits), 999_999_999);
 };
 
-/** The idle state: brief, budget, mode and "Öner". In the form "Öner" is NOT sticky (the iOS keyboard would cover it). */
+/**
+ * The idle state: brief, optional budget, mode and "Öner". AI-14 F7: "Öner" sits in a sticky footer inside the sheet's scroll
+ * container (the AI-12 `data-sheet-footer` pattern); the sheet's `keyboardInset` keeps it above the on-screen keyboard.
+ */
 export function AiForm() {
   const { t, i18n } = useTranslation();
   const form = useAiStore((s) => s.form);
@@ -161,7 +164,11 @@ export function AiForm() {
             style={{ fontSize: 16 }}
             value={form.max ?? ''}
             onChange={(event) => setForm({ max: toAmount(event.target.value) })}
-            error={tried && problems.includes('BAND_MAX') ? t('editor.ai.form.bandRequired') : undefined}
+            error={
+              tried && problems.includes('BAND_MAX')
+                ? t(form.max === null ? 'editor.ai.form.bandMaxMissing' : 'editor.ai.form.bandRequired')
+                : undefined
+            }
           />
           <Field
             label={t('editor.ai.band.min')}
@@ -275,12 +282,17 @@ export function AiForm() {
       )}
       {hasDrafts && <p className="text-sm text-warning-600">{t('editor.ai.drafts')}</p>}
 
-      <div className="space-y-2">
+      <p className="text-center text-xs text-ink-500">{t('editor.ai.promise')}</p>
+
+      <div
+        className="sticky -bottom-5 -mx-5 space-y-2 border-t border-ink-200 bg-ink-50 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3"
+        data-testid="ai-form-footer"
+        data-sheet-footer
+      >
         <Button type="submit" block className="min-h-12" disabled={hardBlocked} data-testid="ai-submit">
           {t('editor.ai.submit')}
         </Button>
         <p className="text-center text-xs text-ink-500">{t('editor.ai.costLine')}</p>
-        <p className="text-center text-xs text-ink-500">{t('editor.ai.promise')}</p>
       </div>
     </form>
   );

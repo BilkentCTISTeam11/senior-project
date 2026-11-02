@@ -3290,12 +3290,13 @@
       "band": {
         "title": "Eklenecek ürünler için bütçe",
         "max": "En çok (TL)",
-        "min": "En az (TL, isteğe bağlı)",
+        "min": "En az (TL)",
         "existing": "Odadaki mevcut ürünler ({{amount}}) bu bütçeye dahil değil"
       },
       "form": {
         "briefRequired": "Odayı kısaca anlat.",
         "bandRequired": "Bir bütçe gir.",
+        "bandMaxMissing": "Üst sınırı da gir.",
         "bandOrder": "En az tutar, en çok tutardan büyük olamaz."
       },
       "progress": {
@@ -3479,6 +3480,7 @@
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {
         "proposed": "Önerilen: {{added}} · Bütçe: {{budget}}",
+        "proposedOnly": "Önerilen: {{added}}",
         "design": "Toplam tasarım: {{total}}",
         "footnote": "Güncel katalog fiyatlarıyla",
         "over": "Bütçeyi {{amount}} aşıyor"

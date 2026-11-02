@@ -3292,12 +3292,13 @@
       "band": {
         "title": "Budget for the products to add",
         "max": "At most (TL)",
-        "min": "At least (TL, optional)",
+        "min": "At least (TL)",
         "existing": "Products already in the room ({{amount}}) are not part of this budget"
       },
       "form": {
         "briefRequired": "Describe the room briefly.",
         "bandRequired": "Enter a budget.",
+        "bandMaxMissing": "Enter the maximum too.",
         "bandOrder": "The minimum cannot be above the maximum."
       },
       "progress": {
@@ -3481,6 +3482,7 @@
       "quotaItems": "Your plan allows at most {{limit}} items in this design; remove {{n}} items.",
       "totals": {
         "proposed": "Proposed: {{added}} · Budget: {{budget}}",
+        "proposedOnly": "Proposed: {{added}}",
         "design": "Design total: {{total}}",
         "footnote": "At current catalogue prices",
         "over": "Over budget by {{amount}}"

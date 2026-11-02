@@ -1,4 +1,5 @@
-import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type CostSummary, type SurfaceCostLine, wallArea } from '@keyif/scene-engine';
+import { type MaterialRef, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { sameJson } from './mergeProposal';
 import { type AiProposal, type AiSelection, type AiSlot, type AiUnplaced, FINISHES_SLOT_ID } from './ai.types';
@@ -303,9 +304,123 @@ export function keptItemCount(row: ReviewRow, selection: AiSelection): number {
   return row.itemIds.filter((id) => !selection.removedItems.has(id)).length;
 }
 
-export function rowTotal(row: ReviewRow, selection: AiSelection): number | null {
+/** AI-14 F11: what a floor / wall / ceiling finish row adds, from the client cost diff. */
+export interface FinishCost {
+  unit: SurfaceCostLine['unit'];
+  unitPrice: number;
+  quantity: number;
+  total: number;
+}
+
+/** A floor, wall or ceiling finish row (priced by area, not per item). Door and window rows are priced per item. */
+export function isSurfaceFinishRow(row: ReviewRow): boolean {
+  return row.kind === 'slot' && row.slot?.status === 'FINISH' && (row.group === 'floor' || row.group === 'walls' || row.group === 'ceiling');
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Same grouping key as `summarizeCost` (variant by name: the line carries no variant id). */
+const lineKey = (productId: string, variantName: string | null, target: SurfaceCostLine['target']) =>
+  `${productId}:${variantName ?? ''}:${target}`;
+
+/** The material a finish row puts on its surface in the merged scene (swaps included). */
+function rowMaterial(row: ReviewRow, merged: SceneDocument): MaterialRef | undefined {
+  if (row.group === 'floor') return merged.floor;
+  if (row.group === 'ceiling') return merged.ceiling ?? undefined;
+  if (typeof row.wall === 'number') return merged.walls.find((w) => w.wallIndex === row.wall)?.material ?? merged.defaultWall;
+  return merged.defaultWall;
+}
+
+/**
+ * AI-14 F11: the area cost of each selected floor / wall / ceiling finish row, from `next.surfaceLines − current.surfaceLines`
+ * keyed by product + variant + target (the server's `proposal.cost` goes stale after a swap). An accent wall takes its wall's
+ * share of a wall line by area (`wallIndexes`); the default-wall row takes the rest. Rows that are off or match no added
+ * line are absent (the row falls back to the unit price with its unit).
+ */
+export function finishCosts(input: {
+  rows: readonly ReviewRow[];
+  selection: AiSelection;
+  merged: SceneDocument;
+  room: RoomDocument | null;
+  current: CostSummary;
+  next: CostSummary;
+  products: Record<string, EditorProduct>;
+}): Map<string, FinishCost> {
+  const { rows, selection, merged, room, current, next, products } = input;
+  const result = new Map<string, FinishCost>();
+  const before = new Map(current.surfaceLines.map((line) => [lineKey(line.productId, line.variantName, line.target), line]));
+  const added = new Map<string, { line: SurfaceCostLine; area: number; quantity: number; total: number; walls: Set<number> }>();
+  for (const line of next.surfaceLines) {
+    const key = lineKey(line.productId, line.variantName, line.target);
+    const old = before.get(key);
+    const total = round2(line.total - (old?.total ?? 0));
+    // A line that did not grow (e.g. an accent wall in the paint the default wall already had, while the default
+    // changes): the row adds nothing here, so it shows its rate only and counts 0 in the header.
+    if (total <= 0) continue;
+    const oldWalls = new Set(old?.wallIndexes ?? []);
+    added.set(key, {
+      line,
+      area: line.area - (old?.area ?? 0),
+      quantity: round2(line.quantity - (old?.quantity ?? 0)),
+      total,
+      walls: new Set(line.wallIndexes.filter((index) => !oldWalls.has(index))),
+    });
+  }
+  const claimants = new Map<string, ReviewRow[]>();
+  for (const row of rows) {
+    if (!isSurfaceFinishRow(row) || !isRowOn(row, selection)) continue;
+    const material = rowMaterial(row, merged);
+    if (!material?.productId) continue;
+    const variantName = material.variantId ? products[material.productId]?.variants.find((v) => v.id === material.variantId)?.name ?? null : null;
+    const target = row.group === 'floor' ? 'FLOOR' : row.group === 'ceiling' ? 'CEILING' : 'WALL';
+    const key = lineKey(material.productId, variantName, target);
+    if (!added.has(key)) continue;
+    claimants.set(key, [...(claimants.get(key) ?? []), row]);
+  }
+  for (const [key, owners] of claimants) {
+    const delta = added.get(key)!;
+    const base = { unit: delta.line.unit, unitPrice: delta.line.unitPrice };
+    if (owners.length === 1) {
+      result.set(owners[0]!.id, { ...base, quantity: delta.quantity, total: delta.total });
+      continue;
+    }
+    // Several rows paint with the same product (default wall + an accent wall): split by area, the last row takes the rest.
+    const accentArea = (row: ReviewRow) =>
+      typeof row.wall === 'number' && room && delta.walls.has(row.wall) ? wallArea(room, row.wall) : 0;
+    const accents = owners.reduce((sum, row) => sum + (typeof row.wall === 'number' ? accentArea(row) : 0), 0);
+    const shares = owners.map((row) => (typeof row.wall === 'number' ? accentArea(row) : Math.max(0, delta.area - accents)));
+    const sum = shares.reduce((a, b) => a + b, 0);
+    let quantityLeft = delta.quantity;
+    let totalLeft = delta.total;
+    owners.forEach((row, index) => {
+      const last = index === owners.length - 1;
+      const fraction = sum > 0 ? shares[index]! / sum : 1 / owners.length;
+      const quantity = last ? round2(quantityLeft) : round2(delta.quantity * fraction);
+      const total = last ? round2(totalLeft) : round2(delta.total * fraction);
+      quantityLeft -= quantity;
+      totalLeft -= total;
+      result.set(row.id, { ...base, quantity, total });
+    });
+  }
+  return result;
+}
+
+/**
+ * What a row adds under this selection: 0 when off; for a floor / wall / ceiling finish row the area cost from `finishes`
+ * (`null` when it has none: a unit price is not a total); unit price × kept items otherwise, where `swappedPrice` (the
+ * "Başka öner" product's price) replaces the proposal's unit price.
+ */
+export function rowTotal(
+  row: ReviewRow,
+  selection: AiSelection,
+  finishes?: ReadonlyMap<string, FinishCost>,
+  swappedPrice?: number,
+): number | null {
   if (row.kind === 'moved') return 0; // moving an item costs nothing
-  if (row.unitPrice === null) return null;
+  if (!isRowOn(row, selection)) return 0;
+  if (finishes && isSurfaceFinishRow(row)) return finishes.get(row.id)?.total ?? null;
+  const unitPrice = swappedPrice ?? row.unitPrice;
+  if (unitPrice === null) return null;
   const count = row.itemIds.length === 0 ? 1 : keptItemCount(row, selection);
-  return row.unitPrice * count;
+  return unitPrice * count;
 }

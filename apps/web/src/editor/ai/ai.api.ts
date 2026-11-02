@@ -53,7 +53,10 @@ export function formProblems(form: ProposeForm): FormProblem[] {
   const problems: FormProblem[] = [];
   if (normaliseBrief(form.brief).length < 1) problems.push('BRIEF');
   const max = form.max;
-  if (max === null || !Number.isInteger(max) || max <= 0 || max > BAND_MAX) problems.push('BAND_MAX');
+  // AI-14 F8 (D1): the price range is optional. An empty range is valid; a lower bound alone needs an upper bound.
+  if (max === null) {
+    if (form.min !== null) problems.push('BAND_MAX');
+  } else if (!Number.isInteger(max) || max <= 0 || max > BAND_MAX) problems.push('BAND_MAX');
   else if (form.min !== null && (!Number.isInteger(form.min) || form.min < 0 || form.min > max)) problems.push('BAND_ORDER');
   return problems;
 }
@@ -98,7 +101,8 @@ export function buildProposeBody(input: {
     requestKey: input.requestKey,
     baseVersion: input.baseVersion,
     brief: normaliseBrief(form.brief),
-    priceBand: { min: form.min ?? 0, max: form.max ?? 0 },
+    // AI-14 F8 (D1): no range = no `priceBand` (the AI then picks by fit, not price).
+    ...(form.max !== null ? { priceBand: { min: form.min ?? 0, max: form.max } } : {}),
     mode: form.mode,
     // Never sent with another mode: the server answers 400 ALLOW_MOVE_ONLY_PLACE_ONLY.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent ? { allowMoveManual: true as const } : {}),
@@ -132,15 +136,17 @@ const ProposalGuard = z.object({
   }),
   scene: SceneDocumentSchema,
   aiItemIds: z.array(z.string()),
-  band: z.object({
-    min: z.number(),
-    max: z.number(),
-    proposalTotal: z.number().default(0),
-    belowMin: z.boolean().default(false),
-    downgrades: z
-      .array(z.object({ slotId: z.string(), fromProductId: z.string(), toProductId: z.string(), savedTry: z.number() }))
-      .default([]),
-  }),
+  band: z
+    .object({
+      min: z.number(),
+      max: z.number(),
+      proposalTotal: z.number().default(0),
+      belowMin: z.boolean().default(false),
+      downgrades: z
+        .array(z.object({ slotId: z.string(), fromProductId: z.string(), toProductId: z.string(), savedTry: z.number() }))
+        .default([]),
+    })
+    .nullable(),
   slots: z.array(
     z.object({
       slotId: z.string(),

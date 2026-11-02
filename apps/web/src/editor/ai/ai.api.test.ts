@@ -48,6 +48,12 @@ describe('buildProposeBody', () => {
     expect(build({ mode: 'PLACE_ONLY', pins }).pinnedProductIds).toHaveLength(12);
   });
 
+  it('AI-14 F8: an empty price range sends no priceBand; a max alone sends min 0', () => {
+    const none = build({ max: null, min: null });
+    expect('priceBand' in none).toBe(false);
+    expect(build({ max: 40_000, min: null }).priceBand).toEqual({ min: 0, max: 40_000 });
+  });
+
   it('sameBody ignores only the key', () => {
     expect(sameBody(build(), buildProposeBody({ requestKey: 'k2', baseVersion: 3, scene, form }))).toBe(true);
     expect(sameBody(build(), build({ brief: 'başka' }))).toBe(false);
@@ -68,8 +74,10 @@ describe('buildProposeBody', () => {
 });
 
 describe('form rules', () => {
-  it('flags an empty brief, a missing or zero budget and min above max', () => {
-    expect(formProblems(EMPTY_FORM)).toEqual(['BRIEF', 'BAND_MAX']);
+  it('flags an empty brief, a zero budget, a lower bound alone and min above max; no budget at all is valid (AI-14 F8)', () => {
+    expect(formProblems(EMPTY_FORM)).toEqual(['BRIEF']);
+    expect(formProblems({ ...form, max: null, min: null })).toEqual([]);
+    expect(formProblems({ ...form, max: null, min: 5_000 })).toEqual(['BAND_MAX']);
     expect(formProblems({ ...form, max: 0 })).toContain('BAND_MAX');
     expect(formProblems({ ...form, max: 5_000, min: 9_000 })).toEqual(['BAND_ORDER']);
     expect(formProblems(form)).toEqual([]);
