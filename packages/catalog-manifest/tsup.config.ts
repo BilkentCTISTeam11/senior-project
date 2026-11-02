@@ -5,6 +5,8 @@ export default defineConfig({
   // `variant-labels` is its own entry too (CV2-05v-5): its dictionaries are for the importer and the report tool, not for the API/web bundle.
   // `family-attach` is the CV2-05v-6b attach planner: importer-only (it embeds the seed data through `seed-import`).
   // `bulk-import` is the CV2-05f3 wave-1 planner: importer-only like `family-attach` (it embeds the seed data and the bulk role table).
+  // `cv216-overlays` is the CV2-16a overlay entry (the API categories controller loads it): it embeds only the overlays and the base role
+  // tables (`cv216-data.ts`), never `seed-data.ts`.
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
   entry: [
     'src/index.ts',
@@ -13,6 +15,7 @@ export default defineConfig({
     'src/family-attach.ts',
     'src/bulk-import.ts',
     'src/r4-freeze.ts',
+    'src/cv216-overlays.ts',
   ],
   format: ['esm', 'cjs'],
   // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and

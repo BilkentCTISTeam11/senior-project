@@ -6,3 +6,7 @@ packages/catalog-manifest/src/fixtures/bulk-golden-v1/
 packages/catalog-manifest/data/selection-r4-bulk.json
 packages/catalog-manifest/data/selection-r4-families.json
 tools/catalog-cv2/fixtures/r4-golden/
+packages/catalog-manifest/data/category-roles-cv216.json
+packages/catalog-manifest/data/canonical-leaves-cv216.json
+packages/catalog-manifest/data/seed-import-defaults-cv216.json
+packages/catalog-manifest/data/sources-cv216.json

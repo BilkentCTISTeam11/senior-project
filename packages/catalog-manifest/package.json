@@ -37,11 +37,24 @@
       "require": "./dist/bulk-import.cjs",
       "default": "./dist/bulk-import.js"
     },
+    "./cv216-overlays": {
+      "types": "./dist/cv216-overlays.d.ts",
+      "import": "./dist/cv216-overlays.js",
+      "require": "./dist/cv216-overlays.cjs",
+      "default": "./dist/cv216-overlays.js"
+    },
     "./r4-freeze": {
       "types": "./dist/r4-freeze.d.ts",
       "import": "./dist/r4-freeze.js",
       "require": "./dist/r4-freeze.cjs",
       "default": "./dist/r4-freeze.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "cv216-overlays": [
+        "./dist/cv216-overlays.d.ts"
+      ]
     }
   },
   "files": [

@@ -624,7 +624,9 @@ async function rolledBack(db, statements, probe) {
           fresh[slug].default === WIDENED[slug].default,
         `fresh database rule wrong for ${slug}`,
       );
-    // every live rule of a fresh database equals expectedLiveRules() (the pure check's table): one rule per object/opening category, same anchors in the same order, same default
+    // every live rule of a fresh database equals expectedLiveRules() (the pure check's table): one rule per object/opening category, same anchors in the same order, same default.
+    // CV2-16a: the comparison covers the 93 legacy slugs of the role table only; the 18 rules of 20261102120100_catalog_cv216_tree (new leaves and the
+    // four surface leaves) are outside it and are listed as evidence, never compared here (run-catalog-cv216-taxonomy.cjs owns them).
     const manifestApi = req('@keyif/catalog-manifest');
     const bulkBytes = readFileSync(
       join(repoRoot, 'packages/catalog-manifest/data/category-roles-bulk-r1.json'),
@@ -650,6 +652,7 @@ async function rolledBack(db, statements, probe) {
       expected: expectedRules.size,
       liveRulesInRoleTable: liveRules.filter((r) => expectedRules.has(r.slug)).length,
       liveRulesTotal: liveRules.length,
+      liveRulesOutsideRoleTable: liveRules.filter((r) => !expectedRules.has(r.slug)).map((r) => r.slug).sort(),
       mismatches,
     };
     must(
