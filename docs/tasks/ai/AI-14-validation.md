@@ -137,3 +137,28 @@ Done before part 7 on purpose: the one live run then measures the final code (bu
   drop in 21 (4.3 %); mean `budgetFit` 0.930. A replay cannot re-run selection, so "after" comes only from the live run (part 7).
 - Suites: api 106 files / 1522 tests green (8.5 s; two earlier full runs showed one test at ~900 s while the machine slept — the
   file alone runs in 6 s and the rerun is clean); `tsc` api clean; scene-engine unchanged (877).
+
+## (7) h4 owner room fixture + live hard run
+
+- Fixture: `hard-rooms/h4-giris-girintili.json` (the owner's room document as stored, 9.73 x 5.70 m, 8 vertices, NW entrance
+  recess) + `hard-briefs.json` h4 (the owner's brief verbatim, 1083 characters, band 0-900 000 TRY as in the phone test, essentials
+  kanepe/tv-unitesi/yemek-masasi/perde). Hard-brief text limit 600 -> 2000 (the API limit since AI-12 F6). `HARD_ROOM_KEYS` + h4;
+  pinned hard-probe hash moved on purpose (`1c1e2d81…` -> `ccfc49d7…`); eval specs 218/218. Local eval DB rebuilt with
+  `eval:db` (`keyif_ai_eval`, 166 products, catalogue hash `0f89ca0b…`).
+- Zone snapshot with h4 (39 rooms): rooms losing a zone 9 -> 7, zones lost 37/312 -> 16/312, `z-centre` 39/39; h4 loses only z-nw.
+- Live runs (code at `e7da7f2b` + this fixture; `AI_EVAL_CAPTURE_LAYOUT=1`, `AI_EVAL_REUSE_BRIEF=1`, all briefs were bought live):
+  - `ai14-hs`: hard suite c01, c02, c16, c17, c22, c30, c35 — 7/7 OK, spend **$0.0181** (cap 0.07).
+  - `ai14-h`: hard probes h1, h4 — 2/2 OK, spend **$0.0079** (cap 0.08). **Total $0.0260** (cap $0.10).
+  - Curtains: 0 curtain `WINDOW_FULL`/`NO_FIT` in 9 cells (e10e-hs on the same 7 briefs: 2 `WINDOW_FULL` in 21 cells); h1 reports
+    1 `ONE_CURTAIN_PER_WINDOW`.
+  - TV facing (captures): TV units with `facing` 4/4 and a seat facing them 4/4 (e10e-hs: 7/20 and 13/20); TV inside the seat's
+    ±30° view 3/4 (e10e-hs 8/20); the aim rule fired on 2/4.
+  - Budget (D1 update, budgeted cells): c16 76 754 / 120 000, c22 87 170 / 250 000, h4 102 969 / 900 000; downgrades 0, `OVER_BUDGET`
+    0 (all 9 cells). Before (e10e-hs, same briefs): c16 mean 79 347, c22 62 503, downgrades 0. Over-budget rate over the whole
+    e10e corpus before: downgrade 9.0 %, `OVER_BUDGET` 4.3 %; after: 0/9 live cells — too small a sample to claim a rate.
+- h4 result: table (`yemek-masasi`) `centeredOn z-centre` at (4.87, 2.85) — the middle of the room, as the brief asks; 2 chairs +
+  2 bar stools beside it; pendant above it. Seating (`koltuk` + berjer + sehpa + rug) in z-left at (2.79, 3.35), facing east
+  (towards the table). TV unit against wall 2 (south) at (2.79, 5.46), aimed at the seat by the perpendicular fallback, i.e. **beside
+  the seat's view, not in front of it** (the seat was placed first, facing east, before the TV existed). Curtains: none — `perde`
+  was dropped by the item quota (`QUOTA_ITEMS`, maxNewItems 15) together with lambader, LED strip and portmanto; kitchen
+  categories `NO_MATCH` (catalogue has none, out of scope). Nothing unplaced in the solve.

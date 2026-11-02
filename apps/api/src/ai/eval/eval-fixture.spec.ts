@@ -11,8 +11,11 @@ import { HARD_ROOM_KEYS, HARDSUITE_ROOM_KEYS, hardCellSpecs, loadHardBriefs, loa
 import { evalRooms, hardProbesHash, hardRooms, hardSuiteHash, hardSuiteRooms, loadFixture, roomIdOf, roomSeedProblems, templateRooms, uuidV5, verifyFixtureHash } from '../../../test/live/eval/seed-catalogue';
 
 const fixture = loadFixture();
-/** The E6 hard-probe hash before E9: the hard suite must not change it (old `hard` config hashes stay valid). */
-const FROZEN_HARD_PROBES_HASH = '1c1e2d817c7f6f9d3b343c8e7e319cfa37a46cd6eb50b1780ab16fd4a3627207';
+/**
+ * The hard-probe hash: the hard suite must not change it (old `hard` config hashes stay valid). AI-14 added the h4 owner room on
+ * purpose (E6/E9 value `1c1e2d81…`), so `hard` runs before AI-14 no longer share a config with later ones.
+ */
+const FROZEN_HARD_PROBES_HASH = 'ccfc49d79f61d1b09f9859a9ae5854e818ae58d71ad9a7240b92769912c923e3';
 const usable = (slug: string) => fixture.products.filter((p) => p.category === slug && p.status === 'ACTIVE' && p.vendor !== 'pending' && !p.isBundle && (p.kind === 'SURFACE' || p.asset !== null) && !p.trap);
 
 describe('catalogue fixture', () => {
@@ -115,10 +118,10 @@ describe('catalogue fixture', () => {
     expect(uuidV5('a')).not.toBe(uuidV5('b'));
   });
 
-  it('AI-07 E6a: the three hard-probe rooms parse as RoomDocuments, keep their 1.2 m windows and are seeded with the templates', () => {
+  it('AI-07 E6a: the hard-probe rooms parse as RoomDocuments, h1-h3 keep their 1.2 m windows and all are seeded with the templates', () => {
     const hard = hardRooms();
     expect(hard.map((r) => r.key)).toEqual([...HARD_ROOM_KEYS]);
-    const windows = hard.flatMap((r) => r.document.openings.filter((o) => o.type === 'WINDOW'));
+    const windows = hard.filter((r) => r.key !== 'h4-giris-girintili').flatMap((r) => r.document.openings.filter((o) => o.type === 'WINDOW'));
     expect(windows.length).toBeGreaterThanOrEqual(3);
     for (const w of windows) expect(w.width).toBe(1.2);
     expect(hard.find((r) => r.key === 'h1-acik-plan')!.document.structures?.length).toBe(1); // the column
@@ -129,11 +132,11 @@ describe('catalogue fixture', () => {
 
   it('AI-07 E6a: the hard briefs are outside briefs.json, one per hard room, split hard, 3 cells per repeat', () => {
     const briefs = loadHardBriefs();
-    expect(briefs.map((b) => [b.id, b.room, b.split])).toEqual([['h1', 'h1-acik-plan', 'hard'], ['h2', 'h2-dar-studyo', 'hard'], ['h3', 'h3-cocuk-misafir', 'hard']]);
+    expect(briefs.map((b) => [b.id, b.room, b.split])).toEqual([['h1', 'h1-acik-plan', 'hard'], ['h2', 'h2-dar-studyo', 'hard'], ['h3', 'h3-cocuk-misafir', 'hard'], ['h4', 'h4-giris-girintili', 'hard']]);
     expect(briefs.some((b) => /@|https?:|\d{3}[ -]?\d{3}[ -]?\d{2}/.test(b.text))).toBe(false);
     const specs = hardCellSpecs(briefs, 2);
-    expect(specs).toHaveLength(6);
-    expect(specs.map((s) => `${s.brief.id}:${s.templateKey}:${s.repeat}`)).toEqual(['h1:h1-acik-plan:1', 'h1:h1-acik-plan:2', 'h2:h2-dar-studyo:1', 'h2:h2-dar-studyo:2', 'h3:h3-cocuk-misafir:1', 'h3:h3-cocuk-misafir:2']);
+    expect(specs).toHaveLength(8);
+    expect(specs.map((s) => `${s.brief.id}:${s.templateKey}:${s.repeat}`)).toEqual(['h1:h1-acik-plan:1', 'h1:h1-acik-plan:2', 'h2:h2-dar-studyo:1', 'h2:h2-dar-studyo:2', 'h3:h3-cocuk-misafir:1', 'h3:h3-cocuk-misafir:2', 'h4:h4-giris-girintili:1', 'h4:h4-giris-girintili:2']);
   });
 
   it('AI-07 E6a: the hard-probe set has a stable content hash, and the room preflight names missing or changed rooms', () => {

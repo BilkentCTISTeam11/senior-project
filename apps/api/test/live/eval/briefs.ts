@@ -6,7 +6,7 @@ import { hashOf } from './hash';
 export const TEMPLATE_KEYS = ['bedroom-small', 'bedroom-large', 'living-room', 'studio', 'dining-room', 'home-office'] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 /** The AI-07 E6 hard-probe rooms (`hard-rooms/`): drafted by AI-05, frozen, outside the six templates and the core matrix. */
-export const HARD_ROOM_KEYS = ['h1-acik-plan', 'h2-dar-studyo', 'h3-cocuk-misafir'] as const;
+export const HARD_ROOM_KEYS = ['h1-acik-plan', 'h2-dar-studyo', 'h3-cocuk-misafir', 'h4-giris-girintili'] as const;
 export type HardRoomKey = (typeof HARD_ROOM_KEYS)[number];
 /**
  * The AI-07 E9 hard-suite rooms (`hardsuite-rooms/`): the rooms the 36-case hard suite drafted from text (AI-05) and the blind
@@ -80,7 +80,8 @@ export type Matrix = (typeof MATRICES)[number];
  */
 const HardBriefSchema = BriefSchema.extend({
   id: z.string().regex(/^h\d$/),
-  text: z.string().min(1).max(600),
+  // AI-14: h4 is the owner's phone-test brief verbatim (1083 characters); the API accepts 2000 since AI-12 F6.
+  text: z.string().min(1).max(2000),
   // The hard-room run used the unlimited band (0 - 10 000 000 TRY).
   band: z.object({ min: z.number().nonnegative(), max: z.number().positive() }).strict(),
   split: z.literal('hard'),

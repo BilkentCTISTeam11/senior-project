@@ -1,5 +1,6 @@
 [
-  { "key": "h1-acik-plan", "name": "Açık plan salon", "file": "h1-acik-plan.json" },
-  { "key": "h2-dar-studyo", "name": "Stüdyo daire", "file": "h2-dar-studyo.json" },
-  { "key": "h3-cocuk-misafir", "name": "Küçük oda", "file": "h3-cocuk-misafir.json" }
+  {"key": "h1-acik-plan", "name": "Açık plan salon", "file": "h1-acik-plan.json"},
+  {"key": "h2-dar-studyo", "name": "Stüdyo daire", "file": "h2-dar-studyo.json"},
+  {"key": "h3-cocuk-misafir", "name": "Küçük oda", "file": "h3-cocuk-misafir.json"},
+  {"key": "h4-giris-girintili", "name": "Girişi girintili açık plan salon", "file": "h4-giris-girintili.json"}
 ]

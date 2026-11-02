@@ -60,6 +60,26 @@
       ],
       "split": "hard",
       "room": "h3-cocuk-misafir"
+    },
+    {
+      "id": "h4",
+      "text": "Amerikan mutfaklı açık plan salon, yemek ve mutfak tek odada. Sıcak, modern ve sade bir stil; açık meşe parke, kırık beyaz duvarlar, tavanda gizli LED bordür.\nMutfak: 6,64 m'lik kuzey duvar boyunca alt ve üst dolaplar; buzdolabı, fırın, ocak, davlumbaz ve bulaşık makinesi bu duvarda. Mutfağın önünde 2 bar sandalyeli küçük bir ada ya da bar tezgahı.\nYemek alanı: odanın ortasında, mutfakla salon arasında 6 kişilik yemek masası ve 6 sandalye; masanın üstünde sarkıt avize.\nSalon: batı tarafta, 3,12 m'lik pencereli batı duvarına yakın. Köşe ya da 3 kişilik koltuk, bir berjer, orta sehpa, altında halı; koltuğun karşısında TV ünitesi. Salon ve yemek alanı arasında rahat bir geçiş kalsın.\nDoğu duvar (5,70 m): pencere ve balkon kapısı var; balkon kapısının önü boş kalsın.\nGirişteki girinti ve WC/merdiven geçişinin önü açık kalsın, oraya mobilya koyma; girişe dar bir portmanto ya da konsol uygun.\nPerdeler bütün pencerelerde, tavana yakın kornişten tül ve fon perde. Aydınlatma: salon ve yemek alanında sarkıt ya da spot, koltuk yanında lambader.\nOrta bütçe, gereksiz ürün ekleme.",
+      "roomHint": "salon",
+      "styleHint": "modern",
+      "bandTier": "mid",
+      "band": {
+        "min": 0,
+        "max": 900000
+      },
+      "expect": "PLACED",
+      "essentials": [
+        "kanepe",
+        "tv-unitesi",
+        "yemek-masasi",
+        "perde"
+      ],
+      "split": "hard",
+      "room": "h4-giris-girintili"
     }
   ]
 }
