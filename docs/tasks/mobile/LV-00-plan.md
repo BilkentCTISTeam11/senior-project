@@ -1,6 +1,8 @@
 # LV-00 — Architectural level capture during RoomPlan scans (plan)
 
 Status: approved by the owner 2026-10-30. Next: LV-0a (owner run) and LV-0b (spec `LV-0b-feasibility-probe.md`).
+2026-11-02: added LV-5c (diagonal ceiling step, owner request) and LV-FP (wall floor profile for Katalog v2 skirting);
+both manual/geometry parts are independent of LV-0 and may proceed before the LV-0a results.
 
 Worktree `/Users/ulasctmac/projects/renoda-roomplan`, branch `feature/p3-0-home-model` (dirty: two untracked owner docs
 `M8-B5-background-interruption.md`, `ROOMPLAN-HANDOFF-2026-10-29.md` — not touched). Planning only; no code, servers,
@@ -248,7 +250,14 @@ user to correct (P3-6 presets). Never fabricate per-tread geometry.
 | LV-4 multi/polygon floors | `polygon`, N areas, rings/sunken centre, editor rendering | `scene-schema`, `scene-engine` (raisedAreas, extrude), web `RoomShell`/`FloorPlanView`/`DimensionsTab`, API re-anchoring | Editor-team + M9 sign-off |
 | LV-5b bulkhead/soffit/beam | `ceilingAreas` N/polygon (beams as narrow strips) | extractor, normalizer, scene-engine `ceilingAreas` | Corpus ceiling cases |
 | LV-6 stairs evidence | `StairEvidence` in ROI of RoomPlan stairs box; hand-off to P3-6 params | extractor, `types.ts`; P3-6 owns schema | Tread-count/rise metrics |
+| LV-5c-m diagonal ceiling step (manual) | `CeilingArea.polygon?` + `split?` (two room-space points on the step line + low side; server re-derives the region), outline helper, validation, extrude, server recompute, web "Çapraz basamak" tool, mobile plan render. Spec `LV-5c-diagonal-ceiling-step.md`. Owner request 2026-11-01. | `scene-schema`, `scene-engine` ceilingAreas/extrude/mountRules, API rooms, web DimensionsTab/FloorPlanView, mobile FloorPlanCanvas | **No LV-0 dependency**; editor + M9 window coordination (shared schema); owner's home as acceptance case |
+| LV-5c-d diagonal step detection | Non-axis ceiling region boundary → `split` candidate in review | extractor, normalizer, review | After LV-0a/0b, LV-1, LV-2 (ceiling) |
+| LV-FP wall floor profile | Derived `floorProfileAlong` (+ wall and structure-face wrappers) and `stepEdges` in scene-engine: floor height along walls/structure faces (FLAT/STEP now from raised areas; SLOPE/STAIR/UNKNOWN spans for ramps and P3-6 stairs). Spec `LV-FP-wall-floor-profile.md`. | `scene-engine` (pure + tests) | **No LV-0 dependency.** Consumed by Katalog v2 skirting presets (ClickUp z8tj1hpght) |
 | LV-7 multi-room levels | Feed P3-2 home-level clustering and `HomeSpace.elevation` suggestions from shared session | P3-2 code | P3-1 results |
+
+**Cross-team dependency (2026-11-01):** sloped/stepped skirting (Katalog v2, z8tj1hpght) consumes LV-FP's
+`wallFloorProfile`/`structureFaceFloorProfile`/`stepEdges`; LV owns the profile, Katalog v2 owns `baseboardGeometry` changes and presets. Raised-area
+polygons (LV-4), ramps and P3-6 stairs feed the same profile later without changing the interface.
 
 Minimum useful first delivery: **LV-0a/0b → LV-1 → LV-2 → LV-3 (+LV-3s)**: floor only, one confirmed wall-attached
 raised area per room, measured not guessed, with provenance. Then LV-5a (tray ceiling), LV-4, LV-5b, LV-6 stairs.
