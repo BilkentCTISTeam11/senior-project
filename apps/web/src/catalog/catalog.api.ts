@@ -219,18 +219,24 @@ export function fromSearchParams(p: URLSearchParams): ProductQuery {
     allowsAnchor: (p.get('allowsAnchor') as ProductQuery['allowsAnchor']) ?? undefined,
     mountable: p.get('mountable') === 'true' ? true : undefined,
     sort: (p.get('sort') as ProductQuery['sort']) ?? undefined,
+    // CV2-16b1a: an explicit kind in the URL survives a reload/share (only the two known values).
+    kind:
+      p.get('kind') === 'OBJECT' || p.get('kind') === 'SURFACE'
+        ? (p.get('kind') as ProductQuery['kind'])
+        : undefined,
     page: num('page'),
   };
 }
 
 /**
- * CV2-16b1a §8 default listing: with neither a category nor search text, a catalogue listing asks for objects only, so
- * surface finishes (the paint palette) do not flood the default grid. A caller's own `kind` always wins; paints stay
+ * CV2-16b1a §8 default listing: with neither a category, search text nor a vendor filter, a catalogue listing asks for
+ * objects only, so surface finishes (the paint palette) do not flood the default grid (a vendor's own listing shows all of
+ * its products, paints included). A caller's own `kind` always wins; paints stay
  * reachable through their category (Yüzey Malzemeleri → Boya), search and the editor's surface picker (`kind=SURFACE`).
  * The public API itself is unchanged (an absent `kind` lists both).
  */
 export function withDefaultKind(query: ProductQuery): ProductQuery {
-  if (query.kind || query.category?.trim() || query.q?.trim()) return query;
+  if (query.kind || query.category?.trim() || query.q?.trim() || query.vendor?.trim()) return query;
   return { ...query, kind: 'OBJECT' };
 }
 

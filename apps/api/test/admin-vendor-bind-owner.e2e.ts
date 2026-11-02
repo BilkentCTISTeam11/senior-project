@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '../src/auth/password';
+import { maskEmail } from '../src/admin/admin-users.controller';
 import { IMPORTER_PLACEHOLDER_EMAILS } from '../src/admin/admin-vendor-bind-owner.service';
 import { AdminRole } from '../src/generated/prisma/client';
 import {
@@ -50,22 +51,15 @@ describe('admin vendor bind-owner (CV2-16b1a)', () => {
       orderBy: { createdAt: 'asc' },
     });
 
-  /** `forgotPassword` is detached: the reset token appears shortly after the response. */
-  async function pollResetTokens(
-    predicate: (rows: { id: string; usedAt: Date | null }[]) => boolean,
-  ) {
-    const deadline = Date.now() + 10_000;
-    for (;;) {
-      const rows = await t.prisma.userToken.findMany({
-        where: { userId: ownerId, type: 'PASSWORD_RESET' },
-        select: { id: true, usedAt: true },
-      });
-      if (predicate(rows)) return rows;
-      if (Date.now() > deadline)
-        throw new Error(`reset token not created in time: ${JSON.stringify(rows)}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
+  /** The reset token commits with the binding, so it is readable as soon as the response arrives. */
+  const resetTokens = () =>
+    t.prisma.userToken.findMany({
+      where: { userId: ownerId, type: 'PASSWORD_RESET' },
+      select: { id: true, usedAt: true, tokenHash: true },
+    });
+  const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+  const resetPassword = (token: string) =>
+    t.http().post('/api/v1/auth/reset-password').send({ token, password: 'new-password123' });
 
   async function vendor(label: string) {
     const v = await registerVendor(t, `Bind ${label} ${stamp}`);
@@ -214,7 +208,7 @@ describe('admin vendor bind-owner (CV2-16b1a)', () => {
     expect(res.body.code).toBe('VENDOR_ALREADY_BOUND');
   });
 
-  it('binds the placeholder owner: normalised e-mail, unverified, audited, reset token created after the commit', async () => {
+  it('binds the placeholder owner: normalised e-mail, unverified, audited (masked), reset token committed with it', async () => {
     const res = await bind(importedVendorId, `  ${ownerEmail.toUpperCase()} `).expect(200);
     expect(res.body).toEqual({
       vendorId: importedVendorId,
@@ -229,29 +223,67 @@ describe('admin vendor bind-owner (CV2-16b1a)', () => {
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({
       targetType: 'vendor',
-      metadata: { before: { email: placeholder }, after: { email: ownerEmail }, rebind: false },
+      metadata: {
+        before: { email: maskEmail(placeholder) },
+        after: { email: maskEmail(ownerEmail) },
+        rebind: false,
+      },
     });
-    const tokens = await pollResetTokens((rows) => rows.some((r) => r.usedAt === null));
+    expect(JSON.stringify(audits[0]!.metadata)).not.toContain(ownerEmail);
+    const tokens = await resetTokens();
     expect(tokens.filter((r) => r.usedAt === null)).toHaveLength(1);
   });
 
   it('allows a re-bind while the owner never completed the reset; the earlier link stops working', async () => {
-    const before = (await pollResetTokens((rows) => rows.some((r) => r.usedAt === null))).find(
-      (r) => r.usedAt === null,
-    )!;
-    const res = await bind(importedVendorId, secondEmail).expect(200);
+    const before = (await resetTokens()).find((r) => r.usedAt === null)!;
+    // A reset link mailed to the earlier address, created before the re-bind (its raw value is known here).
+    const oldLink = randomBytes(32).toString('base64url');
+    await t.prisma.userToken.create({
+      data: {
+        userId: ownerId,
+        type: 'PASSWORD_RESET',
+        tokenHash: sha256(oldLink),
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+      },
+    });
+    // Hold the outgoing mail until the old link has been tried, so no mail-side work can be what kills it.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const send = t.mail.send.bind(t.mail);
+    t.mail.send = async (message) => {
+      await gate;
+      return send(message);
+    };
+    const mailed = t.mail.sent.length;
+    let res!: Awaited<ReturnType<typeof bind>>;
+    try {
+      res = await bind(importedVendorId, secondEmail).expect(200);
+      const dead = await resetPassword(oldLink).expect(400);
+      expect(dead.body.code).toBe('TOKEN_INVALID');
+      // The new link is already committed while its mail is still held.
+      expect(t.mail.sent.length).toBe(mailed);
+      expect((await resetTokens()).filter((r) => r.usedAt === null)).toHaveLength(1);
+    } finally {
+      release();
+      t.mail.send = send;
+    }
+    for (let i = 0; i < 100 && t.mail.sent.length === mailed; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    const mail = t.mail.sent.slice(mailed).find((m) => m.to === secondEmail);
+    expect(mail).toBeDefined();
+    const link = decodeURIComponent(/reset-password\?token=([^\s&]+)/.exec(mail!.text)![1]!);
+    const live = (await resetTokens()).filter((r) => r.usedAt === null);
+    expect(live.map((r) => r.tokenHash)).toEqual([sha256(link)]);
     expect(res.body).toMatchObject({ email: secondEmail, emailVerified: false, rebind: true });
     expect((await owner()).email).toBe(secondEmail);
     const audits = await bindAudits();
     expect(audits).toHaveLength(2);
     expect(audits[1]!.metadata).toEqual({
-      before: { email: ownerEmail },
-      after: { email: secondEmail },
+      before: { email: maskEmail(ownerEmail) },
+      after: { email: maskEmail(secondEmail) },
       rebind: true,
     });
-    const tokens = await pollResetTokens((rows) =>
-      rows.some((r) => r.usedAt === null && r.id !== before.id),
-    );
+    const tokens = await resetTokens();
     expect(tokens.find((r) => r.id === before.id)?.usedAt).not.toBeNull();
     expect(tokens.filter((r) => r.usedAt === null)).toHaveLength(1);
   });

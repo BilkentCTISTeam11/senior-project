@@ -14,17 +14,21 @@ export interface ProductFilters {
   vendor?: string;
   city?: string;
   has3d?: boolean;
+  /** An explicit kind always wins over the default listing's `OBJECT`. */
+  kind?: 'OBJECT' | 'SURFACE';
   sort?: 'relevance' | 'price_asc' | 'price_desc' | 'newest';
 }
 
 export const productsKey = (filters: ProductFilters) => ['products', filters] as const;
 
 /**
- * CV2-16b1a §8 default listing: with neither a category nor search text the catalogue list asks for objects only, so the
- * paint palette does not flood it; paints stay reachable through their category (Yüzey Malzemeleri → Boya) and search.
+ * CV2-16b1a §8 default listing: with neither a category, search text nor a vendor filter the catalogue list asks for
+ * objects only, so the paint palette does not flood it; paints stay reachable through their category (Yüzey Malzemeleri →
+ * Boya) and search, and a vendor's listing shows all of its products. The caller's own `kind` always wins.
  */
 export function listingQuery(filters: ProductFilters, page: number) {
-  const defaultKind = !filters.category?.trim() && !filters.q?.trim();
+  const defaultKind =
+    !filters.kind && !filters.category?.trim() && !filters.q?.trim() && !filters.vendor?.trim();
   return { ...filters, ...(defaultKind ? { kind: 'OBJECT' as const } : {}), page, pageSize: 24 };
 }
 

@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { Prisma, UserTokenType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { maskEmail } from './admin-users.controller';
 
 /**
  * CV2-16b1a §8: the pinned placeholder owner e-mail of each importer-bound vendor, by its `catalog_import_vendors.slug`
@@ -47,8 +48,10 @@ const conflict = (code: string, message: string) => new ConflictException({ code
 /**
  * CV2-16b1a §8 / §10 step 7: a superadmin hands an importer-bound vendor (whose owner is still the importer's placeholder
  * user) to a real mailbox. The owner user keeps its id (no user id in the repo); its e-mail changes, it stays unverified
- * until the owner sets a password from the reset mail, and the decision is audited in the same transaction. The reset mail
- * goes out only after the commit; a failing mail never rolls the binding back.
+ * until the owner sets a password from the reset mail, and the decision is audited in the same transaction. The reset token
+ * is created in that transaction too (it commits atomically with the e-mail change, so no window leaves the new address
+ * without a link or lets an older link survive); the mail goes out only after the commit, and a failing mail never rolls the
+ * binding back.
  */
 @Injectable()
 export class AdminVendorBindOwnerService {
@@ -70,7 +73,7 @@ export class AdminVendorBindOwnerService {
             id: true,
             companyName: true,
             catalogImportVendor: { select: { slug: true } },
-            user: { select: { id: true, email: true, emailVerified: true } },
+            user: { select: { id: true, name: true, email: true, emailVerified: true } },
           },
         });
         if (!vendor)
@@ -118,6 +121,8 @@ export class AdminVendorBindOwnerService {
           data: { usedAt: new Date() },
         });
         await tx.refreshToken.deleteMany({ where: { userId: owner.id } });
+        // The new link, created after the revocation above, commits with the binding.
+        const resetToken = await this.auth.issuePasswordResetToken(tx, owner.id);
         await this.audit.record(
           {
             actorId,
@@ -125,11 +130,19 @@ export class AdminVendorBindOwnerService {
             targetType: 'vendor',
             targetId: vendor.id,
             targetLabel: vendor.companyName,
-            metadata: { before: { email: owner.email }, after: { email }, rebind },
+            metadata: {
+              before: { email: maskEmail(owner.email) },
+              after: { email: maskEmail(email) },
+              rebind,
+            },
           },
           tx,
         );
-        return { vendorId: vendor.id, email, emailVerified: false as const, rebind };
+        return {
+          binding: { vendorId: vendor.id, email, emailVerified: false as const, rebind },
+          ownerName: owner.name,
+          resetToken,
+        };
       })
       .catch((error: unknown) => {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
@@ -137,16 +150,16 @@ export class AdminVendorBindOwnerService {
         throw error;
       });
 
-    // After the commit only. `forgotPassword` is detached (it returns at once and creates the reset token in the
-    // background); a failure there is logged and never undoes the binding.
-    try {
-      this.auth.forgotPassword(result.email);
-    } catch (error: unknown) {
-      this.log.error(
-        { err: error, vendorId: result.vendorId },
-        'bind-owner: password reset mail failed',
+    // After the commit only, detached so a slow or failing mail never delays or undoes the binding (it is logged).
+    const { binding, ownerName, resetToken } = result;
+    void Promise.resolve()
+      .then(() => this.auth.sendPasswordResetMail(binding.email, ownerName, resetToken))
+      .catch((error: unknown) =>
+        this.log.error(
+          { err: error, vendorId: binding.vendorId },
+          'bind-owner: password reset mail failed',
+        ),
       );
-    }
-    return result;
+    return binding;
   }
 }

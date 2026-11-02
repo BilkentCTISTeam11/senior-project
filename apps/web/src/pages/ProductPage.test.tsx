@@ -11,7 +11,11 @@ import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const scene = vi.hoisted(() => ({ inquiry: true as boolean | undefined, noPrefs: false }));
+const scene = vi.hoisted(() => ({
+  inquiry: true as boolean | undefined,
+  noPrefs: false,
+  kind: 'OBJECT' as 'OBJECT' | 'SURFACE',
+}));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),
@@ -53,6 +57,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       id: 'p1',
       slug: 'clock',
       name: 'Clock',
+      kind: scene.kind,
       description: '',
       price: 10,
       currency: 'TRY',
@@ -134,4 +139,35 @@ it('does not crash and keeps the action when an older API sends no contactPrefs'
   } finally {
     scene.noPrefs = false;
   }
+});
+
+it('offers no "place in room" for a surface finish (CV2-16b1a); the vendor action stays', async () => {
+  scene.inquiry = true;
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    expect(el.textContent).not.toContain('catalog.placeInRoom');
+    expect(el.textContent).toContain('catalog.askVendor');
+  } finally {
+    scene.kind = 'OBJECT';
+  }
+});
+
+it('shows no empty action bar for a surface finish whose vendor takes no inquiries', async () => {
+  scene.inquiry = false;
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    expect(el.textContent).not.toContain('catalog.placeInRoom');
+    expect(el.querySelector('.fixed.bottom-16')).toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+    scene.inquiry = true;
+  }
+});
+
+it('keeps "place in room" for an object', async () => {
+  scene.inquiry = true;
+  const el = await mount();
+  expect(el.textContent).toContain('catalog.placeInRoom');
 });

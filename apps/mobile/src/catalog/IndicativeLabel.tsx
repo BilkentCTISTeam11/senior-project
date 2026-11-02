@@ -13,7 +13,7 @@ export function IndicativeLabel({ testID = 'price-indicative' }: { testID?: stri
       testID={testID}
       accessibilityLabel={`${t('catalog.indicative')}, ${t('catalog.indicativeHint')}`}
       style={{
-        color: colors.warning,
+        color: colors.warningText,
         fontSize: typography.sizes[12],
         fontWeight: typography.weights.medium,
       }}

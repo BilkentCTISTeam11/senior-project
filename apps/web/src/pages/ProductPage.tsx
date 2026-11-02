@@ -53,6 +53,8 @@ export function ProductPage() {
   const primaryLocation = p.vendor.locations[0];
   // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
+  // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
+  const canPlace = p.kind !== 'SURFACE';
   const family = p.family && familyIsEffective(p.family) ? p.family : null;
   // The previous product stays on screen (marked busy) while a chosen sibling loads.
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
@@ -230,17 +232,23 @@ export function ProductPage() {
           )}
 
           <div
-            className={cn('hidden gap-3 md:grid', canInquire ? 'md:grid-cols-2' : 'md:grid-cols-1')}
+            className={cn(
+              'hidden gap-3',
+              (canPlace || canInquire) && 'md:grid',
+              canPlace && canInquire ? 'md:grid-cols-2' : 'md:grid-cols-1',
+            )}
           >
-            <Button
-              size="sm"
-              className="h-10 rounded-lg"
-              disabled={switching || (!p.asset && !p.isBundle)}
-              title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
-              onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
-            >
-              {t('catalog.placeInRoom')}
-            </Button>
+            {canPlace && (
+              <Button
+                size="sm"
+                className="h-10 rounded-lg"
+                disabled={switching || (!p.asset && !p.isBundle)}
+                title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
+                onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
+              >
+                {t('catalog.placeInRoom')}
+              </Button>
+            )}
             {canInquire && (
               <Button
                 size="sm"
@@ -297,28 +305,32 @@ export function ProductPage() {
       )}
 
       {/* Phones: sticky action bar above the tab bar. */}
-      <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
-        <div className="flex gap-3">
-          <Button
-            block
-            disabled={switching || (!p.asset && !p.isBundle)}
-            title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
-            onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
-          >
-            {t('catalog.placeInRoom')}
-          </Button>
-          {canInquire && (
-            <Button
-              block
-              variant="secondary"
-              disabled={switching}
-              onClick={() => navigate(`/messages/new?product=${p.slug}`)}
-            >
-              {t('catalog.askVendor')}
-            </Button>
-          )}
+      {(canPlace || canInquire) && (
+        <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
+          <div className="flex gap-3">
+            {canPlace && (
+              <Button
+                block
+                disabled={switching || (!p.asset && !p.isBundle)}
+                title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
+                onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
+              >
+                {t('catalog.placeInRoom')}
+              </Button>
+            )}
+            {canInquire && (
+              <Button
+                block
+                variant="secondary"
+                disabled={switching}
+                onClick={() => navigate(`/messages/new?product=${p.slug}`)}
+              >
+                {t('catalog.askVendor')}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {viewerOpen && (
         <MediaViewer

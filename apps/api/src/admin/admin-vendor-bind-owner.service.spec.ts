@@ -4,10 +4,11 @@ import { ConflictException, NotFoundException, ValidationPipe } from '@nestjs/co
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../audit/audit.service';
 import type { AuthService } from '../auth/auth.service';
-import { AdminRole } from '../generated/prisma/client';
+import { AdminRole, UserTokenType } from '../generated/prisma/client';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { adminMay } from './admin-access';
+import { maskEmail } from './admin-users.controller';
 import {
   AdminVendorBindOwnerService,
   BIND_OWNER_ACTION,
@@ -26,7 +27,7 @@ interface World {
   taken?: boolean;
   claimed?: number;
   vendorMissing?: boolean;
-  forgotThrows?: boolean;
+  mailFails?: boolean;
   updateError?: unknown;
 }
 
@@ -44,6 +45,7 @@ function world(w: World = {}) {
                 w.importSlug === null ? null : { slug: w.importSlug ?? 'renoda-studyo' },
               user: {
                 id: 'owner',
+                name: 'Owner',
                 email: w.ownerEmail ?? PLACEHOLDER,
                 emailVerified: w.emailVerified ?? false,
               },
@@ -71,9 +73,13 @@ function world(w: World = {}) {
   };
   const audit = { record: vi.fn(async () => calls.push('audit')) };
   const auth = {
-    forgotPassword: vi.fn(() => {
-      calls.push('forgot');
-      if (w.forgotThrows) throw new Error('mail down');
+    issuePasswordResetToken: vi.fn(async () => {
+      calls.push('token');
+      return 'raw-reset-token';
+    }),
+    sendPasswordResetMail: vi.fn(async () => {
+      calls.push('mail');
+      if (w.mailFails) throw new Error('mail down');
     }),
   };
   const service = new AdminVendorBindOwnerService(
@@ -83,6 +89,9 @@ function world(w: World = {}) {
   );
   return { service, tx, audit, auth, calls };
 }
+
+/** The mail is detached after the commit; let it run. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const code = async (promise: Promise<unknown>) => {
   try {
@@ -159,17 +168,33 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
         targetType: 'vendor',
         targetId: VENDOR,
         metadata: {
-          before: { email: PLACEHOLDER },
-          after: { email: 'owner@example.com' },
+          before: { email: maskEmail(PLACEHOLDER) },
+          after: { email: maskEmail('owner@example.com') },
           rebind: false,
         },
       }),
       w.tx,
     );
-    expect(w.calls).toEqual(['update', 'audit', 'commit', 'forgot']);
-    expect(w.auth.forgotPassword).toHaveBeenCalledWith('owner@example.com');
-    // Outstanding links to an earlier address die with the binding.
-    expect(w.tx.userToken.updateMany).toHaveBeenCalled();
+    // The audit metadata never carries a full address.
+    expect(JSON.stringify(w.audit.record.mock.calls)).not.toContain('owner@example.com');
+    await settle();
+    // The reset token is created on the transaction client (commits with the binding); the mail only after the commit.
+    expect(w.calls).toEqual(['update', 'token', 'audit', 'commit', 'mail']);
+    expect(w.auth.issuePasswordResetToken).toHaveBeenCalledWith(w.tx, 'owner');
+    expect(w.auth.sendPasswordResetMail).toHaveBeenCalledWith(
+      'owner@example.com',
+      'Owner',
+      'raw-reset-token',
+    );
+    // Outstanding reset and verification links to an earlier address die with the binding.
+    expect(w.tx.userToken.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'owner',
+        usedAt: null,
+        type: { in: [UserTokenType.PASSWORD_RESET, UserTokenType.EMAIL_VERIFY] },
+      },
+      data: { usedAt: expect.any(Date) },
+    });
     expect(w.tx.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'owner' } });
   });
 
@@ -184,7 +209,9 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
     });
     // No deletedAt filter: a soft-deleted account keeps its address.
     expect(JSON.stringify(w.tx.user.findFirst.mock.calls)).not.toContain('deletedAt');
-    expect(w.auth.forgotPassword).not.toHaveBeenCalled();
+    await settle();
+    expect(w.auth.issuePasswordResetToken).not.toHaveBeenCalled();
+    expect(w.auth.sendPasswordResetMail).not.toHaveBeenCalled();
   });
 
   it('maps a unique violation race to EMAIL_TAKEN', async () => {
@@ -219,7 +246,8 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
         'VENDOR_ALREADY_BOUND',
       );
       expect(w.tx.user.updateMany).not.toHaveBeenCalled();
-      expect(w.auth.forgotPassword).not.toHaveBeenCalled();
+      await settle();
+      expect(w.auth.sendPasswordResetMail).not.toHaveBeenCalled();
     }
   });
 
@@ -233,8 +261,8 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
     expect(w.audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         metadata: {
-          before: { email: 'wrong@example.com' },
-          after: { email: 'right@example.com' },
+          before: { email: maskEmail('wrong@example.com') },
+          after: { email: maskEmail('right@example.com') },
           rebind: true,
         },
       }),
@@ -246,14 +274,17 @@ describe('AdminVendorBindOwnerService.bindOwner', () => {
     const w = world({ claimed: 0 });
     expect(await code(w.service.bindOwner(VENDOR, 'a@b.co', 'admin'))).toBe('VENDOR_ALREADY_BOUND');
     expect(w.audit.record).not.toHaveBeenCalled();
-    expect(w.auth.forgotPassword).not.toHaveBeenCalled();
+    await settle();
+    expect(w.auth.issuePasswordResetToken).not.toHaveBeenCalled();
+    expect(w.auth.sendPasswordResetMail).not.toHaveBeenCalled();
   });
 
   it('keeps the binding when the reset mail fails', async () => {
-    const w = world({ forgotThrows: true });
+    const w = world({ mailFails: true });
     await expect(w.service.bindOwner(VENDOR, 'a@b.co', 'admin')).resolves.toMatchObject({
       email: 'a@b.co',
     });
-    expect(w.calls).toEqual(['update', 'audit', 'commit', 'forgot']);
+    await settle();
+    expect(w.calls).toEqual(['update', 'token', 'audit', 'commit', 'mail']);
   });
 });

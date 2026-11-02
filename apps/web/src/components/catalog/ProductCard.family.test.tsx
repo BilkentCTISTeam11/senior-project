@@ -169,6 +169,10 @@ it('shows the litre unit and "Tahmini" on an importer-bound paint card (CV2-16b1
   expect(price?.querySelector('[data-testid="price-indicative"]')?.textContent).toContain(
     'Tahmini',
   );
+  // WCAG AA text colour (warning-700, 7.11:1 on white), not the 3.64:1 warning-600 accent.
+  expect(price?.querySelector('[data-testid="price-indicative"]')?.className).toContain(
+    'text-warning-700',
+  );
   const plain = await mount(card({ family: null, priceUnit: null, priceIndicative: false }));
   const plainPrice = plain.querySelector('[data-testid="card-price"]');
   expect(plainPrice?.textContent).not.toContain('/');

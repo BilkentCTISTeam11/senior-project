@@ -77,6 +77,19 @@ describe('default listing kind (CV2-16b1a)', () => {
     expect(withDefaultKind({ kind: 'SURFACE', surfaceTarget: 'WALL' }).kind).toBe('SURFACE');
   });
 
+  it("leaves a vendor's listing with both kinds", () => {
+    expect(withDefaultKind({ vendor: 'renoda-studyo' }).kind).toBeUndefined();
+    expect(withDefaultKind({ vendor: '  ' }).kind).toBe('OBJECT');
+  });
+
+  it('keeps an explicit kind from the URL state', () => {
+    expect(fromSearchParams(new URLSearchParams('kind=SURFACE')).kind).toBe('SURFACE');
+    expect(withDefaultKind(fromSearchParams(new URLSearchParams('kind=SURFACE'))).kind).toBe('SURFACE');
+    expect(fromSearchParams(toSearchParams({ kind: 'OBJECT', q: 'x' })).kind).toBe('OBJECT');
+    expect(fromSearchParams(new URLSearchParams('kind=bogus')).kind).toBeUndefined();
+    expect(fromSearchParams(new URLSearchParams('q=x')).kind).toBeUndefined();
+  });
+
   it('never writes the default into the URL state', () => {
     expect(toSearchParams({}).has('kind')).toBe(false);
     expect(toSearchParams(withDefaultKind({})).get('kind')).toBe('OBJECT');

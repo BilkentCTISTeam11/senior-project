@@ -7,6 +7,7 @@ import { listingQuery, priceUnitSuffix } from '../catalog/catalog';
 import { detailPriceUnit } from '../catalog/detail';
 import { ProductCard } from '../catalog/ProductCard';
 import { useSession } from '../auth/session';
+import { colors } from '../theme';
 import { setLanguage } from './helpers/familyFixtures';
 
 jest.mock('expo-router', () => ({
@@ -74,6 +75,10 @@ describe('CV2-16b1a price labels', () => {
     const card = await show(paint);
     expect(card.getByTestId(`card-price-${paint.slug}`).props.children).toBe('300 ₺/L');
     expect(card.getByTestId(`price-indicative-${paint.slug}`).props.children).toBe('Tahmini');
+    // WCAG AA: the darker warning text colour (7.11:1 on white), not the 3.64:1 warning accent.
+    expect(card.getByTestId(`price-indicative-${paint.slug}`).props.style).toMatchObject({
+      color: colors.warningText,
+    });
     const object = {
       ...paint,
       kind: 'OBJECT',
@@ -95,5 +100,12 @@ describe('CV2-16b1a default catalogue listing', () => {
   it('leaves category and search listings with both kinds', () => {
     expect(listingQuery({ category: 'boya' }, 1)).not.toHaveProperty('kind');
     expect(listingQuery({ q: 'boya' }, 1)).not.toHaveProperty('kind');
+  });
+  it("leaves a vendor's listing with both kinds", () => {
+    expect(listingQuery({ vendor: 'renoda-studyo' }, 1)).not.toHaveProperty('kind');
+  });
+  it("lets the caller's kind win", () => {
+    expect(listingQuery({ kind: 'SURFACE' }, 1)).toMatchObject({ kind: 'SURFACE' });
+    expect(listingQuery({ kind: 'OBJECT', category: 'boya' }, 1)).toMatchObject({ kind: 'OBJECT' });
   });
 });

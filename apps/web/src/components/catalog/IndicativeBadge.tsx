@@ -12,7 +12,7 @@ export function IndicativeBadge({ className }: { className?: string }) {
       data-testid="price-indicative"
       title={t('catalog.indicativeHint')}
       className={cn(
-        'ml-1.5 inline-flex items-center rounded bg-warning-600/10 px-1.5 py-px align-middle text-[11px] font-medium text-warning-600',
+        'ml-1.5 inline-flex items-center rounded bg-warning-600/10 px-1.5 py-px align-middle text-[11px] font-medium text-warning-700',
         className,
       )}
     >
