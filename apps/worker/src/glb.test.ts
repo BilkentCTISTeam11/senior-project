@@ -476,3 +476,63 @@ it.each(['index', 'nan', 'infinity'] as const)('skips invalid %s primitives whil
   const output = await readGlb(result.buffer);
   expect(output.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives()).some((primitive) => primitive.getAttribute('NORMAL'))).toBe(true);
 });
+
+describe('mobile derivative keeps the fixture Glow node (CV2-15)', () => {
+  /** A rippled grid body (side² × 2 triangles), a small "Glow" box and an identical twin box named "Shade". */
+  function glowFixture(side: number) {
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    const scene = doc.createScene();
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let y = 0; y <= side; y++) for (let x = 0; x <= side; x++)
+      positions.push(x / side, Math.sin(x / 4) * Math.cos(y / 4) * 0.02, y / side);
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      const a = y * (side + 1) + x;
+      indices.push(a, a + 1, a + side + 1, a + 1, a + side + 2, a + side + 1);
+    }
+    const body = doc.createPrimitive()
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer))
+      .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(indices)).setBuffer(buffer))
+      .setMaterial(doc.createMaterial('Body'));
+    scene.addChild(doc.createNode('Body').setMesh(doc.createMesh('Body').addPrimitive(body)));
+    // A closed 0.2 m box: 8 corners, 12 triangles.
+    const corners = [0, 1].flatMap((y) => [0, 1].flatMap((z) => [0, 1].flatMap((x) => [x * 0.2 + 0.4, y * 0.2 + 0.1, z * 0.2 + 0.4])));
+    const faces = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+    const box = (name: string) => {
+      const prim = doc.createPrimitive()
+        .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(corners)).setBuffer(buffer))
+        .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(faces)).setBuffer(buffer))
+        .setMaterial(doc.createMaterial(name).setEmissiveFactor([1, 1, 1]));
+      scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
+    };
+    box('Glow');
+    box('Shade');
+    return doc;
+  }
+  async function glowNodeOf(buffer: Buffer) {
+    const doc = await readGlb(buffer);
+    const glow = doc.getRoot().listNodes().filter((node) => node.getName() === 'Glow');
+    expect(glow).toHaveLength(1);
+    const prims = glow[0]!.getMesh()?.listPrimitives() ?? [];
+    const triangles = prims.reduce((sum, prim) => sum + (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION')!.getCount()) / 3, 0);
+    expect(triangles).toBeGreaterThan(0);
+    expect(doc.getRoot().listNodes().some((node) => node.getName() === 'Shade' && node.getMesh())).toBe(true);
+    return doc;
+  }
+
+  it('on the plain path (no simplify)', async () => {
+    const doc = glowFixture(8);
+    const { buffer, report } = await buildMobileDerivative(doc, mobileBudget);
+    expect(report.trianglesBefore).toBeLessThanOrEqual(mobileBudget.maxTriangles);
+    await glowNodeOf(buffer);
+  });
+
+  it('on the > maxTriangles simplify path', async () => {
+    const doc = glowFixture(48);
+    const { buffer, report } = await buildMobileDerivative(doc, { maxTriangles: 2000, maxTexturePx: 1024 });
+    expect(report.trianglesBefore).toBeGreaterThan(2000);
+    expect(report.trianglesAfter).toBeLessThanOrEqual(2000);
+    await glowNodeOf(buffer);
+  });
+});

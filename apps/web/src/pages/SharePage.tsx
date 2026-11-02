@@ -7,10 +7,9 @@ import { isApiError } from '../api/client';
 import { useIsAuthenticated } from '../auth/auth.store';
 import { Button } from '../components/ui/Button';
 import { EditorShell } from '../editor/EditorShell';
-import { mapMobileAssetUrls, type EditorProduct } from '../editor/editor.api';
+import { mapEditorAssetUrls, type EditorProduct } from '../editor/editor.api';
 import { useEditorStore } from '../editor/editor.store';
 import { usePublicShare } from '../editor/share/share.api';
-import { deviceTier } from '../lib/device';
 import { useReferrerPolicy } from '../lib/useReferrerPolicy';
 
 export function SharePage() {
@@ -56,7 +55,7 @@ export function SharePage() {
           originClass: 'C',
           capturedObjects: [],
         }),
-        products: mapMobileAssetUrls(products as EditorProduct[], deviceTier()),
+        products: mapEditorAssetUrls(products as EditorProduct[]),
       });
   }, [share.data]);
   if (share.isError)

@@ -2,7 +2,7 @@ import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
 import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -116,29 +116,40 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
     [lit, modelHasGlow, fixtureType, props.product],
   );
   const brightness = props.glowBrightness ?? 1;
-  const refuse = (refused: string) => {
-    setRefusedUrl(refused);
-    useEditorStore.setState({ placementNotice: 'editor.recess.renderUnsupported' });
-  };
   const url = recess.participant
     ? (props.product.currentValidatedAsset?.glbUrl ?? null)
     : (props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
       props.product.asset?.glbUrl ??
       null);
+  // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
+  // primary) renders in the background; the deferred render suspends on the new url, so the committed model stays on
+  // screen until it has loaded and a url change never shows the loading Proxy. A different product (replace, family
+  // swap) is not deferred: the keyed boundary below remounts and shows the Proxy while the new model loads.
+  const deferredUrl = useDeferredValue(url);
+  const deferredProductId = useDeferredValue(props.product.id);
+  const shownUrl = deferredProductId === props.product.id ? deferredUrl : url;
+  useRecessRootPreload(props.item.id, props.product);
+  // Refusal is keyed to the target url: a report from the still-shown previous model is ignored.
+  const refuse = (refused: string) => {
+    if (refused !== url) return;
+    setRefusedUrl(refused);
+    useEditorStore.setState({ placementNotice: 'editor.recess.renderUnsupported' });
+  };
   const cutouts = recess.cutouts;
   const modelRefused = refusedUrl === url && cutouts.length > 0;
   return (
     <Draggable {...props} touch={touch} cutouts={cutouts}>
       {modelRefused && <RefusedMarker itemId={props.item.id} />}
-      {url && !modelRefused ? (
+      {url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
+          key={props.product.id}
           fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
         >
           <Suspense
             fallback={<Proxy product={props.product} tone="loading" emits={props.emitsLight ?? false} cutouts={cutouts} />}
           >
             <Model
-              url={url}
+              url={shownUrl}
               variantValue={variantColour(props)}
               fixture={fixtureType !== 'NONE'}
               emission={emission}
@@ -189,6 +200,23 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
 });
 
 const NO_CUTOUTS: readonly RecessCutout[] = [];
+
+/**
+ * CV2-15: while a recess guest is being placed, a candidate host of that pick starts downloading its strict-current
+ * primary model, which it renders as soon as a preview opening reaches it (its `asset` may be the 1024 derivative).
+ */
+function useRecessRootPreload(itemId: string, product: EditorProduct) {
+  const pickingRecessGuest = useEditorStore(
+    (s) =>
+      s.surfacePick !== null &&
+      s.surfacePick.hostIds.has(itemId) &&
+      isRecessGuest(dimsOf(s.products).get(s.surfacePick.guest.productId)),
+  );
+  const primary = product.acceptsRecessed ? (product.currentValidatedAsset?.glbUrl ?? null) : null;
+  useEffect(() => {
+    if (pickingRecessGuest && primary) useGLTF.preload(primary);
+  }, [pickingRecessGuest, primary]);
+}
 
 /**
  * CV2-09b2: the openings this item must show and whether it takes part in recess geometry. Everything comes from the
