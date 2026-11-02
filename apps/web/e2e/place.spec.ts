@@ -51,12 +51,24 @@ test('desktop editor requests the derivative url for a placed item (CV2-15)', as
   await page.route('**/api/v1/products/batch**', async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as Batch[];
-    for (const product of body) if (product.asset?.glbUrl) primaries.add(product.asset.glbUrl);
+    // Every primary the editor could load: asset, every pinned version, and bundle members' (one level deep).
+    const collect = (product: Batch) => {
+      for (const asset of [product.asset, ...product.assetVersions]) if (asset?.glbUrl) primaries.add(asset.glbUrl);
+    };
+    for (const product of body) {
+      collect(product);
+      for (const member of product.bundleMembers ?? []) collect(member.product);
+    }
     await route.fulfill({ response, json: body.map(inject) });
   });
   await page.route(/\.glb\?tier=low$/, (route) => route.continue({ url: route.request().url().replace(/\?tier=low$/, '') }));
   const glbRequests: string[] = [];
-  page.on('request', (request) => /\.glb(\?|$)/.test(request.url()) && glbRequests.push(request.url()));
+  let glbPending = 0;
+  let glbFinished = 0;
+  const isGlb = (url: string) => /\.glb(\?|$)/.test(url);
+  page.on('request', (request) => isGlb(request.url()) && (glbRequests.push(request.url()), glbPending++));
+  page.on('requestfinished', (request) => isGlb(request.url()) && (glbPending--, glbFinished++));
+  page.on('requestfailed', (request) => isGlb(request.url()) && (glbPending--, glbFinished++));
 
   const response = await page.request.post('/api/v1/auth/register', { data: {
     name: 'Tier QA', email: `tier-${Date.now()}-${Math.random().toString(36).slice(2)}@test.local`, password: 'password123', privacyConsent: true,
@@ -81,6 +93,10 @@ test('desktop editor requests the derivative url for a placed item (CV2-15)', as
   await expect(page).toHaveURL(`/editor/${design.id}`);
   await expect(page.getByTestId('running-total')).toContainText('9.800');
   await expect.poll(() => glbRequests.filter((url) => url.endsWith('.glb?tier=low')).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // The model is in: every GLB request has finished and the network is idle, so a late primary fetch would be seen.
+  await expect.poll(() => (glbPending === 0 ? glbFinished : -1), { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.waitForLoadState('networkidle');
+  expect(glbPending).toBe(0);
   expect(primaries.size).toBeGreaterThan(0);
   // No placed item fetched its primary file.
   expect(glbRequests.filter((url) => primaries.has(url))).toEqual([]);

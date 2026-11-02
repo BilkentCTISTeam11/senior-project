@@ -121,11 +121,14 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
     : (props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
       props.product.asset?.glbUrl ??
       null);
-  // CV2-15: a url change (a root becoming a recess participant swaps the 1024 derivative for the primary) renders in
-  // the background; the deferred render suspends on the new url, so the committed model stays on screen until it has
-  // loaded. The Suspense proxy only appears on first mount, never mid-drag.
-  const shownUrl = useDeferredValue(url);
-  useRecessRootPreload(props.product);
+  // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
+  // primary) renders in the background; the deferred render suspends on the new url, so the committed model stays on
+  // screen until it has loaded and a url change never shows the loading Proxy. A different product (replace, family
+  // swap) is not deferred: the keyed boundary below remounts and shows the Proxy while the new model loads.
+  const deferredUrl = useDeferredValue(url);
+  const deferredProductId = useDeferredValue(props.product.id);
+  const shownUrl = deferredProductId === props.product.id ? deferredUrl : url;
+  useRecessRootPreload(props.item.id, props.product);
   // Refusal is keyed to the target url: a report from the still-shown previous model is ignored.
   const refuse = (refused: string) => {
     if (refused !== url) return;
@@ -139,6 +142,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
       {modelRefused && <RefusedMarker itemId={props.item.id} />}
       {url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
+          key={props.product.id}
           fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
         >
           <Suspense
@@ -198,12 +202,15 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
 const NO_CUTOUTS: readonly RecessCutout[] = [];
 
 /**
- * CV2-15: while a recess guest is being placed, a root that may receive it starts downloading its strict-current
+ * CV2-15: while a recess guest is being placed, a candidate host of that pick starts downloading its strict-current
  * primary model, which it renders as soon as a preview opening reaches it (its `asset` may be the 1024 derivative).
  */
-function useRecessRootPreload(product: EditorProduct) {
+function useRecessRootPreload(itemId: string, product: EditorProduct) {
   const pickingRecessGuest = useEditorStore(
-    (s) => s.surfacePick !== null && isRecessGuest(dimsOf(s.products).get(s.surfacePick.guest.productId)),
+    (s) =>
+      s.surfacePick !== null &&
+      s.surfacePick.hostIds.has(itemId) &&
+      isRecessGuest(dimsOf(s.products).get(s.surfacePick.guest.productId)),
   );
   const primary = product.acceptsRecessed ? (product.currentValidatedAsset?.glbUrl ?? null) : null;
   useEffect(() => {

@@ -296,6 +296,59 @@ describe('desktop recess root on the 1024 derivative (CV2-15)', () => {
     expect(downHits(host, 3.02, 3.01)).toHaveLength(0);
   });
 
+  it('preloads only the candidate hosts of the active pick', async () => {
+    // A recess-capable root too small for the 0.6 x 0.4 sink is never a candidate host.
+    const mini = counter('mini', { width: 0.3, depth: 0.3 });
+    await mount(mapEditorAssetUrls([counter(), mini, sink()]), [hostItem(), hostItem('m1', 'mini', { position: { x: 1, y: 0, z: 1 } })]);
+    await act(async () => state().addItem(state().products.sink!));
+    expect(state().surfacePick?.hostIds.has('host')).toBe(true);
+    expect(state().surfacePick?.hostIds.has('m1')).toBe(false);
+    expect(preloads).toContain(primary);
+    expect(preloads).not.toContain('https://cdn/mini-asset.glb');
+  });
+
+  it('a refusal from the still-shown derivative is ignored; the primary refusing is shown', async () => {
+    const unsupported = () => {
+      const scene = new Group();
+      const mesh = new Mesh(new BoxGeometry(2, 0.9, 0.6), new THREE.ShaderMaterial());
+      mesh.position.y = 0.45;
+      scene.add(mesh);
+      return { scene };
+    };
+    cache.set(derivative, unsupported());
+    await mount(mapEditorAssetUrls([counter(), sink()]), [hostItem()]);
+    const release = pend(primary);
+    cache.set(primary, unsupported());
+    await act(async () => state().addItem(state().products.sink!));
+    // The derivative is shown with the preview opening and cannot be cut: no notice, no refused marker.
+    expect(state().placementNotice).toBeNull();
+    expect(recessRenderRefusedNow()).toBe(false);
+    await act(async () => release());
+    await act(async () => {});
+    expect(state().placementNotice).toBe('editor.recess.renderUnsupported');
+    expect(recessRenderRefusedNow()).toBe(true);
+  });
+
+  it('a product change on the same item is not deferred: the loading proxy shows until the new model loads', async () => {
+    await mount(mapEditorAssetUrls([counter(), counter('counter2')]), [hostItem()]);
+    const host = groupAt(3, 0, 3);
+    expect(bodyOf(host)[0]!.geometry).toBe(geometryOf(derivative));
+    const next = 'https://cdn/counter2-asset.mobile.glb';
+    const release = pend(next);
+    await act(async () =>
+      useEditorStore.setState((s) => ({
+        scene: { ...s.scene!, items: s.scene!.items.map((item) => ({ ...item, productId: 'counter2' })) },
+      })),
+    );
+    const loading = bodyOf(host);
+    expect(loading).toHaveLength(1);
+    expect(loading[0]!.geometry).not.toBe(geometryOf(derivative));
+    expect((loading[0]!.material as MeshStandardMaterial).color.getHexString()).toBe('d9d2c8');
+    await act(async () => release());
+    await act(async () => {});
+    expect(bodyOf(host)[0]!.geometry).toBe(geometryOf(next));
+  });
+
   it('an ordinary pick (no recess guest) preloads nothing', async () => {
     await mount(mapEditorAssetUrls([counter(), tap('tap')]), [hostItem()]);
     await act(async () => state().addItem(state().products.tap!));

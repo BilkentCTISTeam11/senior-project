@@ -94,15 +94,18 @@ results to the owner.
   `Proxy` while the 2048 primary loads in the middle of the drag. On touch this already happens today; on desktop it
   is new.
 - **Chosen fix: (a) preload and keep the previous model visible.**
-  - In `PlacedItemMesh`, render the model with `const shownUrl = useDeferredValue(url)`. The deferred render suspends
-    on the new URL, so React keeps the committed old model on screen until the primary has loaded; the `Proxy`
-    fallback never appears for a URL change, only on first mount. The recess masks follow `cutouts` on whichever
-    model is shown; for the few frames before the swap they mask the derivative, which is visual only and has no
-    placement effect.
-  - When a surface pick starts for a product with `isRecessGuest` true, call `useGLTF.preload(root.currentValidatedAsset.glbUrl)`
-    for every placed item whose product has `acceptsRecessed` and a `currentValidatedAsset`. This starts the download
-    before the preview reaches the root.
-  - `refusedUrl` and `onUnsupported` keep comparing against `url` (the target), not `shownUrl`.
+  - In `PlacedItemMesh`, render the model with a deferred url (`useDeferredValue(url)`, used only while the deferred
+    product id equals the current one). The deferred render suspends on the new URL, so React keeps the committed old
+    model on screen until the primary has loaded; the loading `Proxy` never appears for a URL change of the same
+    product, only on first mount. A product change (replace, family swap) is not deferred: the model boundary is keyed
+    by product id, remounts and shows the `Proxy` as before. The recess masks follow `cutouts` on whichever model is
+    shown; for the few frames before the swap they mask the derivative, which is visual only and has no placement
+    effect.
+  - While a surface pick of a product with `isRecessGuest` true is active, every placed item that is a candidate host
+    of that pick (`surfacePick.hostIds`) and whose product has `acceptsRecessed` and a `currentValidatedAsset` calls
+    `useGLTF.preload(currentValidatedAsset.glbUrl)`. This starts the download before the preview reaches the root.
+  - `refusedUrl` and `onUnsupported` keep comparing against `url` (the target), not `shownUrl`: a refusal reported by
+    the still-shown previous model is ignored.
 - **Why not (b) "keep the primary for recess-capable roots while the gate is on":**
   - The client has no gate-aware root signal. `acceptsRecessed` is raw category metadata that is populated while the
     gate is off; only the guest's `resolvedRecessDepth` is gated.
