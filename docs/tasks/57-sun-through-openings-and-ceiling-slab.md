@@ -1,0 +1,406 @@
+# 57: Daylight only through openings, ceiling slab rim, korniş and rail
+
+Status: spec reviewed (architect 2026-11-02); implementing
+Branch: `fix/editor-sun-ceiling`, from `origin/main` dee0643a
+Environment:
+- API 3610, web 5683, DB `keyif_editor_light`, Redis DB 14, bucket `keyif-editor-light`.
+- Use `RATE_LIMIT_ENABLED=false`.
+
+ClickUp tasks:
+- z8tj1hgkur: sun/moon only through glass and openings (parts A and B).
+- z8tj1hgkty: ceiling slab as a thick box everywhere (part C).
+- z8tj1hu1ve: ceiling korniş + adjustable wall rail; curtains only on them (part D).
+
+Commit order: A+B first (light), then C, then D. Each part gets its own commit.
+
+## Measured root causes (evidence: `docs/tasks/57-evidence/before/`, probe `apps/web/e2e/_evidence-57.spec.ts`)
+
+**H1 (confirmed).** The sun and moon do **not** pass through the ceiling. Setting the sun to 0
+leaves the sealed-room floor unchanged. All floor light in a sealed 8×6 room comes from the
+unshadowed `hemisphereLight` (`apps/web/src/editor/three/Lights.tsx:28-32,54-56`): 0.9 by day and
+0.315 by night, sky colour daylight white.
+
+Mean floor luminance, sealed 8×6 room, interior lamps off (0–255):
+
+| view / mode | as is | hemisphere = 0 | sun = 0 | shadow stand-ins hidden |
+|---|---|---|---|---|
+| inside (walkthrough), day | 100.2 | 0 | 102.2 | 167.9 |
+| inside (walkthrough), night | 45.2 | 0 | 45.2 | 62.2 |
+| orbit, day | 103.9 | 0 | 103.9 | 169.3 |
+| orbit, night | 46.2 | 0 | 46.2 | 63.3 |
+
+Because of this the floor looks "lit through the ceiling" in every view. At night the fill is
+twice the moon (0.16).
+
+**H2 (confirmed).** Fitted door and window GLBs block all sunlight.
+- `PlacedItemMesh.tsx:796-800` makes every mesh cast a shadow.
+- The seed window GLBs (`window-single`, `-double`, `-grid`) have a `Frame` mesh that is a solid
+  24-vertex box covering the whole opening, with the glass panes (alphaMode BLEND, opacity 0.35)
+  inside it.
+
+Floor patch behind the window (0–255):
+
+| case | sun on | sun off |
+|---|---|---|
+| procedural window | 166 | 105 |
+| fitted product, as is | 105 | 105 |
+| fitted product, glass `castShadow` off | 105 | 105 |
+| fitted product, all meshes `castShadow` off | 166 | 105 |
+
+The solid frame box also hides the glass visually (`h2-product-asIs.png`).
+
+**H3 (confirmed).** No ceiling slab is drawn over the room.
+- `ceilingTop` is a shadow stand-in only (`RoomShell.tsx:1358`). Its visible mesh was removed in
+  bfe668ad, and the comment at `extrude.ts:154-163` is stale.
+- In orbit only the roof bands of walls that have not faded remain, together with the convex
+  corner pieces. One band floats over the bay (`h3-bay-orbit-high.png`).
+- The ceiling plane sits at `h` and the bands span `h`..`h+0.1`. Seen from the side just below
+  `h`, that offset reads as a 10 cm step (`h3-*-orbit-side-below-h.png`).
+- Dollhouse removes every roof piece (52-C).
+- Reflex corners are **not** a gap source: the bands meet at the mitre point.
+
+**Refuted:**
+- Light camera frustum or far plane.
+- Bias.
+- The ceiling missing from the shadow pass (the stand-ins work).
+- Layer filtering.
+
+## Part A: fill light that respects the shell
+
+**Goal:** a room with no openings stays dark from the sun and moon. Light comes in only where the
+sun or moon can reach through glass or an opening.
+
+1. **Base light.** Replace the `hemisphereLight` with a low, neutral, non-directional base:
+   - `ambientLight` (or a hemisphere with equal sky and ground colour, so nothing reads as "from
+     above").
+   - Constants live in `packages/scene-engine/src/lighting.ts`: `INTERIOR_BASE_DAY` ≈ 0.12 and
+     `INTERIOR_BASE_NIGHT` ≈ 0.03 (tune with the probe).
+   - Target for a sealed room, inside view, lamps off: daytime floor below 35/255 (now 100) and
+     night below 15 (now 45). Placed products must stay readable: no pure black.
+2. **Window fill.** Add a new pure function in scene-engine, `windowFillLights(room, scene,
+   exterior, opts)`, that returns one description per light-admitting opening:
+   - Which openings count: a WINDOW (procedural or fitted product), a door with glazing, or an
+     open doorway or passage without a leaf.
+   - Each description holds the inside-face centre and a size equal to the opening. It points
+     inward along `inwardNormal`.
+   - Intensity is `k × exterior intensity × facing`, where `facing = clamp(dot(sunDirXZ,
+     -inwardNormal), 0.25, 1)`. Sky light is still present on the shaded side.
+   - Colour follows the exterior light colour.
+   - Cap the count at `maxWindowFills` (desktop 8, touch 4), largest area × facing first. Skip
+     when the exterior intensity is 0.
+3. **Rendering.** `Lights.tsx` renders the fills as `RectAreaLight`s, calling
+   `RectAreaLightUniformsLib.init()` once (three/examples).
+   - RectAreaLight casts no shadows and only lights Standard/Physical materials. That is
+     acceptable: the shell and products are Standard.
+   - The light sits 2 cm inside the inner wall face so it does not light the wall it is on.
+4. **Unchanged:** the sun/moon DirectionalLight, the stand-ins, and interior fixture lights.
+   Interior lamps are out of scope.
+5. **Day/night presets** keep their meaning. Night means a dim moon plus a very dim base and dim
+   window fill.
+
+## Part B: glass in fitted door and window products
+
+1. **No shadows from glass.** In `Model` (`PlacedItemMesh.tsx`), meshes that count as glass do not
+   cast shadows. Add a pure helper `isGlassMaterial(material, meshName)` (web, unit-tested). It
+   returns true when any of these holds:
+   - `transmission > 0`;
+   - `transparent && opacity < 0.9`;
+   - the material or mesh name matches `/glass|glazing|pane|cam/i`.
+2. **The solid Frame box.**
+   - The fitted opening product's own shadow comes from its GLB meshes only for parts **outside**
+     the opening's clear rectangle.
+   - Concretely: for fitted opening products (the `RoomShell` fitted-opening `Model` path) set
+     `castShadow = false` on all GLB meshes.
+   - The shadow comes instead from the procedural frame stand-in: the same frame-ring caster
+     `OpeningMesh` already produces for a procedural window of that size (`castShadow` on the
+     frame, not on the pane).
+   - This makes a fitted window behave exactly like a procedural one for sunlight. It also fixes
+     the faded-wall case, because the stand-in sits in the wall-independent `ShadowCaster` set
+     (`RoomShell.tsx:1353-1420`).
+   - Door leaves without glazing still block: a door product gets a full-leaf stand-in when it
+     has no glass meshes.
+3. **Visual.** If the Frame box hides the glass, that is an asset issue. Record it in the report
+   and do not change GLBs in this task.
+
+## Part C: ceiling slab rim, continuous (owner choice 2026-11-02)
+
+**Owner decision:** a continuous rim in both 3D and dollhouse, like the floor slab's edge.
+- 10 cm thick, the same height everywhere (`h`..`h+0.1`), around the whole room including bays
+  and L shapes.
+- Outer faces in the wall body colour.
+- The top over the room stays cut away, so the interior stays visible.
+- The no-step rule: when the camera is above `h`, nothing at `h` may read as a lower ledge.
+
+1. The roof bands, corner roofs and their outer side faces form the rim. They **no longer fade
+   with their wall**: each wall's `roofSectionBase`/alpha handling for roof pieces goes. A 10 cm
+   rim does not block the view the way a wall does.
+2. Dollhouse shows the rim too. This deliberately revises 52-C (z8tj1hgkua: "no pale,
+   half-transparent roof in dollhouse"): the rim is opaque, never semi-transparent, and there is
+   still no roof top over the room.
+3. **The step.**
+   - When the camera is above `h`, the ceiling plane at `h` is hidden. That is already true;
+     confirm it with the fade threshold.
+   - The rim's inner cut face (`sideStrip(w.start, w.end, h, roofY, inwardNormal)`) is drawn in
+     the ceiling colour, so from inside or from just below `h` the rim reads as the slab's
+     thickness and not as a step.
+   - Below `h`, from inside, the ceiling plane at `h` meets the rim's inner face flush.
+   - Verify with side views just below and just above `h`.
+4. Reflex corners need no new geometry, since the evidence shows the bands meet. Add an
+   `extrude.test.ts` case asserting that rim pieces cover the outer ring of a bay polygon with no
+   gap. One check: the area of the ring union equals the outer polygon minus the room polygon.
+5. Fix the stale doc comment in `extrude.ts:154-163`.
+6. Keep working: dropped ceiling (`ceilingAreas`), `ceilingFrame`, recessed spots in the slab
+   (54-B), and ceiling-fixed items fading (54-E).
+
+## Part D: korniş (ceiling) and rail (wall, adjustable) (owner 2026-11-02)
+
+**Today:** one wall-mounted "Korniş" per window, fixed height (window head + 15 cm). Curtains hang
+only from it (54-C).
+
+1. **Schema** (`packages/scene-schema` `CurtainRailSchema`). Additive optional
+   `mount: z.enum(['CEILING', 'WALL']).optional()`; absent means `WALL`, so existing documents read
+   as rails.
+   - `height` stays required for WALL.
+   - For CEILING the effective height is always `ceilingHeight − rod drop` (rod drop ≈ 4 cm, a
+     constant). It follows ceiling height changes. The stored height is ignored and written as
+     that value.
+   - API validation picks it up through the shared schema. Check the API DTO, if one exists.
+2. **Engine** (`curtainRails.ts`):
+   - `railForWindow(..., mount)`: WALL keeps today's default height; CEILING uses the ceiling
+     rule.
+   - Add `railHeight(rail, ceilingHeight)`. `curtainOnRail`, `railAt` users, `mountRules`
+     `pinnedHeight` and `validation.ts:537` use the effective height.
+   - Clamp WALL height to `[opening head, ceilingHeight − CEILING_CLEARANCE]`, with a minimum of
+     0.5 m when no opening is used.
+3. **Editor window card** (StyleSheets / opening card):
+   - Two buttons: "Tavan kornişi ekle" (CEILING) and "Rail ekle" (WALL). A window can have one of
+     either type.
+   - A rail shows "Rail yüksekliği (cm)" plus the existing length field. A CEILING korniş shows
+     only its length.
+   - Add tr and en i18n keys. Rename the existing "Korniş" wording: CEILING = "Korniş (tavan)",
+     WALL = "Rail".
+4. **Rendering** (`RoomShell.tsx`):
+   - A CEILING korniş is a ceiling track: a thin box flush under the ceiling with small ceiling
+     brackets, at the rail standoff from the wall. It fades with the ceiling.
+   - A WALL rail keeps the rod and wall brackets at its height.
+5. **Curtains attach only to a korniş or a rail.**
+   - Placement, drag-snap, validation and server validation all reject anything else. Error key
+     `CURTAIN_NOT_ON_RAIL`, with the text updated to name both.
+   - Changing a rail's height or switching the mount moves its curtains: they keep the rod at the
+     top, and their height is clamped so the bottom stays ≥ 0.
+   - Deleting a rail or korniş with curtains on it removes those curtains or blocks the delete,
+     whichever 54-C does today. Keep it consistent.
+6. **Tests:**
+   - Unit (curtainRails, validation, schema).
+   - e2e (extend `curtain.spec.ts`):
+     - no curtain on a window without a rail;
+     - a curtain on a ceiling korniş hangs from the ceiling;
+     - changing a rail's height moves its curtain;
+     - save and reload keep all of this.
+
+## Tests and evidence (all parts)
+
+**Unit:**
+- `lighting.test.ts`: `windowFillLights` (count cap, facing, zero at intensity 0, door with and
+  without glass, open passage).
+- `isGlassMaterial`.
+- `extrude.test.ts`: rim ring coverage.
+- `curtainRails.test.ts` and `validation.test.ts`: D.
+
+**e2e** (`editor-visible-bugs.spec.ts`; update its sealed-room test, which assumed the old fill):
+- A sealed room from inside, lamps off: daytime floor < 35, night < 15.
+- A window room: the floor patch behind the window is lit by at least 40 over a solid-wall patch.
+- A fitted window product: the same patch is lit, matching the procedural window within ±15.
+- Ceiling: in orbit and dollhouse the rim is visible over every wall, including faded walls and
+  the bay. No `shell-roof-*` mesh is hidden while the camera is above `h`.
+- Update `lighting.spec.ts` / `render.spec.ts` expectations that depend on the hemisphere.
+
+**Screenshots** go to `docs/tasks/57-evidence/after/` and must match the `before/` set:
+- a room seen from inside, day and night, sealed and with a window;
+- the fitted window;
+- the bay and L ceiling from the side;
+- the korniş, the rail and a curtain.
+
+**Checks:** `pnpm lint`, `pnpm typecheck`, unit tests, and the touched Playwright suites with
+`--workers=1`. Known baseline failures: `walkthrough:80` and `walkthrough:131`.
+
+## Out of scope
+
+- Interior lamp behaviour.
+- GLB asset changes.
+- Global illumination or bounce beyond the window fill.
+- Mobile app.
+
+## Architect review: resolutions (2026-11-02, these override the sections above)
+
+Owner decision: **the same low base light in every camera mode (realistic)**. A sealed room is dark
+in orbit, dollhouse and top views too. There is no per-mode boost. The e2e asserts the orbit view
+as well.
+
+### A: lighting
+
+- **A2 inputs.** `windowFillLights` stays pure. Each opening type is handled as follows:
+
+  | opening | gets a fill |
+  |---|---|
+  | WINDOW (procedural or product) | always |
+  | OPENING | always |
+  | procedural DOOR | only when `style === 'GLAZED'` |
+  | product DOOR | when the web passes `glazedOpeningIds` (collected from `Model` through an `onGlass` callback, like `onGlowModel`) |
+  | door that is open (`openDoors[id]`) | yes |
+
+  Only `room.openings` count, never `structureOpenings`. When a window is covered by a curtain
+  hanging over it (`railAt` and the curtain span), its fill is scaled by ×0.35.
+- **Sky-side colour.** Fills on the sky side use a neutral sky tint, not the sun colour.
+- **Facing.** Use the normalised XZ sun direction. When the sun is near the zenith, use the floor
+  value 0.25.
+- **A3 rendering.**
+  - Call `RectAreaLightUniformsLib.init()` once at module scope in `Lights.tsx`
+    (`three/examples/jsm/lights/RectAreaLightUniformsLib.js`).
+  - Use **fixed slots**: always mount `maxWindowFills` lights (desktop 6, touch 2). Unused slots
+    stay at intensity 0 so shaders never recompile.
+  - Place each light at the inner face + 2 cm. A RectAreaLight emits on one side only.
+- **Accepted limits** (record them in the report):
+  - The fill lights the back faces of structures and interior walls.
+  - Products with Basic, Lambert or unlit materials do not respond to it.
+  - The editor renders a single room, so light cannot leak into another room.
+- **Out of scope:** `recessHarness.ts` keeps its own HemisphereLight. Do not edit it.
+
+### B: fitted openings
+
+- `Model` gets a `castShadows?: boolean` prop (default true), applied inside its clone memo.
+  `OpeningProduct` (RoomShell.tsx ~201) passes `false`.
+- Add a new pure engine helper, `openingFrameCaster(opening, wall)`. It returns MeshData for the
+  frame ring in world space and is rendered as a `ShadowCaster` in the wall-independent group
+  (RoomShell.tsx ~1353).
+  - A door product with no glass gets a full-leaf caster. While the door is open, the caster is
+    dropped.
+  - These casters work only in the exterior shadow pass, so lamp shadows from window frames are
+    lost. This is accepted.
+
+### C: ceiling rim
+
+- Move the roof band, band side and corner-roof meshes out of the wall and corner fade groups
+  into a non-fading `<group name="shell-rim">`.
+  - Delete `roofSectionBase` and the `cameraMode !== 'DOLLHOUSE'` filters.
+  - Rim materials are opaque.
+  - Check the z-sorting against the 0.85-opacity walls in dollhouse.
+- **The step.** The inner face is already drawn in the ceiling colour, so the earlier fix was a
+  no-op. The real cause to fix: the hysteresis in `surfaceVisible` keeps the ceiling plane at `h`
+  visible just above `h`.
+  - The ceiling plane, dropped areas and `ceilingFrame` are hidden whenever the camera is above
+    `h`, with no hysteresis on that side.
+  - Prove it with an e2e assertion at `h+0.05`, with before and after side shots.
+  - If the step is still visible, investigate further and report.
+- **C4 unit test.** Add L and bay fixtures, compare areas with a tolerance, and check that every
+  rim piece's y range is exactly `[h, h+0.1]`.
+
+### D: korniş and rail
+
+- **Local ceiling height.** For a CEILING korniş the effective height is the minimum local ceiling
+  along its span, minus `ROD_DROP` (0.04 m).
+  - The local ceiling is the elevation from `ceilingFrame` and `ceilingAreas`, sampled at the
+    rail's ends, its midpoint and every crossed area edge. Reuse or add a
+    `ceilingElevationAt`-style helper.
+  - `railHeight(rail, room)` also clamps a WALL rail at read time:
+    `min(localCeiling − clearance, max(head, h))`. The ceiling wins.
+  - The opening "head" counts only when a WINDOW overlaps the rail; otherwise the minimum is 0.5.
+- **One rail per window.**
+  - The card offers "Korniş ekle (tavan)" and "Rail ekle (duvar)". Once one exists, a mount
+    toggle switches it in place.
+  - `addCurtainRail` refuses a second rail over the same window.
+- **Delete.** Removing a rail also removes its curtains in the same history step (undo restores
+  both). Show a confirmation when there are curtains on it. Validation BLOCK at
+  `validation.ts:537` already exists.
+- **Stored height.** CEILING keeps writing the effective height to `height`, so an old bundle
+  (which strips `mount`) still gets a WALL rail at the right height.
+  - No server DTO change: `designs.service.ts` validates with the shared schema and
+    `validateScene`.
+- **Rail height normalisation and curtain re-hanging** run in the editor's load and attach path,
+  next to `pinFixedItems` (editor.store.ts ~1536, ~2925), and on every mount or height change.
+  - Curtain y = `max(0, rod − product height)`; products are never scaled.
+  - Align the ±0.3 m tolerance in `hangCurtains` with the exact span used by `railAt`.
+
+### Probe
+
+`apps/web/e2e/_evidence-57.spec.ts` is committed as `e2e/evidence-57.spec.ts`. It is the
+before/after evidence generator, writes into `docs/tasks/57-evidence/<label>/`, and is skipped
+unless `EVIDENCE_57=1`.
+
+## Implementation notes A+B (2026-11-02, as built; these override the sections above)
+
+### Final constants (`packages/scene-engine/src/lighting.ts`, `openingCasters.ts`)
+
+| constant | value |
+|---|---|
+| `INTERIOR_BASE_DAY` / `INTERIOR_BASE_NIGHT` (ambient, `#ffffff`, every camera mode) | 0.15 / 0.07 |
+| `WINDOW_FILL_GAIN` (× exterior intensity × facing) | 3 |
+| `WINDOW_FILL_MIN_FACING` (shaded side, sun near zenith) | 0.25 |
+| `WINDOW_FILL_CURTAIN_FACTOR` | 0.35 |
+| `WINDOW_FILL_INSET` | 0.02 m |
+| `SKY_FILL_COLOR` (fill on the side away from the sun) | `#e6edf5` |
+| `GLAZED_DOOR_MIN_FILL` (floor of a shut glazed door product's fill share) | 0.15 |
+| `maxWindowFills` (most fills lit at once) | desktop 4, touch 2 |
+| `WINDOW_FILL_BUCKETS` (slots mounted) | 0, 2, 4 |
+| `OPENING_FRAME_WIDTH` (fitted-product frame caster, = `OpeningMesh` `F`) | 0.06 m |
+
+### Fill slots: buckets instead of fixed slots
+
+The fixed six RectAreaLights cost every lit fragment even in a sealed room. `Lights` now mounts
+`windowFillSlots(needed, max)` = the fills needed (capped at `maxWindowFills`) rounded up to a
+bucket of 0, 2 or 4; unused slots in the bucket sit at intensity 0. The light count is part of the
+material shader key, so shaders recompile only when a room crosses a bucket (e2e: a second window
+in the same bucket leaves `renderer.info.programs.length` unchanged). A sealed room mounts none.
+
+Frame cost, walkthrough in the 8×6 evidence room, 60 synchronous renders + 1×1 readPixels each
+(headless Chromium software GL, so only the ratio matters; probe `evidence-57` H5):
+
+| room | before (6 fixed slots) | after (buckets) |
+|---|---|---|
+| sealed | 79–83 ms/frame (6 lights) | 43–46 ms/frame (0 lights) |
+| one window | 74–85 ms/frame (6 lights) | 50–53 ms/frame (2 lights) |
+
+### Fitted door/window products (B)
+
+- `Model`'s `onGlass` reports the union x/y bounds of the loaded model's glass meshes
+  (`isGlassMaterial`: transmission, see-through transparency, or a glass name). `OpeningProduct`
+  converts them to the opening's local frame (x along the wall, y up, both from its centre, door
+  shut) and registers them in `glazedOpenings.ts`. Each report is registered separately and removed
+  only by its own unregister (one instance unmounting cannot delete another's entry); the store is
+  cleared when another design loads, and models re-report for the new design.
+- `fittedOpeningIds(room, scene, products, draftId)` (`editor/openings.ts`) is the single list of
+  openings drawing a fitted model, used by RoomShell (sun caster) and Lights (fill). Both further
+  keep only openings whose model has loaded: a product still loading, or whose GLB failed, falls
+  back to the procedural finish style for both the caster (the procedural frame casts its own
+  shadow) and the fill (`style === 'GLAZED'` for a door).
+- Sun caster (`openingFrameCaster`): a window keeps the frame ring. A shut fitted door casts its
+  full leaf, with a rectangular hole at its glass bounds when the model has glass. An open fitted
+  door casts only the frame ring.
+- Fill: a shut glazed door product's fill is scaled by glass area / opening area (min 0.15);
+  an open door gets the full fill. Seed "Camlı İç Kapı" (0.44 × 0.7 pane in 0.8 × 2): fill ratio
+  shut/open 0.19; floor patch behind it shut 102 vs open 189 vs unlit wall 27 (0–255).
+- Glass names are split into words first (camelCase, digits, `_`/`-`/space; Turkish ı/İ fold to i):
+  "WindowPane", "DoorCam", "KapıCamı" count, "Panel", "Camera", "Campaign" do not. A glass word
+  followed by a frame word ("Cam_Frame", "GlassFrame", "CamCerceve") is not glass: the rule errs
+  toward opaque, since a false glass lets a whole door's worth of sun in while a missed pane only
+  keeps the door darker.
+
+### Measured (after A+B, `docs/tasks/57-evidence/after-AB/`, e2e `editor-visible-bugs`)
+
+- Sealed 8×6 room floor, lamps off: orbit/walk by day 24 / 24 (target < 35), by night 9 / 9
+  (target < 15) in the e2e; the evidence probe H1 (walkthrough hint not dismissed) reads day
+  orbit 24, above 25, walk 30, night 9–10.
+- Window patch vs beside it (sun 45°, from above): 185 vs 76. Fitted window product vs procedural:
+  169 vs 169.
+
+### Accepted limitations
+
+- The fill lights the back faces of structures and interior walls (RectAreaLights cast no shadow).
+- Products with Basic, Lambert or unlit materials do not respond to the fill.
+- Fitted-opening casters work only in the exterior (sun/moon) shadow pass, so lamp shadows from
+  window frames are lost.
+- An open fitted door's swung leaf casts no sun shadow (only the frame ring does).
+- The curtain factor (0.35) is the same for blackout and sheer curtains.
+- Asset issue, handed to the catalog window: seed window/door GLBs carry a solid Frame/Housing box
+  over the whole opening that hides the glass visually (the sun stand-ins above work around it for
+  light, not for the look).

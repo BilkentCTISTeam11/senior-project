@@ -294,10 +294,21 @@ test('switching to Gece visibly darkens the room, and Gündüz restores it (§12
   await expect(day).toHaveAttribute('aria-checked', 'true');
   await expect(night).toHaveAttribute('aria-checked', 'false');
 
+  // The daylight reading once the first frames have settled (two consecutive samples agree): a reading
+  // taken while materials are still compiling can come out darker than the night one.
   let dayBrightness = 0;
+  let previous = Number.NaN;
   await expect
-    .poll(async () => (dayBrightness = await averageBrightness(page, canvas)), { timeout: 20_000 })
-    .toBeGreaterThan(0);
+    .poll(
+      async () => {
+        dayBrightness = await averageBrightness(page, canvas);
+        const settled = dayBrightness > 0 && Math.abs(dayBrightness - previous) <= 0.5;
+        previous = dayBrightness;
+        return settled;
+      },
+      { timeout: 20_000, intervals: [400] },
+    )
+    .toBe(true);
 
   await night.click();
   await expect(night).toHaveAttribute('aria-checked', 'true');

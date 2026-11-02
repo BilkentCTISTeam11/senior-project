@@ -1,0 +1,25 @@
+{
+  "product": {
+    "id": "01a19c1e-c7c7-747b-8a61-cb44b3346bfa",
+    "name": "Mercan İkili Kanepe",
+    "W": 1.68,
+    "D": 0.88,
+    "H": 0.84
+  },
+  "walk/SUN": {
+    "mean": 46.8,
+    "n": 9
+  },
+  "walk/MOON": {
+    "mean": 10.8,
+    "n": 9
+  },
+  "orbitDefault/SUN": {
+    "mean": 26,
+    "n": 9
+  },
+  "orbitDefault/MOON": {
+    "mean": 10.8,
+    "n": 9
+  }
+}

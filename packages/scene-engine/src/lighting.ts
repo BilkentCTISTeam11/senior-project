@@ -1,4 +1,5 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { railAt } from './curtainRails';
 import { wallsOf } from './polygon';
 
 export type FixtureType =
@@ -482,4 +483,186 @@ export function kelvinToHex(kelvin: number): string {
       .toString(16)
       .padStart(2, '0');
   return `#${channel(red)}${channel(green)}${channel(blue)}`;
+}
+
+/**
+ * Task 57-A: the room's own non-directional base light, in place of the old sky-white hemisphere fill
+ * that lit a sealed room's floor as if the ceiling were not there (0.9 by day). Neutral and the same
+ * in every camera mode (owner decision 2026-11-02): a room without openings reads dark, and daylight
+ * enters only through its windows, glazed doors and open passages (`windowFillLights`). Tuned with the
+ * task 57 evidence probe so a sealed 8×6 room's floor stays under 35/255 by day and 15/255 at night
+ * while placed products stay readable.
+ */
+export const INTERIOR_BASE_DAY = 0.15;
+export const INTERIOR_BASE_NIGHT = 0.07;
+export const INTERIOR_BASE_COLOR = '#ffffff';
+
+/** The base light's intensity for the exterior mode (day or night). */
+export function interiorBaseIntensity(mode: ExteriorMode): number {
+  return mode === 'MOON' ? INTERIOR_BASE_NIGHT : INTERIOR_BASE_DAY;
+}
+
+/** Window fill strength per unit of exterior (sun/moon) intensity, before the facing factor. */
+export const WINDOW_FILL_GAIN = 3;
+/** The facing factor's floor: the shaded side still sees the sky. Also used for a sun near the zenith. */
+export const WINDOW_FILL_MIN_FACING = 0.25;
+/** A window with a curtain hanging over it lets this share of its fill through. */
+export const WINDOW_FILL_CURTAIN_FACTOR = 0.35;
+/** The fill sits this far inside the inner wall face, so it does not light the wall it is on. */
+export const WINDOW_FILL_INSET = 0.02;
+/** Colour of a fill on the side away from the sun: neutral sky light, not the sun's colour. */
+export const SKY_FILL_COLOR = '#e6edf5';
+
+/**
+ * Most window fills lit at once. Every RectAreaLight is costly in each lit fragment (desktop 4,
+ * touch 2); the largest area × facing win.
+ */
+export function maxWindowFills(tier: DeviceTier): number {
+  return tier === 'desktop' ? 4 : 2;
+}
+
+/**
+ * Fill slots mounted: `needed` (capped at `max`) rounded up to a bucket of 0, 2 or 4. The number of
+ * area lights is part of every lit material's shader, so it only changes (and recompiles them) when
+ * a room crosses a bucket; slots left over in the bucket stay at intensity 0.
+ */
+export const WINDOW_FILL_BUCKETS = [0, 2, 4] as const;
+export function windowFillSlots(needed: number, max: number): number {
+  const n = Math.max(0, Math.min(needed, max));
+  const bucket = WINDOW_FILL_BUCKETS.find((b) => b >= n) ?? 4;
+  return Math.min(bucket, Math.max(max, 0));
+}
+
+/** A shut glazed door product's fill never drops below this share of a full opening's. */
+export const GLAZED_DOOR_MIN_FILL = 0.15;
+
+export interface WindowFillLight {
+  openingId: string;
+  /** Centre of the light, `WINDOW_FILL_INSET` inside the opening's inner face. */
+  position: [number, number, number];
+  /** Unit direction the light shines in: the wall's inward normal. */
+  direction: [number, number, number];
+  /** Rotation about y that turns a light's local −z (its emitting side) to `direction`. */
+  rotationY: number;
+  width: number;
+  height: number;
+  intensity: number;
+  color: string;
+  /** clamp(dot(sun direction in XZ, outward normal), MIN_FACING, 1). */
+  facing: number;
+}
+
+export interface WindowFillOptions {
+  /** Fill slots available (`maxWindowFills`); the largest area × facing win. */
+  max: number;
+  /** Openings with a fitted door/window product (procedural doors decide glazing from their style). */
+  fittedOpeningIds?: ReadonlySet<string>;
+  /**
+   * Fitted door products whose model has glass, with the glass's share of the opening's area
+   * (0..1, from the loaded model's glass bounds). A shut one's fill is scaled by that share,
+   * floored at `GLAZED_DOOR_MIN_FILL`; an open one gets the full fill.
+   */
+  glazedOpenings?: ReadonlyMap<string, number>;
+  /** Doors currently standing open (the editor's `openDoors`). */
+  openDoors?: Readonly<Record<string, boolean | undefined>>;
+  /** Curtain items: item id → width along the wall. A curtain over a window dims its fill. */
+  curtains?: ReadonlyMap<string, number>;
+  gain?: number;
+}
+
+/**
+ * Task 57-A: one area-light description per opening that admits daylight, so a window lights the
+ * room around it while the shell keeps out the rest: a WINDOW or OPENING always, a procedural DOOR
+ * only in its GLAZED style, a fitted door product only when its model has glass (a shut one scaled
+ * by its glass share), and any open door.
+ * Only the room's own outer-wall openings count (interior-wall openings lead to the same room).
+ * Intensity is `gain × exterior intensity × facing`, colour the exterior light's on the sunny side
+ * and a neutral sky tint on the other. Empty when the exterior light is off.
+ */
+export function windowFillLights(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings' | 'items' | 'curtainRails'>,
+  exterior: Pick<ResolvedExterior, 'direction' | 'sunIntensity' | 'color'>,
+  options: WindowFillOptions,
+): WindowFillLight[] {
+  if (!(exterior.sunIntensity > 0) || options.max <= 0) return [];
+  const walls = wallsOf(room.floorPolygon);
+  const sunXZ = Math.hypot(exterior.direction[0], exterior.direction[2]);
+  const gain = options.gain ?? WINDOW_FILL_GAIN;
+  const fills = room.openings.flatMap((opening) => {
+    const wall = walls[opening.wallIndex];
+    if (!wall) return [];
+    if (!admitsDaylight(opening, scene, options)) return [];
+    const outward = -(
+      sunXZ < 1e-3
+        ? 0
+        : (exterior.direction[0] * wall.inwardNormal[0] + exterior.direction[2] * wall.inwardNormal[1]) / sunXZ
+    );
+    const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
+    const sunny = sunXZ >= 1e-3 && outward > 0;
+    const curtained = opening.type === 'WINDOW' && curtainCovers(opening, wall, scene, options.curtains);
+    const glassShare = opening.type === 'DOOR' && !options.openDoors?.[opening.id]
+      ? options.glazedOpenings?.get(opening.id)
+      : undefined;
+    const doorFactor = glassShare === undefined ? 1 : clamp(glassShare, GLAZED_DOOR_MIN_FILL, 1);
+    const along = opening.offset + opening.width / 2;
+    const position: [number, number, number] = [
+      wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * WINDOW_FILL_INSET,
+      opening.sillHeight + opening.height / 2,
+      wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * WINDOW_FILL_INSET,
+    ];
+    return [
+      {
+        openingId: opening.id,
+        position,
+        direction: [wall.inwardNormal[0], 0, wall.inwardNormal[1]] as [number, number, number],
+        rotationY: Math.atan2(-wall.inwardNormal[0], -wall.inwardNormal[1]),
+        width: opening.width,
+        height: opening.height,
+        intensity:
+          gain * exterior.sunIntensity * facing * doorFactor * (curtained ? WINDOW_FILL_CURTAIN_FACTOR : 1),
+        color: sunny ? exterior.color : SKY_FILL_COLOR,
+        facing,
+      },
+    ];
+  });
+  fills.sort(
+    (a, b) =>
+      b.width * b.height * b.facing - a.width * a.height * a.facing ||
+      a.openingId.localeCompare(b.openingId),
+  );
+  return fills.slice(0, options.max);
+}
+
+function admitsDaylight(
+  opening: RoomDocument['openings'][number],
+  scene: Pick<SceneDocument, 'openings'>,
+  options: WindowFillOptions,
+): boolean {
+  if (opening.type !== 'DOOR') return true;
+  if (options.openDoors?.[opening.id]) return true;
+  const finish = (scene.openings ?? []).find((o) => o.openingId === opening.id);
+  const fitted = options.fittedOpeningIds
+    ? options.fittedOpeningIds.has(opening.id)
+    : Boolean(finish?.productId);
+  if (fitted) return options.glazedOpenings?.has(opening.id) ?? false;
+  return finish?.style === 'GLAZED';
+}
+
+/** True when a curtain hangs from a rail on the opening's wall across any part of it. */
+function curtainCovers(
+  opening: RoomDocument['openings'][number],
+  wall: ReturnType<typeof wallsOf>[number],
+  scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
+  curtains: ReadonlyMap<string, number> | undefined,
+): boolean {
+  if (!curtains?.size) return false;
+  return scene.items.some((item) => {
+    const width = curtains.get(item.id);
+    if (width === undefined || item.wallIndex !== opening.wallIndex) return false;
+    const along =
+      (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    if (!railAt(scene.curtainRails, item.wallIndex, along)) return false;
+    return along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width;
+  });
 }

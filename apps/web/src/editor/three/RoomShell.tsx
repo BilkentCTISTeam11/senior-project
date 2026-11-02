@@ -1,5 +1,5 @@
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -25,19 +25,23 @@ import {
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
   type MeshData,
+  type OpeningRect,
+  type WallSegment,
   nextWallVisibility,
+  openingFrameCaster,
   surfaceVisible,
   WALL_THICKNESS,
   wallsOf,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
-import { resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
+import { fittedOpeningIds, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
 import { clickClearsSelection } from './deselect';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
-import { Model } from './PlacedItemMesh';
+import { Model, type ModelGlass } from './PlacedItemMesh';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { shellFade } from './shellFade';
 import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
@@ -178,7 +182,7 @@ function OpeningProduct({
   wallThickness = WALL_THICKNESS,
   leaf = {},
 }: {
-  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
+  opening: Pick<RoomOpening, 'id' | 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
   depth: number;
@@ -186,6 +190,27 @@ function OpeningProduct({
   leaf?: LeafState;
 }) {
   const fallback = <OpeningMesh opening={opening} finish={finish} {...leaf} />;
+  // Task 57-A/B: the model's glass (its bounds in the opening's frame) decides a door's window fill and
+  // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
+  const openingId = opening.id;
+  const height = opening.height;
+  const designId = useEditorStore((s) => s.designId);
+  const unregisterGlass = useRef<(() => void) | null>(null);
+  const onGlass = useCallback(
+    (glass: ModelGlass | null) => {
+      unregisterGlass.current?.();
+      unregisterGlass.current = null;
+      if (!glass) return;
+      // The model sits on the opening's sill (y −height/2 here); shut, the leaf adds no x offset.
+      const b = glass.bounds;
+      unregisterGlass.current = registerOpeningGlass(
+        openingId,
+        { bounds: b && { minX: b.minX, maxX: b.maxX, minY: b.minY - height / 2, maxY: b.maxY - height / 2 } },
+        designId,
+      );
+    },
+    [openingId, height, designId],
+  );
   // 55-B: an open door product turns as one leaf about its hinge jamb (see OpeningMesh).
   const swing = leaf.swing ?? 'NONE';
   const hingeX = swing.endsWith('RIGHT') ? opening.width / 2 : -opening.width / 2;
@@ -205,6 +230,10 @@ function OpeningProduct({
               emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
               touch={false}
               cutouts={[]}
+              // Task 57-B: seed window GLBs carry a solid frame box over the whole opening, which would
+              // block every ray through the glass. The shadow comes from `openingFrameCaster` instead.
+              castShadows={false}
+              onGlass={onGlass}
             />
           </group>
         </group>
@@ -278,9 +307,11 @@ function FadingOpening({ opening, finish, leaf = {}, onFinished }: { opening: Pi
 function ShadowCaster({
   geometry,
   position,
+  userData,
 }: {
   geometry: BufferGeometry;
   position?: [number, number, number];
+  userData?: Record<string, unknown>;
 }) {
   const writes = useRef({ color: true, depth: true });
   return (
@@ -288,6 +319,7 @@ function ShadowCaster({
       name="shell-shadow-caster"
       geometry={geometry}
       position={position}
+      userData={userData}
       castShadow
       raycast={() => null}
       ref={(mesh) => mesh?.layers.set(SHADOW_ONLY_LAYER)}
@@ -305,6 +337,38 @@ function ShadowCaster({
       <meshBasicMaterial colorWrite={false} depthWrite={false} shadowSide={DoubleSide} />
     </mesh>
   );
+}
+
+/**
+ * Task 57-B: the sun shadow of a fitted door/window product, from `openingFrameCaster` (the product's
+ * own meshes cast none). Owns its geometry, rebuilt when the frame changes.
+ */
+interface FittedCasterInput {
+  opening: Pick<RoomOpening, 'id' | 'type' | 'offset' | 'width' | 'height' | 'sillHeight'>;
+  wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>;
+  fullLeaf: boolean;
+  glassHole: OpeningRect | null;
+}
+
+function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole }: FittedCasterInput) {
+  // Rebuilt only when what the caster is made of changes (not on every new room/scene object).
+  const signature = JSON.stringify([
+    opening.type,
+    opening.offset,
+    opening.width,
+    opening.height,
+    opening.sillHeight,
+    wall.start,
+    wall.dir,
+    wall.inwardNormal,
+    fullLeaf,
+    glassHole,
+  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the signature of its inputs
+  const geometry = useMemo(() => toGeometry(openingFrameCaster(opening, wall, { fullLeaf, glassHole })), [signature]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const userData = useMemo(() => ({ fittedOpening: opening.id, leaf: fullLeaf }), [opening.id, fullLeaf]);
+  return <ShadowCaster geometry={geometry} userData={userData} />;
 }
 
 /** Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). */
@@ -586,6 +650,33 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   }, []);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  // Task 57-B: the sun-shadow stand-ins of fitted door/window products, outside every fade group so a
+  // faded wall's product still shapes the sunlight (see `ShadowCaster`). A window casts its frame ring.
+  // A shut door casts its whole leaf, with a hole at its glass's bounds when the model has glass; an
+  // open one only its frame ring (its swung leaf casts no sun shadow). Only once the model has loaded:
+  // until then, or if it fails, the procedural fallback casts its own shadow.
+  const openingGlass = useOpeningGlass();
+  const sceneOpenings = scene.openings;
+  const fittedIds = useMemo(
+    () => fittedOpeningIds(room, { openings: sceneOpenings }, products, draftOpeningId),
+    [room, sceneOpenings, products, draftOpeningId],
+  );
+  // Each entry is built into geometry by its own `FittedOpeningCaster`, which rebuilds only when its own
+  // inputs change, so opening one door does not rebuild every caster.
+  const fittedCasters = useMemo(() => {
+    const casterOf = (o: RoomOpening | StructureOpening, wall: FittedCasterInput['wall'] | undefined) => {
+      const glass = openingGlass.get(o.id);
+      if (!wall || !glass || !fittedIds.has(o.id)) return [];
+      const fullLeaf = o.type === 'DOOR' && !openDoors[o.id];
+      return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null }];
+    };
+    const outer = room.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));
+    const inner = (room.structureOpenings ?? []).flatMap((o) => {
+      const host = room.structures?.find((x) => x.id === o.structureId && x.kind === 'WALL');
+      return casterOf(o, host ? interiorWallFaces(host)[0] : undefined);
+    });
+    return [...outer, ...inner];
+  }, [room, walls, fittedIds, openingGlass, openDoors]);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const setActiveStructure = useEditorStore((s) => s.setActiveStructure);
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
@@ -1356,6 +1447,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         <ShadowCaster geometry={floorEdgeGeo} />
         <ShadowCaster geometry={floorGeo} position={[0, room.ceilingHeight, 0]} />
         <ShadowCaster geometry={ceilingTopGeo} />
+        {fittedCasters.map(({ key, ...caster }) => (
+          <FittedOpeningCaster key={`shadow-fitted-opening-${key}`} {...caster} />
+        ))}
         {roofBandGeos.map((c, i) => (
           <group key={`shadow-roof-band-${i}`}>
             <ShadowCaster geometry={c.geo} />

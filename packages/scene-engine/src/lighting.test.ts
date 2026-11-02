@@ -8,7 +8,20 @@ import {
   FIXTURE_PROFILES,
   fixtureEmission,
   fixtureGlow,
+  INTERIOR_BASE_COLOR,
+  INTERIOR_BASE_DAY,
+  INTERIOR_BASE_NIGHT,
+  interiorBaseIntensity,
   INTERIOR_SLOTS,
+  maxWindowFills,
+  windowFillSlots,
+  GLAZED_DOOR_MIN_FILL,
+  SKY_FILL_COLOR,
+  WINDOW_FILL_CURTAIN_FACTOR,
+  WINDOW_FILL_GAIN,
+  WINDOW_FILL_INSET,
+  WINDOW_FILL_MIN_FACING,
+  windowFillLights,
   type FixtureType,
   kelvinToHex,
   lightBudget,
@@ -27,6 +40,7 @@ import {
   sunHandleRadius,
   sunVector,
 } from './lighting';
+import { wallsOf } from './polygon';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -494,5 +508,184 @@ describe('fixture glow and the lit set (CV2-14b/d)', () => {
     // Within a type, the lamp nearest the room centre lights first (distance is measured from the light position).
     const two = [fixture('far', 'FLOOR_LAMP', 5.5, 0, 0.5), fixture('near', 'FLOOR_LAMP', 3.1, 0, 2.5)];
     expect(order(null, two)).toEqual(['near', 'far']);
+  });
+});
+
+describe('interior base light (task 57-A)', () => {
+  it('is low, neutral, and dimmer at night', () => {
+    expect(interiorBaseIntensity('SUN')).toBe(INTERIOR_BASE_DAY);
+    expect(interiorBaseIntensity('MOON')).toBe(INTERIOR_BASE_NIGHT);
+    expect(INTERIOR_BASE_NIGHT).toBeLessThan(INTERIOR_BASE_DAY);
+    expect(INTERIOR_BASE_DAY).toBeLessThan(0.3);
+    expect(INTERIOR_BASE_COLOR).toBe('#ffffff');
+  });
+});
+
+describe('windowFillLights (task 57-A)', () => {
+  const box: RoomDocument = {
+    ...room,
+    floorPolygon: [
+      [0, 0],
+      [8, 0],
+      [8, 6],
+      [0, 6],
+    ],
+    openings: [],
+  };
+  const opening = (
+    id: string,
+    type: 'WINDOW' | 'DOOR' | 'OPENING',
+    wallIndex: number,
+    offset = 1,
+    width = 1,
+    height = 1.2,
+  ): RoomDocument['openings'][number] => ({
+    id,
+    wallIndex,
+    type,
+    width,
+    height,
+    sillHeight: type === 'WINDOW' ? 0.9 : 0,
+    offset,
+    swing: type === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
+  });
+  // Sun due -z (azimuth 0), 45° high: wall 0 (z = 0) faces it.
+  const sun = resolveExterior({ preset: 'DAYLIGHT', exterior: { azimuth: 0, elevation: 45, intensity: 1, colorTemp: 3000 } });
+  const sc = (extra: Partial<SceneDocument> = {}) => ({ ...scene([], { preset: 'DAYLIGHT' }), ...extra });
+
+  it('a sealed room gets no fill', () => {
+    expect(windowFillLights(box, sc(), sun, { max: 6 })).toEqual([]);
+  });
+
+  it('places the fill just inside the opening, facing into the room, sized like it', () => {
+    const r = { ...box, openings: [opening('w', 'WINDOW', 0, 3, 2, 1.4)] };
+    const [fill] = windowFillLights(r, sc(), sun, { max: 6 });
+    const wall = wallsOf(r.floorPolygon)[0]!;
+    expect(fill!.width).toBe(2);
+    expect(fill!.height).toBe(1.4);
+    expect(fill!.position[0]).toBeCloseTo(4);
+    expect(fill!.position[1]).toBeCloseTo(0.9 + 0.7);
+    expect(fill!.position[2]).toBeCloseTo(wall.inwardNormal[1] * WINDOW_FILL_INSET);
+    expect(fill!.direction).toEqual([wall.inwardNormal[0], 0, wall.inwardNormal[1]]);
+    // A light's local −z turned by rotationY points along the inward normal.
+    expect(-Math.sin(fill!.rotationY)).toBeCloseTo(wall.inwardNormal[0]);
+    expect(-Math.cos(fill!.rotationY)).toBeCloseTo(wall.inwardNormal[1]);
+  });
+
+  it('scales with the exterior intensity and the facing, floored on the shaded side', () => {
+    const r = { ...box, openings: [opening('front', 'WINDOW', 0), opening('back', 'WINDOW', 2)] };
+    const fills = windowFillLights(r, sc(), sun, { max: 6 });
+    const front = fills.find((f) => f.openingId === 'front')!;
+    const back = fills.find((f) => f.openingId === 'back')!;
+    expect(front.facing).toBeCloseTo(1);
+    expect(front.intensity).toBeCloseTo(WINDOW_FILL_GAIN * sun.sunIntensity);
+    expect(front.color).toBe(sun.color);
+    expect(back.facing).toBe(WINDOW_FILL_MIN_FACING);
+    expect(back.intensity).toBeCloseTo(WINDOW_FILL_GAIN * sun.sunIntensity * WINDOW_FILL_MIN_FACING);
+    expect(back.color).toBe(SKY_FILL_COLOR);
+    const side = windowFillLights({ ...box, openings: [opening('side', 'WINDOW', 1)] }, sc(), sun, { max: 6 });
+    expect(side[0]!.facing).toBe(WINDOW_FILL_MIN_FACING);
+  });
+
+  it('uses the facing floor for a sun at the zenith', () => {
+    const zenith = resolveExterior({ preset: 'DAYLIGHT', exterior: { azimuth: 0, elevation: 90, intensity: 1 } });
+    const fills = windowFillLights({ ...box, openings: [opening('w', 'WINDOW', 0)] }, sc(), zenith, { max: 6 });
+    expect(fills[0]!.facing).toBe(WINDOW_FILL_MIN_FACING);
+  });
+
+  it('is empty when the exterior light is off', () => {
+    const off = resolveExterior({ preset: 'DAYLIGHT', exterior: { azimuth: 0, elevation: 45, intensity: 0 } });
+    expect(windowFillLights({ ...box, openings: [opening('w', 'WINDOW', 0)] }, sc(), off, { max: 6 })).toEqual([]);
+  });
+
+  it('caps the count, largest area × facing first', () => {
+    const r = {
+      ...box,
+      openings: [
+        opening('small-front', 'WINDOW', 0, 0.2, 0.6, 0.6),
+        opening('big-front', 'WINDOW', 0, 2, 2, 1.4),
+        opening('big-back', 'WINDOW', 2, 2, 2, 1.4),
+      ],
+    };
+    expect(windowFillLights(r, sc(), sun, { max: 2 }).map((f) => f.openingId)).toEqual(['big-front', 'big-back']);
+    expect(windowFillLights(r, sc(), sun, { max: 0 })).toEqual([]);
+  });
+
+  it('lets light through doors only when glazed or open, and through every passage', () => {
+    const r = {
+      ...box,
+      openings: [
+        opening('plain', 'DOOR', 0, 0.2),
+        opening('glazed', 'DOOR', 0, 1.4),
+        opening('product', 'DOOR', 0, 2.6),
+        opening('glass-product', 'DOOR', 0, 3.8),
+        opening('open', 'DOOR', 0, 5),
+        opening('passage', 'OPENING', 1, 1),
+      ],
+    };
+    const s = sc({
+      openings: [
+        { openingId: 'plain', style: 'PANEL' },
+        { openingId: 'glazed', style: 'GLAZED' },
+        // A fitted product's own glass decides, not the procedural style left behind.
+        { openingId: 'product', style: 'GLAZED', productId: '00000000-0000-4000-8000-000000000001' },
+        { openingId: 'glass-product', productId: '00000000-0000-4000-8000-000000000002' },
+      ],
+    });
+    const ids = windowFillLights(r, s, sun, {
+      max: 8,
+      glazedOpenings: new Map([['glass-product', 0.2]]),
+      openDoors: { open: true },
+    })
+      .map((f) => f.openingId)
+      .sort();
+    expect(ids).toEqual(['glass-product', 'glazed', 'open', 'passage']);
+    // The web's resolved fitted set overrides the raw product id (a delisted product falls back).
+    const fallback = windowFillLights(r, s, sun, { max: 8, fittedOpeningIds: new Set() }).map((f) => f.openingId);
+    expect(fallback).toContain('product');
+  });
+
+  it('dims a window with a curtain hanging over it from a rail', () => {
+    const r = { ...box, openings: [opening('w', 'WINDOW', 0, 3, 2, 1.4)] };
+    const curtain = fixture('c1', 'curtain', 4, 0, 0.22, 0);
+    const rails = [{ id: 'r1', wallIndex: 0, offset: 2.85, length: 2.3, height: 2.45 }];
+    const base = windowFillLights(r, sc({ items: [curtain], curtainRails: rails }), sun, { max: 6 })[0]!;
+    const covered = windowFillLights(r, sc({ items: [curtain], curtainRails: rails }), sun, {
+      max: 6,
+      curtains: new Map([['c1', 1.4]]),
+    })[0]!;
+    expect(covered.intensity).toBeCloseTo(base.intensity * WINDOW_FILL_CURTAIN_FACTOR);
+    // Off the rail, or beside the window, it does not count.
+    const offRail = windowFillLights(r, sc({ items: [curtain] }), sun, { max: 6, curtains: new Map([['c1', 1.4]]) })[0]!;
+    expect(offRail.intensity).toBeCloseTo(base.intensity);
+    const aside = { ...curtain, position: { x: 7.5, y: 0, z: 0.22 } };
+    const wideRails = [{ id: 'r1', wallIndex: 0, offset: 2.85, length: 5, height: 2.45 }];
+    const beside = windowFillLights(r, sc({ items: [aside], curtainRails: wideRails }), sun, {
+      max: 6,
+      curtains: new Map([['c1', 1]]),
+    })[0]!;
+    expect(beside.intensity).toBeCloseTo(base.intensity);
+  });
+
+  it('desktop gets more fill slots than touch', () => {
+    expect(maxWindowFills('desktop')).toBe(4);
+    expect(maxWindowFills('touch')).toBe(2);
+  });
+
+  it('mounts fill slots in buckets of 0, 2 and 4, capped by the tier', () => {
+    expect([0, 1, 2, 3, 4, 7].map((n) => windowFillSlots(n, 4))).toEqual([0, 2, 2, 4, 4, 4]);
+    expect([0, 1, 2, 3].map((n) => windowFillSlots(n, 2))).toEqual([0, 2, 2, 2]);
+    expect(windowFillSlots(3, 0)).toBe(0);
+  });
+
+  it("scales a shut glazed door product's fill by its glass share, floored, and not an open one", () => {
+    const r = { ...box, openings: [opening('d', 'DOOR', 0, 1, 1, 2), opening('w', 'WINDOW', 0, 3, 1, 2)] };
+    const s = sc({ openings: [{ openingId: 'd', productId: '00000000-0000-4000-8000-000000000001' }] });
+    const fill = (share: number, open = false) =>
+      windowFillLights(r, s, sun, { max: 4, glazedOpenings: new Map([['d', share]]), openDoors: { d: open } });
+    const full = fill(0.5).find((f) => f.openingId === 'w')!.intensity;
+    expect(fill(0.5).find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(full * 0.5);
+    expect(fill(0.05).find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(full * GLAZED_DOOR_MIN_FILL);
+    expect(fill(0.05, true).find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(full);
   });
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { type Material, type Mesh } from 'three';
+import { type Camera, type Material, type Mesh, type Object3D, type Vector3 } from 'three';
 
 async function runtime(page: Page) {
   return page.evaluate(async () => {
@@ -38,6 +38,8 @@ test.beforeEach(async ({ page }) => {
     data: { roomId, name: 'Regression design' },
   });
   const { id } = await design.json();
+  // The module URLs looked up via resource timing sit past the default 250-entry buffer.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   await page.goto('/');
   await page.evaluate(
     (token) =>
@@ -282,44 +284,392 @@ test('an overhead sun cannot illuminate a sealed room through its camera-hidden 
   console.log({ ambient, sealed, exposed });
 });
 
-test('sunlight enters through window glass but not the adjacent solid wall', async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.evaluate(async () => {
-    const path = performance
-      .getEntriesByType('resource')
-      .map((e) => e.name)
-      .find((n) => n.includes('/src/editor/editor.store.ts'))!;
-    const { useEditorStore: store } = await import(/* @vite-ignore */ path);
-    store.setState({
-      room: {
-        ...store.getState().room,
-        openings: [
-          {
-            id: 'window-test',
-            wallIndex: 0,
-            type: 'WINDOW',
-            offset: 3,
-            width: 2,
-            height: 1.4,
-            sillHeight: 0.8,
-            swing: 'NONE',
-          },
-        ],
-      },
+/**
+ * Task 57: a probe that keeps the live store and R3F root at hand, sets day or night, and averages
+ * 5×5 pixel patches around world points (lamps are off: the regression room has none). Readings wait
+ * for the picture to settle (two consecutive samples agree) instead of sleeping a fixed time.
+ */
+interface EditorState57 {
+  room: Record<string, unknown> & { openings: Record<string, unknown>[] };
+  setExteriorLight: (light: Record<string, unknown>, options: { transient: boolean }) => void;
+  enterWalkthrough: () => void;
+  exitWalkthrough: () => void;
+  setCameraMode: (mode: string) => void;
+  requestCamera: (request: string) => void;
+  addProducts: (products: unknown[]) => void;
+  setOpeningProduct: (openingId: string, finish: { productId: string }) => void;
+  toggleDoorOpen: (openingId: string) => void;
+  openDoors: Record<string, true>;
+}
+/** What `roomLightProbe` keeps on `window` for later `page.evaluate` calls. */
+interface Window57 {
+  __store57: { getState: () => EditorState57; setState: (state: Partial<EditorState57>) => void };
+  __root57: () => {
+    camera: Camera;
+    controls: { target: Vector3; update: () => void };
+    scene: Object3D;
+    gl: { info: { programs?: unknown[] } };
+  };
+}
+
+function roomLightProbe(page: Page) {
+  const ready = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(
+        /* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!
+      );
+      const { useEditorStore } = await import(
+        /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+      );
+      const w = window as unknown as Window57;
+      w.__store57 = useEditorStore;
+      w.__root57 = () => _roots.get(document.querySelector('canvas'))?.store.getState();
+      // The walkthrough's one-time how-to panel would sit over the floor and lift the reading.
+      localStorage.setItem('keyif.editor.walkthroughHintSeen', 'true');
     });
-  });
-  await page.waitForTimeout(1200);
-  const { configure, sample } = floorLightProbe(page);
-  const windowPoint = await configure(0, true, 45, [3.6, 0.01, 1.4]);
-  const wallPoint = await configure(0, true, 45, [5.6, 0.01, 1.4]);
-  await page.waitForTimeout(500);
-  const windowAmbient = await sample(windowPoint);
-  const wallAmbient = await sample(wallPoint);
-  await configure(3, true, 45);
-  await page.waitForTimeout(500);
-  const windowLit = await sample(windowPoint);
-  const wallShaded = await sample(wallPoint);
-  expect(windowLit - windowAmbient).toBeGreaterThan(20);
-  expect(Math.abs(wallShaded - wallAmbient)).toBeLessThan(6);
-  console.log({ windowAmbient, windowLit, wallAmbient, wallShaded });
+  const mode = (m: 'SUN' | 'MOON', extra: Record<string, number> = {}) =>
+    page.evaluate(
+      ({ m, extra }) =>
+        (window as unknown as Window57).__store57
+          .getState()
+          .setExteriorLight(
+            m === 'SUN'
+              ? { mode: 'SUN', intensity: 1, colorTemp: null, ...extra }
+              : { mode: 'MOON', intensity: 0.1, colorTemp: 6500, ...extra },
+            { transient: false },
+          ),
+      { m, extra },
+    );
+  const orbitAbove = () =>
+    page.evaluate(() => {
+      const root = (window as unknown as Window57).__root57();
+      root.controls.target.set(4, 0, 3);
+      root.camera.position.set(4, 10, 3.01);
+      root.controls.update();
+      root.camera.updateMatrixWorld();
+    });
+  const orbitDefault = () =>
+    page.evaluate(() => {
+      const s = (window as unknown as Window57).__store57.getState();
+      s.exitWalkthrough();
+      s.setCameraMode('ORBIT');
+      s.requestCamera('reset');
+    });
+  /** Enters the walkthrough and holds the camera at the probe pose until it stays there. */
+  const walk = async () => {
+    await page.evaluate(() => (window as unknown as Window57).__store57.getState().enterWalkthrough());
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const cam = (window as unknown as Window57).__root57().camera;
+            const held =
+              Math.abs(cam.position.x - 4) < 1e-3 &&
+              Math.abs(cam.position.z - 5.3) < 1e-3 &&
+              Math.abs(cam.rotation.x + 0.6) < 1e-3 &&
+              Math.abs(cam.rotation.y) < 1e-3;
+            cam.position.x = 4;
+            cam.position.z = 5.3;
+            cam.rotation.order = 'YXZ';
+            cam.rotation.set(-0.6, 0, 0);
+            return held;
+          }),
+        { timeout: 15_000, intervals: [300] },
+      )
+      .toBe(true);
+  };
+  const sample = async (world: [number, number, number][]) => {
+    const points = await page.evaluate((world) => {
+      const root = (window as unknown as Window57).__root57();
+      root.camera.updateMatrixWorld();
+      return world
+        .map(([x, y, z]) => root.camera.position.clone().set(x, y, z).project(root.camera))
+        .filter((p: Vector3) => p.z > -1 && p.z < 1 && Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95)
+        .map((p: Vector3) => ({ x: (p.x + 1) / 2, y: (1 - p.y) / 2 }));
+    }, world);
+    expect(points.length).toBeGreaterThan(0);
+    const buffer = await page.locator('canvas').first().screenshot();
+    return page.evaluate(
+      async ({ data, points }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        let total = 0;
+        for (const p of points) {
+          const px = ctx.getImageData(Math.round(p.x * img.width) - 2, Math.round(p.y * img.height) - 2, 5, 5).data;
+          let sum = 0;
+          for (let i = 0; i < px.length; i += 4)
+            sum += 0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!;
+          total += sum / 25;
+        }
+        return total / points.length;
+      },
+      { data: buffer.toString('base64'), points },
+    );
+  };
+  /** A reading once two consecutive samples agree within half a level (shader compiles, transitions). */
+  const settled = async (world: [number, number, number][]) => {
+    let previous = Number.NaN;
+    let value = Number.NaN;
+    await expect
+      .poll(
+        async () => {
+          value = await sample(world);
+          const agrees = Math.abs(value - previous) <= 0.5;
+          previous = value;
+          return agrees;
+        },
+        { timeout: 30_000, intervals: [400] },
+      )
+      .toBe(true);
+    return value;
+  };
+  /** The window-fill area lights: opening id and intensity per mounted slot. */
+  const fills = () =>
+    page.evaluate(() => {
+      const out: { openingId: string | null; intensity: number }[] = [];
+      (window as unknown as Window57).__root57().scene.traverse((o: Object3D) => {
+        if ((o as unknown as { isRectAreaLight?: boolean }).isRectAreaLight)
+          out.push({
+            openingId: (o.userData.openingId as string | null) ?? null,
+            intensity: (o as unknown as { intensity: number }).intensity,
+          });
+      });
+      return out;
+    });
+  /** Fitted-product sun casters: opening id, whether it is a shut leaf, and its vertex count. */
+  const fittedCasters = () =>
+    page.evaluate(() => {
+      const out: { openingId: string; leaf: boolean; vertices: number }[] = [];
+      (window as unknown as Window57).__root57().scene.traverse((o: Object3D) => {
+        if (o.name !== 'shell-shadow-caster' || !o.userData.fittedOpening) return;
+        out.push({
+          openingId: o.userData.fittedOpening as string,
+          leaf: Boolean(o.userData.leaf),
+          vertices: (o as Mesh).geometry.getAttribute('position').count,
+        });
+      });
+      return out;
+    });
+  return { ready, mode, orbitAbove, orbitDefault, walk, sample, settled, fills, fittedCasters };
+}
+
+const floorGrid = (x0: number, x1: number, z0: number, z1: number, step: number) => {
+  const out: [number, number, number][] = [];
+  for (let x = x0; x <= x1 + 1e-6; x += step)
+    for (let z = z0; z <= z1 + 1e-6; z += step) out.push([x, 0.01, z]);
+  return out;
+};
+
+test('task 57: a sealed room stays dark by day and night, from inside and in orbit', async ({ page }) => {
+  test.setTimeout(120_000);
+  const probe = roomLightProbe(page);
+  await probe.ready();
+  // Points away from the walls.
+  const floor = floorGrid(1, 7, 1, 4, 1);
+  const readings: Record<string, number> = {};
+  for (const view of ['orbit', 'walk'] as const) {
+    if (view === 'orbit') await probe.orbitDefault();
+    else await probe.walk();
+    for (const m of ['SUN', 'MOON'] as const) {
+      await probe.mode(m);
+      readings[`${view}/${m}`] = await probe.settled(floor);
+    }
+  }
+  console.log(readings);
+  expect(readings['orbit/SUN']).toBeLessThan(35);
+  expect(readings['walk/SUN']).toBeLessThan(35);
+  expect(readings['orbit/MOON']).toBeLessThan(15);
+  expect(readings['walk/MOON']).toBeLessThan(15);
+  // Dark, not black: the base light still shows the room.
+  expect(readings['orbit/MOON']).toBeGreaterThan(2);
+  // A sealed room mounts no window-fill area light at all.
+  expect(await probe.fills()).toEqual([]);
+});
+
+type Opening57 = { id: string; wallIndex: number; type: string; offset: number; width: number; height: number; sillHeight: number; swing: string };
+
+async function setOpenings(page: Page, openings: Opening57[]) {
+  await page.evaluate((openings) => {
+    const store = (window as unknown as Window57).__store57;
+    store.setState({ room: { ...store.getState().room, openings } });
+  }, openings);
+}
+
+/** Window on wall 0 (z = 0), sun due −z at 45°: its patch lands on z ≈ 0.8…0.8 + height. */
+const testWindow = (width: number, height: number, id = 'window-test', offset = 3): Opening57 => ({
+  id,
+  wallIndex: 0,
+  type: 'WINDOW',
+  offset,
+  width,
+  height,
+  sillHeight: 0.8,
+  swing: 'NONE',
+});
+
+test('task 57: sunlight lands on the floor behind a window, clearly brighter than beside it', async ({ page }) => {
+  test.setTimeout(90_000);
+  const probe = roomLightProbe(page);
+  await probe.ready();
+  await setOpenings(page, [testWindow(2, 1.4)]);
+  await probe.mode('SUN', { azimuth: 0, elevation: 45 });
+  await probe.orbitAbove();
+  const windowPatch = await probe.settled(floorGrid(3.3, 4.7, 1.1, 1.9, 0.3));
+  const wallPatch = await probe.settled(floorGrid(5.6, 6.8, 1.1, 1.9, 0.3));
+  console.log({ windowPatch, wallPatch });
+  expect(windowPatch - wallPatch).toBeGreaterThanOrEqual(40);
+});
+
+test('task 57: window fills mount in buckets; a second window in the same bucket compiles no new shader', async ({ page }) => {
+  test.setTimeout(90_000);
+  const probe = roomLightProbe(page);
+  await probe.ready();
+  await probe.mode('SUN', { azimuth: 0, elevation: 45 });
+  await probe.orbitAbove();
+  await setOpenings(page, [testWindow(1.2, 1.2)]);
+  await expect.poll(probe.fills).toHaveLength(2);
+  const one = await probe.fills();
+  expect(one.filter((f) => f.intensity > 0)).toEqual([{ openingId: 'window-test', intensity: expect.any(Number) }]);
+  expect(one.filter((f) => f.intensity === 0)).toHaveLength(1);
+  await probe.settled(floorGrid(3.3, 4.1, 1.1, 1.7, 0.4));
+  const programs = await page.evaluate(() => (window as unknown as Window57).__root57().gl.info.programs?.length ?? -1);
+  expect(programs).toBeGreaterThan(0);
+  await setOpenings(page, [testWindow(1.2, 1.2), testWindow(1.2, 1.2, 'window-two', 5.6)]);
+  await expect.poll(async () => (await probe.fills()).filter((f) => f.intensity > 0).length).toBe(2);
+  expect(await probe.fills()).toHaveLength(2);
+  await probe.settled(floorGrid(5.9, 6.5, 1.1, 1.7, 0.3));
+  expect(await page.evaluate(() => (window as unknown as Window57).__root57().gl.info.programs?.length ?? -1)).toBe(programs);
+});
+
+type SeedProduct = {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  opening?: { openingType: string };
+  asset?: { glbUrl: string };
+};
+
+/** Seed opening products with a model, of one category. */
+async function seedOpeningProducts(page: Page, category: string, type: string): Promise<SeedProduct[]> {
+  const products = await (await page.request.get(`/api/v1/products?category=${category}&has3d=true&pageSize=20`)).json();
+  const ids = (products.items as { id: string }[]).map((p) => p.id);
+  if (!ids.length) return [];
+  const batch = (await (await page.request.get(`/api/v1/products/batch?ids=${ids.join(',')}`)).json()) as SeedProduct[];
+  return batch.filter((p) => p.opening?.openingType === type && p.asset?.glbUrl);
+}
+
+async function fitProduct(page: Page, openingId: string, product: SeedProduct) {
+  await page.evaluate(
+    ({ openingId, product }) => {
+      const s = (window as unknown as Window57).__store57.getState();
+      s.addProducts([product]);
+      s.setOpeningProduct(openingId, { productId: product.id });
+    },
+    { openingId, product: product as unknown as Record<string, unknown> },
+  );
+}
+
+test('task 57: a fitted window product lets the sun through like a procedural window', async ({ page }) => {
+  test.setTimeout(120_000);
+  const product = (await seedOpeningProducts(page, 'pencere', 'WINDOW'))[0];
+  test.skip(!product, 'no seeded window product with a model');
+  const probe = roomLightProbe(page);
+  await probe.ready();
+  await setOpenings(page, [testWindow(product!.width, product!.height)]);
+  await probe.mode('SUN', { azimuth: 0, elevation: 45 });
+  await probe.orbitAbove();
+  const patch = floorGrid(3.3, 3 + product!.width - 0.3, 1.1, 0.8 + product!.height - 0.3, 0.3);
+  const wall = floorGrid(5.6, 6.8, 1.1, 0.8 + product!.height - 0.3, 0.3);
+  const procedural = await probe.settled(patch);
+  await fitProduct(page, 'window-test', product!);
+  // The model has loaded once its sun stand-in (the frame ring) is in place.
+  await expect.poll(probe.fittedCasters, { timeout: 30_000 }).toEqual([
+    { openingId: 'window-test', leaf: false, vertices: 4 * 24 },
+  ]);
+  const fitted = await probe.settled(patch);
+  const beside = await probe.settled(wall);
+  console.log({ procedural, fitted, beside });
+  expect(Math.abs(fitted - procedural)).toBeLessThanOrEqual(15);
+  expect(fitted - beside).toBeGreaterThanOrEqual(40);
+});
+
+/** Door on wall 0 (z = 0) at x 3…3 + width; sun due −z at 45° lands its light on z ≈ 0…height. */
+const testDoor = (width: number, height: number): Opening57 => ({
+  id: 'door-test',
+  wallIndex: 0,
+  type: 'DOOR',
+  offset: 3,
+  width,
+  height,
+  sillHeight: 0,
+  swing: 'INWARD_LEFT',
+});
+
+async function doorSetup(page: Page, product: SeedProduct) {
+  const probe = roomLightProbe(page);
+  await probe.ready();
+  await setOpenings(page, [testDoor(product.width, product.height)]);
+  await probe.mode('SUN', { azimuth: 0, elevation: 45 });
+  await probe.orbitAbove();
+  await fitProduct(page, 'door-test', product);
+  const patch = floorGrid(3.15, 3 + product.width - 0.15, 0.4, product.height - 0.2, 0.15);
+  // Left of the door: on a phone the right of this view sits under the zoom buttons.
+  const beside = floorGrid(0.6, 1.8, 0.4, product.height - 0.2, 0.3);
+  const toggle = () =>
+    page.evaluate(() => (window as unknown as Window57).__store57.getState().toggleDoorOpen('door-test'));
+  return { probe, patch, beside, toggle };
+}
+
+test('task 57: a shut glazed door product lets in only its pane’s share of the sun', async ({ page }) => {
+  test.setTimeout(150_000);
+  const product = (await seedOpeningProducts(page, 'kapi', 'DOOR')).find((p) => /cam/i.test(p.name));
+  test.skip(!product, 'no seeded glazed door product with a model');
+  const { probe, patch, beside, toggle } = await doorSetup(page, product!);
+  // Shut: the leaf caster has a hole at the glass (four boxes around it).
+  await expect.poll(probe.fittedCasters, { timeout: 30_000 }).toEqual([
+    { openingId: 'door-test', leaf: true, vertices: 4 * 24 },
+  ]);
+  const shut = await probe.settled(patch);
+  const dark = await probe.settled(beside);
+  const shutFill = (await probe.fills()).find((f) => f.openingId === 'door-test')!.intensity;
+  await toggle();
+  await expect.poll(probe.fittedCasters).toEqual([{ openingId: 'door-test', leaf: false, vertices: 3 * 24 }]);
+  const open = await probe.settled(patch);
+  const openFill = (await probe.fills()).find((f) => f.openingId === 'door-test')!.intensity;
+  console.log({ shut, open, dark, shutFill, openFill });
+  // The seed pane is ~0.44 × 0.7 of a 0.8 × 2 door: ~19 % of the opening.
+  expect(shutFill / openFill).toBeGreaterThan(0.15);
+  expect(shutFill / openFill).toBeLessThan(0.35);
+  expect(open - dark).toBeGreaterThanOrEqual(30);
+  expect(shut - dark).toBeGreaterThan(1);
+  // The pane lights ~28 % of this patch; the fill adds a little everywhere (measured 0.46–0.48).
+  expect((shut - dark) / (open - dark)).toBeLessThan(0.6);
+});
+
+test('task 57: opening a solid fitted door removes its full-leaf sun caster', async ({ page }) => {
+  test.setTimeout(150_000);
+  const product = (await seedOpeningProducts(page, 'kapi', 'DOOR')).find((p) => !/cam/i.test(p.name));
+  test.skip(!product, 'no seeded solid door product with a model');
+  const { probe, patch, beside, toggle } = await doorSetup(page, product!);
+  await expect.poll(probe.fittedCasters, { timeout: 30_000 }).toEqual([
+    { openingId: 'door-test', leaf: true, vertices: 24 },
+  ]);
+  const shut = await probe.settled(patch);
+  const dark = await probe.settled(beside);
+  expect((await probe.fills()).some((f) => f.openingId === 'door-test')).toBe(false);
+  await toggle();
+  await expect.poll(probe.fittedCasters).toEqual([{ openingId: 'door-test', leaf: false, vertices: 3 * 24 }]);
+  const open = await probe.settled(patch);
+  console.log({ shut, open, dark });
+  expect(Math.abs(shut - dark)).toBeLessThanOrEqual(8);
+  expect(open - dark).toBeGreaterThanOrEqual(30);
+  expect((await probe.fills()).find((f) => f.openingId === 'door-test')?.intensity ?? 0).toBeGreaterThan(0);
 });
