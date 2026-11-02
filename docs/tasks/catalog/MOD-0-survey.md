@@ -86,3 +86,7 @@ produced the correct orientation in every case.
 1. Kapıda kesin sonuç 1/2: Bagley rahat geçti. Elvas temiz birleşiyor ama kollu uç parçası yok ve her renkte tek modül tipi var. **Bagley tek başına v1 için yeterli mi?** Öneri: evet, v1 Bagley ile ilerlesin. Elvas sonraya kalsın.
 2. Elvas istenirse **her modülün kendi rengi** (karışık renkli kanepe) desteklensin mi? Bu, spec'e modül başına renk seçimi eklemek demek. Öneri: şimdilik hayır.
 3. Bagley parça fiyatları tutarsız (kolsuz tekli 49.450 TL, kollu ikili 30.050 TL). Toplam fiyat bunu açıkça gösterecek. **Fiyatlar katalog tarafında düzeltilsin mi, yoksa olduğu gibi mi kalsın?**
+
+## Owner answers (2026-11-02)
+"1. evet, 2. evet desteklensin, 3. olduğu gibi kalsın": v1 = Bagley only (D8), per-module finish supported (D9),
+prices stay as listed (D10). Applied in MOD-00 rev 2.3.

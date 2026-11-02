@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.2, 2026-11-02** — MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.3, 2026-11-02** — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -13,7 +13,7 @@ nasıl bir modülerlik seçeceğimizi de seçebiliriz. Bu modülerlik ve custom'
 kadarıyla. Zaten renk ve kumaş seçenekleri varyant olmalı. Modülerlik ayrı bir şey."
 
 ## 0a. Owner decisions (2026-11-02)
-All §11 recommendations accepted ("1. evet … 6. evet. 7. … Evet."):
+All §11 recommendations accepted ("1. evet … 6. evet. 7. … Evet."); D8–D10 answer the MOD-0 questions ("1. evet, 2. evet desteklensin, 3. olduğu gibi kalsın"):
 | # | Decision |
 |---|---|
 | D1 | v1 = modular sofas built from live ABO series, behind the MOD-0 go/no-go gate (≥ 2 cleanly joining series). |
@@ -22,6 +22,9 @@ All §11 recommendations accepted ("1. evet … 6. evet. 7. … Evet."):
 | D4 | v1 keeps separate module cards with a "Modüler" badge; the series card collapse comes later. |
 | D5 | Price = sum of module prices; no set discount. |
 | D6 | "Dağıt" (ungroup) is allowed; the default is the group. |
+| D8 | MOD-0 gate (1 of 2 by the letter): **Bagley alone is enough for v1.** Elvas and other series come later (§8 "Later"). |
+| D9 | **Per-module finish is supported:** each module may carry its own fabric/colour (mixed-colour sofa). The group finish stays the default and the one-tap "change all". |
+| D10 | Bagley prices stay as listed in the catalogue; the configurator shows the plain sum (D5). |
 | D7 | MOD-0 data comes read-only from the catalogue window. **Scope rule from the owner:** only products known to be modular and part of a multi-piece series enter the survey group ("Sadece modüler ve fazla parçası olduğunu bildiğin ürünleri bu gruba al"). Complete sectionals, single-piece sofas and series with only one live piece are left out, without further analysis. |
 
 ## 0. Summary
@@ -35,7 +38,8 @@ All §11 recommendations accepted ("1. evet … 6. evet. 7. … Evet."):
   from it. Reopening the group reopens the configurator.
 - Price = sum of the member products plus variant deltas, through the existing `summarizeCost`.
 - Fabric and colour are a **system finish**. A finish maps each module to a product (a family member, CV2-05v) or a
-  variant. Changing the finish swaps every module at once and never moves the layout.
+  variant. Changing the group finish swaps every module at once; a single module may override it (D9). A finish
+  change never moves the layout.
 - **Wardrobes are CV3-09** (made-to-measure storage on the CV3 engine). Fixed-module wardrobe systems sold by vendors
   are reserved for later (owner Q3).
 - **v1 is gated on MOD-0:** a read-only survey must find at least 2 ABO series that join cleanly. Otherwise MOD stops
@@ -127,6 +131,7 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
     }>,
   }>,
   finishes: Array<{ key: OptionId, labelTr, labelEn, colourHex? }>,   // ≤ 48; default = first
+  // OptionId everywhere in MOD: ≤ 32 chars, [a-z0-9-]
   presets: Array<{ key, labelTr, shape: 'STRAIGHT' | 'L_LEFT' | 'L_RIGHT', chain: OptionId[] /* module keys */ }>,
   rules: { maxModules: number /* ≤ 8 */, openEnd: 'WARN' | 'BLOCK' },
 }
@@ -177,6 +182,8 @@ corner sofas).
   - List its colour siblings.
   - Run a visual join check: render each candidate series' straight and L preset from the frozen connectors.
   Output: a reviewed JSON and a render sheet for the owner. No writes.
+- **Result (MOD-0, [survey](MOD-0-survey.md)):** Bagley passes, Elvas does not; the owner accepted Bagley alone for v1
+  (D8). The criterion below is kept for adding later series.
 - **Gate:** at least 2 series pass, meaning each has an end unit and a seat on a shared profile (seat height within
   ± 2 cm) and its joins render without visible gaps or overlaps above 1 cm. Otherwise MOD stops after MOD-0.
 - **COMPLETE sectionals stay fixed products.**
@@ -186,7 +193,8 @@ corner sofas).
 ### 3.4 Pricing
 - Members are ordinary priced items, so `summarizeCost` sums them and groups by vendor.
 - The configurator shows the same sum client-side (`price + variant priceDelta`) with "toplam N modül".
-- No system discounts in v1 (owner Q5).
+- No system discounts in v1 (owner Q5). Module prices are used as listed, even where they look inconsistent across
+  pieces (D10).
 
 ## 4. Scene and engine
 
@@ -202,6 +210,7 @@ SceneDocument += {
     position: z.object({ x: finite, z: finite }).strict(), rotationY: finite,
     modules: z.array(z.object({
       itemId: z.string().min(1).max(64), moduleKey: OptionId,
+      finishKey: OptionId.optional(),                 // per-module override (D9); absent = the composition finishKey
       attach: z.object({ toItemId: z.string().min(1).max(64), toConnector: OptionId, connector: OptionId })
                .strict().optional(),                  // absent = the chain head
     }).strict()).min(1).max(8),
@@ -210,7 +219,10 @@ SceneDocument += {
 ```
 - Per-field schema only. CV3-01a's rule applies: no `superRefine` on `SceneDocumentSchema`. Cross-item rules are
   `validateScene` codes (§4.3).
-- `productId`, `variantId` and `assetVersion` stay on the member items. `finishKey` must map to them.
+- `productId`, `variantId` and `assetVersion` stay on the member items. Each member's **effective finish**
+  (`module.finishKey ?? composition.finishKey`) must map to them.
+- A module `finishKey` equal to the composition `finishKey` is normalised away by the engine helpers and by the save
+  path before persisting. When every module overrides to the same key, the helpers promote it to the group finish.
 - **v1 limits:**
   - Members are FLOOR items only.
   - Members are never guests: no `parentItemId`.
@@ -226,7 +238,17 @@ SceneDocument += {
 - `compositionBounds(comp, rev)`: the bounding rectangle in the composition frame, plus each member's box.
 - Pure helpers, used by the configurator and tested:
   - `presetToComposition(rev, presetKey, finishKey)`.
-  - `swapFinish(comp, finishKey, mapping)`: changes products only, never transforms.
+  - `swapFinish(comp, finishKey, mapping) → {comp, skipped: itemId[]}`: sets the group finish and clears the override
+    of every module mapped for `finishKey`. A module without that mapping keeps its current effective finish as an
+    explicit override (listed in `skipped`). Changes products only, never transforms. Refused only when no chain
+    module is mapped for `finishKey`. (MOD-0: Linen maps 8 and Stone 6 of the 13 Bagley types, so partial coverage
+    is the normal case.)
+  - `setModuleFinish(comp, itemId, finishKey | null, mapping)`: sets or clears one member's override; changes only
+    that member's product/variant. Refused when `(moduleKey, finishKey)` has no mapping, and `null` is refused when
+    the group finish has no mapping for that module.
+  - `presetToComposition` and `appendModule` give a module with no mapping for the group finish the first mapped
+    finish (revision order) as an override. A module that no finish maps is not offered in the palette.
+  - `diffForReconfigure` keeps each surviving module's `finishKey`.
   - `appendModule(comp, end, moduleKey)`.
   - `removeModule(comp, itemId)`: re-chains, and moves the anchor to a surviving neighbour without moving it.
   - `diffForReconfigure(old, next)`: keeps the `itemId` of every module that survives, matched by chain position
@@ -247,7 +269,8 @@ SceneDocument += {
 - The mapping is filtered to products the reader may see (§7).
 
 **Structural identity** (for "new or changed"): the composition's `{id, systemId, systemRev, finishKey,
-anchorItemId, modules}`, plus each member's `{id, productId, variantId, compositionId}`. **Transforms are not
+anchorItemId, modules}`, with each module's **effective** finish compared (not the raw field, so a redundant
+override is not a change and `validateScene` raises no issue for it), plus each member's `{id, productId, variantId, compositionId}`. **Transforms are not
 identity.** A move changes only position, which re-runs the layout and room rules, never the catalogue or flag
 rules. This follows CV3 (`customFieldsOf`: "moving it does not change it").
 
@@ -258,8 +281,8 @@ rules. This follows CV3 (`customFieldsOf`: "moving it does not change it").
 | `COMPOSITION_MEMBER_INVALID` (member has `runId`/`config`/`slot`, a non-FLOOR anchor or a `parentItemId`) | BLOCK | BLOCK |
 | `COMPOSITION_SYSTEM_UNKNOWN` / `COMPOSITION_SYSTEM_UNAVAILABLE` (DRAFT, HIDDEN) | BLOCK | WARNING |
 | `COMPOSITION_REVISION_STALE` (must use the current revision) | BLOCK | WARNING `COMPOSITION_REVISION_RETIRED` |
-| `COMPOSITION_INVALID {reasons}` (unknown module or connector key, same-side or profile mismatch, connector reused, chain broken or branched, more than `maxModules`) | BLOCK | BLOCK |
-| `COMPOSITION_FINISH_MISMATCH` (member product or variant is not the mapping of `(moduleKey, finishKey)`) | BLOCK | WARNING |
+| `COMPOSITION_INVALID {reasons}` (unknown module or connector key, unknown finish key (group or module) in the pinned revision, same-side or profile mismatch, connector reused, chain broken or branched, more than `maxModules`) | BLOCK | BLOCK |
+| `COMPOSITION_FINISH_MISMATCH` (member product or variant is not the mapping of `(moduleKey, effective finish)`: mapping drifted or removed) | BLOCK | WARNING |
 | `COMPOSITION_MEMBER_MISSING` (member product deleted or not visible) | BLOCK | WARNING (the configurator offers a fix) |
 | `COMPOSITION_LAYOUT_MISMATCH` (x/z differ from `layoutComposition` by > 1 mm, or rotation by > 0.001 rad modulo 2π) | BLOCK | WARNING |
 | `COMPOSITION_SELF_OVERLAP` (members overlap > 1 cm beyond touching faces) | BLOCK | WARNING |
@@ -295,8 +318,8 @@ ever needs a wall host (not in v1).
 - **Payload** (estimate; MOD-1a adds the measured test as a gate):
   - Starting point: the CV3 worst case of 149,759 B.
   - 28 extra items at ~400 B (CV3's slotted-item size) ≈ 11.2 kB.
-  - 4 records × 8 modules at ~200 B ≈ 6.4 kB.
-  - Total ≈ 167.4 kB, below the 172.8 kB target with ~5 kB headroom. If the measurement exceeds it, the caps go down
+  - 4 records × 8 modules at ~200 B ≈ 6.4 kB, plus ≤ 32 module finish overrides at ≤ ~45 B (OptionId ≤ 32 chars) ≈ 1.4 kB.
+  - Total ≈ 168.8 kB, below the 172.8 kB target with ~4 kB headroom. If the measurement exceeds it, the caps go down
     before anything else changes.
 - **Share and copy:**
   - `filterSceneItems`: when any member is filtered out, the composition record is dropped and `compositionId` is
@@ -308,7 +331,7 @@ ever needs a wall host (not in v1).
 |---|---|
 | Selection | Tapping a member selects the group (`selectedCompositionId`, with `selectedId` kept for the tapped member). |
 | `moveItem`, viewport drag (`PlacedItemMesh.tsx`), `rotateItem`, `setRotation` | Routed to the group transform. The composite ghost is drawn from `compositionBounds`, with live collision. |
-| `setVariant`, `swapFamilyMember`, `remountForSwap` | Routed to `swapFinish` for the whole group, when the target is a finish of the system. Otherwise refused with "Grubu yapılandır". |
+| `setVariant`, `swapFamilyMember`, `remountForSwap` | The member's variant/family picker is filtered to that module's mapped targets. A pick is routed to `setModuleFinish` for the tapped member (D9). If several finishes map to the target, the group finish wins (override cleared), otherwise the first in revision order. Anything else is refused with "Grubu yapılandır". The whole-group change lives in the configurator. |
 | `startReplace` / `replaceItem`, `setItemAnchor`, `setItemHeight`, `MountSwitch` | Refused with "Grubu yapılandır". |
 | `requestRemoveItem` / `confirmRemoveItem` / `removeItem` | One confirmation offers "Modülü çıkar" (`removeModule`, re-chain) or "Kanepeyi sil" (whole group). Surface guests of the removed members are removed under the same confirmation, as `requestRemoveItem` does today. |
 | `settleOnFloor`, `setRoom` reprojection, load repair | Members skipped. The group is re-clamped once on its bounding rectangle. |
@@ -331,8 +354,12 @@ Each path gets a store test.
 - Full-screen sheet at phone width first, with 44 px targets and TR + EN strings via i18n:
   - a 3D preview on top (R3F, orbit, contact shadow);
   - **Hazır düzen** chips (Düz / L sol / L sağ, from the presets);
-  - **Kumaş/renk** swatches from the finishes;
+  - **Kumaş/renk** swatches: with no tile selected they set the group finish ("Tümü", `swapFinish`; every finish
+    is shown, and a partially mapped one carries "N modülde yok": those modules keep their colour). With a tile selected they set that module's finish (finishes mapped for that
+    module), with a "Grupla aynı" reset;
   - a **module strip** of 2D top-view tiles in chain order.
+- Tiles show a colour dot when a module overrides the group finish. An added module takes the group finish, or the
+  first mapped finish as an override (§4.2).
 - **Add:** "+" at either end offers only modules whose connectors fit there. **Remove:** the × on a tile. Reorder in
   the middle, mirror and free modules are deferred (§8).
 - Live **dimensions** in 3D and as text: overall width × depth, and each leg for an L.
@@ -350,7 +377,8 @@ Each path gets a store test.
 - **Odaya yerleştir:**
   - **Inside the editor:** the composition goes to placement with a composite ghost from `compositionBounds`.
   - **Outside the editor** (product page, native): the draft is carried **in the URL** as `?compose=<base64url JSON>`
-    (≤ 1.5 kB: `systemId`, `systemRev`, `finishKey`, module keys in chain order).
+    (`{s, r, f, m: [[moduleKey, finishKey?]]}` in chain order; ≤ 1.5 kB, checked by a unit test at 8 modules with
+    32-char keys).
     - The editor schema-validates it and rebuilds the composition with the engine.
     - The server never trusts it; the normal save rules apply.
     - Choosing the design reuses the existing `?place=` flow, so the same route works in separate WebViews.
@@ -362,6 +390,9 @@ Each path gets a store test.
     removed modules' guests go through a confirmation.
   - The anchor member keeps its transform, so adding at either end never shifts the existing modules.
   - The whole apply is one commit and one undo step.
+  - Modules whose mapping was removed or drifted (`COMPOSITION_FINISH_MISMATCH`) are marked and offer **Eşle**
+    (`setModuleFinish` to the first mapped finish), as for `COMPOSITION_MEMBER_MISSING`; other finish changes are
+    blocked until they are resolved.
 - **Dağıt** (ungroup, owner Q6) turns the members into loose items: it drops `compositionId` and the record.
 
 ## 6. Wardrobes (CV3-09)
@@ -409,10 +440,10 @@ Each path gets a store test.
 | MOD-1a | Contracts: scene fields, `compositions.ts`, validation codes, `ModularCatalog`, capability→flag map, per-feature changed/copy rules, `placementCount`, filter, **measured payload test**, shared helper extraction. | MOD-0 go; **CV3-01a + 01b merged to `main`** |
 | MOD-1b | Tables, triggers, rollback, admin API, public reads, OpenAPI/client. | 1a |
 | MOD-2 | Admin JSON authoring + Doğrula preview. | 1b |
-| MOD-3 | Configurator (web + WebView): presets, add/remove at ends, finish, dimensions, price; placement (CV2-12 or own ghost); group editor rules (§4.6); reopen, ungroup; Playwright mobile + desktop; phone test incl. native → editor handoff. | 1a, 1b |
+| MOD-3 | Configurator (web + WebView): presets, add/remove at ends, group and per-module finish (D9), dimensions, price; placement (CV2-12 or own ghost); group editor rules (§4.6); reopen, ungroup; Playwright mobile + desktop; phone test incl. native → editor handoff. | 1a, 1b |
 | MOD-4 | Entry points: product page, editor panel badge, native button. | 3 |
-| MOD-5 | Seed the passing ABO series: admin authoring on live after a backup and the owner's go. **First useful release: MOD-0…5**, flag on after the owner's go. | 2–4 |
-| Later | Reorder in the middle, mirror, ottomans as free modules, U shapes, series card collapse, 3D connector handles, vendor self-service (MOD-6), fixed-module wardrobe systems. | usage + owner |
+| MOD-5 | Seed **Bagley** (D8; Dove/Linen/Stone mappings that pass the 1 cm check, i.e. without the Stone armless chair, Linen armless loveseat and Linen armless sofa): admin authoring on live after a backup and the owner's go. **First useful release: MOD-0…5**, flag on after the owner's go. | 2–4 |
+| Later | Elvas and other series once authored and checked (D8); reorder in the middle, mirror, ottomans as free modules, U shapes, series card collapse, 3D connector handles, vendor self-service (MOD-6), fixed-module wardrobe systems. | usage + owner |
 | — | Wardrobes: CV3-09 (custom-furniture window). | CV3 |
 
 Each phase follows the same flow: spec → independent architect review → implementation → code, web, API and security
@@ -425,7 +456,10 @@ is therefore not blocked by the family wave.
 - **Engine:**
   - `layoutComposition` for straight, L_LEFT and L_RIGHT, a chaise end, and mixed depths with aligned backs.
   - RIGHT↔RIGHT and LEFT↔LEFT joins are rejected.
-  - `swapFinish` never changes transforms.
+  - `swapFinish` and `setModuleFinish` never change transforms; `swapFinish` clears overrides and refuses an
+    finish only when no module maps it, else keeps unmapped modules as overrides (`skipped`); an override equal to the
+    group finish is normalised away and is not a change; all-same overrides are promoted; unknown finish key →
+    `COMPOSITION_INVALID`; `?compose=` 1.5 kB at 8 × 32-char keys.
   - append/remove, anchor move, `diffForReconfigure` id retention.
   - Every `COMPOSITION_*` code in both severities, with editor/server parity.
   - Property test: a generator of random valid chains over the fixture revisions (≤ 8 modules, random ends) produces
@@ -436,6 +470,7 @@ is therefore not blocked by the family wave.
   - Flag matrix: each of the two flags on and off, for save, check and copy invite.
   - A transform-only move after a new revision, a HIDDEN system or a removed mapping stays saveable.
   - Quota rule, including the invalid composition counting per member.
+  - A mixed-finish composition saves; a wrong per-module product gives `COMPOSITION_FINISH_MISMATCH`.
   - Measured payload worst case (CV3 fixture + 4 × 8).
   - Triggers:
     - revision immutability;
@@ -476,6 +511,16 @@ is therefore not blocked by the family wave.
 5. **Fiyat:** Fiyat yalnızca modül fiyatlarının toplamı mı olsun (set indirimi yok)? Öneri: evet.
 6. **Gruptan ayırma:** Kullanıcı yerleştirilen kanepeyi "Dağıt" ile serbest modüllere ayırabilsin mi? Öneri: evet, ama varsayılan grup.
 7. **MOD-0 verisi:** Canlıdaki 125 ürünün salt-okunur listesi ve GLB'leri katalog penceresinden mi alınsın?
+
+MOD-0 questions ([survey](MOD-0-survey.md)), answered 2026-11-02: 1 → D8, 2 → D9, 3 → D10.
+
+## 12a. Review disposition (rev 2.3 delta)
+Independent architect review of the D8–D10 delta: APPROVE WITH CHANGES, 6 major/minor findings + 4 nits, all applied:
+partial-coverage `swapFinish` with `skipped` and "N modülde yok" (§4.2, §5.2); unmapped-group-finish rules for
+preset/append/reconfigure/null (§4.2); identity on effective finish and save-path normalisation (§4.1, §4.3); unknown
+finish key → `COMPOSITION_INVALID` (§4.3); filtered picker and tie rule (§4.6); "Eşle" for removed mappings (§5.3);
+OptionId ≤ 32 and compact `?compose=` (§3.2, §5.3); payload with key bound (§4.5); promotion of all-same overrides
+(§4.1); named exclusions in MOD-5 (§8).
 
 ## 12. Review disposition (rev 1 → rev 2)
 | Finding | Change |
