@@ -139,7 +139,8 @@ export function planSlots(input: PlanInput): SlotPlan {
   }
 
   // AI-07 E6c (review M2c): the same window set the code-placed curtains use; an interior-wall window cannot take one.
-  const hasWindow = curtainWindows(room).length > 0;
+  const windowCount = curtainWindows(room).length;
+  const hasWindow = windowCount > 0;
   const kept: Draft[] = [];
   const reject = (d: Draft, reason: UnplacedCode) => dropped.push({ category: d.category, layer: d.layer, reason });
   const namedOpeningsOnly = (input.openings ?? 'NAMED_ONLY') === 'NAMED_ONLY';
@@ -149,6 +150,12 @@ export function planSlots(input: PlanInput): SlotPlan {
     // Silent: before the cap, the quota, id minting and the expansion, so it takes no slot seat, id, query or budget share.
     if (namedOpeningsOnly && isOpeningCategory(d.category) && !d.named) { omittedOpenings += 1; continue; }
     if (d.category === 'perde' && !hasWindow) { reject(d, 'NO_WINDOW'); continue; }
+    // AI-14 F10a (D3, review item 4): one curtain per window. Clamped here, before selection, so no query or budget share goes to a
+    // curtain the code placement would drop; each extra is reported honestly (one entry per instance, never `WINDOW_FULL`).
+    if (d.category === 'perde' && d.count > windowCount) {
+      for (let k = windowCount; k < d.count; k++) reject(d, 'ONE_CURTAIN_PER_WINDOW');
+      d.count = windowCount;
+    }
     if (d.accentWallIndex !== undefined) {
       const wall = accentWall(room);
       if (wall === undefined) { reject(d, 'NO_WALL'); continue; }

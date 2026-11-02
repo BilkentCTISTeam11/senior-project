@@ -42,3 +42,19 @@ Zone snapshot, 38 eval rooms (3 hard + 35 hard-suite), the 8 half/quadrant zones
 
 Total: rooms losing a zone 8 -> 6; zones lost 34/304 -> 15/304; `z-centre` present in 38/38. Owner room: before lost z-left,
 z-top, z-nw; after loses only z-nw (largest inscribed rectangle 48 % of the quadrant, below 60 %).
+
+## (4) F10a curtain clamp in `planSlots`
+
+- `planSlots` clamps the merged `perde` count to `curtainWindows(room).length` (D3: one curtain per window) before selection, so no
+  query or budget share goes to a curtain that would be dropped. Each extra instance is reported as a dropped slot with the new
+  unplaced code `ONE_CURTAIN_PER_WINDOW` (API `UNPLACED_CODES`; never `WINDOW_FULL`). **Web follow-up:** locale keys
+  `editor.ai.unplaced.ONE_CURTAIN_PER_WINDOW` (tr suggestion "Her pencereye bir perde: fazlası eklenmedi") are not added here
+  (apps/web is owned by the web agent).
+- `WINDOW_FULL` stays for real capacity limits (window already curtained, span shared, curtain wider than its wall).
+  The code-placed pair rule (`2w <= span`) is unchanged but a brief can no longer request a pair.
+- Tests: `slots.spec` (clamp + one dropped row per extra; owner room 3 asked -> 2 planned, 1 dropped); `pipeline.spec` curtain
+  cases rewritten to D3 (1.43 m x2 on one window -> 1 centred + 1 `ONE_CURTAIN_PER_WINDOW`; 2.8 m window -> one centred curtain;
+  long rail -> centred on the window; two windows / 3 asked -> 2 hung + 1 `ONE_CURTAIN_PER_WINDOW`, no `WINDOW_FULL`).
+- Suites: api 106 files / 1515 tests green; `tsc` api clean; scene-engine unchanged. Replay not affected (captures exclude the
+  curtains dropped before the solve; review item 7); the eval `BriefIndex` re-plan of old captures may now see a smaller curtain
+  count (only `--density`/`--importance` replays use it).

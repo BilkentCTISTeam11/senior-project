@@ -21,6 +21,8 @@ export const UNPLACED_CODES = [
   'ROOM_FULL',
   // AI-07 E9g: a headboard the user did not pin, in a proposal with a bed (the catalogue beds carry their own); never sent to A5.
   'BED_HAS_HEADBOARD',
+  // AI-14 F10a (owner decision D3): one curtain per window; curtains the brief asked beyond the room's window count are not planned.
+  'ONE_CURTAIN_PER_WINDOW',
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 

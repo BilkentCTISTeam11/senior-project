@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { roomOpenings } from '@keyif/scene-engine';
-import { World } from './__fixtures__/world';
 import { curtainWindows } from './code-placed';
+import { World } from './__fixtures__/world';
 import { MAX_BRIEF_SLOTS, normaliseShare, planSlots } from './slots';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
 import { unitBudgets } from './budget';
@@ -49,9 +49,26 @@ describe('planSlots', () => {
     const q = planSlots({ brief: brief([slot('perde'), slot('kanepe')]), room: interior, pinnedCategories: new Set(), maxNewItems: 10 });
     expect(q.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'NO_WINDOW']]);
   });
-  it('AI-07 E6c: no longer clamps the curtain count (capacity is decided per window after selection)', () => {
-    const p = plan(brief([slot('perde', { count: 5 })]));
-    expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: 5 });
+  it('AI-14 F10a (D3): clamps the curtain count to the window count before selection; each extra is ONE_CURTAIN_PER_WINDOW', () => {
+    const windows = curtainWindows(room).length;
+    expect(windows).toBeGreaterThan(0);
+    const p = plan(brief([slot('perde', { count: windows + 2 }), slot('kanepe')]));
+    expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: windows });
+    expect(p.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'ONE_CURTAIN_PER_WINDOW'], ['perde', 'ONE_CURTAIN_PER_WINDOW']]);
+    expect(new Set(p.dropped.map((d) => d.slotId)).size).toBe(2);
+    const exact = plan(brief([slot('perde', { count: windows })]));
+    expect(exact.slots[0]).toMatchObject({ count: windows });
+    expect(exact.dropped).toEqual([]);
+  });
+  it('AI-14 F10a: the owner room (2 windows) plans 2 curtains for a brief asking 3', () => {
+    const owner = { ...room, openings: [
+      { id: 'w1', type: 'WINDOW', wallIndex: 1, offset: 0.94, width: 1.45, height: 1.4, sillHeight: 0.9 },
+      { id: 'w2', type: 'WINDOW', wallIndex: 3, offset: 0.9, width: 1.2, height: 1.4, sillHeight: 0.9 },
+      { id: 'd1', type: 'DOOR', wallIndex: 1, offset: 3.15, width: 1.2, height: 2.1, sillHeight: 0 },
+    ] } as unknown as typeof room;
+    const p = planSlots({ brief: brief([slot('perde', { count: 3 })]), room: owner, pinnedCategories: new Set(), maxNewItems: 20 });
+    expect(p.slots[0]).toMatchObject({ category: 'perde', count: 2 });
+    expect(p.dropped.map((d) => d.reason)).toEqual(['ONE_CURTAIN_PER_WINDOW']);
   });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
     const p = plan(brief([slot('kanepe'), slot('kapi', { named: true }), slot('pencere', { named: true }), slot('hali')]));

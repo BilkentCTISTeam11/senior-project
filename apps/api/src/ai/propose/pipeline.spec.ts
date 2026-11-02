@@ -1169,7 +1169,10 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(out.warnings.some((w) => w.code === 'WALL_ITEM_DETACHED')).toBe(false);
   });
 
-  it('two 1.43 m curtains on one 1.4 m window: one hangs centred, the other is WINDOW_FULL and is priced nowhere', async () => {
+  const extraCurtains = (out: { unplaced: { category: string; reason: string }[] }) =>
+    out.unplaced.filter((u) => u.category === 'perde').map((u) => u.reason);
+
+  it('AI-14 F10a: two 1.43 m curtains on one 1.4 m window: one is planned and hangs centred, the extra is ONE_CURTAIN_PER_WINDOW and priced nowhere', async () => {
     const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
     curtainWidth(r, 1.43);
     windowAt(r, 1.5, 1.4);
@@ -1179,41 +1182,40 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     // Wall 2 runs from x 5.4 to x 0; the window centre is 1.5 + 0.7 along it.
     expect(hung[0]!.position.x).toBeCloseTo(5.4 - 2.2, 6);
     expect(hung[0]!.wallIndex).toBe(2);
-    const slot = out.slots.find((x) => x.category === 'perde')!;
-    const full = out.unplaced.filter((u) => u.reason === 'WINDOW_FULL');
-    expect(full).toEqual([{ slotId: slot.slotId, itemId: expect.stringMatching(/-2$/), category: 'perde', reason: 'WINDOW_FULL', issueCodes: [] }]);
+    expect(extraCurtains(out)).toEqual(['ONE_CURTAIN_PER_WINDOW']);
+    expect(out.unplaced.find((u) => u.reason === 'ONE_CURTAIN_PER_WINDOW')).toMatchObject({ itemId: null, issueCodes: [] });
     expect(out.band.proposalTotal).toBeCloseTo(out.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * x.itemIds.length, 0), 2);
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
     expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
   });
 
-  it('two 1.4 m curtains on a 2.8 m window hang as a start/end pair on one rail', async () => {
+  it('AI-14 D3: two 1.4 m curtains on a 2.8 m window: one curtain per window, centred on it (no start/end pair from the brief)', async () => {
     const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
     curtainWidth(r, 1.4);
     windowAt(r, 1.3, 2.8);
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
     const hung = itemsOf(out, 'perde');
-    expect(hung).toHaveLength(2);
-    // Rail 1.15 .. 4.25 along wall 2 (x = 5.4 - along): start at 1.15 + 0.7, end at 4.25 - 0.7.
-    expect(hung.map((i) => Math.round(i.position.x * 1000) / 1000).sort()).toEqual([1.85, 3.55]);
+    expect(hung).toHaveLength(1);
+    // Window centre 1.3 + 1.4 = 2.7 along wall 2 (x = 5.4 - along).
+    expect(hung[0]!.position.x).toBeCloseTo(2.7, 6);
     expect(out.scene.curtainRails).toHaveLength(1);
-    expect(out.unplaced.some((u) => u.reason === 'WINDOW_FULL')).toBe(false);
+    expect(extraCurtains(out)).toEqual(['ONE_CURTAIN_PER_WINDOW']);
   });
 
   const longRail = (): SceneDocument => ({ ...emptyScene(uuid(1)), curtainRails: [{ id: 'user-rail', wallIndex: 2, offset: 0.2, length: 5, height: 2.6 }] });
 
-  it('F2: a pair under a longer rail hangs at the ends of the window span, not of the rail', async () => {
-    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+  it('F2: under a longer rail the curtain centres on the window span, not on the rail', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1)] }), selection: cheapest, relations: relationsResponder });
     curtainWidth(r, 0.8);
     windowAt(r, 0.5, 1.4);
     const scene = longRail();
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
-    // Span 0.35 .. 2.05 along wall 2 (x = 5.4 - along): start 0.35 + 0.4, end 2.05 - 0.4.
-    expect(itemsOf(out, 'perde').map((i) => Math.round(i.position.x * 1000) / 1000).sort()).toEqual([3.75, 4.65]);
+    // Window centre 0.5 + 0.7 = 1.2 along wall 2 (x = 5.4 - along); the rail runs 0.2 .. 5.2.
+    expect(itemsOf(out, 'perde').map((i) => Math.round(i.position.x * 1000) / 1000)).toEqual([4.2]);
     expect(out.scene.curtainRails).toEqual(scene.curtainRails);
   });
 
-  it('F2: one rail over two windows gives each window its own span; the curtain beyond capacity is WINDOW_FULL', async () => {
+  it('F2 + AI-14 F10a: one rail over two windows gives each window its own curtain; the third asked is ONE_CURTAIN_PER_WINDOW, not WINDOW_FULL', async () => {
     const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(3)] }), selection: cheapest, relations: relationsResponder });
     curtainWidth(r, 1.43);
     windowAt(r, 0.5, 1.4);
@@ -1221,8 +1223,7 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     const scene = longRail();
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
     expect(itemsOf(out, 'perde').map((i) => Math.round(i.position.x * 1000) / 1000).sort()).toEqual([1.5, 4.2]);
-    expect(out.unplaced.filter((u) => u.reason === 'WINDOW_FULL')).toHaveLength(1);
-    expect(out.unplaced.some((u) => u.category === 'perde' && u.reason !== 'WINDOW_FULL')).toBe(false);
+    expect(extraCurtains(out)).toEqual(['ONE_CURTAIN_PER_WINDOW']);
   });
 
   it('F4: a user curtain anywhere over the window span (end of a long rail) makes the window full; no new curtain is solved', async () => {
