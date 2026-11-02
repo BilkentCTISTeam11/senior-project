@@ -103,3 +103,26 @@ export function fixtureProps(
     glowBrightness: emission.brightness,
   };
 }
+
+/**
+ * The slots whose point/spot light casts a shadow. `standard`: the engine's choice (the first `interiorShadows` slots). `high`: an
+ * area light never casts, so its shadow goes to the next real (point/spot) light instead of being wasted. Only slots with a real
+ * light get one: such a light renders its map every frame on desktop, so a newly assigned caster never draws from an unrendered map.
+ */
+export function shadowSlotsOf(
+  resolved: ResolvedFixtureLight[],
+  areaLights: boolean,
+  interiorShadows: number,
+): ReadonlySet<number> {
+  if (!areaLights) return new Set(Array.from({ length: interiorShadows }, (_, slot) => slot));
+  return new Set(
+    resolved
+      .filter((light) => !drawnAsArea(light, true))
+      .slice(0, interiorShadows)
+      .map((light) => light.slot),
+  );
+}
+
+/** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
+export const drawnAsArea = (light: ResolvedFixtureLight | undefined, areaLights: boolean) =>
+  areaLights && light?.area !== undefined;

@@ -551,7 +551,7 @@ describe('CV2-16a PANEL and LINEAR lights, spot merge', () => {
     expect(panel!.angle).toBeCloseTo((PANEL_ANGLE_DEG * Math.PI) / 180);
     expect(panel!.position[1]).toBeCloseTo(2.66);
     expect(panel!.intensity).toBeCloseTo(8);
-    expect(panel!.area).toEqual({ width: 0.6, depth: 0.6, rotationY: 0.3 });
+    expect(panel!.area).toEqual({ width: 0.6, height: 0.6, rotationY: 0.3, facing: 'down' });
     expect(panel!.members).toBeUndefined();
   });
 
@@ -568,7 +568,7 @@ describe('CV2-16a PANEL and LINEAR lights, spot merge', () => {
   it(`LINEAR: one light at the centre below ${LINEAR_SPLIT_LENGTH} m, else two at ±¼ length along the body, each half as bright`, () => {
     const [short, ...noMore] = resolveWith([at('a', 'batten-short', 2, 2)]);
     expect(noMore).toEqual([]);
-    expect(short).toMatchObject({ itemId: 'a', slot: 0, target: [2, 0, 2], area: { width: 1.1, depth: 0.08, rotationY: 0 } });
+    expect(short).toMatchObject({ itemId: 'a', slot: 0, target: [2, 0, 2], area: { width: 1.1, height: 0.08, rotationY: 0, facing: 'down' } });
     expect(short!.intensity).toBeCloseTo(6);
     const halves = resolveWith([at('b', 'batten-long', 2, 2)]);
     expect(halves.map((l) => [l.itemId, l.slot])).toEqual([
@@ -578,7 +578,7 @@ describe('CV2-16a PANEL and LINEAR lights, spot merge', () => {
     expect(halves.map((l) => l.position[0])).toEqual([2 - 0.375, 2 + 0.375]);
     expect(halves.every((l) => l.position[2] === 2)).toBe(true);
     expect(halves.every((l) => Math.abs(l.intensity - 3) < 1e-9)).toBe(true);
-    expect(halves[0]!.area).toEqual({ width: 0.75, depth: 0.08, rotationY: 0 });
+    expect(halves[0]!.area).toEqual({ width: 0.75, height: 0.08, rotationY: 0, facing: 'down' });
     // Turned 90° about Y, the long axis (local X) runs along world -Z.
     const turned = resolveWith([at('t', 'batten-long', 2, 2, Math.PI / 2)]);
     expect(turned[0]!.position[0]).toBeCloseTo(2);
@@ -587,7 +587,7 @@ describe('CV2-16a PANEL and LINEAR lights, spot merge', () => {
     // A body that is long in depth splits along local Z.
     const deep = resolveWith([at('d', 'batten-deep', 2, 2)]);
     expect(deep.map((l) => l.position[2])).toEqual([2 - 0.375, 2 + 0.375]);
-    expect(deep[0]!.area).toEqual({ width: 0.08, depth: 0.75, rotationY: 0 });
+    expect(deep[0]!.area).toEqual({ width: 0.08, height: 0.75, rotationY: 0, facing: 'down' });
   });
 
   it('LINEAR halves are keyed by slot; if the cut keeps one half the item is still lit', () => {
@@ -669,6 +669,58 @@ describe('CV2-16a PANEL and LINEAR lights, spot merge', () => {
     expect(lights).toHaveLength(4);
     for (const light of lights) expect(JSON.stringify(light)).toBe(legacyShape(light));
     expect(lights.find((l) => l.itemId === 's1')!.position).toEqual([2, 2.66, 2]);
+  });
+
+  it('minimal merge: only until the lights fit, nearest pairs first (7 at 0.5 m, 7 at 0.9 m, 8 at 0.6 m → exactly 6 real lights)', () => {
+    for (const [count, gap] of [
+      [7, 0.5],
+      [7, 0.9],
+      [8, 0.6],
+    ] as const) {
+      const row = Array.from({ length: count }, (_, i) => at(`r${i}`, 'spot', 0.5 + i * gap, 2));
+      const lights = resolveWith(row);
+      expect(lights, `${count} at ${gap} m`).toHaveLength(6);
+      expect(litIdsOf(lights).size).toBe(count);
+      const merged = lights.filter((l) => l.members);
+      expect(merged.reduce((n, l) => n + l.members!.length, 0) - merged.length).toBe(count - 6);
+      // Every member stays within the merge radius of its light.
+      for (const light of merged)
+        for (const id of light.members!) {
+          const member = row.find((r) => r.id === id)!;
+          expect(Math.hypot(member.position.x - light.position[0], member.position.z - light.position[2])).toBeLessThanOrEqual(1.5);
+        }
+    }
+    // Lights that fit are never clustered, however close.
+    const six = Array.from({ length: 6 }, (_, i) => at(`f${i}`, 'spot', 1 + i * 0.2, 2));
+    expect(resolveWith(six).every((l) => l.members === undefined)).toBe(true);
+    // Two spots more than 1.5 m apart never merge: the cut applies.
+    const far = Array.from({ length: 7 }, (_, i) => at(`d${i}`, 'spot', 0.5 + i * 1.6, 2));
+    const cut = resolveWith(far);
+    expect(cut).toHaveLength(6);
+    expect(cut.every((l) => l.members === undefined)).toBe(true);
+  });
+
+  it('a WALL LINEAR splits along the wall and faces the room along the wall\'s inward normal', () => {
+    // Wall 0 of the room runs from (0,0) to (6,0): its inward normal is +Z. The stored rotation is ignored for a wall item.
+    const wallDims = new Map([...dims, ['wall-batten', { ...ceilingDims('wall-batten', 'LINEAR', 1.5, 0.08, 0.06), anchorType: 'WALL' as const }]]);
+    const wallItem = { ...fixture('w', 'wall-batten', 3, 2.2, 0.04, 0), rotationY: 1.0 };
+    const lights = resolveFixtureLights({
+      room,
+      scene: scene([wallItem], { preset: 'DAYLIGHT', fixtureItemId: null }),
+      fixtures: wallDims,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    expect(lights).toHaveLength(2);
+    expect(lights.map((l) => l.position[0])).toEqual([3 - 0.375, 3 + 0.375]);
+    for (const light of lights) {
+      expect(light.position[2]).toBeCloseTo(0.04);
+      expect(light.target![0]).toBeCloseTo(light.position[0]);
+      expect(light.target![1]).toBeCloseTo(light.position[1]);
+      expect(light.target![2]).toBeGreaterThan(light.position[2] + 1);
+      expect(light.area).toMatchObject({ width: 0.75, height: 0.06, facing: 'room' });
+      expect(light.area!.rotationY).toBeCloseTo(0);
+    }
   });
 
   it('the capture fixture types are a subset of FixtureType (the capture schema is unchanged)', () => {

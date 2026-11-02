@@ -2743,7 +2743,7 @@
     "fixture": "Armatür",
     "priorityShadowSource": "Öncelikli gölge kaynağı",
     "lightQuality": "Gerçekçi panel ışığı",
-    "lightQualityHint": "Panel ve lineer armatürler yüzeyden ışık verir. Daha fazla işlemci gücü kullanır; yalnızca bilgisayarda.",
+    "lightQualityHint": "Panel ve lineer armatürler yüzeyden ışık verir. Daha fazla ekran kartı gücü kullanır; yalnızca bilgisayarda.",
     "lamps": "Lambalar",
     "noFixture": "Odada henüz bir aydınlatma ürünü yok. Katalogdan bir avize ya da lambader ekle.",
     "noFixtureLight": "Otomatik",
@@ -2754,7 +2754,7 @@
     "glowOnly": "sadece parlıyor",
     "allLamps": "Tüm lambalar",
     "allLampsOnOff": "Tüm lambaları aç/kapat",
-    "lampPriorityHint": "{{total}} açık lambadan yalnızca {{slots}} tanesi gerçekten ışık verir. Sıra: önce “Öncelikli gölge kaynağı” olarak seçtiğiniz lamba, sonra avize, sarkıt ve tavan lambası, spot ve panel armatür, lambader ve lineer armatür, masa lambası, aplik ve LED şerit; aynı türde odanın merkezine en yakın olan önce gelir. Yan yana spotlar tek ışıkta birleşir. Diğerleri yalnızca parlar.",
+    "lampPriorityHint": "Açık {{total}} lambadan en fazla {{slots}} ışık gerçek ışık verir; yakın spotlar tek ışıkta birleştirilir. Sıra: önce “Öncelikli gölge kaynağı” olarak seçtiğiniz lamba, sonra avize, sarkıt ve tavan lambası, spot ve panel armatür, lambader ve lineer armatür, masa lambası, aplik ve LED şerit; aynı türde odanın merkezine en yakın olan önce gelir. Işık almayanlar yalnızca parlar.",
     "lightState": {
       "lit": "ışık veriyor",
       "off": "kapalı"

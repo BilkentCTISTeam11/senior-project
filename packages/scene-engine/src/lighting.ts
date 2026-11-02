@@ -1,4 +1,5 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
 
 export type FixtureType =
@@ -367,10 +368,12 @@ export interface ResolvedFixtureLight {
   /** CV2-16a: the items a merged spot light stands for (it is lit for all of them); absent on an ordinary light. */
   members?: string[];
   /**
-   * CV2-16a: the emitting face of a PANEL/LINEAR light (a LINEAR half has half the body's length), facing down: the desktop
-   * `high` light quality drives a RectAreaLight of this size instead of the cone.
+   * CV2-16a: the emitting face of a PANEL/LINEAR light (a LINEAR half has half the body's length): the desktop `high` light quality
+   * drives a RectAreaLight of this size instead of the cone. `down` (a ceiling fixture): `width` along the item's local X, `height`
+   * along its local Z. `room` (on a wall, the floor or a surface): the face is the item's width × height, facing along the item's
+   * front (on a wall: the wall's inward normal). `rotationY` is the placed yaw (`placedItemRotationY`).
    */
-  area?: { width: number; depth: number; rotationY: number };
+  area?: { width: number; height: number; rotationY: number; facing: 'down' | 'room' };
 }
 
 interface LightDraft {
@@ -455,39 +458,52 @@ export function resolveFixtureLights(input: {
         },
       ];
     if (type !== 'PANEL' && type !== 'LINEAR') return [base];
-    const { width, depth } = candidate.dims;
-    const rotationY = candidate.item.rotationY;
-    const cone = (position: [number, number, number], area: ResolvedFixtureLight['area']) => ({
+    const { width, depth, height } = candidate.dims;
+    // The placed yaw: a wall item faces the wall's inward normal whatever its stored rotation (as the editor draws it).
+    const rotationY = placedItemRotationY(candidate.item, input.room.floorPolygon);
+    const down = candidate.item.anchor === 'CEILING';
+    // Local +Z of the placed item in world space: the facing of a wall/floor fixture (on a wall, the inward normal).
+    const front: [number, number] = [Math.sin(rotationY), Math.cos(rotationY)];
+    const aim = (position: [number, number, number]): [number, number, number] =>
+      down ? below(position) : [position[0] + front[0] * 2, position[1], position[2] + front[1] * 2];
+    const cone = (position: [number, number, number], area: NonNullable<ResolvedFixtureLight['area']>) => ({
       ...base,
       position,
       angle: radians(PANEL_ANGLE_DEG),
-      target: below(position),
+      target: aim(position),
       penumbra: PANEL_PENUMBRA,
       area,
     });
-    const length = Math.max(width, depth);
+    // The emitting face: width × depth seen from below, or width × height seen from the front.
+    const faceWidth = width;
+    const faceHeight = down ? depth : height;
+    const facing = down ? ('down' as const) : ('room' as const);
+    const length = Math.max(faceWidth, faceHeight);
     if (type === 'PANEL' || length < LINEAR_SPLIT_LENGTH)
-      return [cone(candidate.position, { width, depth, rotationY })];
-    // The long axis in world space: the item's local X (width) or Z (depth) turned by its rotation about Y.
-    const alongWidth = width >= depth;
-    const axis: [number, number] = alongWidth
-      ? [Math.cos(rotationY), -Math.sin(rotationY)]
-      : [Math.sin(rotationY), Math.cos(rotationY)];
+      return [cone(candidate.position, { width: faceWidth, height: faceHeight, rotationY, facing })];
+    // The long axis in world space: the item's local X (width), or its local Z (ceiling depth) / the vertical (wall height).
+    const alongWidth = faceWidth >= faceHeight;
+    const axis: [number, number, number] = alongWidth
+      ? [Math.cos(rotationY), 0, -Math.sin(rotationY)]
+      : down
+        ? [Math.sin(rotationY), 0, Math.cos(rotationY)]
+        : [0, 1, 0];
     const half = (sign: 1 | -1) => {
       const [x, y, z] = candidate.position;
       const shift = (sign * length) / 4;
       return {
-        ...cone([x + axis[0] * shift, y, z + axis[1] * shift], {
-          width: alongWidth ? width / 2 : width,
-          depth: alongWidth ? depth : depth / 2,
+        ...cone([x + axis[0] * shift, y + axis[1] * shift, z + axis[2] * shift], {
+          width: alongWidth ? faceWidth / 2 : faceWidth,
+          height: alongWidth ? faceHeight : faceHeight / 2,
           rotationY,
+          facing,
         }),
         intensity: base.intensity / 2,
       };
     };
     return [half(-1), half(1)];
   });
-  const lights = drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy) : drafts;
+  const lights = drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy, input.budget.interiorSlots) : drafts;
   return lights.slice(0, input.budget.interiorSlots).map((light, slot) => ({
     itemId: light.itemId,
     slot,
@@ -506,54 +522,62 @@ export function resolveFixtureLights(input: {
 }
 
 /**
- * CV2-16a (owner 0b): more lights than slots. In priority order, a SPOT joins the first spot cluster whose centroid is within
- * `SPOT_MERGE_RADIUS_XZ` in XZ and `SPOT_MERGE_DELTA_Y` in Y; a cluster of n spots becomes one light at the centroid, √n times the
- * mean intensity, its widest cone plus `SPOT_MERGE_WIDEN_DEG` (≤ 90°), `members` = the item ids. The legacy fixture item never
- * joins or starts a cluster; other types never merge. A cluster takes the place of its first member.
+ * CV2-16a (owner 0b, minimal merge): only while there are more lights than slots, the NEAREST mergeable pair of spot units (a spot or a
+ * merged spot) merges, then the next nearest, until the lights fit (or nothing can merge; the cut then applies). Two units may merge
+ * when their centroids are within `SPOT_MERGE_RADIUS_XZ` in XZ and `SPOT_MERGE_DELTA_Y` in Y and every member stays within those limits
+ * of the new centroid. A merged unit is one light at the centroid of its members, √n times their mean intensity, its widest cone plus
+ * `SPOT_MERGE_WIDEN_DEG` (≤ 90°), `members` = the item ids, in the place of its earliest member. The legacy fixture item never merges;
+ * other types never merge. Lights that fit are never clustered.
  */
-function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undefined): LightDraft[] {
-  type Cluster = { members: LightDraft[]; centroid: [number, number, number] };
-  const out: (LightDraft | Cluster)[] = [];
-  const clusters: Cluster[] = [];
-  for (const light of drafts) {
-    if (light.fixtureType !== 'SPOT' || light.itemId === legacy) {
-      out.push(light);
-      continue;
+function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undefined, slots: number): LightDraft[] {
+  type Unit = { light: LightDraft; members: LightDraft[] };
+  const units: Unit[] = drafts.map((light) => ({ light, members: [light] }));
+  const mergeable = (u: Unit) => u.light.fixtureType === 'SPOT' && !u.members.some((m) => m.itemId === legacy);
+  const centroidOf = (members: readonly LightDraft[]) =>
+    [0, 1, 2].map((axis) => members.reduce((sum, m) => sum + m.position[axis]!, 0) / members.length) as [
+      number,
+      number,
+      number,
+    ];
+  const within = (a: readonly number[], b: readonly number[]) =>
+    Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!) <= SPOT_MERGE_RADIUS_XZ && Math.abs(a[1]! - b[1]!) <= SPOT_MERGE_DELTA_Y;
+  while (units.length > slots) {
+    let best: { i: number; j: number; distance: number; members: LightDraft[]; centroid: [number, number, number] } | null = null;
+    for (let i = 0; i < units.length; i += 1) {
+      if (!mergeable(units[i]!)) continue;
+      for (let j = i + 1; j < units.length; j += 1) {
+        if (!mergeable(units[j]!)) continue;
+        const a = units[i]!.light.position;
+        const b = units[j]!.light.position;
+        if (!within(a, b)) continue;
+        const distance = Math.hypot(a[0] - b[0], a[2] - b[2]);
+        if (best && distance >= best.distance) continue;
+        const members = [...units[i]!.members, ...units[j]!.members];
+        const centroid = centroidOf(members);
+        if (!members.every((m) => within(m.position, centroid))) continue;
+        best = { i, j, distance, members, centroid };
+      }
     }
-    const near = clusters.find(
-      (c) =>
-        Math.hypot(c.centroid[0] - light.position[0], c.centroid[2] - light.position[2]) <=
-          SPOT_MERGE_RADIUS_XZ && Math.abs(c.centroid[1] - light.position[1]) <= SPOT_MERGE_DELTA_Y,
-    );
-    if (near) {
-      near.members.push(light);
-      const n = near.members.length;
-      near.centroid = [0, 1, 2].map(
-        (axis) => near.members.reduce((sum, m) => sum + m.position[axis]!, 0) / n,
-      ) as [number, number, number];
-      continue;
-    }
-    const cluster: Cluster = { members: [light], centroid: [...light.position] };
-    clusters.push(cluster);
-    out.push(cluster);
-  }
-  return out.map((entry) => {
-    if (!('members' in entry) || !('centroid' in entry)) return entry;
-    const [first, ...rest] = entry.members;
-    if (!rest.length) return first!;
-    const n = entry.members.length;
-    const meanIntensity = entry.members.reduce((sum, m) => sum + m.intensity, 0) / n;
-    const widest = Math.max(...entry.members.map((m) => m.angle ?? 0));
-    return {
-      ...first!,
-      position: entry.centroid,
-      intensity: meanIntensity * Math.sqrt(n),
-      distance: Math.max(...entry.members.map((m) => m.distance)),
-      angle: Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2),
-      target: below(entry.centroid),
-      members: entry.members.map((m) => m.itemId),
+    if (!best) break;
+    const { members, centroid } = best;
+    const first = members[0]!;
+    const meanIntensity = members.reduce((sum, m) => sum + m.intensity, 0) / members.length;
+    const widest = Math.max(...members.map((m) => m.angle ?? 0));
+    units[best.i] = {
+      members,
+      light: {
+        ...first,
+        position: centroid,
+        intensity: meanIntensity * Math.sqrt(members.length),
+        distance: Math.max(...members.map((m) => m.distance)),
+        angle: Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2),
+        target: below(centroid),
+        members: members.map((m) => m.itemId),
+      },
     };
-  });
+    units.splice(best.j, 1);
+  }
+  return units.map((u) => u.light);
 }
 
 /** The items that really cast light now (a merged spot lights all its members); the rest of the `on` fixtures only glow (CV2-14b/d). */

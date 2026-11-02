@@ -16,7 +16,7 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
-import { useResolvedLights } from './fixtureLights';
+import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
@@ -75,9 +75,10 @@ export function Lights({
 /**
  * CV2-16a: the RectAreaLight intensity is luminance (nits) while spot/point intensities are candela. A Lambertian face of
  * luminance L and area A has an on-axis intensity of L·A, so `spot intensity × gain / area` keeps the on-axis brightness of the cone it
- * replaces; the gain was tuned on the screenshot scene (CV2-16a-validation.md).
+ * replaces (gain 1); tuned to 0.5 on the 60 cm Playwright panel at night, where the area light then brightens the view as much as the
+ * cone (luminance off 144.68, cone 151.43, area 151.45; at 1 the area light gave 156.97). Recorded for CV2-16a-validation.md.
  */
-export const AREA_LIGHT_GAIN = 1;
+export const AREA_LIGHT_GAIN = 0.5;
 let areaUniformsReady = false;
 /** `RectAreaLightUniformsLib.init()` once per page, before the first area light is drawn (never on touch or `standard`). */
 function initAreaUniformsOnce() {
@@ -86,17 +87,19 @@ function initAreaUniformsOnce() {
   areaUniformsReady = true;
 }
 
-/** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
-export const drawnAsArea = (light: ReturnType<typeof resolveFixtureLights>[number] | undefined, areaLights: boolean) =>
-  areaLights && light?.area !== undefined;
-
 /**
  * A FIXED set of `INTERIOR_SLOTS` RectAreaLights, mounted once while `high` is on and parked at intensity 0 like the point/spot pair:
  * toggling lamps never adds or removes a light, so no shader program recompiles. Slot k drives rect k when its light has an area.
  * They light only MeshStandardMaterial/MeshPhysicalMaterial (every room and product material; see the material-types test), never cast
  * shadows, and face down.
  */
-function AreaLights({ room, resolved }: { room: RoomDocument; resolved: ReturnType<typeof resolveFixtureLights> }) {
+function AreaLights({
+  room,
+  resolved,
+}: {
+  room: RoomDocument;
+  resolved: ReturnType<typeof resolveFixtureLights>;
+}) {
   useState(initAreaUniformsOnce);
   const parked = roomBounds(room);
   return (
@@ -104,15 +107,20 @@ function AreaLights({ room, resolved }: { room: RoomDocument; resolved: ReturnTy
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => {
         const light = resolved[slot];
         const area = light?.area;
-        const size = area ? area.width * area.depth : 0;
+        const size = area ? area.width * area.height : 0;
         return (
           <rectAreaLight
             key={slot}
             position={area ? light!.position : [parked.cx, parked.height / 2, parked.cz]}
-            // -Z faces down after the -90° turn about X; then the item's yaw ('YXZ': yaw applied last).
-            rotation={[-Math.PI / 2, area?.rotationY ?? 0, 0, 'YXZ']}
+            // `down`: -Z faces down after the -90° turn about X, then the item's yaw ('YXZ': yaw applied last).
+            // `room` (wall/floor): upright, -Z along the item's front (yaw + π), i.e. the wall's inward normal.
+            rotation={
+              area?.facing === 'room'
+                ? [0, area.rotationY + Math.PI, 0, 'YXZ']
+                : [-Math.PI / 2, area?.rotationY ?? 0, 0, 'YXZ']
+            }
             width={area ? area.width : 0.01}
-            height={area ? area.depth : 0.01}
+            height={area ? area.height : 0.01}
             color={light?.color ?? '#ffffff'}
             intensity={area && size > 0 ? (light!.intensity * AREA_LIGHT_GAIN) / size : 0}
           />
@@ -220,6 +228,14 @@ function InteriorLights({
       });
     });
   }, [tier]);
+  const shadowSlots = shadowSlotsOf(resolved, areaLights, budget.interiorShadows);
+  const shadowKey = [...shadowSlots].join();
+  // A caster that changed (an area light freed its shadow to the next real light): render its map now.
+  useEffect(() => {
+    shadowLights.current.forEach((light) => {
+      if (light) light.shadow.needsUpdate = true;
+    });
+  }, [shadowKey]);
   return (
     <>
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => (
@@ -231,10 +247,10 @@ function InteriorLights({
           spotRef={(light) => {
             shadowLights.current[slot * 2 + 1] = light;
           }}
-          slot={slot}
           light={drawnAsArea(resolved[slot], areaLights) ? undefined : resolved[slot]}
           park={[parked.cx, parked.height / 2, parked.cz]}
           budget={budget}
+          castsShadow={shadowSlots.has(slot)}
           touch={tier === 'touch'}
         />
       ))}
@@ -254,18 +270,19 @@ type SpotLightRef = (instance: SpotLight | null) => void;
  * entire viewport, not just that light. Keeping both permanently mounted avoids that entirely.
  */
 function FixtureSlot({
-  slot,
   light,
   park,
   budget,
+  castsShadow,
   touch,
   pointRef,
   spotRef,
 }: {
-  slot: number;
   light: ReturnType<typeof resolveFixtureLights>[number] | undefined;
   park: [number, number, number];
   budget: ReturnType<typeof lightBudget>;
+  /** `shadowSlotsOf`: this slot's point/spot light casts the shadow. */
+  castsShadow: boolean;
   touch: boolean;
   pointRef: PointLightRef;
   spotRef: SpotLightRef;
@@ -290,7 +307,7 @@ function FixtureSlot({
         color={light?.color ?? '#ffffff'}
         distance={!isSpot ? (light?.distance ?? 0) : 0}
         decay={light?.decay ?? 2}
-        castShadow={!isSpot && slot < budget.interiorShadows}
+        castShadow={!isSpot && castsShadow}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}
         shadow-normalBias={0.02}
@@ -310,7 +327,7 @@ function FixtureSlot({
         decay={light?.decay ?? 2}
         angle={isSpot ? (light!.angle ?? Math.PI / 4) : Math.PI / 4}
         penumbra={isSpot ? (light!.penumbra ?? SPOT_PENUMBRA) : SPOT_PENUMBRA}
-        castShadow={isSpot && slot < budget.interiorShadows}
+        castShadow={isSpot && castsShadow}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}
         shadow-normalBias={0.02}

@@ -71,6 +71,13 @@ const chandelier = product('chandelier', {
   depth: 0.6,
   height: 0.6,
 });
+const wallPanel = product('wall-panel', {
+  anchorType: 'WALL',
+  fixtureType: 'PANEL',
+  width: 0.6,
+  depth: 0.05,
+  height: 0.6,
+});
 
 function Harness({ tier }: { tier: 'desktop' | 'touch' }) {
   const scene = useEditorStore((s) => s.scene);
@@ -82,7 +89,7 @@ async function mount(
   quality: 'standard' | 'high',
   tier: 'desktop' | 'touch' = 'desktop',
 ) {
-  loadScene(sceneOf(items), [panel, spot, chandelier]);
+  loadScene(sceneOf(items), [panel, spot, chandelier, wallPanel]);
   useEditorStore.setState({ lightQuality: quality });
   root = createRoot(canvas);
   await root.configure({
@@ -160,6 +167,43 @@ describe('CV2-16a viewport lights', () => {
     await act(async () => useEditorStore.getState().setFixtureLight('p1', { on: true }));
     expect(count()).toEqual(before);
     expect(live(all(RectAreaLight))).toHaveLength(1);
+  });
+
+  it('high: an area light casts no shadow, so its shadow goes to the next real light', async () => {
+    // Slots: chandelier (rank 0), the panel (rank 2, nearest the centre), the spot. Desktop has 2 shadow casters.
+    const items = [
+      ceilingItem('c1', 'chandelier', 1, 1),
+      ceilingItem('p1', 'panel', 3, 3),
+      ceilingItem('s1', 'spot', 5, 5),
+    ];
+    const casters = () =>
+      [...live(all(SpotLight)), ...live(all(PointLight))]
+        .filter((l) => l.castShadow)
+        .map((l) => Math.round(l.position.x));
+    await mount(items, 'standard');
+    expect(casters().sort()).toEqual([1, 3]);
+    await act(async () => root!.unmount());
+    await mount(items, 'high');
+    expect(casters().sort()).toEqual([1, 5]);
+  });
+
+  it("high: a PANEL on a wall faces the room along the wall's inward normal, upright", async () => {
+    const wall = {
+      ...ceilingItem('w1', 'wall-panel', 3, 0.03),
+      anchor: 'WALL' as const,
+      wallIndex: 0,
+      position: { x: 3, y: 1.6, z: 0.03 },
+    };
+    await mount([wall], 'high');
+    const [rect] = live(all(RectAreaLight));
+    expect(rect).toBeDefined();
+    const facing = new THREE.Vector3(0, 0, -1).applyEuler(rect!.rotation);
+    expect(facing.y).toBeCloseTo(0);
+    // Towards the room centre (3, 3) from the wall it hangs on.
+    const toCentre = new THREE.Vector3(3 - rect!.position.x, 0, 3 - rect!.position.z).normalize();
+    expect(facing.dot(toCentre)).toBeGreaterThan(0.9);
+    expect(rect!.width).toBeCloseTo(0.6);
+    expect(rect!.height).toBeCloseTo(0.6);
   });
 
   it('touch never mounts area lights, whatever the stored preference', async () => {

@@ -72,12 +72,10 @@ test('thin new categories stay out of the public tree and its filters; ?sparse=1
     ).toHaveCount(0);
   // A gated leaf with 2 cards is shown like any other category (the test database holds one when prepared: CV2-16a-validation.md).
   const shown = gatedLeaves.filter((slug) => bySlug.get(slug)!.productCount >= 2);
-  test
-    .info()
-    .annotations.push({
-      type: 'gated',
-      description: `visible: ${shown.join(', ') || 'none'}; hidden: ${hidden.length}`,
-    });
+  test.info().annotations.push({
+    type: 'gated',
+    description: `visible: ${shown.join(', ') || 'none'}; hidden: ${hidden.length}`,
+  });
 });
 
 async function vendorSession(page: Page) {
@@ -142,7 +140,8 @@ interface Listed {
 }
 
 async function lightingFixtures(request: APIRequestContext, project: string) {
-  // One fixed throwaway account per project (the projects may run in parallel workers).
+  // One fixed throwaway account per project (the projects may run in parallel workers), reused across runs: the API has no
+  // account-deletion endpoint, so it is not deleted (as in fixture-glow.spec.ts); its room and design are deleted after each run.
   const account = { ...ACCOUNT, email: ACCOUNT.email.replace('@', `-${project}@`) };
   const listed = (await (await request.get('/api/v1/products?category=spot')).json()) as {
     items: Listed[];
@@ -234,9 +233,21 @@ async function luminance(page: Page, png: Buffer) {
     return sum / (data.length / 4);
   }, png.toString('base64'));
 }
+/**
+ * A settled view: after a lamp change the renderer recompiles its programs and redraws the lamp shadow maps, which on a slow
+ * (emulated touch) GPU leaves a few frames with only the background. Shoot until two consecutive views agree.
+ */
 async function shot(page: Page, name: string) {
-  await frames(page);
-  const png = await page.locator('canvas').first().screenshot();
+  let last = -1;
+  let png = Buffer.alloc(0);
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await frames(page, 8);
+    png = await page.locator('canvas').first().screenshot();
+    const value = await luminance(page, png);
+    if (Math.abs(value - last) < 0.5) break;
+    last = value;
+    await page.waitForTimeout(500);
+  }
   if (SHOTS)
     await page
       .locator('canvas')
@@ -263,7 +274,9 @@ test('a PANEL light lights the room at night; desktop `high` draws it as an area
       }[];
       await route.fulfill({
         response,
-        json: body.map((p) => (p.id === f.panelId ? { ...p, fixtureType: 'PANEL' } : p)),
+        json: body.map((p) =>
+          p.id === f.panelId ? { ...p, fixtureType: 'PANEL', width: 0.6, depth: 0.6 } : p,
+        ),
       });
     });
     let pending = 0;
@@ -317,20 +330,20 @@ test('a PANEL light lights the room at night; desktop `high` draws it as an area
       await expect(panel).toBeHidden();
       await frames(page, 8);
       const high = await shot(page, `${project}-panel-night-high.png`);
-      expect(high, `high ${high.toFixed(2)} vs off ${off.toFixed(2)}`).toBeGreaterThan(off + 1);
-      test
-        .info()
-        .annotations.push({
-          type: 'luminance',
-          description: `on ${on.toFixed(2)}, off ${off.toFixed(2)}, high ${high.toFixed(2)}`,
-        });
+      // The area light must give at least half of the cone's brightening (AREA_LIGHT_GAIN tuning, CV2-16a-validation.md).
+      expect(
+        high - off,
+        `high ${high.toFixed(2)}, on ${on.toFixed(2)}, off ${off.toFixed(2)}`,
+      ).toBeGreaterThan(0.5 * (on - off));
+      test.info().annotations.push({
+        type: 'luminance',
+        description: `on ${on.toFixed(2)}, off ${off.toFixed(2)}, high ${high.toFixed(2)}`,
+      });
     } else
-      test
-        .info()
-        .annotations.push({
-          type: 'luminance',
-          description: `on ${on.toFixed(2)}, off ${off.toFixed(2)}`,
-        });
+      test.info().annotations.push({
+        type: 'luminance',
+        description: `on ${on.toFixed(2)}, off ${off.toFixed(2)}`,
+      });
   } finally {
     await request.delete(`/api/v1/designs/${f.designId}`, { headers: f.headers });
     await request.delete(`/api/v1/rooms/${f.roomId}`, { headers: f.headers });
