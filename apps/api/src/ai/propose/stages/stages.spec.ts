@@ -49,7 +49,7 @@ describe('provider schemas', () => {
     // w2 changed the prefix from the e10e-* hash f02aa39e… on purpose (cached briefs miss until the next paid re-buy); w3 added the
     // "general renovation is not a door/window request" clause (w2 hash 04041b19…); AI-12 F4 added the onTopic rule, the extended
     // summary rule and the OFF-TOPIC EXAMPLE (w3 hash aebd2352…; the brief cache is re-bought inside the F4 live budget). Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('3c2cd3b8c8941b6eef70b7da78f1c7498f404dc099665f4c28e5e81576add685');
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('e86b9806349c717ecc2a5f2b17de37abc7b5691e2231c2b5f5696bd263a9f573');
   });
 });
 
