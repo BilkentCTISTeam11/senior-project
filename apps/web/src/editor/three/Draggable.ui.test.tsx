@@ -247,6 +247,27 @@ it.each([false, true])(
   },
 );
 
+// Live bug 2026-11-02: x/z were rounded to the millimetre, which put the back face of half of all wall
+// products (any depth whose half is not a whole millimetre) up to 0.5 mm into the wall, and the save was
+// refused as "outside the room". The along-wall position is still rounded; the wall offset stays exact.
+it.each([
+  ['the wall face', new Vector3(3.2, 1.5, 0.2)],
+  ['the floor in front of the wall', new Vector3(3.2, 0, 0.6)],
+])('WALL drag over %s keeps the back face flush on the wall', (_label, target) => {
+  const depth = 0.19885903022605572; // a live bulk duvar-aplik
+  const dims: EditorProduct = { ...product, anchorType: 'WALL', categorySlug: 'duvar-aplik', width: 0.61, depth };
+  load({ ...initialItem, anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1, z: depth / 2 } }, dims);
+  fire(itemHandlers, 'onPointerDown', eventAt(new Vector3(2.2, 1.5, 0.2)));
+  fire(itemHandlers, 'onPointerMove', moveEvent(target));
+  const moved = currentItem();
+  expect(moved.wallIndex).toBe(0);
+  expect(moved.position.x).not.toBe(2);
+  expect(Math.round(moved.position.x * 1000)).toBeCloseTo(moved.position.x * 1000, 9);
+  expect(moved.position.z).toBe(depth / 2);
+  fire(itemHandlers, 'onPointerUp', eventAt(target));
+  expect(useEditorStore.getState().validation!.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+});
+
 it.each([false, true])(
   'CEILING drag follows the ray through its own height, with local ceiling pinning only for fixed fixtures (fixed=%s)',
   (fixed) => {

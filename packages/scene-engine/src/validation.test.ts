@@ -534,6 +534,47 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(through.issues.map((i) => i.code)).toContain('WALL_PENETRATION');
   });
 
+  // Live bug 2026-11-02: a live duvar-aplik (bulk ABO, depth 0.19885903 m) dragged on any wall was
+  // stored with x/z rounded to the millimetre, its back face 0.43 mm inside the wall line, and the
+  // save was refused with "Part of this item is outside the room".
+  it('does not call a wall item outside the room when its back face is a hair inside its own wall', () => {
+    const depth = 0.19885903022605572;
+    const aplik = new Map(products).set('aplik', {
+      productId: 'aplik', width: 0.6095999479293823, depth, height: 0.3, anchorType: 'WALL',
+    });
+    const mm = (n: number) => Math.round(n * 1000) / 1000;
+    for (const wall of wallsOf(room.floorPolygon)) {
+      const t = wall.length / 2 + 0.1234567;
+      const x = mm(wall.start[0] + wall.dir[0] * t + (wall.inwardNormal[0] * depth) / 2);
+      const z = mm(wall.start[1] + wall.dir[1] * t + (wall.inwardNormal[1] * depth) / 2);
+      const result = validateScene(
+        room,
+        scene([item('a', 'aplik', x, z, { anchor: 'WALL', wallIndex: wall.index, position: { x, y: 1.6, z } })]),
+        aplik,
+        { skipWalkway: true },
+      );
+      expect(result.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+      expect(result.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    }
+
+    // Still outside: an end past the wall's end (here 5 cm past x = 4 on wall 0), even a hair into the wall.
+    const overhang = validateScene(
+      room,
+      scene([item('a', 'aplik', 3.75, 0.099, { anchor: 'WALL', wallIndex: 0, position: { x: 3.75, y: 1.6, z: 0.099 } })]),
+      aplik,
+      { skipWalkway: true },
+    );
+    expect(overhang.issues).toContainEqual(expect.objectContaining({ code: 'ROOM_BOUNDARY', severity: 'BLOCK' }));
+    // Still outside: sunk deeper than the wall tolerance (WALL_PENETRATION owns the sink, the boundary agrees).
+    const sunk = validateScene(
+      room,
+      scene([item('a', 'aplik', 2, 0.03, { anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1.6, z: 0.03 } })]),
+      aplik,
+      { skipWalkway: true },
+    );
+    expect(sunk.issues.map((i) => i.code)).toEqual(expect.arrayContaining(['WALL_PENETRATION', 'ROOM_BOUNDARY']));
+  });
+
   it('blocks items outside the floor-to-ceiling range, including wall and ceiling products', () => {
     const verticalProducts = new Map(products);
     verticalProducts.set('ceiling-light', {

@@ -415,8 +415,22 @@ export function validateScene(
     const itemWall = p.anchor === 'WALL' && p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
     const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
 
-    // Room boundary.
-    if (!footprintInsidePolygon(p.corners, polygon)) {
+    // Room boundary. A wall item's back face sinking into its OWN wall is judged by WALL_PENETRATION below
+    // (within `wallTolerance` it may touch); here the item is tested pulled flush onto that wall, so a back face a
+    // hair inside the wall line (the editor's millimetre rounding of a drag, float noise on a slanted wall) is not
+    // "outside the room". Its ends past the wall's ends or into a neighbouring wall are still caught.
+    let boundaryCorners = p.corners;
+    if (itemWall) {
+      const sink = p.dims.depth / 2 - signedDistanceToWall(p.fp.cx, p.fp.cz, itemWall.start, itemWall.inwardNormal);
+      if (sink > 0 && sink <= opt.wallTolerance) {
+        boundaryCorners = footprintCorners({
+          ...p.fp,
+          cx: p.fp.cx + itemWall.inwardNormal[0] * sink,
+          cz: p.fp.cz + itemWall.inwardNormal[1] * sink,
+        });
+      }
+    }
+    if (!footprintInsidePolygon(boundaryCorners, polygon)) {
       issues.push({
         code: 'ROOM_BOUNDARY',
         severity: wallTooShort ? 'WARNING' : 'BLOCK',
