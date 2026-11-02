@@ -11,6 +11,10 @@ services:
     build:
       context: ./docker
       dockerfile: postgres.Dockerfile
+    # JIT off: the catalogue facet queries are planned far above jit_above_cost, so each one paid 190-235 ms of JIT compile
+    # for ~14 ms of execution (CV2-05f3 G-B1 B6 on a restored copy with 4,573 products, 2026-11-01). The workload has no
+    # long analytic queries that JIT would help.
+    command: ['postgres', '-c', 'jit=off']
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-keyif}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
