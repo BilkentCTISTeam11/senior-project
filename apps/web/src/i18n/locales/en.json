@@ -2467,6 +2467,8 @@
     "mountableBadge": "Wall-mount",
     "emptyMountable": "No wall-mountable products for this selection.",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
+    "modelHd": "HD",
+    "modelHdLoading": "Loading HD…",
     "anchor": "Anchor",
     "anchors": {
       "FLOOR": "floor",

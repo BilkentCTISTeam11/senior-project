@@ -8,6 +8,7 @@ import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
 import { ModelViewer } from '../components/catalog/ModelViewer';
+import { viewerTierUrls } from '../components/catalog/modelTier';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
@@ -324,7 +325,12 @@ export function ProductPage() {
         />
       )}
       {modelOpen && p.asset?.glbUrl && (
-        <ModelViewer url={p.asset.glbUrl} alt={p.name} onClose={() => setModelOpen(false)} />
+        <ModelViewer
+          product={p}
+          urls={viewerTierUrls(p.asset, { embedded: false })}
+          alt={p.name}
+          onClose={() => setModelOpen(false)}
+        />
       )}
     </article>
   );

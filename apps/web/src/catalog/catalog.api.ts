@@ -103,6 +103,8 @@ export interface ProductDetail {
     version: number;
     tier: string;
     glbUrl: string | null;
+    /** CV2-15: the 1024 derivative (≤ 25k triangles) the product viewers open on; returned by detailBySlug. */
+    mobileGlbUrl?: string | null;
     usdzUrl: string | null;
     thumbnailUrl: string | null;
     triangleCount: number | null;

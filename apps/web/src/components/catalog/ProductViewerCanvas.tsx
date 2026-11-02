@@ -1,0 +1,546 @@
+import { Bounds, ContactShadows, OrbitControls, useBounds, useGLTF } from '@react-three/drei';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import {
+  Component,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  Box3,
+  PMREMGenerator,
+  Vector3,
+  type BufferGeometry,
+  type Group,
+  type Material,
+  type Object3D,
+  type Texture,
+} from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  createFitMeasure,
+  restartFitMeasure,
+  shouldUpgrade,
+  stepFitMeasure,
+  upgradeThreshold,
+} from './modelTier';
+
+/**
+ * CV2-15 Part B: the product 3D viewer shared by the product page modal and /embed/product. It opens on the 1024
+ * derivative (`urls.initial`) and swaps to the 2048 primary (`urls.upgrade`) on a close-up (desktop, `autoUpgrade`) or
+ * the HD button. The primary loads in a hidden layer, its textures are uploaded one per frame and its shaders compiled
+ * against the real scene, then it replaces the derivative in one commit without a camera re-fit.
+ */
+
+export interface PreviewProduct {
+  width: number;
+  depth: number;
+  height: number;
+  asset: { glbUrl: string | null; mobileGlbUrl?: string | null } | null;
+}
+
+export type ModelTier = 'low' | 'high';
+
+export interface ProductViewerCanvasProps {
+  product: PreviewProduct;
+  urls: { initial: string; upgrade: string | null };
+  /** Close-up auto-upgrade (desktop). Touch browsers only get the HD button (CV2-15 owner Q2). */
+  autoUpgrade: boolean;
+  /** 'room': local lights + in-process RoomEnvironment (product page modal); 'none': lights only (/embed). */
+  environment?: 'room' | 'none';
+  onReady: () => void;
+  onError: () => void;
+  onTierChange?: (tier: ModelTier) => void;
+}
+
+export function LoadingBox({ product }: { product: PreviewProduct }) {
+  return (
+    <mesh name="loading-box" position={[0, product.height / 2, 0]}>
+      <boxGeometry args={[product.width, product.height, product.depth]} />
+      <meshBasicMaterial color="#83958b" wireframe />
+    </mesh>
+  );
+}
+
+/** A clone of the GLTF scene scaled to the product's largest dimension and stood on the floor at the origin. */
+function useNormalisedModel(source: Object3D, product: PreviewProduct): Object3D {
+  return useMemo(() => {
+    const scene = source.clone(true);
+    const box = new Box3().setFromObject(scene);
+    const size = box.getSize(new Vector3());
+    const actual = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(actual) || actual <= 0) throw new Error('Empty model');
+    scene.scale.multiplyScalar(Math.max(product.width, product.depth, product.height) / actual);
+    box.setFromObject(scene);
+    const center = box.getCenter(new Vector3());
+    scene.position.sub(new Vector3(center.x, box.min.y, center.z));
+    scene.updateMatrixWorld(true);
+    return scene;
+  }, [source, product.width, product.depth, product.height]);
+}
+
+function ProductModel({
+  url,
+  product,
+  fit = true,
+  onReady,
+}: {
+  url: string;
+  product: PreviewProduct;
+  /** Fit the camera to this model when it mounts. */
+  fit?: boolean;
+  onReady: () => void;
+}) {
+  // Meshopt is bundled by drei; no remote environment or decoder request is needed.
+  const gltf = useGLTF(url, false, true);
+  const bounds = useBounds();
+  const model = useNormalisedModel(gltf.scene, product);
+  const fitOnMount = useRef(fit);
+  useLayoutEffect(() => {
+    if (fitOnMount.current) bounds.refresh(model).reset().clip().fit();
+  }, [bounds, model]);
+  const announced = useRef(false);
+  useFrame(() => {
+    if (!announced.current) {
+      announced.current = true;
+      onReady();
+    }
+  });
+  // Cached GLTF geometry/materials belong to useGLTF, not to this mounted clone.
+  return <primitive object={model} dispose={null} />;
+}
+
+/** Every texture the object's materials reference, each once. */
+export function collectTextures(root: Object3D): Texture[] {
+  const textures = new Set<Texture>();
+  root.traverse((object) => {
+    const material = (object as { material?: Material | Material[] }).material;
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+      for (const value of Object.values(m)) {
+        if ((value as Texture | null)?.isTexture) textures.add(value as Texture);
+      }
+    }
+  });
+  return [...textures];
+}
+
+/** Frees the GPU resources of a loaded GLTF scene (geometries, materials, textures), each once. */
+export function disposeObjectResources(root: Object3D): void {
+  const geometries = new Set<BufferGeometry>();
+  const materials = new Set<Material>();
+  root.traverse((object) => {
+    const mesh = object as { geometry?: BufferGeometry; material?: Material | Material[] };
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    for (const m of Array.isArray(mesh.material)
+      ? mesh.material
+      : mesh.material
+        ? [mesh.material]
+        : []) {
+      materials.add(m);
+    }
+  });
+  for (const texture of collectTextures(root)) texture.dispose();
+  for (const material of materials) material.dispose();
+  for (const geometry of geometries) geometry.dispose();
+}
+
+export interface UpgradeLifecycle {
+  /** Marks that an upgrade was requested (loading, hidden or swapped): unmount will dispose and evict it. */
+  markStarted: () => void;
+  /** Records the loaded high GLTF scene (owned by the useGLTF cache entry) for disposal. */
+  setLoaded: (scene: Object3D) => void;
+  /** False after unmount: stops the upload loop and the compile continuation. */
+  alive: RefObject<boolean>;
+  /** Disposes the high GLTF and evicts its cache entry; idempotent, no-op if no upgrade ever started. */
+  disposeNow: () => void;
+}
+
+/**
+ * Owns the 2048 model's lifetime. The low model is never touched: it stays cached and is shared with the editor.
+ * Disposal waits a macrotask so a StrictMode unmount/remount cancels it; a `disposed` flag makes it run once.
+ */
+export function useUpgradeLifecycle(
+  url: string | null,
+  clear: (url: string) => void = (u) => useGLTF.clear(u),
+): UpgradeLifecycle {
+  const [fixed] = useState(() => ({ url, clear }));
+  const started = useRef(false);
+  const loaded = useRef<Object3D | null>(null);
+  const alive = useRef(true);
+  const disposed = useRef(false);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disposeNow = useCallback(() => {
+    if (disposed.current || !started.current || !fixed.url) return;
+    disposed.current = true;
+    const scene = loaded.current;
+    loaded.current = null;
+    if (scene) disposeObjectResources(scene);
+    fixed.clear(fixed.url);
+  }, [fixed]);
+  useEffect(() => {
+    alive.current = true;
+    if (pending.current !== null) {
+      clearTimeout(pending.current);
+      pending.current = null;
+    }
+    return () => {
+      alive.current = false;
+      pending.current = setTimeout(() => {
+        pending.current = null;
+        disposeNow();
+      }, 0);
+    };
+  }, [disposeNow]);
+  const markStarted = useCallback(() => {
+    started.current = true;
+  }, []);
+  const setLoaded = useCallback((scene: Object3D) => {
+    // A scene that arrives after disposal (load resolved late) is never shown; free it right away.
+    if (disposed.current) disposeObjectResources(scene);
+    else loaded.current = scene;
+  }, []);
+  return useMemo(
+    () => ({ markStarted, setLoaded, alive, disposeNow }),
+    [markStarted, setLoaded, disposeNow],
+  );
+}
+
+class ViewerBoundaryImpl extends Component<
+  { children: ReactNode; onError: () => void },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch() {
+    this.props.onError();
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+export { ViewerBoundaryImpl as ViewerBoundary };
+
+/** Catches a failed 2048 load/parse; the viewer stays on the derivative and never reports an error. */
+class UpgradeBoundary extends Component<
+  { children: ReactNode; onError: (error: unknown) => void },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
+ * The 2048 model, mounted hidden. Once loaded: one texture upload per frame, then `compileAsync` against the real
+ * scene (so shader variants match the lights and environment), then `onPrewarmed` swaps it in.
+ */
+export function HighTier({
+  url,
+  product,
+  visible,
+  alive,
+  onLoaded,
+  onPrewarmed,
+  onFailed,
+}: {
+  url: string;
+  product: PreviewProduct;
+  visible: boolean;
+  alive: RefObject<boolean>;
+  onLoaded: (scene: Object3D) => void;
+  onPrewarmed: () => void;
+  onFailed: (error: unknown) => void;
+}) {
+  const gltf = useGLTF(url, false, true);
+  const model = useNormalisedModel(gltf.scene, product);
+  const group = useRef<Group>(null);
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const scene = useThree((s) => s.scene);
+  const queue = useRef<Texture[] | null>(null);
+  const compiling = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    onLoaded(gltf.scene);
+    queue.current = collectTextures(model);
+  }, [gltf.scene, model, onLoaded]);
+  useFrame(() => {
+    const pendingTextures = queue.current;
+    if (!pendingTextures || compiling.current || !alive.current || !mounted.current) return;
+    const next = pendingTextures.shift();
+    if (next) {
+      gl.initTexture(next);
+      return;
+    }
+    const target = group.current;
+    if (!target) return;
+    compiling.current = true;
+    gl.compileAsync(target, camera, scene).then(
+      () => {
+        if (alive.current && mounted.current) onPrewarmed();
+      },
+      (error: unknown) => {
+        if (alive.current && mounted.current) onFailed(error);
+      },
+    );
+  });
+  return (
+    <group ref={group} name="viewer-high-tier" visible={visible}>
+      <primitive object={model} dispose={null} />
+    </group>
+  );
+}
+
+/** Latches a close-up: camera closer than `upgradeThreshold(fitted, minDistance)` after the fit has settled. */
+function CloseUpTrigger({
+  enabled,
+  ready,
+  onTrigger,
+}: {
+  enabled: boolean;
+  ready: boolean;
+  onTrigger: () => void;
+}) {
+  const width = useThree((s) => s.size.width);
+  const height = useThree((s) => s.size.height);
+  const measure = useRef(createFitMeasure());
+  const restart = useRef(false);
+  const fired = useRef(false);
+  // The first ready frame follows the initial fit; a resize makes `Bounds observe` refit, so re-measure then.
+  useEffect(() => {
+    if (ready) restart.current = true;
+  }, [ready, width, height]);
+  useFrame(({ camera, controls }) => {
+    if (!enabled || fired.current) return;
+    const orbit = controls as unknown as { target?: Vector3; minDistance?: number } | null;
+    if (!orbit?.target || typeof orbit.minDistance !== 'number') return;
+    const now = performance.now() / 1000;
+    if (restart.current) {
+      restart.current = false;
+      restartFitMeasure(measure.current, now);
+    }
+    const distance = camera.position.distanceTo(orbit.target);
+    stepFitMeasure(measure.current, now, distance);
+    const fitted = measure.current.fitted;
+    if (fitted !== null && shouldUpgrade(distance, upgradeThreshold(fitted, orbit.minDistance))) {
+      fired.current = true;
+      onTrigger();
+    }
+  });
+  return null;
+}
+
+const ROOM_ENVIRONMENT_INTENSITY = 0.3;
+/**
+ * With the room environment supplying fill light, the direct lights are dimmed (and the ambient mostly dropped) so the
+ * modal is not over-exposed. /embed ('none') keeps the original intensities exactly.
+ */
+const LIGHTS = {
+  none: { ambient: 0.6, direct: 1 },
+  room: { ambient: 0, direct: 0.6 },
+} as const;
+
+/** three's RoomEnvironment (MIT, built in-process) prefiltered once; no remote HDR request. */
+function RoomLighting() {
+  const get = useThree((s) => s.get);
+  useLayoutEffect(() => {
+    const { gl, scene } = get();
+    const pmrem = new PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const target = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    const previous = { environment: scene.environment, intensity: scene.environmentIntensity };
+    scene.environment = target.texture;
+    scene.environmentIntensity = ROOM_ENVIRONMENT_INTENSITY;
+    return () => {
+      if (scene.environment === target.texture) {
+        scene.environment = previous.environment;
+        scene.environmentIntensity = previous.intensity;
+      }
+      target.dispose();
+    };
+  }, [get]);
+  return null;
+}
+
+export function ProductViewerCanvas(props: ProductViewerCanvasProps) {
+  // A different model pair is a different viewer: its upgrade state and lifecycle start over.
+  return <TieredViewer key={`${props.urls.initial}|${props.urls.upgrade ?? ''}`} {...props} />;
+}
+
+function TieredViewer({
+  product,
+  urls,
+  autoUpgrade,
+  environment = 'none',
+  onReady,
+  onError,
+  onTierChange,
+}: ProductViewerCanvasProps) {
+  const { t } = useTranslation();
+  const upgrade = urls.upgrade;
+  const life = useUpgradeLifecycle(upgrade);
+  const [ready, setReady] = useState(false);
+  const [wantHigh, setWantHigh] = useState(false);
+  const [swapped, setSwapped] = useState(false);
+  /** The upgrade failed or the context was lost after it: stay on the derivative for this session. */
+  const [upgradeOff, setUpgradeOff] = useState(false);
+  const wantHighRef = useRef(false);
+  const callbacks = useRef({ onReady, onError, onTierChange });
+  useLayoutEffect(() => {
+    callbacks.current = { onReady, onError, onTierChange };
+  });
+
+  const highShown = swapped && !upgradeOff;
+  useEffect(() => {
+    callbacks.current.onTierChange?.(highShown ? 'high' : 'low');
+  }, [highShown]);
+
+  const requestHigh = useCallback(() => {
+    if (!upgrade || wantHighRef.current) return;
+    wantHighRef.current = true;
+    life.markStarted();
+    setWantHigh(true);
+  }, [upgrade, life]);
+  const stayLow = useCallback((error: unknown) => {
+    console.warn(
+      'Product viewer: high-detail model unavailable, keeping the standard model',
+      error,
+    );
+    setUpgradeOff(true);
+  }, []);
+  const announcedReady = useRef(false);
+  const lowReady = useCallback(() => {
+    if (announcedReady.current) return;
+    announcedReady.current = true;
+    setReady(true);
+    callbacks.current.onReady();
+  }, []);
+  const prewarmed = useCallback(() => setSwapped(true), []);
+
+  const highActive = wantHigh && !upgradeOff;
+  const extent = Math.max(product.width, product.depth, product.height);
+  const lights = LIGHTS[environment];
+
+  return (
+    <>
+      <Canvas
+        dpr={[1, 1.5]}
+        camera={{ position: [extent * 2, extent * 1.5, extent * 2], fov: 45 }}
+        onCreated={({ gl }) => {
+          const canvas = gl.domElement;
+          const onLost = (event: Event) => {
+            if (!wantHighRef.current) {
+              canvas.removeEventListener('webglcontextlost', onLost);
+              callbacks.current.onError();
+              return;
+            }
+            // Lost after an upgrade (e.g. memory pressure): recover on the derivative and never upgrade again.
+            event.preventDefault();
+            life.disposeNow();
+            setUpgradeOff(true);
+          };
+          canvas.addEventListener('webglcontextlost', onLost);
+        }}
+      >
+        <ambientLight intensity={lights.ambient} />
+        <directionalLight position={[3, 5, 4]} intensity={2 * lights.direct} />
+        <directionalLight position={[-4, 2, 1]} intensity={0.8 * lights.direct} />
+        <directionalLight position={[1, 3, -4]} intensity={1.2 * lights.direct} />
+        {environment === 'room' && <RoomLighting />}
+        <OrbitControls
+          makeDefault
+          enableDamping
+          enablePan={false}
+          minPolarAngle={0.1}
+          maxPolarAngle={Math.PI / 2 - 0.05}
+          minDistance={extent * 0.7}
+          maxDistance={extent * 8}
+        />
+        <Bounds fit clip observe margin={1.3} maxDuration={0.3}>
+          <Suspense fallback={<LoadingBox product={product} />}>
+            {!highShown && (
+              <ProductModel url={urls.initial} product={product} fit={!ready} onReady={lowReady} />
+            )}
+          </Suspense>
+          {highActive && upgrade && (
+            <UpgradeBoundary onError={stayLow}>
+              <Suspense fallback={null}>
+                <HighTier
+                  url={upgrade}
+                  product={product}
+                  visible={swapped}
+                  alive={life.alive}
+                  onLoaded={life.setLoaded}
+                  onPrewarmed={prewarmed}
+                  onFailed={stayLow}
+                />
+              </Suspense>
+            </UpgradeBoundary>
+          )}
+        </Bounds>
+        <CloseUpTrigger
+          enabled={autoUpgrade && !!upgrade && !upgradeOff}
+          ready={ready}
+          onTrigger={requestHigh}
+        />
+        <ContactShadows
+          position={[0, -0.001, 0]}
+          opacity={0.35}
+          scale={extent * 4}
+          blur={2.5}
+          far={extent * 2}
+          resolution={256}
+        />
+      </Canvas>
+      {upgrade && ready && !swapped && !upgradeOff && (
+        <button
+          type="button"
+          data-testid="product-viewer-hd"
+          onClick={requestHigh}
+          disabled={wantHigh}
+          aria-busy={wantHigh || undefined}
+          style={{
+            position: 'absolute',
+            top: 16,
+            left: 16,
+            minWidth: 44,
+            minHeight: 44,
+            padding: '0 16px',
+            borderRadius: 22,
+            border: '1px solid rgba(255,255,255,0.35)',
+            background: 'rgba(36,54,45,0.85)',
+            color: '#fff',
+            font: '600 14px/1 system-ui, sans-serif',
+            cursor: wantHigh ? 'progress' : 'pointer',
+          }}
+        >
+          {wantHigh ? t('catalog.modelHdLoading') : t('catalog.modelHd')}
+        </button>
+      )}
+    </>
+  );
+}
