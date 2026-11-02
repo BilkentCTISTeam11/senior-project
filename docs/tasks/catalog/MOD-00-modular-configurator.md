@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.4, 2026-11-02** — MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.5, 2026-11-02** — MOD-1b sync (one system per product, 16 pairs, own revision guard). Rev 2.4: MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -93,10 +93,11 @@ ModularSystem          id, vendorId (FK RESTRICT, immutable), slug @unique, name
                        categoryId (FK; default moduler-kanepe), status (DRAFT|ACTIVE|HIDDEN), currentRev,
                        contentVersion, moderatedVersion, createdAt, updatedAt
 ModularSystemRev       systemId, rev, payloadVersion, payload Json (§3.2), createdById, createdAt
-                       @@id([systemId, rev]); UPDATE refused, DELETE only by cascade (shared CV3-01b trigger function)
+                       @@id([systemId, rev]); UPDATE refused, DELETE only by cascade (same pattern as CV3-01b's guard; own function, MOD-1b §3)
 ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (mutable, audited)
                        unique (systemId, moduleKey, finishKey);
-                       partial unique (productId) WHERE variantId IS NULL; unique (productId, variantId) WHERE NOT NULL
+                       partial unique (productId) WHERE variantId IS NULL; unique (productId, variantId) WHERE NOT NULL;
+                       one system per product, no NULL/variant mix (MOD-1b §2)
 ```
 - Native FK `(modular_systems.id, current_rev) → modular_system_revs`; `current_rev` only moves forward.
 - **Mapping triggers:**
@@ -430,7 +431,7 @@ Each path gets a store test.
 - **Public reads:**
   - `GET /modular-systems/by-product/:productId` and `GET /modular-systems/:slug`: flag on, ACTIVE only. The mapping
     is filtered to **publicly visible** products (ACTIVE, vendor APPROVED, not deleted or taken down).
-  - `GET /modular-systems/revisions?pairs=`: flag-independent, ≤ 50 pairs, rate-limited, immutable cache only when
+  - `GET /modular-systems/revisions?pairs=`: authenticated, flag-independent, ≤ 16 pairs (MOD-1b §5), rate-limited, immutable cache only when
     complete (as CV3-01b §5). Used to render stored designs.
 
 ## 8. Phasing
