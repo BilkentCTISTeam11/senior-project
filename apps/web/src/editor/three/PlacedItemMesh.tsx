@@ -1362,10 +1362,12 @@ export function Draggable({
           d.wallIndex = wall.index;
           d.alongOffset = 0; // a new wall: the item centres on the cursor
         }
-        const point = wallMountPoint(wall, onWall.along + d.alongOffset, size);
+        // Only the along-wall coordinate is rounded: rounding x/z would pull the back face up to 0.5 mm into
+        // the wall for half of all depths, which the validator reports as outside the room (live bug 2026-11-02).
+        const point = wallMountPoint(wall, round(onWall.along + d.alongOffset), size);
         moveItem(
           item.id,
-          { x: round(point.x), y: item.position.y, z: round(point.z) },
+          { x: point.x, y: item.position.y, z: point.z },
           wall.index,
           { snap: false },
         );
@@ -1408,10 +1410,14 @@ export function Draggable({
           size.width,
         ) ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);
       if (!best) return;
-      ({ x, z } = wallMountPoint(best, alongWall(best, x, z), size));
+      // Exact back-face offset, rounded along the wall only (see the wall-face branch above).
+      ({ x, z } = wallMountPoint(best, round(alongWall(best, x, z)), size));
       wallIndex = best.index;
+    } else {
+      x = round(x);
+      z = round(z);
     }
-    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
+    moveItem(item.id, { x, y: item.position.y, z }, wallIndex, {
       snap: false,
     });
   };
