@@ -2441,6 +2441,11 @@
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda fixtures",
       "renoda-sam3d": "Renoda Studio (generated 3D)"
+    },
+    "texture": "Texture",
+    "texturesTitle": "Textures and materials",
+    "textureSources": {
+      "ambientcg": "ambientCG"
     }
   },
   "health": {
@@ -2511,7 +2516,9 @@
       "unavailableOption": "Not available",
       "moreOptions_one": "{{count}} more option",
       "moreOptions_other": "{{count}} more options"
-    }
+    },
+    "indicative": "Estimate",
+    "indicativeHint": "Estimated price; ask the vendor for a quote."
   },
   "favorites": {
     "title": "Favorites",

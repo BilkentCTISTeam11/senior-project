@@ -6,9 +6,13 @@ import {
   creditLine,
   licenceName,
   safeHttpUrl,
+  TEXTURE_CREDIT_SOURCES,
   toImageCredit,
   toModelCredit,
+  toTextureCredit,
+  toTextureCreditGroup,
   type ModelCreditRow,
+  type TextureCreditRow,
 } from './credits';
 
 const base: ModelCreditRow = {
@@ -159,6 +163,9 @@ describe('credit helpers (CV2-05g)', () => {
       'sm.attribution',
       'sha256',
       'object_key',
+      'st.*',
+      'st.product_image_id',
+      'st.asset_id',
     ]) {
       expect(source, forbidden).not.toContain(forbidden);
     }
@@ -182,5 +189,88 @@ describe('public contact prefs (F15)', () => {
       website: true,
     });
     expect(publicContactPrefs([false])).toEqual({ inquiry: true, directions: true, website: true });
+  });
+});
+
+describe('texture credits (CV2-16b1a)', () => {
+  const texture: TextureCreditRow = {
+    source: 'ambientcg',
+    slot: 'normal',
+    licence_id: 'CC0-1.0',
+    licence_url: 'https://docs.ambientcg.com/license/',
+    author: 'ambientCG',
+    source_url: 'https://ambientcg.com/view?id=PaintedPlaster017',
+    changes: 'resized to 1024 px',
+  };
+
+  it('mirrors the credited rows of sources-cv216.json exactly', () => {
+    const file = JSON.parse(
+      readFileSync(
+        resolve(__dirname, '../../../../packages/catalog-manifest/data/sources-cv216.json'),
+        'utf8',
+      ),
+    ) as { sources: { id: string; attribution: string; licenceId: string; termsUrl: string }[] };
+    for (const [id, entry] of Object.entries(TEXTURE_CREDIT_SOURCES)) {
+      const row = file.sources.find((s) => s.id === id);
+      expect(row, id).toBeDefined();
+      expect(entry).toEqual({
+        attribution: row!.attribution,
+        licenceId: row!.licenceId,
+        termsUrl: row!.termsUrl,
+      });
+    }
+    expect(Object.keys(TEXTURE_CREDIT_SOURCES)).toEqual(['ambientcg']);
+  });
+
+  it('credits an ambientCG row with the fixed attribution and safe URLs', () => {
+    expect(toTextureCredit(texture)).toEqual({
+      source: 'ambientcg',
+      slot: 'normal',
+      licenceId: 'CC0-1.0',
+      licenceName: 'CC0 1.0',
+      licenceUrl: 'https://docs.ambientcg.com/license/',
+      author: 'ambientCG',
+      attribution: 'ambientCG (ambientcg.com) — CC0-1.0',
+      sourceUrl: 'https://ambientcg.com/view?id=PaintedPlaster017',
+      changes: 'resized to 1024 px',
+    });
+    const unsafe = toTextureCredit({
+      ...texture,
+      licence_url: 'javascript:x',
+      source_url: 'data:x',
+    });
+    expect(unsafe).toMatchObject({
+      licenceUrl: 'https://docs.ambientcg.com/license/',
+      sourceUrl: null,
+    });
+  });
+
+  it('never credits Renoda rows, unknown sources or an unexpected licence', () => {
+    for (const source of ['renoda-paint', 'renoda-blender', 'polyhaven', 'abo', 'nope'])
+      expect(toTextureCredit({ ...texture, source }), source).toBeNull();
+    expect(toTextureCredit({ ...texture, licence_id: 'CC-BY-4.0' })).toBeNull();
+    expect(
+      toTextureCreditGroup({
+        source: 'renoda-paint',
+        licence_id: 'LicenseRef-Renoda',
+        product_count: 3n,
+      }),
+    ).toBeNull();
+  });
+
+  it('summarises a texture group with the whitelist text and a numeric count', () => {
+    expect(
+      toTextureCreditGroup({ source: 'ambientcg', licence_id: 'CC0-1.0', product_count: 60n }),
+    ).toEqual({
+      source: 'ambientcg',
+      licenceId: 'CC0-1.0',
+      licenceName: 'CC0 1.0',
+      licenceUrl: 'https://docs.ambientcg.com/license/',
+      attribution: 'ambientCG (ambientcg.com) — CC0-1.0',
+      productCount: 60,
+    });
+    expect(
+      toTextureCreditGroup({ source: 'ambientcg', licence_id: 'CC-BY-4.0', product_count: 1n }),
+    ).toBeNull();
   });
 });

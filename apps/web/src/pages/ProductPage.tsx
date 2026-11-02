@@ -2,8 +2,9 @@ import { Box, ExternalLink, MapPin, Star } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
+import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
@@ -112,7 +113,11 @@ export function ProductPage() {
               <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
               <FavoriteToggleButton productId={p.id} />
             </div>
-            <p className="mt-2 text-lg font-semibold">{formatPrice(price, p.currency)}</p>
+            <p className="mt-2 text-lg font-semibold" data-testid="product-price">
+              {formatPrice(price, p.currency)}
+              {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
+              {p.priceIndicative && <IndicativeBadge />}
+            </p>
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
             </p>

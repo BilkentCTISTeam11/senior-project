@@ -2,12 +2,20 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { api } from '../api/client';
 import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 
+/** CV2-16b1a: a SURFACE is priced per m² or per litre. */
+export type SurfacePriceUnit = 'M2' | 'LITRE';
+
 export interface ProductCard {
+  kind?: 'OBJECT' | 'SURFACE';
   id: string;
   slug: string;
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
+  /** CV2-16b1a: a SURFACE's unit; null for an object, absent on older payloads. */
+  priceUnit?: SurfacePriceUnit | null;
   width: number;
   depth: number;
   height: number;
@@ -71,12 +79,21 @@ export interface StoreLocation {
 }
 
 export interface ProductDetail {
+  kind?: 'OBJECT' | 'SURFACE';
+  /** A SURFACE's spec (CV2-03r); null for an object. */
+  surface?: {
+    priceUnit: SurfacePriceUnit;
+    paintHex?: string | null;
+    paintCode?: string | null;
+  } | null;
   id: string;
   slug: string;
   name: string;
   description: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
   width: number;
   depth: number;
   height: number;
@@ -206,10 +223,21 @@ export function fromSearchParams(p: URLSearchParams): ProductQuery {
   };
 }
 
+/**
+ * CV2-16b1a §8 default listing: with neither a category nor search text, a catalogue listing asks for objects only, so
+ * surface finishes (the paint palette) do not flood the default grid. A caller's own `kind` always wins; paints stay
+ * reachable through their category (Yüzey Malzemeleri → Boya), search and the editor's surface picker (`kind=SURFACE`).
+ * The public API itself is unchanged (an absent `kind` lists both).
+ */
+export function withDefaultKind(query: ProductQuery): ProductQuery {
+  if (query.kind || query.category?.trim() || query.q?.trim()) return query;
+  return { ...query, kind: 'OBJECT' };
+}
+
 export const useProducts = (query: ProductQuery) =>
   useQuery({
     queryKey: ['products', query],
-    queryFn: () => api<ProductPage>(`/products?${toSearchParams(query)}`),
+    queryFn: () => api<ProductPage>(`/products?${toSearchParams(withDefaultKind(query))}`),
     placeholderData: keepPreviousData,
   });
 
@@ -222,7 +250,9 @@ export const useInfiniteProducts = (query: Omit<ProductQuery, 'page'>) =>
   useInfiniteQuery({
     queryKey: ['products', 'infinite', query],
     queryFn: ({ pageParam }) =>
-      api<ProductPage>(`/products?${toSearchParams({ ...query, page: pageParam })}`),
+      api<ProductPage>(
+        `/products?${toSearchParams(withDefaultKind({ ...query, page: pageParam }))}`,
+      ),
     initialPageParam: 1,
     getNextPageParam: nextProductPage,
     placeholderData: keepPreviousData,
@@ -265,6 +295,10 @@ export const formatPrice = (value: number, currency = 'TRY'): string =>
   new Intl.NumberFormat('tr-TR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(
     value,
   );
+
+/** "/L" or "/m²" after a SURFACE price; empty for an object (priced per piece). */
+export const priceUnitSuffix = (unit: SurfacePriceUnit | null | undefined): string =>
+  unit === 'LITRE' ? '/L' : unit === 'M2' ? '/m²' : '';
 
 export const formatDims = (p: { width: number; depth: number; height: number }): string =>
   `G ${Math.round(p.width * 100)} · D ${Math.round(p.depth * 100)} · Y ${Math.round(p.height * 100)} cm`;

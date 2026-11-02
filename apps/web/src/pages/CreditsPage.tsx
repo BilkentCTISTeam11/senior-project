@@ -66,6 +66,26 @@ export function CreditsPage() {
             ))}
           </div>
 
+          {(data.textureGroups?.length ?? 0) > 0 && (
+            <div className="space-y-2" data-testid="credits-texture-groups">
+              <h2 className="text-[13px] font-semibold text-emerald-600">
+                {t('credits.texturesTitle')}
+              </h2>
+              {data.textureGroups!.map((group) => (
+                <Card key={`${group.source}|${group.licenceId}`} className="space-y-1 p-3 text-sm">
+                  <p className="font-medium">{t(`credits.textureSources.${group.source}`)}</p>
+                  <p className="text-ink-700">
+                    {group.attribution} ·{' '}
+                    <CreditLink href={group.licenceUrl}>{group.licenceName}</CreditLink>
+                  </p>
+                  <p className="text-xs text-ink-500">
+                    {t('credits.products', { count: group.productCount })}
+                  </p>
+                </Card>
+              ))}
+            </div>
+          )}
+
           <div className="space-y-3">
             <h2 className="text-[13px] font-semibold text-emerald-600">{t('credits.listTitle')}</h2>
             <div className="flex flex-wrap gap-2">

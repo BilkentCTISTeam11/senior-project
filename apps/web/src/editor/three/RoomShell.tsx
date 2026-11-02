@@ -43,6 +43,7 @@ import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
+import { isPaintProduct, PAINT_NORMAL_SCALE, usePaintRelief } from './paintRelief';
 import { useEditorStore } from '../editor.store';
 import { draggedStructure } from '../structures';
 
@@ -88,14 +89,17 @@ function SurfaceMaterial({
   const maps = surfaceMaps(materialKey);
   const productMaps = useProductSurfaceMaps(product, variantId);
   const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface : undefined;
+  // CV2-16b1a: every paint gets the shared plaster relief; null while loading or after a failed load (plain colour).
+  const relief = usePaintRelief(isPaintProduct(product));
   const tint = product ? surfaceVariantAppearance(product, variantId).tint : '#ffffff';
   return (
     <meshStandardMaterial
       ref={materialRef}
       color={paint?.paintHex ?? (productMaps ? tint : '#ffffff')}
       map={paint ? null : productMaps?.map ?? maps.map}
-      normalMap={productMaps?.normalMap ?? null}
-      roughnessMap={productMaps?.roughnessMap ?? null}
+      normalMap={relief?.normalMap ?? productMaps?.normalMap ?? null}
+      normalScale={relief ? [PAINT_NORMAL_SCALE, PAINT_NORMAL_SCALE] : [1, 1]}
+      roughnessMap={relief?.roughnessMap ?? productMaps?.roughnessMap ?? null}
       bumpMap={paint || productMaps?.normalMap ? null : maps.bumpMap}
       bumpScale={maps.bumpScale}
       roughness={paint ? materialByKey('wall/paint-white').roughness : material.roughness}

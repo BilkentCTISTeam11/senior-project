@@ -152,3 +152,25 @@ it('says "1 more option" in the singular in English', async () => {
     many.querySelector('[data-testid="card-swatches"] li[aria-label]')!.getAttribute('aria-label'),
   ).toBe('3 more options');
 });
+
+it('shows the litre unit and "Tahmini" on an importer-bound paint card (CV2-16b1a)', async () => {
+  const paint = await mount(
+    card({
+      kind: 'SURFACE',
+      family: null,
+      price: 300,
+      priceUnit: 'LITRE',
+      priceIndicative: true,
+      has3d: false,
+    }),
+  );
+  const price = paint.querySelector('[data-testid="card-price"]');
+  expect(price?.textContent).toContain('/L');
+  expect(price?.querySelector('[data-testid="price-indicative"]')?.textContent).toContain(
+    'Tahmini',
+  );
+  const plain = await mount(card({ family: null, priceUnit: null, priceIndicative: false }));
+  const plainPrice = plain.querySelector('[data-testid="card-price"]');
+  expect(plainPrice?.textContent).not.toContain('/');
+  expect(plainPrice?.querySelector('[data-testid="price-indicative"]')).toBeNull();
+});

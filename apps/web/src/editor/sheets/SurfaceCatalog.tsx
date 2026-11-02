@@ -3,6 +3,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type MaterialRef } from '@keyif/scene-schema';
 import { formatPrice, useInfiniteProducts } from '../../catalog/catalog.api';
+import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { cn } from '../../lib/cn';
 import { fetchProductsBatch, type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
@@ -174,6 +175,7 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
                 ) : (
                   <div
                     aria-hidden
+                    data-testid="surface-paint-swatch"
                     className="aspect-square w-full"
                     style={{ backgroundColor: spec.paintHex ?? '#e5e7eb' }}
                   />
@@ -181,8 +183,9 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
                 <div className="p-2">
                   <p className="text-[13px] font-medium">{product.name}</p>
                   <p className="text-xs text-ink-500">{product.vendor.companyName}</p>
-                  <p className="mt-1 text-[13px] font-semibold">
+                  <p className="mt-1 text-[13px] font-semibold" data-testid="surface-card-price">
                     {formatPrice(product.price, product.currency)}/{unit}
+                    {product.priceIndicative && <IndicativeBadge />}
                   </p>
                 </div>
               </button>

@@ -23,6 +23,7 @@ import { AdminSettingsController } from './admin-settings.controller';
 import { AdminTeamController } from './admin-team.controller';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminVendorAppealsController } from './admin-vendor-appeals.controller';
+import { AdminVendorBindOwnerService } from './admin-vendor-bind-owner.service';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
@@ -53,6 +54,11 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminPlansController,
     AdminCostsController,
   ],
-  providers: [AdminVendorInsightsService, AdminProductModerationService, AdminProductFamilyService],
+  providers: [
+    AdminVendorInsightsService,
+    AdminProductModerationService,
+    AdminProductFamilyService,
+    AdminVendorBindOwnerService,
+  ],
 })
 export class AdminModule {}
