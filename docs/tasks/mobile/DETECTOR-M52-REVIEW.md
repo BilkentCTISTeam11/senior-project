@@ -1,6 +1,6 @@
 # M52 annotation review
 
-Completed: 2026-11-02. Status: annotation complete, awaiting owner approval.
+Completed: 2026-11-02. Status: owner approved in the annotation conversation on 2026-11-02.
 
 ## Verified saved state
 
@@ -28,4 +28,4 @@ Original source frames, existing consent and split role were preserved. The orig
 
 M51 and M52 visibly overlap the same Florya bedroom/showroom products at `erkanlar-ayvali`. Keep them in the same connected scene/product group when implementing the owner's rotating five-group evaluation plan; their different M codes do not establish independent scenes. Group membership has not been changed by this review.
 
-Counts describe annotation work, not detector accuracy or a trained 65-class model. Owner approval is still pending.
+Counts describe annotation work, not detector accuracy or a trained 65-class model. The owner explicitly approved M52 before requesting M53. No explicit M51 approval was found in the available conversation; its annotation completion remains separate from owner approval.
