@@ -3,7 +3,7 @@ import { CURTAIN_RAIL_STANDOFF, railAt, railForWindow, windowRailSpan } from '..
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
 import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
-import { aimAlong, namedWallOf, pairDistance, pairGeometry, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, pairDistance, pairGeometry, wallFacePoint, type EffectiveRelation } from './effective';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
 
@@ -374,9 +374,13 @@ export function candidateScore(
     if (geometry) residual += pairDistance([item.position.x, item.position.z], geometry) / scale;
   }
   const target = scene.items.find((i) => i.id === r.facing);
+  const faceWall = !target && r.faceWall !== undefined ? wallsOf(polygon)[r.faceWall] : undefined;
+  const facePoint = faceWall ? wallFacePoint([item.position.x, item.position.z], faceWall) : undefined;
   const facing = target
     ? angleError(placedItemRotationY(item, polygon), facingAngle(item, target))
-    : 0;
+    : facePoint // AI-14 follow-up 1: towards the TV's named wall until the TV is placed
+      ? angleError(placedItemRotationY(item, polygon), Math.atan2(facePoint[0] - item.position.x, facePoint[1] - item.position.z))
+      : 0;
   const clearance = validation.clearances.find((c) => c.itemId === item.id);
   const nearest = Math.min(0.15, ...(clearance?.neighbours.map((n) => n.distance) ?? []));
   return [

@@ -72,6 +72,12 @@ export interface EffectiveRelation extends LayoutRelation {
    * an order-only edge lets the seat go first unless the seat is deferred. Never a model field, never overrides one.
    */
   aim?: string;
+  /**
+   * AI-14 follow-up 1: the seat side of `aim`. While its TV unit is not placed yet (the seat goes first), the seat turns towards
+   * this wall (the TV's named wall): its relation angle and its `facing` key aim at the seat's projection onto it (`wallFacePoint`).
+   * Once the TV is placed, the ordinary `facing` towards it applies. Never a model field.
+   */
+  faceWall?: number;
 }
 
 /** Spec 3.2 offsets (metres). */
@@ -250,6 +256,7 @@ export function effectiveRelations(
     const seatRelation = out.get(seatId);
     if (requests.has(seatId) ? !hasPositionalField(seatRelation) : !sceneItems.has(seatId)) continue;
     focal.aim = seatId;
+    if (seatRelation && requests.has(seatId)) seatRelation.faceWall = focal.against.wallIndex;
   }
 
   // A mutual order pair: the earlier table row waits, then the larger id waits (the smaller id is placed first).
@@ -606,6 +613,17 @@ export function aimAlong(
     if (distance > 0 && along >= -1e-6 && along <= wall.length + 1e-6) return along;
   }
   return Math.max(0, Math.min(wall.length, alongOf(t.centre)));
+}
+
+/**
+ * AI-14 follow-up 1: the point of `wall` a seat at `point` turns to while its TV is not placed: the perpendicular projection,
+ * kept 0.5 m inside the wall's ends (or its middle on a short wall), so a seat in a corner still looks along the wall's span.
+ */
+export function wallFacePoint(point: Vec2, wall: { start: Vec2; dir: Vec2; length: number }): Vec2 {
+  const margin = Math.min(0.5, wall.length / 2);
+  const along = (point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1];
+  const t = Math.max(margin, Math.min(wall.length - margin, along));
+  return [wall.start[0] + wall.dir[0] * t, wall.start[1] + wall.dir[1] * t];
 }
 
 /** Distance from a point to the kind-pair geometry (metres). */

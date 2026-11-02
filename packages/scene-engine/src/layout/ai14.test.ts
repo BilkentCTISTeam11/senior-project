@@ -204,3 +204,58 @@ describe('AI-14 F10c: large furniture leaves a curtain\'s span free', () => {
     expect(at(result, 'curtain')).toBeDefined();
   });
 });
+
+describe('AI-14 follow-up 1: a seat placed before its TV turns towards the TV\'s named wall (h4 geometry)', () => {
+  const h4 = RoomDocumentSchema.parse({
+    schemaVersion: 1, source: 'CONFIGURATOR_POLYGON', originClass: 'C', ceilingHeight: 2.8,
+    floorPolygon: [[3.09, 0], [9.73, 0], [9.73, 5.7], [0, 5.7], [0, 2.58], [1.22, 2.46], [1.22, 1.01], [2.94, 1.01]],
+    openings: [
+      { id: 'o1', type: 'WINDOW', swing: 'NONE', width: 1.45, height: 1.5, offset: 0.94, wallIndex: 1, sillHeight: 0.9 },
+      { id: 'o2', type: 'DOOR', swing: 'INWARD_LEFT', width: 1.2, height: 2.2, offset: 3.15, wallIndex: 1, sillHeight: 0 },
+      { id: 'o3', type: 'WINDOW', swing: 'NONE', width: 1.2, height: 1.5, offset: 0.9, wallIndex: 3, sillHeight: 0.6 },
+      { id: 'o4', type: 'DOOR', swing: 'INWARD_LEFT', width: 0.95, height: 2.1, offset: 0.05, wallIndex: 6, sillHeight: 0 },
+      { id: 'o5', type: 'OPENING', swing: 'NONE', width: 0.7, height: 2.1, offset: 0.27, wallIndex: 5, sillHeight: 0 },
+    ],
+  });
+  /** The live h4 run (ai14-h): an armchair-sized `koltuk` centred on z-left facing the TV, the TV against wall 2 (south). */
+  const SEAT = product('seat', 'koltuk', 0.84, 0.94, 0.85);
+  const TV_UNIT = product('tv', 'tv-unitesi', 1.77, 0.47, 0.55);
+  const ZONE = { id: 'z-left', polygon: [[1.22, 1.01], [4.86, 1.01], [4.86, 5.7], [1.22, 5.7]] as [number, number][] };
+  const h4Input = (): LayoutInput => ({
+    room: h4,
+    scene: emptyScene('ai14-h4'),
+    products: new Map([[SEAT.productId, SEAT], [TV_UNIT.productId, TV_UNIT]]),
+    fixtures: new Map(),
+    requests: [request('seat'), request('tv')],
+    relations: {
+      items: [
+        { item: 'seat', centeredOn: { type: 'zone', zoneId: 'z-left' }, facing: 'tv' },
+        { item: 'tv', against: { wallIndex: 2 }, facing: 'seat' },
+      ],
+      zones: [ZONE],
+    },
+  });
+
+  it('the seat gets faceWall 2; it faces south and the TV lands on its axis, inside its view', () => {
+    const input = h4Input();
+    expect(effectiveRelations(input, input.relations).get('seat')?.faceWall).toBe(2);
+    const result = solveTwice(input);
+    expect(result.status).toBe('COMPLETE');
+    const seat = at(result, 'seat'),
+      tv = at(result, 'tv');
+    // Before follow-up 1 the live run had the seat at rotationY pi/2 (facing east) and the TV beside its view.
+    const front: [number, number] = [Math.sin(seat.rotationY), Math.cos(seat.rotationY)];
+    expect(front[1]).toBeGreaterThan(0.95); // +z = south, towards wall 2
+    expect(Math.abs(tv.position.x - seat.position.x)).toBeLessThan(0.5);
+    expect(tv.position.z).toBeGreaterThan(5.2);
+    const dx = tv.position.x - seat.position.x,
+      dz = tv.position.z - seat.position.z;
+    expect((front[0] * dx + front[1] * dz) / Math.hypot(dx, dz)).toBeGreaterThan(Math.cos(Math.PI / 6));
+  });
+
+  it('a seat with no aimed TV (TV centredOn a wall) keeps no faceWall', () => {
+    const input = h4Input();
+    (input.relations as LayoutRelations).items[1] = { item: 'tv', centeredOn: { type: 'wall', wallIndex: 2 }, facing: 'seat' };
+    expect(effectiveRelations(input, input.relations).get('seat')?.faceWall).toBeUndefined();
+  });
+});

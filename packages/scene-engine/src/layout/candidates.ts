@@ -13,7 +13,7 @@ import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
-import { aimAlong, namedWallOf, pairGeometry, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, pairGeometry, wallFacePoint, type EffectiveRelation } from './effective';
 import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
 
@@ -330,6 +330,11 @@ function* generate(
     const first = beside ? [placedItemRotationY(beside, polygon)] : [];
     if (rugAlign) first.push(placedItemRotationY(rugAlign, polygon));
     if (facing) first.push(Math.atan2(facing.position.x - point[0], facing.position.z - point[1]));
+    else if (relation.faceWall !== undefined && walls[relation.faceWall]) {
+      // AI-14 follow-up 1: the TV is not placed yet; turn towards its named wall.
+      const target = wallFacePoint(point, walls[relation.faceWall]!);
+      first.push(Math.atan2(target[0] - point[0], target[1] - point[1]));
+    }
     return first;
   }
   function rotations(point: Vec2): number[] {
