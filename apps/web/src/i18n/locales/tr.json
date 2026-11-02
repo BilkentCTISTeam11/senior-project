@@ -2707,7 +2707,7 @@
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
         "QUOTA_EXCEEDED": "Oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir odayı sil.",
-        "VALIDATION_FAILED": "Açıklama 3–800 karakter arasında olmalı."
+        "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı."
       }
     }
   },

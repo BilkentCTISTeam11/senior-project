@@ -165,13 +165,13 @@ describe('RoomDraftService.draft: the one retry', () => {
       name: `Salon ${'x'.repeat(300)}`, width: 4, depth: 5,
       openings: Array.from({ length: 25 }, () => openingOf({ type: 'WINDOW', compass: 'N', width: 0.4 })),
       structures: Array.from({ length: 25 }, () => structureOf({ kind: 'COLUMN', compass: 'W', size: 0.1 })),
-      notes: ['n'.repeat(400), 'b', 'c', 'd', 'e', 'f', 'g'],
+      notes: ['n'.repeat(400), 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'],
     });
     const r = rig([long]);
     const out = await r.service.draft('u1', dto(), signal());
     expect(r.ai.generate).toHaveBeenCalledTimes(1);
     expect(Array.from(out.draft.body.name).length).toBeLessThanOrEqual(80);
-    expect(out.notes.length).toBeLessThanOrEqual(5);
+    expect(out.notes.length).toBeLessThanOrEqual(8);
     for (const note of out.notes) expect(Array.from(note).length).toBeLessThanOrEqual(160);
     expect(out.warnings.some((w) => w.code === 'OPENINGS_CAPPED')).toBe(true);
     expect(out.warnings.some((w) => w.code === 'STRUCTURES_CAPPED')).toBe(true);
@@ -334,9 +334,9 @@ describe('RoomDraftDto', () => {
   const errors = async (body: Record<string, unknown>) =>
     validate(plainToInstance(RoomDraftDto, body, { enableImplicitConversion: true }), { whitelist: true, forbidNonWhitelisted: true });
 
-  it('accepts 3-800 characters, trims them, and allows newlines', async () => {
+  it('accepts 3-2000 characters, trims them, and allows newlines', async () => {
     expect(await errors({ text: 'abc' })).toEqual([]);
-    expect(await errors({ text: 'a'.repeat(800) })).toEqual([]);
+    expect(await errors({ text: 'a'.repeat(2000) })).toEqual([]);
     expect(await errors({ text: '4x5\nsalon', locale: 'en', units: 'cm' })).toEqual([]);
     expect(plainToInstance(RoomDraftDto, { text: '  salon  ' }).text).toBe('salon');
   });
@@ -347,10 +347,10 @@ describe('RoomDraftDto', () => {
     expect((await errors({ text: 'sa\u000blon' })).length).toBeGreaterThan(0); // other control characters stay rejected
   });
 
-  it('rejects 2 characters, 801 characters, control characters, extra properties and unknown units', async () => {
+  it('rejects 2 characters, 2001 characters, control characters, extra properties and unknown units', async () => {
     expect((await errors({ text: 'ab' })).length).toBeGreaterThan(0);
     expect((await errors({ text: '  ab  ' })).length).toBeGreaterThan(0);
-    expect((await errors({ text: 'a'.repeat(801) })).length).toBeGreaterThan(0);
+    expect((await errors({ text: 'a'.repeat(2001) })).length).toBeGreaterThan(0);
     expect((await errors({ text: 'sa\u0000lon' })).length).toBeGreaterThan(0);
     expect((await errors({ text: 'sa\u001blon' })).length).toBeGreaterThan(0);
     expect((await errors({ text: 'salon', extra: 1 })).length).toBeGreaterThan(0);

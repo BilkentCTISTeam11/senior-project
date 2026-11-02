@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { AiErrorFilter } from '../ai-http';
 import { AiUserThrottlerGuard } from '../ai-throttle.guard';
-import { AcceptDto, AlternativesDto } from './propose.dto';
+import { AcceptDto, AlternativesDto, ProposeDto } from './propose.dto';
 import { AiProposeController } from './propose.controller';
 
 // The same options as apps/api/src/main.ts.
@@ -72,5 +72,15 @@ describe('AlternativesDto', () => {
       { ...ok, maxUnitPrice: 0 }, { ...ok, maxUnitPrice: -5 }, { ...ok, limit: 0 }, { ...ok, limit: 5 }, { ...ok, limit: 1.5 }, { ...ok, nope: 1 },
     ];
     for (const value of bad) await expect(body(AlternativesDto, value), JSON.stringify(value)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('ProposeDto brief (AI-12 F6)', () => {
+  const ok = { requestKey: 'k1', baseVersion: 0, priceBand: { min: 0, max: 50_000 }, mode: 'FULL_ROOM' };
+  it('accepts a raw brief of up to 8000 characters (normalised to 2000 later) and rejects 8001', async () => {
+    await expect(body(ProposeDto, { ...ok, brief: 'x'.repeat(8000) })).resolves.toMatchObject({ brief: 'x'.repeat(8000) });
+    await expect(body(ProposeDto, { ...ok, brief: `${'a '.repeat(3999)}a` })).resolves.toBeDefined();
+    await expect(body(ProposeDto, { ...ok, brief: 'x'.repeat(8001) })).rejects.toMatchObject({ status: 400 });
+    await expect(body(ProposeDto, { ...ok, brief: '' })).rejects.toMatchObject({ status: 400 });
   });
 });

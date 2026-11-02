@@ -15,7 +15,7 @@ export const OPENING_SIZE_HINT = ['DEFAULT', 'NARROW', 'WIDE'] as const;
 export const MAX_PLAN_VERTICES = 40;
 export const MAX_PLAN_OPENINGS = 20;
 export const MAX_PLAN_STRUCTURES = 20;
-export const MAX_PLAN_NOTES = 5;
+export const MAX_PLAN_NOTES = 8;
 
 const Compass = z.enum(COMPASS);
 const Placement = z.enum(PLACEMENT);

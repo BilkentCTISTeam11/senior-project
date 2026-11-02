@@ -17,7 +17,7 @@ export class ProposeDto {
   @ApiProperty({ description: 'Saved-design version the editor scene is based on (as in PUT /designs/:id).' })
   @IsInt() @Min(0) baseVersion!: number;
 
-  @ApiProperty({ description: '1..1200 characters after normalisation' }) @IsString() @Length(1, 6000) brief!: string;
+  @ApiProperty({ description: '1..2000 characters after normalisation (raw input up to 8000)' }) @IsString() @Length(1, 8000) brief!: string;
 
   @ApiProperty({ type: PriceBandDto }) @ValidateNested() @Type(() => PriceBandDto) priceBand!: PriceBandDto;
 

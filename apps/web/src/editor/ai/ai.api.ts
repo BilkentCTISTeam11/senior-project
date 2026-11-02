@@ -10,7 +10,7 @@ import {
   type ProposeBody,
 } from './ai.types';
 
-export const BRIEF_MAX = 1200;
+export const BRIEF_MAX = 2000;
 export const BAND_MAX = 10_000_000;
 export const PIN_MAX = 12;
 export const PLACE_ONLY_ITEM_MAX = 64;

@@ -365,7 +365,7 @@ export class ProposalPipeline {
       const stage = briefStage(input.styles);
       const parsed = await runner.run({
         // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; the retry stays at the 'brief' cap.
-        feature: 'brief', effort: 'low', firstMaxTokens: 3072, retryMaxTokens: 4096, typicalInputTokens: 2400,
+        feature: 'brief', effort: 'low', firstMaxTokens: 3072, retryMaxTokens: 4096, typicalInputTokens: 2800,
         systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
@@ -904,7 +904,7 @@ export class ProposalPipeline {
     const a5: RelationsParse = a5Instances.length === 0
       ? { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 }
       : await runner.run({
-        feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 2800,
+        feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200,
         systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
         messages: relationsMessage({
           style: brief?.style ?? [], room: roomSummary(room), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),

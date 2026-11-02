@@ -192,16 +192,19 @@ it('hides the AI card when the plan has no AI', async () => {
   expect(container.querySelector('textarea')).toBeNull();
 });
 
-it('focuses the text box for ?ai=1 and only enables the button for 3-800 characters', async () => {
+it('focuses the text box for ?ai=1 and only enables the button for 3-2000 characters', async () => {
   await mount('/rooms/new/configurator?ai=1');
   expect(document.activeElement).toBe(textbox());
-  expect(textbox().maxLength).toBe(800);
+  expect(textbox().maxLength).toBe(2000);
   expect(buttonByText('AI ile doldur').disabled).toBe(true);
   await setValue(textbox(), 'ab');
   expect(buttonByText('AI ile doldur').disabled).toBe(true);
   await setValue(textbox(), 'abc');
   expect(buttonByText('AI ile doldur').disabled).toBe(false);
-  expect(container.textContent).toContain('3 / 800 karakter');
+  expect(container.textContent).toContain('3 / 2000 karakter');
+  await setValue(textbox(), 'a'.repeat(2000));
+  expect(buttonByText('AI ile doldur').disabled).toBe(false);
+  expect(container.textContent).toContain('2000 / 2000 karakter');
 });
 
 it('pre-fills the quick mode from a rectangle draft, sends text/locale/units, and saves with structures', async () => {

@@ -3,11 +3,11 @@ import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
 
 export const DRAFT_TEXT_MIN = 3;
-export const DRAFT_TEXT_MAX = 800;
+export const DRAFT_TEXT_MAX = 2000;
 
 /** `POST /rooms/ai/draft` body (AI-05). */
 export class RoomDraftDto {
-  @ApiProperty({ description: '3-800 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space.' })
+  @ApiProperty({ description: '3-2000 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space.' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').replace(/[\r\t]/g, ' ').trim() : value))
   @IsString()
   @Length(DRAFT_TEXT_MIN, DRAFT_TEXT_MAX)

@@ -8,7 +8,7 @@ import {
   type RoomDocument, type RoomOpening, type RoomStructure, type Vec2,
 } from '@keyif/scene-schema';
 import { promptText, safeNote } from '../propose/sanitize';
-import type { PlanOpening, PlanStructure, RoomPlan } from './room-plan.schema';
+import { MAX_PLAN_NOTES, type PlanOpening, type PlanStructure, type RoomPlan } from './room-plan.schema';
 
 /**
  * AI-05 normaliser: pure (no Nest, no DB, no clock). The model decides WHAT the room is; this file decides every coordinate,
@@ -658,7 +658,7 @@ export function normalizeRoomPlan(plan: RoomPlan, ctx: NormalizeContext): Normal
   let name = promptText(plan.name, 80);
   if (name === '') { name = DEFAULT_NAME[ctx.locale]; addNotice(assumptions, 'NAME_DEFAULT'); }
   const notes: string[] = [];
-  for (const raw of plan.notes.slice(0, 5)) {
+  for (const raw of plan.notes.slice(0, MAX_PLAN_NOTES)) {
     const note = safeNote(raw, 160);
     if (note === null) continue;
     notes.push(note);

@@ -120,6 +120,11 @@ afterEach(() => {
 });
 
 describe('form', () => {
+  it('lets the brief take 2000 characters (AI-12 F6)', () => {
+    render();
+    expect(host.querySelector('textarea')!.maxLength).toBe(2000);
+  });
+
   it('shows the allowance and validates the brief and the budget', () => {
     render();
     expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowanceOf');

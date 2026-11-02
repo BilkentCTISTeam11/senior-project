@@ -2707,7 +2707,7 @@
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
         "QUOTA_EXCEEDED": "You have used all your rooms. Upgrade your plan or delete an old room to create a new one.",
-        "VALIDATION_FAILED": "The description must be 3–800 characters."
+        "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters."
       }
     }
   },

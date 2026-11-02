@@ -344,8 +344,9 @@ describe('AiProposeService.accept', () => {
 });
 
 describe('normaliseBrief', () => {
-  it('collapses whitespace, strips format characters and caps at 1200 characters', () => {
+  it('collapses whitespace, strips format characters and caps at 2000 characters', () => {
     expect(normaliseBrief('  a ​ b\n\tc  ')).toBe('a b c');
-    expect(normaliseBrief('x'.repeat(5000))).toHaveLength(1200);
+    expect(normaliseBrief('x'.repeat(5000))).toHaveLength(2000);
+    expect(normaliseBrief('x'.repeat(2000))).toHaveLength(2000);
   });
 });

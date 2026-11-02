@@ -20,11 +20,11 @@ import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type P
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
-export const MAX_BRIEF_CHARS = 1200;
+export const MAX_BRIEF_CHARS = 2000;
 const MAX_SNAPSHOT_BYTES = 240 * 1024;
 const PROPOSAL_FEATURES = ['brief', 'selection', 'relations', 'layout-repair'] as const;
 
-/** NFKC, format and control characters removed, whitespace collapsed, at most 1200 characters; empty is a 400. */
+/** NFKC, format and control characters removed, whitespace collapsed, at most 2000 characters; empty is a 400. */
 export function normaliseBrief(raw: string): string {
   const brief = displayText(raw, MAX_BRIEF_CHARS);
   if (brief === '') throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The brief is empty.', details: { field: 'brief' } });

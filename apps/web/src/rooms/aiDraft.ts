@@ -24,7 +24,7 @@ export function keepFittingAiOpenings(openings: RoomOpening[], walls: { index: n
   });
 }
 
-export const AI_TEXT_MAX = 800;
+export const AI_TEXT_MAX = 2000;
 export const AI_TEXT_MIN = 3;
 
 /** Errors a second attempt can plausibly fix (another request running, throttle, provider hiccup, timeout). */
@@ -51,7 +51,8 @@ export interface AiDraftErrorView {
  * Texts come from `rooms.ai.errors.<CODE>`, then the shared `apiErrors`, then the status.
  */
 export function aiDraftError(t: T, error: unknown): AiDraftErrorView {
-  const text = toErrorText(t, error, 'rooms.ai');
+  // `rooms.ai.errors.VALIDATION_FAILED` names the length bounds; pass them so the copy never drifts from the limits.
+  const text = toErrorText((key, options) => t(key, { min: AI_TEXT_MIN, max: AI_TEXT_MAX, ...options }), error, 'rooms.ai');
   if (!isApiError(error)) return { text, retryable: true, reasons: [] };
   const reasons: string[] = [];
   if (error.code === 'ROOM_DRAFT_INVALID' && Array.isArray(error.details)) {

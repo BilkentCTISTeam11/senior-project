@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type SceneDocument } from '@keyif/scene-schema';
-import { buildProposeBody, formProblems, EMPTY_FORM, newRequestKey, parseProposal, sameBody, submitBlockers } from './ai.api';
+import { BRIEF_MAX, buildProposeBody, formProblems, EMPTY_FORM, newRequestKey, normaliseBrief, parseProposal, sameBody, submitBlockers } from './ai.api';
 import { clone, fixture, proposalOf } from './aiTestKit';
 
 const KEY = /^[\x21-\x7e]{1,128}$/;
@@ -8,6 +8,15 @@ const form = { ...EMPTY_FORM, brief: '  Sade   bir oda  ', max: 50_000, min: 10_
 const scene = fixture.request.scene;
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('normaliseBrief (AI-12 F6)', () => {
+  it('collapses whitespace and caps at 2000 characters', () => {
+    expect(BRIEF_MAX).toBe(2000);
+    expect(normaliseBrief('  a \n\t b  ')).toBe('a b');
+    expect(normaliseBrief('x'.repeat(2000))).toHaveLength(2000);
+    expect(normaliseBrief('x'.repeat(5000))).toHaveLength(2000);
+  });
+});
 
 describe('newRequestKey', () => {
   it('matches the server pattern with and without crypto.randomUUID', () => {

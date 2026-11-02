@@ -46,7 +46,8 @@ describe('room plan provider schema', () => {
     expect(RoomPlanSchema.safeParse(emptyPlan()).success).toBe(true);
     expect(RoomPlanSchema.safeParse({ ...emptyPlan(), extra: 1 }).success).toBe(false);
     expect(RoomPlanSchema.safeParse(emptyPlan({ vertices: Array.from({ length: 41 }, () => ({ x: 0, z: 0 })) })).success).toBe(false);
-    expect(RoomPlanSchema.safeParse(emptyPlan({ notes: ['a', 'b', 'c', 'd', 'e', 'f'] })).success).toBe(false);
+    expect(RoomPlanSchema.safeParse(emptyPlan({ notes: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] })).success).toBe(true);
+    expect(RoomPlanSchema.safeParse(emptyPlan({ notes: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] })).success).toBe(false);
     expect(RoomPlanSchema.safeParse({ ...emptyPlan(), name: 'x'.repeat(81) }).success).toBe(false);
     expect(RoomPlanSchema.safeParse({ ...emptyPlan(), shapeKind: 'CIRCLE' }).success).toBe(false);
   });
@@ -68,7 +69,7 @@ describe('room plan provider schema', () => {
     expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), shapeKind: 'CIRCLE' }).success).toBe(false);
     expect(RoomPlanParseSchema.safeParse({ ...emptyPlan(), width: '4' }).success).toBe(false);
     expect(RoomPlanParseSchema.safeParse(emptyPlan({ vertices: Array.from({ length: 41 }, () => ({ x: 0, z: 0 })) })).success).toBe(true);
-    expect(RoomPlanParseSchema.safeParse(emptyPlan({ notes: ['a', 'b', 'c', 'd', 'e', 'f'] })).success).toBe(true);
+    expect(RoomPlanParseSchema.safeParse(emptyPlan({ notes: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] })).success).toBe(true);
     expect(RoomPlanParseSchema.safeParse(emptyPlan({ name: 'x'.repeat(500), notes: ['y'.repeat(500)] })).success).toBe(true);
     expect(RoomPlanParseSchema.safeParse(emptyPlan({ openings: Array.from({ length: 21 }, () => openingOf({ type: 'DOOR' })) })).success).toBe(true);
     // the provider schema is built from the strict one, so its measured limits are unchanged by the loose parse
@@ -84,7 +85,8 @@ describe('room draft prompt', () => {
   it('the cache key does not drift by accident: prefix and schema hash to a golden value', () => {
     const hash = createHash('sha256').update(ROOM_DRAFT_PREFIX).update('\u0000').update(JSON.stringify(roomPlanProvider.schema)).digest('hex');
     // An intentional prompt or schema change updates this value; an accidental one fails CI (it would evict the provider cache).
-    expect(hash).toBe('dd73ceb183e667935261da29ca087d974a51f0d1c5740dc7cedc28c8f8a8c214');
+    // AI-12 F6 (2026-11-02): "at most 5 notes" -> "at most 8 notes" in the prompt; the provider schema is unchanged.
+    expect(hash).toBe('3f50b8e6a7d5dfd742db9c256135a514b16822f44c9930653356ecb72dbbd6b6');
   });
 
   it('holds no date, no per-user data and never mentions winding', () => {

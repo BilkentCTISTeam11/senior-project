@@ -599,6 +599,13 @@ describe('normalizeRoomPlan: notes and unsupported features', () => {
     expect(r.notes[1]).toBe('iyi not');
     expect(JSON.stringify(r)).not.toContain('example.com');
   });
+
+  it('keeps at most 8 notes and drops the 9th (AI-12 F6)', () => {
+    const notes = Array.from({ length: 9 }, (_, i) => `Not ${i + 1}.`);
+    const r = ok(normalizeRoomPlan(emptyPlan({ width: 4, depth: 4, notes }), ctx));
+    expect(r.notes).toEqual(notes.slice(0, 8));
+    expect(r.notes).not.toContain('Not 9.');
+  });
 });
 
 // ── property test: no result is ok yet invalid ─────────────────────────────────────────────────────────────────────────

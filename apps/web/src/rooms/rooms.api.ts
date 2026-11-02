@@ -67,7 +67,7 @@ export interface PolygonRoomInput {
 
 /** `POST /rooms/ai/draft` request (AI-05). Nothing is saved by the call. */
 export interface AiRoomDraftInput {
-  /** 3-800 characters, Turkish or English. */
+  /** 3-2000 characters, Turkish or English. */
   text: string;
   locale?: 'tr' | 'en';
   /** Unit of bare numbers in `text`; omitted = the model infers it. */
