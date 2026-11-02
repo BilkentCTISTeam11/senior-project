@@ -1303,7 +1303,8 @@ export function Draggable({
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
     // A surface guest is grabbed at the point under the cursor, like a floor item: grabbing a tall guest (a TV's screen)
     // on its base plane would put the hit behind the guest, off its host's top, and every move would be refused.
-    // `surfaceLift` is that point's height over the guest's grab plane (C20), so the move ray is followed at the same lift.
+    // `surfaceLift` is that point's height over the guest's grab plane (host top for a recess guest, C20), so the move
+    // ray is followed at the same lift.
     const surfaceBase = item.anchor === 'SURFACE' ? surfaceGrabPlaneY(item, useEditorStore.getState().products) : 0;
     const y = item.anchor === 'WALL' ? item.position.y : item.anchor === 'SURFACE' ? Math.max(surfaceBase, e.point.y) : e.point.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);

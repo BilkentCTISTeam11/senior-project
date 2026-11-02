@@ -259,7 +259,6 @@ describe('CV2-08b surface editor', () => {
     state().moveSurfaceGuest('guest', camera, towards({ ...grab, x: grab.x + 0.1 }), baseOffset);
     expect(state().scene!.items[1]!.position.x).toBeGreaterThan(3.05);
     // With the lift (the grab plane through the grabbed point), the grabbed point follows the pointer 1:1.
-    // With the lift (the grab plane through the grabbed point), the grabbed point follows the pointer 1:1.
     const from = state().scene!.items[1]!.position.x;
     const point = { x: from, y: 1.15, z: 3.15 };
     state().moveSurfaceGuest('guest', camera, towards({ ...point, x: from + 0.1 }), { x: 0, z: 3 - point.z }, 0.4);
@@ -268,6 +267,24 @@ describe('CV2-08b surface editor', () => {
     expect(state().scene!.items[1]!.parentItemId).toBe('host');
     state().setDragging(false);
     expect(state().past).toHaveLength(1);
+  });
+  it('a guest grabbed at its edge and flicked past the host edge ends flush with that edge', () => {
+    const vase = { ...lampProduct, id: 'vase', width: 0.3, depth: 0.3 };
+    load([surfaceItem(), { ...guestItem, productId: 'vase', position: { x: 3.2, y: 0.75, z: 3 } }], [surfaceProduct(), vase]);
+    state().select('guest');
+    state().setDragging(true);
+    // Grabbed at its left edge (x = 3.05): the centre is 0.15 m right of the pointer. One fast move puts the pointer at
+    // 3.55, still over the host (top x 2.4..3.6), the centre at 3.70, past its edge.
+    state().moveSurfaceGuest('guest', { x: 3.55, y: 4, z: 3 }, { x: 0, y: -1, z: 0 }, { x: 0.15, z: 0 });
+    const moved = state().scene!.items[1]!;
+    expect(moved.parentItemId).toBe('host');
+    // Flush with the right edge (the same clamp a slow drag reaches; it allows the small overhang).
+    state().setDragging(false);
+    const flush = state().scene!.items[1]!.position.x;
+    load([surfaceItem(), { ...guestItem, productId: 'vase', position: { x: 3.2, y: 0.75, z: 3 } }], [surfaceProduct(), vase]);
+    state().moveItem('guest', { x: 3.9, y: 0.75, z: 3 });
+    expect(flush).toBeCloseTo(state().scene!.items[1]!.position.x, 9);
+    expect(flush + 0.15).toBeGreaterThanOrEqual(3.6 - 1e-9);
   });
   it('reads the live camera target once on entry, caches host IDs, and skips identical previews', () => {
     load([surfaceItem(), surfaceItem({ id: 'second', position: { x: 5, y: 0, z: 3 } })]);
