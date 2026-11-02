@@ -314,6 +314,13 @@ the receipt-bound `originPolicy` path (CV2-05a4). This covers `plafonyer` and `a
   - Blind slats are merged into one mesh per blind, or `EXT_mesh_gpu_instancing` is added to `ALLOWED_EXTENSIONS` with a viewer test.
   - NVIDIA `blinds_window_*` (152k–609k triangles) are decimated and compared against the parametric blinds in 16g-lite.
   - Binding follows CV2-04 §3. Stretch uses 16e0.
+  - **Interactive open/close (owner, 2026-11-02).** In the editor the user drags a curtain panel (or a blind's bottom rail) to
+    close or open it continuously: curtains gather toward their stack side (one or both sides for a pair), roller/venetian blinds
+    raise and lower. The open fraction (0–1) is stored per placed item in the scene (a `params` field from 16e0, saved and shared),
+    clamped to the window, and works with mouse and touch (one-finger drag on the panel; no conflict with camera orbit). Geometry:
+    curtains use a stacked-pleat deformation (bone/morph or per-pleat scale along the rail) baked into the product GLB; blinds scale
+    the slat block and keep the bottom rail. Daylight through the window follows the open fraction (ties to the editor-light
+    work on sun only through openings). Acceptance adds a Playwright drag test (open → half → closed → reopen) on desktop and touch.
 - **16d4.** Legacy `mera-form` retirement (CV2-04 04f), once the replacements are ACTIVE.
 - **Style chips.** Hidden once products of the type exist (16f).
 - **Acceptance.**
