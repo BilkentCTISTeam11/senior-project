@@ -15,7 +15,16 @@ export type AssetStatus =
 export const ASSET_IN_PROGRESS: AssetStatus[] = ['PENDING', 'CONVERTING', 'VALIDATING'];
 export type AnchorType = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export type FixtureType =
-  'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
+  | 'NONE'
+  | 'CHANDELIER'
+  | 'PENDANT'
+  | 'SPOT'
+  | 'LED_STRIP'
+  | 'FLOOR_LAMP'
+  | 'TABLE_LAMP'
+  | 'SCONCE'
+  | 'PANEL'
+  | 'LINEAR';
 export type VariantType = 'MATERIAL' | 'COLOUR' | 'FINISH';
 
 export interface ProductVariantInput {

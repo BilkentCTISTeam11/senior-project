@@ -112,7 +112,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
   );
   const fixtureType = props.product.fixtureType;
   const discShape = useMemo(
-    () => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product)) : null),
+    () => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product), fixtureType) : null),
     [lit, modelHasGlow, fixtureType, props.product],
   );
   const brightness = props.glowBrightness ?? 1;
@@ -766,7 +766,7 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       castShadow={false}
       receiveShadow={false}
     >
-      <circleGeometry args={[shape.radius, 32]} />
+      {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
       <meshBasicMaterial color={tinted} toneMapped={false} />
     </mesh>
   );

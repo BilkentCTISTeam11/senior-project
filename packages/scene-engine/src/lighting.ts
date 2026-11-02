@@ -2,7 +2,16 @@ import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/s
 import { wallsOf } from './polygon';
 
 export type FixtureType =
-  'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
+  | 'NONE'
+  | 'CHANDELIER'
+  | 'PENDANT'
+  | 'SPOT'
+  | 'LED_STRIP'
+  | 'FLOOR_LAMP'
+  | 'TABLE_LAMP'
+  | 'SCONCE'
+  | 'PANEL'
+  | 'LINEAR';
 export type DeviceTier = 'desktop' | 'touch';
 
 export interface FixtureDims {
@@ -94,6 +103,26 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     shadowRank: 5,
     glow: 0.35,
   },
+  // CV2-16a: a flat panel / troffer: one wide, soft downward cone (PANEL_ANGLE_DEG, PANEL_PENUMBRA).
+  PANEL: {
+    heightFactor: 0,
+    offsetY: -0.02,
+    offsetOut: 0,
+    gain: 0.8,
+    distance: 7,
+    shadowRank: 2,
+    glow: 0.6,
+  },
+  // CV2-16a: a batten, slot or LED profile: one downward cone, or two along a body of LINEAR_SPLIT_LENGTH or more.
+  LINEAR: {
+    heightFactor: 0,
+    offsetY: -0.02,
+    offsetOut: 0,
+    gain: 0.6,
+    distance: 5,
+    shadowRank: 3,
+    glow: 0.5,
+  },
 };
 
 /**
@@ -109,6 +138,8 @@ export const CEILING_PROXY_TYPES: ReadonlySet<FixtureType> = new Set<FixtureType
   'CHANDELIER',
   'PENDANT',
   'SPOT',
+  'PANEL',
+  'LINEAR',
 ]);
 
 // Raised from 4 to 6 (task 11, decision: (b)) — most rooms carry more than 4 spots at once. Each
@@ -125,6 +156,16 @@ export const SPOT_DEFAULT_ANGLE_DEG = 50;
  * (task 41) so the fully lit core covers more of the cone and the pool has a visible edge.
  */
 export const SPOT_PENUMBRA = 0.25;
+/** CV2-16a: PANEL and LINEAR lights are downward cones with this fixed half-angle and a softer edge than a spot. */
+export const PANEL_ANGLE_DEG = 60;
+export const PANEL_PENUMBRA = 0.6;
+/** CV2-16a: a LINEAR body this long (metres, its longer side) or longer gets two lights at ±¼ of its length, each half as bright. */
+export const LINEAR_SPLIT_LENGTH = 1.2;
+/** CV2-16a (owner 0b): over-budget spots within this XZ distance and Y difference (metres) of a cluster's centroid merge into one light. */
+export const SPOT_MERGE_RADIUS_XZ = 1.5;
+export const SPOT_MERGE_DELTA_Y = 0.3;
+/** A merged spot's cone widens by this many degrees (capped at 90°) so the pool covers its members. */
+export const SPOT_MERGE_WIDEN_DEG = 10;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';
@@ -314,11 +355,43 @@ export interface ResolvedFixtureLight {
   distance: number;
   decay: number;
   castShadow: boolean;
-  /** SPOT only: cone half-angle in radians (three.js SpotLight.angle). */
+  /**
+   * A cone (three.js SpotLight): its half-angle in radians. Present exactly when the light is drawn as a spot (SPOT, PANEL,
+   * LINEAR, merged spots), together with `target`; every other light is a point light.
+   */
   angle?: number;
-  /** SPOT only: a point on the floor straight below the fixture, for the cone to aim at. */
+  /** A cone only: a point on the floor straight below the light, for the cone to aim at. */
   target?: [number, number, number];
+  /** CV2-16a: the cone's soft edge when it is not the SPOT default (`SPOT_PENUMBRA`); PANEL/LINEAR use `PANEL_PENUMBRA`. */
+  penumbra?: number;
+  /** CV2-16a: the items a merged spot light stands for (it is lit for all of them); absent on an ordinary light. */
+  members?: string[];
+  /**
+   * CV2-16a: the emitting face of a PANEL/LINEAR light (a LINEAR half has half the body's length), facing down: the desktop
+   * `high` light quality drives a RectAreaLight of this size instead of the cone.
+   */
+  area?: { width: number; depth: number; rotationY: number };
 }
+
+interface LightDraft {
+  itemId: string;
+  fixtureType: FixtureType;
+  position: [number, number, number];
+  color: string;
+  intensity: number;
+  distance: number;
+  angle?: number;
+  target?: [number, number, number];
+  penumbra?: number;
+  members?: string[];
+  area?: ResolvedFixtureLight['area'];
+}
+
+const below = (position: readonly [number, number, number]): [number, number, number] => [
+  position[0],
+  0,
+  position[2],
+];
 
 export function resolveFixtureLights(input: {
   room: RoomDocument;
@@ -328,6 +401,7 @@ export function resolveFixtureLights(input: {
   budget: LightBudget;
 }): ResolvedFixtureLight[] {
   const bounds = roomBounds(input.room);
+  const legacy = input.scene.lighting.fixtureItemId;
   const fixtureOverrides = new Map(
     input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -347,7 +421,6 @@ export function resolveFixtureLights(input: {
     return [{ item, dims, override, profile, position }];
   });
   candidates.sort((a, b) => {
-    const legacy = input.scene.lighting.fixtureItemId;
     const aPriority = a.item.id === legacy ? -1 : a.profile.shadowRank;
     const bPriority = b.item.id === legacy ? -1 : b.profile.shadowRank;
     if (aPriority !== bPriority) return aPriority - bPriority;
@@ -356,34 +429,141 @@ export function resolveFixtureLights(input: {
     if (aDistance !== bDistance) return aDistance - bDistance;
     return a.item.id.localeCompare(b.item.id);
   });
-  return candidates.slice(0, input.budget.interiorSlots).map((candidate, slot) => ({
-    itemId: candidate.item.id,
+  // Expand every candidate into its lights (a long LINEAR body gives two), in priority order.
+  const drafts: LightDraft[] = candidates.flatMap((candidate) => {
+    const type = candidate.dims.fixtureType;
+    const base: LightDraft = {
+      itemId: candidate.item.id,
+      fixtureType: type,
+      position: candidate.position,
+      color:
+        candidate.override?.colorTemp === undefined
+          ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR)
+          : kelvinToHex(candidate.override.colorTemp),
+      intensity:
+        (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) *
+        candidate.profile.gain *
+        (candidate.override?.intensity ?? 1),
+      distance: candidate.profile.distance,
+    };
+    if (type === 'SPOT')
+      return [
+        {
+          ...base,
+          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+          target: below(candidate.position),
+        },
+      ];
+    if (type !== 'PANEL' && type !== 'LINEAR') return [base];
+    const { width, depth } = candidate.dims;
+    const rotationY = candidate.item.rotationY;
+    const cone = (position: [number, number, number], area: ResolvedFixtureLight['area']) => ({
+      ...base,
+      position,
+      angle: radians(PANEL_ANGLE_DEG),
+      target: below(position),
+      penumbra: PANEL_PENUMBRA,
+      area,
+    });
+    const length = Math.max(width, depth);
+    if (type === 'PANEL' || length < LINEAR_SPLIT_LENGTH)
+      return [cone(candidate.position, { width, depth, rotationY })];
+    // The long axis in world space: the item's local X (width) or Z (depth) turned by its rotation about Y.
+    const alongWidth = width >= depth;
+    const axis: [number, number] = alongWidth
+      ? [Math.cos(rotationY), -Math.sin(rotationY)]
+      : [Math.sin(rotationY), Math.cos(rotationY)];
+    const half = (sign: 1 | -1) => {
+      const [x, y, z] = candidate.position;
+      const shift = (sign * length) / 4;
+      return {
+        ...cone([x + axis[0] * shift, y, z + axis[1] * shift], {
+          width: alongWidth ? width / 2 : width,
+          depth: alongWidth ? depth : depth / 2,
+          rotationY,
+        }),
+        intensity: base.intensity / 2,
+      };
+    };
+    return [half(-1), half(1)];
+  });
+  const lights = drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy) : drafts;
+  return lights.slice(0, input.budget.interiorSlots).map((light, slot) => ({
+    itemId: light.itemId,
     slot,
-    fixtureType: candidate.dims.fixtureType,
-    position: candidate.position,
-    color:
-      candidate.override?.colorTemp === undefined
-        ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR)
-        : kelvinToHex(candidate.override.colorTemp),
-    intensity:
-      (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) *
-      candidate.profile.gain *
-      (candidate.override?.intensity ?? 1),
-    distance: candidate.profile.distance,
+    fixtureType: light.fixtureType,
+    position: light.position,
+    color: light.color,
+    intensity: light.intensity,
+    distance: light.distance,
     decay: POINT_DECAY,
     castShadow: slot < input.budget.interiorShadows,
-    ...(candidate.dims.fixtureType === 'SPOT'
-      ? {
-          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
-          target: [candidate.position[0], 0, candidate.position[2]] as [number, number, number],
-        }
-      : {}),
+    ...(light.angle !== undefined ? { angle: light.angle, target: light.target! } : {}),
+    ...(light.penumbra !== undefined ? { penumbra: light.penumbra } : {}),
+    ...(light.members ? { members: light.members } : {}),
+    ...(light.area ? { area: light.area } : {}),
   }));
 }
 
-/** The items that really cast light now (at most `budget.interiorSlots`); the rest of the `on` fixtures only glow (CV2-14b/d). */
+/**
+ * CV2-16a (owner 0b): more lights than slots. In priority order, a SPOT joins the first spot cluster whose centroid is within
+ * `SPOT_MERGE_RADIUS_XZ` in XZ and `SPOT_MERGE_DELTA_Y` in Y; a cluster of n spots becomes one light at the centroid, √n times the
+ * mean intensity, its widest cone plus `SPOT_MERGE_WIDEN_DEG` (≤ 90°), `members` = the item ids. The legacy fixture item never
+ * joins or starts a cluster; other types never merge. A cluster takes the place of its first member.
+ */
+function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undefined): LightDraft[] {
+  type Cluster = { members: LightDraft[]; centroid: [number, number, number] };
+  const out: (LightDraft | Cluster)[] = [];
+  const clusters: Cluster[] = [];
+  for (const light of drafts) {
+    if (light.fixtureType !== 'SPOT' || light.itemId === legacy) {
+      out.push(light);
+      continue;
+    }
+    const near = clusters.find(
+      (c) =>
+        Math.hypot(c.centroid[0] - light.position[0], c.centroid[2] - light.position[2]) <=
+          SPOT_MERGE_RADIUS_XZ && Math.abs(c.centroid[1] - light.position[1]) <= SPOT_MERGE_DELTA_Y,
+    );
+    if (near) {
+      near.members.push(light);
+      const n = near.members.length;
+      near.centroid = [0, 1, 2].map(
+        (axis) => near.members.reduce((sum, m) => sum + m.position[axis]!, 0) / n,
+      ) as [number, number, number];
+      continue;
+    }
+    const cluster: Cluster = { members: [light], centroid: [...light.position] };
+    clusters.push(cluster);
+    out.push(cluster);
+  }
+  return out.map((entry) => {
+    if (!('members' in entry) || !('centroid' in entry)) return entry;
+    const [first, ...rest] = entry.members;
+    if (!rest.length) return first!;
+    const n = entry.members.length;
+    const meanIntensity = entry.members.reduce((sum, m) => sum + m.intensity, 0) / n;
+    const widest = Math.max(...entry.members.map((m) => m.angle ?? 0));
+    return {
+      ...first!,
+      position: entry.centroid,
+      intensity: meanIntensity * Math.sqrt(n),
+      distance: Math.max(...entry.members.map((m) => m.distance)),
+      angle: Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2),
+      target: below(entry.centroid),
+      members: entry.members.map((m) => m.itemId),
+    };
+  });
+}
+
+/** The items that really cast light now (a merged spot lights all its members); the rest of the `on` fixtures only glow (CV2-14b/d). */
 export function litFixtureIds(input: Parameters<typeof resolveFixtureLights>[0]): Set<string> {
-  return new Set(resolveFixtureLights(input).map((light) => light.itemId));
+  return litIdsOf(resolveFixtureLights(input));
+}
+
+/** The lit item ids of resolved lights: each light's item and, for a merged spot, every member. */
+export function litIdsOf(lights: readonly ResolvedFixtureLight[]): Set<string> {
+  return new Set(lights.flatMap((light) => light.members ?? [light.itemId]));
 }
 
 /** A fixture type's body glow, lowered by its category when listed in `FIXTURE_GLOW_BY_CATEGORY` (CV2-14b). */

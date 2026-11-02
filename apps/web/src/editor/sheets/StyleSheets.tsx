@@ -1115,6 +1115,8 @@ function LightingTab() {
   const setFixture = useEditorStore((s) => s.setFixture);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const setAllFixturesOn = useEditorStore((s) => s.setAllFixturesOn);
+  const lightQuality = useEditorStore((s) => s.lightQuality);
+  const setLightQuality = useEditorStore((s) => s.setLightQuality);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
@@ -1323,6 +1325,29 @@ function LightingTab() {
               {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${fixtures.length}` : t('editor.off')}
             </button>
           </div>
+          {/* CV2-16a: area lights for panel/linear fixtures, desktop only (never offered on touch). */}
+          {tier === 'desktop' && (
+            <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{t('editor.lightQuality')}</p>
+                <p className="text-xs text-ink-500">{t('editor.lightQualityHint')}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={lightQuality === 'high'}
+                aria-label={t('editor.lightQuality')}
+                data-testid="light-quality"
+                onClick={() => setLightQuality(lightQuality === 'high' ? 'standard' : 'high')}
+                className={cn(
+                  'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+                  lightQuality === 'high' ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
+                )}
+              >
+                {lightQuality === 'high' ? t('editor.on') : t('editor.off')}
+              </button>
+            </div>
+          )}
           {glowOnlyCount > 0 && (
             <p data-testid="lamp-priority-hint" className="text-xs text-ink-500">
               {t('editor.lampPriorityHint', { slots: lightBudget(tier).interiorSlots, total: onCount })}

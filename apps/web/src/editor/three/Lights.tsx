@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   DAYLIGHT_WHITE,
   exteriorLight,
@@ -48,6 +49,9 @@ export function Lights({
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
   const { resolved } = useResolvedLights(room, scene, products, tier);
+  // CV2-16a: area lights for panel/linear fixtures, desktop only and only when the viewer chose `high`.
+  const quality = useEditorStore((s) => s.lightQuality);
+  const areaLights = tier === 'desktop' && quality === 'high';
   return (
     <>
       <ExteriorLight room={room} exterior={exterior} budget={budget} />
@@ -61,7 +65,59 @@ export function Lights({
         tier={tier}
         budget={budget}
         resolved={resolved}
+        areaLights={areaLights}
       />
+      {areaLights && <AreaLights room={room} resolved={resolved} />}
+    </>
+  );
+}
+
+/**
+ * CV2-16a: the RectAreaLight intensity is luminance (nits) while spot/point intensities are candela. A Lambertian face of
+ * luminance L and area A has an on-axis intensity of L·A, so `spot intensity × gain / area` keeps the on-axis brightness of the cone it
+ * replaces; the gain was tuned on the screenshot scene (CV2-16a-validation.md).
+ */
+export const AREA_LIGHT_GAIN = 1;
+let areaUniformsReady = false;
+/** `RectAreaLightUniformsLib.init()` once per page, before the first area light is drawn (never on touch or `standard`). */
+function initAreaUniformsOnce() {
+  if (areaUniformsReady) return;
+  RectAreaLightUniformsLib.init();
+  areaUniformsReady = true;
+}
+
+/** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
+export const drawnAsArea = (light: ReturnType<typeof resolveFixtureLights>[number] | undefined, areaLights: boolean) =>
+  areaLights && light?.area !== undefined;
+
+/**
+ * A FIXED set of `INTERIOR_SLOTS` RectAreaLights, mounted once while `high` is on and parked at intensity 0 like the point/spot pair:
+ * toggling lamps never adds or removes a light, so no shader program recompiles. Slot k drives rect k when its light has an area.
+ * They light only MeshStandardMaterial/MeshPhysicalMaterial (every room and product material; see the material-types test), never cast
+ * shadows, and face down.
+ */
+function AreaLights({ room, resolved }: { room: RoomDocument; resolved: ReturnType<typeof resolveFixtureLights> }) {
+  useState(initAreaUniformsOnce);
+  const parked = roomBounds(room);
+  return (
+    <>
+      {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => {
+        const light = resolved[slot];
+        const area = light?.area;
+        const size = area ? area.width * area.depth : 0;
+        return (
+          <rectAreaLight
+            key={slot}
+            position={area ? light!.position : [parked.cx, parked.height / 2, parked.cz]}
+            // -Z faces down after the -90° turn about X; then the item's yaw ('YXZ': yaw applied last).
+            rotation={[-Math.PI / 2, area?.rotationY ?? 0, 0, 'YXZ']}
+            width={area ? area.width : 0.01}
+            height={area ? area.depth : 0.01}
+            color={light?.color ?? '#ffffff'}
+            intensity={area && size > 0 ? (light!.intensity * AREA_LIGHT_GAIN) / size : 0}
+          />
+        );
+      })}
     </>
   );
 }
@@ -124,6 +180,7 @@ function InteriorLights({
   tier,
   budget,
   resolved,
+  areaLights,
 }: {
   room: RoomDocument;
   scene: SceneDocument;
@@ -131,6 +188,7 @@ function InteriorLights({
   tier: DeviceTier;
   budget: ReturnType<typeof lightBudget>;
   resolved: ReturnType<typeof resolveFixtureLights>;
+  areaLights: boolean;
 }) {
   const shadowLights = useRef<(PointLight | SpotLight | null)[]>([]);
   const parked = roomBounds(room);
@@ -174,7 +232,7 @@ function InteriorLights({
             shadowLights.current[slot * 2 + 1] = light;
           }}
           slot={slot}
-          light={resolved[slot]}
+          light={drawnAsArea(resolved[slot], areaLights) ? undefined : resolved[slot]}
           park={[parked.cx, parked.height / 2, parked.cz]}
           budget={budget}
           touch={tier === 'touch'}
@@ -212,7 +270,8 @@ function FixtureSlot({
   pointRef: PointLightRef;
   spotRef: SpotLightRef;
 }) {
-  const isSpot = light?.fixtureType === 'SPOT';
+  // CV2-16a: the cone form follows the resolved light (SPOT, PANEL, LINEAR and merged spots carry an angle), not the fixture type.
+  const isSpot = light?.angle !== undefined;
   const spot = useRef<SpotLight | null>(null);
   const target = useRef<Object3D | null>(null);
   const targetPosition = isSpot ? (light!.target ?? light!.position) : park;
@@ -250,7 +309,7 @@ function FixtureSlot({
         distance={isSpot ? light!.distance : 0}
         decay={light?.decay ?? 2}
         angle={isSpot ? (light!.angle ?? Math.PI / 4) : Math.PI / 4}
-        penumbra={SPOT_PENUMBRA}
+        penumbra={isSpot ? (light!.penumbra ?? SPOT_PENUMBRA) : SPOT_PENUMBRA}
         castShadow={isSpot && slot < budget.interiorShadows}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}

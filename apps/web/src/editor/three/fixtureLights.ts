@@ -7,6 +7,7 @@ import {
   fixtureEmission,
   geometricSize,
   lightBudget,
+  litIdsOf,
   type ResolvedFixtureLight,
   resolveFixtureLights,
 } from '@keyif/scene-engine';
@@ -59,7 +60,8 @@ export function resolveLights(
     budget: lightBudget(tier),
   });
   cacheKey = key;
-  cacheValue = { resolved, litIds: new Set(resolved.map((light) => light.itemId)) };
+  // CV2-16a: a merged spot light is lit for all its members.
+  cacheValue = { resolved, litIds: litIdsOf(resolved) };
   return cacheValue;
 }
 

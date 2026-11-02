@@ -146,3 +146,16 @@ describe('defaultWallMountHeight', () => {
     expect(defaultWallMountHeight('guvenlik-dedektor', 0.1, 0.15)).toBe(0);
   });
 });
+
+describe('CV2-16a PANEL and LINEAR on the ceiling', () => {
+  it('are flush: no height handle on the ceiling; a wall-mounted one keeps its height', () => {
+    expect(isHeightAdjustable({ anchor: 'CEILING', fixtureType: 'PANEL' })).toBe(false);
+    expect(isHeightAdjustable({ anchor: 'CEILING', fixtureType: 'LINEAR' })).toBe(false);
+    expect(isHeightAdjustable({ anchor: 'WALL', fixtureType: 'LINEAR', categorySlug: 'lineer-armatur' })).toBe(true);
+  });
+  it('never recess into the slab (maxRecess stays SPOT only)', () => {
+    const body = { width: 0.6, depth: 0.6, height: 0.04 };
+    expect(maxRecess({ ...body, anchor: 'CEILING', fixtureType: 'PANEL' })).toBe(0);
+    expect(maxRecess({ ...body, anchor: 'CEILING', fixtureType: 'LINEAR' })).toBe(0);
+  });
+});

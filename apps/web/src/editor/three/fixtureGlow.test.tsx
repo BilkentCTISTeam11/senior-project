@@ -301,7 +301,8 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
 
   it('switching a lamp off gives its shadow back; the freed light slot goes to the nearest glow-only lamp (disc membership follows the lit set)', async () => {
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
+    // CV2-16a: 1.6 m apart, so the over-budget spots do not merge and the 6-slot cut decides.
+    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
     await mount([spot], items);
     const discs = () => items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0).map((item) => item.id).sort();
     const lit = expectedLitSpots(items);
@@ -366,11 +367,36 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
 
   it('a ceiling fixture outside the 6 slots gets no proxy (it only glows)', async () => {
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
+    // CV2-16a: 1.6 m apart, so the over-budget spots do not merge and the 6-slot cut decides.
+    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
     await mount([spot], items);
     const withProxy = items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0).map((item) => item.id);
     // The 6 spots nearest the room centre light and have a disc; the farthest one only glows.
     expect(withProxy.sort()).toEqual(expectedLitSpots(items));
   });
-});
 
+  it('CV2-16a: seven spots close together merge into one light, so all seven are lit and get their disc', async () => {
+    const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
+    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
+    await mount([spot], items);
+    const withProxy = items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0);
+    expect(withProxy).toHaveLength(7);
+  });
+
+  it('CV2-16a: a lit flush PANEL or LINEAR light shows its footprint rectangle, not a disc', async () => {
+    const panel = lamp('panel', 'PANEL', { anchorType: 'CEILING', width: 0.6, depth: 0.6, height: 0.04 });
+    const batten = lamp('batten', 'LINEAR', { anchorType: 'CEILING', width: 1.5, depth: 0.08, height: 0.05 });
+    await mount([panel, batten], [ceilingItem('p1', 'panel', 2, 2, 2.9), ceilingItem('b1', 'batten', 4, 4, 2.9)]);
+    for (const [x, z, w, d] of [
+      [2, 2, 0.6, 0.6],
+      [4, 4, 1.5, 0.08],
+    ] as const) {
+      const proxy = proxyMeshes(x, z);
+      expect(proxy).toHaveLength(1);
+      expect(proxy[0]!.geometry.type).toBe('PlaneGeometry');
+      const params = (proxy[0]!.geometry as THREE.PlaneGeometry).parameters;
+      expect(params.width).toBeCloseTo(0.9 * w);
+      expect(params.height).toBeCloseTo(0.9 * d);
+    }
+  });
+});
