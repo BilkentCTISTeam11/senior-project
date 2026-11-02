@@ -4,7 +4,7 @@ Completed: 2026-11-02. Status: annotation complete, awaiting owner approval.
 
 ## Verified saved state
 
-- 60/60 keyframes reviewed; `finished=true`, `inventory_done=true`, revision 13.
+- 60/60 keyframes reviewed; `finished=true`, `inventory_done=true`, revision 78 after the M55 consistency follow-up (initial completion: revision 13).
 - Isolated authenticated M54 review service on port 8813, with the existing 65-class taxonomy. Normal revision-checked saves and fresh API rereads were used.
 - 663 positive boxes, 177 localized ignore regions, no class-ignore boxes, 98 used physical instance IDs. All 606 baseline teacher proposals were reviewed.
 - All boxes accepted, valid classes and image bounds; empty pending proposals; consistent instance classes; no duplicate physical instance within a frame.
@@ -34,3 +34,7 @@ The source video is the Point seating/Vintage dining display at `erkanlar-ayvali
 Temporary local frame copies, crops, overlays and the local auth copy are removed after verification. The server's source frames and private backups remain intact. No source images or credentials are included in this note or the repository.
 
 No training, deployment, push or PR was performed. Counts describe annotation work, not detector accuracy. M54 awaits explicit owner approval; starting M54 did not implicitly approve M53.
+
+## M55 consistency follow-up
+
+M55's close views resolve the narrow marble-top storage piece behind the yellow sofa as a two-door TV stand. In M54 frames 16 and 48, change its class from `table` to `tv_unit` and its shared ID from `arka_m54_coffee_long` to `arka_m54_tv_marble`. Bounds and other frame annotations were preserved. This changes the class totals to 64 table boxes and 2 TV-unit boxes; the overall 663 positives, 177 ignore regions and 98 physical IDs remain unchanged. Normal revision-checked API saves, a separate completion save and a fresh reread verified revision 78, `finished=true` and all 60 frames reviewed. This correction adds no owner approval.
