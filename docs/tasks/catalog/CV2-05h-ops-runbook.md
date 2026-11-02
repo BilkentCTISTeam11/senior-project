@@ -761,3 +761,101 @@ a reference (favorite, design, inquiry) is retained and reported (exit 3). R2 ob
   `rollback --wave` and `reactivate --wave` on a wave with nothing to act on are `no_matching_batches`.
 - **Read-only modes (`plan`, `report`, `snapshot`), live or rehearsal, run only from a checkout whose HEAD is on `origin/main`**, because they receive the live Postgres role (the wrapper itself enforces main for writes only).
 - **If the canary chunk has no CREATE work (for example all CONFLICT), the wave cannot continue:** every further chunk needs a committed canary batch. Resolve the conflicts, then `plan` again.
+
+## 10. Surfaces W1a: the paint palette (`--kind surface`, CV2-16b1a; **untested on the server**)
+
+Spec: `CV2-16b1a-surface-apply-paint.md` (§6 the importer, §10 the wave). 60 SURFACE products (`İç Cephe Boyası – …`, RS-001…RS-060, LITRE,
+priced "tahmini") of `renoda-studyo` in `boya`, one 512 px WebP thumbnail each (60 objects, about 0.5 MB) under `catalog/surfaces/renoda-paint/<key>/<sha256>.webp`.
+Every command is `infra/catalog-import.sh <mode> --kind surface ...` with the bulk rules: the profile is forced (`live`, or `live-rehearsal` with
+`--rehearsal`), chunks of 25, canary first, `apply` needs the api RUNNING on this image. The wrapper refuses `generate`, `render`, `--profile scratch` and
+`--purge-objects`. The input is the frozen set committed and pinned in the image (`surface-set-cv216-w1a.json`, `SURFACE_SET_PINS.w1a`); the scratch
+directory carries only the thumbnails (`objects/<sha256>.webp`) and `out/`.
+
+### 10.1 Order of events (each gate is a separate owner go)
+
+| step | gate | what |
+|---|---|---|
+| 1 | G-D1 | deploy (M4 + api + worker image) after 16a W0a and W0b are live; backup, restore rehearsal, `migrate deploy` rehearsal with the M4 fingerprint check |
+| 2 | | read-only facts (10.2) |
+| 3 | | Mac: thumbnails into the scratch directory, `verify`; owner signs `out/sample-sheet.html`; scp to the server (sha-verified) |
+| 4 | G-P | server: `verify`, `plan` (60 CREATE, vendor `bound`) — **plan only**: nothing is in R2 yet, so no apply can pass its public preflight |
+| 5 | G-R1 | `upload`, then the public HEAD fact (10.2 f) and `report`'s object check |
+| 6 | G-B1 | fresh dump, restore into `keyif_restore_rehearsal`; rehearsal: `plan`, `apply` canary + `--after-canary`, `report`, `deactivate --wave`, `reactivate --wave`, `rollback --wave`; drop the copy |
+| 7 | G-A1 | fresh dump, `apply --max-chunks 1` (canary), phone check, `plan` again, `apply --after-canary BATCHID`, `report` (60 NOOP, ok) |
+| 8 | | owner binding (`POST /admin/vendors/<id>/bind-owner`), inquiry on, quote request check (spec §10 step 7) |
+
+The rehearsal apply HEADs every thumbnail through `https://assets.renoda.app`, so it runs only after G-R1.
+
+### 10.2 Read-only facts (before step 4; on the rehearsal copy before M4, on live after M4)
+
+```bash
+c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT conname, conkey, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='catalog_source_products'::regclass AND contype='c' ORDER BY 1"
+#   before M4: exactly catalog_source_products_check {source,product_key} and catalog_source_products_source_check {source} (M4 refuses anything else)
+#   after M4:  catalog_source_products_key_check, catalog_source_products_record_sha256_check, catalog_source_products_source_check
+c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT c.status, p.status, r.allowed_anchors FROM categories c JOIN categories p ON p.id=c.parent_id LEFT JOIN category_placement_rules r ON r.category_id=c.id WHERE c.slug='boya'"
+#   expect ACTIVE|ACTIVE|{WALL,CEILING} (parent yuzey-malzemeleri)
+c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT b.slug, u.email FROM catalog_import_vendors b JOIN users u ON u.id=b.user_id WHERE b.slug='renoda-studyo'"
+#   expect renoda-studyo|renoda-studyo@renoda.invalid (bound by the 05b SEED batch)
+```
+
+d) `plan` reports no CONFLICT (no collision with the 60 product ids and slugs). e) Both images (api, worker) are the deployed commit.
+f) **After `upload`, before any apply** (the public preflight depends on it; the local dev bucket policy publishes only `products/*`):
+
+```bash
+curl -sI https://assets.renoda.app/catalog/surfaces/renoda-paint/kar-beyazi/8150efdf15ef11bb5770a7f6d32252675e03b6c70db35a45d30fe2607ea0531f.webp | head -n 5
+#   expect HTTP 200 and content-length 18720, content-type image/webp; anything else: STOP (R2 custom domain does not serve the prefix)
+```
+
+### 10.3 The thumbnails: Mac only, never regenerated on Linux
+
+The thumbnail shas are pinned in the frozen set and are reproducible only on the machine (libvips/libwebp build) that generated them. **Never run
+`generate` or `render` on the server and never re-render on Linux**; the server only `verify`s the bytes it received.
+
+```bash
+# Mac, in the checkout of the deployed commit (offline):
+node --import tsx apps/worker/src/catalog-import/cli.ts render --kind surface --scratch ~/catalog-scratch/cv216-w1a --repo "$PWD"   # writes objects/, compares with the pins
+node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind surface --scratch ~/catalog-scratch/cv216-w1a                  # out/verify.json, sha 0458273b…
+# owner's pane: scp -r ~/catalog-scratch/cv216-w1a/{objects,out} <ai-server-host>:catalog-scratch/cv216-w1a/ ; compare `shasum -a 256` of every file on both sides
+```
+
+`render` is verify-only: it never rewrites the set or its pin (a regeneration is `generate`, a reviewed code change with a new pin).
+
+### 10.4 Server commands
+
+```bash
+infra/catalog-import.sh verify --kind surface --scratch DIR      # out/ must be writable; prints setSha256, verifyReportSha256 (pinned)
+infra/catalog-import.sh plan   --kind surface                    # prints planSha256, uploadPlanSha256, counts, vendor state
+infra/catalog-import.sh upload --kind surface --scratch DIR --upload-plan-sha256 U --ack 12HEX --yes
+infra/catalog-import.sh apply  --kind surface --plan-sha256 P --ack 12HEX --yes --max-chunks 1             # the canary
+infra/catalog-import.sh apply  --kind surface --plan-sha256 P2 --ack 12HEX --yes --after-canary BATCHID   # P2 = plan after the canary
+infra/catalog-import.sh report --kind surface                    # ok = 60 NOOP, every row and every object (length, sha256 metadata)
+```
+
+### 10.5 `BULK_SURFACE` batch rows (columns repurposed for this kind)
+
+| column | holds |
+|---|---|
+| `selection_sha256` | frozen set sha (`SURFACE_SET_PINS.w1a.setSha256`) — wave identity, part 1 |
+| `report_sha256` | its verify-report sha (`verifyReportSha256`) — wave identity, part 2 |
+| `manifests_sha256` | `sources-cv216.json` sha |
+| `registry_sha256` | `seed-import-defaults-cv216.json` sha |
+| `upload_plan_sha256` | sha of the thumbnail object list |
+| `metadata_sha256` | `paint-palette-cv216.json` sha |
+| `counts` | `{create, noop, conflict, canary, chunk, chunks}` (+ `vendorFingerprints` only when the batch created the vendor, never on live) |
+
+The wave identity does not move when `sources-cv216.json` grows. Provenance: `catalog_source_products` (with `record_sha256`, the plan's NOOP test) and
+three `catalog_source_textures` rows per product (`normal`/`roughness` shared ambientCG CC0, `thumbnail` the object).
+
+### 10.6 Kill switch and rollback
+
+```bash
+infra/catalog-import.sh deactivate|reactivate|rollback --kind surface --plan-sha256 SET_SHA --ack 12HEX --yes --wave      # digest = frozen set sha
+infra/catalog-import.sh deactivate|reactivate|rollback --kind surface --plan-sha256 BATCH_PLAN_SHA --ack 12HEX --yes --batch BATCHID
+```
+
+`deactivate --wave` / `rollback --wave` set the surface latch first (`surface_halted`); `reactivate --wave` clears it. Deactivate first: designs fall back to
+their library preset and INACTIVE paints leave the listings and `/credits`. `rollback` only when the rows must go: texture rows, source product, image and
+product are deleted (the spec row by ON DELETE CASCADE); a paint used in a saved design (or with a favourite, inquiry, variant) is retained and reported
+(exit 3, batch stays APPLIED). R2 objects stay (content-addressed, possibly shared by later waves; `--purge-objects` is refused for this kind and on the
+scratch profile); deletion is a separate owner decision. After the owner binding the vendor/user fingerprint changes, so a later rollback of the 05b SEED
+batch keeps the vendor. Code rollback: deactivate first; M4 stays (its `--|` inverse is for scratch and rehearsal copies only and refuses while surface rows exist).

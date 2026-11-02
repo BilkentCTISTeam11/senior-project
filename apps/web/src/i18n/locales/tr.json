@@ -2441,6 +2441,11 @@
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
       "renoda-sam3d": "Renoda Stüdyo (üretilmiş 3B)"
+    },
+    "texture": "Doku",
+    "texturesTitle": "Dokular ve malzemeler",
+    "textureSources": {
+      "ambientcg": "ambientCG"
     }
   },
   "health": {
@@ -2511,7 +2516,9 @@
       "unavailableOption": "Şu an yok",
       "moreOptions_one": "{{count}} seçenek daha",
       "moreOptions_other": "{{count}} seçenek daha"
-    }
+    },
+    "indicative": "Tahmini",
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin."
   },
   "favorites": {
     "title": "Favorilerim",

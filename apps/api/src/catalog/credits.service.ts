@@ -9,11 +9,17 @@ import {
   toImageCredit,
   toModelCredit,
   toPhotoCredit,
+  toTextureCredit,
+  toTextureCreditGroup,
+  TEXTURE_CREDIT_SOURCE_IDS,
   type CreditSource,
   type ImageCredit,
   type ImageCreditRow,
   type ModelCredit,
   type ModelCreditRow,
+  type TextureCredit,
+  type TextureCreditGroup,
+  type TextureCreditRow,
 } from './credits';
 import { PUBLIC_WHERE } from './products.service';
 
@@ -31,6 +37,8 @@ export type CreditItem = Omit<ModelCredit, 'images'> & { productSlug: string; pr
 
 export interface CatalogCredits {
   groups: CreditGroup[];
+  /** CV2-16b1a: texture licences (credited sources only); `groups` stays models only. */
+  textureGroups: TextureCreditGroup[];
   items: CreditItem[];
   page: number;
   pageSize: number;
@@ -65,14 +73,22 @@ const PUBLIC_PROVENANCE_FROM = Prisma.sql`
   JOIN products p ON p.id = sm.product_id
   JOIN vendor_profiles v ON v.id = p.vendor_id`;
 
+/** CV2-16b1a: texture provenance of a surface product; only the credited sources are ever read. */
+const CREDITED_TEXTURE_SOURCES = Prisma.sql`st.source IN (${Prisma.join(TEXTURE_CREDIT_SOURCE_IDS)})`;
+const TEXTURE_CREDIT_COLUMNS = Prisma.sql`
+  st.source, st.slot, st.licence_id, st.licence_url, st.author, st.source_url, st.changes`;
+
 @Injectable()
 export class CreditsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Credit lines of one publicly visible product. A product without import provenance has none (`models: []`). */
-  async forProduct(
-    slug: string,
-  ): Promise<{ productSlug: string; productName: string; models: ModelCredit[] }> {
+  async forProduct(slug: string): Promise<{
+    productSlug: string;
+    productName: string;
+    models: ModelCredit[];
+    textures: TextureCredit[];
+  }> {
     const products = await this.prisma.$queryRaw<
       { id: string; slug: string; name: string }[]
     >(Prisma.sql`
@@ -81,11 +97,19 @@ export class CreditsService {
     const product = products[0];
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
-    const rows = await this.prisma.$queryRaw<(ModelCreditRow & { model_id: string })[]>(Prisma.sql`
-      SELECT sm.id AS model_id, ${MODEL_CREDIT_COLUMNS}
-      ${PUBLIC_PROVENANCE_FROM}
-      WHERE p.id = ${product.id}
-      ORDER BY sm.model_key`);
+    const [rows, textureRows] = await Promise.all([
+      this.prisma.$queryRaw<(ModelCreditRow & { model_id: string })[]>(Prisma.sql`
+        SELECT sm.id AS model_id, ${MODEL_CREDIT_COLUMNS}
+        ${PUBLIC_PROVENANCE_FROM}
+        WHERE p.id = ${product.id}
+        ORDER BY sm.model_key`),
+      this.prisma.$queryRaw<TextureCreditRow[]>(Prisma.sql`
+        SELECT ${TEXTURE_CREDIT_COLUMNS}
+        FROM catalog_source_textures st
+        JOIN catalog_source_products sp ON sp.id = st.source_product_id
+        WHERE sp.product_id = ${product.id} AND ${CREDITED_TEXTURE_SOURCES}
+        ORDER BY st.source, st.slot, st.id`),
+    ]);
     const imageRows = rows.length
       ? await this.prisma.$queryRaw<(ImageCreditRow & { model_id: string })[]>(Prisma.sql`
           SELECT si.source_model_id AS model_id, si.role, si.licence ->> 'id' AS licence_id,
@@ -104,7 +128,8 @@ export class CreditsService {
     const models = rows
       .map((row) => toModelCredit(row, imagesByModel.get(row.model_id) ?? []))
       .filter((m): m is ModelCredit => m !== null);
-    return { productSlug: product.slug, productName: product.name, models };
+    const textures = textureRows.map(toTextureCredit).filter((c): c is TextureCredit => c !== null);
+    return { productSlug: product.slug, productName: product.name, models, textures };
   }
 
   /** Licence summary plus one page of per-product credits over the publicly visible catalogue. */
@@ -117,7 +142,7 @@ export class CreditsService {
     const pageSize = query.pageSize ?? 50;
     const filter = query.source ? Prisma.sql`AND sp.source = ${query.source}` : Prisma.empty;
 
-    const [groupRows, countRows, itemRows] = await Promise.all([
+    const [groupRows, countRows, itemRows, textureGroupRows] = await Promise.all([
       this.prisma.$queryRaw<
         {
           source: string;
@@ -144,6 +169,17 @@ export class CreditsService {
         WHERE ${PUBLIC_WHERE} ${filter}
         ORDER BY sp.source, p.name, p.slug, sm.model_key
         LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
+      this.prisma.$queryRaw<
+        { source: string; licence_id: string; product_count: bigint }[]
+      >(Prisma.sql`
+        SELECT st.source, st.licence_id, count(DISTINCT p.id)::bigint AS product_count
+        FROM catalog_source_textures st
+        JOIN catalog_source_products sp ON sp.id = st.source_product_id
+        JOIN products p ON p.id = sp.product_id
+        JOIN vendor_profiles v ON v.id = p.vendor_id
+        WHERE ${PUBLIC_WHERE} AND ${CREDITED_TEXTURE_SOURCES}
+        GROUP BY st.source, st.licence_id
+        ORDER BY st.source, st.licence_id`),
     ]);
 
     const groups: CreditGroup[] = [];
@@ -171,6 +207,16 @@ export class CreditsService {
         productName: row.product_name,
       });
     }
-    return { groups, items, page, pageSize, total: Number(countRows[0]?.count ?? 0) };
+    const textureGroups = textureGroupRows
+      .map(toTextureCreditGroup)
+      .filter((g): g is TextureCreditGroup => g !== null);
+    return {
+      groups,
+      textureGroups,
+      items,
+      page,
+      pageSize,
+      total: Number(countRows[0]?.count ?? 0),
+    };
   }
 }

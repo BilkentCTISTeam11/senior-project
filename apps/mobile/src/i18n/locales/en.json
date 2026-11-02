@@ -202,6 +202,8 @@
     "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
   },
   "catalog": {
+    "indicative": "Estimate",
+    "indicativeHint": "Estimated price; ask the vendor for a quote.",
     "searchPlaceholder": "Search products, vendors, materials",
     "all": "All",
     "empty": "No products for this selection.",
@@ -1424,6 +1426,11 @@
     }
   },
   "credits": {
+    "texture": "Texture",
+    "texturesTitle": "Textures and materials",
+    "textureSources": {
+      "ambientcg": "ambientCG"
+    },
     "title": "Licences and credits",
     "intro": "Models and photos in the catalogue come from open datasets and from generated 3D. Every credit below names the author, the licence and whether the original was changed.",
     "productTitle": "Credits and licences",

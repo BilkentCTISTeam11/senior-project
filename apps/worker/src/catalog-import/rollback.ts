@@ -17,7 +17,13 @@ const ident = (value: string) => `"${value.replace(/"/g, '""')}"`;
 export const SEED_BATCH_KINDS = ['SEED', 'BULK_ABO'] as const;
 /** Batch kinds that attach sibling models to an existing anchor (wave 2; the attach rollback itself is 05v-6c). */
 export const ATTACH_BATCH_KINDS = ['FAMILY_ATTACH'] as const;
-export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH';
+/**
+ * CV2-16b1a: batch kinds that created SURFACE products (no model rows: the source product binds the product; texture provenance in
+ * `catalog_source_textures`). Always passed explicitly to `batch`, `rollback` and `changeStatus`; never a default.
+ */
+export const SURFACE_BATCH_KINDS = ['BULK_SURFACE'] as const;
+export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH' | 'BULK_SURFACE';
+const isSurfaceKinds = (kinds: readonly BatchKind[]) => kinds.includes('BULK_SURFACE');
 
 /** Tables that must always show up in the discovered FK set; a smaller set aborts before any delete. */
 const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
@@ -31,9 +37,12 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'product_family_members',
     'catalog_source_models',
     'catalog_source_families',
+    // CV2-16b1a: the spec row of a SURFACE product (ON DELETE CASCADE; ignored by the surface rollback, never deleted explicitly).
+    'product_surface_specs',
   ],
   assets_3d: ['catalog_source_models'],
-  product_images: ['catalog_source_images'],
+  // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
+  product_images: ['catalog_source_images', 'catalog_source_textures'],
   vendor_profiles: ['products', 'vendor_members', 'inquiry_threads'],
   users: ['designs', 'favorites', 'vendor_profiles'],
 };
@@ -98,6 +107,7 @@ export async function childReferenced(
   refs: ReferenceMap,
   table: 'assets_3d' | 'product_images',
   productId: string,
+  surface = false,
 ) {
   const ids = await client.query(`SELECT id FROM ${ident(table)} WHERE product_id=$1`, [productId]);
   for (const row of ids.rows)
@@ -105,6 +115,9 @@ export async function childReferenced(
       await referenced(client, refs, table, row.id, [
         'catalog_source_models',
         'catalog_source_images',
+        // CV2-16b1a: only a surface rollback ignores the thumbnail provenance row (it deletes it before the image); seed/bulk
+        // rollbacks keep exactly their old ignore list, so a texture row on one of their images retains the product.
+        ...(surface ? ['catalog_source_textures'] : []),
       ])
     )
       return true;
@@ -145,9 +158,15 @@ async function anchorsWithSiblings(client: pg.Client, batchId: string) {
  * and then the batch stays `APPLIED` (the kill switch keeps working on them and a later `rollback` retries).
  * `ROLLED_BACK` is set only when nothing is left.
  */
-export async function rollback(client: pg.Client, input: BatchMutation) {
+export async function rollback(
+  client: pg.Client,
+  input: BatchMutation,
+  kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
+) {
+  const surface = isSurfaceKinds(kinds);
+  if (surface && kinds.some((k) => k !== 'BULK_SURFACE')) throw new Error('invalid_arguments');
   return transaction(client, input.target, async () => {
-    const b = await batch(client, input);
+    const b = await batch(client, input, kinds);
     if (b.status === 'ROLLED_BACK') return { removed: [], retained: [], anchorHasSiblings: [] };
     const refs = await loadReferences(client);
     const products = await client.query(
@@ -182,11 +201,26 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
           'catalog_source_models',
           'assets_3d',
           'product_images',
+          // CV2-16b1a: a surface product's own spec row goes with it (ON DELETE CASCADE).
+          ...(surface ? ['product_surface_specs'] : []),
         ])) ||
         (await childReferenced(client, refs, 'assets_3d', product.product_id)) ||
-        (await childReferenced(client, refs, 'product_images', product.product_id))
+        (await childReferenced(client, refs, 'product_images', product.product_id, surface))
       ) {
         retained.push(product.product_id);
+        continue;
+      }
+      if (surface) {
+        // CV2-16b1a §6: texture rows first, explicitly (no FK scan of catalog_source_products: its composite FK from
+        // catalog_source_families would make `referencingColumns` refuse every rollback); then the source product, the images and
+        // the product. The spec row goes by ON DELETE CASCADE, which the delete guard and the deferred consistency trigger accept.
+        await client.query('DELETE FROM catalog_source_textures WHERE source_product_id=$1', [
+          product.id,
+        ]);
+        await client.query('DELETE FROM catalog_source_products WHERE id=$1', [product.id]);
+        await client.query('DELETE FROM product_images WHERE product_id=$1', [product.product_id]);
+        await client.query('DELETE FROM products WHERE id=$1', [product.product_id]);
+        removed.push(product.product_id);
         continue;
       }
       await client.query(
@@ -282,7 +316,8 @@ export async function assertPurgePreconditions(
   batchId: string,
   uploadPlan: readonly SeedObject[],
 ) {
-  if (isLiveClass(target.profile) || target.bucket !== store.bucket)
+  // CV2-16b1a: the throw-away `scratch` profile shares the local bucket with the developer's stacks; it never deletes objects.
+  if (isLiveClass(target.profile) || target.profile === 'scratch' || target.bucket !== store.bucket)
     throw new Error('purge_local_only');
   const row = (
     await client.query(
@@ -373,8 +408,11 @@ export async function changeStatus(
     // rollback) keeps its kill switch. The bound products are the products of the batch's model rows
     // (CV2-05v-6a): identical to the source products' for a seed batch (one model per product), and the siblings
     // (never their anchor) for an attach batch.
+    // CV2-16b1a: a surface batch has no model rows; its products are bound through its source products.
     const bound = await client.query(
-      'SELECT product_id FROM catalog_source_models WHERE batch_id=$1 ORDER BY product_id',
+      isSurfaceKinds(kinds)
+        ? 'SELECT product_id FROM catalog_source_products WHERE batch_id=$1 ORDER BY product_id'
+        : 'SELECT product_id FROM catalog_source_models WHERE batch_id=$1 ORDER BY product_id',
       [b.id],
     );
     if (!bound.rowCount) throw new Error('batch_rolled_back');

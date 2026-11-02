@@ -247,6 +247,17 @@ export async function preflightBulkChunk(
       if (!object) throw publicPreflightFailed({ key, reason: 'not_in_upload_plan' });
       wanted.push(object);
     }
+  return preflightObjects(wanted, publicUrl, verify);
+}
+/**
+ * CV2-16b1a: the public HEAD pass of `preflightBulkChunk`, extracted for the surface path. Every object is HEAD-checked through
+ * `<publicUrl>/<key>` (bounded concurrency 8); the first miss, non-200 or length mismatch is `public_object_preflight_failed`.
+ */
+export async function preflightObjects(
+  wanted: readonly Pick<SeedObject, 'key' | 'bytes'>[],
+  publicUrl: string,
+  verify: HeadVerifier,
+): Promise<number> {
   const base = publicUrl.replace(/\/$/, '');
   let failed: PreflightFailure | undefined;
   const queue = [...wanted];

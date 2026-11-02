@@ -5,8 +5,10 @@ import {
   isHttpUrl,
   isUnmodified,
   useProductCredits,
+  textureSourceCredits,
   type ImageCredit,
   type ModelCredit,
+  type TextureCredit,
 } from '../../catalog/credits.api';
 
 /**
@@ -148,11 +150,38 @@ export function ModelCreditView({ credit }: { credit: ModelCredit }) {
   );
 }
 
+/** CV2-16b1a: a texture source line (e.g. the ambientCG plaster relief of a paint). */
+export function TextureCreditView({ credit }: { credit: TextureCredit }) {
+  const { t } = useTranslation();
+  return (
+    <p className="text-sm text-ink-700" data-testid="texture-credit">
+      <span className="font-medium text-ink-950">{t('credits.texture')}</span>
+      {': '}
+      {credit.attribution}
+      {' · '}
+      <CreditLink href={credit.licenceUrl} context={t('credits.texture')}>
+        {credit.licenceName}
+      </CreditLink>
+      {' · '}
+      <ChangeNote changes={credit.changes} />
+      {isHttpUrl(credit.sourceUrl) && (
+        <>
+          {' · '}
+          <CreditLink href={credit.sourceUrl} context={t('credits.texture')}>
+            {t('credits.source')}
+          </CreditLink>
+        </>
+      )}
+    </p>
+  );
+}
+
 /** Product detail credits: nothing is rendered for a product without import provenance. */
 export function ProductCreditsSection({ slug }: { slug: string }) {
   const { t } = useTranslation();
   const credits = useProductCredits(slug);
-  if (!credits.data || credits.data.models.length === 0) return null;
+  const textures = textureSourceCredits(credits.data?.textures);
+  if (!credits.data || (credits.data.models.length === 0 && textures.length === 0)) return null;
   return (
     <section
       aria-labelledby="product-credits-title"
@@ -164,6 +193,9 @@ export function ProductCreditsSection({ slug }: { slug: string }) {
       </h2>
       {credits.data.models.map((model, index) => (
         <ModelCreditView key={index} credit={model} />
+      ))}
+      {textures.map((texture, index) => (
+        <TextureCreditView key={`texture-${index}`} credit={texture} />
       ))}
       <Link
         to="/credits"

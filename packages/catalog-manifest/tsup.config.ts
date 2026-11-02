@@ -7,6 +7,9 @@ export default defineConfig({
   // `bulk-import` is the CV2-05f3 wave-1 planner: importer-only like `family-attach` (it embeds the seed data and the bulk role table).
   // `cv216-overlays` is the CV2-16a overlay entry (the API categories controller loads it): it embeds only the overlays and the base role
   // tables (`cv216-data.ts`), never `seed-data.ts`.
+  // `surface-spec` (CV2-16b1a) is the shared surface rule set: the API loads it, so it embeds nothing but zod.
+  // `surface-import` is the CV2-16b1a surface record schema, frozen set and planner: importer-only (it embeds the paint palette, the
+  // frozen set and the CV2-16 overlays).
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
   entry: [
     'src/index.ts',
@@ -16,6 +19,8 @@ export default defineConfig({
     'src/bulk-import.ts',
     'src/r4-freeze.ts',
     'src/cv216-overlays.ts',
+    'src/surface-spec.ts',
+    'src/surface-import.ts',
   ],
   format: ['esm', 'cjs'],
   // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and

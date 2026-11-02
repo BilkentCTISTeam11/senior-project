@@ -1,11 +1,11 @@
-import type { CatalogCredits, ModelCredit, ProductCredits } from '@keyif/api-client';
+import type { CatalogCredits, ModelCredit, ProductCredits, TextureCredit } from '@keyif/api-client';
 import { fireEvent, render } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import type * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import CreditsScreen from '../app/credits';
 import { CreditLink, ProductCreditsSection } from '../catalog/CreditLines';
-import { groupImageCredits, isHttpUrl, isUnmodified } from '../catalog/credits';
+import { groupImageCredits, isHttpUrl, isUnmodified, textureSourceCredits } from '../catalog/credits';
 import { canInquire } from '../catalog/detail';
 import i18n from '../i18n';
 
@@ -53,7 +53,7 @@ it('has pure helpers for changes, URLs, photo grouping and the contact flag', ()
 });
 
 it('renders the ABO credit with a licence link that opens in the in-app browser, and links to all credits', async () => {
-  useProductCredits.mockReturnValue({ data: { productSlug: 'x', productName: 'X', models: [abo] } satisfies ProductCredits });
+  useProductCredits.mockReturnValue({ data: { productSlug: 'x', productName: 'X', models: [abo], textures: [] } satisfies ProductCredits });
   const screen = await render(wrap(<ProductCreditsSection slug="x" />));
   expect(screen.getByText(i18n.t('credits.productTitle'))).toBeTruthy();
   await fireEvent.press(screen.getAllByText('CC BY 4.0')[0]!);
@@ -85,6 +85,7 @@ it('lists licence groups and credits on the global screen, filters by source and
   const data: CatalogCredits = {
     groups: [{ source: 'abo', licenceId: 'CC-BY-4.0', licenceName: 'CC BY 4.0', licenceUrl: abo.licenceUrl, author: 'Amazon.com', attribution: abo.attribution, productCount: 212 }],
     items: [{ ...aboItem, productSlug: 'clock', productName: 'Wall Clock' }],
+    textureGroups: [],
     page: 1, pageSize: 50, total: 120,
   };
   useCatalogCredits.mockReturnValue({ data, isPending: false, isError: false });
@@ -139,4 +140,35 @@ it.each([
   await fireEvent.press(screen.getByLabelText(i18n.t('common.back')));
   if (used === 'back') { expect(router.back).toHaveBeenCalled(); expect(router.replace).not.toHaveBeenCalled(); }
   else { expect(router.replace).toHaveBeenCalledWith('/(tabs)/profile'); expect(router.back).not.toHaveBeenCalled(); }
+});
+
+const plaster: TextureCredit = {
+  source: 'ambientcg', slot: 'normal', licenceId: 'CC0-1.0', licenceName: 'CC0 1.0', licenceUrl: 'https://docs.ambientcg.com/license/',
+  author: 'ambientCG', attribution: 'ambientCG (ambientcg.com) — CC0-1.0', sourceUrl: 'https://ambientcg.com/view?id=PaintedPlaster017', changes: 'resized to 1024 px',
+};
+
+it('credits a paint texture source once, even without a model (CV2-16b1a)', async () => {
+  useProductCredits.mockReturnValue({ data: { productSlug: 'boya', productName: 'Boya', models: [], textures: [plaster, { ...plaster, slot: 'roughness' }] } satisfies ProductCredits });
+  const screen = await render(wrap(<ProductCreditsSection slug="boya" />));
+  expect(screen.getByTestId('product-credits')).toBeTruthy();
+  expect(screen.getAllByTestId('texture-credit')).toHaveLength(1);
+  expect(screen.getAllByText(/ambientCG \(ambientcg\.com\)/).length).toBeGreaterThan(0);
+  expect(textureSourceCredits([plaster, { ...plaster, slot: 'roughness' }])).toEqual([plaster]);
+  expect(textureSourceCredits(undefined)).toEqual([]);
+});
+
+it('shows "Dokular ve malzemeler" groups on the global screen and tolerates older payloads (CV2-16b1a)', async () => {
+  await i18n.changeLanguage('tr');
+  try {
+    useCatalogCredits.mockReturnValue({ data: { groups: [], items: [], page: 1, pageSize: 50, total: 0 }, isPending: false, isError: false });
+    const old = await render(wrap(<CreditsScreen />));
+    expect(old.queryByTestId('credits-texture-groups')).toBeNull();
+    useCatalogCredits.mockReturnValue({ data: { groups: [], items: [], page: 1, pageSize: 50, total: 0, textureGroups: [{ source: 'ambientcg', licenceId: 'CC0-1.0', licenceName: 'CC0 1.0', licenceUrl: 'https://docs.ambientcg.com/license/', attribution: 'ambientCG (ambientcg.com) — CC0-1.0', productCount: 60 }] } satisfies CatalogCredits, isPending: false, isError: false });
+    const screen = await render(wrap(<CreditsScreen />));
+    expect(screen.getByTestId('credits-texture-groups')).toBeTruthy();
+    expect(screen.getByText('Dokular ve malzemeler')).toBeTruthy();
+    expect(screen.getByText('ambientCG')).toBeTruthy();
+  } finally {
+    await i18n.changeLanguage('en');
+  }
 });
