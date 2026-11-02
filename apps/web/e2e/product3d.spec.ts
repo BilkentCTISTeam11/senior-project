@@ -225,7 +225,7 @@ test('phone browser product page 3D modal: zoom never upgrades, HD does, focus r
   const dialog = page.getByTestId('product-model-viewer');
   const hd = dialog.getByTestId('product-viewer-hd');
   await expect(hd).toBeVisible();
-  await expect(hd).toHaveAttribute('aria-label', 'Yüksek ayrıntılı modeli yükle');
+  await expect(hd).toHaveAttribute('aria-label', 'HD – yüksek ayrıntılı modeli yükle');
   await frames(page);
   await zoomIn(page, dialog.locator('canvas'));
   expect(glbs).toEqual(['low']);
