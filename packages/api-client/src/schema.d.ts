@@ -4720,7 +4720,7 @@ export interface components {
              * @default NONE
              * @enum {string}
              */
-            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             /**
              * @description metres
              * @example 0.85
@@ -5457,7 +5457,7 @@ export interface components {
             /** @description Visible picker members of the family; 0 without a family. */
             familyMemberCount: number;
             /** @enum {string} */
-            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             height: number;
             id: string;
             /** @enum {string} */
@@ -5586,7 +5586,7 @@ export interface components {
             /** @description Visible members of this product family (the requested one flagged selected), or null. */
             family: components["schemas"]["ProductFamilyDetailResponse"] | null;
             /** @enum {string} */
-            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             height: number;
             id: string;
             images: components["schemas"]["ProductDetailImageResponse"][];
@@ -5682,7 +5682,7 @@ export interface components {
             categorySlug: string | null;
             code: string;
             /** @enum {string} */
-            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             glbUrl: string;
             id: string;
             ranges: components["schemas"]["ProxyRanges"];
@@ -5913,7 +5913,7 @@ export interface components {
              * @default NONE
              * @enum {string}
              */
-            defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves. */
             defaultRecessDepth?: number | null;
             /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
@@ -6197,7 +6197,7 @@ export interface components {
              * @default NONE
              * @enum {string}
              */
-            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             /**
              * @description metres
              * @example 0.85
@@ -6257,7 +6257,7 @@ export interface components {
              * @default NONE
              * @enum {string}
              */
-            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
             heightMaxCm?: number;
             heightMinCm?: number;
             /** @description Shown in the library, e.g. "Koltuk / Box-soft" */
@@ -9491,7 +9491,10 @@ export interface operations {
     };
     CategoriesController_tree_v1: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups. */
+                sparse?: "1";
+            };
             header?: never;
             path?: never;
             cookie?: never;

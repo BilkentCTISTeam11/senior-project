@@ -265,6 +265,11 @@ export interface EditorState {
   planZoom: number;
   /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
   measurements: MeasurementPrefs;
+  /**
+   * CV2-16a: `high` draws panel and linear lights as real area lights (desktop only, remembered in localStorage like
+   * `measurements`); `standard` keeps the downward cone. Not offered on touch.
+   */
+  lightQuality: LightQuality;
 
   load: (args: {
     designId: string;
@@ -311,6 +316,7 @@ export interface EditorState {
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
+  setLightQuality: (quality: LightQuality) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
   cancelDrag: () => void;
 
@@ -548,6 +554,26 @@ function readMeasurementsPref(): MeasurementPrefs {
 function writeMeasurementsPref(prefs: MeasurementPrefs): void {
   try {
     localStorage.setItem(MEASUREMENTS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* not remembered this time */
+  }
+}
+
+export type LightQuality = 'standard' | 'high';
+export const LIGHT_QUALITY_KEY = 'keyif.editor.lightQuality';
+
+// Same per-viewer convenience as the measurements: a missing or throwing storage reads as `standard`.
+function readLightQualityPref(): LightQuality {
+  try {
+    return localStorage.getItem(LIGHT_QUALITY_KEY) === 'high' ? 'high' : 'standard';
+  } catch {
+    return 'standard';
+  }
+}
+
+function writeLightQualityPref(quality: LightQuality): void {
+  try {
+    localStorage.setItem(LIGHT_QUALITY_KEY, quality);
   } catch {
     /* not remembered this time */
   }
@@ -1529,6 +1555,7 @@ const state: EditorState = {
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  lightQuality: readLightQualityPref(),
   draftOpeningId: null,
   structureDrafts: null,
   activeOpeningId: null,
@@ -1843,6 +1870,10 @@ const state: EditorState = {
     const next = { ...get().measurements, [kind]: !get().measurements[kind] };
     writeMeasurementsPref(next);
     set({ measurements: next });
+  },
+  setLightQuality: (quality) => {
+    writeLightQualityPref(quality);
+    set({ lightQuality: quality });
   },
   setZoomAtLimit: (limit) =>
     set((s) =>

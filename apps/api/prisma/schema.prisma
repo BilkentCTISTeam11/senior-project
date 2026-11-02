@@ -525,6 +525,7 @@ enum AnchorType {
   SURFACE
 }
 
+/// CV2-16a: PANEL = flat panel / troffer (one wide downward light); LINEAR = batten, slot, linear suspended or recessed, LED profile.
 enum FixtureType {
   NONE
   CHANDELIER
@@ -534,6 +535,8 @@ enum FixtureType {
   FLOOR_LAMP
   TABLE_LAMP
   SCONCE
+  PANEL
+  LINEAR
 }
 
 enum ProductKind {

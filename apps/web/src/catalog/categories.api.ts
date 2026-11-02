@@ -15,6 +15,14 @@ export interface CategoryNode {
 }
 
 export const categoryTreeKey = ['categories'] as const;
+/**
+ * CV2-16a: the tree WITH the new categories that are still thin (`GET /categories?sparse=1`). A separate cache entry: the public
+ * tree never shows them. Both keys share the `['categories']` prefix, so one prefix invalidation refreshes both.
+ */
+export const sparseCategoryTreeKey = ['categories', 'sparse'] as const;
+
+const fetchTree = (sparse: boolean) => () =>
+  api<CategoryNode[]>(sparse ? '/categories?sparse=1' : '/categories', { anonymous: true });
 
 const isEnglish = (lng: string | undefined) => Boolean(lng?.startsWith('en'));
 
@@ -25,14 +33,16 @@ function localize(nodes: CategoryNode[], en: boolean): CategoryNode[] {
 /**
  * The public category tree with `name` in the interface language (categories are platform taxonomy and carry an
  * English name; product and vendor texts are not translated). Re-renders when the language changes.
+ * `sparse`: also the thin CV2-16a categories (vendor/admin pickers and admin analytics only).
  */
-export function useCategoryTree() {
+export function useCategoryTree(options: { sparse?: boolean } = {}) {
   const { i18n } = useTranslation();
   const en = isEnglish(i18n.resolvedLanguage);
   const select = useCallback((tree: CategoryNode[]) => localize(tree, en), [en]);
+  const sparse = options.sparse === true;
   return useQuery({
-    queryKey: categoryTreeKey,
-    queryFn: () => api<CategoryNode[]>('/categories', { anonymous: true }),
+    queryKey: sparse ? sparseCategoryTreeKey : categoryTreeKey,
+    queryFn: fetchTree(sparse),
     staleTime: 5 * 60_000,
     select,
   });
@@ -45,9 +55,10 @@ export function useCategoryTree() {
 export function useCategoryName() {
   const { i18n } = useTranslation();
   const en = isEnglish(i18n.resolvedLanguage);
+  // CV2-16a: the sparse tree, so a product in a still-thin new category resolves its name too.
   const tree = useQuery({
-    queryKey: categoryTreeKey,
-    queryFn: () => api<CategoryNode[]>('/categories', { anonymous: true }),
+    queryKey: sparseCategoryTreeKey,
+    queryFn: fetchTree(true),
     staleTime: 5 * 60_000,
     enabled: en,
   });

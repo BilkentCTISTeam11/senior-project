@@ -1,6 +1,4 @@
 import {
-  AnchorType,
-  FixtureType,
   type PrismaClient,
   type SurfaceTarget,
 } from '../../src/generated/prisma/client';
@@ -122,83 +120,17 @@ const demos: {
 ];
 
 /**
- * Two leaf categories the surface demos use that the curated catalogue tree does not carry. They live here, in the
- * development seed, because seed/catalog.json is byte-pinned by the catalogue manifest (selection R3, canonical leaves);
- * production gets them only through the catalogue tree lineage if the owner ever wants them (CV2-03r, owner answer 1).
- * Placement rules follow PR #25: the anchors a finish may be applied to.
+ * The surface categories the demos use and their placement rules come from the catalogue migrations: `parke`, `fayans`, `boya`
+ * and `duvar-kagidi` from the v2 tree, `hali-kaplama` and `tas` and all six rules from CV2-16a M2
+ * (`20261102120100_catalog_cv216_tree`). Before CV2-16a the last two leaves and the rules lived only in this development seed
+ * (CV2-03r, owner answer 1); the seed now only checks they are there and writes no category or rule.
  */
-const demoLeaves: {
-  slug: string;
-  name: string;
-  nameEn: string;
-  sortOrder: number;
-  anchors: AnchorType[];
-}[] = [
-  {
-    slug: 'hali-kaplama',
-    name: 'Halı Kaplama',
-    nameEn: 'Carpet Flooring',
-    sortOrder: 4,
-    anchors: [AnchorType.FLOOR],
-  },
-  {
-    slug: 'tas',
-    name: 'Taş',
-    nameEn: 'Stone',
-    sortOrder: 5,
-    anchors: [AnchorType.FLOOR, AnchorType.WALL],
-  },
-];
+const surfaceLeafRules = ['parke', 'fayans', 'boya', 'duvar-kagidi', 'hali-kaplama', 'tas'];
 
-/**
- * The surface categories the curated tree already carries get the same kind of placement rule as the two leaves above, so
- * every seeded surface category has one (PR #25 seeded one for each). Create-only: an admin's rule is never overwritten.
- */
-const treeLeafRules: { slug: string; anchors: AnchorType[] }[] = [
-  { slug: 'parke', anchors: [AnchorType.FLOOR] },
-  { slug: 'fayans', anchors: [AnchorType.FLOOR, AnchorType.WALL] },
-  { slug: 'boya', anchors: [AnchorType.WALL, AnchorType.CEILING] },
-  { slug: 'duvar-kagidi', anchors: [AnchorType.WALL] },
-];
-
-async function seedDemoLeaves(prisma: PrismaClient) {
-  for (const { slug, anchors } of treeLeafRules) {
+async function checkSurfaceLeaves(prisma: PrismaClient) {
+  for (const slug of surfaceLeafRules) {
     const category = await prisma.category.findUniqueOrThrow({ where: { slug } });
-    const rule = {
-      defaultAnchor: anchors[0]!,
-      defaultFixture: FixtureType.NONE,
-      allowedAnchors: anchors,
-    };
-    await prisma.categoryPlacementRule.upsert({
-      where: { categoryId: category.id },
-      create: { categoryId: category.id, ...rule },
-      update: {},
-    });
-  }
-  const root = await prisma.category.findUniqueOrThrow({ where: { slug: 'yuzey-malzemeleri' } });
-  for (const leaf of demoLeaves) {
-    const data = {
-      name: leaf.name,
-      nameEn: leaf.nameEn,
-      parentId: root.id,
-      depth: root.depth + 1,
-      sortOrder: leaf.sortOrder,
-    };
-    const saved = await prisma.category.upsert({
-      where: { slug: leaf.slug },
-      create: { slug: leaf.slug, ...data },
-      update: data,
-    });
-    const rule = {
-      defaultAnchor: leaf.anchors[0]!,
-      defaultFixture: FixtureType.NONE,
-      allowedAnchors: leaf.anchors,
-    };
-    await prisma.categoryPlacementRule.upsert({
-      where: { categoryId: saved.id },
-      create: { categoryId: saved.id, ...rule },
-      update: {},
-    });
+    await prisma.categoryPlacementRule.findUniqueOrThrow({ where: { categoryId: category.id } });
   }
 }
 
@@ -207,7 +139,7 @@ export async function seedSurfaces(
   seededProducts: { slug: string; categorySlug: string }[],
   upload: (file: string, key: string) => Promise<string>,
 ) {
-  await seedDemoLeaves(prisma);
+  await checkSurfaceLeaves(prisma);
   for (const demo of demos) {
     const category = await prisma.category.findUniqueOrThrow({ where: { slug: demo.category } });
     const vendor = await prisma.vendorProfile.findUniqueOrThrow({ where: { slug: demo.vendor } });

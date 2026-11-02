@@ -116,6 +116,9 @@ export const FIXTURE_TYPES = [
   'FLOOR_LAMP',
   'TABLE_LAMP',
   'SCONCE',
+  // CV2-16a: the pinned defaults name none of these; the CV2-16 importers read them from the overlay defaults.
+  'PANEL',
+  'LINEAR',
 ] as const;
 export const SeedImportDefaultsSchema = z.strictObject({
   schemaVersion: z.literal(1),
