@@ -8,7 +8,7 @@ import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
-import { angleError, besidePoint, reachesWindow } from './scoring';
+import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStrips, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
@@ -493,7 +493,17 @@ function* generate(
       const windows = input.room.openings.filter(
         (o) => o.type === 'WINDOW' && o.wallIndex === wall.index,
       );
+      // AI-14 F10c: large furniture tries the positions clear of this wall's curtain strips first (rugs lie under curtains).
+      const strips =
+        productKind(dims, 'FLOOR') === 'rug' ||
+        dims.width * dims.depth < CURTAIN_STRIP_LARGE_M2 ||
+        relation.beside !== undefined ||
+        relation.centeredOn?.type === 'wall' ||
+        relation.centeredOn?.type === 'item'
+          ? []
+          : curtainStrips(input, relations).filter((st) => st.wallIndex === wall.index);
       const inFront = (along: number) => {
+        if (strips.some((st) => along + alongExtent > st.start + 1e-6 && along - alongExtent < st.end - 1e-6)) return true;
         const covering = windows.filter(
           (o) =>
             along + alongExtent > o.offset + 1e-6 &&

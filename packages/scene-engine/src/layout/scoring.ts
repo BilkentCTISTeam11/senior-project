@@ -1,4 +1,5 @@
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { CURTAIN_RAIL_STANDOFF, railAt, railForWindow, windowRailSpan } from '../curtainRails';
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
 import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
@@ -113,6 +114,52 @@ export const WALL_FLUSH_M = 0.02;
 export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;
 /** A broken model field outweighs any number of missed code defaults (an item has at most one default: its wall). */
 export const EXPLICIT_VIOLATION_WEIGHT = 2;
+/** AI-14 F10c: the minimum depth of a curtain strip in front of its wall (metres). */
+export const CURTAIN_STRIP_M = 0.15;
+
+/** AI-14 F10c: from this footprint (m²) an item counts as large furniture for the curtain strip (a 3-seat sofa, a bed, a dining table). */
+export const CURTAIN_STRIP_LARGE_M2 = 1.0;
+
+export interface CurtainStrip { wallIndex: number; start: number; end: number; reach: number }
+
+const stripCache = new WeakMap<LayoutRelations, WeakMap<LayoutInput, CurtainStrip[]>>();
+
+/**
+ * AI-14 F10c: the floor strips curtains of this solve will hang over: one per window that carries an `onWindow` relation (only
+ * those: a sofa under a window without a curtain is not penalised). Along the wall the window's rail span (existing rail, else
+ * `railForWindow`) widened to the curtain's own width when it hangs centred; into the room `CURTAIN_STRIP_M`, or the curtain's
+ * real reach (rail standoff plus half its depth) when that is deeper. Pure (cached per relations and input object; neither is mutated during a solve).
+ */
+export function curtainStrips(input: LayoutInput, relations: LayoutRelations): CurtainStrip[] {
+  const byInput = stripCache.get(relations) ?? new WeakMap<LayoutInput, CurtainStrip[]>();
+  stripCache.set(relations, byInput);
+  const cached = byInput.get(input);
+  if (cached) return cached;
+  const walls = wallsOf(input.room.floorPolygon);
+  const strips: CurtainStrip[] = [];
+  for (const relation of relations.items) {
+    if (relation.onWindow === undefined) continue;
+    const opening = input.room.openings.find((o) => o.id === relation.onWindow && o.type === 'WINDOW');
+    const wall = opening && walls[opening.wallIndex];
+    if (!opening || !wall) continue;
+    const centre = opening.offset + opening.width / 2;
+    const rail = railAt(input.scene.curtainRails, wall.index, centre) ?? railForWindow(opening, wall, input.room.ceilingHeight, 'strip');
+    const span = windowRailSpan(rail, opening);
+    const request = input.requests.find((r) => r.itemId === relation.item);
+    const dims = request && input.products.get(request.productId);
+    const centred = (relation.onWindowAlign ?? 'centre') === 'centre';
+    const half = dims && centred ? dims.width / 2 : 0;
+    strips.push({
+      wallIndex: wall.index,
+      start: Math.min(span.start, centre - half),
+      end: Math.max(span.end, centre + half),
+      reach: Math.max(CURTAIN_STRIP_M, CURTAIN_RAIL_STANDOFF + (dims ? dims.depth / 2 : 0)),
+    });
+  }
+  byInput.set(input, strips);
+  return strips;
+}
+
 /** Depth of the strip in front of a window span that `windowFront` measures (metres). */
 export const WINDOW_FRONT_M = 0.4;
 
@@ -220,6 +267,35 @@ export function windowFrontArea(input: LayoutInput, item: PlacedItem, dims: Prod
 }
 
 /**
+ * AI-14 F10c: m² of a FLOOR item's footprint (rugs excluded) inside the curtain strips of this solve (`curtainStrips`), at any
+ * height: the curtain reaches the floor. Ranked with `windowFront`, so large furniture does not take a curtain's span first.
+ */
+export function curtainStripArea(input: LayoutInput, item: PlacedItem, dims: ProductDims, relations: LayoutRelations): number {
+  if (item.anchor !== 'FLOOR' || productKind(dims, item.anchor) === 'rug') return 0;
+  const strips = curtainStrips(input, relations);
+  if (!strips.length) return 0;
+  const polygon = input.room.floorPolygon;
+  const walls = wallsOf(polygon);
+  const corners = footprintCorners(footprintOf(item, dims, polygon));
+  let area = 0;
+  for (const strip of strips) {
+    const wall = walls[strip.wallIndex];
+    if (!wall) continue;
+    let local: Vec2[] = corners.map(([x, z]) => {
+      const dx = x - wall.start[0],
+        dz = z - wall.start[1];
+      return [dx * wall.dir[0] + dz * wall.dir[1], dx * wall.inwardNormal[0] + dz * wall.inwardNormal[1]];
+    });
+    local = clipHalfPlane(local, -1, 0, -strip.start);
+    local = clipHalfPlane(local, 1, 0, strip.end);
+    local = clipHalfPlane(local, 0, -1, 0);
+    local = clipHalfPlane(local, 0, 1, strip.reach);
+    if (local.length >= 3) area += polygonArea(local);
+  }
+  return Math.round(area * 100) / 100;
+}
+
+/**
  * The single score vector (spec 3.3): `[hard, violation, intrusion, windowFront, comfort, residual, facing, clearance, sample]`,
  * compared lexicographically. `violation` counts broken intent (outside a named zone; not flush to a named or default wall;
  * back not to that wall) and ranks before every code preference. A broken model field weighs `EXPLICIT_VIOLATION_WEIGHT`, a missed
@@ -248,6 +324,13 @@ export function candidateScore(
     missedDefault = 0;
   // E9d: the use-zone overlap (m²) of an item pinned by a model point relation, weighed as metres off that point.
   let residual = (soft.pinnedIntrusion ?? 0) / scale;
+  // AI-14 F10c: large furniture (footprint >= `CURTAIN_STRIP_LARGE_M2`) ranks a curtain strip with `windowFront`, so it does not
+  // take a curtain's span first. A smaller item, or one a model point relation fixes (review R1, like the E9d keys), only weighs
+  // the strip area as metres in `residual`: it never trades its spot for the strip and pushes a later pinned item out.
+  const pointPinned = !!(r.beside || r.centeredOn?.type === 'wall' || r.centeredOn?.type === 'item' || r.above || r.under);
+  const strip = curtainStripArea(input, item, dims, relations);
+  const stripRanked = !pointPinned && dims.width * dims.depth >= CURTAIN_STRIP_LARGE_M2;
+  if (!stripRanked) residual += strip / scale;
   const centre = relationCentre(input, scene, r, relations);
   if (centre) residual += distance(centre);
   const beside = besidePoint(input, scene, dims, r);
@@ -300,7 +383,7 @@ export function candidateScore(
     0,
     explicit * EXPLICIT_VIOLATION_WEIGHT + missedDefault,
     soft.intrusion ?? 0,
-    windowFrontArea(input, item, dims),
+    windowFrontArea(input, item, dims) + (stripRanked ? strip : 0),
     soft.comfort ?? 0,
     residual,
     facing,

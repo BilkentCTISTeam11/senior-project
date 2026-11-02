@@ -83,3 +83,23 @@ z-top, z-nw; after loses only z-nw (largest inscribed rectangle 48 % of the quad
 - Owner room V1 (diagnosis: sofa `against 3, z-sw`, TV `against 2`, **no** `facing`): unchanged by construction (no aim without a
   facing); the sofa falls into the corner on wall 2 itself, so no TV position on wall 2 could face it. Fix there is the prompt
   (facing + "wall opposite") and F9a zones. Judge renders not produced in this step.
+
+## (6) F10c curtain-span ranking
+
+- `curtainStrips` (scoring.ts): one strip per window that carries an `onWindow` relation in this solve (only those; a sofa under a
+  window without a curtain is not penalised). Along the wall: the window's rail span (existing rail, else `railForWindow`) widened
+  to the curtain's width when it hangs centred; depth `max(0.15 m, rail standoff + half the curtain depth)` = 0.255 m for a 7 cm
+  curtain (the spec's 0.15 m would miss a curtain hanging at the 0.22 m standoff; deviation noted).
+- Ranking: wall branch — strip-overlapping wall samples go to the late group with the window-front samples; scoring — strip area is
+  added to the `windowFront` key. Both only for **large furniture** (footprint >= 1.0 m², `CURTAIN_STRIP_LARGE_M2`) without a
+  model point relation; smaller or point-pinned items weigh the strip area only in `residual`. Reason: ranking every item made an
+  armchair (zone item) dodge the strip into the slot of a later `beside` nightstand, failing the E9d review-R1 test (a pinned
+  nightstand pushed 2.4 m off its point; corpus cell e5eba6431705). Rugs never count.
+- Tests (`layout/ai14.test.ts`, +4): strip geometry, none without `onWindow`; a sofa against the window wall moves clear and the
+  curtain hangs (COMPLETE); without the curtain the sofa keeps the wall midpoint; an armchair is not strip-ranked.
+- Suites: scene-engine 49 files / 877 tests; api 106 / 1516; `tsc` both clean. Dist `index.cjs` sha256 `a5fb511e059e5647`.
+  Note: the replay tooling's gate (and `eval-layout.spec`) fail with "dist older than src/layout" whenever a `src/layout` file
+  (tests included) is newer than the dist: rebuild after the last edit.
+- Replay `--gate` ($0): `e10e-*` exit 0 — 471/486 byte-identical, deterministic, placed 3008 -> 3010, curtain NO_FIT 10 -> **8**,
+  no input loses >= 2 items, unshippable regressed 0, essentials lost 0. `e9c0-*` exit 0 — placed 2992 -> 3018 (3017 before F10c),
+  curtain NO_FIT 28 (captured) / 9 (HEAD) -> **8**, essentials lost 5 = the pre-existing capture drift (same list as at HEAD).

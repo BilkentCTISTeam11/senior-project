@@ -5,6 +5,8 @@ import { wallsOf } from '../polygon';
 import { effectiveRelations } from './effective';
 import type { LayoutRelations } from './relations';
 import { aimEdge, solveLayout } from './solve';
+import { curtainStripArea, curtainStrips } from './scoring';
+import { LayoutRelationsSchema } from './relations';
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
 
 /** AI-14 F9b: a TV unit against a named wall stands where its positioned seat looks (R1b extended). */
@@ -146,5 +148,59 @@ describe('AI-14 F9b: TV unit aimed at its positioned seat', () => {
     expect(effective.get('tv')).toMatchObject({ aim: 'sofa', against: { wallIndex: 2 } });
     expect(effective.get('tv')?.relaxWallPose).toBeUndefined();
     expect(wallsOf(room.floorPolygon)).toHaveLength(4);
+  });
+});
+
+describe('AI-14 F10c: large furniture leaves a curtain\'s span free', () => {
+  // 6 x 4 m; a window on the bottom wall (wall 2 runs x 6 -> 0) at along 3.6..5.0, i.e. x 1.0..2.4. The sofa (0.8 m) is below the
+  // 0.9 m sill, so the window-front rule never moved it; centred on the wall (x 2..4) it covered the curtain's span.
+  const windowed = RoomDocumentSchema.parse({
+    ...roomOf(6, 4),
+    openings: [{ id: 'w', type: 'WINDOW', wallIndex: 2, offset: 3.6, width: 1.4, height: 1.4, sillHeight: 0.9, swing: 'NONE' }],
+  });
+  const CURTAIN: ProductDims = { productId: 'curtain', categorySlug: 'perde', width: 1.7, depth: 0.07, height: 2.2, anchorType: 'WALL' };
+  const input = (withCurtain: boolean, seat: ProductDims = SOFA): LayoutInput => ({
+    room: windowed,
+    scene: emptyScene('ai14-c'),
+    products: new Map([[seat.productId, seat], [CURTAIN.productId, CURTAIN]]),
+    fixtures: new Map(),
+    requests: [request(seat.productId), ...(withCurtain ? [request('curtain', { anchor: 'WALL' })] : [])],
+    relations: {
+      items: [
+        { item: seat.productId, against: { wallIndex: 2 } },
+        ...(withCurtain ? [{ item: 'curtain', onWindow: 'w', onWindowAlign: 'centre' as const }] : []),
+      ],
+      zones: [],
+    },
+  });
+
+  it('the strip is the rail span widened to the centred curtain, as deep as the curtain reaches; only windows with onWindow', () => {
+    const on = input(true);
+    expect(curtainStrips(on, LayoutRelationsSchema.parse(on.relations))).toEqual([
+      { wallIndex: 2, start: expect.closeTo(3.45, 6), end: expect.closeTo(5.15, 6), reach: expect.closeTo(0.255, 6) },
+    ]);
+    const off = input(false);
+    expect(curtainStrips(off, LayoutRelationsSchema.parse(off.relations))).toEqual([]);
+  });
+
+  it('a sofa against the window wall moves clear of the curtain span and the curtain hangs', () => {
+    const result = solveTwice(input(true));
+    expect(result.status).toBe('COMPLETE');
+    const sofa = at(result, 'sofa');
+    const on = input(true);
+    expect(curtainStripArea(on, sofa, SOFA, LayoutRelationsSchema.parse(on.relations))).toBe(0);
+    expect(at(result, 'curtain')).toBeDefined();
+  });
+
+  it('without a curtain on that window the sofa keeps the wall midpoint (no penalty for a window without onWindow)', () => {
+    const result = solveTwice(input(false));
+    expect(at(result, 'sofa').position.x).toBeCloseTo(3, 6);
+  });
+
+  it('a small item (armchair, < 1 m²) is not ranked by the strip: it only weighs it in the residual', () => {
+    const on = input(true, ARM);
+    const result = solveTwice(on);
+    expect(result.status).toBe('COMPLETE');
+    expect(at(result, 'curtain')).toBeDefined();
   });
 });
