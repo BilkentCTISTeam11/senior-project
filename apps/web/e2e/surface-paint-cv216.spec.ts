@@ -17,12 +17,12 @@ test.skip(!phase || !stateDir, 'runs only from run-catalog-surface.cjs');
 const stateFile = (project: string) => join(stateDir, `state-${project}.json`);
 const PAINT = 'İç Cephe Boyası – Kar Beyazı';
 
-async function openWall(page: Page) {
+async function openWall(page: Page, wallName = 'Duvar 1') {
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Duvar', exact: true });
   await expect(panel).toBeVisible();
-  await panel.getByRole('button', { name: 'Duvar 1', exact: true }).click();
+  await panel.getByRole('button', { name: wallName, exact: true }).click();
   return panel;
 }
 async function closePanel(page: Page) {
@@ -165,4 +165,69 @@ test('fallback: after deactivate the saved design returns to its library preset'
   await page.getByTestId('running-total').click();
   await expect(page.getByRole('dialog', { name: 'Maliyet özeti' })).not.toContainText('Kar Beyazı');
   await closePanel(page);
+});
+
+/**
+ * CV2-16b1a §8 evidence (desktop only): the same room, the same wall, relief OFF (the shared maps blocked: the paint falls back to its
+ * plain colour) and ON; for an imported paint and for a vendor-owned (non-importer) paint the runner inserted (`CV216B_VENDOR_PAINT`).
+ * The vendor paint carries no "Tahmini". Screenshots go to CV216B_STATE_DIR.
+ */
+test('evidence: relief off vs on, imported and vendor-owned paint', async ({ page }, info) => {
+  test.skip(phase !== 'evidence' || info.project.name !== 'desktop');
+  test.setTimeout(240_000);
+  const stamp = `${Date.now().toString(36)}-ev`;
+  const registered = await page.request.post('/api/v1/auth/register', {
+    data: {
+      name: 'Relief evidence',
+      email: `relief-${stamp}@test.local`,
+      password: 'password123',
+      privacyConsent: true,
+    },
+  });
+  const { accessToken } = (await registered.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const room = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: { name: 'Kabartma odası', width: 3.2, depth: 3.6, ceilingHeight: 2.5 },
+  });
+  const design = await page.request.post('/api/v1/designs', {
+    headers,
+    data: { roomId: ((await room.json()) as { id: string }).id, name: 'Kabartma' },
+  });
+  const designId = ((await design.json()) as { id: string }).id;
+  await login(page, accessToken);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const crops: Record<string, Buffer> = {};
+  const shoot = async (label: string, paintName: string, relief: boolean, indicative: boolean) => {
+    await page.unrouteAll();
+    if (!relief)
+      await page.route('**/textures/paint/*.png', (route) =>
+        route.fulfill({ status: 404, body: '' }),
+      );
+    await page.goto(`/editor/${designId}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    const wall = await openWall(page, 'Tüm duvarlar');
+    await wall.getByRole('tab', { name: 'Katalog', exact: true }).click();
+    await wall.getByRole('searchbox', { name: 'Yüzey malzemesi ara' }).fill(paintName);
+    const card = wall.getByRole('button', { name: new RegExp(paintName) }).first();
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('price-indicative')).toHaveCount(indicative ? 1 : 0);
+    await card.click();
+    await closePanel(page);
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: join(stateDir, `relief-${label}-${relief ? 'on' : 'off'}.png`) });
+    crops[`${label}-${relief ? 'on' : 'off'}`] = await page.screenshot({
+      path: join(stateDir, `relief-${label}-${relief ? 'on' : 'off'}-crop.png`),
+      clip: { x: 230, y: 180, width: 360, height: 300 },
+    });
+  };
+  await shoot('imported', 'Deniz Mavisi', false, true);
+  await shoot('imported', 'Deniz Mavisi', true, true);
+  const vendorPaint = process.env.CV216B_VENDOR_PAINT ?? '';
+  expect(vendorPaint).not.toBe('');
+  await shoot('vendor', vendorPaint, false, false);
+  await shoot('vendor', vendorPaint, true, false);
+  // Same scene, same wall: the relief must change the rendered pixels (plain colour with the maps blocked vs with them).
+  expect(crops['imported-on']!.equals(crops['imported-off']!)).toBe(false);
+  expect(crops['vendor-on']!.equals(crops['vendor-off']!)).toBe(false);
 });

@@ -455,6 +455,23 @@ async function phaseM4(admin) {
 
 /* ------------------------------------------------------------------------------------------------ MAIN */
 
+const VENDOR_PAINT = 'Satıcı Test Boyası Zeytin';
+/** A vendor-owned LITRE paint (an ordinary APPROVED vendor, not importer-bound): relief applies, no "Tahmini". */
+async function insertVendorPaint(db) {
+  await db.query(`
+    INSERT INTO users (id,email,password_hash,role,name,email_verified,updated_at) VALUES ('cv216b-vu','cv216b-vendor@test.local','x','VENDOR_USER','Test vendor',true,now());
+    INSERT INTO vendor_profiles (id,user_id,company_name,slug,tax_id,plan_id,status,updated_at)
+      SELECT 'cv216b-v','cv216b-vu','Test Boya Ltd','test-boya-ltd','1111111111',id,'APPROVED',now() FROM plan_definitions WHERE code='vendor_free';
+    BEGIN;
+    INSERT INTO products (id,vendor_id,category_id,name,slug,price,currency,width,depth,height,kind,anchor_type,status,updated_at)
+      SELECT 'cv216b-vp','cv216b-v',id,'${VENDOR_PAINT}','satici-test-boyasi',420,'TRY',1,1,0.01,'SURFACE','WALL','ACTIVE',now() FROM categories WHERE slug='boya';
+    INSERT INTO product_surface_specs (product_id,targets,price_unit,repeat_width,repeat_height,paint_hex,paint_code,coverage_m2_per_litre,coats)
+      VALUES ('cv216b-vp',ARRAY['WALL','CEILING']::"SurfaceTarget"[],'LITRE',1,1,'#6f6f45','V-1',10,2);
+    COMMIT;
+    UPDATE products SET moderated_version=content_version, moderated_at=now() WHERE id='cv216b-vp';
+  `);
+}
+
 async function phaseMain(admin) {
   const name = scratchName();
   await admin.query(`CREATE DATABASE "${name}"`);
@@ -681,6 +698,7 @@ async function phaseMain(admin) {
             E2E_BASE_URL: `http://localhost:${WEB_PORT}`,
             CV216B_PHASE: phase,
             CV216B_STATE_DIR: out,
+            CV216B_VENDOR_PAINT: VENDOR_PAINT,
           },
         },
       );
@@ -699,9 +717,15 @@ async function phaseMain(admin) {
     writeFileSync(join(out, 'playwright-fallback.log'), fallback.output, { mode: 0o600 });
     must(importer(name, ['reactivate', ...waveAck]).status === 0, 'reactivate --wave');
     must(fallback.status === 0, `Playwright fallback failed; see ${out}/playwright-fallback.log`);
+    // Evidence (§8): relief off vs on in the same room, for an imported paint and a vendor-owned (non-importer) paint.
+    await insertVendorPaint(db);
+    const shots = pw('evidence');
+    writeFileSync(join(out, 'playwright-evidence.log'), shots.output, { mode: 0o600 });
+    must(shots.status === 0, `Playwright evidence failed; see ${out}/playwright-evidence.log`);
     evidence.playwright = {
       apply: (apply.output.match(/\d+ passed.*$/m) || [''])[0],
       fallback: (fallback.output.match(/\d+ passed.*$/m) || [''])[0],
+      evidence: (shots.output.match(/\d+ passed.*$/m) || [''])[0],
       screenshots: readdirSync(out).filter((f) => f.endsWith('.png')),
     };
     log(

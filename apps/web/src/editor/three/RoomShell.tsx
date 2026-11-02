@@ -94,6 +94,9 @@ function SurfaceMaterial({
   const tint = product ? surfaceVariantAppearance(product, variantId).tint : '#ffffff';
   return (
     <meshStandardMaterial
+      // A normal map appearing on an already compiled material needs a new shader program (USE_NORMALMAP): remount the
+      // material when the paint relief arrives or goes, instead of mutating it in place (CV2-16b1a review).
+      key={relief ? 'paint-relief' : 'plain'}
       ref={materialRef}
       color={paint?.paintHex ?? (productMaps ? tint : '#ffffff')}
       map={paint ? null : productMaps?.map ?? maps.map}
