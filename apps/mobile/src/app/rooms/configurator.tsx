@@ -8,7 +8,7 @@ import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMe } from '../../api/client';
-import { placementSearch } from '../../rooms/placement';
+import { aiConfiguratorPath, placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { getCapabilityClass } from '../../capabilities';
 import { addCorner, applyWallLength, defaultOpening, formatLength, invalidEdges, MAX_OPENINGS, parseLength, rectangle, roomDocument, serverInvalidEdges, shortWalls, validateOpenings } from '../../rooms/configurator';
@@ -24,7 +24,9 @@ type Mode = 'quick' | 'freeform';
 /** What the form looks like; the AI card asks before overwriting only when this differs from the last fill. */
 const formSignature = (values: unknown[]) => JSON.stringify(values);
 export default function RoomConfigurator() {
-  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { place, ai } = useLocalSearchParams<{ place?: string; ai?: string }>();
+  // The "Describe it" entry on the New room screen; plain "Build room" never shows the AI card.
+  const aiEntry = ai === '1';
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -165,15 +167,15 @@ export default function RoomConfigurator() {
     if (!createdRoom && warnings.length) setConfirm({ message: t('configurator.shortWalls', { walls: warnings.map((i) => i + 1).join(', ') }), action: () => { void save(); } });
     else void save();
   }
-  if (status !== 'authenticated') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: `/rooms/configurator${placementSearch(place)}` } }} />;
+  if (status !== 'authenticated') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: aiEntry ? aiConfiguratorPath(place) : `/rooms/configurator${placementSearch(place)}` } }} />;
   return <Screen padded={false}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-    <AppBar title={t('rooms.buildRoom')} back safeArea={false} />
+    <AppBar title={t(aiEntry ? 'rooms.routes.ai.title' : 'rooms.buildRoom')} back safeArea={false} />
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
       {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
       {!!createdRoom && !busy && <Text style={{ color: colors.ink[700] }}>{t('configurator.designRetry')}</Text>}
-      {aiEnabled && !createdRoom && <View pointerEvents={busy ? 'none' : 'auto'}>
+      {aiEntry && aiEnabled && !createdRoom && <View pointerEvents={busy ? 'none' : 'auto'}>
         <AiRoomDraftCard dirty={signature !== filledSignature} onApply={applyDraft} structures={structureState.items} droppedStructures={structureState.dropped}
-          hiddenStructures={structureState.hidden} structuresMode={draftStructures?.mode ?? mode} onPendingChange={setAiPending} />
+          hiddenStructures={structureState.hidden} structuresMode={draftStructures?.mode ?? mode} onPendingChange={setAiPending} autoFocus />
       </View>}
       <View testID="configurator-form" pointerEvents={busy || createdRoom || aiPending ? 'none' : 'auto'} style={{ gap: 16 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

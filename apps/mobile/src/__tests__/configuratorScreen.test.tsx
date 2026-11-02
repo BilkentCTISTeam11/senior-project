@@ -1,7 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '@keyif/api-client';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Keyboard } from 'react-native';
 import RoomConfigurator from '../app/rooms/configurator';
 import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
@@ -9,7 +9,7 @@ import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { createConfiguredRoom, createDesign, draftRoom } from '../rooms/rooms.api';
 
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: jest.fn(() => ({})), useNavigation: () => ({ dispatch: jest.fn() }) }));
+jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: jest.fn(() => ({})), useNavigation: () => ({ dispatch: jest.fn() }), Redirect: jest.fn(() => null) }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
 let mockAiEnabled = false;
 jest.mock('../api/client', () => ({ useMe: () => ({ data: { entitlements: { rooms: { used: 0, limit: 2 }, aiEnabled: mockAiEnabled } } }) }));
@@ -143,12 +143,59 @@ describe('AI room draft (AI-13)', () => {
     await fireEvent.changeText(screen.getByTestId('ai-room-draft-text'), text);
     await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
   };
-  beforeEach(() => { mockAiEnabled = true; });
+  // The card only lives behind the "Describe it" entry (`?ai=1`).
+  beforeEach(() => { mockAiEnabled = true; (useLocalSearchParams as jest.Mock).mockReturnValue({ ai: '1' }); });
+  afterEach(() => { (useLocalSearchParams as jest.Mock).mockReturnValue({}); jest.useRealTimers(); });
 
   test('the card is hidden without aiEnabled', async () => {
     mockAiEnabled = false;
     const screen = await renderScreen();
     expect(screen.queryByTestId('ai-room-draft')).toBeNull();
+  });
+
+  test('plain Build room has no AI card even with aiEnabled', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({});
+    const screen = await renderScreen();
+    expect(screen.queryByTestId('ai-room-draft')).toBeNull();
+    expect(screen.getByText('Build a room')).toBeTruthy();
+    expect(screen.queryByText('Describe it')).toBeNull();
+  });
+
+  test('the Describe it entry shows the card, its title and focuses the description', async () => {
+    const screen = await renderScreen();
+    expect(screen.getByTestId('ai-room-draft')).toBeTruthy();
+    expect(screen.queryByText('Build a room')).toBeNull();
+    expect(screen.getAllByText('Describe it').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('ai-room-draft-text').props.autoFocus).toBe(true);
+  });
+
+  test('the auth gate returns to the Describe it entry with placement kept', async () => {
+    const place = '0192f0a1-7c3e-7000-8000-000000000000';
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ ai: '1', place });
+    useSession.setState({ status: 'guest' });
+    await renderScreen();
+    expect((Redirect as unknown as jest.Mock).mock.calls.at(-1)[0].href.params.returnTo).toBe(`/rooms/configurator?ai=1&place=${place}`);
+  });
+
+  test('the elapsed time ticks every second while a draft runs and stops after the answer', async () => {
+    jest.useFakeTimers();
+    const setIntervalSpy = jest.spyOn(global, 'setInterval');
+    const clearIntervalSpy = jest.spyOn(global, 'clearInterval');
+    let resolve!: (value: unknown) => void;
+    (draftRoom as jest.Mock).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const screen = await renderScreen();
+    await describe(screen);
+    expect(screen.getByTestId('ai-room-draft-elapsed').props.children).toBe('Elapsed: about 0 s');
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(screen.getByTestId('ai-room-draft-elapsed').props.children).toBe('Elapsed: about 3 s');
+    const tick = setIntervalSpy.mock.results[setIntervalSpy.mock.calls.findIndex(([, delay]) => delay === 1000)]?.value;
+    expect(tick).toBeDefined();
+    expect(clearIntervalSpy).not.toHaveBeenCalledWith(tick);
+    await act(async () => { resolve(rectDraft); });
+    expect(screen.queryByTestId('ai-room-draft-elapsed')).toBeNull();
+    // The one-second interval is cleared once the answer is in.
+    expect(clearIntervalSpy).toHaveBeenCalledWith(tick);
+    setIntervalSpy.mockRestore(); clearIntervalSpy.mockRestore();
   });
 
   test('a RECT draft fills quick mode, replaces the default door and saves its structures', async () => {

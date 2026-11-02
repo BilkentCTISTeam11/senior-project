@@ -293,6 +293,7 @@
       "unitsCm": "Centimetres (cm)",
       "submit": "Fill with AI",
       "working": "Working on it…",
+      "elapsed": "Elapsed: about {{s}} s",
       "retry": "Try again",
       "overwrite": {
         "body": "This will overwrite the changes you made in the form. Continue?",
@@ -416,6 +417,10 @@
       "templates": {
         "title": "Ready-made template",
         "body": "Start from a ready-made room plan"
+      },
+      "ai": {
+        "title": "Describe it",
+        "body": "Describe the room and let AI fill in the sizes"
       }
     },
     "new": {

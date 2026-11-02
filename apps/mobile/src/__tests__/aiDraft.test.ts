@@ -124,9 +124,9 @@ describe('edge resize keeps fitting AI openings only while the polygon stays cou
 describe('rooms.ai strings', () => {
   const keys = (value: unknown, prefix = ''): string[] => value && typeof value === 'object'
     ? Object.entries(value).flatMap(([key, nested]) => keys(nested, `${prefix}.${key}`)) : [prefix];
-  it('has the same keys in tr and en, copied from the web with NETWORK_ERROR and generic added', () => {
+  it('has the same keys in tr and en, copied from the web with NETWORK_ERROR, generic and elapsed added', () => {
     expect(keys(tr.rooms.ai).sort()).toEqual(keys(en.rooms.ai).sort());
-    expect(keys(tr.rooms.ai).sort()).toEqual([...keys(webTr.rooms.ai), '.errors.NETWORK_ERROR', '.errors.generic'].sort());
+    expect(keys(tr.rooms.ai).sort()).toEqual([...keys(webTr.rooms.ai), '.errors.NETWORK_ERROR', '.errors.generic', '.elapsed'].sort());
     expect(tr.rooms.ai.working).toBe('Hazırlanıyor…');
     expect(tr.rooms.ai.assumptions).toEqual(webTr.rooms.ai.assumptions);
     expect(en.rooms.ai.errors.AI_BUSY).toBe(webEn.rooms.ai.errors.AI_BUSY);

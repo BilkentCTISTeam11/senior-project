@@ -290,6 +290,7 @@
       "unitsCm": "Santimetre (cm)",
       "submit": "AI ile doldur",
       "working": "Hazırlanıyor…",
+      "elapsed": "Geçen süre: yaklaşık {{s}} sn",
       "retry": "Tekrar dene",
       "overwrite": {
         "body": "Formda yaptığın değişikliklerin üzerine yazılacak. Devam edilsin mi?",
@@ -413,6 +414,10 @@
       "templates": {
         "title": "Hazır şablon",
         "body": "Hazır bir oda planından başla"
+      },
+      "ai": {
+        "title": "Yazarak oluştur",
+        "body": "Odanı kısaca anlat, ölçüleri yapay zekâ doldursun"
       }
     },
     "new": {

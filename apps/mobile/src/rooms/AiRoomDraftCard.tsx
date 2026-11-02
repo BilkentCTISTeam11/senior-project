@@ -25,10 +25,12 @@ interface AiRoomDraftCardProps {
   structuresMode?: ConfiguratorMode;
   /** Tells the screen a request is running, so it can lock the form until the answer is in. */
   onPendingChange?: (pending: boolean) => void;
+  /** Focus the description once on mount (the screen was opened from the "Describe it" entry). */
+  autoFocus?: boolean;
 }
 
 /** AI-13 (port of web AI-05): describe the room in a sentence; the server answers with a draft that pre-fills the form. */
-export function AiRoomDraftCard({ dirty, onApply, structures, droppedStructures, hiddenStructures = 0, structuresMode = 'quick', onPendingChange }: AiRoomDraftCardProps) {
+export function AiRoomDraftCard({ dirty, onApply, structures, droppedStructures, hiddenStructures = 0, structuresMode = 'quick', onPendingChange, autoFocus = false }: AiRoomDraftCardProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'tr';
   const [text, setText] = useState('');
@@ -38,6 +40,13 @@ export function AiRoomDraftCard({ dirty, onApply, structures, droppedStructures,
   const [failure, setFailure] = useState<AiDraftErrorView>();
   const [result, setResult] = useState<AiRoomDraftResponse>();
   const request = useRef<AbortController | null>(null);
+  // Seconds since the running request was sent; a draft can take a while, so the wait is made visible.
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => setElapsed((seconds) => seconds + 1), 1000);
+    return () => clearInterval(timer);
+  }, [pending]);
 
   const pendingChange = useRef(onPendingChange);
   useEffect(() => { pendingChange.current = onPendingChange; }, [onPendingChange]);
@@ -53,6 +62,7 @@ export function AiRoomDraftCard({ dirty, onApply, structures, droppedStructures,
     setConfirming(false);
     const controller = new AbortController();
     request.current = controller;
+    setElapsed(0);
     setPending(true);
     try {
       const response = await draftRoom(input, controller.signal);
@@ -95,11 +105,12 @@ export function AiRoomDraftCard({ dirty, onApply, structures, droppedStructures,
     </View>
     <Text style={{ color: colors.ink[700] }}>{t('rooms.ai.body')}</Text>
     <View pointerEvents={pending ? 'none' : 'auto'} style={{ gap: 12 }}>
-      <Field testID="ai-room-draft-text" multiline label={t('rooms.ai.textLabel')} placeholder={t('rooms.ai.placeholder')} maxLength={AI_TEXT_MAX} value={text} editable={!pending}
+      <Field testID="ai-room-draft-text" autoFocus={autoFocus} multiline label={t('rooms.ai.textLabel')} placeholder={t('rooms.ai.placeholder')} maxLength={AI_TEXT_MAX} value={text} editable={!pending}
         onChangeText={(next) => { setText(next); setConfirming(false); }} hint={t('rooms.ai.counter', { count: text.length, max: AI_TEXT_MAX })} />
       <Choice testID="ai-room-draft-units" label={t('rooms.ai.unitsLabel')} value={unitOptions.find((option) => option.value === units)!.label} options={unitOptions} onSelect={(value) => setUnits(value as Units)} />
     </View>
     <Button testID="ai-room-draft-submit" block loading={pending} disabled={!validLength} onPress={submit}>{pending ? t('rooms.ai.working') : t('rooms.ai.submit')}</Button>
+    {pending && <Text testID="ai-room-draft-elapsed" style={{ color: colors.ink[700], textAlign: 'center' }}>{t('rooms.ai.elapsed', { s: elapsed })}</Text>}
 
     {confirming && <View testID="ai-room-draft-overwrite" accessibilityRole="alert" style={{ gap: 8, padding: 12, borderRadius: 12, backgroundColor: colors.copper[100] }}>
       <Text style={{ color: colors.ink[950] }}>{t('rooms.ai.overwrite.body')}</Text>
