@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.3, 2026-11-02** — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.4, 2026-11-02** — MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -131,7 +131,7 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
     }>,
   }>,
   finishes: Array<{ key: OptionId, labelTr, labelEn, colourHex? }>,   // ≤ 48; default = first
-  // OptionId everywhere in MOD: ≤ 32 chars, [a-z0-9-]
+  // OptionId everywhere in MOD = CV3 ConfigOptionId: /^[a-z0-9_-]{1,40}$/ (MOD-1a §2.1)
   presets: Array<{ key, labelTr, shape: 'STRAIGHT' | 'L_LEFT' | 'L_RIGHT', chain: OptionId[] /* module keys */ }>,
   rules: { maxModules: number /* ≤ 8 */, openEnd: 'WARN' | 'BLOCK' },
 }
@@ -284,8 +284,8 @@ rules. This follows CV3 (`customFieldsOf`: "moving it does not change it").
 | `COMPOSITION_INVALID {reasons}` (unknown module or connector key, unknown finish key (group or module) in the pinned revision, same-side or profile mismatch, connector reused, chain broken or branched, more than `maxModules`) | BLOCK | BLOCK |
 | `COMPOSITION_FINISH_MISMATCH` (member product or variant is not the mapping of `(moduleKey, effective finish)`: mapping drifted or removed) | BLOCK | WARNING |
 | `COMPOSITION_MEMBER_MISSING` (member product deleted or not visible) | BLOCK | WARNING (the configurator offers a fix) |
-| `COMPOSITION_LAYOUT_MISMATCH` (x/z differ from `layoutComposition` by > 1 mm, or rotation by > 0.001 rad modulo 2π) | BLOCK | WARNING |
-| `COMPOSITION_SELF_OVERLAP` (members overlap > 1 cm beyond touching faces) | BLOCK | WARNING |
+| `COMPOSITION_LAYOUT_MISMATCH` (x/z differ from `layoutComposition` by > 1 mm, or rotation by > 0.001 rad modulo 2π) | BLOCK | WARNING only if no group or member transform changed (MOD-1a §3.2) |
+| `COMPOSITION_SELF_OVERLAP` (members overlap > 1 cm beyond touching faces) | BLOCK | WARNING only if no group or member transform changed (MOD-1a §3.2) |
 | `COMPOSITION_OPEN_END` (an unused connector) | per `rules.openEnd` (default WARNING) | WARNING |
 | `COMPOSITION_UNEVEN_FLOOR` | WARNING | WARNING |
 
@@ -318,8 +318,8 @@ ever needs a wall host (not in v1).
 - **Payload** (estimate; MOD-1a adds the measured test as a gate):
   - Starting point: the CV3 worst case of 149,759 B.
   - 28 extra items at ~400 B (CV3's slotted-item size) ≈ 11.2 kB.
-  - 4 records × 8 modules at ~200 B ≈ 6.4 kB, plus ≤ 32 module finish overrides at ≤ ~45 B (OptionId ≤ 32 chars) ≈ 1.4 kB.
-  - Total ≈ 168.8 kB, below the 172.8 kB target with ~4 kB headroom. If the measurement exceeds it, the caps go down
+  - 4 records (8 modules, 40-char keys, overrides, uuid ids) ≈ 12.0 kB, measured in the MOD-1a review.
+  - Total ≈ 171.5 kB against the 176,947 B target (0.9 × 192 KiB), about 5 kB headroom (MOD-1a §4.3). If the measurement exceeds it, the caps go down
     before anything else changes.
 - **Share and copy:**
   - `filterSceneItems`: when any member is filtered out, the composition record is dropped and `compositionId` is
@@ -378,7 +378,7 @@ Each path gets a store test.
   - **Inside the editor:** the composition goes to placement with a composite ghost from `compositionBounds`.
   - **Outside the editor** (product page, native): the draft is carried **in the URL** as `?compose=<base64url JSON>`
     (`{s, r, f, m: [[moduleKey, finishKey?]]}` in chain order; ≤ 1.5 kB, checked by a unit test at 8 modules with
-    32-char keys).
+    40-char keys).
     - The editor schema-validates it and rebuilds the composition with the engine.
     - The server never trusts it; the normal save rules apply.
     - Choosing the design reuses the existing `?place=` flow, so the same route works in separate WebViews.
@@ -459,7 +459,7 @@ is therefore not blocked by the family wave.
   - `swapFinish` and `setModuleFinish` never change transforms; `swapFinish` clears overrides and refuses an
     finish only when no module maps it, else keeps unmapped modules as overrides (`skipped`); an override equal to the
     group finish is normalised away and is not a change; all-same overrides are promoted; unknown finish key →
-    `COMPOSITION_INVALID`; `?compose=` 1.5 kB at 8 × 32-char keys.
+    `COMPOSITION_INVALID`; `?compose=` 1.5 kB at 8 × 40-char keys.
   - append/remove, anchor move, `diffForReconfigure` id retention.
   - Every `COMPOSITION_*` code in both severities, with editor/server parity.
   - Property test: a generator of random valid chains over the fixture revisions (≤ 8 modules, random ends) produces
@@ -519,7 +519,7 @@ Independent architect review of the D8–D10 delta: APPROVE WITH CHANGES, 6 majo
 partial-coverage `swapFinish` with `skipped` and "N modülde yok" (§4.2, §5.2); unmapped-group-finish rules for
 preset/append/reconfigure/null (§4.2); identity on effective finish and save-path normalisation (§4.1, §4.3); unknown
 finish key → `COMPOSITION_INVALID` (§4.3); filtered picker and tie rule (§4.6); "Eşle" for removed mappings (§5.3);
-OptionId ≤ 32 and compact `?compose=` (§3.2, §5.3); payload with key bound (§4.5); promotion of all-same overrides
+OptionId bound (now CV3's 40 chars, MOD-1a) and compact `?compose=` (§3.2, §5.3); payload with key bound (§4.5); promotion of all-same overrides
 (§4.1); named exclusions in MOD-5 (§8).
 
 ## 12. Review disposition (rev 1 → rev 2)
