@@ -1329,11 +1329,11 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(moved.position.x).toBeCloseTo(5.4 - (window.offset + window.width / 2), 6);
   });
 
-  it('an L-room with 4 spots and fewer than 4 zones places all 4 without overlap', async () => {
+  it('an L-room with 4 spots places all 4 without overlap (AI-14 F9a: z-top and z-ne now survive at >= 60 %)', async () => {
     const r = rig({ brief: () => briefOut({ slots: [spots(4)] }), selection: cheapest });
     addSpot(r);
     Object.assign(r.world.room, { floorPolygon: [[0, 0], [6, 0], [6, 2.5], [3, 2.5], [3, 6], [0, 6]], openings: [] });
-    expect(serverZones(r.world.room).map((z) => z.id).sort()).toEqual(['z-left', 'z-nw', 'z-sw']);
+    expect(serverZones(r.world.room).map((z) => z.id).sort()).toEqual(['z-left', 'z-ne', 'z-nw', 'z-sw', 'z-top']);
     const out = await r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
     const placed = itemsOf(out, 'spot');
     expect(placed).toHaveLength(4);

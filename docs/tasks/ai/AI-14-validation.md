@@ -1,0 +1,44 @@
+# AI-14 validation (API / scene-engine parts)
+
+Spec: `AI-14-spec.md` (rev 2 overrides). Diagnosis: `AI-14-diagnosis.md`. Review: `AI-14-spec-review.md`.
+Baseline before part (3) at `e7d051e8`: api `vitest run` 105 files / 1508 tests, scene-engine 48 files / 866 tests, all green.
+
+## Replay corpus note
+
+`--expect-identical` on `e9c0-*` fails at HEAD **before any AI-14 change** (22/497 byte-identical; the solver has moved on since
+the e9c0 capture: E9d-E10e). The newest corpus `e10e-*` reproduces at HEAD: 486/486 byte-identical, deterministic 486/486, exit 0
+(dist `index.cjs` sha256 `809ffb36ade83ea2`). So `--expect-identical` runs on `e10e-*`; the e9c0 numbers are kept for the
+curtain baseline only. At HEAD (before AI-14) e9c0 already shows curtain `NO_FIT` 9/497 (the captured arm: 28), e10e-* 10/486.
+
+## (3) F9a zones + relations-only room summary
+
+- `serverZones`: a bbox half/quadrant fully inside the polygon is kept byte-identical; otherwise the largest axis-aligned rectangle
+  inside both it and the polygon (rectilinear: exact over vertex coordinates; with a diagonal edge plus a 1/12 grid), kept when it
+  covers >= 60 % of the rectangle, rounded inwards to the cm. New `z-centre` = middle third x third, appended last (spot order
+  `SPOT_ZONE_ORDER` unchanged). Owner room: 2 ms.
+- `roomSummary(room, { plan: true })` (relations stage only) adds per wall `compass` (top=north, right=east, bottom=south,
+  left=west; D2) and `fromM`/`toM`. The brief stage keeps the plain summary: brief prefix and brief messages unchanged, so
+  `briefCacheKey` keeps hitting (pinned brief hash `e86b9806…` unchanged). The relations prefix gains one compass/zone line
+  (not pinned; relations calls are not cached by the eval brief cache).
+- Tests: new `room-summary.spec.ts` (6): rectangle zones byte-identical + `z-centre`; owner room zones; all zones inside and >= 60 %;
+  diagonal room has zones; `z-centre` overlaps every half/quadrant (so `zonesOverlap` cohesion accepts it); plan vs brief summary.
+  `pipeline.spec` L-room spot test updated: zones `z-left z-nw z-sw` -> `z-left z-ne z-nw z-sw z-top`, still 4 spots placed, no overlap.
+- Suites: api 106 files / 1514 tests green; scene-engine unchanged (no source change). `tsc` api clean.
+- Replay `layout-replay e10e-ta e10e-tb e10e-v e10e-hs --gate --expect-identical`: 486/486 byte-identical, exit 0 (the replay
+  uses the captured zone polygons, so this is the no-regression proof only; the effect needs the live run of part 7).
+
+Zone snapshot, 38 eval rooms (3 hard + 35 hard-suite), the 8 half/quadrant zones (h4 added in part 7):
+
+| room | vertices | lost before | lost after | z-centre |
+|---|---:|---|---|---|
+| h1-acik-plan | 6 | z-right z-bottom z-se | z-right z-bottom z-se | yes |
+| c01-l-salon-kolon | 6 | z-right z-bottom z-se | z-right z-bottom z-se | yes |
+| c02-u-mutfak-beyaz-esya | 8 | z-left z-right z-nw z-ne | - | yes |
+| c16-t-sekil | 8 | all 8 | z-left z-right z-bottom z-sw z-se | yes |
+| c17-cokgen-cumba | 8 | z-left z-right z-bottom z-sw z-se | - | yes |
+| c22-en-kitchen-diner | 6 | z-right z-bottom z-se | z-se | yes |
+| c30-irregular-5gen | 5 | z-right z-bottom z-se | z-se | yes |
+| c35-l-yatak-kolon-giyinme | 6 | z-right z-top z-bottom z-ne z-se | z-right z-ne | yes |
+
+Total: rooms losing a zone 8 -> 6; zones lost 34/304 -> 15/304; `z-centre` present in 38/38. Owner room: before lost z-left,
+z-top, z-nw; after loses only z-nw (largest inscribed rectangle 48 % of the quadrant, below 60 %).

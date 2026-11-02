@@ -245,6 +245,7 @@ export const relationsPrefix = [
   'Return ONE JSON object {"relations":[...]} with exactly ONE relation object for every item in "items".',
   SHARED,
   'Rules: "items" lists the things to place (aliases a1, a2, ...); "fixed" lists furniture that already stands in the room (aliases e1, e2, ...) and stays where it is; arrange around it. Openings are o1, o2, ...; zones are z-...; walls are integer indices.',
+  'Compass: north = top of the plan (-z), south = bottom (+z), east = right (+x), west = left (-x); each wall carries its compass side and its endpoints fromM/toM [x, z]. Zones are rectangles [x, z]; z-centre is the middle of the room.',
   'Rugs go under the seating group; ceiling fixtures use above; lamps and small objects use onSurface on furniture that can carry them. Items not listed in "items" are placed by the server.',
   UNTRUSTED_CLAUSE,
 ].join('\n');
