@@ -8,6 +8,7 @@ import { ProductsService } from '../catalog/products.service';
 import { RoomType } from '../generated/prisma/client';
 import { fitsRoomAndMax, openingFits, withinResizeCaps } from './candidate-fit';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate, PinnedResult } from './candidate-query.types';
+import { spreadByPrice } from './price-spread';
 import { AiError } from './ai.errors';
 
 export const CANDIDATE_PAGE_SIZE = 60;
@@ -49,6 +50,7 @@ const contextSchema = z.object({
   limit: z.number().int().min(1).max(CANDIDATE_MAX_LIMIT).optional(),
   diagnostics: z.enum(['FULL', 'NONE']).optional(),
   openingFit: z.enum(['TOLERANCE', 'ANY_SIZE']).optional(),
+  pricing: z.enum(['CHEAPEST', 'SPREAD']).optional(),
 });
 
 const invalid = (): never => {
@@ -84,7 +86,7 @@ export class CandidateQueryService {
 
   /** Bounded, public, usable catalogue choices for one slot. Never relaxes a filter when nothing matches. */
   async candidatesFor(slotInput: CandidateSlot, ctxInput: CandidateContext): Promise<CandidateResult> {
-    const { slot, room, limit, opening, diagnostics, anySize } = this.validate(slotInput, ctxInput);
+    const { slot, room, limit, opening, diagnostics, anySize, spread } = this.validate(slotInput, ctxInput);
     const base: ProductQueryDto = {
       kind: slot.kind,
       category: slot.category,
@@ -109,7 +111,8 @@ export class CandidateQueryService {
     let fit = 0;
 
     // AI-07 E6f: the any-size query reads every page (bounded) and keeps the frames NEAREST to the opening, not the cheapest.
-    const enough = () => !anySize && candidates.length >= limit;
+    // AI-14: `SPREAD` reads every page (bounded) and picks across the price range at the end.
+    const enough = () => !anySize && !spread && candidates.length >= limit;
     for (let page = 1; page <= CANDIDATE_MAX_PAGES && !enough(); page++) {
       // S-8: facets are never used here, and the total is only needed once; later pages skip both aggregate queries.
       const listed = await this.products.list({ ...base, page }, { skipFacets: true, skipCount: page > 1 });
@@ -145,6 +148,7 @@ export class CandidateQueryService {
       candidates.sort((a, b) => distance(a) - distance(b) || a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       candidates.splice(limit);
     }
+    if (spread) candidates.splice(0, candidates.length, ...spreadByPrice(candidates, limit));
     const result: CandidateResult = { slotId: slot.slotId, candidates, scanned: examined, truncated: examined < total };
     if (candidates.length === 0) {
       result.emptyReason = examined === 0 ? 'NO_MATCH' : fit > 0 ? 'NO_FIT' : unusable > 0 ? 'NO_USABLE_ASSET' : 'NO_MATCH';
@@ -222,6 +226,7 @@ export class CandidateQueryService {
     }
     return {
       slot, room, opening, limit: ctx.limit ?? CANDIDATE_DEFAULT_LIMIT, diagnostics: ctx.diagnostics ?? 'FULL', anySize: ctx.openingFit === 'ANY_SIZE',
+      spread: ctx.pricing === 'SPREAD' && ctx.openingFit !== 'ANY_SIZE',
     };
   }
 

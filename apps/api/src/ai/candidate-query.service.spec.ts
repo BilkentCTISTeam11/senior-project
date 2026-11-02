@@ -518,3 +518,26 @@ describe('CandidateQueryService.pinnedFor', () => {
     expect(await h.service.pinnedFor(['a', 'a'], room)).toHaveLength(1);
   });
 });
+
+describe('AI-14 follow-up 4: pricing SPREAD', () => {
+  it('reads every page (bounded) and returns the limit spread over the whole price range, cheapest and dearest included', async () => {
+    const all = fill(150);
+    const rows = all.map((id, i) => objectRow(id, { price: 1000 + i * 100 }));
+    const h = harness({ pages: [all.slice(0, 60), all.slice(60, 120), all.slice(120)], rows });
+    const cheapest = await h.service.candidatesFor(objectSlot({ priceMax: 1_000_000 }), ctx({ limit: 5 }));
+    expect(cheapest.candidates.map((c) => c.price)).toEqual([1000, 1100, 1200, 1300, 1400]);
+    expect(h.list).toHaveBeenCalledTimes(1);
+    const h2 = harness({ pages: [all.slice(0, 60), all.slice(60, 120), all.slice(120)], rows });
+    const spread = await h2.service.candidatesFor(objectSlot({ priceMax: 1_000_000 }), ctx({ limit: 5, pricing: 'SPREAD' }));
+    expect(spread.candidates.map((c) => c.price)).toEqual([1000, 4700, 8500, 12200, 15900]);
+    expect(h2.list).toHaveBeenCalledTimes(3);
+  });
+
+  it('stays bounded at CANDIDATE_MAX_PAGES pages (5 x 60 listed rows)', async () => {
+    const pages = Array.from({ length: 8 }, (_, p) => fill(60, `q${p}-`));
+    const rows = pages.flat().map((id, i) => objectRow(id, { price: 1000 + i }));
+    const h = harness({ pages, rows });
+    await h.service.candidatesFor(objectSlot({ priceMax: 1_000_000 }), ctx({ limit: 20, pricing: 'SPREAD' }));
+    expect(h.list).toHaveBeenCalledTimes(5);
+  });
+});

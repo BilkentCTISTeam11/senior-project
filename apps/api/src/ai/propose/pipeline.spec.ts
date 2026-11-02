@@ -385,6 +385,7 @@ describe('NO_MATCH root causes (AI-07 eval): realistic prices', () => {
     // Before AI-14 the strict window was 0.3-1.25 x the 50 000 unit budget; now it is the whole 100 000 budget, no floor, 20 rows.
     expect(call.slot).toMatchObject({ priceMin: 0, priceMax: 100_000 });
     expect(call.ctx.limit).toBe(20);
+    expect(call.ctx.pricing).toBe('SPREAD'); // AI-14 follow-up 4: the service reads across the whole price range
     expect(seen).toEqual([5_000, 15_000, 20_000, 30_000, 35_000, 45_000, 50_000, 60_000]);
     // No unit budget reaches the selection prompt any more.
     const block1 = (r.ai.calls.find((c) => c.feature === 'selection')!.request.messages[0]!.content[0] as { text: string }).text;

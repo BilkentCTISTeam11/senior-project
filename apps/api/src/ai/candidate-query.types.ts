@@ -40,6 +40,12 @@ export type CandidateContext = {
    * slot that came back `NO_FIT`. Never used to fill a slot.
    */
   openingFit?: 'TOLERANCE' | 'ANY_SIZE';
+  /**
+   * AI-14 follow-up 4: `CHEAPEST` (default) keeps the first `limit` usable products in price order. `SPREAD` reads every page
+   * (bounded: `CANDIDATE_MAX_PAGES` x `CANDIDATE_PAGE_SIZE` listed rows) and returns `limit` usable products spread over the price
+   * range of the whole window (`spreadByPrice`), so dear and mid products are seen too. For the architect-first selection.
+   */
+  pricing?: 'CHEAPEST' | 'SPREAD';
 };
 
 export type CompactCommon = {

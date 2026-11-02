@@ -1,3 +1,4 @@
+import { spreadByPrice } from '../price-spread';
 import {
   CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   roomOpenings, solveLayout,
@@ -230,20 +231,8 @@ export function meetsWish(colourTags: readonly string[], wish: readonly string[]
 /** AI-14 F8: the price ceiling of "no budget" (finite, as the candidate query requires). */
 export const NO_BUDGET_MAX = Number.MAX_SAFE_INTEGER;
 
-/**
- * AI-14 F8 (owner decision D1 update): the selection pool is price-neutral. From a pool in the service's price order (cheapest
- * first) it keeps `limit` candidates spread evenly over that order, the cheapest and the dearest included, so the selection sees
- * the range of what fits instead of a band around a per-slot budget share. The cheapest always stays, so `minimumTotal` and the
- * downgrade can never get worse. Deterministic; a pool within the limit is returned as is.
- */
-export function spreadByPrice(pool: readonly CompactCandidate[], limit: number): CompactCandidate[] {
-  const ordered = [...pool].sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (ordered.length <= limit) return ordered;
-  if (limit <= 1) return ordered.slice(0, limit);
-  const picked = new Set<number>();
-  for (let k = 0; k < limit; k++) picked.add(Math.round((k * (ordered.length - 1)) / (limit - 1)));
-  return [...picked].sort((a, b) => a - b).map((i) => ordered[i]!);
-}
+/** AI-14 F8: re-exported for the pipeline tests; the pool itself is read price-spread by the candidate service (`pricing: 'SPREAD'`). */
+export { spreadByPrice };
 
 interface Instance {
   alias: string;
@@ -639,7 +628,8 @@ export class ProposalPipeline {
         const budget: UnitBudget = { slotBudget: candidateSlot.priceMax, unitBudget: candidateSlot.priceMax };
         // AI-07 E10e-c (spec 4.6.3.3-4): a compact slot keeps `compactFirst` of the pool ("today's order" is the spread).
         const compact = compactSlots.has(slot.slotId);
-        const ctx: CandidateContext = { room, limit: RELAXED_POOL, ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
+        // AI-14 follow-up 4: the pool is read across the whole price range of the window, not cheapest-first.
+        const ctx: CandidateContext = { room, limit: RELAXED_POOL, pricing: 'SPREAD', ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
         const ranked = (pool: readonly CompactCandidate[], today: readonly CompactCandidate[]): CompactCandidate[] =>
           (compact ? compactFirst(pool, today, CANDIDATE_LIMIT) : today.slice(0, CANDIDATE_LIMIT));
         const spread = (pool: readonly CompactCandidate[]) => ranked(pool, spreadByPrice(pool, CANDIDATE_LIMIT));
